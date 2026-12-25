@@ -50,6 +50,10 @@ pub struct Screen {
     /// What Back does.
     #[prost(string, tag = "10")]
     pub back: ::prost::alloc::string::String,
+    /// What a held OK does, on the selected row or on the whole screen, where a press does something else. "screen.press"
+    /// does it with "is_held".
+    #[prost(message, optional, tag = "11")]
+    pub held: ::core::option::Option<screen::Action>,
     #[prost(oneof = "screen::Content", tags = "7, 8")]
     pub content: ::core::option::Option<screen::Content>,
 }

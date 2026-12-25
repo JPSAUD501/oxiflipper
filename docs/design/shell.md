@@ -8,7 +8,9 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 
 - **A direction answers as it goes down.** OK and Back answer as they come up, because they can also be held. Where OK is an `Action::at_once` it answers as it goes down, too, and however short the tap, one whole code goes out: a gate does not hear half of one.
 - **OK does what the picture says.** A screen gets `is_ok` from `Frame::offers`, asked with the picture that is on the display. While our words on it, or the name of what OK acts on, are not whole, it offers nothing that sends, `commits` or is held.
-- **OK does one thing.** A picture that offers two different ones is broken.
+- **OK does one thing, and at most a second one when it is held.** Both are on the picture. The held one counts only when it was there as OK went down, and never on a press that was already on its way. A picture that offers two for the same touch is broken.
+- **An arrow can have two uses, too, where a screen says so.** It then answers as it comes up, or after 500 ms, and not as it goes down. Everywhere else a direction answers at once.
+- **Arrows can act for as long as they are down,** as a stick does. Two of them act together, and when one comes up the other goes on. Any other key ends both.
 - **What sends also needs the same value.** On one remote, Up for a temperature is not Up for a timer: what comes with the number, "°" or ":", and the names of the facts beside it are a part of what the key does.
 - **A hold is 500 ms, and counts from when the picture says what it does.** One that began before has to begin again, and so does one under which anything changed: another gate, or the same script with something else in it. The same goes for a press that is not up yet, also when what was there comes back before it is. Work that gets further, or something that was heard, leaves it alone while the picture says the same about OK. After a tap the mark blinks twice.
 - **While OK is held the arrows do nothing,** neither on its way to 500 ms nor while it sends, because they are a ring around OK and a thumb touches them. Letting go of it ends it, and so does Back.
@@ -53,7 +55,7 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **None comes under a finger, over a panel, in the place of a question that is there, or while something is sent.** The person is called once, with light and vibration, for what waits because of that. An alarm does not wait: it closes the panel and ends what is sent. Only `Says::Critical` makes it wait, too.
 - **What reads, listens or runs goes on under it.** The screen there hears what comes of it, and the person sees it when the guest is gone. Back on a question is only a no to that question. When a program is what goes on, Back stops the program first, and the question stays.
 - **Nobody answers a question on a locked device.** One that was there as it locks is answered with `Locked`, and one that comes later at once. A notice waits, and the lock says that something does.
-- **An alarm rings over the lock, also in silent mode, and opens nothing.** Any key ends it, because who reaches for it in the dark does not look. Back is for a little later. A held Back opens the quick panel as always, and on a locked device nothing more.
+- **An alarm rings over the lock, also in silent mode, and opens nothing.** Its vibration and its notes come again with each round, and the display blinks with them. Any key ends it, because who reaches for it in the dark does not look. Back is for a little later. A held Back opens the quick panel as always, and on a locked device nothing more.
 - **A question stands for a minute.** Whoever asked may also not wait that long. In both cases the display says "Expired", so nobody thinks that their yes came in time.
 - **The key that says yes is the key for what it opens.** When a yes leads to a screen that begins something, its permit goes there with it.
 
@@ -85,7 +87,7 @@ A script that the person started may want to send while it runs. It is still the
 
 What it can do and what it is refused is in [Agents](../architecture/agents.md#the-screen-for-an-agent). The rules for fingers are not for it: it does not wait for a long name to go by, for the end of a double tap, or with a key held down. It read all of the screen as data.
 
-- **It does what OK does on the picture, and nothing else.** So it cannot send from a screen that a person could not send from.
+- **It does what the keys do on the picture, and nothing else.** So it cannot send from a screen that a person could not send from. Where OK or an arrow has two uses, a press is the first and `is_held` the second, and choosing a row is always the first.
 - **To choose a row goes through the list at once.** No picture is drawn for the rows on the way, as nobody reads them.
 - **A text that is too long for an answer has "…" in the middle.** Both ends are kept, because the names of two files are often the same until the last letter.
 - **Some answers are only the person's.** A program is refused on a question, on what an area marks with `Nature::is_only_for_person`, and for a setting that is `@person`. For an operation with `needs_yes` in the protocol the shell lets its question come, and does it only with the `Yes` of that question, which a key makes and nothing can copy.

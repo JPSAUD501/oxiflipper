@@ -436,7 +436,7 @@ impl App for Barcode {
         match &self.screen {
             Screen::Home => self.show_home(words, show),
             Screen::Rules(scroll) => {
-                show(&View::new(words.help, Content::Page(Page { text: words.all_rules, scroll })));
+                show(&View::new(words.help, Content::Page(Page::new(words.all_rules, scroll))));
             }
             Screen::Code => {
                 let Some(shown) = &self.shown else { return show_problem(Problem::OtherKind, language, show) };
@@ -451,7 +451,8 @@ impl App for Barcode {
                 };
                 let name = if self.draft.name.as_str().is_empty() { words.new } else { self.draft.name.as_str() };
                 let answers = doubt.answers(words);
-                let question = Question { icon, thing: Name(name), answers: &answers, selected: *selected };
+                let question =
+                    Question { icon, thing: Name(name), words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(title, Content::Question(question)));
             }
             Screen::Deleted => {

@@ -262,7 +262,7 @@ fn started(mut gallery: Gallery) -> Gallery {
     gallery
 }
 
-type Extreme = (&'static str, Moment, fn(&mut Canvas<'_>, Language));
+pub type Extreme = (&'static str, Moment, fn(&mut Canvas<'_>, Language));
 
 const START: Moment = after(0);
 
@@ -341,7 +341,8 @@ pub const EXTREMES: &[Extreme] = &[
     ("long-question", HOLDING, |canvas, language| {
         let answers =
             [Action::press(say(language, "Keep", "Manter")), Action::press(say(language, "Delete", "Apagar"))];
-        let question = Question { icon: Icon::Trash, thing: Name(FILE), answers: &answers, selected: 1 };
+        let question =
+            Question { icon: Icon::Trash, thing: Name(FILE), words: "", by: "", answers: &answers, selected: 1 };
         View::new(say(language, "Delete for good?", "Apagar de vez?"), Content::Question(question)).draw(canvas);
     }),
     ("long-details", START, |canvas, _| details(canvas, 0)),
@@ -568,7 +569,8 @@ pub const EXTREMES: &[Extreme] = &[
             Action::press(say(language, "Rename", "Renomear")),
             Action::hold(say(language, "Delete", "Apagar")),
         ];
-        let question = Question { icon: Icon::Radio, thing: Name(FILE), answers: &answers, selected: 0 };
+        let question =
+            Question { icon: Icon::Radio, thing: Name(FILE), words: "", by: "", answers: &answers, selected: 0 };
         View::new(say(language, "Same name", "Nome repetido"), Content::Question(question)).draw(canvas);
     }),
     ("long-paused", after(1500), |canvas, language| {

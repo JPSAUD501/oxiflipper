@@ -162,7 +162,7 @@ impl Nature {
     }
 
     pub(crate) fn is_at_work(self) -> bool {
-        self.is_sending() || matches!(self.says, Says::Signal(Signal::Working) | Says::Critical)
+        self.is_sending() || matches!(self.says, Says::Signal(Signal::Working | Signal::Waiting) | Says::Critical)
     }
 
     pub(crate) fn is_sending(self) -> bool {

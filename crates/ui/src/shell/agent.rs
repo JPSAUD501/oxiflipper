@@ -17,6 +17,15 @@ use crate::{
     work::{By, Order, Work as _},
 };
 
+/// How a program presses OK.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Press {
+    Short,
+    Held,
+    /// It is held where the picture says that it has to be. Where OK has two uses, this is the first.
+    AsItTakes,
+}
+
 impl<A: App> Shell<A> {
     /// The screen as data, with the rows from this one on.
     pub fn look(&mut self, first: usize) -> Look {
@@ -48,14 +57,15 @@ impl<A: App> Shell<A> {
             return ScreenSays::Nothing;
         }
         match self.nature().says {
-            Says::Nothing | Says::Signal(Signal::Done | Signal::Failed | Signal::Attention) => ScreenSays::Nothing,
-            Says::Signal(Signal::Working) => match self.app.work().map(|work| work.effect()) {
+            Says::Signal(Signal::Working | Signal::Waiting) => match self.app.work().map(|work| work.effect()) {
                 Some(Effect::Listens) => ScreenSays::Listening,
                 _ => ScreenSays::Working,
             },
             Says::Signal(Signal::Sending) | Says::SendingWhileHeld => ScreenSays::Sending,
             Says::Critical => ScreenSays::Critical,
             Says::Asking => ScreenSays::Asking,
+            // Nothing goes on, or it is over already.
+            Says::Nothing | Says::Signal(_) => ScreenSays::Nothing,
         }
     }
 
@@ -67,9 +77,8 @@ impl<A: App> Shell<A> {
             let mut finder = Finder { node, way: None };
             self.see(&mut finder);
             match finder.way.ok_or(ProblemCode::NotFound)? {
-                Way::Press(Key::Ok) => return self.press_ok(true),
-                Way::Press(key) => return self.press_as_program(Touch::Press(key)),
-                Way::Ok => return self.press_ok(true),
+                Way::Press(Key::Ok) | Way::Ok => return self.press_ok(Press::AsItTakes),
+                Way::Press(key) => return self.press_arrow(key, false),
                 // The selection did not get closer, so this list does not go that way.
                 Way::Step { left, .. } if before.is_some_and(|before| left >= before) => {
                     return Err(ProblemCode::Invalid);
@@ -88,9 +97,10 @@ impl<A: App> Shell<A> {
     pub fn press_key(&mut self, revision: u32, key: Key, is_held: bool) -> Result<(), ProblemCode> {
         self.admit(revision)?;
         match key {
-            Key::Ok => self.press_ok(is_held),
+            Key::Ok => self.press_ok(if is_held { Press::Held } else { Press::Short }),
             Key::Back if is_held => self.press_as_program(Touch::Hold(key)),
-            _ => self.press_as_program(Touch::Press(key)),
+            Key::Back => self.press_as_program(Touch::Press(key)),
+            _ => self.press_arrow(key, is_held),
         }
     }
 
@@ -164,26 +174,41 @@ impl<A: App> Shell<A> {
         Ok(())
     }
 
-    fn press_ok(&mut self, may_hold: bool) -> Result<(), ProblemCode> {
-        match self.draw_for(By::Agent).takes().ok_or(ProblemCode::Invalid)? {
-            Takes::Hold if !may_hold => Err(ProblemCode::Invalid),
-            Takes::Press => self.press_as_program(Touch::Press(Key::Ok)),
-            Takes::Hold | Takes::Down => {
-                self.press_as_program(Touch::Hold(Key::Ok))?;
-                // The key comes up at once. What it began goes out whole, as for a short tap.
-                let pending = self.pending.take();
-                self.act(Touch::Release(Key::Ok), Does::default());
-                self.end_with_the_key();
-                self.pending = pending;
-                Ok(())
+    fn press_ok(&mut self, press: Press) -> Result<(), ProblemCode> {
+        let shown = self.draw_for(By::Agent);
+        match shown.takes().ok_or(ProblemCode::Invalid)? {
+            Takes::Hold if press == Press::Short => Err(ProblemCode::Invalid),
+            Takes::Press if press != Press::Held || shown.held().is_none() => {
+                self.press_as_program(Touch::Press(Key::Ok))
             }
+            _ => self.hold_as_program(Key::Ok),
         }
+    }
+
+    fn press_arrow(&mut self, key: Key, is_held: bool) -> Result<(), ProblemCode> {
+        let shown = self.draw_for(By::Agent);
+        let acts_while_down = shown.meaning(key).is_some_and(|meaning| meaning.takes == Takes::Down);
+        if acts_while_down || is_held && shown.holds_arrows() {
+            return self.hold_as_program(key);
+        }
+        self.press_as_program(Touch::Press(key))
+    }
+
+    /// The key comes up at once. What it began goes out whole, as for a short tap.
+    fn hold_as_program(&mut self, key: Key) -> Result<(), ProblemCode> {
+        self.press_as_program(Touch::Hold(key))?;
+        let pending = self.pending.take();
+        self.act(Touch::Release(key), Does::default());
+        self.end_with_the_key();
+        self.pending = pending;
+        Ok(())
     }
 
     fn press_as_program(&mut self, touch: Touch) -> Result<(), ProblemCode> {
         let shown = self.draw_for(By::Agent);
         let does = Does::of(&shown, touch);
         let is_ok = matches!(touch, Touch::Press(Key::Ok) | Touch::Hold(Key::Ok));
+        self.sends_with_arrows = !is_ok;
         if shown.is_too_soon(touch) || is_ok && !does.is_ok {
             return Err(ProblemCode::Invalid);
         }

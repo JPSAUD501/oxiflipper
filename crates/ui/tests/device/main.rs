@@ -4,5 +4,6 @@
 
 mod areas;
 mod guests;
+mod keys;
 mod settings;
 mod stand_in;

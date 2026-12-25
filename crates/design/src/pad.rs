@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    action::{Action, Aside, draw_wait},
+    action::{Action, Aside, draw_wait, filled},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
     keys::Key,
@@ -29,6 +29,7 @@ pub struct Side<'a> {
 enum Does {
     Sends,
     Repeats,
+    Holds,
     Shows,
 }
 
@@ -41,6 +42,13 @@ impl<'a> Side<'a> {
     /// It sends again and again while the key is down: an arrow that goes through a menu.
     pub const fn repeated(words: &'a str) -> Self {
         Self { words, does: Does::Repeats }
+    }
+
+    /// It acts for as long as the key is down, and two of them act together: the pointer of a computer, or a key that
+    /// the computer itself repeats. The screen gets a [`Touch::Hold`](crate::Touch::Hold) and a
+    /// [`Touch::Release`](crate::Touch::Release).
+    pub const fn held(words: &'a str) -> Self {
+        Self { words, does: Does::Holds }
     }
 
     /// It only brings up other keys, and sends nothing.
@@ -60,6 +68,7 @@ impl<'a> Side<'a> {
     const fn sends(self, words: &str) -> Option<Aside<'_>> {
         match self.does {
             Does::Shows => None,
+            Does::Holds => Some(Aside { action: Action::at_once(words).sends(), is_for_value: false, repeats: false }),
             does => Some(Aside::sends(words, matches!(does, Does::Repeats))),
         }
     }
@@ -70,7 +79,8 @@ impl<'a> Side<'a> {
 pub struct Pad<'a> {
     pub vertical: Axis<'a>,
     pub horizontal: Axis<'a>,
-    /// What OK does. It is a press, as with the other keys.
+    /// What OK does. It is a press, as with the other keys. What a held one does beside it is in
+    /// [`View::held`](crate::View::held).
     pub center: Action<'a>,
     /// The key that was just used.
     pub pressed: Option<Key>,
@@ -221,6 +231,35 @@ impl Pad<'_> {
         } else {
             canvas.fill(button, Ink::Clear);
             draw_wait(canvas, button.inset(0, (button.height - 7) / 2));
+        }
+    }
+
+    /// What a held OK does, in the corner at the bottom right of a display that lies down. There is no foot under a
+    /// pad, because the pad needs all of the height. In portrait it is on a line of its own.
+    pub(crate) fn draw_held(canvas: &mut Canvas<'_>, held: &Action<'_>) {
+        const WIDTH: i32 = 48;
+        let mark = held.mark_width() + 3;
+        let lines = || wrap(held.label, WIDTH - mark, Weight::Regular);
+        let (count, widest) =
+            lines().fold((0, 0), |(count, widest), line| (count + 1, Weight::Regular.width(line).max(widest)));
+        let area = canvas.area();
+        let place =
+            Area::new(area.right() - 2 - mark - widest, area.bottom() - count * LINE, mark + widest, count * LINE);
+        // Nothing may be under it: a word of Down, or of Right.
+        let is_free = !(place.y..place.bottom()).any(|y| (place.x - 2..place.right()).any(|x| canvas.is_dark(x, y)));
+        if count > 2 || !is_free {
+            canvas.worsen(Fit::Broken);
+        }
+        if canvas.offer_held(held) {
+            let words = Area { x: place.x + mark, width: widest, ..place };
+            canvas.write_lines(held.label, words, Align::Left, Weight::Regular);
+            held.draw(canvas, place.x, place.y - 2, false);
+            if held.is_filling(canvas) {
+                let width = filled(place.width + 4, canvas.moment().ok_down_for);
+                canvas.select(Area { x: place.x - 2, width, ..place });
+            }
+        } else {
+            draw_wait(canvas, Area { height: 7, ..place });
         }
     }
 

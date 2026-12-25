@@ -1601,6 +1601,8 @@ pub mod oxi {
         pub ok: Option<ScreenAction<'a>>,
         /// What Back does.
         pub back: &'a str,
+        /// What a held OK does, on the selected row or on the whole screen, where a press does something else. "screen.press" does it with "is_held".
+        pub held: Option<ScreenAction<'a>>,
         pub content: ScreenContent<'a>,
     }
 
@@ -1619,6 +1621,9 @@ pub mod oxi {
                 to.message(9, message);
             }
             to.text(10, self.back, 32);
+            if let Some(message) = &self.held {
+                to.message(11, message);
+            }
         }
     }
 

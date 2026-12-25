@@ -20,11 +20,13 @@ use oxiflipper_ui::{
 mod child;
 mod draw;
 mod guests;
+mod pieces;
 mod poses;
 
 pub use child::Child;
 use draw::Drawing;
-pub use poses::{EXTREMES, MOTIONS, Pose, SCREENS};
+pub use pieces::PIECES;
+pub use poses::{EXTREMES, Extreme, MOTIONS, Pose, SCREENS};
 
 const fn say(language: Language, english: &'static str, portuguese: &'static str) -> &'static str {
     match language {

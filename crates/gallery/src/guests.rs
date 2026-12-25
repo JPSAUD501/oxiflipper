@@ -3,7 +3,7 @@
 //! What comes by itself, one of each rank.
 
 use oxiflipper_design::{
-    Action, Content, Icon, Message, Name, Picture, Question, View,
+    Action, Content, Icon, Line, Message, Name, Picture, Question, View,
     system::{Prompt, Who},
 };
 use oxiflipper_ui::{Arrival, Guest, Language, Rank, Shown};
@@ -51,8 +51,9 @@ impl Guest for Made {
         let say = |english, portuguese| say(language, english, portuguese);
         match self.kind {
             Kind::Pairing => {
+                let digits = Line::from_format(format_args!("{:04}", arrival.number));
                 let prompt = Prompt {
-                    who: Who::Mod(arrival.who.as_str()),
+                    who: Who::Program { name: arrival.who.as_str(), digits: digits.as_str() },
                     what: say("wants to use this Flipper", "quer usar este Flipper"),
                     no: say("No", "Não"),
                     yes: Action::press(say("Allow", "Permitir")),
@@ -62,8 +63,12 @@ impl Guest for Made {
             Kind::Format => {
                 let answers = &[Action::press(say("Keep", "Manter")), Action::press(say("Format", "Formatar"))];
                 let thing = Name(arrival.thing.as_str());
-                let question = Question { icon: Icon::Warning, thing, answers, selected };
-                to.view("format", &View::new(say("Delete everything?", "Apagar tudo?"), Content::Question(question)));
+                let by = arrival.who.as_str();
+                let question = Question { icon: Icon::Warning, thing, words: "", by, answers, selected };
+                to.view(
+                    "format",
+                    &View::new(say("Format the card?", "Formatar o cartão?"), Content::Question(question)),
+                );
             }
             Kind::Battery => {
                 let content =
@@ -72,9 +77,12 @@ impl Guest for Made {
                 to.view("battery", &View { action, ..View::new(say("Battery", "Bateria"), content) });
             }
             Kind::Alarm => {
-                let content = message(Icon::Clock, "07:00", "");
+                let picture = Picture::Number(arrival.thing.as_str());
+                let content = Content::Message(Message { picture, heading: "", body: "", progress: None });
                 let action = Some(Action::press(say("Stop", "Parar")));
-                to.view("alarm", &View { action, ..View::new(say("Alarm", "Alarme"), content) });
+                let back = Some(say("9 min more", "Mais 9 min"));
+                let title = say("Friday, 25 December", "Sexta, 25 de dezembro");
+                to.view("alarm", &View { action, back, ..View::new(title, content) });
             }
         }
     }
@@ -82,10 +90,11 @@ impl Guest for Made {
     fn scene(&'static self) -> Arrival {
         let arrival = Arrival::new(self);
         match self.kind {
-            Kind::Battery | Kind::Alarm => arrival,
-            Kind::Pairing | Kind::Format => {
-                arrival.from("Claude").and_then(|arrival| arrival.about("SANDISK")).expect("both are short")
-            }
+            Kind::Battery => Some(arrival),
+            Kind::Alarm => arrival.about("07:00"),
+            Kind::Pairing => arrival.with(4821).from("Claude Code"),
+            Kind::Format => arrival.from("Claude Code").and_then(|arrival| arrival.about("SANDISK")),
         }
+        .expect("they are short")
     }
 }

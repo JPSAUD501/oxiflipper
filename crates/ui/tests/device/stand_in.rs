@@ -4,8 +4,8 @@
 //! and one area that deletes, names and places for all of them.
 
 use oxiflipper_design::{
-    Action, Content, HOLD, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Signal, Text, Touch, View,
-    step,
+    Action, Axis, Content, HOLD, Icon, Key, Line, List, Message, Name, Pad, Picture, Question, Row, Side, Signal, Text,
+    Touch, View, step,
 };
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
@@ -21,6 +21,8 @@ oxiflipper_ui::areas! {
     draft: Draft = super::stand_in::draft::Draft;
     script: Script = super::stand_in::script::Script;
     gate: Gate = super::stand_in::gate::Gate;
+    dolphin: Dolphin = super::stand_in::dolphin::Dolphin;
+    pointer: Pointer = super::stand_in::pointer::Pointer;
 }
 
 const fn card(name: &'static str) -> Card {
@@ -50,7 +52,7 @@ pub mod front {
         row: usize,
     }
 
-    /// Its row sends while it is held.
+    /// A press opens it, and a held OK sends it.
     const HELD: usize = 3;
 
     impl Area for Front {
@@ -71,8 +73,8 @@ pub mod front {
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                let action = if at == HELD { Action::hold("Send").sends() } else { Action::press("Open") };
-                show(Row::new(Name(["Cards", "Gates", "Remotes", "Gate"][at]), action));
+                let row = Row::new(Name(["Cards", "Gates", "Remotes", "Gate"][at]), Action::press("Open"));
+                show(if at == HELD { row.held(Action::hold("Send").sends()) } else { row });
             };
             let list = List { count: 4, selected: self.row, row: &row, empty: None };
             to.view(["left", "right"][self.tab], &View::new("Front", Content::List(list)));
@@ -84,7 +86,8 @@ pub mod front {
                     return Step::Go(Route::Use(Line::of("/ext/subghz/Gate.sub")));
                 }
                 _ if is_ok => {
-                    let folder = Line::of(["/ext/nfc", "/ext/subghz", "/ext/infrared"][self.row]);
+                    let folder =
+                        Line::of(["/ext/nfc", "/ext/subghz", "/ext/infrared", "/ext/subghz/Gate.sub"][self.row]);
                     return Step::Go(Route::Spot(Spot::new("things").about(folder)));
                 }
                 Touch::Press(Key::Left | Key::Right) => (self.tab, self.row) = (1 - self.tab, 0),
@@ -285,7 +288,8 @@ pub mod keeper {
                 (_, Some(_)) => to.view("done", &View::new(name, message("Done"))),
                 (_, None) => {
                     let answers = &[Action::press("Keep"), Action::press("Do it")];
-                    let question = Question { icon: Icon::Warning, thing: name, answers, selected: self.selected };
+                    let selected = self.selected;
+                    let question = Question { icon: Icon::Warning, thing: name, words: "", by: "", answers, selected };
                     to.view("ask", &View::new("Do it?", Content::Question(question)));
                 }
             }
@@ -439,7 +443,8 @@ pub mod script {
                 Self::Sends => to.view("sends", &View::new("Script", message("Sends"))),
                 Self::Asks { selected } => {
                     let answers = &[Action::press("No"), Action::press("Send").sends().commits()];
-                    let question = Question { icon: Icon::Warning, thing: Name("Gate"), answers, selected };
+                    let thing = Name("Gate");
+                    let question = Question { icon: Icon::Warning, thing, words: "", by: "", answers, selected };
                     to.view("asks", &View::new("Send?", Content::Question(question)));
                 }
             }
@@ -543,6 +548,161 @@ pub mod gate {
     }
 }
 
+/// Each arrow is two shortcuts here.
+pub mod dolphin {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct Dolphin {
+        pub done: Vec<Touch>,
+    }
+
+    impl Area for Dolphin {
+        const CARD: Card = card("dolphin");
+        type Options = NoOptions;
+        type Work = NoWork;
+        type Found = NoWork;
+        type Held = ();
+
+        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+            matches!(to, To::Screen(_)).then(Self::default)
+        }
+
+        fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
+            to.view("", &View::new(LAST[self.last()], Content::Drawing(&|canvas| canvas.hold_arrows())));
+        }
+
+        fn touch(&mut self, touch: Touch, _: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
+            match touch {
+                Touch::Press(Key::Back) => return Step::Leave,
+                Touch::Hold(Key::Left) => around.asks(Wish::Lock),
+                Touch::Press(_) | Touch::Hold(_) => self.done.push(touch),
+                Touch::Repeat(_) | Touch::Release(_) => {}
+            }
+            Change::Moved.into()
+        }
+
+        fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+            give("", Self::default());
+        }
+    }
+
+    /// What the last touch did, for the title.
+    const LAST: [&str; 3] = ["Nothing", "Pressed", "Held"];
+
+    impl Dolphin {
+        fn last(&self) -> usize {
+            match self.done.last() {
+                None => 0,
+                Some(Touch::Hold(_)) => 2,
+                Some(_) => 1,
+            }
+        }
+    }
+}
+
+/// Of a computer. It goes for as long as an arrow is down, and aslant with two.
+pub mod pointer {
+    use super::*;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+    pub struct Goes {
+        pub right: i8,
+        pub down: i8,
+    }
+
+    impl Goes {
+        const STILL: Self = Self { right: 0, down: 0 };
+
+        const fn with(key: Key) -> Self {
+            match key {
+                Key::Up => Self { down: -1, ..Self::STILL },
+                Key::Down => Self { down: 1, ..Self::STILL },
+                Key::Left => Self { right: -1, ..Self::STILL },
+                Key::Right => Self { right: 1, ..Self::STILL },
+                Key::Ok | Key::Back => Self::STILL,
+            }
+        }
+    }
+
+    impl oxiflipper_ui::Work for Goes {
+        fn effect(&self) -> Effect {
+            Effect::Sends
+        }
+
+        fn name(&self) -> &'static str {
+            "pointer.goes"
+        }
+    }
+
+    #[derive(Default)]
+    pub struct Pointer(Goes);
+
+    impl Area for Pointer {
+        const CARD: Card = card("pointer");
+        type Options = NoOptions;
+        type Work = Goes;
+        type Found = NoWork;
+        type Held = ();
+
+        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+            matches!(to, To::Screen(_)).then(Self::default)
+        }
+
+        fn nature(&self) -> Nature {
+            let says = if self.0 == Goes::STILL { Says::Nothing } else { Says::SendingWhileHeld };
+            Nature { says, ..Nature::STILL }
+        }
+
+        fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
+            let side = |words| Some(Side::held(words));
+            let pad = Pad {
+                vertical: Axis::Pair(side("Up"), side("Down")),
+                horizontal: Axis::Pair(side("Left"), side("Right")),
+                center: Action::press("Click").sends(),
+                pressed: None,
+            };
+            to.view("", &View::new(Name("Desk"), Content::Pad(pad)));
+        }
+
+        fn touch(&mut self, touch: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
+            match touch {
+                Touch::Press(Key::Back) => return Step::Leave,
+                Touch::Hold(key) => {
+                    let Goes { right, down } = Goes::with(key);
+                    self.0 = Goes {
+                        right: if right == 0 { self.0.right } else { right },
+                        down: if down == 0 { self.0.down } else { down },
+                    };
+                }
+                Touch::Release(key) => {
+                    let gone = Goes::with(key);
+                    if gone.right != 0 {
+                        self.0.right = 0;
+                    } else {
+                        self.0.down = 0;
+                    }
+                }
+                Touch::Press(_) | Touch::Repeat(_) => {}
+            }
+            Change::Stay.into()
+        }
+
+        fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+            self.0 = Goes::STILL;
+            Change::Stay.into()
+        }
+
+        fn work(&self) -> Option<Goes> {
+            (self.0 != Goes::STILL).then_some(self.0)
+        }
+
+        fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+            give("", Self::default());
+        }
+    }
+}
+
 /// What comes by itself here.
 pub struct Comes {
     name: &'static str,
@@ -579,9 +739,9 @@ impl Guest for Comes {
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, _: Language) {
         let answers = self.answers.iter().map(|answer| Action::press(answer).commits()).collect::<Vec<_>>();
-        let question =
-            Question { icon: Icon::Warning, thing: Name(arrival.thing.as_str()), answers: &answers, selected };
-        to.view(self.name, &View::new(Name(arrival.who.as_str()), Content::Question(question)));
+        let (thing, by) = (Name(arrival.thing.as_str()), arrival.who.as_str());
+        let question = Question { icon: Icon::Warning, thing, words: "", by, answers: &answers, selected };
+        to.view(self.name, &View::new(Name(by), Content::Question(question)));
     }
 
     fn opens(&self, _: &Arrival) -> Option<Spot> {
@@ -628,6 +788,16 @@ impl Device {
         let number = self.shell.come(guest.scene()).expect("there is room for one more");
         self.wait(1000);
         number
+    }
+
+    pub fn down(&mut self, key: Key) {
+        self.shell.down(key, self.now);
+        self.wait(20);
+    }
+
+    pub fn up(&mut self, key: Key) {
+        self.shell.up(key, self.now);
+        self.wait(20);
     }
 
     pub fn wait(&mut self, milliseconds: u32) {

@@ -508,7 +508,7 @@ impl App for Ticking {
         let action = Some(Action::press("Send").sends());
         let title = match self.shows {
             Shows::Graph => {
-                let graph = Graph { number, unit: "MHz", samples: &[], threshold: 45 };
+                let graph = Graph { number, unit: "MHz", samples: &[], threshold: 45, marks: None };
                 return to.view("test", &View { action, ..View::new(Name("Room"), Content::Graph(graph)) });
             }
             Shows::Value => {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Axis, Commands, Content, Detail, Details, Dialing, Fact, Found, Graph, Icon, Journey, Line, List, Message,
-    Name, Pad, Page, Picture, Progress, Question, Row, Side, Status, Tabs, Value, View,
+    Action, Axis, Battery, Commands, Content, Detail, Details, Dialing, Fact, Found, Graph, Icon, Journey, Line, List,
+    Mark, Message, Name, Pad, Page, Picture, Progress, Question, Row, Side, Status, Tabs, Value, View,
     system::{Prompt, Who},
 };
 use oxiflipper_ui::{Language, Settings, Shown, words};
@@ -155,9 +155,13 @@ impl Drawing<'_> {
             tabs: Some(Tabs { icons: &TABS, selected: tab }),
             status: Some(Status {
                 time: "14:32",
-                battery: self.flows.battery,
-                charging: self.flows.is_charging,
-                is_silent,
+                battery: Battery {
+                    charge: Some(self.flows.battery),
+                    is_charging: self.flows.is_charging,
+                    ..Battery::default()
+                },
+                marks: if is_silent { &[Mark::Silent] } else { &[] },
+                ..Status::default()
             }),
             action,
             ..View::new(title, Content::List(List { count, selected, row: &row, empty: Some(empty) }))
@@ -455,7 +459,7 @@ impl Drawing<'_> {
                 let thing = Name(name.as_str());
                 view(
                     self.say("Delete for good?", "Apagar de vez?"),
-                    Content::Question(Question { icon: Icon::Trash, thing, answers: &answers, selected: *selected }),
+                    Content::Question(Question { icon: Icon::Trash, thing, words: "", by: "", answers: &answers, selected: *selected }),
                 )
                 .show(to);
             }
@@ -555,7 +559,7 @@ impl Drawing<'_> {
                 View { action, ..view(self.say("Frequency", "Frequência"), Content::Dial(dialing)) }.show(to);
             }
             Screen::Spectrum { is_on, .. } => {
-                let graph = Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &SAMPLES, threshold: 45 });
+                let graph = Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &SAMPLES, threshold: 45, marks: None });
                 if *is_on {
                     View { back: stop, ..view(self.say("Signals", "Sinais"), graph) }
                 } else {
@@ -570,10 +574,7 @@ impl Drawing<'_> {
             Screen::Script { scroll } => View {
                 action: Some(Action::press(self.say("Run", "Rodar")).sends().commits()),
                 ..named("demo.txt",
-                    Content::Page(Page {
-                        text: "REM Hello\nDELAY 500\nGUI r\nDELAY 200\nSTRING notepad\nENTER\nDELAY 500\nSTRING Hello from a dolphin\nENTER",
-                        scroll,
-                    }),
+                    Content::Page(Page::new("REM Hello\nDELAY 500\nGUI r\nDELAY 200\nSTRING notepad\nENTER\nDELAY 500\nSTRING Hello from a dolphin\nENTER", scroll)),
                 )
             }
             .show(to),
@@ -662,7 +663,7 @@ impl Drawing<'_> {
                     "A badge is used with one press.\nA script goes on from where it stopped.\nThe dolphin leaps when the device starts.",
                     "O crachá é usado com um toque.\nUm script continua de onde parou.\nO golfinho salta quando o aparelho liga.",
                 );
-                view("Oxiflipper 1.3", Content::Page(Page { text, scroll })).show(to);
+                view("Oxiflipper 1.3", Content::Page(Page::new(text, scroll))).show(to);
             }
             Screen::Updating { percent } => {
                 let journey = |heading, body| Content::Journey(Journey { heading, body, percent: *percent });

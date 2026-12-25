@@ -47,7 +47,7 @@ pub trait Guest: Sync {
 
     /// What says that it is there to who is not looking. A question has its own.
     fn signal(&self) -> Signal {
-        Signal::Attention
+        if self.rank() == Rank::Alarm { Signal::Alarm } else { Signal::Attention }
     }
 
     /// How many rows there are to choose from. The last one is the yes. With one there is only OK, for the yes.
