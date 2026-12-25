@@ -158,16 +158,6 @@ pub(crate) trait Listener: Default {
     }
 }
 
-/// Hears nothing.
-#[derive(Clone, Copy, Default, Debug)]
-pub(crate) struct Deaf;
-
-impl Listener for Deaf {
-    fn hear(&mut self, _pulse: Pulse) -> Option<Code> {
-        None
-    }
-}
-
 /// The bits of a code while they come, the first one the highest. It has no `u64`, whose alignment would cost each
 /// listener four bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
