@@ -1571,6 +1571,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-4inrow"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-app"
 version = "0.1.0"
 dependencies = [
@@ -1582,12 +1593,14 @@ dependencies = [
 name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-4inrow",
  "oxiflipper-arkanoid",
  "oxiflipper-barcode",
  "oxiflipper-blackjack",
  "oxiflipper-calculator",
  "oxiflipper-counter",
  "oxiflipper-flappy-bird",
+ "oxiflipper-game15",
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
@@ -1999,6 +2012,16 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-protocol",
  "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-game15"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
