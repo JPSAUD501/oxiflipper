@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use embedded_hal::spi::{Operation, SpiDevice};
+
+use crate::Fault;
+use crate::registers::{Command, Interrupts, Register, SECOND_SPACE, fifo};
+
+/// The first byte of a transfer says what it is.
+const READ: u8 = 0x40;
+const TO_FIFO: u8 = 0x80;
+const FROM_FIFO: u8 = 0x9F;
+/// What the chip says as a card by itself: the part of type A, which is at the start, and the one of FeliCa.
+const TO_MEMORY_A: u8 = 0xA0;
+const TO_MEMORY_F: u8 = 0xA8;
+const TO_SECOND_SPACE: u8 = 0xFB;
+const TO_TEST_REGISTERS: u8 = 0xFC;
+
+pub(crate) struct Bus<S>(S);
+
+/// What waits in the FIFO to be read.
+#[derive(Clone, Copy)]
+pub(crate) struct Waiting {
+    pub bytes: usize,
+    /// The last byte can have fewer than eight.
+    pub bits: usize,
+    /// Something did not fit, or was not there in time.
+    pub is_broken: bool,
+}
+
+impl<S: SpiDevice> Bus<S> {
+    pub const fn new(spi: S) -> Self {
+        Self(spi)
+    }
+
+    /// This register and the ones after it.
+    pub fn write(&mut self, first: Register, values: &[u8]) -> Result<(), Fault> {
+        let address = first as u8;
+        if address & SECOND_SPACE == 0 {
+            self.send(&[address], values)
+        } else {
+            self.send(&[TO_SECOND_SPACE, address & !SECOND_SPACE], values)
+        }
+    }
+
+    /// This register and the ones after it. Nothing of the second space has to be read.
+    pub fn read<const COUNT: usize>(&mut self, first: Register) -> Result<[u8; COUNT], Fault> {
+        let mut values = [0; COUNT];
+        self.receive(READ | first as u8, &mut values)?;
+        Ok(values)
+    }
+
+    pub fn command(&mut self, command: Command) -> Result<(), Fault> {
+        self.0.write(&[command as u8]).map_err(|_| Fault::Bus)
+    }
+
+    /// What happened since the last time. The chip forgets it, and lets the line go.
+    pub fn interrupts(&mut self) -> Result<Interrupts, Fault> {
+        Ok(Interrupts(u32::from_le_bytes(self.read(Register::Interrupts)?)))
+    }
+
+    /// Only these pull the line. The others are still told together with one that does.
+    pub fn listen_for(&mut self, interrupts: Interrupts) -> Result<(), Fault> {
+        self.write(Register::InterruptMasks, &(!interrupts.0).to_le_bytes())
+    }
+
+    pub fn waiting(&mut self) -> Result<Waiting, Fault> {
+        let [low, high] = self.read(Register::FifoStatus)?;
+        let bytes = usize::from(high >> 6) << 8 | usize::from(low);
+        let missing = match high >> 1 & 7 {
+            0 => 0,
+            last => 8 - usize::from(last),
+        };
+        let is_broken = high & (fifo::OVERFLOW | fifo::UNDERFLOW) != 0;
+        Ok(Waiting { bytes, bits: (bytes * 8).saturating_sub(missing), is_broken })
+    }
+
+    pub fn load_fifo(&mut self, bytes: &[u8]) -> Result<(), Fault> {
+        self.send(&[TO_FIFO], bytes)
+    }
+
+    pub fn read_fifo(&mut self, bytes: &mut [u8]) -> Result<(), Fault> {
+        self.receive(FROM_FIFO, bytes)
+    }
+
+    /// How much of the FIFO goes out. The bits after the last whole byte have no parity.
+    pub fn set_length(&mut self, bits: usize) -> Result<(), Fault> {
+        self.write(Register::TransmittedBits, &(bits as u16).to_be_bytes())
+    }
+
+    pub fn load_memory_a(&mut self, bytes: &[u8; 15]) -> Result<(), Fault> {
+        self.send(&[TO_MEMORY_A], bytes)
+    }
+
+    pub fn load_memory_f(&mut self, bytes: &[u8; 21]) -> Result<(), Fault> {
+        self.send(&[TO_MEMORY_F], bytes)
+    }
+
+    /// The data sheet wants this after power comes and after each [`Command::SetDefault`]. Without it, the chip turns
+    /// itself off for being too hot before it is.
+    pub fn allow_full_heat(&mut self) -> Result<(), Fault> {
+        self.send(&[TO_TEST_REGISTERS, 0x04], &[0x10])
+    }
+
+    fn send(&mut self, start: &[u8], bytes: &[u8]) -> Result<(), Fault> {
+        self.0.transaction(&mut [Operation::Write(start), Operation::Write(bytes)]).map_err(|_| Fault::Bus)
+    }
+
+    fn receive(&mut self, start: u8, bytes: &mut [u8]) -> Result<(), Fault> {
+        self.0.transaction(&mut [Operation::Write(&[start]), Operation::Read(bytes)]).map_err(|_| Fault::Bus)
+    }
+}
