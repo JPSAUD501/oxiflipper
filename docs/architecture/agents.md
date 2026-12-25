@@ -28,7 +28,7 @@ The `.proto` files say it all: the messages, how large each text can be, and for
 | micropb 0.8.0 | 44.5 KB | 6,584 bytes |
 | Ours | 16.2 KB | 48 bytes |
 
-Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes about 42 KB, in a test program that calls everything, and 8.8 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 3.8 KB off.
+Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 42.5 KB, in a test program that calls everything, and 8.8 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.5 KB off.
 
 ## Who may act
 
