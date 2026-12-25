@@ -4,9 +4,10 @@
 //! real screen has one, it goes from here.
 
 use oxiflipper_design::{
-    Action, Alphabet, Area, Axis, Battery, Bytes, Canvas, Commands, Content, Dial, Dialing, Drawing, Gauge, Graph,
-    Ground, Icon, Ink, Key, Keyboard, LONGEST, List, Mark, Marks, Message, Moment, Name, Pad, Page, Picture, Question,
-    Reading, Row, Scroll, Side, Status, Tabs, Text, Touch, Turn, View,
+    About, Action, Alphabet, Area, Axis, Battery, Button, Bytes, Canvas, Commands, Content, Dial, Dialing, Drawing,
+    Fixture, Gauge, Graph, Ground, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, List, Mark, Marks, Message,
+    Moment, Name, Pad, Page, Panel, Picture, Question, Reading, Row, Scroll, Side, Status, Style, Tabs, Text, Touch,
+    Turn, Typewriter, TypewriterWords, View, Weight,
     brand::MARK,
     system::{Lock, Prompt, Who},
 };
@@ -245,7 +246,173 @@ pub const PIECES: &[Extreme] = &[
     ("pictures-from-elsewhere", START, |canvas, language| things(canvas, language, 2)),
     ("pointer", START, |canvas, language| pointer(canvas, language)),
     ("pointer-held", HOLDING, |canvas, language| pointer(canvas, language)),
+    ("menu-as-a-list", START, |canvas, language| menu(canvas, language, Style::List, 1)),
+    ("menu-of-tiles", START, |canvas, language| menu(canvas, language, Style::Wii, 0)),
+    ("menu-with-a-window", START, |canvas, language| menu(canvas, language, Style::Dsi, 4)),
+    ("menu-of-a-console", START, |canvas, language| menu(canvas, language, Style::Ps4, 1)),
+    ("menu-upright", START, |canvas, language| menu(canvas, language, Style::Vertical, 2)),
+    ("menu-of-an-old-computer", START, |canvas, language| menu(canvas, language, Style::C64, 2)),
+    ("menu-of-names", START, |canvas, language| menu(canvas, language, Style::Compact, 3)),
+    ("menu-beside-a-panel", START, |canvas, language| menu(canvas, language, Style::Mntm, 0)),
+    ("menu-of-covers", START, |canvas, language| menu(canvas, language, Style::CoverFlow, 4)),
+    ("menu-as-a-list-at-a-long-name", START, |canvas, language| menu(canvas, language, Style::List, LONG)),
+    ("menu-of-tiles-at-a-long-name", START, |canvas, language| menu(canvas, language, Style::Wii, LONG)),
+    ("menu-with-a-window-at-a-long-name", START, |canvas, language| menu(canvas, language, Style::Dsi, LONG)),
+    ("menu-of-a-console-at-a-long-name", START, |canvas, language| menu(canvas, language, Style::Ps4, LONG)),
+    ("menu-upright-at-a-long-name", START, |canvas, language| menu(canvas, language, Style::Vertical, LONG)),
+    ("menu-of-an-old-computer-at-a-long-name", START, |canvas, language| menu(canvas, language, Style::C64, LONG)),
+    ("menu-of-names-at-a-long-name", START, |canvas, language| menu(canvas, language, Style::Compact, LONG)),
+    ("menu-beside-a-panel-at-a-long-name", START, |canvas, language| menu(canvas, language, Style::Mntm, LONG)),
+    ("menu-of-covers-at-a-long-name", START, |canvas, language| menu(canvas, language, Style::CoverFlow, LONG)),
+    ("menu-with-nothing", START, |canvas, language| {
+        launcher(language, Style::List, 0, 0).draw(canvas);
+    }),
+    ("computer-letters", START, |canvas, language| {
+        typewriter(canvas, language, &Typewriter::new("", |_| true));
+    }),
+    ("computer-letter-that-is-down", START, |canvas, language| {
+        let mut keys = Typewriter::new("ç", |_| true);
+        [Key::Right, Key::Down].into_iter().for_each(|key| _ = keys.touch(Touch::Press(key), true, canvas.turn()));
+        keys.touch(Touch::Hold(Key::Ok), true, canvas.turn());
+        typewriter(canvas, language, &keys);
+    }),
+    ("computer-shift-once-and-control-kept", START, |canvas, language| {
+        let mut keys = beside(canvas.turn(), 1, true);
+        keys.touch(Touch::Press(Key::Ok), true, canvas.turn());
+        keys.touch(Touch::Press(Key::Down), true, canvas.turn());
+        (0..2).for_each(|_| _ = keys.touch(Touch::Press(Key::Ok), true, canvas.turn()));
+        typewriter(canvas, language, &keys);
+    }),
+    ("computer-digits", START, |canvas, language| typewriter(canvas, language, &beside(canvas.turn(), 1, false))),
+    ("computer-symbols", START, |canvas, language| typewriter(canvas, language, &beside(canvas.turn(), 2, false))),
+    ("computer-named-keys", START, |canvas, language| typewriter(canvas, language, &beside(canvas.turn(), 3, false))),
+    ("computer-functions", START, |canvas, language| typewriter(canvas, language, &beside(canvas.turn(), 4, false))),
+    ("computer-number-pad", START, |canvas, language| {
+        let mut keys = Typewriter::numbers();
+        keys.set_num_lock(true);
+        typewriter(canvas, language, &keys);
+    }),
+    ("panel-of-buttons", START, |canvas, language| panel(canvas, language, false)),
+    ("panel-with-a-button-that-is-down", START, |canvas, language| panel(canvas, language, true)),
 ];
+
+/// The place of a name that no style has room for beside others.
+const LONG: usize = 9;
+
+fn menu(canvas: &mut Canvas<'_>, language: Language, style: Style, selected: usize) {
+    launcher(language, style, 12, selected).draw(canvas);
+}
+
+fn launcher(language: Language, style: Style, count: usize, selected: usize) -> Launcher<'static> {
+    Launcher {
+        style,
+        count,
+        selected,
+        launch: match language {
+            Language::English => &|at, show| launch(Language::English, at, show),
+            Language::Portuguese => &|at, show| launch(Language::Portuguese, at, show),
+        },
+        open: say(language, "Open", "Abrir"),
+        empty: say(language, "Empty", "Vazio"),
+        about: About {
+            name: "Anya",
+            level: say(language, "Level 3", "Nível 3"),
+            time: "16:58",
+            battery: charge(70, Gauge::Bar),
+            power: say(language, "Off", "Não"),
+            memory: say(language, "61440 bytes free", "61440 bytes livres"),
+        },
+    }
+}
+
+fn launch(language: Language, at: usize, show: &mut dyn FnMut(Launch<'_>)) {
+    let ours = |english, portuguese, icon| Launch::new(say(language, english, portuguese), icon);
+    show(match at {
+        0 => ours("Signals", "Sinais", Icon::Radio),
+        1 => ours("Remotes", "Controles", Icon::Remote).short(say(language, "Remotes", "TV")),
+        2 => ours("Cards", "Cartões", Icon::Card),
+        3 => ours("Tags", "Tags", Icon::Fob),
+        4 => ours("Login key", "Chave de login", Icon::Key).short("Login"),
+        5 => ours("Pins", "Pinos", Icon::Pins),
+        6 => ours("Mods", "Mods", Icon::Mod),
+        7 => ours("Games", "Jogos", Icon::Game),
+        8 => ours("Files", "Arquivos", Icon::Folder).short(say(language, "Files", "Arq.")),
+        9 => Launch::new(Name("[NFC] Metroflip Travel Cards"), Icon::Card),
+        10 => ours("Scripts", "Scripts", Icon::Program),
+        _ => ours("Settings", "Ajustes", Icon::Settings),
+    });
+}
+
+fn typewriter(canvas: &mut Canvas<'_>, language: Language, typewriter: &Typewriter) {
+    let words = TypewriterWords {
+        space: say(language, "Space", "Espaço"),
+        erase: say(language, "Delete", "Apagar"),
+        enter: "Enter",
+        command: "Cmd",
+    };
+    View::new(Name("MacBook"), Content::Typewriter { typewriter, words }).draw(canvas);
+}
+
+/// OK is beside the page, after so many pages. `at_shift` puts it on the first of the modifiers.
+fn beside(turn: Turn, pages: usize, at_shift: bool) -> Typewriter {
+    let mut keys = Typewriter::new("", |_| true);
+    let mut go = |key, times| (0..times).for_each(|_| _ = keys.touch(Touch::Press(key), true, turn));
+    match (turn == Turn::Portrait, at_shift) {
+        (true, true) => {
+            go(Key::Up, 4);
+            go(Key::Right, 1);
+        }
+        (true, false) => go(Key::Up, 1),
+        (false, true) => go(Key::Left, 1),
+        (false, false) => {
+            go(Key::Left, 2);
+            go(Key::Down, 3);
+        }
+    }
+    if !at_shift {
+        go(Key::Ok, pages);
+    }
+    keys
+}
+
+/// As a script lays out the remote of a gate.
+fn panel(canvas: &mut Canvas<'_>, language: Language, is_pressed: bool) {
+    const EDGE: u32 = 0x7fffe;
+    /// A key 20 dots wide with an arrow on it.
+    const fn key(is_up: bool) -> [u8; 60] {
+        let mut dots = [0; 60];
+        let mut y = 0;
+        while y < 20 {
+            let from_tip = if is_up { y as i32 - 6 } else { 13 - y as i32 };
+            let arrow =
+                if from_tip >= 0 && from_tip < 6 { ((1 << (2 * from_tip + 2)) - 1) << (9 - from_tip) } else { 0 };
+            let row = match y {
+                0 | 19 => EDGE,
+                _ => 0x80001 | arrow,
+            };
+            dots[3 * y] = row as u8;
+            dots[3 * y + 1] = (row >> 8) as u8;
+            dots[3 * y + 2] = (row >> 16) as u8;
+            y += 1;
+        }
+        dots
+    }
+    const UP: [u8; 60] = key(true);
+    const DOWN: [u8; 60] = key(false);
+    let (Some(up), Some(down)) = (Drawing::of(20, 20, &UP), Drawing::of(20, 20, &DOWN)) else { return };
+    let words = |x, y, words, weight| Fixture::Words { x, y, words, weight };
+    let button = |x, y, column, row, picture| Button { x, y, column, row, picture, selected: None };
+    let fixtures = [
+        words(4, 4, say(language, "Gates", "Portões"), Weight::Bold),
+        Fixture::Picture { x: 51, y: 3, picture: Icon::Gate.drawing() },
+        words(8, 20, say(language, "Front", "Frente"), Weight::Regular),
+        words(8, 72, say(language, "Back", "Fundos"), Weight::Regular),
+    ];
+    let buttons =
+        [button(8, 32, 0, 0, &up), button(36, 32, 1, 0, &down), button(8, 84, 0, 1, &up), button(36, 84, 1, 1, &down)];
+    let action = Action::press(say(language, "Press", "Apertar"));
+    Panel { fixtures: &fixtures, buttons: &buttons, selected: 1, is_pressed, action }.draw(canvas);
+}
 
 const PRINTED: &str = "Scanning...\n\nPin  State  Volts\n 2   high   3.29\n 3   low    0.01\n 4   high   3.30\n 5   low    0.00\n 6   low    0.02\nDone in 1240 ms\nWaiting for the next one\n> ";
 /// The start of a card, over and over.
