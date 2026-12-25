@@ -62,7 +62,7 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **Old messages wait for each other, and ours do not.** An old program expects its answers in order. Ours overlap, up to four in one session, and a stop is heard while other things run. An old message waits in the only buffer that a session has. So a program sends one of them at a time, or its stop waits behind the second.
 
-**A job answers at once, and then goes on.** One runs at a time, as the radios have one owner. The last four are kept with what they found, so a program that lost its connection can ask for the result. When the connection ends, what sends stops, and what reads or writes a tag gets to its end: half a tag is worse than one that nobody waits for. When its pairing goes, or it says that it is another program, any job of it stops. Each job has a longest time.
+**A job answers at once, and then goes on.** One runs at a time, as the radios have one owner, and one that the person started with the keys counts too: it has a number like any other, and a program can look at it and stop it ([Jobs](jobs.md)). The last four are kept with what they found, so a program that lost its connection can ask for the result. When the connection ends, what sends stops, and what reads or writes a tag gets to its end: half a tag is worse than one that nobody waits for. When its pairing goes, or it says that it is another program, any job of it stops. Each job has a longest time.
 
 **An event says what is true now.** Only the last change of each thing is kept. Nothing fills up, and a slow program gets fewer events and not old ones. The picture of the display goes out only when no answer waits.
 

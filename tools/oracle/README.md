@@ -62,6 +62,9 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `console CARD WORDS...` | what comes out of the cable by itself, and then after each word that a terminal or a program sends, and what the device did. The card is a file of `crates/storage/tests/files/cards` |
+| `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
+| `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
+| `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |
 | `bluetooth profile serial COLOR BRANCH` | what the device tells the radio about itself for the phone apps. A color is 0 to 3: unknown, black, white, transparent |
@@ -170,6 +173,14 @@ and one digit per pulse that says which value it is.
 - **`nfc/felica`**: the name is the card key, the challenge, the write counter, the blocks and what is in them. `read_mac`
   signs what the card reads out, and `write_mac` a write of the first 16 bytes.
 - **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
+- **`cc1101/transfers`**: each `event` is what happened next. A line of hex is one time that the chip was selected, and each
+  word in it one call to the bus: an address and what is written there, or an order. What is read is written `00`.
+  `switch` is the pin of the antenna, `c3` the one of a module's amplifier, `a4` the select pin that is kept high for the
+  other chip, `> step` is where a step starts, and `<` the packet that the driver gives. What comes before the first step
+  is how the driver starts.
+- **`cc1101/rules`**: `answers` has one word for each of the `hertz`.
+- **`cc1101/numbers`**: `real` is what the chip is tuned to for each of the `hertz`, and `event` the three registers. `dbm` is
+  the strength for a byte of 0, 1 and so on up to 255.
 - **`u2f/describe`**: the descriptors by cable.
 - **`u2f/talks`**: the files before, with a certificate that we made up, then what happens: `in` is a packet to the key with its
   time in milliseconds, `out` one from it, `agrees` a press of OK while a question is on the screen, and `shown` what the
@@ -204,9 +215,12 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - Each request has a process of its own, so none sees what another one left.
 - Chance gives 1, 2, 3 and so on, and the clock always says the same.
 
-Bad KB and U2F are the workers that are here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
-computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
-fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+The Sub-GHz chip is a pretend one, that writes down what it is told and has done it at once. Nothing is on the air.
+
+Bad KB and U2F are the workers that are here from their start to their end, with [a clock](shim/worker.c) that only goes
+by while it waits, and [a computer](shim/computer.c) that takes each report at once. So the times are those that the
+script asks for, and not how fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses
+it.
 
 The command line has all of the shell, the messages, the storage service and FatFs, on a card that is blocks in memory.
 [Its threads](console/host.c) take turns, and each goes on until it waits. Only the commands that act on what is there
@@ -225,7 +239,8 @@ make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothi
 
 What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
 of its list (weather, TPMS, POCSAG), a conversation with an NFC card (pollers, listeners, the blocks of ISO14443-4), the
-plugins that read the cards of transport companies, the radios themselves and anything that waits. Nor what the sub-GHz app keeps
+plugins that read the cards of transport companies, the radios but for what the Sub-GHz chip is told, and anything that
+waits. Nor what the sub-GHz app keeps
 in memory from one press to the next, such as the way back from the programming mode of a BFT or a FAAC. "Edit counter" of
 the app is a few presses with steps of its own (`subghz_scene_signal_settings.c`): the oracle answers each, and none is
 recorded.
@@ -291,6 +306,27 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **The command line shows zeros for Hörmann BiSecur.** `get_string` prints fields that only `get_string_brief` works out,
   and `subghz rx` never calls that one. The app does.
 - **The lines of a `.sub` file have to be in order.** With `Key` before `Bit` it says that there is no `Key`.
+
+### The Sub-GHz chip
+
+Our driver does otherwise in all of these, and [its tests](../../crates/cc1101/tests/chip/momentum.rs) have the differences
+that show in the chip at the end.
+
+- **Nobody looks if the chip holds the frequency.** `cc1101_calibrate` starts a calibration, and FSCAL1 is never read after
+  it. The data sheet's errata has the value that says that it failed.
+- **The two presets with packets write a length of 0,** which the data sheet forbids, and `PKTCTRL0` says that the packet
+  has its own. See `0600` in `inside, GFSK, receive`. The chip then takes packets that are longer than its memory.
+- **A preset from a file can start to send.** `furi_hal_subghz_load_registers` writes any address, and
+  `cc1101 run inside custom 350000000000000000000000` sends `35`, the order to go on the air. It needs no permission.
+- **The chip inside stays joined to the antenna** after a signal and in sleep: see the last `switch` of
+  `inside, AM270, send, sleep`.
+- **The frequency analyzer looks for packets.** It leaves `PKTCTRL0` as a reset does, so what looks like the start of a
+  packet can stop the chip in the middle of a look.
+- **A chip that stops answering stops the device,** with a crash for the one inside. The module's
+  `cc1101_ext_set_frequency` waits without end.
+- **A module that works is taken for missing.** `subghz_device_cc1101_ext_is_connect` wants a part number that is not 0,
+  once the module was started, and 0 is the part number of a CC1101.
+- **A packet of 64 bytes is written past the end of its buffer** (`cc1101_write_fifo`). Seen in the source.
 
 ### Bad KB
 
