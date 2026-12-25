@@ -7,8 +7,8 @@ use oxiflipper_zombiez::Zombiez;
 
 #[test]
 fn a_best_that_was_not_saved_is_saved_once_there_is_a_card() {
-    const BETTER: &str = "Filetype: Oxiflipper Zombiez Best\nVersion: 1\nZombies: 42\n";
-    const THREE: &str = "Filetype: Oxiflipper Zombiez Best\nVersion: 1\nZombies: 3\n";
+    const BETTER: &str = "Filetype: Oxiflipper Zombiez Best\nVersion: 1\nBest: 42\n";
+    const THREE: &str = "Filetype: Oxiflipper Zombiez Best\nVersion: 1\nBest: 3\n";
     for (card, kept) in [(Card::In(&[]), THREE), (Card::In(&[("best.txt", BETTER)]), BETTER)] {
         // The last scene has no card, and three zombies are shot in it.
         let scene = Zombiez::SCENES.last().expect("a scene");

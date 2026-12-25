@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, drawing};
+use oxiflipper_arcade::number;
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Weight, drawing};
 
 use crate::{
     game::{Game, LIVES, PERSON, Place, SHOTS, START, WALL},
@@ -142,15 +143,11 @@ fn draw_field(game: &Game, canvas: &mut Canvas<'_>) {
     }
 }
 
-pub fn count(count: u16) -> Line {
-    Line::from_format(format_args!("{count}"))
-}
-
 fn draw_wide_counts(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
     let middle = canvas.width() / 2;
-    canvas.write(count(game.points).as_str(), middle, 1, Align::Center, Weight::Bold);
+    canvas.write(number(game.points.into()).as_str(), middle, 1, Align::Center, Weight::Bold);
     draw_heart(game, 3, 18, canvas);
-    canvas.write(count(game.lives).as_str(), 13, 17, Align::Left, Weight::Regular);
+    canvas.write(number(game.lives.into()).as_str(), 13, 17, Align::Left, Weight::Regular);
     if game.is_empty() {
         canvas.write(words.hold, middle, 34, Align::Center, Weight::Regular);
         canvas.write("OK", middle, 34 + LINE, Align::Center, Weight::Bold);
@@ -161,8 +158,8 @@ fn draw_wide_counts(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
 
 fn draw_tall_counts(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
     draw_heart(game, 1, 3, canvas);
-    canvas.write(count(game.lives).as_str(), 11, 2, Align::Left, Weight::Regular);
-    canvas.write(count(game.points).as_str(), canvas.width() - 1, 2, Align::Right, Weight::Bold);
+    canvas.write(number(game.lives.into()).as_str(), 11, 2, Align::Left, Weight::Regular);
+    canvas.write(number(game.points.into()).as_str(), canvas.width() - 1, 2, Align::Right, Weight::Bold);
     if game.is_empty() {
         canvas.write(words.hold_ok, canvas.width() / 2, 4 + LINE, Align::Center, Weight::Regular);
     } else {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_arcade::number;
 use oxiflipper_design::{
     Align, Area, Canvas, Drawing, Ink, LINE, Line, NUMERAL_HEIGHT, Weight, drawing, numerals_width,
 };
@@ -184,16 +185,12 @@ pub const PORTER: Drawing = drawing!(
     "...##...##...#########"
 );
 
-pub fn draw(game: &Game, best: u16, words: &Words, canvas: &mut Canvas<'_>) {
+pub fn draw(game: &Game, best: u32, words: &Words, canvas: &mut Canvas<'_>) {
     if canvas.is_portrait() { draw_tall(game, best, words, canvas) } else { draw_wide(game, best, words, canvas) }
 }
 
-pub fn count(rows: u16) -> Line {
-    Line::from_format(format_args!("{rows}"))
-}
-
 /// The field is as large as the display lets it, with one line over it.
-fn draw_wide(game: &Game, best: u16, words: &Words, canvas: &mut Canvas<'_>) {
+fn draw_wide(game: &Game, best: u32, words: &Words, canvas: &mut Canvas<'_>) {
     let (right, height) = (canvas.width() - 4, canvas.height());
     let line = Line::from_format(format_args!("{}: {}", words.rows, game.rows));
     canvas.write(line.as_str(), 4, 0, Align::Left, Weight::Bold);
@@ -206,10 +203,10 @@ fn draw_wide(game: &Game, best: u16, words: &Words, canvas: &mut Canvas<'_>) {
     draw_field(game, &LARGE, &mut canvas.part(Area::new(4, LINE - 1, right - 4, height - LINE)));
 }
 
-fn draw_tall(game: &Game, best: u16, words: &Words, canvas: &mut Canvas<'_>) {
+fn draw_tall(game: &Game, best: u32, words: &Words, canvas: &mut Canvas<'_>) {
     let (width, height) = (canvas.width(), canvas.height());
     let field = Area::new(2, height - 8 - ROWS as i32 * SMALL.high, 5 * COLUMNS as i32, ROWS as i32 * SMALL.high);
-    let rows = count(game.rows);
+    let rows = number(game.rows.into());
     canvas.write(words.rows, width / 2, 8, Align::Center, Weight::Regular);
     canvas.write_numerals(rows.as_str(), (width - numerals_width(rows.as_str())) / 2, 10 + LINE);
     let line = Line::from_format(format_args!("{}: {best}", words.best));

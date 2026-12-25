@@ -6,18 +6,18 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-mod best;
 mod draw;
 mod game;
 mod words;
 
+use oxiflipper_arcade::{Best, Record, number};
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, step};
+use oxiflipper_files::Kind;
 use oxiflipper_kit::{
     About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
 };
 
-use best::Best;
-use draw::{PORTER, count, draw};
+use draw::{PORTER, draw};
 use game::{Game, Happened, PACE, Way};
 use words::{WORDS, Words};
 
@@ -26,7 +26,7 @@ pub struct HeapDefence {
     state: State,
     /// When the game last made a step.
     stepped: u32,
-    best: Best,
+    best: Record,
     /// Why the best is not on the card.
     trouble: Option<Trouble>,
 }
@@ -62,7 +62,7 @@ impl HeapDefence {
     }
 
     fn keep(&mut self, with: &mut With<'_>) {
-        self.trouble = self.best.keep(with.files, self.game.rows).err();
+        self.trouble = self.best.keep(with.files, self.game.rows.into()).err();
     }
 
     fn play(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
@@ -89,8 +89,8 @@ impl HeapDefence {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
             // Who still plays when the game ends does not begin another one.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
-            Some(Entry::Rows) => show(Row::fact(words.rows, count(self.game.rows).as_str())),
-            Some(Entry::Best) => show(Row::fact(words.best, count(self.best.with(self.game.rows)).as_str())),
+            Some(Entry::Rows) => show(Row::fact(words.rows, number(self.game.rows.into()).as_str())),
+            Some(Entry::Best) => show(Row::fact(words.best, number(self.best.with(self.game.rows.into())).as_str())),
             Some(Entry::NotSaved(trouble)) => {
                 show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
             }
@@ -131,7 +131,13 @@ impl App for HeapDefence {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        Self { game: Game::new(), state: State::Ready, stepped: with.now, best: Best::open(with.files), trouble: None }
+        Self {
+            game: Game::new(),
+            state: State::Ready,
+            stepped: with.now,
+            best: Record::open(FILE, with.files),
+            trouble: None,
+        }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -144,12 +150,13 @@ impl App for HeapDefence {
                 show(&View { action: Some(Action::press(words.play)), ..view });
             }
             State::Playing => {
-                let picture = |canvas: &mut Canvas<'_>| draw(&self.game, self.best.with(self.game.rows), words, canvas);
+                let picture =
+                    |canvas: &mut Canvas<'_>| draw(&self.game, self.best.with(self.game.rows.into()), words, canvas);
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
             State::Over { selected } => {
-                let title = if self.best.is_beaten_by(self.game.rows) { words.new_best } else { words.over };
+                let title = if self.best.is_beaten_by(self.game.rows.into()) { words.new_best } else { words.over };
                 self.show_list(title, selected, language, show);
             }
         }
@@ -171,7 +178,7 @@ impl App for HeapDefence {
             Some(Entry::GoOn) => self.go_on(with),
             Some(Entry::NewGame) => {
                 self.keep(with);
-                self.best.count(self.game.rows);
+                self.best.count(self.game.rows.into());
                 self.game = Game::new();
                 self.go_on(with)
             }
@@ -223,7 +230,8 @@ impl App for HeapDefence {
     }
 }
 
-const BEST: Card = Card::In(&[("best.txt", "Filetype: Oxiflipper Heap Defence Best\nVersion: 1\nRows: 12\n")]);
+const FILE: Best = Best::Ours(&[Kind { name: "Oxiflipper Heap Defence Best", versions: 1..=1, kind: () }]);
+const BEST: Card = Card::In(&[("best.txt", "Filetype: Oxiflipper Heap Defence Best\nVersion: 1\nBest: 12\n")]);
 
 const OK: Step = Step::Press(Key::Ok);
 /// Long enough for a box to fall on who only stands there.

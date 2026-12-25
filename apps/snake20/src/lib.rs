@@ -6,16 +6,16 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-mod best;
 mod draw;
 mod file;
 mod game;
 mod words;
 
+use oxiflipper_arcade::{Best, Record, number};
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, Turn, View, step};
+use oxiflipper_files::Kind;
 use oxiflipper_kit::{About, App, Both, Card, Change, Fault, Group, Language, Origin, Scene, Step, Trouble, With};
 
-use best::Best;
 use draw::draw;
 use file::{Mark, Saved};
 use game::{Game, State as Snake, Stepped, Way};
@@ -40,7 +40,7 @@ pub struct Snake20 {
     /// How long the game took, in milliseconds, until `counted`.
     played: u64,
     counted: u32,
-    best: Best,
+    best: Record,
     /// The game on the card, as the person last saw it. Only this one may go for the one here.
     known: Option<Mark>,
     /// Something is not in the file yet.
@@ -218,10 +218,6 @@ impl Snake20 {
     }
 }
 
-fn number(count: u16) -> Line {
-    Line::from_format(format_args!("{count}"))
-}
-
 impl App for Snake20 {
     const ABOUT: About = About {
         id: "snake20",
@@ -246,7 +242,7 @@ impl App for Snake20 {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut best = Best::open(with.files);
+        let mut best = Record::open(FILE, with.files);
         let (saved, is_endless) = file::read(with.files).unwrap_or_default();
         // One that was over is not begun again a step before its end, as it is in Momentum.
         if let Some(over) = saved.as_ref().filter(|saved| saved.is_over()) {
@@ -375,7 +371,8 @@ impl App for Snake20 {
     }
 }
 
-const BEST: Card = Card::In(&[("best.txt", "Filetype: Oxiflipper Snake 2.0 Best\nVersion: 1\nScore: 42\n")]);
+const FILE: Best = Best::Ours(&[Kind { name: "Oxiflipper Snake 2.0 Best", versions: 1..=1, kind: () }]);
+const BEST: Card = Card::In(&[("best.txt", "Filetype: Oxiflipper Snake 2.0 Best\nVersion: 1\nBest: 42\n")]);
 
 const OK: Step = Step::Press(Key::Ok);
 const UP: Step = Step::Press(Key::Up);

@@ -6,18 +6,18 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-mod best;
 mod draw;
 mod game;
 mod words;
 
+use oxiflipper_arcade::{Best, Record, number};
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, drawing, step};
+use oxiflipper_files::Kind;
 use oxiflipper_kit::{
     About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
 };
 
-use best::Best;
-use draw::{count, draw};
+use draw::draw;
 use game::{Game, PACE, places};
 use words::{WORDS, Words};
 
@@ -26,7 +26,7 @@ pub struct Zombiez {
     state: State,
     /// When the game last made a step.
     stepped: u32,
-    best: Best,
+    best: Record,
     /// Why the best is not on the card.
     trouble: Option<Trouble>,
 }
@@ -72,7 +72,7 @@ impl Zombiez {
     }
 
     fn keep(&mut self, with: &mut With<'_>) {
-        self.trouble = self.best.keep(with.files, self.game.points).err();
+        self.trouble = self.best.keep(with.files, self.game.points.into()).err();
     }
 
     fn play(&mut self, touch: Touch) -> Change {
@@ -92,8 +92,8 @@ impl Zombiez {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
             // Who still shoots when the game ends does not begin another one.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
-            Some(Entry::Zombies) => show(Row::fact(words.zombies, count(self.game.points).as_str())),
-            Some(Entry::Best) => show(Row::fact(words.best, count(self.best.with(self.game.points)).as_str())),
+            Some(Entry::Zombies) => show(Row::fact(words.zombies, number(self.game.points.into()).as_str())),
+            Some(Entry::Best) => show(Row::fact(words.best, number(self.best.with(self.game.points.into())).as_str())),
             Some(Entry::NotSaved(trouble)) => {
                 show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
             }
@@ -135,7 +135,13 @@ impl App for Zombiez {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        Self { game: Game::new(), state: State::Ready, stepped: with.now, best: Best::open(with.files), trouble: None }
+        Self {
+            game: Game::new(),
+            state: State::Ready,
+            stepped: with.now,
+            best: Record::open(FILE, with.files),
+            trouble: None,
+        }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -153,7 +159,7 @@ impl App for Zombiez {
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
             State::Over { selected } => {
-                let title = if self.best.is_beaten_by(self.game.points) { words.new_best } else { words.over };
+                let title = if self.best.is_beaten_by(self.game.points.into()) { words.new_best } else { words.over };
                 self.show_list(title, selected, language, show);
             }
         }
@@ -175,7 +181,7 @@ impl App for Zombiez {
             Some(Entry::GoOn) => self.go_on(with),
             Some(Entry::NewGame) => {
                 self.keep(with);
-                self.best.count(self.game.points);
+                self.best.count(self.game.points.into());
                 self.game = Game::new();
                 self.go_on(with)
             }
@@ -254,7 +260,8 @@ const LARGE: oxiflipper_design::Drawing = drawing!(
     ".....#####....#####.."
 );
 
-const BEST: Card = Card::In(&[("best.txt", "Filetype: Oxiflipper Zombiez Best\nVersion: 1\nZombies: 42\n")]);
+const FILE: Best = Best::Ours(&[Kind { name: "Oxiflipper Zombiez Best", versions: 1..=1, kind: () }]);
+const BEST: Card = Card::In(&[("best.txt", "Filetype: Oxiflipper Zombiez Best\nVersion: 1\nBest: 42\n")]);
 
 const OK: Step = Step::Press(Key::Ok);
 const UP: Step = Step::Hold(Key::Up);

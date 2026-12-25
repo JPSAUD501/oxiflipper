@@ -1633,6 +1633,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2087,6 +2088,7 @@ dependencies = [
 name = "oxiflipper-heap-defence"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-arcade",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
@@ -2449,6 +2451,7 @@ dependencies = [
 name = "oxiflipper-snake20"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-arcade",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
@@ -2613,6 +2616,7 @@ dependencies = [
 name = "oxiflipper-zombiez"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-arcade",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",

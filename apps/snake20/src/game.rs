@@ -118,14 +118,14 @@ impl Game {
     }
 
     /// How many fruits it ate.
-    pub const fn score(&self) -> u16 {
-        (self.length - SHORTEST) as u16
+    pub const fn score(&self) -> u32 {
+        (self.length - SHORTEST) as u32
     }
 
     /// How much of the way to the longest snake it is, in tenths of a percent. Both divisions leave out the rest.
     pub const fn done(&self) -> u32 {
         const MOST: u32 = (LONGEST - SHORTEST) as u32;
-        (self.score() as u32 * 10_000 / MOST + 5) / 10
+        (self.score() * 10_000 / MOST + 5) / 10
     }
 
     pub const fn is_won(&self) -> bool {

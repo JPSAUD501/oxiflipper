@@ -64,8 +64,8 @@ fn a_file_with_no_game_in_it_gives_a_new_one_and_stays_as_it_is() {
 
 #[test]
 fn what_was_not_saved_is_saved_once_there_is_a_card() {
-    const BETTER: &str = "Filetype: Oxiflipper Snake 2.0 Best\nVersion: 1\nScore: 42\n";
-    const ONE: &str = "Filetype: Oxiflipper Snake 2.0 Best\nVersion: 1\nScore: 1\n";
+    const BETTER: &str = "Filetype: Oxiflipper Snake 2.0 Best\nVersion: 1\nBest: 42\n";
+    const ONE: &str = "Filetype: Oxiflipper Snake 2.0 Best\nVersion: 1\nBest: 1\n";
     for (card, kept) in [(Card::In(&[]), ONE), (Card::In(&[("best.txt", BETTER)]), BETTER)] {
         // The last scene has no card, and one fruit is eaten in it.
         let scene = Snake20::SCENES.last().expect("a scene");

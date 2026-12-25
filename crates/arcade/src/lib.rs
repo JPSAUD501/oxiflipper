@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What our small arcade games share: the screen before a game, the pause, the end, the fingers on Left and Right, and
-//! the best on the card. A game is a [`Game`], and [`Arcade`] makes an app of it.
+//! the best on the card. A game is a [`Game`], and [`Arcade`] makes an app of it. One that needs other keys or another
+//! pause is an app of its own, and has its best in a [`Record`].
 
-#![no_std]
+#![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
 mod best;
+mod record;
 mod sides;
 
 use oxiflipper_design::{
@@ -15,6 +17,7 @@ use oxiflipper_design::{
 use oxiflipper_kit::{About, App, Both, Change, Language, Random, Scene, Trouble, With};
 
 pub use best::Best;
+pub use record::Record;
 use sides::Sides;
 
 /// The rules and the picture of a game. Time only comes in steps.
