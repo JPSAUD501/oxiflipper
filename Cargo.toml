@@ -13,10 +13,12 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-client = { path = "crates/client" }
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-files = { path = "crates/files" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
+oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-ui = { path = "crates/ui" }
 # Only for tests, so none of it reaches the device.

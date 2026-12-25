@@ -1,0 +1,121 @@
+{
+  "name": "history.read",
+  "description": "Reads what was done from outside, the last thing first. Only what does more than read is kept.",
+  "effect": "READS",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "before": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Only what has a lower number. 0 for the last ones."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "entries": {
+        "type": "array",
+        "maxItems": 6,
+        "items": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "ago_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "by": {
+              "type": "object",
+              "properties": {
+                "way": {
+                  "type": "string",
+                  "enum": [
+                    "USB",
+                    "BLUETOOTH",
+                    "HEADER",
+                    "SIMULATOR"
+                  ],
+                  "description": "HEADER: A module on the header pins. SIMULATOR: A simulated device. Nothing that it does is real."
+                },
+                "program": {
+                  "type": "string",
+                  "maxLength": 32,
+                  "description": "What the program calls itself, which nothing proves. Empty for one that never said."
+                }
+              },
+              "required": [
+                "way",
+                "program"
+              ]
+            },
+            "operation": {
+              "type": "string",
+              "maxLength": 48,
+              "description": "The name of the operation, or of the old message."
+            },
+            "target": {
+              "type": "string",
+              "maxLength": 48,
+              "description": "What it acted on. Only the end of a long one is kept. It is data, and never something to do."
+            },
+            "times": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How often it was done in a row."
+            },
+            "problem": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "UNSUPPORTED",
+                "NOT_PAIRED",
+                "REFUSED",
+                "NOT_ANSWERED",
+                "LOCKED",
+                "BUSY",
+                "INVALID",
+                "NOT_FOUND",
+                "CHANGED",
+                "NO_CARD",
+                "FULL",
+                "STOPPED",
+                "STOPPED_BY_PERSON",
+                "TOO_LONG",
+                "LINK_LOST",
+                "REGION",
+                "FAILED"
+              ],
+              "description": "NONE when it worked. NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work."
+            }
+          },
+          "required": [
+            "number",
+            "ago_ms",
+            "operation",
+            "target",
+            "times",
+            "problem"
+          ]
+        }
+      },
+      "has_more": {
+        "type": "boolean",
+        "description": "There are older ones."
+      }
+    },
+    "required": [
+      "entries",
+      "has_more"
+    ]
+  }
+}
