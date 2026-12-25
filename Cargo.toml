@@ -18,6 +18,7 @@ oxiflipper-design = { path = "crates/design" }
 oxiflipper-files = { path = "crates/files" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
+oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-signal = { path = "crates/signal" }
