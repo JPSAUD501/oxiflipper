@@ -40,6 +40,7 @@ mod second_core;
 mod secrets;
 mod semaphore;
 mod shared;
+mod signals;
 mod sleep;
 mod speaker;
 mod strip;

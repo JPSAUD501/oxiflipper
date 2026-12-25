@@ -42,6 +42,9 @@ pub fn start() -> (Peripherals, Option<Saved>) {
 
 fn config() -> Config {
     let mut config = Config::default();
+    // It also keeps the cycle counter going while the core sleeps, which a key of 1-Wire and the search for an RFID
+    // reader measure with.
+    config.enable_debug_during_sleep = true;
     let rcc = &mut config.rcc;
     rcc.hse = Some(Hse { freq: Hertz::mhz(32), mode: HseMode::Oscillator, prescaler: HsePrescaler::Div1 });
     // It feeds the converter of the core voltage, and is what the chip wakes up with.

@@ -1966,6 +1966,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-edges"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-expansion"
 version = "0.1.0"
 dependencies = [
@@ -2016,9 +2026,12 @@ dependencies = [
  "oxiflipper-calls",
  "oxiflipper-card",
  "oxiflipper-catalog",
+ "oxiflipper-cc1101",
  "oxiflipper-counter",
  "oxiflipper-design",
+ "oxiflipper-edges",
  "oxiflipper-expansion",
+ "oxiflipper-files",
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
  "oxiflipper-hid",
@@ -2033,6 +2046,7 @@ dependencies = [
  "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
  "oxiflipper-tetris",
  "oxiflipper-turns",
  "oxiflipper-ui",

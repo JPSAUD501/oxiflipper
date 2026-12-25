@@ -15,6 +15,7 @@ device-lint = [
     "--package=oxiflipper-cc1101",
     "--package=oxiflipper-console",
     "--package=oxiflipper-device",
+    "--package=oxiflipper-edges",
     "--package=oxiflipper-expansion",
     "--package=oxiflipper-files",
     "--package=oxiflipper-findmy",

@@ -8,7 +8,7 @@ use cortex_m::{
     asm, interrupt,
     peripheral::{DCB, SCB},
 };
-use embassy_stm32::pac::{FLASH, PWR, RCC, pwr::vals::Lpms, rcc::vals::Sw};
+use embassy_stm32::pac::{DBGMCU, FLASH, PWR, RCC, pwr::vals::Lpms, rcc::vals::Sw};
 
 use crate::{
     calendar,
@@ -66,6 +66,8 @@ fn stop(core: &mut SCB) -> bool {
     while FLASH.acr().read().latency() != 0 {}
     drop(clocks);
 
+    // Embassy keeps the clocks on here for a probe, and none is there now.
+    DBGMCU.cr().modify(|w| w.set_dbg_stop(false));
     PWR.cr1().modify(|w| w.set_lpms(Lpms::Stop2));
     // The other core counts too, and would keep the chip from it as it comes. Once it runs, its stack sets this.
     if !PWR.cr4().read().c2boot() {
