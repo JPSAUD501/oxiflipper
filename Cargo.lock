@@ -1608,6 +1608,7 @@ dependencies = [
  "oxiflipper-game15",
  "oxiflipper-geometry-flip",
  "oxiflipper-heap-defence",
+ "oxiflipper-iconedit",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-key-copier",
  "oxiflipper-kit",
@@ -2158,6 +2159,17 @@ dependencies = [
  "oxiflipper-oracle",
  "proptest",
  "serde",
+]
+
+[[package]]
+name = "oxiflipper-iconedit"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "png",
 ]
 
 [[package]]

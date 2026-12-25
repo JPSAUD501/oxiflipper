@@ -29,6 +29,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_game15::Game15>();
     visit.visit::<oxiflipper_geometry_flip::GeometryFlip>();
     visit.visit::<oxiflipper_heap_defence::HeapDefence>();
+    visit.visit::<oxiflipper_iconedit::IconEdit>();
     visit.visit::<oxiflipper_jetpack_joyride::JetpackJoyride>();
     visit.visit::<oxiflipper_key_copier::KeyCopier>();
     visit.visit::<oxiflipper_multi_converter::MultiConverter>();

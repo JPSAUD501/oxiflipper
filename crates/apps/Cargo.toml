@@ -23,6 +23,7 @@ oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
 oxiflipper-game15 = { path = "../../apps/game15" }
 oxiflipper-geometry-flip = { path = "../../apps/geometry-flip" }
 oxiflipper-heap-defence = { path = "../../apps/heap-defence" }
+oxiflipper-iconedit = { path = "../../apps/iconedit" }
 oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-key-copier = { path = "../../apps/key-copier" }
 oxiflipper-kit.workspace = true
