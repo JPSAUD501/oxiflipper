@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A device on a socket of this computer, for whoever has no Flipper at hand and for the tests of all the rest. A program
+//! talks to it as to a real one. Its keys are not on the socket: only who started it has them.
+
+mod card;
+mod device;
+
+use std::{
+    collections::HashMap,
+    fmt,
+    io::{self, Read, Write},
+    net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
+    str::FromStr,
+    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use oxiflipper_client::Address;
+use oxiflipper_design::Key;
+use oxiflipper_link::SessionId;
+
+pub use device::{Act, Flipper, Notice};
+
+/// How often a device with a clock of its own looks at it.
+const TICK: Duration = Duration::from_millis(40);
+
+/// How the time goes by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clock {
+    Real,
+    /// It stands still until [`Simulator::pass`].
+    ByHand,
+}
+
+/// A device that runs. It is gone when this is dropped.
+pub struct Simulator {
+    port: u16,
+    inputs: Sender<Input>,
+    device: Option<JoinHandle<()>>,
+}
+
+enum Input {
+    Connected(TcpStream),
+    Heard(usize, Vec<u8>),
+    Left(usize),
+    Act(Act),
+    Pass(u64),
+    Show(Sender<String>),
+    End,
+}
+
+impl Simulator {
+    /// On a port that only this computer reaches. 0 is any that is free. It also gives what the person sees, as it happens.
+    pub fn start(port: u16, is_planned: bool, clock: Clock) -> io::Result<(Self, Receiver<Notice>)> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        let port = listener.local_addr()?.port();
+        let (inputs, input) = mpsc::channel();
+        let (notice, notices) = mpsc::channel();
+        let arrived = inputs.clone();
+        // It ends with the program, or with the first one who comes after the device is gone.
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                if arrived.send(Input::Connected(stream)).is_err() {
+                    break;
+                }
+            }
+        });
+        let own = inputs.clone();
+        let device = thread::spawn(move || {
+            // The same port is the same device for a program that was paired with it.
+            let chip = format!("51D000000000{port:04X}");
+            Board { flipper: Flipper::new(chip, is_planned), programs: HashMap::new(), last: 0, own, notice }
+                .run(&input, clock);
+        });
+        Ok((Self { port, inputs, device: Some(device) }, notices))
+    }
+
+    pub const fn address(&self) -> Address {
+        Address::Simulator(self.port)
+    }
+
+    pub fn act(&self, act: Act) {
+        let _ = self.inputs.send(Input::Act(act));
+    }
+
+    /// Lets time go by, in milliseconds, for a device whose clock does not.
+    pub fn pass(&self, time: u64) {
+        let _ = self.inputs.send(Input::Pass(time));
+    }
+
+    /// The display, drawn with letters.
+    pub fn show(&self) -> String {
+        let (answer, picture) = mpsc::channel();
+        let _ = self.inputs.send(Input::Show(answer));
+        picture.recv().unwrap_or_default()
+    }
+}
+
+impl Drop for Simulator {
+    fn drop(&mut self) {
+        let _ = self.inputs.send(Input::End);
+        if let Some(device) = self.device.take() {
+            let _ = device.join();
+        }
+        // Whoever listens hears that nobody is there any more, and gives the port back.
+        let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
+    }
+}
+
+/// The device with its sockets, in the place of the cable.
+struct Board {
+    flipper: Flipper,
+    programs: HashMap<usize, Program>,
+    last: usize,
+    own: Sender<Input>,
+    notice: Sender<Notice>,
+}
+
+struct Program {
+    session: SessionId,
+    stream: TcpStream,
+    /// What the device had no room for yet.
+    waiting: Vec<u8>,
+}
+
+impl Board {
+    fn run(mut self, inputs: &Receiver<Input>, clock: Clock) {
+        let start = Instant::now();
+        let mut by_hand = 0;
+        loop {
+            let input = match clock {
+                Clock::ByHand => inputs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                Clock::Real => inputs.recv_timeout(TICK),
+            };
+            match input {
+                Ok(Input::Connected(stream)) => self.connect(stream),
+                Ok(Input::Heard(number, bytes)) => {
+                    if let Some(program) = self.programs.get_mut(&number) {
+                        program.waiting.extend(bytes);
+                    }
+                }
+                Ok(Input::Left(number)) => self.leave(number),
+                Ok(Input::Act(act)) => {
+                    if matches!(act, Act::Unplug | Act::Restart) {
+                        let numbers: Vec<_> = self.programs.keys().copied().collect();
+                        numbers.into_iter().for_each(|number| self.leave(number));
+                    }
+                    self.flipper.act(act);
+                }
+                Ok(Input::Pass(time)) => by_hand += time,
+                Ok(Input::Show(answer)) => {
+                    let _ = answer.send(self.flipper.picture().as_text());
+                }
+                Ok(Input::End) | Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let now = match clock {
+                Clock::ByHand => by_hand,
+                Clock::Real => start.elapsed().as_millis() as u64,
+            };
+            self.go_on(now);
+        }
+        let numbers: Vec<_> = self.programs.keys().copied().collect();
+        numbers.into_iter().for_each(|number| self.leave(number));
+    }
+
+    fn connect(&mut self, stream: TcpStream) {
+        // The device can have no place for one more, and then the stream closes here.
+        let (Some(session), Ok(mut read)) = (self.flipper.connect(), stream.try_clone()) else { return };
+        let _ = stream.set_nodelay(true);
+        self.last += 1;
+        let number = self.last;
+        self.programs.insert(number, Program { session, stream, waiting: Vec::new() });
+        let own = self.own.clone();
+        thread::spawn(move || {
+            let mut piece = [0; 4096];
+            while let Ok(length @ 1..) = read.read(&mut piece) {
+                if own.send(Input::Heard(number, piece[..length].to_vec())).is_err() {
+                    return;
+                }
+            }
+            let _ = own.send(Input::Left(number));
+        });
+    }
+
+    fn leave(&mut self, number: usize) {
+        if let Some(program) = self.programs.remove(&number) {
+            let _ = program.stream.shutdown(Shutdown::Both);
+            self.flipper.disconnect(program.session);
+        }
+    }
+
+    /// Until nothing goes in or out any more.
+    fn go_on(&mut self, now: u64) {
+        loop {
+            let over = self.flipper.go_on(now);
+            let mut went_on = false;
+            for program in self.programs.values_mut() {
+                let mut room = [0; 4096];
+                let length = self.flipper.take(program.session, &mut room);
+                if length > 0 {
+                    // When it is gone, its reader says so.
+                    let _ = program.stream.write_all(&room[..length]);
+                    went_on = true;
+                }
+                let taken = self.flipper.feed(program.session, &program.waiting);
+                program.waiting.drain(..taken);
+                went_on |= taken > 0;
+            }
+            for session in over {
+                let number = self.programs.iter().find(|(_, program)| program.session == session);
+                if let Some(number) = number.map(|(number, _)| *number) {
+                    self.leave(number);
+                }
+            }
+            for notice in self.flipper.notices() {
+                let _ = self.notice.send(notice);
+            }
+            if !went_on {
+                break;
+            }
+        }
+    }
+}
+
+/// What the person can type where the device was started, and what it does.
+pub const WORDS: [(&str, &str); 13] = [
+    ("yes, no", "answers the question of a program"),
+    ("back", "stops the program that acts, or goes back"),
+    ("up, down, left, right, ok", "presses a key"),
+    ("hold ok, hold back", "holds a key"),
+    ("go on", "lets the programs go on that Back stopped"),
+    ("lock", "locks the device; hold back opens it again"),
+    ("forget", "takes back every pairing"),
+    ("card out, card in", "takes the SD card out, and puts it in again"),
+    ("card full", "leaves no room on the SD card"),
+    ("unplug", "pulls the cable out, and puts it in again"),
+    ("restart", "turns the device off and on again"),
+    ("show", "draws what is on the display"),
+    ("quit", "ends the device"),
+];
+
+impl FromStr for Act {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, ()> {
+        let key = |name: &str| match name {
+            "up" => Ok(Key::Up),
+            "down" => Ok(Key::Down),
+            "left" => Ok(Key::Left),
+            "right" => Ok(Key::Right),
+            "ok" => Ok(Key::Ok),
+            "back" => Ok(Key::Back),
+            _ => Err(()),
+        };
+        Ok(match text {
+            "yes" => Self::Yes,
+            "no" => Self::No,
+            "go on" => Self::LetGoOn,
+            "lock" => Self::Lock,
+            "forget" => Self::Forget,
+            "card out" => Self::TakeCard,
+            "card in" => Self::PutCard,
+            "card full" => Self::FillCard,
+            "unplug" => Self::Unplug,
+            "restart" => Self::Restart,
+            _ => match text.strip_prefix("hold ") {
+                Some(name) => Self::Hold(key(name)?),
+                None => Self::Press(key(text)?),
+            },
+        })
+    }
+}
+
+impl fmt::Display for Notice {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Asks { program, code: Some(code) } => {
+                write!(
+                    to,
+                    "\"{program}\" asks to use this device, and shows {code:04}. Is that what you see there? yes or no"
+                )
+            }
+            Self::Asks { program, code: None } => {
+                write!(to, "A program that calls itself \"{program}\" asks to use this device. yes or no")
+            }
+            Self::AsksNoMore => to.write_str("Nobody asks any more."),
+            Self::Acts(program) if program.is_empty() => to.write_str("Nobody acts any more."),
+            Self::Acts(program) => write!(to, "\"{program}\" acts. back stops it."),
+            Self::Stopped(program) => write!(to, "\"{program}\" was stopped. It can only read until you say: go on"),
+            Self::Started { job, operation } => write!(to, "Job {job} started: {operation}."),
+            Self::Ended { job } => write!(to, "Job {job} ended."),
+        }
+    }
+}

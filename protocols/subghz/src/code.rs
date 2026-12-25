@@ -175,10 +175,9 @@ impl Extra {
             Self::Maker(maker) => {
                 [seed(maker.seed), maker.name.as_ref().map(|name| ("Manufacture", Data::Text(name.as_str())))]
             }
-            // Upstream writes zero when it does not know the seed, and has a field for a remote whose seed is zero.
-            Self::Seed(number) => {
-                [seed(number.or(Some(0))), (*number == Some(0)).then_some(("AllowZeroSeed", Data::Switch(true)))]
-            }
+            // Upstream writes zero when it does not know the seed, and has a field for a remote whose seed is known, which
+            // may be zero too.
+            Self::Seed(number) => [seed(number.or(Some(0))), number.map(|_| ("AllowZeroSeed", Data::Switch(true)))],
             Self::Checksum(sum) => [Some(("CRC", Data::Number((*sum).into()))), None],
             Self::More(more) => [Some(("Data", Data::Number(*more))), None],
             Self::FirstHalf(half) => [Some(("Secplus_packet_1", eight(*half))), None],
@@ -189,7 +188,9 @@ impl Extra {
 }
 
 impl Name {
-    /// In bytes. The longest one that upstream ships has 17.
+    /// In bytes. The longest one that upstream ships has 17. It reads up to 64, but with that every code in the list of
+    /// what was heard would take 33 bytes more. A key with a longer name is an error in its line of the card, where
+    /// whoever wrote it can make it shorter.
     pub const LONGEST: usize = 31;
     /// What a file says when somebody looked for the maker, and no key was the right one.
     pub const UNKNOWN: Self = Self::literal("Unknown");
