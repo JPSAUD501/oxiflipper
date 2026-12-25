@@ -32,7 +32,7 @@ mod things;
 pub use air::{Ear, Emitter, Play};
 pub use card::Card;
 pub use clock::Clock;
-pub use coil::Coil;
+pub use coil::{Coil, Write};
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Battery, Person, Random, Said, Store};
 
@@ -57,7 +57,7 @@ impl Device {
             card: Card::new(),
             ear: Ear::new(),
             emitter: Emitter::new(clock.clone()),
-            coil: Coil::new(),
+            coil: Coil::new(clock.clone()),
             store: Store::new(),
             random: Random::new(),
             person: Person::new(),

@@ -5,7 +5,7 @@
 //! fails here.
 
 use oxiflipper_ports::{self as ports, Blanking, Heard, Late, Loading, Reading};
-use oxiflipper_pretend::{Device, Tasks, run};
+use oxiflipper_pretend::{Device, Tasks, Write, run};
 use oxiflipper_rfid::{Card, Demodulation, Protocol, Reader};
 use oxiflipper_signal::Pulse;
 
@@ -92,8 +92,12 @@ fn a_blank_is_written_as_gaps_and_read_back() {
         }
     });
 
-    tasks.settle();
-    assert_eq!(device.coil.written(), gaps, "the gaps that went out are the write");
+    let length: u32 = gaps.iter().map(|gap| gap.length()).sum();
+    tasks.run_for(&device.clock, u64::from(length / 1000));
+    assert!(device.coil.is_writing(), "the gaps take their time");
+    tasks.run_for(&device.clock, 1);
+    let write = Write { field: Demodulation::Ask.field(), gaps };
+    assert_eq!(device.coil.writes(), [write], "the gaps that went out are the write");
     let pulses: Vec<Pulse> = card.encoder().take(4000).collect();
     for chunk in pulses.chunks(32) {
         device.coil.present(chunk.iter().copied());
@@ -107,22 +111,32 @@ fn a_blank_is_written_as_gaps_and_read_back() {
 }
 
 #[test]
-fn the_device_loads_the_field_for_a_reader() {
+fn the_device_is_a_card_at_the_pace_of_the_reader() {
     let device = Device::new();
     let card = a_card();
-    let pulses: Vec<Pulse> = card.encoder().take(300).collect();
-    device.coil.set_reader(true);
-    let coil = device.coil.clone();
-    let sent = pulses.clone();
-
-    run(async {
+    let mut tasks = Tasks::new();
+    let mut coil = device.coil.clone();
+    let task = tasks.add(async move {
         let permit = Yes;
-        let mut coil = coil;
         let mut loading = Loading::new(&mut coil, &permit);
-        assert!(loading.reader(false).await, "the reader's field is felt");
-        loading.load(&mut sent.into_iter()).await.expect("it kept up");
+        loading.load(&mut card.encoder()).await.expect("it keeps up");
     });
-    assert_eq!(device.coil.loaded(), pulses);
+
+    tasks.run_for(&device.clock, 500);
+    assert!(device.coil.is_loading() && device.coil.loaded().is_empty(), "a card says nothing without a reader");
+
+    device.coil.set_reader(true);
+    tasks.run_for(&device.clock, 1000);
+    let loaded = device.coil.loaded();
+    let length: u32 = loaded.iter().map(|pulse| pulse.length()).sum();
+    assert_eq!(length, 1_000_000, "a second of the reader is a second of the card");
+    let whole = loaded.len() - 1;
+    assert_eq!(loaded[..whole], a_card().encoder().take(whole).collect::<Vec<_>>());
+
+    device.coil.set_reader(false);
+    tasks.run_for(&device.clock, 1000);
+    assert_eq!(device.coil.loaded(), loaded, "nothing goes out once the reader is gone");
+    tasks.drop(task);
     assert!(!device.coil.is_energized(), "the field is let go after it");
 }
 
