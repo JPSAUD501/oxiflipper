@@ -64,6 +64,8 @@ MOMENTUM_SOURCES := \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
+	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
+	applications/services/expansion/expansion_settings.c applications/services/expansion/expansion_worker.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
 	targets/f7/furi_hal/furi_hal_usb_u2f.c \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
@@ -86,12 +88,19 @@ FELICA_AND_TAGS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach 
 	$(foreach side, poller poller_i listener listener_i, \
 	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(family)/*_$(side).c)))) $(OBJECTS)/ours/src/nfc_felica.o
 
+# The Sub-GHz chip, with a pretend one in src/cc1101.c. The drivers of the hardware that the rest of the oracle does without
+# are here, so this is one piece with one door.
+CHIP := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
+	lib/drivers/cc1101 lib/subghz/devices/cc1101_configs applications/drivers/subghz/cc1101_ext/cc1101_ext \
+	applications/main/subghz/helpers/subghz_frequency_analyzer_worker) $(OBJECTS)/ours/src/cc1101.o
+
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
-	$(filter-out src/nfc_base.c src/nfc_felica.c, $(wildcard src/*.c shim/*.c)))
+	$(filter-out src/nfc_base.c src/nfc_felica.c src/cc1101.c, $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_felica.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_felica.o \
+	$(OBJECTS)/cc1101.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -110,6 +119,12 @@ $(OBJECTS)/nfc_felica.o: $(FELICA_AND_TAGS) shim/symbols.txt
 	@ld -r --force-group-allocation -m elf_i386 $(FELICA_AND_TAGS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_felica $@
 
+$(OBJECTS)/cc1101.o: $(CHIP) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(CHIP) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_cc1101 $@
+
+$(OBJECTS)/ours/src/cc1101.o: OURS := -Ishim/cc1101 -I$(MOMENTUM)/lib/drivers $(OURS)
+
 $(OBJECTS)/ours/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(OURS) $(SYSROOT) -MMD -c $< -o $@
@@ -117,6 +132,17 @@ $(OBJECTS)/ours/%.o: %.c Makefile
 $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
+
+# From where the pulses begin, these two drivers are about a timer, whose registers are not here.
+.PRECIOUS: $(OBJECTS)/cc1101/%.c
+$(OBJECTS)/cc1101/%.c: $(MOMENTUM)/%.c Makefile
+	@mkdir -p $(@D)
+	@sed -e '/^volatile uint32_t furi_hal_subghz_capture_delta_duration/,$$d' \
+		-e '/^static void subghz_device_cc1101_ext_capture_ISR/,$$d' $< > $@
+
+$(OBJECTS)/cc1101/%.o: $(OBJECTS)/cc1101/%.c
+	@gcc -Ishim/cc1101 $(THEIRS) -ffile-prefix-map=$(OBJECTS)/cc1101/= $(SYSROOT) -I$(MOMENTUM)/$(*D) \
+		-I$(MOMENTUM)/lib/drivers -MMD -c $< -o $@
 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
@@ -149,4 +175,5 @@ $(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
 $(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
 $(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d) $(FELICA_AND_TAGS:.o=.d)
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d) $(FELICA_AND_TAGS:.o=.d) \
+	$(CHIP:.o=.d)

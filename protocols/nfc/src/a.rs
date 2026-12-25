@@ -263,6 +263,7 @@ impl crate::Choosing for Choosing {
     }
 
     fn is_same(before: &Identity, now: &Identity, was_off: bool) -> bool {
+        // Nobody can tell two phones apart that both made up a new number.
         before.uid == now.uid || was_off && before.uid.is_random() && now.uid.is_random()
     }
 }
