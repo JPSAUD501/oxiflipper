@@ -1832,6 +1832,16 @@ name = "oxiflipper-design"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-edges"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-expansion"
 version = "0.1.0"
 dependencies = [
@@ -1877,12 +1887,16 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "oxiflipper-catalog",
+ "oxiflipper-cc1101",
  "oxiflipper-design",
+ "oxiflipper-edges",
+ "oxiflipper-files",
  "oxiflipper-firmware-modules",
  "oxiflipper-infrared",
  "oxiflipper-modules",
  "oxiflipper-parts",
  "oxiflipper-signal",
+ "oxiflipper-subghz",
  "oxiflipper-turns",
  "oxiflipper-ui",
  "panic-probe",
@@ -1969,11 +1983,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-live"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "serde_json",
+]
+
+[[package]]
 name = "oxiflipper-modules"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-nfc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
  "proptest",
 ]
 
@@ -2113,6 +2147,16 @@ dependencies = [
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
+]
+
+[[package]]
+name = "oxiflipper-st25r3916"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]
@@ -3254,15 +3298,15 @@ dependencies = [
 
 [[package]]
 name = "windows-link"
-version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
-
-[[package]]
-name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
 
 [[package]]
 name = "windows-sys"

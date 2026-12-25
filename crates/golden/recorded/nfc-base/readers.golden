@@ -1,0 +1,930 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[4 bytes]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 0400
+reader: 9320 within 1172
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C within 1172
+card: 08B6DD
+did: DEADBEEF
+then: ok
+
+[7 bytes]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 4400
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 00FE51
+did: 041122334455C2
+then: ok
+
+[10 bytes]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 8400
+reader: 9320 within 1172
+card: 880401028F
+reader: 9370880401028F966E within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 880304058A
+reader: 9570880304058A6242 within 1172
+card: 04DA17
+reader: 9720 within 1172
+card: 0607080900
+reader: 9770060708090089CB within 1172
+card: 00FE51
+did: 04010203040506070809
+then: ok
+
+[nobody there]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: -
+did: 
+then: gone
+
+[half an ATQA]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 04
+did: 
+then: unexpected
+
+[a broken ATQA]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: !
+did: 
+then: gone
+
+[silent after the ATQA]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 0400
+reader: 9320 within 1172
+card: -
+did: 
+then: not chosen
+
+[a number without its check]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 0400
+reader: 9320 within 1172
+card: DEADBEEF
+did: 
+then: not chosen
+
+[a number with a wrong check]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 0400
+reader: 9320 within 1172
+card: DEADBEEF23
+reader: 9370DEADBEEF23308D within 1172
+card: 08B6DD
+did: DEADBEEF
+then: ok
+
+[a SAK that does not come]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 0400
+reader: 9320 within 1172
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C within 1172
+card: -
+did: 
+then: not chosen
+
+[a SAK with a wrong checksum]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 0400
+reader: 9320 within 1172
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C within 1172
+card: 08B6DE
+did: 
+then: not chosen
+
+[a SAK of two bytes]
+type: a
+asked: choose
+reader: 52/7 within 1172
+card: 0400
+reader: 9320 within 1172
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C within 1172
+card: 080060D0
+did: 
+then: not chosen
+
+[a command]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: 029000F109
+did: 9000
+then: ok
+
+[three commands]
+type: a
+asked: choose,ats,send=00A4,send=01,send=02
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: 029000F109
+did: 9000
+then: ok
+reader: 03014125 within 524288
+card: 039100F54A
+did: 9100
+then: ok
+reader: 0202020E within 524288
+card: 029200413A
+did: 9200
+then: ok
+
+[a card that needs time]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: F2038363
+reader: F2038363 within 67108864
+card: F2019140
+reader: F2019140 within 67108864
+card: 029000F109
+did: 9000
+then: ok
+
+[a card that needs 59 times as long]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: F23B48DE
+reader: F23B48DE within 67108864
+card: 029000F109
+did: 9000
+then: ok
+
+[a card that needs 60 times as long]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: F23CF7AA
+did: 
+then: unexpected
+
+[a card that needs no time]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: F2001851
+reader: F2001851 within 67108864
+card: 029000F109
+did: 9000
+then: ok
+
+[an answer in two parts]
+type: a
+asked: choose,ats,send=00A4,send=01
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: 120102F3AF
+did: 
+then: unexpected
+reader: 03014125 within 524288
+card: 0304EC72
+did: 04
+then: ok
+
+[a block that is not the next one]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: 0390002D53
+did: 
+then: unexpected
+
+[a broken answer]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: !
+did: 
+then: gone
+
+[no answer]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: -
+did: 
+then: silent
+
+[an answer with a wrong checksum]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: 0290000000
+did: 
+then: unexpected
+
+[a card that asks for a block again]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: B267C7
+did: 
+then: unexpected
+
+[a card that asks for time, to the other command]
+type: a
+asked: choose,ats,wait=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: F2038363
+reader: F2038363 within 524288
+card: 029000F109
+did: 9000
+then: ok
+
+[a card that is asked if it is there]
+type: a
+asked: choose,ats,send=00A4,presence
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: 029000F109
+did: 9000
+then: ok
+reader: B3EED6 within 524288
+card: A2E6D7
+did: 
+then: ok
+
+[a goodbye]
+type: a
+asked: choose,ats,deselect
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: C2E0B4 within 524288
+card: C2E0B4
+did: 
+then: ok
+
+[an answer of 253 bytes]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 05788071006F7C
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: 025A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A559E
+did: 5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
+then: ok
+
+[a command in two parts]
+type: a
+asked: choose,ats,more=00D60000100001020304050607,send=08090A0B0C0D0E0F10
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 0570807100B799
+did: 
+then: ok
+reader: 1200D60000100001020304050607BB63 within 524288
+card: A2E6D7
+did: 
+then: ok
+reader: 0308090A0B0C0D0E0F10C552 within 524288
+card: 0390002D53
+did: 9000
+then: ok
+
+[a card that says nothing about itself]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 017740
+did: 
+then: ok
+reader: 0200A482F3 within 1620
+card: 029000F109
+did: 9000
+then: ok
+
+[a card that only says how long a frame is]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 0205BD7A
+did: 
+then: ok
+reader: 0200A482F3 within 1620
+card: 029000F109
+did: 9000
+then: ok
+
+[a card without waiting times]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 0458800001ED
+did: 
+then: ok
+reader: 0200A482F3 within 1620
+card: 029000F109
+did: 9000
+then: ok
+
+[a card with 15 as its waiting time]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 0468F0006B9B
+did: 
+then: ok
+reader: 0200A482F3 within 1620
+card: 029000F109
+did: 9000
+then: ok
+
+[a card that wants to be left alone]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 0468780067D9
+did: 
+then: ok
+reader: 0200A482F3 within 524288
+card: 029000F109
+did: 9000
+then: ok
+
+[a card with the longest waiting time]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 0468E000FA0E
+did: 
+then: ok
+reader: 0200A482F3 within 67108864
+card: 029000F109
+did: 9000
+then: ok
+
+[a card with a number and history]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 0A7577810280C1052F2F260B
+did: 
+then: ok
+reader: 0200A482F3 within 1048576
+card: 029000F109
+did: 9000
+then: ok
+
+[an ATS that is too short]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 0578D79F
+did: 
+then: unexpected
+reader: 0200A482F3 within 1620
+card: 029000F109
+did: 9000
+then: ok
+
+[an ATS with a wrong length]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: 0678807100A361
+did: 
+then: unexpected
+reader: 0200A482F3 within 1620
+card: 029000F109
+did: 9000
+then: ok
+
+[an ATS that does not come]
+type: a
+asked: choose,ats,send=00A4
+reader: 52/7 within 1172
+card: 4403
+reader: 9320 within 1172
+card: 88041122BF
+reader: 937088041122BFB3F9 within 1172
+card: 04DA17
+reader: 9520 within 1172
+card: 334455C2E0
+reader: 9570334455C2E05D88 within 1172
+card: 20FC70
+did: 041122334455C2
+then: ok
+reader: E0803173 within 40000
+card: -
+did: 
+then: silent
+reader: 0200A482F3 within 1620
+card: 029000F109
+did: 9000
+then: ok
+
+[type B]
+type: b
+asked: choose
+reader: 0500083973 within 9000
+card: 5011223344010203040081717550
+reader: 1D1122334400080100DB35 within 524288
+card: 0078F0
+did: 11223344
+then: ok
+
+[type B, nobody there]
+type: b
+asked: choose
+reader: 0500083973 within 9000
+card: -
+did: 00000000
+then: silent
+
+[type B, broken]
+type: b
+asked: choose
+reader: 0500083973 within 9000
+card: !
+did: 00000000
+then: gone
+
+[type B with 13 bytes]
+type: b
+asked: choose
+reader: 0500083973 within 9000
+card: 5011223344010203040081710002D4
+did: 00000000
+then: unexpected
+
+[type B that is not chosen]
+type: b
+asked: choose
+reader: 0500083973 within 9000
+card: 5011223344010203040081717550
+reader: 1D1122334400080100DB35 within 524288
+card: -
+did: 11223344
+then: silent
+
+[type B that takes another number]
+type: b
+asked: choose
+reader: 0500083973 within 9000
+card: 5011223344010203040081717550
+reader: 1D1122334400080100DB35 within 524288
+card: 01F1E1
+did: 11223344
+then: unexpected
+
+[type B that says how long a chain can be]
+type: b
+asked: choose
+reader: 0500083973 within 9000
+card: 5011223344010203040081717550
+reader: 1D1122334400080100DB35 within 524288
+card: 30FBC1
+did: 11223344
+then: unexpected
+
+[type B, two commands]
+type: b
+asked: choose,send=00A4,send=01
+reader: 0500083973 within 9000
+card: 5011223344010203040081717550
+reader: 1D1122334400080100DB35 within 524288
+card: 0078F0
+did: 11223344
+then: ok
+reader: 0200A45A90 within 524288
+card: 029000296A
+did: 9000
+then: ok
+reader: 0301A634 within 524288
+card: 0391002D29
+did: 9100
+then: ok
+
+[type B that needs time]
+type: b
+asked: choose,send=00A4
+reader: 0500083973 within 9000
+card: 5011223344010203040081717550
+reader: 1D1122334400080100DB35 within 524288
+card: 0078F0
+did: 11223344
+then: ok
+reader: 0200A45A90 within 524288
+card: F2017651
+did: 
+then: unexpected
+
+[type B, a goodbye]
+type: b
+asked: choose,halt
+reader: 0500083973 within 9000
+card: 5011223344010203040081717550
+reader: 1D1122334400080100DB35 within 524288
+card: 0078F0
+did: 11223344
+then: ok
+reader: 5011223344664B within 9000
+card: 0078F0
+did: 
+then: ok

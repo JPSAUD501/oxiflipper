@@ -4,7 +4,7 @@
 # stays out of this repository, in ~/.cache/oxiflipper/emulator or where OXIFLIPPER_EMULATOR says. Run it again after a
 # change to the revision or to a patch. See docs/architecture/emulator.md.
 #
-# --unassumed builds a second one beside it, without the only patch that assumes how the chip behaves. What holds in one
+# --unassumed builds a second one beside it, without the patch that assumes how LPTIM1 keeps the time. What holds in one
 # and not in the other rests on that patch. Its name is short because the path of a socket has at most 107 bytes.
 set -eu
 
