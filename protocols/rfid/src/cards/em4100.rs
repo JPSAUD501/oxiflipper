@@ -15,6 +15,10 @@ pub enum Clock {
     Rf16,
 }
 
+/// What the keys of Electra that are known send behind the EM4100 part. The first two bytes are what the door looks at,
+/// and the third one fills the rest, for whoever makes a key from its number.
+pub const ELECTRA_ENDINGS: [[u8; 3]; 3] = [[0x7E, 0x71, 0xAA], [0x7E, 0x71, 0x00], [0x00, 0x30, 0xAA]];
+
 /// The numbers that are printed on these cards are parts of the same 40 bits, and which part differs between shops.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Em4100 {

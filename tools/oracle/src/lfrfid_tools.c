@@ -55,6 +55,7 @@ void __furi_critical_exit(__FuriCriticalInfo info) {
 }
 
 static void t5577(Words* words) {
+    uint8_t page = next_number_between(words, 0, 1);
     LFRFIDT5577 image = {.mask = next_number_between(words, 0, UINT8_MAX)};
     uint8_t password[4];
     size_t password_size = next_hex(words, password, sizeof(password));
@@ -62,7 +63,7 @@ static void t5577(Words* words) {
         image.block[i] = next_number_between(words, 0, UINT32_MAX);
     }
     uint32_t number = password[0] << 24 | password[1] << 16 | password[2] << 8 | password[3];
-    t5577_write_with_mask(&image, 0, password_size, password_size ? number : 0);
+    t5577_write_with_mask(&image, page, password_size, password_size ? number : 0);
     put_pulses("field", &field);
 }
 
@@ -73,6 +74,64 @@ static void em4305(Words* words) {
     }
     em4305_write(&image);
     put_pulses("field", &field);
+}
+
+// What each setting is in the word that has them all. Most of them no protocol uses.
+static void settings(void) {
+#define PUT(name) put_number(#name, name)
+    PUT(LFRFID_T5577_POR_DELAY);
+    PUT(LFRFID_T5577_ST_TERMINATOR);
+    PUT(LFRFID_T5577_PWD);
+    PUT(LFRFID_T5577_AOR);
+    PUT(LFRFID_T5577_PSKCF_RF_2);
+    PUT(LFRFID_T5577_PSKCF_RF_4);
+    PUT(LFRFID_T5577_PSKCF_RF_8);
+    PUT(LFRFID_T5577_MODULATION_DIRECT);
+    PUT(LFRFID_T5577_MODULATION_PSK1);
+    PUT(LFRFID_T5577_MODULATION_PSK2);
+    PUT(LFRFID_T5577_MODULATION_PSK3);
+    PUT(LFRFID_T5577_MODULATION_FSK1);
+    PUT(LFRFID_T5577_MODULATION_FSK2);
+    PUT(LFRFID_T5577_MODULATION_FSK1a);
+    PUT(LFRFID_T5577_MODULATION_FSK2a);
+    PUT(LFRFID_T5577_MODULATION_MANCHESTER);
+    PUT(LFRFID_T5577_MODULATION_BIPHASE);
+    PUT(LFRFID_T5577_MODULATION_DIPHASE);
+    PUT(LFRFID_T5577_BITRATE_RF_8);
+    PUT(LFRFID_T5577_BITRATE_RF_16);
+    PUT(LFRFID_T5577_BITRATE_RF_32);
+    PUT(LFRFID_T5577_BITRATE_RF_40);
+    PUT(LFRFID_T5577_BITRATE_RF_50);
+    PUT(LFRFID_T5577_BITRATE_RF_64);
+    PUT(LFRFID_T5577_BITRATE_RF_100);
+    PUT(LFRFID_T5577_BITRATE_RF_128);
+    PUT(EM4x05_SET_BITRATE(8));
+    PUT(EM4x05_SET_BITRATE(16));
+    PUT(EM4x05_SET_BITRATE(32));
+    PUT(EM4x05_SET_BITRATE(40));
+    PUT(EM4x05_SET_BITRATE(64));
+    PUT(EM4x05_MODULATION_NRZ);
+    PUT(EM4x05_MODULATION_MANCHESTER);
+    PUT(EM4x05_MODULATION_BIPHASE);
+    PUT(EM4x05_MODULATION_MILLER);
+    PUT(EM4x05_MODULATION_PSK1);
+    PUT(EM4x05_MODULATION_PSK2);
+    PUT(EM4x05_MODULATION_PSK3);
+    PUT(EM4x05_MODULATION_FSK1);
+    PUT(EM4x05_MODULATION_FSK2);
+    PUT(EM4x05_PSK_RF_2);
+    PUT(EM4x05_PSK_RF_4);
+    PUT(EM4x05_PSK_RF_8);
+    PUT(EM4x05_READ_LOGIN_REQ);
+    PUT(EM4x05_READ_HK_LOGIN_REQ);
+    PUT(EM4x05_WRITE_LOGIN_REQ);
+    PUT(EM4x05_WRITE_HK_LOGIN_REQ);
+    PUT(EM4x05_READ_AFTER_WRITE);
+    PUT(EM4x05_DISABLE_ALLOWED);
+    PUT(EM4x05_READER_TALK_FIRST);
+    PUT(EM4x05_INVERT);
+    PUT(EM4x05_PIGEON);
+#undef PUT
 }
 
 static void open_raw(Words* words) {
@@ -137,6 +196,8 @@ void answer_lfrfid_tools(Words* words) {
         t5577(words);
     } else if(strcmp(question, "em4305") == 0) {
         em4305(words);
+    } else if(strcmp(question, "settings") == 0) {
+        settings();
     } else if(strcmp(question, "open_raw") == 0) {
         open_raw(words);
     } else if(strcmp(question, "save_raw") == 0) {

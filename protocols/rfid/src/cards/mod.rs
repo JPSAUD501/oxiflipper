@@ -14,7 +14,7 @@ use crate::code::Code;
 
 pub use ask::{Gallagher, InstaFob, Noralsy, PacStanley, RadioKey, RadioKeyLength, Viking};
 pub use biphase::{FdxB, GProx2, Jablotron, Temperature};
-pub use em4100::{Clock, Em4100};
+pub use em4100::{Clock, ELECTRA_ENDINGS, Em4100};
 pub use fsk::{Awid, IoProx, Pyramid};
 pub use hid::{FdxA, H10301, HidExtended, HidProx, Paradox};
 pub use psk::{Idteck, Indala26, Keri, KeriNumbers, Nexwatch, NexwatchKind};

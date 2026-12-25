@@ -3,7 +3,8 @@
 //! The field while a blank is written, against that of Momentum for the same blocks.
 
 use oxiflipper_golden::{Golden, pack_pulses};
-use oxiflipper_rfid::{Progress, Writing, t5577};
+use oxiflipper_rfid::t5577::{Page, PskCarrier};
+use oxiflipper_rfid::{Progress, Writing, em4305, t5577};
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::card;
@@ -97,6 +98,102 @@ fn an_em4305_is_written() {
     }
     let image = card(CARD).em4305().expect("the chip sends it");
     assert_eq!(field(image.write()), pack_pulses(&expected));
+}
+
+#[test]
+fn one_block_of_the_second_page_is_written() {
+    let golden = oxiflipper_golden::open("lfrfid_tools/t5577");
+    let write = |page, at, is_locked| t5577::write_block(page, at, 0x89AB_CDEF, is_locked, OLD).map(field);
+    assert_eq!(write(Page::Second, 3, false), Some(blocks(&golden, &["3 89ABCDEF of page 1 with 12345678"])));
+    assert_ne!(write(Page::Second, 3, true), write(Page::Second, 3, false));
+    assert_eq!(write(Page::Second, 4, false), None);
+}
+
+/// What no protocol uses, and a person may want for a reader that nobody knows.
+#[test]
+fn a_chip_can_be_set_to_all_that_it_has() {
+    let golden = oxiflipper_golden::open("lfrfid_tools/settings");
+    let bits = |name: &str| u32::from_str_radix(golden.cases()[0].get(name), 16).expect("it is hex");
+
+    use t5577::{Config, Modulation, Rate};
+    let block = |config| t5577::Image::new(config, &[0; 2]).expect("the chip has it").blocks()[0] & !(2 << 5);
+    let plain = Config::new(Modulation::Direct, Rate::Rf8);
+    for (name, modulation) in [
+        ("DIRECT", Modulation::Direct),
+        ("PSK1", Modulation::Psk1),
+        ("PSK2", Modulation::Psk2),
+        ("PSK3", Modulation::Psk3),
+        ("FSK1", Modulation::Fsk1),
+        ("FSK2", Modulation::Fsk2),
+        ("FSK1a", Modulation::Fsk1a),
+        ("FSK2a", Modulation::Fsk2a),
+        ("MANCHESTER", Modulation::Manchester),
+        ("BIPHASE", Modulation::Biphase),
+        ("DIPHASE", Modulation::Diphase),
+    ] {
+        assert_eq!(block(Config { modulation, ..plain }), bits(&format!("LFRFID_T5577_MODULATION_{name}")), "{name}");
+    }
+    for (name, rate) in [
+        ("8", Rate::Rf8),
+        ("16", Rate::Rf16),
+        ("32", Rate::Rf32),
+        ("40", Rate::Rf40),
+        ("50", Rate::Rf50),
+        ("64", Rate::Rf64),
+        ("100", Rate::Rf100),
+        ("128", Rate::Rf128),
+    ] {
+        assert_eq!(block(Config { rate, ..plain }), bits(&format!("LFRFID_T5577_BITRATE_RF_{name}")), "RF/{name}");
+    }
+    for (name, carrier) in [("2", PskCarrier::Rf2), ("4", PskCarrier::Rf4), ("8", PskCarrier::Rf8)] {
+        assert_eq!(block(Config { carrier, ..plain }), bits(&format!("LFRFID_T5577_PSKCF_RF_{name}")), "RF/{name}");
+    }
+    assert_eq!(block(Config { waits_for_password: true, ..plain }), bits("LFRFID_T5577_AOR"));
+    assert_eq!(block(Config { has_terminator: true, ..plain }), bits("LFRFID_T5577_ST_TERMINATOR"));
+    assert_eq!(block(Config { starts_late: true, ..plain }), bits("LFRFID_T5577_POR_DELAY"));
+    assert!(t5577::Image::new(Config { rate: Rate::Extended(33), ..plain }, &[0; 2]).is_none());
+    assert!(t5577::Image::new(plain, &[0; 8]).is_none());
+
+    use em4305::{Config as EmConfig, Modulation as EmModulation, Rate as EmRate};
+    let word = |config| {
+        let image = em4305::Image::new(config, &[0; 2]).expect("the chip has it");
+        image.words().find(|(at, _)| *at == 4).expect("it is the one that says it").1 & !(6 << 14)
+    };
+    let plain = EmConfig::new(EmModulation::Direct, EmRate::Rf8);
+    let start = bits("EM4x05_SET_BITRATE(8)");
+    for (name, modulation) in [
+        ("NRZ", EmModulation::Direct),
+        ("MANCHESTER", EmModulation::Manchester),
+        ("BIPHASE", EmModulation::Biphase),
+        ("MILLER", EmModulation::Miller),
+        ("PSK1", EmModulation::Psk1),
+        ("PSK2", EmModulation::Psk2),
+        ("PSK3", EmModulation::Psk3),
+        ("FSK1", EmModulation::Fsk1),
+        ("FSK2", EmModulation::Fsk2),
+    ] {
+        let right = start | bits(&format!("EM4x05_MODULATION_{name}"));
+        assert_eq!(word(EmConfig { modulation, ..plain }), right, "{name}");
+    }
+    for rate in [EmRate::Rf8, EmRate::Rf16, EmRate::Rf32, EmRate::Rf40, EmRate::Rf64] {
+        assert_eq!(word(EmConfig { rate, ..plain }), bits(&format!("EM4x05_SET_BITRATE({})", rate as u8)), "{rate:?}");
+    }
+    for (name, carrier) in [("2", PskCarrier::Rf2), ("4", PskCarrier::Rf4), ("8", PskCarrier::Rf8)] {
+        assert_eq!(word(EmConfig { carrier, ..plain }), start | bits(&format!("EM4x05_PSK_RF_{name}")), "RF/{name}");
+    }
+    for (name, config) in [
+        ("READ_LOGIN_REQ", EmConfig { locks_reading: true, ..plain }),
+        ("READ_HK_LOGIN_REQ", EmConfig { locks_reading_system: true, ..plain }),
+        ("WRITE_LOGIN_REQ", EmConfig { locks_writing: true, ..plain }),
+        ("WRITE_HK_LOGIN_REQ", EmConfig { locks_writing_system: true, ..plain }),
+        ("READ_AFTER_WRITE", EmConfig { shows_what_was_written: true, ..plain }),
+        ("DISABLE_ALLOWED", EmConfig { can_be_disabled: true, ..plain }),
+        ("READER_TALK_FIRST", EmConfig { waits_for_reader: true, ..plain }),
+        ("INVERT", EmConfig { is_inverted: true, ..plain }),
+        ("PIGEON", EmConfig { is_for_pigeons: true, ..plain }),
+    ] {
+        assert_eq!(word(config), start | bits(&format!("EM4x05_{name}")), "{name}");
+    }
 }
 
 #[test]

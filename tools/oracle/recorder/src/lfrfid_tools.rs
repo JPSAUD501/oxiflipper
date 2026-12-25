@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::BTreeMap;
+
 use oxiflipper_golden::{Case, pack_pulses, quote};
 use serde::Deserialize;
 
@@ -28,40 +30,52 @@ struct Saved {
 pub fn record(oracle: &mut Oracle, book: &mut Book) {
     book.write("lfrfid_tools/t5577", t5577(oracle));
     book.write("lfrfid_tools/em4305", em4305(oracle));
+    book.write("lfrfid_tools/settings", settings(oracle));
     book.write("lfrfid_tools/raw", raw(oracle));
 }
 
 /// The field while one block, or one word, is written. The first block of the card EM4100 5800856402 is here as it is and
 /// with a password, and its others, and the block of the password.
 fn t5577(oracle: &mut Oracle) -> Vec<Case> {
-    const WRITES: [(usize, u32, Option<u32>); 12] = [
-        (0, 0x0014_8040, None),
-        (0, 0x0014_8050, None),
-        (1, 0xFFAA_2004, None),
-        (2, 0x54C4_80A0, None),
-        (7, 0x1234_5678, None),
-        (0, 0x0014_8040, Some(0)),
-        (0, 0x0014_8050, Some(0x1234_5678)),
-        (0, 0x0014_8050, Some(0xCAFE_BABE)),
-        (1, 0xFFAA_2004, Some(0x1234_5678)),
-        (2, 0x54C4_80A0, Some(0x1234_5678)),
-        (7, 0xCAFE_BABE, Some(0x1234_5678)),
-        (7, 0, Some(0x1234_5678)),
+    const WRITES: [(usize, usize, u32, Option<u32>); 13] = [
+        (0, 0, 0x0014_8040, None),
+        (0, 0, 0x0014_8050, None),
+        (0, 1, 0xFFAA_2004, None),
+        (0, 2, 0x54C4_80A0, None),
+        (0, 7, 0x1234_5678, None),
+        (0, 0, 0x0014_8040, Some(0)),
+        (0, 0, 0x0014_8050, Some(0x1234_5678)),
+        (0, 0, 0x0014_8050, Some(0xCAFE_BABE)),
+        (0, 1, 0xFFAA_2004, Some(0x1234_5678)),
+        (0, 2, 0x54C4_80A0, Some(0x1234_5678)),
+        (0, 7, 0xCAFE_BABE, Some(0x1234_5678)),
+        (0, 7, 0, Some(0x1234_5678)),
+        (1, 3, 0x89AB_CDEF, Some(0x1234_5678)),
     ];
     let mut cases = Vec::new();
-    for (at, data, password) in WRITES {
+    for (page, at, data, password) in WRITES {
         let mut blocks = [0; 8];
         blocks[at] = data;
         let word = password.map_or("\"\"".to_owned(), |password| format!("{password:08X}"));
         let question =
-            format!("lfrfid_tools t5577 {} {word} {}", 1 << at, blocks.map(|block| block.to_string()).join(" "));
+            format!("lfrfid_tools t5577 {page} {} {word} {}", 1 << at, blocks.map(|block| block.to_string()).join(" "));
         let Ok(written) = oracle.ask::<Written>(&question) else { continue };
-        let name = format!("{at} {data:08X}");
+        let name = format!("{at} {data:08X}{}", if page == 1 { " of page 1" } else { "" });
         let mut case = Case::new(password.map_or(name.clone(), |password| format!("{name} with {password:08X}")));
         case.add("field", pack_pulses(&written.field));
         cases.push(case);
     }
     cases
+}
+
+/// The bits of every setting in the word that has them all, by the name that Momentum gives it.
+fn settings(oracle: &mut Oracle) -> Vec<Case> {
+    let Ok(settings) = oracle.ask::<BTreeMap<String, u32>>("lfrfid_tools settings") else { return Vec::new() };
+    let mut case = Case::new("bits");
+    for (name, bits) in settings {
+        case.add(&name, format!("{bits:08X}"));
+    }
+    vec![case]
 }
 
 fn em4305(oracle: &mut Oracle) -> Vec<Case> {

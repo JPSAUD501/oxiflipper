@@ -8,15 +8,105 @@
 use oxiflipper_signal::Pulse;
 
 use crate::code::{Line, even_parity};
+use crate::t5577::PskCarrier;
 use crate::{CYCLE, Card, Protocol};
 
 /// The word that says how the card sends. Those that it sends come right after it.
 const CONFIG: u8 = 4;
-/// As many as the longest card that can be written needs.
-const DATA: usize = 4;
+/// How many words come after it that a chip sends. The last two of the sixteen say which ones are locked.
+const DATA: usize = 9;
 
-const MANCHESTER: u32 = 0x40;
-const BIPHASE: u32 = 0x80;
+/// How a chip sends and what it asks for, which is what word 4 says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Config {
+    pub modulation: Modulation,
+    pub rate: Rate,
+    pub carrier: PskCarrier,
+    /// Wants the password before it shows a word when it is asked for one. What it sends by itself, everybody hears.
+    pub locks_reading: bool,
+    /// The same for the words that are not data.
+    pub locks_reading_system: bool,
+    /// Wants the password before it takes a word.
+    pub locks_writing: bool,
+    /// The same for the words that are not data.
+    pub locks_writing_system: bool,
+    /// Sends a word after it was written.
+    pub shows_what_was_written: bool,
+    /// Obeys the command to go silent.
+    pub can_be_disabled: bool,
+    /// Sends nothing by itself.
+    pub waits_for_reader: bool,
+    pub is_inverted: bool,
+    /// Says who made it before what it sends, which readers for pigeons want.
+    pub is_for_pigeons: bool,
+}
+
+/// The chip in cheap tags has the first three. The others are in relatives of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Modulation {
+    Direct,
+    Manchester,
+    /// A one stays at its level, and a zero is split.
+    Biphase,
+    Miller,
+    Psk1,
+    Psk2,
+    Psk3,
+    Fsk1 = 8,
+    Fsk2,
+}
+
+/// How many cycles a bit takes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Rate {
+    Rf8 = 8,
+    Rf16 = 16,
+    Rf32 = 32,
+    /// Only the chips with a large capacitor inside (330 pF) have it.
+    Rf40 = 40,
+    Rf64 = 64,
+}
+
+impl Config {
+    pub const fn new(modulation: Modulation, rate: Rate) -> Self {
+        Self {
+            modulation,
+            rate,
+            carrier: PskCarrier::Rf2,
+            locks_reading: false,
+            locks_reading_system: false,
+            locks_writing: false,
+            locks_writing_system: false,
+            shows_what_was_written: false,
+            can_be_disabled: false,
+            waits_for_reader: false,
+            is_inverted: false,
+            is_for_pigeons: false,
+        }
+    }
+
+    fn word(self, last: u8) -> u32 {
+        let flags = [
+            self.locks_reading,
+            self.locks_reading_system,
+            self.locks_writing,
+            self.locks_writing_system,
+            self.shows_what_was_written,
+            self.can_be_disabled,
+            self.waits_for_reader,
+            self.is_inverted,
+            self.is_for_pigeons,
+        ];
+        let flags = flags.into_iter().rev().fold(0, |flags, flag| flags << 1 | u32::from(flag));
+        flags << 18
+            | u32::from(last) << 14
+            | (self.carrier as u32) << 10
+            | (self.modulation as u32) << 6
+            | (self.rate as u32 / 2 - 1)
+    }
+}
 
 /// What a blank keeps to be a card.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,25 +123,36 @@ impl Card {
         let modulation = match line {
             // The chip has no way to mark where the code starts, which the readers of these two may look for.
             _ if matches!(self.protocol(), Protocol::Noralsy | Protocol::InstaFob) => return None,
-            Line::Manchester { .. } => MANCHESTER,
-            Line::Biphase { .. } => BIPHASE,
+            Line::Manchester { .. } => Modulation::Manchester,
+            Line::Biphase { .. } => Modulation::Biphase,
             _ => return None,
         };
         self.as_heard()?;
-        let count = self.round() / 32;
-        let config = modulation | (line.cycles() / 2 - 1) | u32::from(CONFIG + count) << 14;
+        let rate = match line.cycles() {
+            16 => Rate::Rf16,
+            32 => Rate::Rf32,
+            40 => Rate::Rf40,
+            _ => Rate::Rf64,
+        };
         let code = self.code();
-        let mut data = [0; DATA];
-        for (index, word) in data[..count.into()].iter_mut().enumerate() {
+        let data: [u32; 4] = core::array::from_fn(|index| {
             // The lowest bit is the first one sent, and the chip splits the zeros.
             let bits = code.word(index).reverse_bits();
-            *word = if matches!(line, Line::Biphase { split: true, .. }) { !bits } else { bits };
-        }
-        Some(Image { config, data, count })
+            if matches!(line, Line::Biphase { split: true, .. }) { !bits } else { bits }
+        });
+        Image::new(Config::new(modulation, rate), &data[..usize::from(self.round() / 32)])
     }
 }
 
 impl Image {
+    /// A chip that sends these words, whoever understands them. None for more than nine of them, and for none.
+    pub fn new(config: Config, data: &[u32]) -> Option<Self> {
+        let mut image = Self { config: 0, data: [0; DATA], count: data.len() as u8 };
+        image.data.get_mut(..data.len())?.copy_from_slice(data);
+        image.config = config.word(CONFIG + image.count);
+        (image.count > 0).then_some(image)
+    }
+
     /// Each word and its place, in the order in which they are written. The one that says how to send is the last, as for
     /// the [T5577](crate::t5577::Image::write).
     pub fn words(&self) -> impl Iterator<Item = (u8, u32)> {

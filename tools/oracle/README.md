@@ -39,8 +39,9 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid show NAME DATA [imperial]` | the texts that a person reads |
 | `lfrfid write NAME DATA` | the words that go into a blank T5577 and a blank EM4305 |
 | `lfrfid protocols`, `lfrfid file FILE` | as for infrared, with `.rfid` files |
-| `lfrfid_tools t5577 MASK PASSWORD BLOCKS...` | the field while the blocks of the mask are written. A password of `""` is none |
+| `lfrfid_tools t5577 PAGE MASK PASSWORD BLOCKS...` | the field while the blocks of the mask are written. A password of `""` is none |
 | `lfrfid_tools em4305 MASK WORDS...` | the same for an EM4305 |
+| `lfrfid_tools settings` | the bits of each setting of both chips |
 | `lfrfid_tools open_raw FILE` | what a recording (`.ask.raw`, `.psk.raw`) has: each time that the signal is high, and that with the low one after it |
 | `lfrfid_tools save_raw FREQUENCY WAVES...` | a recording of those |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
@@ -99,6 +100,7 @@ and one digit per pulse that says which value it is.
   except inside of files.
 - **`lfrfid_tools/t5577`** and **`lfrfid_tools/em4305`**: the name is the place, the data and the password. `field` is for
   how many microseconds the field is on, and below zero for how many it is off.
+- **`lfrfid_tools/settings`**: the bits of each setting of a T5577 and an EM4305, in the word that has all of them.
 - **`lfrfid_tools/raw`**: the bytes of a recording, and its `waves` until the end or the first error. The writer of these
   files drops the last buffer when a person stops it. In the ones here that buffer is there.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.

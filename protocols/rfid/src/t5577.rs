@@ -14,15 +14,98 @@ const BLOCKS: usize = 8;
 /// The block with the password. It is one like the others when the card has none.
 const PASSWORD: usize = 7;
 
-const HAS_TERMINATOR: u32 = 1 << 3;
 const HAS_PASSWORD: u32 = 1 << 4;
-const PSK1: u32 = 0x1000;
-const FSK2A: u32 = 0x7000;
-const MANCHESTER: u32 = 0x8000;
-const BIPHASE: u32 = 0x1_0000;
-const DIPHASE: u32 = 0x1_8000;
-/// Keri uses this mode of the chip, which also wants a certain key in the highest bits.
-const EXTENDED: u32 = 0x6002_0000;
+
+/// How a chip sends, which is what its first block says. The password is not here, because it has to come together with
+/// the block that holds it: see [`Image::write`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Config {
+    pub modulation: Modulation,
+    pub rate: Rate,
+    pub carrier: PskCarrier,
+    /// Sends nothing until it is given its password.
+    pub waits_for_password: bool,
+    /// Marks where the code starts with pulses that are no bits.
+    pub has_terminator: bool,
+    /// Waits a little after the field is there.
+    pub starts_late: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Modulation {
+    Direct,
+    Psk1,
+    Psk2,
+    Psk3,
+    Fsk1,
+    Fsk2,
+    Fsk1a,
+    Fsk2a,
+    Manchester,
+    Biphase = 0x10,
+    /// Biphase with all bits turned around.
+    Diphase = 0x18,
+}
+
+/// How many cycles a bit takes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rate {
+    Rf8,
+    Rf16,
+    Rf32,
+    Rf40,
+    Rf50,
+    Rf64,
+    Rf100,
+    Rf128,
+    /// Any even number from 2 to 128. The chip has a mode of its own for it, which Keri uses.
+    Extended(u8),
+}
+
+/// How many cycles a wave takes whose phase tells the bits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum PskCarrier {
+    Rf2,
+    Rf4,
+    Rf8,
+}
+
+impl Config {
+    pub const fn new(modulation: Modulation, rate: Rate) -> Self {
+        let carrier = PskCarrier::Rf2;
+        Self { modulation, rate, carrier, waits_for_password: false, has_terminator: false, starts_late: false }
+    }
+
+    const fn block(self, count: u8) -> Option<u32> {
+        /// The mode, and the key in the highest bits without which the chip does not take it.
+        const EXTENDED: u32 = 0x6002_0000;
+
+        let rate = match self.rate {
+            Rate::Rf8 => 0,
+            Rate::Rf16 => 1,
+            Rate::Rf32 => 2,
+            Rate::Rf40 => 3,
+            Rate::Rf50 => 4,
+            Rate::Rf64 => 5,
+            Rate::Rf100 => 6,
+            Rate::Rf128 => 7,
+            Rate::Extended(cycles) if cycles >= 2 && cycles <= 128 && cycles % 2 == 0 => cycles as u32 / 2 - 1,
+            Rate::Extended(_) => return None,
+        };
+        let mode = if matches!(self.rate, Rate::Extended(_)) { EXTENDED } else { 0 };
+        Some(
+            mode | rate << 18
+                | (self.modulation as u32) << 12
+                | (self.carrier as u32) << 10
+                | (self.waits_for_password as u32) << 9
+                | (count as u32) << 5
+                | (self.has_terminator as u32) << 3
+                | self.starts_late as u32,
+        )
+    }
+}
 
 /// What a blank keeps to be a card: how it sends, and then the bits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,40 +123,44 @@ impl Card {
     pub fn t5577(&self) -> Option<Image> {
         self.as_heard()?;
         let code = self.code();
-        let count = self.round() / 32;
-        let mut blocks = [0; BLOCKS];
-        blocks[0] = self.config() | u32::from(count) << 5;
-        for (index, block) in blocks[1..=count.into()].iter_mut().enumerate() {
-            *block = code.word(index);
-        }
-        Some(Image { blocks, count: count + 1 })
+        let data: [u32; PASSWORD] = core::array::from_fn(|index| code.word(index));
+        Image::new(self.config(), &data[..usize::from(self.round() / 32)])
     }
 
-    fn config(&self) -> u32 {
+    fn config(&self) -> Config {
         let line = self.protocol().shape().line;
         let modulation = match line {
-            Line::Manchester { .. } => MANCHESTER,
-            Line::Biphase { split: true, .. } => BIPHASE,
-            Line::Biphase { split: false, .. } => DIPHASE,
-            Line::Fsk { .. } => FSK2A,
-            Line::Psk => PSK1,
-            Line::Direct { .. } => 0,
+            Line::Manchester { .. } => Modulation::Manchester,
+            Line::Biphase { split: true, .. } => Modulation::Biphase,
+            Line::Biphase { split: false, .. } => Modulation::Diphase,
+            Line::Fsk { .. } => Modulation::Fsk2a,
+            Line::Psk => Modulation::Psk1,
+            Line::Direct { .. } => Modulation::Direct,
         };
-        let cycles = line.cycles();
-        let rate = match (self.protocol(), cycles) {
-            (Protocol::Keri, _) => return modulation | EXTENDED | (cycles / 2 - 1) << 18,
-            (_, 16) => 1,
-            (_, 32) => 2,
-            (_, 40) => 3,
-            (_, 50) => 4,
-            _ => 5,
+        let rate = match (self.protocol(), line.cycles()) {
+            (Protocol::Keri, cycles) => Rate::Extended(cycles as u8),
+            (_, 16) => Rate::Rf16,
+            (_, 32) => Rate::Rf32,
+            (_, 40) => Rate::Rf40,
+            (_, 50) => Rate::Rf50,
+            _ => Rate::Rf64,
         };
         let has_terminator = matches!(self.protocol(), Protocol::Noralsy | Protocol::InstaFob);
-        modulation | rate << 18 | if has_terminator { HAS_TERMINATOR } else { 0 }
+        Config { has_terminator, ..Config::new(modulation, rate) }
     }
 }
 
 impl Image {
+    /// A chip that sends these blocks, whoever understands them. None for more than seven of them, for none, and for a
+    /// rate that the chip does not have.
+    pub fn new(config: Config, data: &[u32]) -> Option<Self> {
+        let mut blocks = [0; BLOCKS];
+        blocks.get_mut(1..=data.len())?.copy_from_slice(data);
+        let count = data.len() as u8;
+        blocks[0] = config.block(count)?;
+        (count > 0).then_some(Self { blocks, count: count + 1 })
+    }
+
     /// The blocks from the first one, which says how the card sends.
     pub fn blocks(&self) -> &[u32] {
         &self.blocks[..self.count.into()]
@@ -118,6 +205,28 @@ pub fn unlock(password: u32) -> Write {
     write
 }
 
+/// The chip has two pages. The first one has what it sends, and the second one who made it and how strong it sends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    First,
+    Second,
+}
+
+/// Writes one block. None when the page does not have it.
+///
+/// One that is locked can never be written again, by anybody. Upstream can not lock, and says so with a zero where the
+/// lock goes.
+pub fn write_block(page: Page, at: u8, data: u32, is_locked: bool, password: Password) -> Option<Write> {
+    let count = match page {
+        Page::First => 8,
+        Page::Second => 4,
+    };
+    let mut write = Write::EMPTY;
+    write.steps[0] = Step { page, at, data, is_locked, password };
+    write.count = 1;
+    (at < count).then_some(write)
+}
+
 /// How long the field is off before the next password is tried, in milliseconds.
 pub const BETWEEN: u32 = 8;
 
@@ -134,8 +243,10 @@ pub struct Write {
 
 #[derive(Clone, Copy, Debug)]
 struct Step {
+    page: Page,
     at: u8,
     data: u32,
+    is_locked: bool,
     password: Password,
 }
 
@@ -149,12 +260,17 @@ const ZERO: u32 = 24;
 const ONE: u32 = 56;
 
 impl Write {
-    const EMPTY: Self =
-        Self { steps: [Step { at: 0, data: 0, password: None }; BLOCKS], count: 0, step: 0, pair: 0, is_gap: false };
+    const EMPTY: Self = Self {
+        steps: [Step { page: Page::First, at: 0, data: 0, is_locked: false, password: None }; BLOCKS],
+        count: 0,
+        step: 0,
+        pair: 0,
+        is_gap: false,
+    };
 
     fn push(&mut self, at: usize, data: u32, password: Password) {
         if let Some(step) = self.steps.get_mut(usize::from(self.count)) {
-            *step = Step { at: at as u8, data, password };
+            *step = Step { page: Page::First, at: at as u8, data, is_locked: false, password };
             self.count += 1;
         }
     }
@@ -192,12 +308,14 @@ impl Write {
 impl Step {
     /// The bits of the command, and how many they are.
     fn command(&self) -> (u128, u8) {
-        // The first two say that it is a write to the first page. The zero before the data leaves the block open for the
-        // next write: a one would close it forever.
-        let tail = u128::from(self.data) << 3 | u128::from(self.at);
+        let page = match self.page {
+            Page::First => 0b10,
+            Page::Second => 0b11,
+        };
+        let tail = u128::from(self.is_locked) << 35 | u128::from(self.data) << 3 | u128::from(self.at);
         match self.password {
-            None => (0b10 << 36 | tail, 38),
-            Some(password) => (0b10 << 68 | u128::from(password) << 36 | tail, 70),
+            None => (page << 36 | tail, 38),
+            Some(password) => (page << 68 | u128::from(password) << 36 | tail, 70),
         }
     }
 }
