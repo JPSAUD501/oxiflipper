@@ -100,7 +100,7 @@ struct Words {
     bad_name: &'static str,
     open: &'static str,
     nothing: &'static str,
-    too_long: &'static str,
+    not_shown: &'static str,
 }
 
 const WORDS: Both<Words> = Both {
@@ -113,7 +113,7 @@ const WORDS: Both<Words> = Both {
         bad_name: "Not in a name",
         open: "Open",
         nothing: "Nothing here yet",
-        too_long: "Names too long",
+        not_shown: "Not shown",
     },
     portuguese: Words {
         save: "Salvar",
@@ -124,7 +124,7 @@ const WORDS: Both<Words> = Both {
         bad_name: "Letra inválida",
         open: "Abrir",
         nothing: "Nada aqui ainda",
-        too_long: "Nomes longos",
+        not_shown: "Ocultos",
     },
 };
 
@@ -296,7 +296,6 @@ impl<A: App> Host<A> {
     pub fn way_to_save(&self) -> &'static [Key] {
         match (self.asking.as_ref().map(|asking| &asking.ask), self.world.turn) {
             (Some(Ask::Number { .. }), _) => &[Key::Ok],
-            (Some(Ask::Hex { .. }), Turn::Portrait) => &[Key::Up, Key::Up, Key::Right, Key::Ok],
             (_, Turn::Portrait) => &[Key::Up, Key::Up, Key::Ok],
             _ => &[Key::Up, Key::Up, Key::Left, Key::Ok],
         }
@@ -555,7 +554,7 @@ impl Asking {
                 let too_long = inside.too_long.to_string();
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let Some(Found { path, is_folder }) = inside.files.get(at) else {
-                        return show(Row::fact(words.too_long, too_long.as_str()));
+                        return show(Row::fact(words.not_shown, too_long.as_str()));
                     };
                     let ends = if *is_folder { "" } else { ends };
                     let row = Row::new(Name(name_of(path.as_str(), ends)), Action::press(words.open));

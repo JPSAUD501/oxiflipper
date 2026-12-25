@@ -160,3 +160,6 @@ impl Clock {
         (every - self.time.seconds() % every) * 1000 - u32::from(self.millisecond.min(999))
     }
 }
+
+#[cfg(test)]
+mod tests;

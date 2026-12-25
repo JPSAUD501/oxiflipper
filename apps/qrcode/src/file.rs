@@ -55,7 +55,9 @@ impl Text {
 
 pub fn read(files: &mut dyn Files, name: &str) -> Result<(Text, Wish), Problem> {
     let mut start = Header::new(KINDS);
-    let (mut version, mut wish) = (0, Wish::default());
+    let mut version = 0;
+    // Momentum's app takes the first of each, whatever it says, and never sees another one.
+    let (mut mode, mut size, mut level) = (None, None, None);
     let mut text: Option<Result<Text, Problem>> = None;
     let mut last_line = 0;
     // The longest line that can be right, with its key.
@@ -69,22 +71,24 @@ pub fn read(files: &mut dyn Files, name: &str) -> Result<(Text, Wish), Problem> 
         let letter = field.value.beginning().trim().as_bytes().first().map(u8::to_ascii_uppercase);
         match field.key {
             "QRMode" if version >= 1 => {
-                wish.mode = match letter {
+                mode.get_or_insert(match letter {
                     Some(b'N') => Some(Mode::Numbers),
                     Some(b'A') => Some(Mode::Capitals),
                     Some(b'B') => Some(Mode::Bytes),
                     _ => None,
-                }
+                });
             }
-            "QRVersion" if version >= 1 => wish.version = field.value.beginning().trim().parse().ok(),
+            "QRVersion" if version >= 1 => {
+                size.get_or_insert(field.value.beginning().trim().parse().ok());
+            }
             "QRECC" if version >= 1 => {
-                wish.level = match letter {
+                level.get_or_insert(match letter {
                     Some(b'L') => Some(Level::Low),
                     Some(b'M') => Some(Level::Medium),
                     Some(b'Q') => Some(Level::Quartile),
                     Some(b'H') => Some(Level::High),
                     _ => None,
-                }
+                });
             }
             "Message" => {
                 // A line that comes in parts is longer than any code.
@@ -110,6 +114,7 @@ pub fn read(files: &mut dyn Files, name: &str) -> Result<(Text, Wish), Problem> 
     if let Some(fault) = start.missing() {
         return Err(missing(fault));
     }
+    let wish = Wish { mode: mode.flatten(), version: size.flatten(), level: level.flatten() };
     Ok((text.ok_or_else(|| missing(Wrong::Missing("Message")))??, wish))
 }
 

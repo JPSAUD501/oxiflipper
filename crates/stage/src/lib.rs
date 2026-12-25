@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Runs an external app on a computer, inside the real shell, with a card in memory and a clock that only moves when it
-//! is told to. It is for the tests of the apps and for their pictures.
+//! Runs an external app on a computer, inside the real shell, with a card in memory, a speaker that writes down what it
+//! is given, and a clock that only moves when it is told to. It is for the tests of the apps and for their pictures.
 //!
 //! It is in the place of the platform, which will run them on the device. So what a person sees of it, the list of
 //! files and the keyboard, is only as good as the tests of an app need. When the platform is there, this crate is all

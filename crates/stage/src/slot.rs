@@ -115,7 +115,14 @@ impl Slot {
     fn new_name(&self, name: &str) -> Result<String, Trouble> {
         let name = self.own(name).unwrap_or(name);
         let plain = if name.starts_with('/') { inside(name, TOP).ok_or(Trouble::BadName)? } else { name };
-        if is_name(plain) { Ok(name.to_owned()) } else { Err(Trouble::BadName) }
+        let files = if name.starts_with('/') { &self.others } else { &self.files };
+        if !is_name(plain) || files.keys().any(|file| inside(name, file).is_some()) {
+            return Err(Trouble::BadName);
+        }
+        if files.keys().any(|file| inside(file, name).is_some()) {
+            return Err(Trouble::Taken);
+        }
+        Ok(name.to_owned())
     }
 
     fn move_to(&mut self, name: &str, to: String) -> Result<(), Trouble> {
