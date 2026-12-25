@@ -572,12 +572,7 @@ impl<D: Device> Totp<D> {
         self.wait(Step::Table { table, at, index: 0 })
     }
 
-    fn obey_details(
-        &mut self,
-        words: &mut Words<'_>,
-        out: &mut Out<'_>,
-        with: &mut With<'_>,
-    ) -> Result<bool, Wrong> {
+    fn obey_details(&mut self, words: &mut Words<'_>, out: &mut Out<'_>, with: &mut With<'_>) -> Result<bool, Wrong> {
         let (Some(index), Some(book)) = (words.index(self.count()), &self.book) else {
             out.error(INVALID);
             return Ok(true);
@@ -682,10 +677,7 @@ impl<D: Device> Totp<D> {
         out.warn("WARNING!\r\n");
         out.color(
             WARNING,
-            format_args!(
-                "TOKEN \"{}\" WILL BE PERMANENTLY DELETED WITHOUT ABILITY TO RECOVER IT.\r\n",
-                name.as_str()
-            ),
+            format_args!("TOKEN \"{}\" WILL BE PERMANENTLY DELETED WITHOUT ABILITY TO RECOVER IT.\r\n", name.as_str()),
         );
         out.warn("Confirm? [y/n]\r\n");
         if let Some(session) = &mut self.session {
@@ -866,7 +858,11 @@ impl<D: Device> Totp<D> {
             Step::Closed => {
                 if is_stopped || session.failed.is_some() {
                     out.put(LAST_LINE);
-                    if is_stopped { out.info(CANCELLED) } else { out.error(NOT_LOADED) }
+                    if is_stopped {
+                        out.info(CANCELLED)
+                    } else {
+                        out.error(NOT_LOADED)
+                    }
                     return true;
                 }
                 if self.lock.is_none() || self.work.is_some() {

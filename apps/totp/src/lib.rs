@@ -565,13 +565,7 @@ impl<D: Device> Totp<D> {
         }
     }
 
-    fn touch_menu(
-        &mut self,
-        selected: usize,
-        touch: Touch,
-        is_ok: bool,
-        with: &mut With<'_>,
-    ) -> Result<Change, Wrong> {
+    fn touch_menu(&mut self, selected: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Result<Change, Wrong> {
         let deeds = self.deeds();
         match row_at(&deeds, selected) {
             Some(Deed::Place) => {
@@ -863,9 +857,12 @@ impl<D: Device> Totp<D> {
     fn show_sure(&self, doubt: Doubt, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
         let (title, icon, thing, answers) = match doubt {
             Doubt::Delete => (words.delete_it, Icon::Trash, self.name(words), [words.keep, words.delete]),
-            Doubt::Leave => {
-                (words.leave_it, Icon::Pencil, self.draft.name().unwrap_or(words.new_account), [words.go_on, words.leave])
-            }
+            Doubt::Leave => (
+                words.leave_it,
+                Icon::Pencil,
+                self.draft.name().unwrap_or(words.new_account),
+                [words.go_on, words.leave],
+            ),
             Doubt::RemovePin => (words.remove_it, Icon::Lock, words.all_accounts, [words.keep, words.remove]),
             Doubt::Export => (words.export_it, Icon::Warning, words.all_accounts, [words.no, words.yes]),
         };
@@ -951,7 +948,8 @@ impl<D: Device> App for Totp<D> {
         match self.screen {
             Screen::Welcome(selected) => {
                 let answers = [words.no_pin, words.pin].map(Action::press);
-                let question = Question { icon: Icon::Lock, thing: Name(words.all_accounts), answers: &answers, selected };
+                let question =
+                    Question { icon: Icon::Lock, thing: Name(words.all_accounts), answers: &answers, selected };
                 show(&View::new(words.protect, Content::Question(question)));
             }
             Screen::MakeKey(_) => {

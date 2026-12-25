@@ -112,10 +112,14 @@ impl Typing {
         let mut ends = ends.into_iter().filter(|(is_wanted, _)| *is_wanted);
         ends.nth(at - code.len()).map(|(_, key)| Stroke { key, modifiers: Modifiers::default() })
     }
+}
 
-    /// The key to press now, or none to let go, and how many milliseconds later the next one is. The waits are those of
-    /// Momentum. None is that it is all typed.
-    pub fn next(&mut self) -> Option<(Option<Stroke>, u32)> {
+/// The key to press now, or none to let go, and how many milliseconds later the next one is. The waits are those of
+/// Momentum.
+impl Iterator for Typing {
+    type Item = (Option<Stroke>, u32);
+
+    fn next(&mut self) -> Option<Self::Item> {
         let (down, up) = if self.ends.is_slow { (60, 100) } else { (30, 30) };
         if !self.is_down {
             let stroke = self.stroke(self.at)?;

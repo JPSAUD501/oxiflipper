@@ -174,7 +174,9 @@ fn a_secret_that_somebody_wrote_in_the_file_is_locked() {
     let new = text(&stage);
     assert!(!new.contains("JBSWY3DPEHPK3PXP") && new.contains("\nTokenSecretLength: 10\n"));
     // What cannot be read stays for whoever wrote it.
-    assert!(new.contains("\n# By hand\n") && new.contains("\n# Not a secret\n") && new.contains("\nTokenSecret: 0189\n"));
+    assert!(
+        new.contains("\n# By hand\n") && new.contains("\n# Not a secret\n") && new.contains("\nTokenSecret: 0189\n")
+    );
 }
 
 #[test]

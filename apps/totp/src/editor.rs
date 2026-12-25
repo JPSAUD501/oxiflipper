@@ -162,13 +162,12 @@ impl Draft {
     /// What OK asks for on this row.
     fn question(&self, field: Field, words: &'static Words) -> Option<(Asked, Ask)> {
         let account = &self.account;
-        let text = |title, text: &str| Ask::Text { title, longest: PIECE, text: Line::from_format(format_args!("{text}")) };
+        let text =
+            |title, text: &str| Ask::Text { title, longest: PIECE, text: Line::from_format(format_args!("{text}")) };
         Some(match field {
             Field::Name => (Asked::Name, text(words.name, account.name.as_str())),
             // A piece that is whole is there to be corrected. A longer one is typed again.
-            Field::Secret if self.letters.count <= PIECE => {
-                (Asked::Secret, text(words.secret, self.letters.as_str()))
-            }
+            Field::Secret if self.letters.count <= PIECE => (Asked::Secret, text(words.secret, self.letters.as_str())),
             Field::Secret => (Asked::Secret, text(words.secret, "")),
             Field::MoreSecret => (Asked::MoreSecret, text(words.more_secret, "")),
             Field::Seconds => {
@@ -193,7 +192,8 @@ impl Draft {
             let choice = |name, value: &str, show: &mut dyn FnMut(Row<'_>)| {
                 show(Row::new(name, change).detail(Detail::Choice(value.into())));
             };
-            let text = |name, value: Detail<'_>, show: &mut dyn FnMut(Row<'_>)| show(Row::new(name, change).detail(value));
+            let text =
+                |name, value: Detail<'_>, show: &mut dyn FnMut(Row<'_>)| show(Row::new(name, change).detail(value));
             let switch = |name, is_on| Row::new(name, change).detail(Detail::Switch(is_on));
             match field {
                 Field::Name => text(words.name, Detail::Text(Name(account.name.as_str()).into()), show),

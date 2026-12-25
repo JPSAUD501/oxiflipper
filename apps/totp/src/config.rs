@@ -376,8 +376,8 @@ impl Account {
         let value = field.value;
         let number = || value.numbers::<u32>().one();
         match field.key {
-            SECRET => return self.secret.read(part, field),
-            _ if !part.is_first => return,
+            SECRET => self.secret.read(part, field),
+            _ if !part.is_first => {}
             ACCOUNT => self.name = Name::from_format(format_args!("{}", value.beginning())),
             SECRET_LENGTH => *length = value.numbers().one().unwrap_or(0),
             // Up to version 4 it was a word.
@@ -454,8 +454,7 @@ impl Book {
     /// None is that there is no file yet.
     pub fn open(files: &mut dyn Files) -> Result<Option<Self>, Fault> {
         let mut header = Header::new(KINDS);
-        let mut book =
-            Self { settings: Settings::old(), count: 0, first: 0, end: 0, version: VERSION, is_tidy: true };
+        let mut book = Self { settings: Settings::old(), count: 0, first: 0, end: 0, version: VERSION, is_tidy: true };
         let mut seen = [false; KEYS.len()];
         let mut line = 1;
         let read = walk(files, 0, |_, part| {
@@ -661,11 +660,7 @@ impl Out {
         Ok(())
     }
 
-    fn lines<'a>(
-        &mut self,
-        files: &mut dyn Files,
-        lines: impl IntoIterator<Item = Line<'a>>,
-    ) -> Result<(), Trouble> {
+    fn lines<'a>(&mut self, files: &mut dyn Files, lines: impl IntoIterator<Item = Line<'a>>) -> Result<(), Trouble> {
         self.end_line(files)?;
         let mut writer = oxiflipper_files::Writer::new(lines);
         loop {
