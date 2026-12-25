@@ -15,18 +15,21 @@ use core::ptr::NonNull;
 
 use oxiflipper_script::{Classes, Fault, File, FileDoor, Object, Script, ScriptDoor, prepare};
 
+type OpenFile = unsafe fn(&'static mut [u8], &[u8], &'static mut [u8], Option<Object>) -> Option<NonNull<dyn FileDoor>>;
+type OpenScript = unsafe fn(&'static mut [u8], &'static Classes) -> Option<NonNull<dyn ScriptDoor>>;
+
 /// The half that reads.
 #[derive(Clone, Copy)]
 pub struct Reader {
     prepare: fn(&mut [u8]) -> Result<(), Fault>,
-    open: unsafe fn(&'static mut [u8], &[u8], &'static mut [u8], Option<Object>) -> Option<NonNull<dyn FileDoor>>,
+    open: OpenFile,
     close: unsafe fn(),
 }
 
 /// The half that runs.
 #[derive(Clone, Copy)]
 pub struct Runner {
-    open: unsafe fn(&'static mut [u8], &'static Classes) -> Option<NonNull<dyn ScriptDoor>>,
+    open: OpenScript,
     close: unsafe fn(),
 }
 
@@ -61,7 +64,7 @@ impl Reader {
         names: Option<Object>,
     ) -> Option<Opened<'a, dyn FileDoor + 'a>> {
         // SAFETY: only the lifetimes are others, and what is made of these is gone when `Opened` is, which has the right one.
-        let door = unsafe { (self.open)(transmute::<_, _>(block), name, transmute::<_, _>(scratch), names)? };
+        let door = unsafe { (self.open)(forever(block), name, forever(scratch), names)? };
         Some(Opened { door, close: self.close, _borrowed: PhantomData })
     }
 }
@@ -80,9 +83,16 @@ impl Runner {
         classes: &'a Classes,
     ) -> Option<Opened<'a, dyn ScriptDoor + 'a>> {
         // SAFETY: as in `Reader::open`.
-        let door = unsafe { (self.open)(transmute::<_, _>(block), transmute::<_, _>(classes))? };
+        let door = unsafe { (self.open)(forever(block), transmute::<&Classes, &'static Classes>(classes))? };
         Some(Opened { door, close: self.close, _borrowed: PhantomData })
     }
+}
+
+/// # Safety
+/// Nobody uses it for longer than the block is lent.
+unsafe fn forever(block: &mut [u8]) -> &'static mut [u8] {
+    // SAFETY: only the lifetime is another, and the caller keeps to the one that it had.
+    unsafe { transmute::<&mut [u8], &'static mut [u8]>(block) }
 }
 
 impl<D: ?Sized> Opened<'_, D> {

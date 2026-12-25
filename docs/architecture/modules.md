@@ -2,7 +2,7 @@
 
 A module is a part of our own firmware that lies on the SD card and is put in memory while someone uses it, because not all of our code fits in flash ([why](overview.md#decisions)). This page is about how it gets there and what may cross between it and the firmware.
 
-It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads nothing yet: the driver of the card is not there. The two modules that exist, infrared and BadUSB, are for the trial.
+It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads nothing yet: the driver of the card is not there. The four modules that exist, infrared, BadUSB and the two halves of the script engine, are for trials.
 
 ## How to use it
 
@@ -10,9 +10,11 @@ It runs in the [emulator](emulator.md), and was never tried on a device. The fir
 cargo modules                                   # makes them, and prints what each takes
 cargo modules --example module_test             # also a firmware that can load these, and no others
 scripts/module-test/run.py target/thumbv7em-none-eabihf/release/examples/module_test EMULATOR
+cargo modules --example script_test             # the same for the script engine
+scripts/script-test/run.py target/thumbv7em-none-eabihf/release/examples/script_test EMULATOR
 ```
 
-A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bin) with one line, which names an area. The files for the card end up in `target/modules`.
+A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bin) with one line, which says what it brings: an area, or half of the script engine. The files for the card end up in `target/modules`.
 
 ## Only from the same build
 
@@ -47,6 +49,21 @@ The arena is where it is so that the memory protection of the chip can cover it 
 
 With the same three, the arena can start at any multiple of 2 KB from `0x2000C000` on.
 
+### The script engine takes turns
+
+One half of [`crates/script`](../../crates/script/src/lib.rs) reads files, and the other runs what was read. Together they take 116 KB, so only one is in memory at a time. What stays is the block of the script, which is plain words without an address.
+
+If each half were loaded where there is room, the first one would leave two gaps when it goes, and none large enough for the other. So [`engine.rs`](../../firmware/src/engine.rs) takes one place for both and keeps it, and a module can be loaded into a place that is held already:
+
+```text
+| area | block of the script ................ | reader, and what it works in |    while files are read
+| area | block | what the script needs ...... | runner                       |    while it runs
+```
+
+At first the block takes all that is left, because nobody knows how large the files are. When they are read, it gets smaller, and what the script needs beside it goes into the gap. That is the only thing here that changes its size, and it never moves.
+
+When a script loads a file while it runs, the reader comes and the runner after it. If a half cannot be loaded, the block is as it was.
+
 ## How it is moved to where there is room
 
 A module is linked as if it started at 0. The linker leaves a note for each address in it, and [`tools/modules`](../../tools/modules/src/main.rs) turns these into a list of two bytes for most of them. While the list is read, the loader adds where the module is.
@@ -80,3 +97,4 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 - **In time:** 2.5 million instructions for infrared, so at least 40 ms on the chip, and then the card, which nobody has measured.
 - **In RAM:** infrared takes 25 KB for itself and 10 KB for what it holds while it is open. BadUSB takes 16 KB and less than 1.
 - **To open it again** it is loaded again, because the first time changed its data.
+- **The script engine:** the reader takes 60.6 KB and at least 16 to work in, and the runner 55.5. For one file that a running script loads, both are loaded, which is 9.6 million instructions, so at least 153 ms, and then the card. What holds their place takes 1.5 KB of flash.
