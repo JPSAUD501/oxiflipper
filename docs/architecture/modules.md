@@ -29,11 +29,13 @@ A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bi
 
 Until every byte is right, nothing of the file runs, and after a refusal its memory is free. The hash is also there to find a mistake of a card. It does not keep out someone who can write to flash.
 
+**While a module loads, everything else goes on.** The loader gives way after each 512 bytes, also when the file never makes it wait. To hash that many takes 50,000 instructions, so other work waits for about a millisecond at most, however large the module is. Back can stop it there, and then its memory is free too.
+
 **A module is not an app.** It is ours, so it is trusted, and runs with every right that the firmware has.
 
 ## Memory
 
-[`memory.x`](../../firmware/memory.x) gives the first 52 KB of RAM to what is always there, with the stack at their end. The other 140 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 6.4 KB without the stack.
+[`memory.x`](../../firmware/memory.x) gives the first 52 KB of RAM to what is always there, with the stack at their end. The other 140 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 7 KB without the stack.
 
 The arena is where it is so that the memory protection of the chip can cover it to the byte with three of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). Nobody uses the protection yet.
 
@@ -49,20 +51,20 @@ With the same three, the arena can start at any multiple of 2 KB from `0x2000C00
 
 A module is linked as if it started at 0. The linker leaves a note for each address in it, and [`tools/modules`](../../tools/modules/src/main.rs) turns these into a list of two bytes for most of them. While the list is read, the loader adds where the module is.
 
-Nobody has to trust that this finds every address: the tool links each module a second time somewhere else, and the first one, moved there, has to be the same byte for byte. A kind of note that it does not know, or a name that is not in the module, ends the build.
+Nobody has to trust that this finds every address: the tool links each module a second time somewhere else, and the first one, moved there, has to be the same byte for byte. A kind of note or of section that it does not know, or a name that is not in the module, ends the build.
 
 ## What crosses
 
 **Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time`, no `defmt` and no critical section of its own, and gets time, files and radios lent, as ports.
 
-**A port is a trait that works behind `dyn`,** so what waits is a function that is asked again, `poll_*`. The author of an area never sees that, because beside each port are `async` functions that call it. The other ways were built too, with the same two areas (bytes on the card, for infrared and BadUSB):
+**A port is a trait that works behind `dyn`,** so what waits is a function that is asked again, `poll_*`. The author of an area never sees that, because beside each port are `async` functions that call it. The other ways were built once too, from the same two areas, and then thrown away (bytes on the card):
 
 | | Infrared | BadUSB |
 | --- | --- | --- |
-| `dyn`, with `poll` | 24,448 | 16,612 |
-| A table of C functions | 24,704 | 16,588 |
-| Generic over its drivers, and these do almost nothing | 24,920 | 16,628 |
-| Generic, with the files of `crates/storage` | 46,244 | 38,332 |
+| `dyn`, with `poll` | 25,592 | 16,838 |
+| A table of C functions | 25,618 | 16,828 |
+| Generic over its drivers, and these do almost nothing | 25,712 | 16,862 |
+| Generic, with the files of `crates/storage` | 46,952 | 38,332 |
 
 The call itself costs the same everywhere. A generic one carries its drivers with it, and the table is `unsafe` for no gain.
 
@@ -74,7 +76,7 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 
 ## What it costs
 
-- **In flash:** the loader takes 3,384 bytes. SHA-256 is the small one of its crate, by a setting in [`.cargo/config.toml`](../../.cargo/config.toml): 360 bytes of code and not 7 KB.
-- **In time:** 1.9 million instructions for infrared, so about 30 ms on the chip, and then the card, which nobody has measured.
-- **In RAM:** infrared takes 24 KB for itself and 9 KB for what it holds while it is open. BadUSB takes 16 KB and less than 1.
+- **In flash:** the loader takes 3,352 bytes. 642 of them are the SHA-256 of `crates/hash`, which others use too.
+- **In time:** 2.5 million instructions for infrared, so at least 40 ms on the chip, and then the card, which nobody has measured.
+- **In RAM:** infrared takes 25 KB for itself and 10 KB for what it holds while it is open. BadUSB takes 16 KB and less than 1.
 - **To open it again** it is loaded again, because the first time changed its data.

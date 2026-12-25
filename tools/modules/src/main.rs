@@ -26,7 +26,8 @@ use oxiflipper_modules::{Build, Mover, header};
 use crate::pack::Packed;
 
 const TARGET: &str = "thumbv7em-none-eabihf";
-/// Where each module is linked a second time. For most of its addresses, the lower half carries there.
+/// Where each module is linked a second time. For most of its addresses, the lower half carries there. Where none does, a
+/// carry that was forgotten or taken from another address would give the same, and nobody would see it.
 const ELSEWHERE: u32 = 0x2001_E008;
 
 fn main() -> Result<(), Box<dyn Error>> {
