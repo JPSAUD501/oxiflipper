@@ -1,0 +1,558 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[reads every type]
+file: "Filetype: Flipper test\nVersion: 666\n# This is a comment\nString data: String\nInt32 data: 1234 -6345 7813 0\nUint32 data: 1234 0 5678 4294967295\nFloat data: 1.5 1000.0 -0.25\nBool data: true false\nHex data: DE AD BE\nHex64 data: 0123456789ABCDEF FEDCBA9876543210\n"
+step: read_header
+answer: "Flipper test" 666
+step: read_string "String data"
+answer: "String"
+step: read_int32 "Int32 data" 4
+answer: 1234 -6345 7813 0
+step: read_uint32 "Uint32 data" 4
+answer: 1234 0 5678 4294967295
+step: read_float "Float data" 3
+answer: 1.5 1000 -0.25
+step: read_bool "Bool data" 2
+answer: true false
+step: read_hex "Hex data" 3
+answer: "DEADBE"
+step: read_hex_uint64 "Hex64 data" 2
+answer: 0123456789ABCDEF FEDCBA9876543210
+
+[counts values and looks for keys]
+file: "Filetype: Flipper test\nVersion: 666\n# This is a comment\nString data: String\nInt32 data: 1234 -6345 7813 0\nUint32 data: 1234 0 5678 4294967295\nFloat data: 1.5 1000.0 -0.25\nBool data: true false\nHex data: DE AD BE\nHex64 data: 0123456789ABCDEF FEDCBA9876543210\n"
+step: get_value_count "Int32 data"
+answer: 4
+step: get_value_count "String data"
+answer: 1
+step: get_value_count Nothing
+answer: false
+step: key_exist "Hex data"
+answer: true
+step: key_exist Nothing
+answer: false
+step: key_exist "Hex"
+answer: false
+step: read_header
+answer: "Flipper test" 666
+
+[a key that was passed is not found again without a rewind]
+file: "Filetype: Flipper test\nVersion: 666\n# This is a comment\nString data: String\nInt32 data: 1234 -6345 7813 0\nUint32 data: 1234 0 5678 4294967295\nFloat data: 1.5 1000.0 -0.25\nBool data: true false\nHex data: DE AD BE\nHex64 data: 0123456789ABCDEF FEDCBA9876543210\n"
+step: read_hex "Hex data" 3
+answer: "DEADBE"
+step: read_string "String data"
+answer: false
+step: read_hex "Hex data" 3
+answer: false
+step: rewind
+answer: true
+step: read_string "String data"
+answer: "String"
+
+[fewer values than there are, and more]
+file: "Filetype: Flipper test\nVersion: 666\n# This is a comment\nString data: String\nInt32 data: 1234 -6345 7813 0\nUint32 data: 1234 0 5678 4294967295\nFloat data: 1.5 1000.0 -0.25\nBool data: true false\nHex data: DE AD BE\nHex64 data: 0123456789ABCDEF FEDCBA9876543210\n"
+step: read_uint32 "Uint32 data" 2
+answer: 1234 0
+step: rewind
+answer: true
+step: read_uint32 "Uint32 data" 5
+answer: false
+step: rewind
+answer: true
+step: read_hex "Hex data" 1
+answer: "DE"
+step: rewind
+answer: true
+step: read_hex "Hex data" 4
+answer: false
+
+[strict: the next key has to be the one]
+file: "Filetype: Flipper test\nVersion: 666\n# This is a comment\nString data: String\nInt32 data: 1234 -6345 7813 0\nUint32 data: 1234 0 5678 4294967295\nFloat data: 1.5 1000.0 -0.25\nBool data: true false\nHex data: DE AD BE\nHex64 data: 0123456789ABCDEF FEDCBA9876543210\n"
+step: strict
+answer: true
+step: read_header
+answer: "Flipper test" 666
+step: read_string "String data"
+answer: "String"
+step: read_uint32 "Uint32 data" 4
+answer: false
+step: read_uint32 "Uint32 data" 4
+answer: 1234 0 5678 4294967295
+
+[writes every type]
+file: ""
+step: write_header "Flipper test" 666
+answer: true
+step: write_comment "This is a comment"
+answer: true
+step: write_empty_line
+answer: true
+step: write_string "String data" String
+answer: true
+step: write_int32 "Int32 data" "1234 -6345 7813 0 -2147483648"
+answer: true
+step: write_uint32 "Uint32 data" "1234 0 4294967295"
+answer: true
+step: write_float "Float data" "1.5 1000 -0.25 0.33 0.1"
+answer: true
+step: write_bool "Bool data" "true false"
+answer: true
+step: write_hex "Hex data" DEADBE0F
+answer: true
+step: write_hex_uint64 "Hex64 data" "0123456789ABCDEF 5"
+answer: true
+after: "Filetype: Flipper test\nVersion: 666\n# This is a comment\n\nString data: String\nInt32 data: 1234 -6345 7813 0 -2147483648\nUint32 data: 1234 0 4294967295\nFloat data: 1.500000 1000.000000 -0.250000 0.330000 0.100000\nBool data: true false\nHex data: DE AD BE 0F\nHex64 data: 0123456789ABCDEF 0000000000000005\n"
+
+[floats that are hard to print]
+file: ""
+step: write_float A "0.0000004 0.0000005 0.9999999 123456.789 999999999 1000000000 -2000000000 1e-10"
+answer: true
+step: write_float B "0.5 1.5 2.5 0.0000015 0.0000025"
+answer: true
+after: "A: 0.000000 0.000000 1.000000 123456.789062 1000000000.000000 1000000000.000000 -1.999997e+09 0.000000\nB: 0.500000 1.500000 2.500000 0.000002 0.000002\n"
+
+[floats that are hard to read]
+file: "A: 1e3 .5 5. +1 -0 0x10 1,5 nan inf\n"
+step: read_float A 7
+answer: false
+step: rewind
+answer: true
+step: read_float A 6
+answer: 1000 0.5 5 1 -0.0 16
+step: rewind
+answer: true
+step: read_float A 9
+answer: false
+
+[numbers that are hard to read]
+file: "A: +5\nB: 0x10\nC: 010\nD: 4294967296\nE: -1\nF: 5x\nG: 1.5\nH: -2147483649\n"
+step: read_uint32 A 1
+answer: 5
+step: read_uint32 B 1
+answer: 10
+step: read_uint32 C 1
+answer: 10
+step: read_uint32 D 1
+answer: false
+step: read_uint32 E 1
+answer: false
+step: read_uint32 F 1
+answer: 5
+step: read_uint32 G 1
+answer: 1
+step: read_int32 H 1
+answer: false
+
+[booleans that are hard to read]
+file: "A: True TRUE 1 yes false tru\n"
+step: read_bool A 6
+answer: true true false false false false
+
+[hex that is hard to read]
+file: "A: de ad\nB: DEAD\nC: D EA\nD: 0xDE\nE: GG\nF: DE,AD\n"
+step: read_hex A 2
+answer: "DEAD"
+step: read_hex B 1
+answer: "DE"
+step: rewind
+answer: true
+step: read_hex B 2
+answer: false
+step: read_hex C 1
+answer: false
+step: rewind
+answer: true
+step: read_hex D 1
+answer: false
+step: read_hex E 1
+answer: false
+step: read_hex F 1
+answer: "DE"
+
+[spaces and tabs around values]
+file: "Filetype:Flipper test\nVersion:\t1\nA:  1   2 \t3  \nB:   text with  spaces  \n"
+step: read_header
+answer: "lipper test" 1
+step: rewind
+answer: true
+step: read_string Filetype
+answer: "lipper test"
+step: read_uint32 A 3
+answer: 1 2 3
+step: read_string B
+answer: "  text with  spaces  "
+
+[windows line ends]
+file: "Filetype: Flipper test\r\nVersion: 1\r\nA: 1 2\r\nB: text\r\n"
+step: read_header
+answer: "Flipper test" 1
+step: read_uint32 A 2
+answer: 1 2
+step: read_string B
+answer: "text"
+step: update_uint32 A "3 4 5"
+answer: true
+step: write_string C end
+answer: true
+after: "Filetype: Flipper test\r\nVersion: 1\r\nA: 3 4 5\nC: end\n\r\n"
+
+[no line end after the last value]
+file: "A: 1 2\nB: 3 4"
+step: read_uint32 A 2
+answer: 1 2
+step: read_uint32 B 2
+answer: 3 4
+step: write_uint32 C 5
+answer: true
+after: "A: 1 2\nB: 3 4C: 5\n"
+
+[a string that is empty]
+file: "A: \nB:\nC: x\nD:"
+step: read_string A
+answer: false
+step: read_string B
+answer: "C: x"
+step: read_string C
+answer: false
+step: read_string D
+answer: false
+step: rewind
+answer: true
+step: get_value_count A
+answer: false
+step: get_value_count D
+answer: false
+
+[a string with a colon and a number sign]
+file: "A: http://x # y\n#B: 1\nC#: 2\n D: 3\nE : 4\n"
+step: read_string A
+answer: "http://x # y"
+step: rewind
+answer: true
+step: key_exist B
+answer: false
+step: key_exist C#
+answer: true
+step: key_exist D
+answer: false
+step: key_exist " D"
+answer: true
+step: key_exist E
+answer: false
+step: key_exist "E "
+answer: true
+
+[a line without a colon]
+file: "nonsense\nA: 1\n: 2\n:B: 3\nC: 4\n"
+step: read_uint32 A 1
+answer: 1
+step: read_uint32 B 1
+answer: false
+step: rewind
+answer: true
+step: read_uint32 C 1
+answer: 4
+
+[the same key twice]
+file: "A: 1\nA: 2\nA: 3\n"
+step: read_uint32 A 1
+answer: 1
+step: read_uint32 A 1
+answer: 2
+step: update_uint32 A 9
+answer: true
+step: read_uint32 A 1
+answer: 2
+step: delete_key A
+answer: true
+step: read_uint32 A 1
+answer: 2
+after: "A: 2\nA: 3\n"
+
+[updates keep what is around them]
+file: "Filetype: Flipper test\nVersion: 666\n# This is a comment\nString data: String\nInt32 data: 1234 -6345 7813 0\nUint32 data: 1234 0 5678 4294967295\nFloat data: 1.5 1000.0 -0.25\nBool data: true false\nHex data: DE AD BE\nHex64 data: 0123456789ABCDEF FEDCBA9876543210\n"
+step: update_string "String data" "New string"
+answer: true
+step: update_int32 "Int32 data" "-1 -2"
+answer: true
+step: update_uint32 "Uint32 data" 7
+answer: true
+step: update_float "Float data" "0.5 0.25 0.125 0.0625"
+answer: true
+step: update_bool "Bool data" "false false true"
+answer: true
+step: update_hex "Hex data" 00
+answer: true
+step: update_uint32 Nothing 1
+answer: false
+step: read_uint32 "Uint32 data" 1
+answer: false
+step: rewind
+answer: true
+step: read_hex "Hex data" 1
+answer: "00"
+after: "Filetype: Flipper test\nVersion: 666\n# This is a comment\nString data: New string\nInt32 data: -1 -2\nUint32 data: 7\nFloat data: 0.500000 0.250000 0.125000 0.062500\nBool data: false false true\nHex data: 00\nHex64 data: 0123456789ABCDEF FEDCBA9876543210\n"
+
+[inserts what is not there]
+file: "Filetype: Flipper test\nVersion: 1\nA: 1\nB: 2\n"
+step: insert_or_update_uint32 A "8 9"
+answer: true
+step: insert_or_update_uint32 C 3
+answer: true
+step: insert_or_update_string D text
+answer: true
+step: insert_or_update_hex E 0102
+answer: true
+step: insert_or_update_bool F true
+answer: true
+step: insert_or_update_float G 1.5
+answer: true
+step: insert_or_update_int32 H -1
+answer: true
+after: "Filetype: Flipper test\nVersion: 1\nA: 8 9\nB: 2\nC: 3\nD: text\nE: 01 02\nF: true\nG: 1.500000\nH: -1\n"
+
+[inserts after a last line that has no end]
+file: "A: 1\nB: 2"
+step: insert_or_update_uint32 C 3
+answer: true
+after: "A: 1\nB: 2C: 3\n"
+
+[deletes the first, the middle and the last]
+file: "A: 1\nB: 2\n# comment\nC: 3\nD: 4\n"
+step: delete_key B
+answer: true
+step: delete_key D
+answer: true
+step: delete_key A
+answer: true
+step: delete_key Nothing
+answer: false
+step: read_uint32 C 1
+answer: false
+after: "# comment\nC: 3\n"
+
+[deletes a last line that has no end]
+file: "A: 1\nB: 2"
+step: delete_key B
+answer: true
+step: read_uint32 A 1
+answer: false
+after: "A: 1\n"
+
+[writes in the middle go over what is there]
+file: "A: 1\nB: 22222\nC: 3\n"
+step: read_uint32 A 1
+answer: 1
+step: write_uint32 X 7
+answer: true
+step: read_uint32 C 1
+answer: 3
+after: "A: 1X: 7\n2222\nC: 3\n"
+
+[writes at the end]
+file: "A: 1\n"
+step: seek_to_end
+answer: true
+step: write_uint32 B 2
+answer: true
+step: rewind
+answer: true
+step: read_uint32 B 1
+answer: 2
+after: "A: 1\nB: 2\n"
+
+[headers that are not good]
+file: "Filetype: Flipper test\nVersion: x\n"
+step: read_header
+answer: false
+
+[a header without a version]
+file: "Filetype: Flipper test\nA: 1\n"
+step: read_header
+answer: false
+
+[a header that is not at the start]
+file: "A: 1\nFiletype: Flipper test\nVersion: 1\n"
+step: read_header
+answer: "Flipper test" 1
+
+[the version before the type]
+file: "Version: 1\nFiletype: Flipper test\n"
+step: read_header
+answer: false
+
+[a file with bytes that are not text]
+file: "Filetype: \x01\x7F\nVersion: 1\nA: \xC3\xA9\x1B\n"
+step: read_header
+answer: "\x01\x7F" 1
+step: read_string A
+answer: "\xC3\xA9\x1B"
+
+[a comment of 14 before a key]
+file: "#xxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 15 before a key]
+file: "#xxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 16 before a key]
+file: "#xxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 17 before a key]
+file: "#xxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 29 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 30 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 31 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 32 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 33 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 1009 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 1010 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 1023 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 1024 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
+
+[a comment of 1025 before a key]
+file: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 11 22 33\nNext: 1234567890\n"
+step: read_uint32 Key 3
+answer: 11 22 33
+step: read_string Next
+answer: "1234567890"
+step: update_uint32 Key 4
+answer: true
+step: read_string Next
+answer: "1234567890"
+after: "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nKey: 4\nNext: 1234567890\n"
