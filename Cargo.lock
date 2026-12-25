@@ -2065,6 +2065,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-climate"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
+]
+
+[[package]]
 name = "oxiflipper-cntdown-tim"
 version = "0.1.0"
 dependencies = [

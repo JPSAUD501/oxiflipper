@@ -13,6 +13,7 @@ device-lint = [
     "--package=oxiflipper-card",
     "--package=oxiflipper-catalog",
     "--package=oxiflipper-cc1101",
+    "--package=oxiflipper-climate",
     "--package=oxiflipper-console",
     "--package=oxiflipper-device",
     "--package=oxiflipper-expansion",
