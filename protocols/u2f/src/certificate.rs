@@ -2,7 +2,7 @@
 
 //! The certificate that goes with a new key, and the little of DER that it takes.
 
-use crate::hash::sha256;
+use oxiflipper_hash::sha256;
 
 const SEQUENCE: u8 = 0x30;
 const INTEGER: u8 = 0x02;

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::oracle::Oracle;
 use crate::{Book, bytes, files_in, read, words};
 
-const CAPTURES: &str = "applications/debug/unit_tests/resources/unit_tests/subghz";
+pub const CAPTURES: &str = "applications/debug/unit_tests/resources/unit_tests/subghz";
 
 /// A long capture of many remotes, and how many messages Momentum's own test expects in it.
 const MANY_REMOTES: (&str, usize) = ("test_random_raw", 328);
@@ -201,7 +201,7 @@ fn hear(oracle: &mut Oracle, pulses: &[i32]) -> Option<Vec<Message>> {
 }
 
 /// The pulses of a raw `.sub` file, as Momentum plays it: one that is longer than a second becomes 100 microseconds.
-fn raw_pulses(file: &str) -> Vec<i32> {
+pub fn raw_pulses(file: &str) -> Vec<i32> {
     file.lines()
         .filter_map(|line| line.strip_prefix("RAW_Data:"))
         .flat_map(|line| line.split([' ', ',']))

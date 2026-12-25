@@ -3,10 +3,12 @@
 //! The device that a computer sees, against the one that it sees from Momentum. The reports are compared in
 //! `protocols/badusb`, which has scripts that send them.
 
+use oxiflipper_bluetooth::Uuid;
+use oxiflipper_files::Writer;
 use oxiflipper_golden::{Case, Golden, open};
 use oxiflipper_hid::{
-    Address, BluetoothIdentity, Buttons, Key, Keyboard, Lamps, Link, Media, Mouse, Name, Report, Slots, UsbIdentity,
-    bluetooth, usb,
+    Address, BluetoothIdentity, Buttons, Key, Keyboard, Lamps, Link, Media, Mouse, Name, RemoteSettings, Report, Slots,
+    UsbIdentity, bluetooth, usb,
 };
 
 fn described<'a>(golden: &'a Golden, link: &str) -> &'a Case {
@@ -66,6 +68,69 @@ fn bluetooth_describes_what_momentum_does() {
     address.reverse();
     assert_eq!(address.to_vec(), momentum.hex("address"));
     assert_eq!(identity.name.as_str().as_bytes(), momentum.quoted("name"));
+}
+
+/// The remote of upstream, whose service has what the keyboard of a script has.
+#[test]
+fn a_computer_finds_the_services_of_momentum() {
+    let golden = open("bluetooth/profile");
+    let remote = described(&golden, "remote");
+    let service: Vec<&str> = remote.all("asked").skip_while(|line| !line.starts_with("service 1812")).collect();
+    assert_eq!(service[0], format!("service 1812, places {}", bluetooth::SERVICE.places() - 3));
+
+    // What each has: its number, what can be done with it, and which report it is.
+    let mut momentum: Vec<(String, String, Option<String>)> = Vec::new();
+    for line in service {
+        let word =
+            |after: &str| line.split_once(after).map(|(_, rest)| rest.split(',').next().unwrap_or(rest).to_owned());
+        if let (Some(number), Some(properties)) = (word("characteristic "), word("properties ")) {
+            momentum.push((number, properties, None));
+        } else if let (Some(report), Some(last)) = (word("descriptor 2908, value "), momentum.last_mut()) {
+            last.2 = Some(report);
+        }
+    }
+    let mut ours: Vec<_> = bluetooth::SERVICE
+        .parts
+        .iter()
+        .map(|(_, part)| {
+            let Uuid::Short(number) = part.uuid else { panic!("the service is Bluetooth's own") };
+            let report = part.report.map(|report| hex(&report.bytes()));
+            (format!("{number:04X}"), hex(&[part.properties.bits()]), report)
+        })
+        .collect();
+    // The lamps take three places more, after all others.
+    assert_eq!(ours.pop(), Some(("2A4D".into(), "0E".into(), Some("0102".into()))));
+    assert_eq!(ours, momentum);
+}
+
+#[test]
+fn the_remote_is_called_as_in_momentum() {
+    let golden = open("bluetooth/profile");
+    let flipper = Address([0x80, 0xE1, 0x26, 0x12, 0x34, 0x56]);
+    for (case, name) in [("remote", ""), ("remote with a long name", "Sofa remote with a long name")] {
+        let profile = BluetoothIdentity::of_remote(flipper, "Oracle", Name::new(name)).profile();
+        let asked = |start: &str| described(&golden, case).all("asked").find_map(|line| line.strip_prefix(start));
+        assert_eq!(asked("public address "), Some(hex(&profile.address.reversed()).as_str()), "{case}");
+        assert_eq!(asked("name "), Some(profile.name.as_str()), "{case}");
+        let service = hex(&profile.service.to_le_bytes());
+        let seen = format!("128 to 160, services 02{service}, name {}", profile.name.as_str());
+        assert_eq!(asked("seen every "), Some(seen.as_str()), "{case}");
+    }
+}
+
+/// As upstream writes it, in lib/momentum and in the app of the remote: `bt_hid_save_cfg`.
+#[test]
+fn the_name_of_the_remote_goes_from_one_firmware_to_the_other() {
+    const FILE: &str = "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: Sofa remote\n";
+    let settings = RemoteSettings::read(FILE.as_bytes()).expect("it is of this kind");
+    assert_eq!(settings.name.as_str(), "Sofa remote");
+    let mut text = [0; 128];
+    let length = Writer::new(settings.lines()).fill(&mut text);
+    assert_eq!(str::from_utf8(&text[..length]), Ok(FILE));
+
+    let nameless = RemoteSettings::read(FILE.replace("name: Sofa remote", "name: ").as_bytes());
+    assert_eq!(nameless.map(|settings| settings.name.is_empty()), Ok(true));
+    assert!(RemoteSettings::read(FILE.replace("Remote", "Other").as_bytes()).is_err());
 }
 
 /// The boot protocol is in appendix B of USB's Device Class Definition for HID, 1.11: no number, and only keys.

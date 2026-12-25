@@ -212,7 +212,6 @@ fn write<'a, K: fmt::Display>(lines: impl IntoIterator<Item = Line<'a, K>>, size
 }
 
 /// A page of a card on which some bytes could not be read, as upstream writes it.
-#[derive(Debug)]
 struct Page([Option<u8>; 4]);
 
 impl Items for Page {
