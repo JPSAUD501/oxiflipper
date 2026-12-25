@@ -1,0 +1,51 @@
+{
+  "name": "infrared.facts",
+  "description": "Lists the signals of a remote or of a library, such as \"/ext/infrared/TV.ir\", and recognizes the recordings in it.",
+  "effect": "READS",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "button": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Only those with this name. A library has many of each."
+      },
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "rows": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+      }
+    },
+    "required": [
+      "rows",
+      "next"
+    ]
+  }
+}

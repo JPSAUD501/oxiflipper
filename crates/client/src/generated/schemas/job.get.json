@@ -234,6 +234,90 @@
               "free_kilobytes_before",
               "free_kilobytes_after"
             ]
+          },
+          "infrared_facts": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
+            ]
+          },
+          "infrared_send": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "infrared_try": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The last one that went out, counted from 1 among those with this name. What the person saw may be of the one before."
+              }
+            },
+            "required": [
+              "last"
+            ]
+          },
+          "infrared_listen": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
+            ]
+          },
+          "infrared_save": {
+            "type": "object",
+            "properties": {
+              "button": {
+                "type": "string",
+                "maxLength": 80,
+                "description": "The name that it got. One that is taken gets a number, such as \"Power 2\"."
+              }
+            },
+            "required": [
+              "button"
+            ]
+          },
+          "infrared_edit": {
+            "type": "object",
+            "properties": {}
           }
         },
         "description": "What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with \"job.get\"."

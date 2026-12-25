@@ -1,0 +1,54 @@
+{
+  "name": "infrared.save",
+  "description": "Adds a button to the end of a remote. When there is no such file, it is made.",
+  "effect": "CHANGES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "button": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "protocol": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "address": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "command": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "path",
+      "button",
+      "protocol"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "button": {
+        "type": "string",
+        "maxLength": 80,
+        "description": "The name that it got. One that is taken gets a number, such as \"Power 2\"."
+      }
+    },
+    "required": [
+      "button"
+    ]
+  }
+}

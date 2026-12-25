@@ -6,15 +6,14 @@ use oxiflipper_infrared::Message;
 use oxiflipper_ui::Language;
 
 use crate::{
-    What,
+    Held, What,
     button::{Button, Buttons, Climate, Climates, Kind},
+    work::row,
 };
 
 /// How many buttons of one remote there is room for, and how many bytes for all their names.
 pub(crate) const MOST: usize = 100;
 const NAMES: usize = 1000;
-/// How many can be learned beside those that were asked for.
-const EXTRA: usize = 16;
 
 /// What the buttons of a file are called, in its order. The signals stay on the card.
 pub struct Names {
@@ -141,7 +140,7 @@ pub struct Learned {
     climates: Climates,
     /// In the order that the kind asks for them.
     known: [Option<Heard>; Button::OF_TV],
-    more: [Option<(Heard, Called)>; EXTRA],
+    more: [Option<(Heard, Called)>; Learned::EXTRA],
     /// The names that the person typed, each on a line.
     typed: Line,
 }
@@ -175,8 +174,10 @@ pub enum Slot {
 }
 
 impl Learned {
+    /// How many there is room for beside those that were asked for.
+    pub const EXTRA: usize = 16;
     /// How many there is room for.
-    pub const MOST: usize = Button::OF_TV + EXTRA;
+    pub const MOST: usize = Button::OF_TV + Self::EXTRA;
 
     pub fn new(kind: Kind) -> Self {
         Self {
@@ -185,7 +186,7 @@ impl Learned {
             has: Buttons::default(),
             climates: Climates::default(),
             known: [None; Button::OF_TV],
-            more: [None; EXTRA],
+            more: [None; Self::EXTRA],
             typed: Line::default(),
         }
     }
@@ -233,7 +234,7 @@ impl Learned {
     /// What was asked for, what else came, and one more while there is room.
     pub fn rows(&self) -> usize {
         let more = self.more.iter().flatten().count();
-        let most = if let Purpose::Replace(_) = self.purpose { 1 } else { EXTRA };
+        let most = if let Purpose::Replace(_) = self.purpose { 1 } else { Self::EXTRA };
         self.asked().count() + (more + 1).min(most)
     }
 
@@ -340,6 +341,15 @@ impl Learned {
             Called::Climate(climate) => climate.name(),
             Called::Typed(line) => Line::of(self.typed.as_str().lines().nth(line).unwrap_or_default()),
         }
+    }
+
+    /// What a program reads of the one that was heard last.
+    pub fn row(&self, slot: Slot, heard: Heard) -> Line {
+        let (known, raw) = match heard {
+            Heard::Known(message) => (Some(message), None),
+            Heard::Recorded { lengths, .. } => (None, Some((Held::CARRIER.frequency, lengths.into()))),
+        };
+        row(self.count(), known, raw, self.name(slot).as_str())
     }
 
     pub fn say(&self, slot: Slot, language: Language) -> Line {

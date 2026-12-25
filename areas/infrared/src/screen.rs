@@ -6,7 +6,7 @@ use oxiflipper_ui::Both;
 use crate::{
     Looks, Trouble,
     button::{Button, Kind},
-    work::NAME,
+    work::{Edit, NAME, What},
 };
 
 pub enum Screen {
@@ -131,15 +131,13 @@ pub enum Screen {
     Options {
         selected: usize,
     },
-    /// A program asked for it by the name of the button.
+    /// A program asked for it.
     Sending {
-        name: Text<NAME>,
+        what: What,
         times: u32,
-        sent: u32,
     },
-    Sent {
-        sent: u32,
-    },
+    Sent,
+    Asked(Asked),
     Problem {
         heading: Heading,
         trouble: Trouble,
@@ -153,6 +151,18 @@ pub enum Screen {
         before: Goal,
         scroll: Scroll,
     },
+}
+
+/// What a program asked for that has no other screen.
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
+pub enum Asked {
+    List {
+        name: Text<NAME>,
+        from: u32,
+    },
+    /// The button that is learned, in the remote that is open or a new one.
+    Add,
+    Edit(Edit),
 }
 
 #[derive(Clone, Copy)]

@@ -2,7 +2,7 @@
 
 //! Each screen with made-up things in it, for the pictures.
 
-use oxiflipper_design::{Alphabet, Key, Keyboard, LONGEST, Line, Scroll};
+use oxiflipper_design::{Alphabet, Key, Keyboard, LONGEST, Line, Scroll, Text};
 use oxiflipper_files::Place;
 use oxiflipper_infrared::{Message, Protocol};
 
@@ -10,7 +10,7 @@ use crate::{
     ASSETS, Infrared, Looks, Reason, Trouble,
     button::{Button, Kind},
     keys::{Called, Heard, Keys, Learned, Mark, Names, Slot, State},
-    screen::{Goal, Heading, Layer, Naming, Screen, Sent, Source, Write},
+    screen::{Asked, Goal, Heading, Layer, Naming, Screen, Sent, Source, Write},
     words,
 };
 
@@ -183,7 +183,8 @@ fn remote(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("", air(2, None, false));
     give("sent", air(5, Some(Key::Up), true));
     // The one that sends is not here, because it only comes from a program that asks for it.
-    give("", saved(Screen::Sent { sent: 1 }, &[]));
+    give("", saved(Screen::Sent, &[]));
+    give("", saved(Screen::Asked(Asked::List { name: Text::default(), from: 1 }), &[]));
 }
 
 fn editing(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
@@ -224,6 +225,7 @@ fn editing(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
 
     for (words, heading, body) in [
         ("", words::SAVED, words::IN_REMOTES),
+        ("read", words::READ, oxiflipper_ui::Both("", "")),
         ("renamed", words::RENAMED, oxiflipper_ui::Both("", "")),
         ("deleted", words::DELETED, oxiflipper_ui::Both("", "")),
     ] {
@@ -272,6 +274,7 @@ fn problems(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
         ("no-card", not_sent, Reason::NoCard, None),
         ("late", not_sent, Reason::Late, None),
         ("not-heard", Heading::Words(words::NOT_READ), Reason::Unsaid, None),
+        ("taken", Heading::Words(words::NOTHING_CHANGED), Reason::Taken, None),
         ("damaged", Heading::Damaged(11), Reason::Damaged, Some(152)),
         ("not-sendable", Heading::Damaged(11), Reason::NotSendable, Some(152)),
         ("long", Heading::Damaged(11), Reason::TooLong, Some(152)),

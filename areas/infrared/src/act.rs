@@ -13,11 +13,11 @@ use crate::{
     button::{Button, Climate, Kind, Mode},
     keys::{Called, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
-        ANSWERS, CARRIERS, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library,
+        ANSWERS, Asked, CARRIERS, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library,
         Naming, OPTIONS, Pressed, ROOT, SECOND, Screen, Sent, Source, VERTICAL, Write,
     },
     words,
-    work::{Edit, How, To, What, Work},
+    work::{Edit, How, To, What, Which, Work},
 };
 
 /// A name that a new button may get.
@@ -60,7 +60,7 @@ impl Infrared {
         Thing { path: self.path.clone(), name: Line::of(self.stem()), parts: &[] }
     }
 
-    /// So many signals of what is open have this name.
+    /// So many signals of what is open have this name. 0 when nobody counted them, because a program tries them.
     pub fn signals(&self, at: usize) -> u32 {
         match self.keys.names().and_then(|names| names.mark(at)) {
             Some(Mark::Group(count)) => count,
@@ -193,7 +193,7 @@ impl Infrared {
     pub fn back(&mut self) -> Step {
         let is_learned = matches!(self.keys, Keys::Learned(_));
         let goal = match &self.screen {
-            Screen::Root { .. } | Screen::Sending { .. } | Screen::Sent { .. } => Goal::Leave,
+            Screen::Root { .. } | Screen::Sending { .. } | Screen::Sent | Screen::Asked(_) => Goal::Leave,
             Screen::Kinds { .. } => self.out(1),
             Screen::Universal { .. } => self.out(2),
             Screen::Options { .. } => self.out(3),
@@ -222,6 +222,7 @@ impl Infrared {
             }
             Screen::Names { source, .. } => Self::made_of(*source),
             Screen::Writing(write, _) => self.before(*write),
+            Screen::Done { then: Goal::Leave, .. } => Goal::Leave,
             Screen::Done { then, .. } => {
                 let then = *then;
                 return self.reopen(then);
@@ -244,7 +245,10 @@ impl Infrared {
             Screen::Order { .. } => Goal::Edit(2),
             Screen::Key { at, .. } => Goal::EditKeys(*at),
             Screen::Carrier { at, .. } | Screen::KeyDetails { at, .. } | Screen::DeleteKey { at, .. } => Goal::Key(*at),
-            Screen::Trying { at, .. } | Screen::NoneWorked { at } | Screen::Tried { at, .. } => Goal::Library(*at),
+            Screen::Trying { at, .. } | Screen::NoneWorked { at } | Screen::Tried { at, .. } => {
+                let at = *at;
+                return if self.signals(at) == 0 { self.reopen(Goal::Library(0)) } else { self.go(Goal::Library(at)) };
+            }
             Screen::Problem { before, .. } | Screen::Why { before, .. } => *before,
         };
         self.go(goal)
@@ -256,6 +260,12 @@ impl Infrared {
             && learned.purpose() != Purpose::New
         {
             return self.go(self.from);
+        }
+        if let Screen::Trying { at, sent, .. } = self.screen
+            && self.signals(at) == 0
+        {
+            self.screen = Screen::Tried { at, number: sent.max(1), is_sending: false };
+            return Change::Returned.into();
         }
         let step = self.back();
         if let Screen::Key { at, looks: None, .. } = self.screen {
@@ -302,7 +312,8 @@ impl Infrared {
         let Keys::Learned(learned) = &self.keys else { return Change::Stay.into() };
         match (learned.purpose(), slot) {
             (Purpose::Replace(_), _) => self.opened(Screen::Learned { selected: 0 }),
-            (_, Slot::More(at)) if learned.has_no_name(at) => {
+            // A program has no name for it yet, and wants to hear the others.
+            (_, Slot::More(at)) if learned.has_no_name(at) && self.most.is_none() => {
                 self.opened(Screen::Naming { what: Naming::New(at), selected: 0 })
             }
             _ => {
@@ -525,7 +536,8 @@ impl Infrared {
             | Screen::Trying { .. }
             | Screen::NoneWorked { .. }
             | Screen::Sending { .. }
-            | Screen::Sent { .. }
+            | Screen::Sent
+            | Screen::Asked(_)
             | Screen::Problem { .. } => return Change::Stay.into(),
         }
         Change::Moved.into()
@@ -551,7 +563,10 @@ impl Infrared {
 
     fn touch_tried(&mut self, at: usize, number: u32, touch: Touch) -> Step {
         let Touch::Press(key) = touch else { return Change::Stay.into() };
-        let most = self.signals(at);
+        let most = match self.signals(at) {
+            0 => u32::MAX,
+            count => count,
+        };
         match key {
             Key::Left | Key::Right => {
                 let step = if key == Key::Left { number.saturating_sub(1) } else { number + 1 };
@@ -607,6 +622,8 @@ impl Infrared {
                     }
                     _ => {
                         let next = learned.next();
+                        // From here on it is for the person.
+                        self.most = None;
                         self.opened(Self::listen(next))
                     }
                 }
@@ -741,7 +758,8 @@ impl Infrared {
             | Screen::Opening { .. }
             | Screen::KeyDetails { .. }
             | Screen::Sending { .. }
-            | Screen::Sent { .. }
+            | Screen::Sent
+            | Screen::Asked(_)
             | Screen::Why { .. } => Change::Stay.into(),
         }
     }
@@ -896,7 +914,10 @@ impl Infrared {
                 let Keys::Learned(learned) = &self.keys else { return None };
                 Some(send(What::Learned(learned.heard(learned.slot(*selected))?), How::Held))
             }
-            Screen::Learn { .. } => Some(Work::Learn { hear_as: self.hear_as, session: self.session }),
+            Screen::Learn { .. } => {
+                let (hear_as, session, most) = (self.hear_as, self.session, self.most);
+                Some(Work::Learn { hear_as, session, most })
+            }
             Screen::Names { is_ready: false, .. } => Some(Work::Remotes),
             Screen::Writing(write, name) => self.writes(*write, name),
             Screen::Pad { pressed: Some(Pressed { at, is_held, .. }), .. } => {
@@ -918,9 +939,15 @@ impl Infrared {
                 let what = What::Numbered { path: path(), name: self.keys.name(*at), number: *number };
                 Some(send(what, How::Held))
             }
-            Screen::Sending { name, times, .. } => {
-                Some(send(What::Named { path: path(), name: name.clone() }, How::Times(*times)))
+            Screen::Sending { what, times } => Some(send(what.clone(), How::Times(*times))),
+            Screen::Asked(Asked::List { name, from }) => {
+                Some(Work::List { path: path(), name: name.clone(), from: *from })
             }
+            Screen::Asked(Asked::Add) => {
+                let Keys::Learned(learned) = &self.keys else { return None };
+                Some(Work::Save { to: To::Either(path()), learned: learned.clone() })
+            }
+            Screen::Asked(Asked::Edit(edit)) => Some(Work::Edit { path: path(), edit: edit.clone() }),
             _ => None,
         }
     }
@@ -936,10 +963,14 @@ impl Infrared {
             (Write::New(Source::Library { at, number }), keys) => {
                 Work::Collect { path, name: keys.name(at), number, to: new }
             }
-            (Write::Rename { at }, _) => Work::Edit { path, edit: Edit::Rename { at, name: name.clone() } },
-            (Write::Delete { at }, _) => Work::Edit { path, edit: Edit::Delete { at } },
-            (Write::Move { from, to }, _) => Work::Edit { path, edit: Edit::Move { from, to } },
-            (Write::Carrier { at, frequency }, _) => Work::Edit { path, edit: Edit::Carrier { at, frequency } },
+            (Write::Rename { at }, _) => {
+                Work::Edit { path, edit: Edit::Rename { which: Which::At(at), name: name.clone() } }
+            }
+            (Write::Delete { at }, _) => Work::Edit { path, edit: Edit::Delete { which: Which::At(at) } },
+            (Write::Move { from, to }, _) => Work::Edit { path, edit: Edit::Move { which: Which::At(from), to } },
+            (Write::Carrier { at, frequency }, _) => {
+                Work::Edit { path, edit: Edit::Carrier { which: Which::At(at), frequency } }
+            }
             _ => return None,
         })
     }
@@ -968,9 +999,18 @@ impl Infrared {
                 let at = *at;
                 self.opened(Screen::NoneWorked { at })
             }
-            Screen::Sending { sent, .. } => {
-                let sent = *sent;
-                self.opened(Screen::Sent { sent })
+            // All that a program wanted to hear is there.
+            Screen::Learn { sent: Sent::Nothing, .. } if self.most.is_some() => {
+                self.opened(Screen::Learned { selected: 0 })
+            }
+            Screen::Sending { .. } => self.opened(Screen::Sent),
+            Screen::Asked(asked) => {
+                let heading = match asked {
+                    Asked::List { .. } => words::READ,
+                    Asked::Add | Asked::Edit(_) => words::SAVED,
+                };
+                let body = oxiflipper_ui::Both("", "");
+                self.opened(Screen::Done { heading, body, then: Goal::Leave })
             }
             Screen::Writing(write, name) => {
                 let (write, name) = (*write, name.clone());
@@ -1029,6 +1069,9 @@ impl Infrared {
             Screen::Trying { at, .. } => (words::NOT_SENT, Goal::Library(*at)),
             Screen::Tried { at, number, .. } => (words::NOT_SENT, Goal::Tried { at: *at, number: *number }),
             Screen::Sending { .. } => (words::NOT_SENT, Goal::Leave),
+            Screen::Asked(Asked::List { .. }) => (words::NOT_READ, Goal::Leave),
+            Screen::Asked(Asked::Add) => (words::NOT_SAVED, Goal::Leave),
+            Screen::Asked(Asked::Edit(_)) => (words::NOTHING_CHANGED, Goal::Leave),
             _ => return Change::Stay.into(),
         };
         let at = match (work, &self.keys) {

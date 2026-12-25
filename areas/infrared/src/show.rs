@@ -15,11 +15,11 @@ use crate::{
     button::{Button, Kind},
     keys::{Keys, Learned, Purpose, State},
     screen::{
-        CARRIERS, Does, EditRow, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Naming, OPTIONS, Pressed,
-        ROOT, Screen, Sent, Source, VERTICAL, Write,
+        Asked, CARRIERS, Does, EditRow, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Naming, OPTIONS,
+        Pressed, ROOT, Screen, Sent, Source, VERTICAL, Write,
     },
     words,
-    work::HearAs,
+    work::{HearAs, What},
 };
 
 type See<'a> = Sight<'a, Options>;
@@ -212,15 +212,21 @@ impl Infrared {
                 to.view("universal.keys", &View::new(Name(title.as_str()), Content::Menu(list)));
             }
             Screen::Trying { at, sent, .. } => {
-                let (total, sent) = (self.signals(*at).max(1), *sent);
+                let (total, sent) = (self.signals(*at), *sent);
                 let heading = self.keys.say(*at, sight.language());
                 let of = sight.say(Both("of", "de"));
-                let body = Line::from_format(format_args!("{sent} {of} {total}"));
+                let (body, progress) = match total {
+                    0 => (Line::from_format(format_args!("{sent}")), Progress::Unknown),
+                    _ => {
+                        let done = (sent.min(total) * 100 / total) as u8;
+                        (Line::from_format(format_args!("{sent} {of} {total}")), Progress::Known(done))
+                    }
+                };
                 let message = Message {
                     picture: Picture::Emitting(self.library().map_or(Icon::Remote, |library| library.icon)),
                     heading: heading.as_str(),
                     body: body.as_str(),
-                    progress: Some(Progress::Known((sent.min(total) * 100 / total) as u8)),
+                    progress: Some(progress),
                 };
                 let title = self.title(sight.language());
                 let action = Some(Action::press(sight.say(words::WORKED)));
@@ -247,11 +253,17 @@ impl Infrared {
                 to.view("tried", &View::new(Name(title.as_str()), Content::Pad(pad)));
             }
             Screen::Options { selected } => see_options(*selected, to, sight),
-            Screen::Sending { name, .. } => {
+            Screen::Sending { what, .. } => {
                 let title = self.title(sight.language());
-                let title = match name.as_str() {
-                    "" => title,
-                    name => Line::from_format(format_args!("{}, {name}", title.as_str())),
+                let title = match what {
+                    What::Named { name, .. } if !name.as_str().is_empty() => {
+                        Line::from_format(format_args!("{}, {}", title.as_str(), name.as_str()))
+                    }
+                    What::Message(message) => {
+                        let (address, command) = (message.address(), message.command());
+                        Line::from_format(format_args!("{} {address:02X} {command:02X}", message.protocol().name()))
+                    }
+                    _ => title,
                 };
                 let message = Message {
                     picture: Picture::Emitting(Icon::Remote),
@@ -262,7 +274,15 @@ impl Infrared {
                 let back = Some(sight.say(common::STOP));
                 to.view("sending", &View { back, ..View::new(Name(title.as_str()), Content::Message(message)) });
             }
-            Screen::Sent { .. } => {
+            Screen::Asked(asked) => {
+                let title = self.title(sight.language());
+                let (name, words) = match asked {
+                    Asked::List { .. } => ("reading", words::READING),
+                    Asked::Add | Asked::Edit(_) => ("saving", words::SAVING),
+                };
+                to.view(name, &View::new(Name(title.as_str()), Content::Loading(sight.say(words))));
+            }
+            Screen::Sent => {
                 let title = self.title(sight.language());
                 to.view("sent", &View::new(Name(title.as_str()), message(Icon::Check, sight.say(words::SENT), "")));
             }

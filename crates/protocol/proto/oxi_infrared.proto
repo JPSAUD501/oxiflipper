@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Remotes. To send a button that is saved there is "signal.send", and to rename, move or delete a whole remote there are
+// the operations of files. Where the light goes out is a setting of the device.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// As many as there is room for in one answer.
+message InfraredSignals {
+  // One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings
+  // it has, and its name, which can have spaces. As in "1 NEC 0x04 0x08 - - Power".
+  //
+  // What is not there is "-". A recording has a carrier and timings, and also a protocol when one knows it, as in
+  // "2 NEC 0x04 0x09 38000 67 Mute". When all five are "-", the signal is damaged and cannot be sent.
+  string rows = 1 [(size) = {bytes: 400}];
+  // Ask again with this number in `from` for those that come after. 0 when these were the last ones.
+  uint32 next = 2;
+}
+
+// Lists the signals of a remote or of a library, such as "/ext/infrared/TV.ir", and recognizes the recordings in it.
+message InfraredFacts {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 120000, tool: FILES_READ, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // Only those with this name. A library has many of each.
+  string button = 2 [(size) = {bytes: 32}];
+  uint32 from = 3;
+}
+
+// Sends an infrared signal that is not saved.
+message InfraredSend {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 60000, tool: SEND, is_planned: true};
+  // As the files have it, such as "NEC", "NECext", "Samsung32", "RC5" or "SIRC".
+  string protocol = 1 [(size) = {bytes: 16, is_required: true}];
+  // One with more bits than the protocol has is answered with INVALID.
+  uint32 address = 2;
+  uint32 command = 3;
+  // 0 is once.
+  uint32 times = 4;
+}
+
+message InfraredSendResult {
+  uint32 sent = 1;
+}
+
+// Sends every signal of a library with one name, one after the other, until something answers to it. Ask the person to
+// say when that happens, and stop the job then.
+message InfraredTry {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 600000, tool: SEND, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  string button = 2 [(size) = {bytes: 32, is_required: true}];
+  // The first one that goes out. 0 is the first one there is.
+  uint32 from = 3;
+}
+
+message InfraredTryResult {
+  // The last one that went out, counted from 1 among those with this name. What the person saw may be of the one before.
+  uint32 last = 1;
+}
+
+// Hears what remotes send. Afterwards it is on the screen, where it can be tried and saved.
+message InfraredListen {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 60000, tool: LISTEN, is_planned: true};
+  enum HearAs {
+    // What the person chose in the settings.
+    CHOSEN = 0;
+    // By its protocol, or as a recording when none knows it.
+    AUTOMATIC = 1;
+    // Only what a protocol knows.
+    KNOWN = 2;
+    // Always as a recording.
+    RAW = 3;
+  }
+  // It ends after so many different ones, and there is room for 16. 0 is one.
+  uint32 count = 1;
+  HearAs hear_as = 2;
+}
+
+// Adds a button to the end of a remote. When there is no such file, it is made.
+message InfraredSave {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  string button = 2 [(size) = {bytes: 64, is_required: true}];
+  string protocol = 3 [(size) = {bytes: 16, is_required: true}];
+  uint32 address = 4;
+  uint32 command = 5;
+}
+
+message InfraredSaveResult {
+  // The name that it got. One that is taken gets a number, such as "Power 2".
+  string button = 1 [(size) = {bytes: 80}];
+}
+
+// Changes one button of a remote that is saved. All else in the file stays as it is.
+message InfraredEdit {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 60000, tool: FILES_REPLACE, is_planned: true};
+  enum Change {
+    NOTHING = 0;
+    // To `name`. One that another button has is answered with EXISTS.
+    RENAME = 1;
+    // To `position`.
+    MOVE = 2;
+    // The button is gone for good.
+    DELETE = 3;
+    // A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess.
+    CARRIER = 4;
+  }
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // Its name, or its position, such as "#12".
+  string button = 2 [(size) = {bytes: 32, is_required: true}];
+  Change change = 3;
+  string name = 4 [(size) = {bytes: 64}];
+  // From 1.
+  uint32 position = 5;
+  // In hertz, from 10000 to 1000000.
+  uint32 carrier = 6;
+}
+
+message InfraredEditResult {}

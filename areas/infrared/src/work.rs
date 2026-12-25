@@ -15,6 +15,8 @@ use crate::{
 
 /// The longest name of a button that a program can ask for, in bytes.
 pub(crate) const NAME: usize = 32;
+/// How many bytes of [`Found::Row`]s go in one answer.
+pub(crate) const ROWS: usize = 400;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
@@ -33,6 +35,15 @@ pub enum Work {
     Learn {
         hear_as: HearAs,
         session: u8,
+        /// It ends after so many different ones. Without a number it goes on until it is stopped.
+        most: Option<u8>,
+    },
+    /// Each signal of a remote or a library as a [`Found::Row`], from this one on, for as long as they go in one answer.
+    /// With a name only those that have it.
+    List {
+        path: Line,
+        name: Text<NAME>,
+        from: u32,
     },
     /// It says after each time how many there were.
     Send {
@@ -72,6 +83,8 @@ pub enum To {
     /// When it is taken, nothing is saved, and a free one comes as [`Found::Free`].
     New(Line),
     Path(Line),
+    /// The remote at this path, or a new one when there is none. The name that the button gets comes as [`Found::Added`].
+    Either(Line),
 }
 
 /// What changes in the file of a remote. All else stays as it is, letter by letter.
@@ -79,21 +92,30 @@ pub enum To {
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
 pub enum Edit {
     Rename {
-        at: usize,
+        which: Which,
         name: Line,
     },
     Delete {
-        at: usize,
+        which: Which,
     },
     Move {
-        from: usize,
+        which: Which,
         to: usize,
     },
     /// Only of a signal that no protocol knows. Nobody hears which carrier it had, so the one it has is a guess.
     Carrier {
-        at: usize,
+        which: Which,
         frequency: u32,
     },
+}
+
+/// A button of a remote.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Which {
+    /// Its place in the file, from 0.
+    At(usize),
+    /// The first one with this name, or "#12" for the twelfth one.
+    Named(Text<NAME>),
 }
 
 /// A signal, and where it is.
@@ -117,6 +139,8 @@ pub enum What {
     },
     /// [`Held`](crate::Held) has it.
     Learned(Heard),
+    /// It is nowhere.
+    Message(Message),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -170,7 +194,7 @@ impl Choice for HearAs {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
-            Self::Open { .. } | Self::Look { .. } | Self::Remotes => Effect::Reads,
+            Self::Open { .. } | Self::Look { .. } | Self::List { .. } | Self::Remotes => Effect::Reads,
             Self::Learn { .. } => Effect::Listens,
             Self::Save { .. } | Self::Collect { .. } => Effect::Changes,
             Self::Edit { .. } => Effect::Replaces,
@@ -182,6 +206,7 @@ impl oxiflipper_ui::Work for Work {
         match self {
             Self::Open { .. } => "infrared.open",
             Self::Look { .. } => "infrared.look",
+            Self::List { .. } => "infrared.facts",
             Self::Remotes => "infrared.remotes",
             Self::Learn { .. } => "infrared.learn",
             Self::Save { .. } | Self::Collect { .. } => "infrared.save",
@@ -206,6 +231,12 @@ pub enum Found {
         count: u32,
     },
     Looks(Looks),
+    /// One signal, as a program reads it: see [`row`].
+    Row(Line),
+    /// There was no room for the rows from this one on.
+    More(u32),
+    /// The name that a new button got.
+    Added(Line),
     /// The name of a remote that is saved, without its folder and its type.
     Remote(Line),
     /// The name that was wanted has another remote. This one is free.
@@ -231,6 +262,25 @@ pub enum Looks {
     Broken(Trouble),
 }
 
+/// What a program reads of a signal, with the carrier and the number of lengths of a recording. It is in the order that `InfraredSignals` of the protocol says.
+pub(crate) fn row(position: usize, known: Option<Message>, raw: Option<(u32, usize)>, name: &str) -> Line {
+    use core::fmt::Write as _;
+    let mut row = Text::<80>::from_format(format_args!("{position} "));
+    // It has room for all of them.
+    let _ = match known {
+        Some(message) => {
+            let (protocol, address, command) = (message.protocol().name(), message.address(), message.command());
+            write!(row, "{protocol} {address:#04X} {command:#04X} ")
+        }
+        None => write!(row, "- - - "),
+    };
+    let _ = match raw {
+        Some((frequency, lengths)) => write!(row, "{frequency} {lengths}"),
+        None => write!(row, "- -"),
+    };
+    Line::from_format(format_args!("{} {name}", row.as_str()))
+}
+
 /// Why something did not work.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Trouble {
@@ -252,6 +302,8 @@ pub enum Reason {
     NotSendable,
     TooLong,
     Gone,
+    /// Another button has the name.
+    Taken,
     /// The signal came apart on its way out.
     Late,
     /// Nobody said why.
@@ -267,6 +319,7 @@ impl Reason {
             Self::NotInfrared | Self::Newer => ProblemCode::Unsupported,
             Self::Damaged | Self::NotSendable | Self::TooLong => ProblemCode::Invalid,
             Self::Gone => ProblemCode::NotFound,
+            Self::Taken => ProblemCode::Exists,
         }
     }
 
@@ -278,6 +331,7 @@ impl Reason {
             ProblemCode::Unsupported => Self::NotInfrared,
             ProblemCode::Invalid => Self::Damaged,
             ProblemCode::NotFound => Self::Gone,
+            ProblemCode::Exists => Self::Taken,
             _ => Self::Unsaid,
         }
     }

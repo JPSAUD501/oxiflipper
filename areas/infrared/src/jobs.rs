@@ -7,17 +7,19 @@ use core::{cell::Cell, ops::ControlFlow};
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, free_name, is_same_name};
 use oxiflipper_files::{Header, Part, Place, header};
-use oxiflipper_infrared::{Edit as Change, Editor, File as Kind, KINDS, Message, SILENCE, Signal, SignalReader, name};
+use oxiflipper_infrared::{
+    Decoder, Edit as Change, Editor, File as Kind, KINDS, Message, Raw, SILENCE, Signal, SignalReader, name,
+};
 use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Saving, Sender, Stop, Unsent};
-use oxiflipper_signal::{Carrier, Pulse, Repeat};
+use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse, Repeat};
 use oxiflipper_storage::{Error, File, Place as Entries};
 use oxiflipper_ui::Ending;
 
 use crate::{
     ASSETS, FOLDER, Found, HearAs, Hearing, Held, Looks, REMOTE, Reason, Trouble,
     button::Button,
-    keys::{Learned, MOST, Purpose, State},
-    work::{Edit, How, To, What, Work},
+    keys::{Heard, Learned, MOST, Purpose, State},
+    work::{Edit, How, ROWS, To, What, Which, Work, row},
 };
 
 const CARD: &str = "/ext/";
@@ -74,9 +76,12 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
         Work::Open { path } => stop.race(|| open(&mut files, path.as_str(), held, tell)).await,
         Work::Look { path, place } => stop.race(|| look(&mut files, path.as_str(), *place, held, tell)).await,
         Work::Remotes => stop.race(|| remotes(&mut files, tell)).await,
-        Work::Learn { hear_as, session } => {
+        Work::Learn { hear_as, session, most } => {
             held.begin(*session);
-            stop.race(|| learn(ear, *hear_as, held, tell)).await
+            stop.race(|| learn(ear, *hear_as, *most, held, tell)).await
+        }
+        Work::List { path, name, from } => {
+            stop.race(|| facts(&mut files, path.as_str(), name.as_str(), *from, held, tell)).await
         }
         Work::Send { what, how, .. } => match sender {
             Some(sender) => stop.race(|| send(&mut files, sender, what, *how, clock, held, stop, tell)).await,
@@ -315,6 +320,49 @@ async fn look(files: &mut Files<'_>, path: &str, place: Place, held: &mut Held, 
     Ok(())
 }
 
+/// Every signal of a file, with the position that it has there.
+async fn facts(
+    files: &mut Files<'_>,
+    path: &str,
+    wanted: &str,
+    first: u32,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<()> {
+    let mut file = files.open(path_of(path)?).await?;
+    kind(files, &mut file).await?;
+    let (mut from, mut position, mut told) = (Some(Place::START), 0, 0);
+    while let Some(place) = from {
+        let Some(entry) = next(files, &mut file, place, held.room()).await? else { break };
+        (from, position) = (entry.next, position + 1);
+        if position < first || !wanted.is_empty() && !is_same_name(entry.name.as_str(), wanted) {
+            continue;
+        }
+        let (known, raw) = match entry.kept.ok().and_then(|kept| kept.signal(held)) {
+            Some(Signal::Known(message)) => (Some(message), None),
+            Some(Signal::Raw(raw)) => (recognize(&raw), Some((raw.carrier().frequency, raw.lengths().len()))),
+            None => (None, None),
+        };
+        let row = row(position as usize, known, raw, entry.name.as_str());
+        told += row.as_str().len() + 1;
+        if told > ROWS {
+            tell.fact(Found::More(position)).await;
+            break;
+        }
+        tell.fact(Found::Row(row)).await;
+    }
+    Ok(())
+}
+
+/// What a protocol makes of a recording.
+fn recognize(raw: &Raw<'_>) -> Option<Message> {
+    let mut decoder = Decoder::default();
+    let levels = [Level::High, Level::Low].into_iter().cycle();
+    let pulses = raw.lengths().iter().zip(levels).map(|(length, level)| Pulse::new(level, *length));
+    let found = pulses.into_iter().find_map(|pulse| decoder.feed(pulse));
+    found.or_else(|| decoder.silence()).map(|found| found.message)
+}
+
 async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
     let mut from = Entries::default();
     loop {
@@ -347,7 +395,22 @@ async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
     }
 }
 
-async fn learn(ear: &mut dyn Ear, hear_as: HearAs, held: &mut Held, tell: &Tell<'_, Found>) -> Result<()> {
+async fn learn(
+    ear: &mut dyn Ear,
+    hear_as: HearAs,
+    most: Option<u8>,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<()> {
+    let mut all: [Option<Heard>; Learned::MOST] = [None; Learned::MOST];
+    let mut is_last = |found: &Found| {
+        let (Some(most), Found::Heard(heard)) = (most, found) else { return false };
+        let new = if all.contains(&Some(*heard)) { None } else { all.iter_mut().find(|one| one.is_none()) };
+        if let Some(new) = new {
+            *new = Some(*heard);
+        }
+        all.iter().flatten().count() >= usize::from(most)
+    };
     let mut listening = Listening::new(ear, SILENCE);
     let mut hearing = Hearing::new(hear_as);
     let mut pulses = [Pulse::low(0); 32];
@@ -356,13 +419,21 @@ async fn learn(ear: &mut dyn Ear, hear_as: HearAs, held: &mut Held, tell: &Tell<
             Came::Pulses(count) => {
                 for pulse in pulses.iter().take(count) {
                     if let Some(found) = hearing.hear(*pulse, held) {
+                        let is_last = is_last(&found);
                         tell.fact(found).await;
+                        if is_last {
+                            return Ok(());
+                        }
                     }
                 }
             }
             Came::Silence => {
                 if let Some(found) = hearing.silence(held) {
+                    let is_last = is_last(&found);
                     tell.fact(found).await;
+                    if is_last {
+                        return Ok(());
+                    }
                 }
             }
             Came::Lost => tell.fact(hearing.lost()).await,
@@ -426,12 +497,12 @@ async fn send(
     tell: &Tell<'_, Found>,
 ) -> Result<()> {
     let found = match what {
-        What::Learned(_) => None,
+        What::Learned(_) | What::Message(_) => None,
         What::Saved { path, place } => {
             let mut file = files.open(path_of(path.as_str())?).await?;
             Some(next(files, &mut file, *place, held.room()).await?.ok_or(Reason::Gone)?)
         }
-        What::Named { path, name } => Some(named(files, path.as_str(), name.as_str(), held).await?),
+        What::Named { path, name } => Some(named(files, path.as_str(), name.as_str(), held).await?.1),
         What::Numbered { path, name, number } => {
             let mut file = files.open(path_of(path.as_str())?).await?;
             let mut signals = Signals::new(path.as_str(), name.as_str(), *number);
@@ -443,6 +514,7 @@ async fn send(
     let signal = match (found, what) {
         (Some(entry), _) => entry.kept?.signal(held),
         (None, What::Learned(heard)) => held.signal(*heard),
+        (None, What::Message(message)) => Some(Signal::Known(*message)),
         (None, _) => None,
     };
     let signal = signal.ok_or(Reason::Gone)?;
@@ -479,29 +551,31 @@ async fn play(
     })
 }
 
-/// "#12" is the twelfth one, when none is called that. Without a name it is the only one there.
-async fn named(files: &mut Files<'_>, path: &str, wanted: &str, held: &mut Held) -> Result<Entry> {
+/// Its place, from 0, and what it is. "#12" is the twelfth one, when none is called that. Without a name it is the only
+/// one there.
+async fn named(files: &mut Files<'_>, path: &str, wanted: &str, held: &mut Held) -> Result<(usize, Entry)> {
     let mut file = files.open(path_of(path)?).await?;
     kind(files, &mut file).await?;
     let number: Option<u32> = wanted.strip_prefix('#').and_then(|number| number.parse().ok());
-    let (mut from, mut at) = (Some(Place::START), 0);
+    let mut from = Some(Place::START);
     let mut by_number = None;
-    while let Some(place) = from {
+    for at in 0.. {
+        let Some(place) = from else { break };
         let Some(entry) = next(files, &mut file, place, held.room()).await? else { break };
-        at += 1;
         if wanted.is_empty() {
-            return entry.next.is_none().then_some(entry).ok_or(Reason::Gone.into());
+            return entry.next.is_none().then_some((at, entry)).ok_or(Reason::Gone.into());
         }
         if entry.name.as_str() == wanted {
-            return Ok(entry);
+            return Ok((at, entry));
         }
-        if number == Some(at) {
-            by_number = Some(place);
+        if number == Some(at as u32 + 1) {
+            by_number = Some((at, place));
         }
         from = entry.next;
     }
-    let place = by_number.ok_or(Reason::Gone)?;
-    next(files, &mut file, place, held.room()).await?.ok_or(Reason::Gone.into())
+    let (at, place) = by_number.ok_or(Reason::Gone)?;
+    let entry = next(files, &mut file, place, held.room()).await?.ok_or(Reason::Gone)?;
+    Ok((at, entry))
 }
 
 async fn go_through(
@@ -566,18 +640,23 @@ async fn save<'f>(
     held: &Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<Saving<'f>>> {
-    let path = match to {
-        To::New(path) => {
-            if !is_free(files, path.as_str(), tell).await? {
-                return Ok(None);
-            }
-            let mut saving = files.save(path_of(path.as_str())?).await?;
-            saving.write_text(header(KINDS[0].name, 1)).await?;
-            add(&mut saving, learned, held, &[1; Learned::MOST]).await?;
-            return Ok(Some(saving));
-        }
-        To::Path(path) => path.as_str(),
+    let (To::New(path) | To::Path(path) | To::Either(path)) = to;
+    let path = path.as_str();
+    let is_new = match to {
+        To::New(_) if !is_free(files, path, tell).await? => return Ok(None),
+        To::New(_) => true,
+        To::Path(_) => false,
+        To::Either(_) => matches!(files.stat(path_of(path)?).await, Err(Error::NotFound)),
     };
+    if is_new {
+        if let To::Either(_) = to {
+            say_name(learned, 1, tell).await;
+        }
+        let mut saving = files.save(path_of(path)?).await?;
+        saving.write_text(header(KINDS[0].name, 1)).await?;
+        add(&mut saving, learned, held, &[1; Learned::MOST]).await?;
+        return Ok(Some(saving));
+    }
     if let Purpose::Replace(at) = learned.purpose() {
         let (_, heard) = learned.all().next().ok_or(Reason::Gone)?;
         let signal = held.signal(heard).ok_or(Reason::Gone)?;
@@ -588,6 +667,9 @@ async fn save<'f>(
         return Err(Reason::NotInfrared.into());
     }
     let numbers = numbers(files, &mut file, learned).await?;
+    if let To::Either(_) = to {
+        say_name(learned, numbers[0], tell).await;
+    }
     let size = files.stat(path_of(path)?).await?.size;
     let mut last = *b"\n";
     files.read(&mut file, size.saturating_sub(1), &mut last).await?;
@@ -598,6 +680,12 @@ async fn save<'f>(
     }
     add(&mut saving, learned, held, &numbers).await?;
     Ok(Some(saving))
+}
+
+async fn say_name(learned: &Learned, number: u32, tell: &Tell<'_, Found>) {
+    if let Some((slot, _)) = learned.all().next() {
+        tell.fact(Found::Added(numbered(&learned.name(slot), number))).await;
+    }
 }
 
 /// The name of a new button, or the same with this number when the remote has one with that name.
@@ -676,23 +764,46 @@ async fn replace<'f>(files: &'f mut Files<'_>, path: &str, at: usize, signal: Si
     Ok(saving)
 }
 
+/// Whether a button other than this one has the name.
+async fn is_taken(files: &mut Files<'_>, path: &str, at: usize, wanted: &str) -> Result<bool> {
+    let mut file = files.open(path_of(path)?).await?;
+    let mut place = 0;
+    let see = |part: Part<'_>| {
+        let Some(name) = name(&part) else { return ControlFlow::Continue(()) };
+        place += 1;
+        if place - 1 != at && is_same_name(name, wanted) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+    };
+    Ok(files.read_text(&mut file, Place::START, see).await?.is_break())
+}
+
 async fn change<'f>(files: &'f mut Files<'_>, path: &str, edit: &Edit, held: &mut Held) -> Result<Saving<'f>> {
+    let (Edit::Rename { which, .. } | Edit::Delete { which } | Edit::Move { which, .. } | Edit::Carrier { which, .. }) =
+        edit;
+    let at = match which {
+        Which::At(at) => *at,
+        Which::Named(name) => named(files, path, name.as_str(), held).await?.0,
+    };
     let change = match edit {
-        Edit::Rename { at, name } => Change::Rename { at: *at, name: name.as_str() },
-        Edit::Delete { at } => Change::Delete { at: *at },
-        Edit::Move { from, to } => Change::Move { from: *from, to: *to },
-        Edit::Carrier { at, frequency } => {
+        Edit::Rename { name, .. } => {
+            if is_taken(files, path, at, name.as_str()).await? {
+                return Err(Reason::Taken.into());
+            }
+            Change::Rename { at, name: name.as_str() }
+        }
+        Edit::Delete { .. } => Change::Delete { at },
+        Edit::Move { to, .. } => Change::Move { from: at, to: *to },
+        Edit::Carrier { frequency, .. } => {
             let mut file = files.open(path_of(path)?).await?;
             let mut from = Some(Place::START);
             let mut found = None;
-            for _ in 0..=*at {
+            for _ in 0..=at {
                 let entry = next(files, &mut file, from.ok_or(Reason::Gone)?, held.room()).await?;
                 let entry = entry.ok_or(Reason::Gone)?;
                 (from, found) = (entry.next, Some(entry.kept));
             }
             let Kept::Raw(carrier, count) = found.ok_or(Reason::Gone)?? else { return Err(Reason::Gone.into()) };
             let raw = held.recorded(Carrier { frequency: *frequency, ..carrier }, count).ok_or(Reason::Gone)?;
-            return replace(files, path, *at, Signal::Raw(raw)).await;
+            return replace(files, path, at, Signal::Raw(raw)).await;
         }
     };
     let mut file = files.open(path_of(path)?).await?;

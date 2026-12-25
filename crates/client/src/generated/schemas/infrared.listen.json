@@ -1,0 +1,50 @@
+{
+  "name": "infrared.listen",
+  "description": "Hears what remotes send. Afterwards it is on the screen, where it can be tried and saved.",
+  "effect": "LISTENS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "It ends after so many different ones, and there is room for 16. 0 is one."
+      },
+      "hear_as": {
+        "type": "string",
+        "enum": [
+          "CHOSEN",
+          "AUTOMATIC",
+          "KNOWN",
+          "RAW"
+        ],
+        "description": "CHOSEN: What the person chose in the settings. AUTOMATIC: By its protocol, or as a recording when none knows it. KNOWN: Only what a protocol knows. RAW: Always as a recording."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "rows": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+      }
+    },
+    "required": [
+      "rows",
+      "next"
+    ]
+  }
+}

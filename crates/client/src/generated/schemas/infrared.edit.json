@@ -1,0 +1,58 @@
+{
+  "name": "infrared.edit",
+  "description": "Changes one button of a remote that is saved. All else in the file stays as it is.",
+  "effect": "REPLACES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "button": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Its name, or its position, such as \"#12\"."
+      },
+      "change": {
+        "type": "string",
+        "enum": [
+          "NOTHING",
+          "RENAME",
+          "MOVE",
+          "DELETE",
+          "CARRIER"
+        ],
+        "description": "RENAME: To `name`. One that another button has is answered with EXISTS. MOVE: To `position`. DELETE: The button is gone for good. CARRIER: A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess."
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "position": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "From 1."
+      },
+      "carrier": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In hertz, from 10000 to 1000000."
+      }
+    },
+    "required": [
+      "path",
+      "button"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

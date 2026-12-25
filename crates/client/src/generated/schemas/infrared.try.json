@@ -1,0 +1,46 @@
+{
+  "name": "infrared.try",
+  "description": "Sends every signal of a library with one name, one after the other, until something answers to it. Ask the person to say when that happens, and stop the job then.",
+  "effect": "SENDS",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "button": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The first one that goes out. 0 is the first one there is."
+      }
+    },
+    "required": [
+      "path",
+      "button"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "last": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The last one that went out, counted from 1 among those with this name. What the person saw may be of the one before."
+      }
+    },
+    "required": [
+      "last"
+    ]
+  }
+}

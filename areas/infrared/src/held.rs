@@ -98,7 +98,7 @@ impl Hearing {
 
 impl Held {
     /// The receiver takes the carrier away, so nobody knows which one it was. This is what most remotes have.
-    const CARRIER: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
+    pub(crate) const CARRIER: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
 
     /// What was learned of another remote goes, and what was learned of this one stays.
     pub(crate) fn begin(&mut self, session: u8) {

@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_infrared.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,12 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    InfraredFacts infrared_facts = 40;
+    InfraredSend infrared_send = 41;
+    InfraredTry infrared_try = 42;
+    InfraredListen infrared_listen = 43;
+    InfraredSave infrared_save = 44;
+    InfraredEdit infrared_edit = 45;
   }
 }
 
@@ -213,6 +220,12 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      InfraredSignals infrared_facts = 40;
+      InfraredSendResult infrared_send = 41;
+      InfraredTryResult infrared_try = 42;
+      InfraredSignals infrared_listen = 43;
+      InfraredSaveResult infrared_save = 44;
+      InfraredEditResult infrared_edit = 45;
     }
   }
 

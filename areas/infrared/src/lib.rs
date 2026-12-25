@@ -8,13 +8,17 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Icon, Line, Signal, Text, Touch, is_same_name};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, SignalSendResult};
+use oxiflipper_protocol::oxi::{
+    InfraredSaveResult, InfraredSendResult, InfraredSignals, InfraredTryResult, JobFound, Operation, ProblemCode,
+    Request, SignalSendResult,
+};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Language, Nature, Pick,
     Returned, Route, Says, Shown, Sight, Spot, Step, Title, To as Opens, Told, options,
 };
 
 mod act;
+mod ask;
 mod button;
 mod held;
 mod jobs;
@@ -29,10 +33,11 @@ pub use button::{Button, Kind};
 pub use held::{Hearing, Held};
 pub use jobs::{Ports, run};
 pub use keys::{Heard, Learned, State};
-pub use work::{Edit, Found, HearAs, How, Looks, Reason, Through, To, Trouble, What, Work};
+pub use work::{Edit, Found, HearAs, How, Looks, Reason, Through, To, Trouble, What, Which, Work};
 
 use keys::{Keys, Mark, Names};
 use screen::{Goal, Heading, LIBRARIES, Naming, Pressed, ROOT, Screen, Sent};
+use work::ROWS;
 
 options! {
     pub struct Options on "infrared.options" {
@@ -96,8 +101,21 @@ pub struct Infrared {
     hear_as: HearAs,
     /// Another one for each remote that is learned.
     session: u8,
+    /// How many different signals a program wants to hear.
+    most: Option<u8>,
     /// What the work that goes on said before it fails.
     trouble: Option<Trouble>,
+    gave: Gave,
+}
+
+/// What a program that asked for something gets.
+#[derive(Default)]
+struct Gave {
+    /// What it asked for. There is none after somebody pressed a key, because what is on then is something else.
+    operation: Option<Operation>,
+    text: Text<ROWS>,
+    /// How many went out, the last one that did, or where to go on.
+    number: u32,
 }
 
 /// Where remotes are saved, here and in Momentum.
@@ -117,7 +135,9 @@ impl Infrared {
             through: Through::Inside,
             hear_as: HearAs::Automatic,
             session: 0,
+            most: None,
             trouble: None,
+            gave: Gave::default(),
         }
     }
 
@@ -143,7 +163,15 @@ impl Area for Infrared {
             Entry { name: "options", words: words::SETTINGS },
         ],
         files: &[REMOTE],
-        operations: &[Operation::SignalSend],
+        operations: &[
+            Operation::SignalSend,
+            Operation::InfraredFacts,
+            Operation::InfraredSend,
+            Operation::InfraredTry,
+            Operation::InfraredListen,
+            Operation::InfraredSave,
+            Operation::InfraredEdit,
+        ],
         guests: &[],
     };
     type Options = Options;
@@ -182,7 +210,7 @@ impl Area for Infrared {
             | Screen::Tried { is_sending: true, .. }
             | Screen::Pad { pressed: Some(Pressed { is_held: true, .. }), .. } => Says::SendingWhileHeld,
             Screen::Learn { .. } => Says::Signal(Signal::Working),
-            Screen::Learned { .. } | Screen::Sent { .. } | Screen::Done { .. } => Says::Signal(Signal::Done),
+            Screen::Learned { .. } | Screen::Sent | Screen::Done { .. } => Says::Signal(Signal::Done),
             Screen::Sending { .. } | Screen::Trying { .. } => Says::Signal(Signal::Sending),
             Screen::NoneWorked { .. } => Says::Signal(Signal::Attention),
             Screen::Problem { .. } if self.is_library_missing() => Says::Signal(Signal::Attention),
@@ -194,10 +222,13 @@ impl Area for Infrared {
             | Screen::Climate { pressed: Some(_), .. } => Some(End::Mark(200)),
             Screen::Keys { sent: Sent::Done, .. } => Some(End::Mark(600)),
             Screen::Learn { wrong: Some(_), .. } => Some(End::Mark(2000)),
-            Screen::Sent { .. } | Screen::Done { .. } => Some(End::Screen(1000)),
+            Screen::Sent | Screen::Done { .. } => Some(End::Screen(1000)),
             _ => None,
         };
-        let is_awaited = matches!(self.screen, Screen::Sending { .. } | Screen::Trying { .. } | Screen::Writing(..));
+        let is_awaited = matches!(
+            self.screen,
+            Screen::Sending { .. } | Screen::Trying { .. } | Screen::Writing(..) | Screen::Asked(_)
+        );
         Nature { says, end, is_awaited, ..Nature::STILL }
     }
 
@@ -206,6 +237,7 @@ impl Area for Infrared {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+        self.gave.operation = None;
         let step = self.act(touch, is_ok, around);
         (self.through, self.hear_as) = (around.options.through(), around.options.hear_as);
         step
@@ -217,7 +249,7 @@ impl Area for Infrared {
             Screen::Climate { pressed, .. } => *pressed = None,
             Screen::Learn { wrong, .. } => *wrong = None,
             Screen::Keys { sent, .. } => *sent = Sent::Nothing,
-            Screen::Sent { .. } => return Step::Leave,
+            Screen::Sent | Screen::Done { then: Goal::Leave, .. } => return Step::Leave,
             Screen::Done { then, .. } => {
                 let then = *then;
                 return self.reopen(then);
@@ -267,13 +299,10 @@ impl Area for Infrared {
             }
             Told::Found(found) => self.found_one(found, around.settings().language),
             Told::Progress { done, .. } => {
-                match &mut self.screen {
-                    Screen::Sending { sent, .. } => *sent = done,
-                    Screen::Trying { sent, .. } => {
-                        *sent = done;
-                        return Change::Progress.into();
-                    }
-                    _ => {}
+                self.gave.number = done;
+                if let Screen::Trying { sent, .. } = &mut self.screen {
+                    *sent = done;
+                    return Change::Progress.into();
                 }
                 Change::Stay.into()
             }
@@ -290,7 +319,10 @@ impl Area for Infrared {
         (self.through, self.hear_as) = (around.options.through(), around.options.hear_as);
         match (with, &self.screen) {
             // Another area came over it, and with that its work was over. Nobody allowed it to begin again.
-            (Returned::Left, Screen::Writing(..) | Screen::Trying { .. } | Screen::Sending { .. }) => self.stopped(),
+            (
+                Returned::Left,
+                Screen::Writing(..) | Screen::Trying { .. } | Screen::Sending { .. } | Screen::Asked(_),
+            ) => self.stopped(),
             (Returned::Left, _) => Change::Returned.into(),
             // It was renamed, or is in another folder.
             (Returned::Answer(Answer::Path(path)), Screen::Edit { selected }) => {
@@ -343,16 +375,19 @@ impl Area for Infrared {
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let Request::SignalSend(request) = request else { return Err(ProblemCode::Unsupported) };
-        let path = Line::whole(request.path).ok_or(ProblemCode::Invalid)?;
-        let name = Text::whole(request.button).ok_or(ProblemCode::NotFound)?;
-        let screen = Screen::Sending { name, times: request.times.max(1), sent: 0 };
-        Ok(Self { screen, ..Self::of(path, Goal::Remote) }.with(around.options))
+        Self::asked(request, around.options)
     }
 
     fn found(&self) -> JobFound<'_> {
-        match self.screen {
-            Screen::Sending { sent, .. } | Screen::Sent { sent } => JobFound::SignalSend(SignalSendResult { sent }),
+        let (text, number) = (self.gave.text.as_str(), self.gave.number);
+        match self.gave.operation {
+            Some(Operation::SignalSend) => JobFound::SignalSend(SignalSendResult { sent: number }),
+            Some(Operation::InfraredFacts) => JobFound::InfraredFacts(InfraredSignals { rows: text, next: number }),
+            Some(Operation::InfraredSend) => JobFound::InfraredSend(InfraredSendResult { sent: number }),
+            Some(Operation::InfraredTry) => JobFound::InfraredTry(InfraredTryResult { last: number }),
+            Some(Operation::InfraredListen) => JobFound::InfraredListen(InfraredSignals { rows: text, next: 0 }),
+            Some(Operation::InfraredSave) => JobFound::InfraredSave(InfraredSaveResult { button: text }),
+            Some(Operation::InfraredEdit) => JobFound::InfraredEdit,
             _ => JobFound::Unknown,
         }
     }
@@ -392,6 +427,9 @@ impl Infrared {
                 *looks = Some(new);
                 return Change::Moved.into();
             }
+            (Found::Row(row), ..) => self.gave.add(row.as_str()),
+            (Found::More(number), ..) => self.gave.number = number,
+            (Found::Added(name), ..) => self.gave.text = Text::of(name.as_str()),
             (Found::Remote(name), Screen::Names { source, .. }, _) => {
                 let source = *source;
                 let offers = self.offers(source, language);
@@ -410,6 +448,9 @@ impl Infrared {
                 // On the row of a setting it is for whatever is missing.
                 let row = if *selected < learned.rows() { *selected } else { learned.next() };
                 let Some(slot) = learned.hear(row, heard) else { return Change::Stay.into() };
+                if self.gave.operation == Some(Operation::InfraredListen) {
+                    self.gave.add(learned.row(slot, heard).as_str());
+                }
                 return self.was_heard(slot);
             }
             (found, Screen::Learn { wrong, .. }, _) => {

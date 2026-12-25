@@ -15,7 +15,9 @@ use oxiflipper_infrared::{Decoder, Message, Protocol, Raw, SILENCE};
 use oxiflipper_ports::{self as ports, Desk, Files, Sender, Slot, serve};
 use oxiflipper_pretend::{Ear, Play, Tasks};
 use oxiflipper_protocol::oxi::{
-    Effect, JobFound, ProblemCode, Request, ScreenContent, ScreenSays, SignalSend, SignalSendResult,
+    Effect, InfraredEdit, InfraredEditChange, InfraredFacts, InfraredListen, InfraredSave, InfraredSaveResult,
+    InfraredSend, InfraredSignals, InfraredTry, InfraredTryResult, JobFound, ProblemCode, Request, ScreenContent,
+    ScreenSays, SignalSend, SignalSendResult,
 };
 use oxiflipper_signal::{Decoder as _, Level, Pulse};
 use oxiflipper_storage::Storage;
@@ -391,9 +393,12 @@ impl Port {
 
     /// The link takes what a program asks for.
     fn ask(&mut self, path: &str, button: &str, times: u32) -> Result<u32, ProblemCode> {
+        self.ask_for(&Request::SignalSend(SignalSend { path, button, times }))
+    }
+
+    fn ask_for(&mut self, request: &Request<'_>) -> Result<u32, ProblemCode> {
         let number = self.world.jobs + 1;
-        let request = Request::SignalSend(SignalSend { path, button, times });
-        let order = self.device.shell.ask(number, &request, None)?;
+        let order = self.device.shell.ask(number, request, None)?;
         assert_eq!(order.number, number);
         // The one before ends first, as the shell does not want it any more.
         while self.world.going.is_some() {
@@ -542,6 +547,158 @@ fn a_program_uses_the_same_remote() {
     port.run();
     assert_eq!(port.device.screen(), "infrared.problem");
     assert_eq!(port.ask("/ext/subghz/Gate.sub", "", 1), Err(ProblemCode::Invalid));
+}
+
+/// What a program reads of a file, as soon as the work for it is over.
+fn facts(port: &mut Port, path: &str, button: &str, from: u32) -> (Vec<String>, u32) {
+    port.ask_for(&Request::InfraredFacts(InfraredFacts { path, button, from })).expect("nothing goes on");
+    port.wait(500);
+    let JobFound::InfraredFacts(InfraredSignals { rows, next }) = port.device.shell.found() else {
+        panic!("{}", port.read())
+    };
+    let found = (rows.lines().map(str::to_owned).collect(), next);
+    port.wait(2000);
+    found
+}
+
+#[test]
+fn a_program_reads_all_of_a_file_page_by_page() {
+    let mut port = Port::new();
+    let recorded = oxiflipper_golden::open("infrared/decode");
+    let case = recorded.cases().iter().find(|case| case.name() == "test_kaseikyo decoder_input1").expect("it is there");
+    // Without the silence before it, as a file has it.
+    let lengths: Vec<_> = case.pulses("pulses").into_iter().skip_while(|pulse| *pulse < 0).take(100).collect();
+    let data: Vec<_> = lengths.iter().map(|length| length.unsigned_abs().to_string()).collect();
+    let known = format!("name: Air on\ntype: raw\nfrequency: 36000\nduty_cycle: 0.330000\ndata: {}\n", data.join(" "));
+    port.world.put(ON_CARD, &format!("{FILE}#\n{known}#\nname: Bad\ntype: parsed\nprotocol: Nobody\n"));
+    let mut all = Vec::new();
+    let mut from = 0;
+    loop {
+        let (rows, next) = facts(&mut port, TV, "", from);
+        all.extend(rows);
+        from = next;
+        if next == 0 {
+            break;
+        }
+    }
+    assert_eq!(all[0], "1 NEC 0x04 0x08 - - Power");
+    assert_eq!(
+        all[5..],
+        [
+            "6 - - - 38000 5 Netflix".to_owned(),
+            format!("7 Kaseikyo {:#04X} 0x1B 36000 {} Air on", 0x325441, data.len()),
+            "8 - - - - - Bad".to_owned(),
+        ]
+    );
+
+    let six = FILE.split_once("#\n").expect("it is there").1;
+    let many: String = (0..20).map(|at| six.replace("name: ", &format!("name: {at} "))).collect();
+    port.world.put(ON_CARD, &format!("Filetype: IR signals file\nVersion: 1\n{many}"));
+    let (mut count, mut from) = (0, 1);
+    while from != 0 {
+        let (rows, next) = facts(&mut port, TV, "", from);
+        assert!(
+            rows.first().is_some_and(|row| row.starts_with(&format!("{} ", count + 1))),
+            "{count} {rows:?} {}",
+            port.read()
+        );
+        (count, from) = (count + rows.len(), next);
+    }
+    assert_eq!(count, 120);
+    assert_eq!(facts(&mut port, TV, "19 vol_up", 0), (vec!["116 NEC 0x04 0x02 - - 19 Vol_up".to_owned()], 0));
+}
+
+#[test]
+fn a_program_sends_what_is_not_saved_and_tries_a_library() {
+    let mut port = Port::new();
+    let send = |protocol, address| Request::InfraredSend(InfraredSend { protocol, address, command: 8, times: 2 });
+    assert_eq!(port.ask_for(&send("NEC", 0x100)), Err(ProblemCode::Invalid), "it has more bits than NEC");
+    assert_eq!(port.ask_for(&send("Nobody", 4)), Err(ProblemCode::Invalid));
+    assert!(port.ask_for(&send("NEC", 4)).is_ok());
+    assert!(port.read().contains("NEC 04 08"), "{}", port.read());
+    port.wait(2500);
+    assert_eq!((port.messages(), port.world.senders()), (vec![nec(8); 2], vec![By::Agent]));
+
+    port.world.forget();
+    port.world.put("infrared/assets/tv.ir", LIBRARY);
+    let path = "/ext/infrared/assets/tv.ir";
+    let tries = Request::InfraredTry(InfraredTry { path, button: "power", from: 0 });
+    let number = port.ask_for(&tries).expect("nothing goes on");
+    port.run();
+    // It is told that the TV went on.
+    assert!(port.device.shell.stop(number));
+    assert_eq!(port.device.shell.found(), JobFound::InfraredTry(InfraredTryResult { last: 1 }));
+    port.wait(1000);
+    // The person can send that one again, and look at the rest of the library.
+    assert_eq!(port.device.screen(), "infrared.tried");
+    port.world.forget();
+    port.press(&[Key::Ok, Key::Right, Key::Ok, Key::Left, Key::Ok]);
+    let tried = |command, address| Message::new(Protocol::Nec, address, command).expect("it fits");
+    assert_eq!(port.messages(), [tried(1, 1), tried(2, 7), tried(1, 1)]);
+    port.press(&[Key::Back]);
+    port.wait(500);
+    assert!(port.device.screen() == "infrared.universal.keys" && port.read().contains("Mute"), "{}", port.read());
+}
+
+#[test]
+fn a_program_hears_a_remote_and_the_person_can_save_it() {
+    let mut port = Port::new();
+    port.ask_for(&Request::InfraredListen(InfraredListen { count: 2, ..Default::default() })).expect("nothing goes on");
+    port.run();
+    // The same one twice is one.
+    for case in ["decoder_input1", "decoder_input1", "decoder_input2"] {
+        assert_eq!(port.device.screen(), "infrared.learn");
+        port.hear(&format!("test_kaseikyo {case}"));
+    }
+    let rows = "1 Kaseikyo 0x325441 0x1B - - Kaseikyo 1B\n2 Kaseikyo 0x325441 0x1C - - Kaseikyo 1C";
+    assert_eq!(port.device.shell.found(), JobFound::InfraredListen(InfraredSignals { rows, next: 0 }));
+    assert!(port.device.screen() == "infrared.learned" && port.world.going.is_none());
+    assert!(port.world.plays().is_empty());
+}
+
+#[test]
+fn a_program_adds_a_button_and_changes_one() {
+    let mut port = Port::new();
+    let save =
+        |path, button| Request::InfraredSave(InfraredSave { path, button, protocol: "NEC", address: 4, command: 0x55 });
+    let edit = |button, change| InfraredEdit { path: TV, button, change, ..Default::default() };
+    let does = |port: &mut Port, request: &Request<'_>| {
+        port.ask_for(request).expect("nothing goes on");
+        port.wait(100);
+        let name = match port.device.shell.found() {
+            JobFound::InfraredSave(InfraredSaveResult { button }) => button.to_owned(),
+            _ => String::new(),
+        };
+        let screen = port.read();
+        port.wait(3000);
+        (name, screen)
+    };
+    let names = |port: &Port, path: &str| -> Vec<String> {
+        let file = port.world.file(path).expect("it is there");
+        file.lines().filter_map(|line| line.strip_prefix("name: ")).map(str::to_owned).collect()
+    };
+    // One that is not there is made, and a name that is taken gets a number.
+    assert_eq!(does(&mut port, &save("/ext/infrared/New.ir", "Power")).0, "Power");
+    assert_eq!(does(&mut port, &save("/ext/infrared/New.ir", "power")).0, "power 2");
+    assert_eq!(names(&port, "infrared/New.ir"), ["Power", "power 2"]);
+    for (path, button) in [("/ext/infrared/New.txt", "Power"), (TV, " Power"), (TV, "Two\nlines")] {
+        assert_eq!(port.ask_for(&save(path, button)), Err(ProblemCode::Invalid));
+    }
+
+    use InfraredEditChange::{Carrier, Delete, Move, Nothing, Rename};
+    let screen = does(&mut port, &Request::InfraredEdit(InfraredEdit { name: "mute", ..edit("Power", Rename) })).1;
+    assert!(screen.contains("Name in use"), "{screen}");
+    assert_eq!(port.world.file(ON_CARD).as_deref(), Some(FILE));
+    port.press(&[Key::Back]);
+    does(&mut port, &Request::InfraredEdit(InfraredEdit { name: "On", ..edit("#1", Rename) }));
+    does(&mut port, &Request::InfraredEdit(InfraredEdit { position: 1, ..edit("Netflix", Move) }));
+    does(&mut port, &Request::InfraredEdit(edit("Ok", Delete)));
+    does(&mut port, &Request::InfraredEdit(InfraredEdit { carrier: 40_000, ..edit("Netflix", Carrier) }));
+    assert_eq!(names(&port, ON_CARD), ["Netflix", "On", "Vol_up", "Vol_dn", "Mute"]);
+    assert!(port.world.file(ON_CARD).is_some_and(|file| file.contains("frequency: 40000")));
+    assert_eq!(port.ask_for(&Request::InfraredEdit(edit("On", Nothing))), Err(ProblemCode::Invalid));
+    assert_eq!(port.ask_for(&Request::InfraredEdit(edit("On", Move))), Err(ProblemCode::Invalid));
+    assert!(port.world.plays().is_empty());
 }
 
 #[test]

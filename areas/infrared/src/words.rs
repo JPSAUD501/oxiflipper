@@ -120,6 +120,9 @@ pub const NEW_REMOTE: Both = Both("New remote", "Novo controle");
 pub const SEND_FROM: Both = Both("Send from", "Enviar por");
 pub const POWER_MODULE: Both = Both("5 V out", "Saída 5 V");
 
+pub const READING: Both = Both("Reading", "Lendo");
+pub const READ: Both = Both("Read", "Lido");
+
 pub const SENDING: Both = Both("Sending", "Enviando");
 pub const SENT: Both = Both("Sent", "Enviado");
 pub const NOT_SENT: Both = Both("Not sent", "Não enviou");
@@ -138,6 +141,7 @@ impl Reason {
             Self::NotSendable => Both("No remote sends this", "Nenhum controle envia isso"),
             Self::TooLong => Both("More than 1024 timings", "Mais de 1024 tempos"),
             Self::Gone => Both("It is not there any more", "Não está mais lá"),
+            Self::Taken => IN_USE,
             Self::Unsaid => Both("", ""),
             Self::Late => Both("The device was too busy", "O aparelho não deu conta"),
         }
