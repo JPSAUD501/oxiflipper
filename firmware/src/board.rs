@@ -17,7 +17,7 @@ use crate::{
     clock, display,
     interrupts::{self, Direct},
     keys,
-    shared::{DisplayAndCard, LowPowerSerial, Serial, Shared, Speaker, Supply},
+    shared::{DisplayAndCard, LowPowerSerial, Probe, Serial, Shared, Speaker, Supply},
     time,
     turns::Turns,
 };
@@ -162,6 +162,7 @@ impl Board {
                     tx_dma: p.DMA1_CH1,
                     rx_dma: p.DMA1_CH7,
                 }),
+                probe: Turns::new(Probe { clock: p.PA14, data: p.PA13 }),
                 speaker: Turns::new(Speaker { timer: p.TIM16, pin: Silent::new(p.PB8) }),
                 supply: Turns::new(Supply(OutputOpenDrain::new(p.PA3, Level::High, Speed::Low))),
                 display_and_card: Turns::new(DisplayAndCard {

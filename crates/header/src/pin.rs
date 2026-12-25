@@ -100,8 +100,8 @@ impl Pin {
         }
     }
 
-    /// The line that tells of its edges. A6, B3, C3 and TX have none, because theirs are the keys', and a debug probe has
-    /// the other two. A7 and RX share one.
+    /// The line that tells of its edges. A6, B3, C3, SIO and TX have none, because theirs are the keys'. A7 and RX share
+    /// one, and so do SWC and the iButton.
     pub const fn line(self) -> Option<u8> {
         match self {
             Self::A7 | Self::Rx => Some(7),
@@ -109,7 +109,7 @@ impl Pin {
             Self::B2 => Some(2),
             Self::C1 => Some(1),
             Self::C0 => Some(0),
-            Self::OneWire => Some(14),
+            Self::Swc | Self::OneWire => Some(14),
             _ => None,
         }
     }

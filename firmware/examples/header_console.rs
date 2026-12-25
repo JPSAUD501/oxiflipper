@@ -23,7 +23,7 @@ use embassy_stm32::{
     pac, spi,
 };
 use embassy_time::{Duration, Timer};
-use oxiflipper_header::{Asker, Line, Parity, Pin, Scale, Stop};
+use oxiflipper_header::{Divider, Line, Parity, Pin, Scale, Source, Stop};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -56,12 +56,13 @@ mod turns;
 
 use header::{
     Header,
+    clock_out::ClockOut,
     converter::{Converter, Inside},
     edges::{Change, Edges, Watch},
     five_volts, modules,
     one_wire::{Answerer, Answers, Asks, Presence},
     pulses::Beats,
-    serial::{Came, Hears, Port, Speaks, Ways, Which},
+    serial::{Came, Hears, Port, Speaks, Which},
     wires::{Chip, Chips},
 };
 use shared::Shared;
@@ -136,30 +137,84 @@ async fn console(shared: &'static Shared) {
     loop {
         let away = {
             let mut lent = modules::serial(shared).await;
-            let header = Header::new(None, Some(&mut lent), None);
-            let mut port = defmt::unwrap!(Port::open(&header, Which::Usart, Line::at(115_200), Ways::Both).ok());
-            say!(port.speaks, "ready");
-            talk(shared, &mut lines, &mut port).await
+            let header = Header::new(None, Some(&mut lent), None, None);
+            let away = {
+                let mut port = defmt::unwrap!(Port::new(&header, Which::Usart, Line::at(115_200)).ok());
+                say!(port.speaks, "ready");
+                talk(shared, &mut lines, &mut port).await
+            };
+            match away {
+                Away::For(seconds) => seconds,
+                Away::ToBeAClock => {
+                    be_a_clock(&header, &mut lines).await;
+                    0
+                }
+            }
         };
         // A module may have the port meanwhile.
         Timer::after_secs(away).await;
     }
 }
 
-/// Until somebody says for how many seconds to leave.
-async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -> u64 {
+/// Why the console lets go of TX and RX.
+enum Away {
+    /// This many seconds.
+    For(u64),
+    /// TX is needed for that.
+    ToBeAClock,
+}
+
+/// Each line on RX is a clock for TX, by its place in the list and by that of its divider, until one says `end`.
+async fn be_a_clock(header: &Header<'_>, lines: &mut Lines) {
+    let mut port = defmt::unwrap!(Port::that_hears(header, Which::Usart, Line::at(115_200)).ok());
+    let mut clock: Option<ClockOut<'_>> = None;
+    loop {
+        let line = lines.next(&mut port.hears).await;
+        let mut numbers = line.split_ascii_whitespace().map_while(|word| word.parse::<usize>().ok());
+        let (Some(source), Some(divider)) = (
+            numbers.next().and_then(|place| Source::ALL.get(place)),
+            numbers.next().and_then(|place| Divider::ALL.get(place)),
+        ) else {
+            return;
+        };
+        if let Some(clock) = &mut clock {
+            defmt::unwrap!(clock.change(*source, *divider).await);
+        } else {
+            clock = Some(defmt::unwrap!(ClockOut::new(header, *source, *divider).await));
+        }
+    }
+}
+
+/// Until somebody sends it away.
+async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -> Away {
     let mut line = lines.next(&mut port.hears).await;
     loop {
         let mut words = line.split_ascii_whitespace();
-        if words.next() == Some("leave") {
-            say!(port.speaks, "bye");
-            return number(words.next()).into();
+        match words.next() {
+            Some("leave") => {
+                say!(port.speaks, "bye");
+                return Away::For(number(words.next()).into());
+            }
+            Some("be-a-clock") => {
+                say!(port.speaks, "bye");
+                return Away::ToBeAClock;
+            }
+            // What came on this very port.
+            Some("order-here") => {
+                say!(port.speaks, "sleeps");
+                let heard = order(&mut port.hears).await;
+                say!(port.speaks, "{heard}");
+                line = lines.next(&mut port.hears).await;
+                continue;
+            }
+            _ => {}
         }
         let next = {
             let job = async {
                 let mut bench = shared.bench.take().await;
                 let mut low_power = modules::low_power_serial(shared).await;
-                let header = Header::new(Some(&mut bench), None, Some(&mut low_power));
+                let mut probe = shared.probe.take().await;
+                let header = Header::new(Some(&mut bench), None, Some(&mut low_power), Some(&mut probe));
                 if let Err(why) = act(&header, &line, &mut port.speaks).await {
                     say!(port.speaks, "no: {why}");
                 }
@@ -167,11 +222,25 @@ async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -
             };
             match select(lines.next(&mut port.hears), job).await {
                 Either::First(line) => line,
-                Either::Second(()) => return 0,
+                Either::Second(()) => return Away::For(0),
             }
         };
         line = next;
     }
+}
+
+/// All that came while nobody read for some seconds, in the order in which it is told.
+async fn order(hears: &mut Hears) -> Text {
+    Timer::after_secs(3).await;
+    let mut text = Text::new();
+    let mut bytes = [0; 16];
+    while let Some(came) = hears.look(&mut bytes) {
+        _ = match came {
+            Came::Bytes(count) => write!(text, "{} ", bytes[..count].escape_ascii()),
+            came => write!(text, "{came:?} "),
+        };
+    }
+    text
 }
 
 fn number(word: Option<&str>) -> u32 {
@@ -309,14 +378,14 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         }
         "scan" => {
             let mut chips = Chips::new(header, 100_000, Duration::from_millis(50)).map_err(why)?;
-            let found = chips.scan().await.map_err(why)?;
-            say!(speaks, "found {found:#x}");
+            let found = chips.scan().await;
+            say!(speaks, "found {:#x}, unclear {:#x}", found.chips, found.unclear);
         }
         "scan-on" => {
             let mut chips = Chips::new(header, 100_000, Duration::from_millis(50)).map_err(why)?;
             say!(speaks, "on");
             loop {
-                chips.scan().await.map_err(why)?;
+                chips.scan().await;
                 yield_now().await;
             }
         }
@@ -359,7 +428,7 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
                 _ => (8, Parity::None, Stop::One),
             };
             let format = Line { speed, bits, parity, stop };
-            let mut port = Port::open(header, Which::Lpuart, format, Ways::Both).map_err(why)?;
+            let mut port = Port::new(header, Which::Lpuart, format).map_err(why)?;
             // So that the reader comes too late.
             let sleeps = number(words.next());
             if let Some(word) = words.next() {
@@ -379,9 +448,18 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
                 }
             }
         }
+        "order" => {
+            let mut port = Port::that_hears(header, Which::Lpuart, Line::at(115_200)).map_err(why)?;
+            say!(speaks, "sleeps");
+            let heard = order(&mut port.hears).await;
+            say!(speaks, "{heard}");
+        }
+        "clock" => {
+            ClockOut::new(header, Source::Crystal, Divider::One).await.map_err(why)?;
+        }
         // Says so much that the next line comes in the middle of it.
         "chatter" => {
-            let mut port = Port::open(header, Which::Lpuart, Line::at(1_200), Ways::Both).map_err(why)?;
+            let mut port = Port::that_speaks(header, Which::Lpuart, Line::at(1_200)).map_err(why)?;
             say!(speaks, "on");
             loop {
                 port.speaks.say(&[b'x'; 200]).await;
@@ -416,12 +494,20 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         }
         "five" => {
             match words.next() {
-                Some("on") => five_volts::ask(Asker::Person, true),
-                Some("off") => five_volts::ask(Asker::Person, false),
+                Some("on") => five_volts::switch(true),
+                Some("off") => five_volts::switch(false),
                 _ => {}
             }
             Timer::after_millis(300).await;
             say!(speaks, "{:?}", five_volts::state());
+        }
+        // For as long as this runs, and one of two goes at once.
+        "feed" => {
+            let _feed = five_volts::Feed::new();
+            drop(five_volts::Feed::new());
+            Timer::after_millis(300).await;
+            say!(speaks, "{:?}", five_volts::state());
+            core::future::pending().await
         }
         "listen" => {
             modules::listen(match words.next() {

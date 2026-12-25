@@ -22,13 +22,13 @@ use embassy_sync::{
 };
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_expansion::{Host, Order, Port as ModulePort, PortUse, Power};
-use oxiflipper_header::{Asker, Line, Unfit};
+use oxiflipper_header::{Line, Unfit};
 
 use super::{
     Header, Loose,
     edges::{self, Edges},
-    five_volts,
-    serial::{Came, Closed, Port, Ways, Which},
+    five_volts::Feed,
+    serial::{Came, Closed, Port, Speaks, Which},
 };
 use crate::{
     shared::{LowPowerSerial, Serial, Shared},
@@ -155,8 +155,8 @@ static HAS_MODULE: CriticalSectionMutex<Cell<bool>> = CriticalSectionMutex::new(
 #[embassy_executor::task(pool_size = 2)]
 pub async fn run(port: Which, shared: &'static Shared) {
     match port {
-        Which::Usart => serve(port, &shared.serial, |part| Header::new(None, Some(part), None)).await,
-        Which::Lpuart => serve(port, &shared.low_power_serial, |part| Header::new(None, None, Some(part))).await,
+        Which::Usart => serve(port, &shared.serial, |part| Header::new(None, Some(part), None, None)).await,
+        Which::Lpuart => serve(port, &shared.low_power_serial, |part| Header::new(None, None, Some(part), None)).await,
     }
 }
 
@@ -192,7 +192,7 @@ struct Listens<'h> {
     _edge: edges::Line<'h>,
     /// Its pull holds the line up.
     _wire: Loose<'h>,
-    log: Option<Port<'h>>,
+    log: Option<Port<'h, (), Speaks<'h>>>,
 }
 
 enum Event {
@@ -206,12 +206,14 @@ enum Event {
 static CALLED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// What a module had is not there any more when nobody talks to it.
-struct Served;
+#[derive(Default)]
+struct Served {
+    feed: Option<Feed>,
+}
 
 impl Drop for Served {
     fn drop(&mut self) {
         HAS_MODULE.lock(|has| has.set(false));
-        five_volts::ask(Asker::Module, false);
     }
 }
 
@@ -219,14 +221,14 @@ async fn work(header: &Header<'_>, port: Which, listens: bool, log: Option<Line>
     let mut text = [0; 64];
     if !listens {
         let Some(line) = log else { return Ok(()) };
-        let mut open = Port::open(header, port, line, Ways::Speaks)?;
+        let mut open = Port::that_speaks(header, port, line)?;
         loop {
             let count = LOG.read(&mut text).await;
             open.speaks.say(&text[..count]).await;
         }
     }
 
-    let _served = Served;
+    let mut served = Served::default();
     let place = match port {
         Which::Usart => ModulePort::Usart,
         Which::Lpuart => ModulePort::Lpuart,
@@ -251,7 +253,7 @@ async fn work(header: &Header<'_>, port: Which, listens: bool, log: Option<Line>
                         open.change(Line::at(speed)).map_err(Closed::Unfit)?;
                     } else {
                         drop(mem::replace(&mut now, Now::Rests));
-                        now = Now::Speaks(Port::open(header, port, Line::at(speed), Ways::Both)?);
+                        now = Now::Speaks(Port::new(header, port, Line::at(speed))?);
                     }
                 }
                 Order::Send(packet) => {
@@ -259,7 +261,7 @@ async fn work(header: &Header<'_>, port: Which, listens: bool, log: Option<Line>
                         open.speaks.say(&packet).await;
                     }
                 }
-                Order::Power(power) => five_volts::ask(Asker::Module, power == Power::On),
+                Order::Power(power) => served.feed = (power == Power::On).then(Feed::new),
                 Order::Connected => {
                     defmt::info!("a module is there");
                     HAS_MODULE.lock(|has| has.set(true));
@@ -326,7 +328,7 @@ async fn listen_on<'h>(header: &'h Header<'_>, port: Which, log: Option<Line>) -
     Timer::after_millis(1).await;
     CALLED.reset();
     let edge = edges::Line::new(header, pin, Edges::Falling, |_, _| CALLED.signal(()))?;
-    let log = log.map(|line| Port::open(header, port, line, Ways::Speaks)).transpose()?;
+    let log = log.map(|line| Port::that_speaks(header, port, line)).transpose()?;
     Ok(Listens { _edge: edge, _wire: wire, log })
 }
 

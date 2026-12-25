@@ -122,7 +122,8 @@ fn start_low_power_timer_2(pulses: Pulses) {
     timer.arr().write(|w| w.set_arr((pulses.period - 1) as u16));
     // With the slow crystal it takes about three ticks to have them, 0.1 ms.
     while !timer.isr().read().arrok() {}
-    timer.cmp().write(|w| w.set_cmp(pulses.high as u16));
+    // The pin is high until the counter is past this, so for one tick more (Read in RM0434, 30.4.9).
+    timer.cmp().write(|w| w.set_cmp((pulses.high - 1) as u16));
     while !timer.isr().read().cmpok(0) {}
     timer.cr().modify(|w| w.set_cntstrt(true));
 }

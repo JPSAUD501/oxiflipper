@@ -33,8 +33,9 @@ impl Beat {
 const ROUND: u32 = 1 << 16;
 
 impl Pulses {
-    /// The most that both pins can do well, in hertz. Beyond it, a percent is less than three ticks.
-    pub const FASTEST: u32 = 200_000;
+    /// The most that a timer can do, in hertz: one tick high and one low. What comes out gets coarse long before that. At
+    /// 4 MHz there are 16 ticks for the duty, and between 21.3 and 32 MHz there is nothing.
+    pub const FASTEST: u32 = Beat::Core.hertz() / 2;
 
     /// For TIM1, on A7. It divides by any number.
     pub fn on_a7(hertz: u32, percent: u8) -> Option<Self> {
@@ -60,7 +61,13 @@ impl Pulses {
         }
         let under = divider * hertz;
         let period = ((beat.hertz() + under / 2) / under).min(ROUND);
-        Some(Self { beat, divider, period, high: (period * u32::from(percent) + 50) / 100 })
+        let high = match percent {
+            0 => 0,
+            100 => period,
+            // Whoever asks for pulses gets some.
+            _ => ((period * u32::from(percent) + 50) / 100).clamp(1, period - 1),
+        };
+        Some(Self { beat, divider, period, high })
     }
 
     pub const fn stands_still(self) -> bool {
@@ -68,7 +75,7 @@ impl Pulses {
     }
 
     /// What comes out, in thousandths of a hertz.
-    pub const fn millihertz(self) -> u32 {
-        (self.beat.hertz() as u64 * 1_000 / (self.divider as u64 * self.period as u64)) as u32
+    pub const fn millihertz(self) -> u64 {
+        self.beat.hertz() as u64 * 1_000 / (self.divider as u64 * self.period as u64)
     }
 }

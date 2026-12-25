@@ -14,7 +14,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::Timer;
-use oxiflipper_header::{Asker, Do, FiveVolts, Seen, State};
+use oxiflipper_header::{Do, FiveVolts, Seen, Share, State};
 use oxiflipper_parts::charger::{self, ADDRESS, Change};
 
 use crate::bus::Bus;
@@ -22,10 +22,31 @@ use crate::bus::Bus;
 static FIVE_VOLTS: CriticalSectionMutex<RefCell<FiveVolts>> = CriticalSectionMutex::new(RefCell::new(FiveVolts::new()));
 static ASKED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// They are on for as long as one of them wants them.
-pub fn ask(asker: Asker, wants: bool) {
-    FIVE_VOLTS.lock(|five| five.borrow_mut().ask(asker, wants));
+/// The person's switch. They stay on after this for as long as somebody has a [`Feed`].
+pub fn switch(is_on: bool) {
+    FIVE_VOLTS.lock(|five| five.borrow_mut().switch(is_on));
     ASKED.signal(());
+}
+
+/// Keeps them on for a module or a job until it is dropped. After a fault it does nothing, and whoever wants them again
+/// takes a new one.
+pub struct Feed(Option<Share>);
+
+impl Feed {
+    pub fn new() -> Self {
+        let share = FIVE_VOLTS.lock(|five| five.borrow_mut().share());
+        ASKED.signal(());
+        Self(Some(share))
+    }
+}
+
+impl Drop for Feed {
+    fn drop(&mut self) {
+        if let Some(share) = self.0.take() {
+            FIVE_VOLTS.lock(|five| five.borrow_mut().give_back(share));
+            ASKED.signal(());
+        }
+    }
 }
 
 pub fn state() -> State {

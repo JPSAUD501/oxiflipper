@@ -8,6 +8,7 @@
 //! - [`Ear`] keeps account of the bytes that DMA puts into a ring: which are new, which were lost, and where the line was
 //!   wrong. It is the answer to a reader that comes late.
 //! - [`Pulses`] is a frequency and a duty as a timer takes them, and what comes out in the end.
+//! - [`Source`] and [`Divider`] are a clock of the chip that something outside can have.
 //! - [`Factory`] and [`Scale`] turn what the converter says into volts and degrees.
 //! - [`Moment`] is a time in microseconds, from a clock that is coarse and one that goes round.
 //! - [`FiveVolts`] is when the battery feeds pin 1, for whom, and why it stopped.
@@ -15,6 +16,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod clock;
 mod ear;
 mod five_volts;
 mod line;
@@ -23,8 +25,9 @@ mod pin;
 mod pulses;
 mod volts;
 
+pub use clock::{Divider, Source};
 pub use ear::{Ear, Heard, Wrong};
-pub use five_volts::{Asker, Do, FiveVolts, Seen, State, Why};
+pub use five_volts::{Do, FiveVolts, Seen, Share, State, Why};
 pub use line::{Line, Parity, Registers, Stop, Unfit};
 pub use moment::Moment;
 pub use pin::Pin;

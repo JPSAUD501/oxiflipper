@@ -42,9 +42,8 @@ pub enum Which {
     Lpuart,
 }
 
-/// Which of its two wires are the port's. The other pin stays free.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Ways {
+enum Ways {
     Both,
     Speaks,
     Hears,
@@ -57,6 +56,8 @@ struct State {
     ear: CriticalSectionMutex<RefCell<Ear<RING>>>,
     reader: AtomicWaker,
     speaker: AtomicWaker,
+    /// The bits of a byte that are data. What is above them is the parity.
+    mask: AtomicU8,
     /// What changes as soon as the last byte is out.
     after: CriticalSectionMutex<Cell<Option<(Pin, Level)>>>,
 }
@@ -67,6 +68,7 @@ impl State {
             ear: CriticalSectionMutex::new(RefCell::new(Ear::new())),
             reader: AtomicWaker::new(),
             speaker: AtomicWaker::new(),
+            mask: AtomicU8::new(0),
             after: CriticalSectionMutex::new(Cell::new(None)),
         }
     }
@@ -164,7 +166,6 @@ impl Which {
         let asked = port.cr1().read();
         port.icr().write_value(Icr(seen.0 & CLEARED));
         for (is_so, what) in [
-            // The port says so of the byte that it has, before DMA puts it into the ring or right after.
             (seen.pe(), Wrong::Parity),
             (seen.fe(), Wrong::Frame),
             (seen.ne() && !seen.fe(), Wrong::Noise),
@@ -232,18 +233,65 @@ impl From<Refusal> for Closed {
     }
 }
 
-/// A serial port that is open. Its two halves work at once.
-pub struct Port<'h> {
-    pub hears: Hears,
-    pub speaks: Speaks<'h>,
+/// A serial port that is open. Its two halves work at once. One that only hears or only speaks has no other half, and the
+/// pin of that one stays free.
+pub struct Port<'h, H = Hears, S = Speaks<'h>> {
+    /// Dropped first, so that the port is off before its halves go.
+    open: Open<'h>,
+    pub hears: H,
+    pub speaks: S,
+}
+
+impl<'h> Port<'h> {
+    pub fn new(header: &'h Header<'_>, which: Which, line: Line) -> Result<Self, Closed> {
+        let open = Open::new(header, which, line, Ways::Both)?;
+        Ok(Self { open, hears: Hears { which }, speaks: Speaks::new(which) })
+    }
+}
+
+impl<'h> Port<'h, Hears, ()> {
+    pub fn that_hears(header: &'h Header<'_>, which: Which, line: Line) -> Result<Self, Closed> {
+        let open = Open::new(header, which, line, Ways::Hears)?;
+        Ok(Self { open, hears: Hears { which }, speaks: () })
+    }
+}
+
+impl<'h> Port<'h, (), Speaks<'h>> {
+    pub fn that_speaks(header: &'h Header<'_>, which: Which, line: Line) -> Result<Self, Closed> {
+        let open = Open::new(header, which, line, Ways::Speaks)?;
+        Ok(Self { open, hears: (), speaks: Speaks::new(which) })
+    }
+}
+
+impl<H, S> Port<'_, H, S> {
+    /// Another speed or format, once all that was sent is out. What is just coming in is lost.
+    pub fn change(&mut self, line: Line) -> Result<(), Unfit> {
+        let Open { which, line: now, .. } = &mut self.open;
+        let registers = which.fit(line)?;
+        let port = which.registers();
+        port.cr1().modify(|w| w.set_ue(false));
+        set_line(port, *which, &registers);
+        port.cr1().modify(|w| w.set_ue(true));
+        *now = registers;
+        Ok(())
+    }
+
+    /// The speed that it really has, in baud.
+    pub const fn speed(&self) -> u32 {
+        self.open.line.speed
+    }
+}
+
+/// The port itself, which is off again once this is dropped.
+struct Open<'h> {
     which: Which,
     line: Registers,
     _pins: [Option<Wire>; 2],
     _claim: Claim<'h>,
 }
 
-impl<'h> Port<'h> {
-    pub fn open(header: &'h Header<'_>, which: Which, line: Line, ways: Ways) -> Result<Self, Closed> {
+impl<'h> Open<'h> {
+    fn new(header: &'h Header<'_>, which: Which, line: Line, ways: Ways) -> Result<Self, Closed> {
         let (tx, rx) = which.pins();
         let part = if which == Which::Usart { Parts::USART } else { Parts::LPUART };
         let registers = which.fit(line).map_err(Closed::Unfit)?;
@@ -259,6 +307,8 @@ impl<'h> Port<'h> {
         let port = which.registers();
         set_line(port, which, &registers);
         port.cr3().write(|w| {
+            // DDRE stays off, as in upstream. So a damaged byte is dropped by the port, and DMA goes on with the next one.
+            // With it on, DMA stands still until the interrupt has run, and the good bytes after it are lost.
             w.set_dmar(does(Ways::Hears));
             w.set_dmat(does(Ways::Speaks));
             w.set_eie(does(Ways::Hears));
@@ -295,42 +345,11 @@ impl<'h> Port<'h> {
             // SAFETY: its handler is above, and shares nothing outside of a critical section.
             unsafe { vector.enable() };
         }
-        // SAFETY: the claim to the port is there once, and its channels belong to nobody else.
-        let dma = unsafe {
-            match which {
-                Which::Usart => dma::Channel::new(DMA1_CH5::steal(), Interrupts),
-                Which::Lpuart => dma::Channel::new(DMA1_CH1::steal(), Interrupts),
-            }
-        };
-        Ok(Self {
-            hears: Hears { which, mask: registers.mask },
-            speaks: Speaks { which, dma, turns: None },
-            which,
-            line: registers,
-            _pins: [out, into],
-            _claim: claim,
-        })
-    }
-
-    /// Another speed or format, once all that was sent is out. What is just coming in is lost.
-    pub fn change(&mut self, line: Line) -> Result<(), Unfit> {
-        let registers = self.which.fit(line)?;
-        let port = self.which.registers();
-        port.cr1().modify(|w| w.set_ue(false));
-        set_line(port, self.which, &registers);
-        port.cr1().modify(|w| w.set_ue(true));
-        self.hears.mask = registers.mask;
-        self.line = registers;
-        Ok(())
-    }
-
-    /// The speed that it really has, in baud.
-    pub const fn speed(&self) -> u32 {
-        self.line.speed
+        Ok(Self { which, line: registers, _pins: [out, into], _claim: claim })
     }
 }
 
-impl Drop for Port<'_> {
+impl Drop for Open<'_> {
     fn drop(&mut self) {
         // The pins are analog right after this, because they are dropped with it.
         self.which.registers().cr1().write(|_| {});
@@ -347,6 +366,7 @@ impl Drop for Port<'_> {
 
 /// The port has to be off.
 fn set_line(port: Usart, which: Which, line: &Registers) {
+    which.state().mask.store(line.mask, Relaxed);
     port.presc().write(|w| w.set_prescaler(vals::Presc::from_bits(line.prescaler)));
     match which {
         Which::Usart => port.brr().write(|w| w.0 = line.divider),
@@ -392,15 +412,14 @@ pub enum Came {
     Bytes(usize),
     /// This many are lost, because nobody read them in time.
     Late(u32),
-    /// The next byte is not what was sent, or some are missing before it.
+    /// A byte is missing here, and this is why.
     Wrong(Wrong),
-    /// The line rests after the last byte.
+    /// The line rested here.
     Quiet,
 }
 
 pub struct Hears {
     which: Which,
-    mask: u8,
 }
 
 /// How long to gather bytes after the first one, so that not each of them wakes somebody. The line says when it rests, so
@@ -423,8 +442,9 @@ impl Hears {
     pub fn look(&mut self, buffer: &mut [u8]) -> Option<Came> {
         Some(match self.which.with_ear(Ear::next)? {
             Heard::Bytes(range) => {
+                let mask = self.which.state().mask.load(Relaxed);
                 let bytes = self.which.ring()[range].iter().zip(buffer);
-                let count = bytes.map(|(from, to)| *to = from.load(Relaxed) & self.mask).count();
+                let count = bytes.map(|(from, to)| *to = from.load(Relaxed) & mask).count();
                 if !self.which.with_ear(|ear, left| ear.took(count, left)) {
                     return self.look_again();
                 }
@@ -480,6 +500,18 @@ pub struct Speaks<'h> {
 const MOST: usize = 0xffff;
 
 impl<'h> Speaks<'h> {
+    /// For who has just opened the port.
+    fn new(which: Which) -> Self {
+        // SAFETY: the claim to the port is there once, and its channels belong to nobody else.
+        let dma = unsafe {
+            match which {
+                Which::Usart => dma::Channel::new(DMA1_CH5::steal(), Interrupts),
+                Which::Lpuart => dma::Channel::new(DMA1_CH1::steal(), Interrupts),
+            }
+        };
+        Self { which, dma, turns: None }
+    }
+
     /// For a wire on which both sides talk, one after the other (RS-485): the pin is at `level` from before the first bit
     /// to after the last one, and else at the other one.
     pub fn take_turns(&mut self, mut pin: Loose<'h>, level: Level) {

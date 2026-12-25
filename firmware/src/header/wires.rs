@@ -40,6 +40,14 @@ pub enum NoBus {
     Low(Pin),
 }
 
+/// What a scan heard: bit 8 is for the address 8, and so on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    pub chips: u128,
+    /// Neither a yes nor a no, such as from a chip that held the clock for too long.
+    pub unclear: u128,
+}
+
 /// The addresses that a chip can have. The others mean something else.
 const ADDRESSES: RangeInclusive<u8> = 0x08..=0x77;
 
@@ -95,13 +103,17 @@ impl<'h> Chips<'h> {
         }
     }
 
-    /// Who is there: bit 8 for a chip at the address 8, and so on.
-    pub async fn scan(&mut self) -> Result<u128, Error> {
-        let mut found = 0;
+    /// Asks every address, whatever one of them does.
+    pub async fn scan(&mut self) -> Found {
+        let mut found = Found::default();
         for address in ADDRESSES {
-            found |= u128::from(self.is_there(address).await?) << address;
+            match self.is_there(address).await {
+                Ok(true) => found.chips |= 1 << address,
+                Ok(false) => {}
+                Err(_) => found.unclear |= 1 << address,
+            }
         }
-        Ok(found)
+        found
     }
 }
 

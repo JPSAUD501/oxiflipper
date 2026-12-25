@@ -4,7 +4,6 @@
 
 use core::{future::poll_fn, task::Poll};
 
-use cortex_m::peripheral::DWT;
 use embassy_stm32::{
     interrupt::{self, InterruptExt},
     pac::{
@@ -17,10 +16,10 @@ use embassy_stm32::{
     rcc,
 };
 use embassy_sync::waitqueue::AtomicWaker;
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::Timer;
 use oxiflipper_header::{Factory, Scale};
 
-use super::{Claim, Header, Loose, Parts, Refusal};
+use super::{Claim, Header, Loose, Parts, Refusal, until};
 
 /// What it can look at that is no pin.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -47,9 +46,6 @@ fn ADC1() {
     pac::ADC1.ier().write(|w| w.set_eocie(false));
     DONE.wake();
 }
-
-/// How long the reference and the converter may take to start. Upstream gives them 500 ms.
-const PATIENCE: Duration = Duration::from_millis(500);
 
 impl<'h> Converter<'h> {
     pub async fn new(header: &'h Header<'_>, scale: Scale) -> Result<Self, Refusal> {
@@ -158,24 +154,6 @@ async fn convert(channel: u8) -> u16 {
     })
     .await;
     adc.dr().read().rdata()
-}
-
-async fn until(is_so: impl Fn() -> bool) -> Result<(), Refusal> {
-    // Most take a few microseconds.
-    let start = DWT::cycle_count();
-    while DWT::cycle_count().wrapping_sub(start) < 64 * 20 {
-        if is_so() {
-            return Ok(());
-        }
-    }
-    let end = Instant::now() + PATIENCE;
-    while !is_so() {
-        if Instant::now() > end {
-            return Err(Refusal::Broken);
-        }
-        Timer::after_millis(1).await;
-    }
-    Ok(())
 }
 
 impl Drop for Converter<'_> {

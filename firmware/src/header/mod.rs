@@ -15,18 +15,21 @@ use core::{
     ops::{Deref, DerefMut},
 };
 
+use cortex_m::peripheral::DWT;
 use embassy_stm32::{
     gpio::{Flex, Level, Pull, Speed},
     pac,
     peripherals::*,
 };
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_header::Pin;
 
 use crate::{
     bench::Bench,
-    shared::{LowPowerSerial, Serial},
+    shared::{LowPowerSerial, Probe, Serial},
 };
 
+pub mod clock_out;
 pub mod converter;
 pub mod edges;
 pub mod five_volts;
@@ -112,6 +115,7 @@ impl<'b> Header<'b> {
         bench: Option<&'b mut Bench>,
         serial: Option<&'b mut Serial>,
         low_power: Option<&'b mut LowPowerSerial>,
+        probe: Option<&'b mut Probe>,
     ) -> Self {
         let bench = bench.map_or(Parts(0), |_| {
             Parts::pins([Pin::A7, Pin::A6, Pin::A4, Pin::B3, Pin::B2, Pin::C3, Pin::OneWire])
@@ -128,7 +132,8 @@ impl<'b> Header<'b> {
         let low_power = low_power.map_or(Parts(0), |_| {
             Parts::pins([Pin::C1, Pin::C0]).and(Parts::LPUART).and(Parts::I2C).and(edges::line(0)).and(edges::line(1))
         });
-        let free = bench.and(serial).and(low_power);
+        let probe = probe.map_or(Parts(0), |_| Parts::pins([Pin::Swc, Pin::Sio]));
+        let free = bench.and(serial).and(low_power).and(probe);
         Self { free: Cell::new(free.0), _parts: PhantomData }
     }
 
@@ -150,6 +155,28 @@ impl<'b> Header<'b> {
         let claim = self.claim(Parts::pin(pin))?;
         Ok(Loose { wire: wire(pin), pin, _claim: claim })
     }
+}
+
+/// How long a part of the chip may take to start. Upstream gives them 500 ms.
+const PATIENCE: Duration = Duration::from_millis(500);
+
+/// Waits for a part of the chip.
+async fn until(is_so: impl Fn() -> bool) -> Result<(), Refusal> {
+    // Most take a few microseconds.
+    let start = DWT::cycle_count();
+    while DWT::cycle_count().wrapping_sub(start) < 64 * 20 {
+        if is_so() {
+            return Ok(());
+        }
+    }
+    let end = Instant::now() + PATIENCE;
+    while !is_so() {
+        if Instant::now() > end {
+            return Err(Refusal::Broken);
+        }
+        Timer::after_millis(1).await;
+    }
+    Ok(())
 }
 
 /// The number of a pin as Embassy counts them, 16 for each port.
@@ -216,7 +243,6 @@ fn wire(pin: Pin) -> Wire {
             Pin::B3 => Flex::new(PB3::steal()),
             Pin::B2 => Flex::new(PB2::steal()),
             Pin::C3 => Flex::new(PC3::steal()),
-            // No turn has these two, so nobody has a claim to them.
             Pin::Swc => Flex::new(PA14::steal()),
             Pin::Sio => Flex::new(PA13::steal()),
             Pin::Tx => Flex::new(PB6::steal()),

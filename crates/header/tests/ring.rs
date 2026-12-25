@@ -56,7 +56,7 @@ fn event() -> impl Strategy<Value = Event> {
 }
 
 proptest! {
-    /// Each byte is read as it was, or counted as lost, and each damage is told right before its byte.
+    /// Each byte is read as it was, or counted as lost, and what was wrong and the last pause are told in their places.
     #[test]
     fn nothing_is_lost_in_silence(events in prop::collection::vec(event(), 0..60)) {
         let mut port = Port::new();
@@ -68,8 +68,7 @@ proptest! {
                 Event::Bytes(count) => port.come(count),
                 Event::Wrong(what) => {
                     if marks.len() < 8 {
-                        let is_its_own = what != Wrong::Missed && port.came > place;
-                        marks.push_back((port.came - u32::from(is_its_own), what));
+                        marks.push_back((port.came, what));
                     }
                     port.ear.wrong(what, port.left());
                 }
@@ -86,6 +85,8 @@ proptest! {
                                 prop_assert_eq!(byte, place as u8);
                                 place += 1;
                             }
+                            prop_assert!(marks.front().is_none_or(|&(mark, _)| mark >= place), "damage is told late");
+                            prop_assert!(quiet.is_none_or(|quiet| quiet >= place), "a pause is told late");
                         }
                     }
                     Some(Heard::Late(count)) => place += count,
@@ -105,13 +106,15 @@ proptest! {
     }
 }
 
+/// What a script that splits messages at the pauses gets, however late it reads.
 #[test]
-fn damage_is_told_right_before_its_byte() {
+fn a_reader_hears_things_in_the_order_of_the_line() {
     let mut port = Port::new();
-    port.come(5);
+    port.come(4);
     port.ear.wrong(Wrong::Noise, port.left());
     port.come(3);
     port.ear.quiet(port.left());
+    port.come(2);
 
     let mut told = Vec::new();
     while let Some(heard) = port.ear.next(port.left()) {
@@ -120,5 +123,6 @@ fn damage_is_told_right_before_its_byte() {
         }
         told.push(heard);
     }
-    assert_eq!(told, [Heard::Bytes(0..4), Heard::Wrong(Wrong::Noise), Heard::Bytes(4..8), Heard::Quiet]);
+    let noise = Heard::Wrong(Wrong::Noise);
+    assert_eq!(told, [Heard::Bytes(0..4), noise, Heard::Bytes(4..7), Heard::Quiet, Heard::Bytes(7..9)]);
 }

@@ -16,7 +16,7 @@ pub struct Ear<const SIZE: usize> {
     read: u32,
     marks: [(u32, Wrong); MARKS],
     marked: usize,
-    /// Nothing followed the byte before this place for a while.
+    /// Nothing followed the byte before this place for a while. Only the last one is kept.
     quiet: Option<u32>,
 }
 
@@ -27,12 +27,14 @@ pub enum Heard {
     Bytes(Range<usize>),
     /// The reader came too late for this many bytes.
     Late(u32),
-    /// The next byte is damaged, or for [`Wrong::Missed`] some are missing before it.
+    /// A byte is missing here, and this is why.
     Wrong(Wrong),
-    /// The line went quiet, and everything before that was read.
+    /// The line went quiet here. A reader that comes after several of these hears only the last one.
     Quiet,
 }
 
+/// Why a byte is not among the others. DMA never gets a damaged one: see docs/architecture/hardware.md. On a line so fast
+/// that others follow before the interrupt runs, those come first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wrong {
     Parity,
@@ -60,22 +62,25 @@ impl<const SIZE: usize> Ear<SIZE> {
     }
 
     pub fn wrong(&mut self, what: Wrong, left: usize) {
-        let come = self.come(left);
-        // The byte itself is in the ring by now, unless there was no place for it.
-        let back = u32::from(what != Wrong::Missed && come > 0);
+        let place = self.place(left);
         if let Some(mark) = self.marks.get_mut(self.marked) {
-            *mark = (self.read.wrapping_add(come - back), what);
+            *mark = (place, what);
             self.marked += 1;
         }
     }
 
     pub const fn quiet(&mut self, left: usize) {
-        self.quiet = Some(self.read.wrapping_add(self.come(left)));
+        self.quiet = Some(self.place(left));
+    }
+
+    /// Where the next byte goes.
+    const fn place(&self, left: usize) -> u32 {
+        self.rounds.wrapping_add((SIZE - left) as u32)
     }
 
     /// How many bytes came that nobody read.
     const fn come(&self, left: usize) -> u32 {
-        self.rounds.wrapping_add((SIZE - left) as u32).wrapping_sub(self.read)
+        self.place(left).wrapping_sub(self.read)
     }
 
     pub fn next(&mut self, left: usize) -> Option<Heard> {
@@ -97,12 +102,16 @@ impl<const SIZE: usize> Ear<SIZE> {
             }
             count = count.min(until);
         }
-        if count == 0 {
-            let is_quiet = self.quiet.is_some_and(|place| self.until(place) == 0);
-            return is_quiet.then(|| {
+        if let Some(place) = self.quiet {
+            let until = self.until(place);
+            if until == 0 {
                 self.quiet = None;
-                Heard::Quiet
-            });
+                return Some(Heard::Quiet);
+            }
+            count = count.min(until);
+        }
+        if count == 0 {
+            return None;
         }
         let from = self.read as usize % SIZE;
         Some(Heard::Bytes(from..(from + count as usize).min(SIZE)))

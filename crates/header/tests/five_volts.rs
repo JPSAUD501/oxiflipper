@@ -2,7 +2,7 @@
 
 //! Pin 1, with a charger that does what it is told until something happens.
 
-use oxiflipper_header::{Asker, Do, FiveVolts, Seen, State, Why};
+use oxiflipper_header::{Do, FiveVolts, Seen, State, Why};
 
 struct Device {
     charger: Seen,
@@ -31,12 +31,13 @@ impl Device {
 #[test]
 fn they_stay_on_for_as_long_as_one_wants_them() {
     let mut device = Device::new();
-    device.five.ask(Asker::Person, true);
-    device.five.ask(Asker::Module, true);
+    device.five.switch(true);
+    let (module, script) = (device.five.share(), device.five.share());
     assert_eq!(device.look(), State::FromBattery);
-    device.five.ask(Asker::Person, false);
+    device.five.switch(false);
+    device.five.give_back(module);
     assert_eq!(device.look(), State::FromBattery);
-    device.five.ask(Asker::Module, false);
+    device.five.give_back(script);
     assert_eq!(device.look(), State::Off);
     assert!(device.five.is_done() && !device.charger.feeds);
 }
@@ -44,7 +45,7 @@ fn they_stay_on_for_as_long_as_one_wants_them() {
 #[test]
 fn a_cable_takes_over_and_the_battery_goes_on_after_it() {
     let mut device = Device::new();
-    device.five.ask(Asker::Job, true);
+    let _script = device.five.share();
     assert_eq!(device.look(), State::FromBattery);
     // The charger may take the two at once for a fault.
     device.charger.has_cable = true;
@@ -59,15 +60,18 @@ fn a_cable_takes_over_and_the_battery_goes_on_after_it() {
 fn a_fault_says_why_and_waits_for_somebody_to_ask_again() {
     for (millivolts, why) in [(3_900, Why::TooMuchCurrent), (2_950, Why::BatteryLow)] {
         let mut device = Device::new();
-        device.five.ask(Asker::Person, true);
+        device.five.switch(true);
+        let before = device.five.share();
         assert_eq!(device.look(), State::FromBattery);
         // The charger stops by itself.
         (device.charger.feeds, device.charger.has_fault, device.charger.millivolts) = (false, true, millivolts);
         assert_eq!(device.look(), State::Failed(why));
         assert_eq!(device.look(), State::Failed(why));
         assert!(device.five.is_done() && !device.charger.feeds);
-        device.five.ask(Asker::Person, true);
+        let _after = device.five.share();
         assert_eq!(device.look(), State::FromBattery);
+        device.five.give_back(before);
+        assert_eq!(device.look(), State::FromBattery, "one from before the fault turned them off for another");
     }
 }
 
@@ -76,7 +80,7 @@ fn a_charger_that_does_not_do_it_is_given_up() {
     let deaf = Seen { feeds: false, has_cable: false, has_fault: false, millivolts: 3_900 };
     for seen in [None, Some(deaf)] {
         let mut five = FiveVolts::new();
-        five.ask(Asker::Module, true);
+        let _module = five.share();
         let looks = (0..100).take_while(|_| {
             five.look(seen);
             !five.is_done()

@@ -79,15 +79,20 @@ proptest! {
         }
     }
 
+    /// To the nearest tick of the timer, and never none when there have to be some.
     #[test]
-    fn pulses_come_out_as_asked(hertz in 1..=Pulses::FASTEST, percent in 0..=100_u8) {
+    fn pulses_come_out_as_asked(
+        hertz in prop_oneof![1..=200_000_u32, 1..=Pulses::FASTEST], percent in 0..=100_u8,
+    ) {
         for pulses in [Pulses::on_a7(hertz, percent), Pulses::on_a4(hertz, percent)] {
             let pulses = pulses.expect("a frequency that it has");
             prop_assert!((2..=1 << 16).contains(&pulses.period) && pulses.high <= pulses.period);
-            let asked = u64::from(hertz) * 1_000;
-            prop_assert!(u64::from(pulses.millihertz()).abs_diff(asked) <= asked / 300 + 1, "{pulses:?}");
-            let real = f64::from(pulses.high) / f64::from(pulses.period) * 100.0;
-            prop_assert!((real - f64::from(percent)).abs() < 0.2, "{pulses:?}");
+            prop_assert_eq!(pulses.stands_still(), matches!(percent, 0 | 100));
+            let ticks = f64::from(pulses.beat.hertz()) / f64::from(pulses.divider) / f64::from(hertz);
+            prop_assert!((f64::from(pulses.period) - ticks).abs() <= 0.5, "{pulses:?}");
+            let high = f64::from(pulses.period) * f64::from(percent) / 100.0;
+            prop_assert!((f64::from(pulses.high) - high).abs() <= 1.0, "{pulses:?}");
+            prop_assert!(pulses.period >= 4_000 || pulses.divider == 1, "{pulses:?} could be finer");
         }
     }
 

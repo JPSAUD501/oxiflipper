@@ -19,11 +19,21 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "emulator"))
 from trial import NoEmulator, Trial
+
+GPIOA, GPIOB = 0x4800_0000, 0x4800_0400
+"""Where the modes of their pins are. What the chip has for the first eight is 0x20 after that."""
+RCC_CR, RCC_CFGR = 0x5800_0000, 0x5800_0008
+EXTI_MASK = 0x5800_0880
+"""The lines that can interrupt us, one bit for each."""
+
+FAULTS = {1: "Parity", 2: "Frame", 4: "Noise", 8: "Missed"}
+"""What the emulator calls the damage of a byte, and what we call it."""
 
 PATIENCE = 20
 """How many seconds here an answer may take. The emulated chip is slower than the clock on the wall when we are busy."""
@@ -122,6 +132,18 @@ class Console(Trial):
         self.usart.say(line.encode() + b"\n")
         return self.usart.until(b"\n").decode(errors="replace").strip()
 
+    def register(self, address: int) -> int:
+        return int(self.ask(f"xp /1wx {address:#x}").split()[-1], 16)
+
+    def mode(self, port: int, place: int) -> int:
+        """0 is an input, 1 an output, 2 what the chip has for it, and 3 analog."""
+        return self.register(port) >> 2 * place & 3
+
+    def wait(self, is_so: Callable[[], bool]) -> None:
+        limit = time.monotonic() + PATIENCE
+        while not is_so() and time.monotonic() < limit:
+            time.sleep(0.05)
+
     def judge(self, what: str, got: str, expected: str) -> None:
         """`expected` is a pattern for all of what came."""
         is_good = re.fullmatch(expected, got, re.DOTALL) is not None
@@ -160,24 +182,40 @@ def pins(trial: Console) -> None:
     trial.judge("a pin that was let go", trial.pin("PB3"), ".* PB3 analog floating")
     trial.expect("twice PA7", "no: InUse")
     trial.expect("drive TX high", "no: InUse")
-    trial.expect("drive SWC high", "no: InUse")
+
+    # The pins of a debug probe, which are its own again as soon as nobody has them.
+    probe = {"PA14": r".* PA14 .*pull-down.*", "PA13": r".* PA13 .*pull-up.*"}
+    for name, theirs in probe.items():
+        trial.judge(f"{name} is the probe's", trial.pin(name), theirs)
+        trial.expect(f"drive {name} high", "is High")
+        trial.judge("the emulator sees it", trial.pin(name), r".*output.*high.*")
+        trial.emu("gpio", name, "low")
+        trial.expect(f"hear {name}", "Low")
+        trial.emu("gpio", "free")
+        trial.expect(f"hear {name} up", "High")
+        trial.expect("rest", "rests")
+        trial.judge(f"{name} is the probe's again", trial.pin(name), theirs)
+    for place in [13, 14]:
+        trial.judge(f"PA{place} as after a reset", str(trial.mode(GPIOA, place)), "2")
 
 
 def edges(trial: Console) -> None:
     print("Edges")
-    for name in ["PA4", "PB2", "PC0", "PC1"]:
+    for name in ["PA4", "PB2", "PC0", "PC1", "PA14"]:
         trial.emu("gpio", name, "low")
         trial.expect(f"watch {name}", "watching")
         for held in ["high", "low"]:
             trial.emu("gpio", name, held)
             trial.judge(f"{name} goes {held}", trial.usart.until(b"\n").decode().strip(), rf"{held} after \d+")
-    # More than there is room for, and nobody reads.
+    # More than there is room for, and nobody reads. Two that come at once are one, so this goes on until the line closes.
     trial.expect("storm PA4 PC3", "watching")
-    for _ in range(40):
+    for _ in range(1_000):
+        if not trial.register(EXTI_MASK) & 1 << 4:
+            break
         trial.ask("qom-set /machine header PA4=1")
         trial.ask("qom-set /machine header PA4=0")
     trial.emu("gpio", "PC3", "high")
-    trial.judge("80 at once", trial.usart.until(b"\n").decode().strip(), "64 heard, and too late for more")
+    trial.judge("more than 64 at once", trial.usart.until(b"\n").decode().strip(), "64 heard, and too late for more")
     trial.emu("gpio", "PA4", "high")
     trial.judge("the next one", trial.usart.until(b"\n").decode().strip(), "and it goes on")
     trial.expect("watch PA6", "no: Unable")
@@ -212,6 +250,13 @@ def pulses(trial: Console) -> None:
         ("PA4", 38_000, 33, "38 kHz, high 3[23][.0-9]* %"),
         ("PA7", 1, 25, "1 Hz, high 25 %"),
         ("PA4", 1, 25, "1 Hz, high 25 %"),
+        ("PA7", 1_000_000, 50, "1 MHz, high 50 %"),
+        ("PA4", 1_000_000, 50, "1 MHz, high 50 %"),
+        ("PA7", 4_000_000, 50, "4 MHz, high 50 %"),
+        ("PA4", 4_000_000, 50, "4 MHz, high 50 %"),
+        ("PA4", 4_000_000, 95, "4 MHz, high 93[.0-9]* %"),
+        ("PA7", 32_000_000, 10, "32 MHz, high 50 %"),
+        ("PA4", 32_000_000, 10, "32 MHz, high 50 %"),
     ]:
         trial.expect(f"pulses {pin} {hertz} {percent}", r"\d+ mHz")
         trial.judge("the emulator sees them", trial.pin(pin), rf".*{seen} of the time.*")
@@ -220,13 +265,36 @@ def pulses(trial: Console) -> None:
     trial.expect("pulses PA7 1000 0", "1000000 mHz")
     trial.judge("and none of it", trial.emu("gpio", "PA7").strip(), "low")
     trial.expect("pulses PA6 1000 50", "no: Unable")
+    trial.expect("pulses PA7 32000001 50", "no: Unable")
     trial.expect("rest", "rests")
     trial.judge("they are over", trial.pin("PA7"), r".*analog.*")
 
 
+def clocks(trial: Console) -> None:
+    print("A clock on TX")
+
+    def seen() -> tuple[int, int]:
+        """MCOPRE with MCOSEL, and MSIRANGE with MSIRDY and MSION, or nothing of these while it is off (RM0434)."""
+        inside = trial.register(RCC_CR) & 0xF3
+        return trial.register(RCC_CFGR) >> 24, inside if inside & 3 else 0
+
+    trial.judge("nothing is on", str(seen()), re.escape("(0, 0)"))
+    trial.expect("clock", "no: InUse")
+    trial.expect("be-a-clock", "bye")
+    for source, divider in [*((source, 0) for source in range(14)), (0, 1), (1, 1), (5, 2), (13, 3), (2, 4), (7, 0)]:
+        trial.usart.say(f"{source} {divider}\n".encode())
+        expected = divider << 4 | {0: 8, 1: 1}.get(source, 2), source - 2 << 4 | 3 if source > 1 else 0
+        trial.wait(lambda: seen() == expected)
+        trial.judge(f"clock {source} by {1 << divider}", str(seen()), re.escape(str(expected)))
+    trial.judge("the pin is for that", f"{trial.mode(GPIOB, 6)} {trial.register(GPIOB + 0x20) >> 24 & 15}", "2 0")
+    trial.usart.say(b"end\n")
+    trial.judge("we are back", trial.usart.until(b"ready\n").decode(errors="replace")[-6:], "ready\n")
+    trial.judge("nothing is on", str(seen()), re.escape("(0, 0)"))
+
+
 def buses(trial: Console) -> None:
     print("I2C and SPI")
-    trial.expect("scan", re.escape(f"found {(1 << 0x30) | (1 << 0x55):#x}"))
+    trial.expect("scan", re.escape(f"found {(1 << 0x30) | (1 << 0x55):#x}, unclear 0x0"))
     # The currents of an LP5562 after a reset, and one of its registers that keeps what it is given.
     trial.expect("chip 0x30 5", "af af")
     trial.expect("chip 0x30 2 0xa5", "a5 00")
@@ -241,8 +309,8 @@ def buses(trial: Console) -> None:
     trial.expect("radio", "00 14")
 
 
-def fault(trial: Console, kind: int) -> None:
-    trial.ask(f"qom-set /machine/soc/lpuart1 next-fault {kind}")
+def fault(trial: Console, kind: int, port: str = "lpuart1") -> None:
+    trial.ask(f"qom-set /machine/soc/{port} next-fault {kind}")
 
 
 def serial(trial: Console) -> None:
@@ -263,11 +331,25 @@ def serial(trial: Console) -> None:
 
     trial.expect("echo 115200 8N1", r"open at \d+")
     wire.forget()
-    for kind, name in [(1, "Parity"), (2, "Frame"), (4, "Noise"), (8, "Missed")]:
+    for kind, name in FAULTS.items():
         fault(trial, kind)
-        wire.say(b"!")
+        wire.say(b"?")
         trial.judge(f"damage {kind}", trial.usart.until(b"\n").decode().strip(), rf"Wrong\({name}\)")
-        trial.judge("and its byte comes too", wire.until(b"!").decode(), "!")
+        wire.say(b"!")
+        trial.judge("and it goes on", wire.until(b"!").decode(), r"\?!" if name == "Missed" else "!")
+
+    # A good byte, a damaged one and a good one, all of them before anybody reads.
+    for ask, port, side in [("order", "lpuart1", wire), ("order-here", "usart1", trial.usart)]:
+        for kind, name in FAULTS.items():
+            trial.expect(ask, "sleeps")
+            side.say(b"A")
+            time.sleep(0.2)
+            fault(trial, kind, port)
+            side.say(b"B")
+            time.sleep(0.2)
+            side.say(b"C")
+            expected = rf"AB Wrong\({name}\) C Quiet" if name == "Missed" else rf"A Wrong\({name}\) C Quiet"
+            trial.judge(f"{port}, damage {kind}", trial.usart.until(b"\n").decode().strip(), expected)
 
     # A reader that is away for a second.
     trial.expect("echo 1000000 8N1 1000", r"open at \d+")
@@ -303,6 +385,12 @@ def one_wire(trial: Console) -> None:
 def five_volts(trial: Console) -> None:
     print("5 V")
     trial.expect("five", "Off")
+    trial.expect("five on", "FromBattery")
+    trial.expect("five off", "Off")
+    # Two jobs want them, and one of them ends.
+    trial.expect("feed", "FromBattery")
+    trial.expect("five", "Off")
+    trial.expect("feed", "FromBattery")
     trial.expect("five on", "FromBattery")
     trial.expect("five off", "Off")
     trial.emu("usb", "plug")
@@ -373,7 +461,7 @@ def main() -> int:
     try:
         with Console(given.firmware.absolute(), given.emulator.absolute()) as trial:
             trial.plug_in()
-            for part in [pins, edges, volts, pulses, buses, serial, one_wire, five_volts, who_has_a_port]:
+            for part in [pins, edges, volts, pulses, clocks, buses, serial, one_wire, five_volts, who_has_a_port]:
                 part(trial)
             halfway(trial, given.rounds)
     except NoEmulator as failure:

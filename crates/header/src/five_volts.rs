@@ -7,7 +7,11 @@
 /// there.
 #[derive(Debug)]
 pub struct FiveVolts {
-    asked: u8,
+    /// The person's switch.
+    is_on: bool,
+    shares: u16,
+    /// How many faults there were. A share from before the last one counts for nothing.
+    faults: u32,
     /// How often it was told in vain.
     tries: u8,
     /// There was a fault. A cable that was just put in makes one too, so the next look says which it was.
@@ -15,14 +19,11 @@ pub struct FiveVolts {
     state: State,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Asker {
-    Person = 1,
-    /// An expansion module.
-    Module = 2,
-    /// An app, a script or an agent, for as long as it runs.
-    Job = 4,
+/// What keeps them on for a module, an app, a script or an agent, until it is given back.
+#[derive(Debug)]
+#[must_use]
+pub struct Share {
+    faults: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,16 +66,29 @@ const LOW: u16 = 3_100;
 
 impl FiveVolts {
     pub const fn new() -> Self {
-        Self { asked: 0, tries: 0, is_in_doubt: false, state: State::Off }
+        Self { is_on: false, shares: 0, faults: 0, tries: 0, is_in_doubt: false, state: State::Off }
     }
 
-    pub const fn ask(&mut self, asker: Asker, wants: bool) {
-        if wants {
-            self.asked |= asker as u8;
-            self.tries = 0;
-        } else {
-            self.asked &= !(asker as u8);
+    /// The person's switch, which stays as it is until somebody turns it or there is a fault.
+    pub const fn switch(&mut self, is_on: bool) {
+        self.is_on = is_on;
+        self.tries = 0;
+    }
+
+    pub const fn share(&mut self) -> Share {
+        self.shares += 1;
+        self.tries = 0;
+        Share { faults: self.faults }
+    }
+
+    pub const fn give_back(&mut self, share: Share) {
+        if share.faults == self.faults {
+            self.shares -= 1;
         }
+    }
+
+    const fn is_wanted(&self) -> bool {
+        self.is_on || self.shares > 0
     }
 
     pub const fn state(&self) -> State {
@@ -83,7 +97,7 @@ impl FiveVolts {
 
     /// Whether somebody has to go on looking. Nobody has to when nobody wants them and they are off.
     pub const fn is_done(&self) -> bool {
-        self.asked == 0 && !matches!(self.state, State::FromBattery) && !self.is_in_doubt
+        !self.is_wanted() && !matches!(self.state, State::FromBattery) && !self.is_in_doubt
     }
 
     /// What to do now that the charger said this. None is one that did not answer.
@@ -105,7 +119,7 @@ impl FiveVolts {
             self.give_up(if seen.millivolts < LOW { Why::BatteryLow } else { Why::TooMuchCurrent });
             return seen.feeds.then_some(Do::Stop);
         }
-        match (self.asked != 0, seen.feeds) {
+        match (self.is_wanted(), seen.feeds) {
             (true, true) => {
                 self.tries = 0;
                 self.state = State::FromBattery;
@@ -131,7 +145,9 @@ impl FiveVolts {
     }
 
     const fn give_up(&mut self, why: Why) {
-        self.asked = 0;
+        self.is_on = false;
+        self.shares = 0;
+        self.faults = self.faults.wrapping_add(1);
         self.tries = 0;
         self.state = State::Failed(why);
     }

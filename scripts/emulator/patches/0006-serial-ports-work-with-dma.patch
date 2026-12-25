@@ -13,6 +13,10 @@ DMA takes the byte: the flag asks for both, and DMA needs some cycles to clear i
 first and never told the core. Embassy counts on the same (`eager_reads`). If it is wrong, our port hears a byte only
 when the line goes quiet or half its ring is full, and loses nothing.
 
+A damaged byte (parity, stop bit or noise) never gets to DMA, as RM0434 says of DDRE in USART_CR3: its flag is set, "but
+RXNE is kept 0", so nobody asks DMA for it. The model handed it over like any other. With DDRE on, which we do not use,
+the byte waits, and DMA stands still until the flag is cleared.
+
 Noise was not an interrupt here, only a wrong stop bit was. The chip has both under one bit, EIE.
 
 The line in this emulator has no noise, no parity and no byte that comes too soon. So `qom-set PORT next-fault N` says
@@ -67,7 +71,7 @@ diff --git a/qemu/patches/0026-stm32l4x5_usart-transmission-by-dma.patch b/qemu/
 new file mode 100644
 --- /dev/null
 +++ b/qemu/patches/0026-stm32l4x5_usart-transmission-by-dma.patch
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,142 @@
 +hw/char/stm32l4x5_usart: transmission by DMA
 +
 +- DMAT: a request to the DMA controller while TDR is free ("dma-tx").
@@ -76,11 +80,14 @@ new file mode 100644
 +- With RXNEIE and DMAR, each character is an interrupt although the DMA
 +  takes it.
 +- Noise is an error interrupt (EIE), as a framing error is.
++- DDRE: a character with a wrong parity, stop bit or noise sets no RXNE while
++  DMAR is on, so the DMA never has it. With DDRE it does, and the request
++  waits until the flag is cleared.
 +- "next-fault", for a test: what is wrong with the next character.
 +
 +--- a/hw/char/stm32l4x5_usart.c
 ++++ b/hw/char/stm32l4x5_usart.c
-+@@ -167,6 +167,12 @@
++@@ -167,6 +167,15 @@
 +  */
 + #define USART_IDLE_MIN_NS (2 * SCALE_MS)
 + 
@@ -90,10 +97,13 @@ new file mode 100644
 ++ */
 ++#define USART_ICR_FLAGS 0x00121B5F
 ++
+++/* The reception errors of DDRE */
+++#define USART_RX_ERRORS (R_ISR_PE_MASK | R_ISR_FE_MASK | R_ISR_NF_MASK)
+++
 + static void stm32l4x5_update_isr(Stm32l4x5UsartBaseState *s)
 + {
 +     if (s->cr1 & R_CR1_TE_MASK) {
-+@@ -185,11 +191,26 @@
++@@ -185,11 +194,28 @@
 + static void stm32l4x5_update_irq(Stm32l4x5UsartBaseState *s)
 + {
 +     /*
@@ -114,7 +124,10 @@ new file mode 100644
 ++     * made of.
 +      */
 +     qemu_set_irq(s->dma_rx, (s->cr3 & R_CR3_DMAR_MASK) &&
-+                             (s->isr & R_ISR_RXNE_MASK));
++-                            (s->isr & R_ISR_RXNE_MASK));
+++                            (s->isr & R_ISR_RXNE_MASK) &&
+++                            !((s->cr3 & R_CR3_DDRE_MASK) &&
+++                              (s->isr & USART_RX_ERRORS)));
 ++    qemu_set_irq(s->dma_tx, (s->cr3 & R_CR3_DMAT_MASK) &&
 ++                            (s->cr1 & R_CR1_UE_MASK) &&
 ++                            (s->cr1 & R_CR1_TE_MASK) &&
@@ -122,7 +135,7 @@ new file mode 100644
 + 
 +     if (((s->isr & R_ISR_WUF_MASK) && (s->cr3 & R_CR3_WUFIE_MASK))        ||
 +         ((s->isr & R_ISR_CMF_MASK) && (s->cr1 & R_CR1_CMIE_MASK))         ||
-+@@ -204,8 +225,8 @@
++@@ -204,8 +230,8 @@
 +         ((s->isr & R_ISR_IDLE_MASK) && (s->cr1 & R_CR1_IDLEIE_MASK))      ||
 +         ((s->isr & R_ISR_ORE_MASK) &&
 +             ((s->cr1 & R_CR1_RXNEIE_MASK) || (s->cr3 & R_CR3_EIE_MASK)))  ||
@@ -133,17 +146,20 @@ new file mode 100644
 +         ((s->isr & R_ISR_PE_MASK) && (s->cr1 & R_CR1_PEIE_MASK))) {
 +         qemu_irq_raise(s->irq);
 +         trace_stm32l4x5_usart_irq_raised(s->isr);
-+@@ -408,6 +429,9 @@
++@@ -408,6 +434,12 @@
 +         }
 +         trace_stm32l4x5_usart_rx(s->rdr);
 +     }
-++    s->isr |= s->next_fault & (R_ISR_PE_MASK | R_ISR_FE_MASK |
-++                               R_ISR_NF_MASK | R_ISR_ORE_MASK);
+++    s->isr |= s->next_fault & (USART_RX_ERRORS | R_ISR_ORE_MASK);
+++    if ((fe || (s->next_fault & USART_RX_ERRORS)) &&
+++        (s->cr3 & R_CR3_DMAR_MASK) && !(s->cr3 & R_CR3_DDRE_MASK)) {
+++        s->isr &= ~R_ISR_RXNE_MASK;     /* nobody asks the DMA to take it */
+++    }
 ++    s->next_fault = 0;
 + 
 +     /* Before the flags go out: a DMA transfer takes the character at once */
 +     s->rx_next = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + usart_frame_ns(s);
-+@@ -794,8 +818,8 @@
++@@ -794,8 +826,8 @@
 +                       "%s: ISR is read only !\n", __func__);
 +         return;
 +     case A_ICR:
@@ -154,7 +170,7 @@ new file mode 100644
 +         stm32l4x5_update_irq(s);
 +         return;
 +     case A_RDR:
-+@@ -850,6 +874,7 @@
++@@ -850,6 +882,7 @@
 + 
 +     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
 +     qdev_init_gpio_out_named(DEVICE(obj), &s->dma_rx, "dma-rx", 1);
@@ -162,7 +178,7 @@ new file mode 100644
 +     qdev_init_gpio_out_named(DEVICE(obj), &s->rx_unheard, "rx-unheard", 1);
 +     timer_init_ns(&s->rx_timer, QEMU_CLOCK_VIRTUAL, usart_rx_timer, s);
 +     timer_init_ns(&s->tx_timer, QEMU_CLOCK_VIRTUAL, usart_tx_timer, s);
-+@@ -857,10 +882,17 @@
++@@ -857,10 +890,17 @@
 +                                    OBJ_PROP_FLAG_READWRITE);
 +     object_property_set_description(obj, "line-baud",
 +         "The baud rate of what is wired to the port; 0: the guest's own");
