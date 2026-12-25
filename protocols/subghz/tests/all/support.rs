@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_files::{Error, Line, Piece, Reader, Writer, parts};
+use oxiflipper_files::{Error, Line, Part, Piece, Reader, Writer};
 use oxiflipper_golden::Case;
 use oxiflipper_signal::{Decoder, Level, Pulse};
 use oxiflipper_subghz::{BinRaw, Code, Receiver, SILENCE, Saved, Selection, SubReader};
@@ -21,24 +21,36 @@ pub fn write<'a>(lines: impl IntoIterator<Item = Line<'a>>) -> String {
     }
 }
 
+/// Every part of a file, read with so much room for a line.
+pub fn each_part<const ROOM: usize>(file: &str, mut each: impl FnMut(&Part<'_>)) {
+    let mut reader = Reader::<ROOM>::new();
+    let mut text = file.as_bytes();
+    while let Some(part) = reader.next(&mut text) {
+        each(&part);
+    }
+    if let Some(part) = reader.finish() {
+        each(&part);
+    }
+}
+
 pub fn open(file: &str) -> Result<Saved, Error> {
+    open_in::<256>(file)
+}
+
+/// With so much room for a line. It reads on after an error, as nobody should.
+pub fn open_in<const ROOM: usize>(file: &str) -> Result<Saved, Error> {
     let mut bin_raw = BinRaw::EMPTY;
     let mut reader = SubReader::new(&mut bin_raw);
-    parts(file.as_bytes(), |part| reader.read(&part).map(drop))?;
+    each_part::<ROOM>(file, |part| {
+        let _ = reader.read(part);
+    });
     reader.finish()
 }
 
 /// The file once this code was sent from it.
 pub fn updated(old: &str, code: &Code) -> String {
     let mut update = code.update();
-    let mut reader = Reader::<64>::new();
-    let mut text = old.as_bytes();
-    while let Some(part) = reader.next(&mut text) {
-        update.scan(&part);
-    }
-    if let Some(part) = reader.finish() {
-        update.scan(&part);
-    }
+    each_part::<64>(old, |part| update.scan(part));
     let piece = |piece: Piece<'_>| match piece {
         Piece::Old(range) => old[range.start as usize..range.end as usize].to_owned(),
         Piece::New(line) => write([line]),

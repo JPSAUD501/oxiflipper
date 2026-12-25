@@ -2,13 +2,13 @@
 
 //! The files with settings and with keys, against what Momentum reads in them.
 
-use oxiflipper_files::{Error, Fault, Reader, parts};
+use oxiflipper_files::{Error, Fault, parts};
 use oxiflipper_subghz::{
     Cipher, Group, Hidden, LastSettings, LastSettingsReader, Learning, MakerKey, Name, Protocol, Registers,
     SecretReader, Secrets, Settings, SettingsReader,
 };
 
-use crate::support::{text, write};
+use crate::support::{each_part, text, write};
 
 #[test]
 fn the_frequencies_and_presets_are_those_of_upstream() {
@@ -55,11 +55,7 @@ fn own_presets<const ROOM: usize>(file: &str) -> (Vec<Error>, Vec<(String, usize
     let mut settings: Settings = Settings::new();
     let mut reader = SettingsReader::default();
     let mut errors = Vec::new();
-    let mut lines = Reader::<ROOM>::new();
-    let mut text = file.as_bytes();
-    while let Some(part) = lines.next(&mut text) {
-        errors.extend(reader.read(&part, &mut settings).err());
-    }
+    each_part::<ROOM>(file, |part| errors.extend(reader.read(part, &mut settings).err()));
     let standard: Vec<_> = Settings::<1, 1>::new().presets().map(|(name, _)| name.to_owned()).collect();
     let own = settings.presets().filter(|(name, _)| !standard.iter().any(|other| other == name));
     let own = own.map(|(name, preset)| (name.to_owned(), preset.registers().bytes().len())).collect();
@@ -80,18 +76,19 @@ fn a_preset_with_a_damaged_line_is_not_there_at_all() {
         )
     };
     let good = |name: &str, length| (name.to_owned(), length);
+    let first = Error { line: 4, fault: Fault::Missing("Custom_preset_data") };
     let whole = file("Mine", &bytes);
-    assert_eq!(own_presets::<256>(&whole), (vec![], vec![good("Mine", 100), good("Good", 12)]));
+    assert_eq!(own_presets::<256>(&whole), (vec![first], vec![good("Mine", 100), good("Good", 12)]));
     assert_eq!(own_presets::<64>(&whole), own_presets::<256>(&whole));
     for at in 0..bytes.len() {
         let mut damaged = bytes.clone();
         damaged[at] = "0G".to_owned();
         let file = file("Mine", &damaged);
-        let expected = (vec![Error { line: 5, fault: Fault::NotHex }], vec![good("Good", 12)]);
+        let expected = (vec![first, Error { line: 5, fault: Fault::NotHex }], vec![good("Good", 12)]);
         assert_eq!(own_presets::<256>(&file), expected, "byte {at}");
         assert_eq!(own_presets::<64>(&file), expected, "byte {at}");
     }
-    // Registers do not go to the name before the one that is wrong.
+    // Registers do not go to the name before the one that is wrong, which is all that line 4 says then.
     let (errors, own) = own_presets::<256>(&file(&"long".repeat(10), &bytes));
     assert_eq!(errors.iter().map(|error| error.line).collect::<Vec<_>>(), [4, 5]);
     assert_eq!(own, [good("Good", 12)]);

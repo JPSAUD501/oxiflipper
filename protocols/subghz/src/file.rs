@@ -3,7 +3,7 @@
 //! The `.sub` file, which keeps the code of a remote, the bits of an unknown one, or a recording.
 
 use oxiflipper_files::{
-    Change, Data, Decimal, Error, Fault, Field, Header, Kind, Line, List, Part, Place, Update, Value, header,
+    Change, Data, Decimal, Error, Fault, Field, Header, Kind, Line, Part, Place, Update, Value, header,
 };
 
 use crate::protocols::princeton::{GUARD, checked_guard};
@@ -64,8 +64,13 @@ enum Named {
 }
 
 /// Reads a `.sub` file. The fields may come in any order.
+///
+/// Of a line that is there twice the first counts, because that is the one that an [`Update`] changes. A second list of
+/// bytes is an error.
 #[derive(Debug)]
 pub struct SubReader<'b> {
+    /// The first one, which every later answer repeats.
+    error: Option<Error>,
     header: Header<()>,
     has_header: bool,
     line: u32,
@@ -82,13 +87,13 @@ pub struct SubReader<'b> {
     pulse: Option<u32>,
     guard: Option<u32>,
     seed: Option<u32>,
-    allows_zero: bool,
+    allows_zero: Option<bool>,
     maker: Option<Name>,
     checksum: Option<u8>,
     data: Option<Either>,
     first_half: Option<u64>,
     held: Option<u32>,
-    mode: u32,
+    mode: Option<u32>,
     repeats: Option<u32>,
     bin_raw: &'b mut BinRaw,
     /// How many bytes of the last block came.
@@ -107,6 +112,7 @@ impl<'b> SubReader<'b> {
     pub fn new(bin_raw: &'b mut BinRaw) -> Self {
         *bin_raw = BinRaw::EMPTY;
         Self {
+            error: None,
             header: Header::new(KINDS),
             has_header: false,
             line: 1,
@@ -122,13 +128,13 @@ impl<'b> SubReader<'b> {
             pulse: None,
             guard: None,
             seed: None,
-            allows_zero: false,
+            allows_zero: None,
             maker: None,
             checksum: None,
             data: None,
             first_half: None,
             held: None,
-            mode: 0,
+            mode: None,
             repeats: None,
             bin_raw,
             filled: 0,
@@ -138,6 +144,13 @@ impl<'b> SubReader<'b> {
     /// Whether that was all it needs, which it is where a recording starts. An error is about the whole file, which
     /// is then not opened.
     pub fn read(&mut self, part: &Part<'_>) -> Result<bool, Error> {
+        if let Some(error) = self.error {
+            return Err(error);
+        }
+        self.take(part).inspect_err(|error| self.error = Some(*error))
+    }
+
+    fn take(&mut self, part: &Part<'_>) -> Result<bool, Error> {
         self.line = part.place.line;
         if !self.has_header {
             self.has_header = self.header.read(part)?.is_some();
@@ -145,73 +158,66 @@ impl<'b> SubReader<'b> {
         }
         let Some(Field { key, value }) = part.field else { return Ok(false) };
         match key {
-            "Frequency" => self.frequency = Some(value.numbers().one()?),
+            "Frequency" => first(&mut self.frequency, value.numbers().one()?),
             "Preset" => {
-                let name = value.text()?;
-                self.preset = Some(Preset::named(name).ok_or(value.error(Fault::Unknown)));
-                // Its registers may come before it or after it.
-                if name == preset::CUSTOM {
-                    self.preset = Some(Err(value.error(Fault::Missing("Custom_preset_data"))));
-                }
+                let preset = match value.text()? {
+                    // Its registers may come before it or after it.
+                    preset::CUSTOM => Err(value.error(Fault::Missing("Custom_preset_data"))),
+                    name => Ok(Preset::named(name).ok_or(value.error(Fault::Unknown))?),
+                };
+                first(&mut self.preset, preset);
             }
             "Custom_preset_data" => {
                 let (bytes, count) = self.registers.get_or_insert(([0; Registers::LONGEST], 0));
-                collect(value.bytes(), bytes, count, value.error(Fault::TooMany))?;
+                collect(part, value, bytes, count)?;
             }
             // The other two are how upstream wrote them once.
-            "Lat" | "Latitute" => self.latitude = value.decimals().one()?,
-            "Lon" | "Longitude" => self.longitude = value.decimals().one()?,
+            "Lat" | "Latitute" => self.latitude = self.latitude.or(value.decimals().one()?),
+            "Lon" | "Longitude" => self.longitude = self.longitude.or(value.decimals().one()?),
             "Protocol" => {
-                self.named = Some(match value.text()? {
+                let named = match value.text()? {
                     "RAW" => Named::Raw,
                     "BinRAW" => Named::BinRaw,
                     name => Named::Protocol(Protocol::named(name).ok_or(value.error(Fault::Unknown))?),
-                });
+                };
+                first(&mut self.named, named);
             }
             "RAW_Data" => {
-                self.recording.get_or_insert(part.place);
+                first(&mut self.recording, part.place);
                 return Ok(self.named == Some(Named::Raw));
             }
-            "Bit" => self.bits = Some((value.numbers().one()?, part.place.line)),
-            "Key" => {
-                let (bytes, count) = &mut self.key;
-                collect(value.bytes(), bytes, count, value.error(Fault::TooMany))?;
-            }
-            "TE" => {
-                let pulse = value.numbers().one()?;
-                self.pulse = Some(pulse);
-                self.bin_raw.pulse = pulse;
-            }
-            "Guard_time" => self.guard = Some(value.numbers().one()?),
-            "Seed" => self.seed = Some(u32::from_be_bytes(value.bytes().all()?)),
-            "AllowZeroSeed" => self.allows_zero = value.switches().one()?,
+            "Bit" => first(&mut self.bits, (value.numbers().one()?, part.place.line)),
+            "Key" => collect(part, value, &mut self.key.0, &mut self.key.1)?,
+            "TE" => self.bin_raw.pulse = *self.pulse.get_or_insert(value.numbers().one()?),
+            "Guard_time" => first(&mut self.guard, value.numbers().one()?),
+            "Seed" => first(&mut self.seed, u32::from_be_bytes(value.bytes().all()?)),
+            "AllowZeroSeed" => first(&mut self.allows_zero, value.switches().one()?),
             "Manufacture" => {
-                self.maker = match value.text()? {
-                    "" => None,
-                    name => Some(Name::new(name).ok_or(value.error(Fault::TooLong))?),
+                let name = value.text()?;
+                if !name.is_empty() {
+                    first(&mut self.maker, Name::new(name).ok_or(value.error(Fault::TooLong))?);
                 }
             }
-            "CRC" => self.checksum = Some(value.numbers().one()?),
+            "CRC" => first(&mut self.checksum, value.numbers().one()?),
             "Data" => {
-                self.data = Some(if value.words().count() > 1 {
+                let data = if value.words().count() > 1 {
                     Either::Bytes(eight(value)?)
                 } else {
                     Either::Number(value.numbers().one()?)
-                });
+                };
+                first(&mut self.data, data);
             }
-            "Secplus_packet_1" => self.first_half = Some(eight(value)?),
-            "Duration_Counter" => self.held = Some(value.numbers().one()?),
-            "CounterMode" => self.mode = value.numbers().one()?,
-            "Repeat" => self.repeats = Some(value.numbers().one()?),
+            "Secplus_packet_1" => first(&mut self.first_half, eight(value)?),
+            "Duration_Counter" => first(&mut self.held, value.numbers().one()?),
+            "CounterMode" => first(&mut self.mode, value.numbers().one()?),
+            "Repeat" => first(&mut self.repeats, value.numbers().one()?),
             "Bit_RAW" => {
                 self.check_block()?;
                 let bits = value.numbers().one()?;
                 self.bin_raw.start_block(bits).map_err(|fault| value.error(fault))?;
                 self.filled = 0;
             }
-            "Data_RAW" => {
-                collect(value.bytes(), self.bin_raw.last_block(), &mut self.filled, value.error(Fault::TooMany))?;
-            }
+            "Data_RAW" => collect(part, value, self.bin_raw.last_block(), &mut self.filled)?,
             _ => {}
         }
         Ok(false)
@@ -221,8 +227,8 @@ impl<'b> SubReader<'b> {
     pub fn finish(mut self) -> Result<Saved, Error> {
         let line = self.line;
         let missing = |key| Error { line, fault: Fault::Missing(key) };
-        if let Some(fault) = self.header.missing() {
-            return Err(Error { line: self.line, fault });
+        if let Some(error) = self.error.or(self.header.missing().map(|fault| Error { line, fault })) {
+            return Err(error);
         }
         let frequency = self.frequency.ok_or(missing("Frequency"))?;
         let preset = match (self.preset.ok_or(missing("Preset"))?, self.registers) {
@@ -248,7 +254,12 @@ impl<'b> SubReader<'b> {
             }
             Named::Protocol(protocol) => Signal::Code(self.code(protocol)?),
         };
-        Ok(Saved { radio: Radio { frequency, preset, position }, signal, mode: self.mode, repeats: self.repeats })
+        Ok(Saved {
+            radio: Radio { frequency, preset, position },
+            signal,
+            mode: self.mode.unwrap_or(0),
+            repeats: self.repeats,
+        })
     }
 
     /// The bytes of the last block have to be there before anything else.
@@ -283,7 +294,7 @@ impl<'b> SubReader<'b> {
             Protocol::StarLine => Extra::Maker(Maker { name: self.maker, seed: None }),
             Protocol::FaacSlh => {
                 let seed = self.seed.ok_or(missing("Seed"))?;
-                Extra::Seed(Some(seed).filter(|seed| *seed != 0 || self.allows_zero))
+                Extra::Seed(Some(seed).filter(|seed| *seed != 0 || self.allows_zero == Some(true)))
             }
             Protocol::NiceFlorS if bits == 72 => match self.data {
                 Some(Either::Number(more)) => Extra::More(more),
@@ -307,11 +318,21 @@ fn eight(value: Value<'_>) -> Result<u64, Error> {
     value.bytes().all().map(u64::from_be_bytes)
 }
 
-/// Adds the bytes of one part of a line to those that came before.
-pub(crate) fn collect(new: List<'_, u8>, bytes: &mut [u8], count: &mut usize, too_many: Error) -> Result<(), Error> {
-    for byte in new {
-        *bytes.get_mut(*count).ok_or(too_many)? = byte?;
+fn first<T>(place: &mut Option<T>, value: T) {
+    place.get_or_insert(value);
+}
+
+/// Adds the bytes of one part of a line to those of its other parts. All of them come from one line.
+pub(crate) fn collect(part: &Part<'_>, value: Value<'_>, bytes: &mut [u8], count: &mut usize) -> Result<(), Error> {
+    if part.is_first && *count > 0 {
+        return Err(value.error(Fault::TooMany));
+    }
+    for byte in value.bytes() {
+        *bytes.get_mut(*count).ok_or(value.error(Fault::TooMany))? = byte?;
         *count += 1;
+    }
+    if part.is_last && *count == 0 {
+        return Err(value.error(Fault::TooFew));
     }
     Ok(())
 }

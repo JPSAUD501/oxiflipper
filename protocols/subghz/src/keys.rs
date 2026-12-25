@@ -115,8 +115,8 @@ impl Default for SecretReader {
 impl SecretReader {
     /// What this part of the file completes.
     ///
-    /// An error in the line of a key is only about that key, and the reader can go on with the next line. Any other
-    /// comes again with each line.
+    /// An error in the line of a key is only about that key, and the reader can go on with the next line. Any other is
+    /// about the whole file.
     pub fn read(&mut self, part: &Part<'_>, cipher: &mut impl Cipher) -> Result<Option<Secrets>, Error> {
         let Some(content) = self.content else {
             self.content = self.header.read(part)?.map(|(content, _)| content);

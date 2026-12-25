@@ -7,7 +7,7 @@ use oxiflipper_golden::Case;
 use oxiflipper_subghz::{BinRaw, Code, Extra, Maker, Name, Position, Preset, Protocol, Signal, SubReader};
 use proptest::prelude::*;
 
-use crate::support::{START, open, text, updated, write};
+use crate::support::{START, open, open_in, text, updated, write};
 
 /// Opens a file and saves it again.
 fn saved_again(file: &str) -> Result<String, Error> {
@@ -132,6 +132,54 @@ fn sending_only_changes_the_code_in_a_file() {
     assert_eq!(saved.mode, 2);
     let expected = old.replace("Key: 00 00 00 00 00 00 00 01", "Key: 00 00 00 00 00 00 00 02");
     assert_eq!(updated(old, &code.with_key(2)), expected);
+}
+
+/// Two halves are never one key or one list of registers, and the parts of one long line are.
+#[test]
+fn a_list_goes_on_in_its_line_and_not_in_the_next() {
+    let good = |file: &str| {
+        let saved = open(file).expect("it is a good file");
+        assert_eq!(open_in::<64>(file), Ok(saved));
+        saved
+    };
+    let refused = |file: &str| {
+        let line = file.lines().count() as u32;
+        assert_eq!(open(file), Err(Error { line, fault: Fault::TooMany }), "{file}");
+        assert_eq!(open_in::<64>(file), open(file), "{file}");
+    };
+
+    let princeton = |key: &str| whole(&format!("Protocol: Princeton\nBit: 24\nTE: 400\nKey: {key}"));
+    good(&princeton("00 00 00 00 00 95 D5 D4"));
+    refused(&princeton("00 00 00 00\nKey: 00 95 D5 D4"));
+    good(&whole(&format!("Protocol: Hormann BiSecur\nBit: 176\nKey:{}", " 07".repeat(22))));
+
+    let custom = |data: &str| {
+        let start = START.replace("FuriHalSubGhzPresetOok650Async", "FuriHalSubGhzPresetCustom");
+        format!("{start}Protocol: Princeton\nBit: 24\nTE: 400\nKey: 00 00 00 00 00 95 D5 D4\nCustom_preset_data:{data}")
+    };
+    let (first, end) = (" 02 0D 03 07", " 00 00 00 C0 00 00 00 00 00 00");
+    let Preset::Custom(longest) = good(&custom(&(" 02 0D".repeat(47) + end))).radio.preset else {
+        panic!("it has registers")
+    };
+    assert_eq!(longest.pairs().count(), 47);
+    refused(&custom(&format!("{first}\nCustom_preset_data: 08 32{end}")));
+    refused(&custom(&format!("{first}{end}\nCustom_preset_data: 21 B6{end}")));
+
+    let bin_raw = |data: &str| whole(&format!("Protocol: BinRAW\nBit: 16\nTE: 100\nBit_RAW: 16\nData_RAW: {data}"));
+    good(&bin_raw("AA BB"));
+    refused(&bin_raw("AA\nData_RAW: BB"));
+}
+
+/// Otherwise the counter of a rolling code would stay where it was, however often it is sent.
+#[test]
+fn a_line_that_is_there_twice_is_read_where_it_is_changed() {
+    let code = |checksum| {
+        let code = Code::new(Protocol::AlutechAt4n, 72, 0x0123_4567_89AB_CDEF).expect("it can have so many");
+        code.with(Extra::Checksum(checksum))
+    };
+    let file = whole(&write(code(1).lines())) + "CRC: 3\n";
+    assert_eq!(open(&file).map(|saved| saved.signal), Ok(Signal::Code(code(1))));
+    assert_eq!(open(&updated(&file, &code(2))).map(|saved| saved.signal), Ok(Signal::Code(code(2))));
 }
 
 proptest! {

@@ -77,6 +77,9 @@ const STANDARD: [u32; 62] = [
 const STANDARD_HOPPING: [u32; 4] = [315_000_000, 433_920_000, 434_420_000, 868_350_000];
 const DEFAULT: u32 = 433_920_000;
 
+/// A preset has a name and nothing more.
+const NO_REGISTERS: Fault = Fault::Missing("Custom_preset_data");
+
 const KINDS: &[Kind<()>] = &[Kind { name: "Flipper SubGhz Setting File", versions: 1..=1, kind: () }];
 
 /// Whether the radio of the Flipper can be tuned to it, in hertz. It says nothing about whether one may send there.
@@ -211,14 +214,14 @@ impl SettingsReader {
             "Frequency" => settings.frequencies.add(frequency()?),
             "Hopper_frequency" => settings.hopping.add(frequency()?),
             "Custom_preset_name" => {
-                self.preset = None;
+                let before = self.preset.take();
                 let name = Name::new(value.text()?).ok_or(value.error(Fault::TooLong))?;
                 self.preset = Some((name, [0; Registers::LONGEST], 0));
-                Ok(())
+                before.map_or(Ok(()), |_| Err(NO_REGISTERS))
             }
             "Custom_preset_data" => match self.preset.take() {
                 Some((name, mut bytes, mut count)) => {
-                    collect(value.bytes(), &mut bytes, &mut count, value.error(Fault::TooMany))?;
+                    collect(part, value, &mut bytes, &mut count)?;
                     if part.is_last {
                         Registers::new(&bytes[..count]).and_then(|new| settings.presets.add((name, new)))
                     } else {
@@ -237,6 +240,9 @@ impl SettingsReader {
 
     /// What is wrong with a file that ended here.
     pub const fn missing(&self) -> Option<Fault> {
-        self.header.missing()
+        match self.header.missing() {
+            None if self.preset.is_some() => Some(NO_REGISTERS),
+            missing => missing,
+        }
     }
 }
