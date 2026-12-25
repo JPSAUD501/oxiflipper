@@ -194,6 +194,40 @@ const OLD_NAMES: [(&str, usize); 12] = [
     ("NTAG I2C Plus 2K", 492),
 ];
 
+/// The names of kinds that versions 2 and 3 have, where `nfc/files` has no file so old, with what comes after the UID.
+const OLD_KINDS: [(&str, &str, &str); 4] = [
+    (
+        "Mifare Plus",
+        "04 11 22 33 44 55 80",
+        "ATQA: 03 44\nSAK: 20\nT0: 00\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 \
+         22 33 44 01 21\nCard Type: Mifare Plus EV1\nSecurity Level: SL3\nMemory Size: 2K\n",
+    ),
+    (
+        "Mifare DESFire",
+        "04 11 22 33 44 55 80",
+        "ATQA: 03 44\nSAK: 20\nT0: 00\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 \
+         22 33 44 01 21\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free \
+         Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: \
+         10\nApplication Count: 0\n",
+    ),
+    (
+        "ST25TB",
+        "D0 02 11 22 33 44 55 66",
+        "ST25TB Type: 512AT\nBlock 0: 00 00 00 00\nBlock 1: 00 00 00 00\nBlock 2: 00 00 00 00\nBlock 3: 00 00 00 00\nBlock \
+         4: 00 00 00 00\nBlock 5: 00 00 00 00\nBlock 6: 00 00 00 00\nBlock 7: 00 00 00 00\nBlock 8: 00 00 00 00\nBlock 9: \
+         00 00 00 00\nBlock 10: 00 00 00 00\nBlock 11: 00 00 00 00\nBlock 12: 00 00 00 00\nBlock 13: 00 00 00 00\nBlock \
+         14: 00 00 00 00\nBlock 15: 00 00 00 00\nSystem OTP Block: FF FF FF FF\n",
+    ),
+    (
+        "EMV",
+        "04 11 22 33 44 55 80",
+        "ATQA: 03 44\nSAK: 20\nT0: 00\nCardholder name: NOBODY\nApplication name: MADE UP\nApplication label: MADE \
+         UP\nPAN length: 8\nPAN: 00 00 00 00 00 00 00 00\nAID length: 7\nAID: A0 00 00 00 03 10 10\nApplication \
+         interchange profile: 20 00\nCountry code: 00 76\nCurrency code: 09 86\nExpiration year: 30\nExpiration month: \
+         12\nExpiration day: 31\nEffective year: 25\nEffective month: 01\nEffective day: 01\nPIN try counter: 3\n",
+    ),
+];
+
 fn files(oracle: &mut Oracle) -> Vec<Case> {
     let mut cases = Vec::new();
     let mut whole = Case::new("whole files");
@@ -221,6 +255,14 @@ fn files(oracle: &mut Oracle) -> Vec<Case> {
         let mut case = Case::new(name);
         case.add("protocol", card.protocol.as_deref().unwrap_or("none"));
         case.add("name", &card.name);
+        cases.push(case);
+    }
+
+    for (name, uid, rest) in OLD_KINDS {
+        let text = format!("Filetype: Flipper NFC device\nVersion: 3\nDevice type: {name}\nUID: {uid}\n{rest}");
+        let Ok(card) = oracle.ask::<Card>(&format!("nfc file {}", quote(text.as_bytes()))) else { continue };
+        let mut case = Case::new(name);
+        case.add("protocol", card.protocol.as_deref().unwrap_or("none"));
         cases.push(case);
     }
     cases

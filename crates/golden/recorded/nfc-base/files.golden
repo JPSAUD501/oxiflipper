@@ -52,3 +52,15 @@ name: NTAG I2C Plus 1K
 [NTAG I2C Plus 2K]
 protocol: NTAG/Ultralight
 name: NTAG I2C Plus 2K
+
+[Mifare Plus]
+protocol: Mifare Plus
+
+[Mifare DESFire]
+protocol: Mifare DESFire
+
+[ST25TB]
+protocol: none
+
+[EMV]
+protocol: EMV

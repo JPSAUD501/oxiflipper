@@ -146,14 +146,12 @@ impl Ats {
 
     /// Its part of a file.
     pub fn lines<K: From<&'static str>>(&self) -> impl Iterator<Item = Line<'_, K>> {
-        let start = self.start_of_history();
-        // The key of each is the place where it would be if all were there, so they come in the order of the bytes.
-        let optional = [("TA(1)", self.ta()), ("TB(1)", self.tb()), ("TC(1)", self.tc())];
-        let keys = [("T0", self.t0())].into_iter().chain(optional).filter(|(_, byte)| byte.is_some());
-        let bytes = self.bytes.chunks(1).take(start);
+        // In the order of the bytes, where one that is not there leaves no hole.
+        let keys = [("T0", self.t0()), ("TA(1)", self.ta()), ("TB(1)", self.tb()), ("TC(1)", self.tc())];
+        let keys = keys.into_iter().filter(|(_, byte)| byte.is_some());
         let history = self.historical();
         core::iter::once(Line::Comment("ISO14443-4A specific data"))
-            .chain(keys.zip(bytes).map(|((key, _), byte)| Line::Field(K::from(key), Data::Bytes(byte))))
+            .chain(keys.zip(self.bytes.chunks(1)).map(|((key, _), byte)| Line::Field(K::from(key), Data::Bytes(byte))))
             .chain((!history.is_empty()).then(|| Line::Field(K::from(HISTORICAL), Data::Bytes(history))))
     }
 }

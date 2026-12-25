@@ -24,14 +24,13 @@ pub enum Protocol {
 
 use Protocol::*;
 
-/// What versions 2 and 3 of a file call the kinds that have another name now. The rest have the name of the model.
-const OLD_NAMES: [(&str, Protocol); 7] = [
+/// What versions 2 and 3 of a file call the kinds that they can hold. The rest have the name of the model.
+const OLD_NAMES: [(&str, Protocol); 6] = [
     ("UID", Iso14443_3a),
     ("ISO15693", Iso15693_3),
     ("Mifare Classic", Classic),
     ("Mifare Plus", Plus),
     ("Mifare DESFire", Desfire),
-    ("ST25TB", St25tb),
     ("EMV", Emv),
 ];
 

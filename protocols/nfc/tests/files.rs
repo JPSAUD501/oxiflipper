@@ -111,11 +111,12 @@ fn a_whole_file_is_the_same_byte_for_byte() {
 }
 
 #[test]
-fn an_old_file_names_the_model() {
+fn an_old_file_has_other_names() {
     let golden = open("nfc-base/files");
     for case in &golden.cases()[1..] {
-        let (protocol, model) = Protocol::with_old_name(case.name()).expect("Momentum knows it");
-        assert_eq!((protocol.name(), model), (case.get("protocol"), Some(case.get("name"))));
+        let ours = Protocol::with_old_name(case.name());
+        let (protocol, model) = ours.map_or(("none", None), |(protocol, model)| (protocol.name(), model));
+        assert_eq!((protocol, model), (case.get("protocol"), case.find("name")), "{}", case.name());
     }
 }
 
