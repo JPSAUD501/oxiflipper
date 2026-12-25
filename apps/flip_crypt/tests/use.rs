@@ -79,22 +79,45 @@ fn a_result_goes_on_into_the_next_method() {
 fn a_text_is_longer_than_the_keyboard() {
     let mut stage = stage(&[]);
     press(&mut stage, CAESAR);
-    press(&mut stage, &[Key::Up, Key::Up, Key::Ok]);
-    assert!(!stage.is_typing(), "that is the list of files");
-    press(&mut stage, &[Key::Back, Key::Up, Key::Ok]);
+    press(&mut stage, &[Key::Down, Key::Ok]);
     let part = "a".repeat(64);
     stage.type_text(&part);
-    for _ in 1..8 {
+    for _ in 1..40 {
         // From the action to what writes more.
         press(&mut stage, &[Key::Up, Key::Up, Key::Ok]);
         stage.type_text(&part);
     }
-    // There are 512 now, and one more is refused, with the rest still there.
+    // It is full now. One more is refused, with the rest still there.
     press(&mut stage, &[Key::Up, Key::Up, Key::Ok]);
     stage.type_text("b");
     press(&mut stage, &[Key::Back, Key::Ok]);
     save(&mut stage, "Long");
-    assert_eq!(stage.slot().text("Long.txt"), Some("d".repeat(512).as_str()));
+    assert_eq!(stage.slot().text("Long.txt"), Some("d".repeat(2560).as_str()));
+}
+
+#[test]
+fn one_part_of_a_long_text_is_changed() {
+    let line = "It was a dark and stormy night, and the rain fell in torrents";
+    let mut stage = stage(&[("Night.txt", &format!("{line}\n\n{line}, but not for long"))]);
+    press(&mut stage, &[Key::Ok, Key::Down, Key::Down, Key::Ok, Key::Ok, Key::Down, Key::Ok, Key::Ok]);
+    // The text, and the second of its parts.
+    press(&mut stage, &[Key::Up, Key::Up, Key::Up, Key::Ok, Key::Down, Key::Ok]);
+    stage.type_text("The end,");
+    // To what writes more, which begins at the last word.
+    press(&mut stage, &[Key::Back, Key::Up, Key::Up, Key::Ok]);
+    stage.type_text("long. Good night");
+    press(&mut stage, &[Key::Ok]);
+    save(&mut stage, "Secret");
+    let secret = format!("{line}\n\nThe end, but not for long. Good night");
+    let secret: String = secret
+        .chars()
+        .map(|letter| match letter {
+            'a'..='z' => (b'a' + b'z' - letter as u8) as char,
+            'A'..='Z' => (b'A' + b'Z' - letter as u8) as char,
+            letter => letter,
+        })
+        .collect();
+    assert_eq!(stage.slot().text("Secret.txt"), Some(secret.as_str()));
 }
 
 #[test]
@@ -104,7 +127,8 @@ fn a_file_that_does_not_open_leaves_the_text() {
     press(&mut stage, CAESAR);
     press(&mut stage, &[Key::Down, Key::Ok]);
     stage.type_text("Attack");
-    press(&mut stage, &[Key::Up, Key::Ok, Key::Ok, Key::Back, Key::Ok]);
+    // The app asks first whether to lose the text.
+    press(&mut stage, &[Key::Up, Key::Ok, Key::Down, Key::Ok, Key::Ok, Key::Back, Key::Ok]);
     save(&mut stage, "Kept");
     assert_eq!(stage.slot().text("Kept.txt"), Some("Dwwdfn"));
 }
@@ -120,21 +144,84 @@ fn a_file_from_elsewhere_is_the_text() {
     assert_eq!(stage.slot().text("Secret.txt"), Some("Dwwdfn"));
 }
 
+/// From the first screen to the text of this method, which has no key, or already has one.
+fn open(stage: &mut Stage<FlipCrypt>, group: usize, method: usize) {
+    (0..group).for_each(|_| stage.press(Key::Down));
+    stage.press(Key::Ok);
+    (0..method).for_each(|_| stage.press(Key::Down));
+    press(stage, &[Key::Ok, Key::Ok]);
+}
+
+/// As many times as it takes to get out of the app, or to its question.
+fn leave(stage: &mut Stage<FlipCrypt>) -> bool {
+    press(stage, &[Key::Back; 8]);
+    stage.has_left()
+}
+
 #[test]
 fn a_text_that_was_typed_is_not_lost_without_a_question() {
+    // What was saved gives it back only after Atbash. Of the others the text is not in the file.
+    let cases = [(0, 2, "Attack", true), (1, 0, "Attack", false), (0, 7, "Attack", false), (0, 3, "Attack", false)];
+    for (group, method, text, is_kept) in cases {
+        let mut stage = stage(&[]);
+        open(&mut stage, group, method);
+        stage.press(Key::Ok);
+        stage.type_text(text);
+        stage.press(Key::Ok);
+        save(&mut stage, "Result");
+        // Message, options, result, what it needs, method, list, home.
+        press(&mut stage, &[Key::Back; 7]);
+        assert_eq!(stage.has_left(), is_kept, "{group} {method}");
+    }
+}
+
+#[test]
+fn a_result_that_was_saved_goes_on_without_a_question() {
     let mut stage = stage(&[]);
-    press(&mut stage, CAESAR);
-    press(&mut stage, &[Key::Down, Key::Ok]);
+    open(&mut stage, 0, 2);
+    stage.press(Key::Ok);
     stage.type_text("Attack");
-    press(&mut stage, &[Key::Back; 4]);
-    assert!(!stage.has_left());
-    // The first answer keeps it.
-    press(&mut stage, &[Key::Ok]);
-    press(&mut stage, CAESAR);
-    press(&mut stage, &[Key::Ok]);
+    stage.press(Key::Ok);
     save(&mut stage, "Secret");
-    assert_eq!(stage.slot().text("Secret.txt"), Some("Dwwdfn"));
-    // Now it is saved, so nothing is asked: message, options, result, what it needs, method, list, home.
-    press(&mut stage, &[Key::Back; 7]);
-    assert!(stage.has_left());
+    press(&mut stage, &[Key::Ok, Key::Up, Key::Ok]);
+    assert!(leave(&mut stage));
+}
+
+#[test]
+fn nothing_takes_the_place_of_a_typed_text_without_a_question() {
+    let mut stage = stage(&[("Letter.txt", "Zggzxp")]);
+    open(&mut stage, 1, 3);
+    stage.press(Key::Ok);
+    stage.type_text("Attack");
+    // The hash goes on. The first answer keeps the text, and the options are there again.
+    press(&mut stage, &[Key::Ok, Key::Ok, Key::Up, Key::Ok, Key::Ok, Key::Back, Key::Back]);
+    // A file takes its place.
+    press(&mut stage, &[Key::Up, Key::Ok, Key::Ok, Key::Down, Key::Ok]);
+    save(&mut stage, "Sum");
+    // MD5 of "Attack", from another program.
+    assert_eq!(stage.slot().text("Sum.txt"), Some("dcfafcb4323b102c7e204555d313ba0a"));
+}
+
+#[test]
+fn a_long_secret_opens_again() {
+    // AES, Bacon, RC4, and the three encodings.
+    for (group, method) in [(0, 0), (0, 3), (0, 10), (2, 0), (2, 1), (2, 2)] {
+        let text = "ATTACKATDAWNHIDE".repeat(32);
+        let mut stage = stage(&[("A.txt", &text)]);
+        open(&mut stage, group, method);
+        if group == 0 && method != 3 {
+            stage.press(Key::Ok);
+            stage.type_text("Sixteen letters!");
+            stage.press(Key::Down);
+        } else {
+            stage.press(Key::Down);
+        }
+        press(&mut stage, &[Key::Ok, Key::Ok, Key::Ok]);
+        save(&mut stage, "Secret");
+        // To the first screen, and the way back with the file. The key is still there.
+        press(&mut stage, &[Key::Back; 4]);
+        press(&mut stage, &[Key::Down, Key::Ok, Key::Up, Key::Ok, Key::Down, Key::Ok, Key::Ok]);
+        save(&mut stage, "Text");
+        assert_eq!(stage.slot().text("Text.txt"), Some(text.as_str()), "{group} {method}");
+    }
 }

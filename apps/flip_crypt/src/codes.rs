@@ -10,7 +10,7 @@ use aes::{
 use rc4::{Rc4, StreamCipher as _};
 
 use crate::{
-    bytes::Made,
+    bytes::Bytes,
     method::{Method, Phrase, Way},
     work::{Input, Wrong},
 };
@@ -29,7 +29,7 @@ const BASE_58: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrs
 const BASE_64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// None for a method that is not here.
-pub fn code(method: Method, input: &Input<'_>, out: &mut Made) -> Option<Result<(), Wrong>> {
+pub fn code(method: Method, input: &Input<'_>, out: &mut Bytes) -> Option<Result<(), Wrong>> {
     let Input { way, keys, text } = *input;
     let secret = keys.phrase(Phrase::Secret).as_str().as_bytes();
     let apply: fn(&[u8], &mut [u8]) -> Result<(), Wrong> = match method {
@@ -84,7 +84,7 @@ fn rc4(key: &[u8], bytes: &mut [u8]) -> Result<(), Wrong> {
 }
 
 impl Code {
-    fn write(self, bytes: &[u8], out: &mut Made) {
+    fn write(self, bytes: &[u8], out: &mut Bytes) {
         match self {
             Self::Hex => out.hex(bytes),
             Self::Base32 => pack(bytes, BASE_32, out),
@@ -100,7 +100,7 @@ impl Code {
 
     /// Spaces and ends of lines are nothing, because a long code is often written in groups. Anything else that is not
     /// of the code is a mistake.
-    fn read(self, text: &str, out: &mut Made) -> Result<(), Wrong> {
+    fn read(self, text: &str, out: &mut Bytes) -> Result<(), Wrong> {
         let wrong = Wrong::Code(self);
         let letters = text.bytes().filter(|byte| !byte.is_ascii_whitespace());
         match self {
@@ -140,8 +140,10 @@ impl Code {
 
 /// A number in another base, the largest digit first, after what is already there. Three digits go in at once, as many
 /// as 32 bits have room for: the longest text takes a third of the time, which grows with its square.
-fn change_base(mut digits: impl Iterator<Item = u8>, from: u32, to: u32, start: usize, out: &mut Made) {
-    while let Some(first) = digits.next() {
+fn change_base(mut digits: impl Iterator<Item = u8>, from: u32, to: u32, start: usize, out: &mut Bytes) {
+    while !out.is_cut()
+        && let Some(first) = digits.next()
+    {
         let (mut carry, mut by) = (u32::from(first), from);
         for digit in digits.by_ref().take(2) {
             (carry, by) = (carry * from + u32::from(digit), by * from);
@@ -159,7 +161,7 @@ fn change_base(mut digits: impl Iterator<Item = u8>, from: u32, to: u32, start: 
 }
 
 /// As many bits for each letter as the alphabet has room for, and "=" until the letters are whole bytes.
-fn pack(bytes: &[u8], alphabet: &[u8], out: &mut Made) {
+fn pack(bytes: &[u8], alphabet: &[u8], out: &mut Bytes) {
     let bits = alphabet.len().ilog2() as usize;
     let letters = (8 * bytes.len()).div_ceil(bits);
     for letter in 0..letters {
@@ -183,7 +185,7 @@ fn unpack(
     letters: impl Iterator<Item = u8>,
     bits: u32,
     digit: impl Fn(u8) -> Option<u32>,
-    out: &mut Made,
+    out: &mut Bytes,
 ) -> Option<()> {
     let (mut held, mut count) = (0_u32, 0);
     for letter in letters {

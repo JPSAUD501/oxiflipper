@@ -12,26 +12,30 @@ mod codes;
 mod hashes;
 mod lessons;
 mod method;
+mod parts;
 mod scenes;
 mod sha2;
 mod words;
 mod work;
 
-pub use bytes::{LONGEST, Made};
+pub use bytes::{Bytes, LONGEST};
 pub use codes::Code;
 pub use method::{Group, Key, Keys, Method, Number, Phrase, Way};
 pub use work::{Form, Input, Wrong};
 
-use bytes::{Bytes, is_text};
+use core::{mem, ops::Range};
+
+use bytes::is_text;
 use oxiflipper_design::{
     Action, Area, Canvas, Content, Detail, Icon, Ink, Key as Button, Line, List, Message, Name, Page, Picture,
-    Question, Row, Scroll, Touch, View, leap, step,
+    Question, Row, Scroll, Touch, View, leap, step, within,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Change, Group as Kind, Language, License, Origin, Over, Scene, Trouble, With,
     file_named,
 };
 use oxiflipper_qr::{LAST, Level, Mode};
+use parts::{end, parts};
 use words::{WORDS, Words};
 
 /// Every text and every result is a file with this ending, as in Momentum's app.
@@ -41,10 +45,10 @@ pub struct FlipCrypt {
     screen: Screen,
     keys: Keys,
     /// It is the same for every method, so one text can go through all of them.
-    text: Bytes<LONGEST>,
-    /// The person typed it, and nothing was saved since.
-    is_new: bool,
-    made: Made,
+    text: Bytes,
+    /// The person typed it, and there is no file that has it or that gives it back.
+    is_unsaved: bool,
+    made: Bytes,
     form: Form,
     asked: Asked,
 }
@@ -71,6 +75,11 @@ enum Screen {
         job: Job,
         selected: usize,
     },
+    /// What of a text to change, when the keyboard does not take all of it.
+    Parts {
+        job: Job,
+        selected: usize,
+    },
     Result {
         job: Job,
         scroll: Scroll,
@@ -93,6 +102,7 @@ enum Screen {
     },
     /// Whether to lose the text.
     Sure {
+        then: Then,
         selected: usize,
     },
 }
@@ -111,6 +121,18 @@ enum After {
     Options(Job),
 }
 
+/// What the text would be lost for.
+#[derive(Clone, Copy)]
+enum Then {
+    Leave,
+    /// Another one is written.
+    New(Job),
+    /// One from a file takes its place.
+    File(Job),
+    /// The result does.
+    Next(Job),
+}
+
 #[derive(Clone, Copy)]
 enum Problem {
     Wrong(Wrong),
@@ -123,11 +145,10 @@ enum Problem {
 }
 
 /// What the keyboard or the list of files was opened for.
-#[derive(Clone, Copy)]
 enum Asked {
     Phrase(Phrase),
-    Text,
-    More,
+    /// For this part of the text.
+    Text(Range<usize>),
     File,
     Name,
 }
@@ -181,22 +202,22 @@ fn draw(code: &oxiflipper_qr::Code, canvas: &mut Canvas<'_>) {
     }
 }
 
-fn read(name: &str, with: &mut With<'_>) -> Result<Bytes<LONGEST>, Problem> {
-    let mut text = Bytes::new();
+fn read(name: &str, text: &mut Bytes, with: &mut With<'_>) -> Result<(), Problem> {
+    text.clear();
     loop {
         let mut piece = [0; 128];
         let count = with.files.read(name, text.as_slice().len() as u32, &mut piece).map_err(Problem::Card)?;
         if count == 0 {
             break;
         }
-        if !text.fits(count) {
+        text.extend(&piece[..count]);
+        if text.is_cut() {
             return Err(Problem::TooLong);
         }
-        text.extend(&piece[..count]);
     }
     match text.as_slice() {
         [] => Err(Problem::Empty),
-        bytes if is_text(bytes) => Ok(text),
+        bytes if is_text(bytes) => Ok(()),
         _ => Err(Problem::NoText),
     }
 }
@@ -247,17 +268,80 @@ impl FlipCrypt {
         Change::Ask(Ask::Text { title: words.phrase(phrase), longest: oxiflipper_design::LONGEST, text })
     }
 
-    fn ask_text(&mut self, asked: Asked, words: &Words) -> Change {
-        self.asked = asked;
-        let (title, text) = match asked {
-            // One that is too long for the keyboard is there until another one is written.
-            Asked::Text if self.text.as_str().chars().count() <= oxiflipper_design::LONGEST => {
-                (words.text, line(self.text.as_str()))
-            }
-            Asked::Text => (words.text, Line::default()),
-            _ => (words.write_more, Line::default()),
-        };
+    fn ask_text(&mut self, title: &'static str, part: Range<usize>, text: Line) -> Change {
+        self.asked = Asked::Text(part);
         Change::Ask(Ask::Text { title, longest: oxiflipper_design::LONGEST, text })
+    }
+
+    /// This part of the text is in the keyboard, to be changed.
+    fn ask_part(&mut self, title: &'static str, part: Range<usize>) -> Change {
+        let text = line(&self.text.as_str()[part.clone()]);
+        self.ask_text(title, part, text)
+    }
+
+    /// Nothing that was there is in the keyboard.
+    fn ask_new(&mut self, words: &Words) -> Change {
+        self.ask_text(words.text, 0..self.text.as_slice().len(), Line::default())
+    }
+
+    fn change_text(&mut self, job: Job, words: &Words) -> Change {
+        let part = |at| parts(self.text.as_str()).nth(at);
+        match (part(0), part(1)) {
+            (None, _) => self.ask_new(words),
+            (Some(part), None) => self.ask_part(words.text, part),
+            (Some(_), Some(_)) => self.open_screen(Screen::Parts { job, selected: 0 }),
+        }
+    }
+
+    fn ask_file(&mut self, job: Job, words: &Words) -> Change {
+        self.screen = self.setup(job);
+        self.asked = Asked::File;
+        Change::Ask(Ask::File { title: words.from_file, ends: ENDS, empty: words.no_file })
+    }
+
+    /// Whether the text can be made again from the result, with the keys that are chosen.
+    fn gives_back(&self, job: Job) -> bool {
+        let mut back = Bytes::default();
+        let input = Input { way: job.way.other(), keys: &self.keys, text: self.made.as_str() };
+        job.method.work(&input, &mut back).is_ok() && back.as_slice() == self.text.as_slice()
+    }
+
+    fn ask_whether(&mut self, then: Then) -> Change {
+        self.open_screen(Screen::Sure { then, selected: 0 })
+    }
+
+    /// The text stays, and so does the person.
+    fn keep(&self, then: Then) -> Screen {
+        match then {
+            Then::Leave => Screen::Home { selected: 0 },
+            Then::New(job) => Screen::Parts { job, selected: parts(self.text.as_str()).count() },
+            Then::File(job) => {
+                let selected = self.needs(job).position(|need| matches!(need, Need::File)).unwrap_or(0);
+                Screen::Setup { job, selected }
+            }
+            Then::Next(job) => Screen::Options { job, selected: Use::Next as usize },
+        }
+    }
+
+    /// The text is still there until something else is.
+    fn lose(&mut self, then: Then, words: &Words) -> Change {
+        match then {
+            Then::Leave => {
+                self.text.clear();
+                self.is_unsaved = false;
+                self.screen = Screen::Home { selected: 0 };
+                Change::Returned
+            }
+            Then::New(job) => {
+                self.screen = self.setup(job);
+                self.ask_new(words)
+            }
+            Then::File(job) => self.ask_file(job, words),
+            Then::Next(job) => {
+                self.is_unsaved = false;
+                self.go_on(job)
+            }
+        }
     }
 
     /// What is missing is asked for first.
@@ -267,7 +351,7 @@ impl FlipCrypt {
                 Need::Key(Key::Phrase(phrase)) if self.keys.phrase(phrase).as_str().is_empty() => {
                     return self.ask_phrase(phrase, words);
                 }
-                Need::Text if self.text.as_slice().is_empty() => return self.ask_text(Asked::Text, words),
+                Need::Text if self.text.as_slice().is_empty() => return self.ask_new(words),
                 _ => {}
             }
         }
@@ -293,7 +377,7 @@ impl FlipCrypt {
             file_named(name, ENDS, None).and_then(|file| with.files.save(file.as_str(), Over::Nothing, &mut fill));
         match saved {
             Ok(()) => {
-                self.is_new = false;
+                self.is_unsaved = self.is_unsaved && !self.gives_back(job);
                 self.open_screen(Screen::Saved { job, name: line(name) })
             }
             Err(trouble) => self.fail(Problem::Card(trouble), After::Options(job)),
@@ -302,13 +386,7 @@ impl FlipCrypt {
 
     /// The result becomes the text, and the person chooses what to do with it.
     fn go_on(&mut self, job: Job) -> Change {
-        let made = self.made.as_slice();
-        if made.len() > LONGEST {
-            return self.fail(Problem::TooLong, After::Options(job));
-        }
-        self.text.clear();
-        self.text.extend(made);
-        self.is_new = true;
+        mem::swap(&mut self.text, &mut self.made);
         let screen = match (job.method.group(), job.way) {
             (Group::Hashes, _) => Self::methods(job.method),
             (_, Way::To) => Self::method(job.method, Way::From),
@@ -327,6 +405,7 @@ impl FlipCrypt {
                 Some(code) => self.open_screen(Screen::Code { job, code }),
                 None => self.fail(Problem::CodeTooLong, After::Options(job)),
             },
+            Use::Next if self.is_unsaved && !self.gives_back(job) => self.ask_whether(Then::Next(job)),
             Use::Next => self.go_on(job),
         }
     }
@@ -340,12 +419,10 @@ impl FlipCrypt {
                 Change::Moved
             }
             Some(Need::Key(Key::Phrase(phrase))) if is_ok => self.ask_phrase(phrase, words),
-            Some(Need::Text) if is_ok => self.ask_text(Asked::Text, words),
-            Some(Need::More) if is_ok => self.ask_text(Asked::More, words),
-            Some(Need::File) if is_ok => {
-                self.asked = Asked::File;
-                Change::Ask(Ask::File { title: words.from_file, ends: ENDS, empty: words.no_file })
-            }
+            Some(Need::Text) if is_ok => self.change_text(job, words),
+            Some(Need::More) if is_ok => self.ask_part(words.write_more, end(self.text.as_str())),
+            Some(Need::File) if is_ok && self.is_unsaved => self.ask_whether(Then::File(job)),
+            Some(Need::File) if is_ok => self.ask_file(job, words),
             Some(Need::Work) if is_ok => self.work(job, words),
             _ => {
                 self.screen = Screen::Setup { job, selected: step(selected, self.needs(job).count(), touch) };
@@ -370,7 +447,7 @@ impl FlipCrypt {
                     show(row.detail(Detail::Choice(value.as_str().into())));
                 }
                 Need::Key(key @ Key::Phrase(phrase)) => given(words.key(key), self.keys.phrase(phrase).as_str(), show),
-                Need::Text => given(words.text, self.text.as_str(), show),
+                Need::Text => given(words.text, self.beginning().as_str(), show),
                 Need::More => show(Row::new(words.write_more, Action::press(words.write))),
                 Need::File => show(Row::new(words.from_file, Action::press(words.open))),
                 Need::Work => show(Row::of(Action::press(job.verb(words)))),
@@ -380,23 +457,36 @@ impl FlipCrypt {
         show(&View::new(job.method.name(language), Content::List(list)));
     }
 
-    /// The file that was chosen, or the text from before when it does not open.
+    /// As much as the keyboard takes, which is enough to know which text it is.
+    fn beginning(&self) -> Line {
+        let text = self.text.as_str();
+        let mut parts = parts(text);
+        let first = parts.next().map_or("", |part| &text[part]);
+        Line::from_format(format_args!("{first}{}", if parts.next().is_some() { "..." } else { "" }))
+    }
+
+    /// The file that was chosen, or the text from before when it does not open. No result is on the screen, so its
+    /// place is free.
     fn load(&mut self, name: &str, with: &mut With<'_>) -> Result<(), Problem> {
-        self.text = read(name, with)?;
-        self.is_new = false;
+        read(name, &mut self.made, with)?;
+        mem::swap(&mut self.text, &mut self.made);
+        self.is_unsaved = false;
         Ok(())
     }
 
-    fn type_text(&mut self, text: &str, is_more: bool, job: Job) -> Change {
-        if is_more && !self.text.fits(text.len()) {
-            return self.fail(Problem::TooLong, After::Setup(job));
+    fn type_text(&mut self, text: &str, part: Range<usize>, job: Job) -> Change {
+        if self.text.as_str().get(part.clone()) != Some(text) {
+            if !self.text.replace(part, text.as_bytes()) {
+                return self.fail(Problem::TooLong, After::Setup(job));
+            }
+            self.is_unsaved = true;
         }
-        if !is_more {
-            self.text.clear();
+        let count = parts(self.text.as_str()).count();
+        match &mut self.screen {
+            // Whoever changes one part may want to change the next one.
+            Screen::Parts { selected, .. } if count > 1 => *selected = within(*selected, count),
+            _ => self.screen = self.setup(job),
         }
-        self.text.extend(text.as_bytes());
-        self.is_new = true;
-        self.screen = self.setup(job);
         Change::Returned
     }
 }
@@ -418,7 +508,11 @@ fn show_problem(problem: Problem, title: &str, language: Language, show: &mut dy
             (words.alone, body.as_str())
         }
         Problem::Wrong(Wrong::Nothing) => (words.nothing, words.nothing_body),
-        Problem::TooLong => (words.too_long, words.too_long_body),
+        Problem::Wrong(Wrong::TooLong) => (words.result_too_long, words.result_too_long_body),
+        Problem::TooLong => {
+            body = numbered(words.too_long_body, LONGEST);
+            (words.too_long, body.as_str())
+        }
         Problem::NoText => (words.no_text, words.no_text_body),
         Problem::Empty => (words.empty, words.empty_body),
         Problem::CodeTooLong => (words.code_too_long, words.code_too_long_body),
@@ -452,11 +546,11 @@ impl App for FlipCrypt {
         let mut app = Self {
             screen: Screen::Home { selected: 0 },
             keys: Keys::default(),
-            text: Bytes::new(),
-            is_new: false,
-            made: Made::new(),
+            text: Bytes::default(),
+            is_unsaved: false,
+            made: Bytes::default(),
             form: Form::Text,
-            asked: Asked::Text,
+            asked: Asked::Name,
         };
         // With a file, its text is there for whatever the person chooses.
         if let Some(problem) = file.and_then(|file| app.load(file, with).err()) {
@@ -508,6 +602,18 @@ impl App for FlipCrypt {
                 show(&View::new(method.name(language), Content::Page(page)));
             }
             Screen::Setup { job, selected } => self.show_setup(*job, *selected, language, show),
+            Screen::Parts { selected, .. } => {
+                let text = self.text.as_str();
+                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    show(match parts(text).nth(at) {
+                        Some(part) => Row::new(Name(&text[part]), Action::press(words.change)),
+                        None => Row::of(Action::press(words.write_new)),
+                    });
+                };
+                let count = parts(text).count() + 1;
+                let list = List { count, selected: within(*selected, count), row: &row, empty: None };
+                show(&View::new(words.text, Content::List(list)));
+            }
             Screen::Result { job, scroll } => {
                 let title = if self.form == Form::Bytes { words.bytes } else { job.method.name(language) };
                 let page = Content::Page(Page { text: self.made.as_str(), scroll });
@@ -540,9 +646,10 @@ impl App for FlipCrypt {
                 };
                 show_problem(*problem, title, language, show);
             }
-            Screen::Sure { selected } => {
+            Screen::Sure { selected, .. } => {
                 let answers = [Action::press(words.keep), Action::press(words.lose)];
-                let thing = Name(self.text.as_str());
+                let beginning = self.beginning();
+                let thing = Name(beginning.as_str());
                 let question = Question { icon: Icon::Pencil, thing, answers: &answers, selected: *selected };
                 show(&View::new(words.lose_it, Content::Question(question)));
             }
@@ -594,6 +701,22 @@ impl App for FlipCrypt {
                 let (job, selected) = (*job, *selected);
                 self.touch_setup(job, selected, touch, is_ok, words)
             }
+            Screen::Parts { job, selected } => {
+                let (job, text) = (*job, self.text.as_str());
+                if !is_ok {
+                    *selected = leap(*selected, parts(text).count() + 1, touch);
+                    return Change::Moved;
+                }
+                let part = parts(text).nth(*selected);
+                match part {
+                    Some(part) => self.ask_part(words.text, part),
+                    None if self.is_unsaved => self.ask_whether(Then::New(job)),
+                    None => {
+                        self.screen = self.setup(job);
+                        self.ask_new(words)
+                    }
+                }
+            }
             Screen::Options { job, selected } => {
                 let (job, chosen) = (*job, USES.get(*selected).copied());
                 match chosen {
@@ -608,16 +731,16 @@ impl App for FlipCrypt {
                 self.screen = Screen::Options { job: *job, selected: 0 };
                 Change::Returned
             }
-            Screen::Sure { selected } if is_ok => {
-                if *selected == 1 {
-                    // The text goes with it, so there is nothing more to ask.
-                    self.text.clear();
-                    self.is_new = false;
-                }
-                self.screen = Screen::Home { selected: 0 };
+            Screen::Sure { then, selected: 0 } if is_ok => {
+                let then = *then;
+                self.screen = self.keep(then);
                 Change::Returned
             }
-            Screen::Sure { selected } => {
+            Screen::Sure { then, .. } if is_ok => {
+                let then = *then;
+                self.lose(then, words)
+            }
+            Screen::Sure { selected, .. } => {
                 *selected = step(*selected, 2, touch);
                 Change::Moved
             }
@@ -627,17 +750,14 @@ impl App for FlipCrypt {
 
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
         self.screen = match &self.screen {
-            Screen::Home { .. } if self.is_new => {
-                self.screen = Screen::Sure { selected: 0 };
-                return Some(Change::Opened);
-            }
+            Screen::Home { .. } if self.is_unsaved => return Some(self.ask_whether(Then::Leave)),
             Screen::Home { .. } => return None,
             Screen::About(_) => Screen::Home { selected: Group::ALL.len() },
             Screen::Methods { group, .. } => Screen::Home { selected: *group as usize },
             Screen::Method { method, .. } => Self::methods(*method),
             Screen::Lesson { method, .. } => Screen::Method { method: *method, selected: method.group().ways().len() },
             Screen::Setup { job, .. } => Self::method(job.method, job.way),
-            Screen::Result { job, .. } => self.setup(*job),
+            Screen::Parts { job, .. } | Screen::Result { job, .. } => self.setup(*job),
             Screen::Options { job, .. } => Screen::Result { job: *job, scroll: Scroll::default() },
             Screen::Code { job, .. } => Screen::Options { job: *job, selected: 1 },
             Screen::Saved { job, .. } => Screen::Options { job: *job, selected: 0 },
@@ -646,14 +766,16 @@ impl App for FlipCrypt {
                 After::Setup(job) => self.setup(job),
                 After::Options(job) => Screen::Options { job, selected: 0 },
             },
-            Screen::Sure { .. } => Screen::Home { selected: 0 },
+            Screen::Sure { then, .. } => self.keep(*then),
         };
         Some(Change::Returned)
     }
 
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
-        let (Screen::Setup { job, .. } | Screen::Options { job, .. }) = self.screen else { return Change::Returned };
-        match (answer, self.asked) {
+        let (Screen::Setup { job, .. } | Screen::Parts { job, .. } | Screen::Options { job, .. }) = self.screen else {
+            return Change::Returned;
+        };
+        match (answer, &self.asked) {
             (Answer::Name(name), _) => self.save(name, job, with),
             (Answer::File(file), _) => match self.load(file.as_str(), with) {
                 Ok(()) => {
@@ -663,11 +785,11 @@ impl App for FlipCrypt {
                 Err(problem) => self.fail(problem, After::Setup(job)),
             },
             (Answer::Text(text), Asked::Phrase(phrase)) => {
-                self.keys.set_phrase(phrase, line(text));
+                self.keys.set_phrase(*phrase, line(text));
                 self.screen = self.setup(job);
                 Change::Returned
             }
-            (Answer::Text(text), asked) => self.type_text(text, matches!(asked, Asked::More), job),
+            (Answer::Text(text), Asked::Text(part)) => self.type_text(text, part.clone(), job),
             _ => Change::Returned,
         }
     }

@@ -12,6 +12,12 @@ macro_rules! night {
     };
 }
 
+macro_rules! nights {
+    () => {
+        concat!(night!(), night!(), night!(), night!(), night!(), night!())
+    };
+}
+
 const OK: Step = Step::Press(Key::Ok);
 const UP: Step = Step::Press(Key::Up);
 const DOWN: Step = Step::Press(Key::Down);
@@ -43,6 +49,9 @@ pub const SCENES: &[Scene] = &[
         EMPTY,
         &[OK, RIGHT, OK, OK, DOWN, OK, Step::Type("Attack at dawn"), UP, UP, UP],
     ),
+    scene("a long text, to be changed", LONG, &[OK, RIGHT, OK, OK, DOWN, DOWN, OK, OK, UP, UP, UP]),
+    scene("the parts of a text with lines", LINES, &[OK, RIGHT, OK, OK, DOWN, DOWN, OK, OK, UP, UP, UP, OK]),
+    scene("another text in its place", LINES, &[OK, RIGHT, OK, OK, DOWN, DOWN, OK, OK, UP, UP, UP, OK, UP]),
     scene("a secret", EMPTY, &[OK, RIGHT, OK, OK, DOWN, OK, Step::Type("Attack at dawn"), OK]),
     scene(
         "a hash",
@@ -62,6 +71,25 @@ pub const SCENES: &[Scene] = &[
     scene("the way back of it", EMPTY, &[DOWN, DOWN, OK, OK, OK, OK, Step::Type("Hello"), OK, OK, UP, OK]),
     scene("the texts on the card", SAVED, &[OK, RIGHT, OK, DOWN, OK, DOWN, DOWN, OK]),
     scene("a text from the card", SAVED, &[OK, RIGHT, OK, DOWN, OK, DOWN, DOWN, OK, OK]),
+    scene(
+        "a file in the place of what was typed",
+        SAVED,
+        &[
+            OK,
+            RIGHT,
+            OK,
+            OK,
+            DOWN,
+            OK,
+            Step::Type("It was a dark and stormy night. The rain fell in torrents, but"),
+            UP,
+            UP,
+            OK,
+            Step::Type("but not for long"),
+            UP,
+            OK,
+        ],
+    ),
     scene("none on the card", EMPTY, &[OK, RIGHT, OK, DOWN, OK, DOWN, DOWN, OK]),
     scene("no card", Card::Out, &[OK, RIGHT, OK, DOWN, OK, DOWN, DOWN, OK]),
     scene(
@@ -70,6 +98,7 @@ pub const SCENES: &[Scene] = &[
         &[DOWN, DOWN, OK, OK, OK, OK, Step::Type("Hello"), OK, OK, OK, Step::PullCard, Step::Type("Greeting")],
     ),
     scene("a file that is too long", LONGER, FIRST_FILE),
+    scene("a result that is too long", LONG_RESULT, &[OK, DOWN, DOWN, DOWN, OK, OK, DOWN, OK, OK, OK]),
     scene("a file that is no text", Card::In(&[("Photo.txt", "\u{0}\u{1}\u{2}")]), FIRST_FILE),
     scene("an empty file", Card::In(&[("Empty.txt", "")]), FIRST_FILE),
     scene("a key without letters", EMPTY, &[OK, UP, OK, OK, OK, Step::Type("1234"), OK, Step::Type("Hello"), OK]),
@@ -109,5 +138,8 @@ const SAVED: Card = Card::In(&[("Letter.txt", "Dwwdfn dw gdzq"), ("aes_decrypt.t
 
 /// 315 letters.
 const LONG: Card = Card::In(&[("Night.txt", concat!(night!(), night!(), night!()))]);
-/// 525 letters.
-const LONGER: Card = Card::In(&[("Nights.txt", concat!(night!(), night!(), night!(), night!(), night!()))]);
+const LINES: Card = Card::In(&[("Lines.txt", "Meet me\nat the gate\nat dawn")]);
+/// 630 letters. Bacon makes five of each.
+const LONG_RESULT: Card = Card::In(&[("Nights.txt", nights!())]);
+/// 3150 letters.
+const LONGER: Card = Card::In(&[("Nights.txt", concat!(nights!(), nights!(), nights!(), nights!(), nights!()))]);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    bytes::{Made, is_text},
+    bytes::{Bytes, is_text},
     ciphers::cipher,
     codes::{Code, code, sixteen},
     hashes::hash,
@@ -13,7 +13,6 @@ use crate::{
 pub struct Input<'a> {
     pub way: Way,
     pub keys: &'a Keys,
-    /// At most [`LONGEST`](crate::bytes::LONGEST) bytes.
     pub text: &'a str,
 }
 
@@ -38,10 +37,12 @@ pub enum Wrong {
     Alone(usize),
     /// There is nothing in the text that the method takes.
     Nothing,
+    /// There is more of it than [`LONGEST`](crate::bytes::LONGEST).
+    TooLong,
 }
 
 impl Method {
-    pub fn work(self, input: &Input<'_>, out: &mut Made) -> Result<Form, Wrong> {
+    pub fn work(self, input: &Input<'_>, out: &mut Bytes) -> Result<Form, Wrong> {
         out.clear();
         if let Some(done) = cipher(self, input, out).or_else(|| code(self, input, out)) {
             done?;
@@ -55,10 +56,10 @@ impl Method {
         if out.as_slice().is_empty() {
             return Err(Wrong::Nothing);
         }
-        if is_text(out.as_slice()) {
-            return Ok(Form::Text);
+        let form = if is_text(out.as_slice()) { Form::Text } else { Form::Bytes };
+        if form == Form::Bytes {
+            out.turn_to_hex();
         }
-        out.turn_to_hex();
-        Ok(Form::Bytes)
+        if out.is_cut() { Err(Wrong::TooLong) } else { Ok(form) }
     }
 }

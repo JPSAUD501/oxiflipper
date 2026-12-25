@@ -50,6 +50,15 @@ pub enum Way {
     From,
 }
 
+impl Way {
+    pub const fn other(self) -> Self {
+        match self {
+            Self::To => Self::From,
+            Self::From => Self::To,
+        }
+    }
+}
+
 /// Something that a method has to know besides the text.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {

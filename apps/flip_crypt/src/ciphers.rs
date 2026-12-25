@@ -6,7 +6,7 @@
 use core::iter;
 
 use crate::{
-    bytes::Made,
+    bytes::Bytes,
     method::{Method, Number, Phrase, Way},
     work::{Input, Wrong},
 };
@@ -15,7 +15,7 @@ use crate::{
 type Shift = fn(u8, u8) -> u8;
 
 /// None for a method that is not here.
-pub fn cipher(method: Method, input: &Input<'_>, out: &mut Made) -> Option<Result<(), Wrong>> {
+pub fn cipher(method: Method, input: &Input<'_>, out: &mut Bytes) -> Option<Result<(), Wrong>> {
     let Input { way, keys, text } = *input;
     let is_to = way == Way::To;
     let number = |number| usize::from(keys.number(number));
@@ -99,7 +99,7 @@ const fn with_j(place: u8) -> u8 {
 }
 
 /// Changes A to Z, and keeps them as large or as small as they were.
-fn each_letter(text: &str, out: &mut Made, mut change: impl FnMut(u8) -> u8) {
+fn each_letter(text: &str, out: &mut Bytes, mut change: impl FnMut(u8) -> u8) {
     for byte in text.bytes() {
         let first = if byte.is_ascii_lowercase() { b'a' } else { b'A' };
         out.push(if byte.is_ascii_alphabetic() { first + change(byte - first) } else { byte });
@@ -107,7 +107,7 @@ fn each_letter(text: &str, out: &mut Made, mut change: impl FnMut(u8) -> u8) {
 }
 
 /// The word goes on again and again, one letter of it for each letter of the text.
-fn with_word(text: &str, word: &str, out: &mut Made, shift: Shift) -> Result<(), Wrong> {
+fn with_word(text: &str, word: &str, out: &mut Bytes, shift: Shift) -> Result<(), Wrong> {
     let mut keys = word.chars().filter_map(letter_of).cycle().peekable();
     if keys.peek().is_none() {
         return Err(Wrong::KeyLetters);
@@ -123,7 +123,7 @@ fn porta(letter: u8, key: u8) -> u8 {
 }
 
 /// Gives the letters of row 0, then of row 1, and so on. `order` is the row of each letter.
-fn sort(text: &str, rows: usize, order: impl Iterator<Item = usize> + Clone, out: &mut Made) {
+fn sort(text: &str, rows: usize, order: impl Iterator<Item = usize> + Clone, out: &mut Bytes) {
     for row in 0..rows {
         let letters = text.chars().zip(order.clone()).filter(|(_, other)| *other == row);
         letters.for_each(|(letter, _)| out.push_letter(letter));
@@ -131,7 +131,7 @@ fn sort(text: &str, rows: usize, order: impl Iterator<Item = usize> + Clone, out
 }
 
 /// Puts back what [`sort`] did.
-fn unsort(text: &str, order: impl Iterator<Item = usize> + Clone, out: &mut Made) {
+fn unsort(text: &str, order: impl Iterator<Item = usize> + Clone, out: &mut Bytes) {
     /// The most that a key gives.
     const ROWS: usize = 26;
     let mut lengths = [0; ROWS];
@@ -147,7 +147,7 @@ fn unsort(text: &str, order: impl Iterator<Item = usize> + Clone, out: &mut Made
 }
 
 /// Five letters, A for 0 and B for 1.
-fn to_bacon(text: &str, out: &mut Made) {
+fn to_bacon(text: &str, out: &mut Bytes) {
     for byte in text.bytes() {
         if byte.is_ascii_alphabetic() {
             let place = byte.to_ascii_uppercase() - b'A';
@@ -159,7 +159,7 @@ fn to_bacon(text: &str, out: &mut Made) {
 }
 
 /// Only letters count, wherever the spaces are. Five that are no letter, and what is left at the end, are a "?".
-fn from_bacon(text: &str, out: &mut Made) {
+fn from_bacon(text: &str, out: &mut Bytes) {
     let bits = text.bytes().filter(u8::is_ascii_alphabetic).map(|byte| match byte.to_ascii_uppercase() {
         byte @ (b'A' | b'B') => Some(byte - b'A'),
         _ => None,
@@ -171,7 +171,7 @@ fn from_bacon(text: &str, out: &mut Made) {
 }
 
 /// Only digits count.
-fn from_polybius(text: &str, out: &mut Made) {
+fn from_polybius(text: &str, out: &mut Bytes) {
     let digits =
         text.bytes().filter(u8::is_ascii_digit).map(|digit| (b'1'..=b'5').contains(&digit).then(|| digit - b'1'));
     in_groups(digits, |pair| {
@@ -189,7 +189,7 @@ fn in_groups<const SIZE: usize>(mut all: impl Iterator<Item = Option<u8>>, mut e
     }
 }
 
-fn playfair(is_to: bool, text: &str, word: &str, out: &mut Made) -> Result<(), Wrong> {
+fn playfair(is_to: bool, text: &str, word: &str, out: &mut Bytes) -> Result<(), Wrong> {
     /// What goes between two that are the same, and after a last one that is alone.
     const X: u8 = without_j(b'X' - b'A');
     let word = word.chars().filter_map(letter_of).map(without_j);

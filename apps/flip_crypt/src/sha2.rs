@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The SHA-2 family, from FIPS 180-4. The usual crate writes out every round and takes 37 KB on the chip. The tables of
-//! the shorter two are the upper half of these, so one is enough for all four.
+//! The SHA-2 family, from FIPS 180-4. The usual crate writes out every round and takes 37 KB on the chip. It is as small
+//! as this one only with a flag for the compiler, which every way to build an app would have to repeat, and nothing says
+//! so when one forgets it. The tables of the shorter two are the upper half of these, so one is enough for all four.
 
 use core::array;
 

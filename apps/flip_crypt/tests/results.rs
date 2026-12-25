@@ -2,7 +2,7 @@
 
 //! What comes out, against Momentum's app and against what is published.
 
-use oxiflipper_flip_crypt::{Code, Form, Group, Input, Key, Keys, LONGEST, Made, Method, Number, Phrase, Way, Wrong};
+use oxiflipper_flip_crypt::{Bytes, Code, Form, Group, Input, Key, Keys, LONGEST, Method, Number, Phrase, Way, Wrong};
 use oxiflipper_kit::Language;
 
 fn choose(keys: &mut Keys, number: Number, value: u8) {
@@ -29,7 +29,7 @@ fn keys(method: Method, key: &str) -> Keys {
 }
 
 fn work(method: Method, way: Way, keys: &Keys, text: &str) -> Result<(String, Form), Wrong> {
-    let mut made = Made::new();
+    let mut made = Bytes::default();
     let form = method.work(&Input { way, keys, text }, &mut made)?;
     Ok((made.as_str().to_owned(), form))
 }
@@ -100,6 +100,15 @@ fn each_method_gives_what_is_published() {
             "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a\
              2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
         ),
+        // The first test cases of GCM, whose counter begins at 0 too: what each block hides nothing with.
+        (
+            Method::Aes128,
+            &"\0".repeat(16),
+            &"\0".repeat(48),
+            "66E94BD4EF8A2C3B884CFA59CA342B2E58E2FCCEFA7E3061367F1D57A4E7455A0388DACE60B6A392F328C2B971B2FE78",
+        ),
+        // The page of MurmurHash, whose number is 2e4ff723.
+        (Method::Murmur3, "", "The quick brown fox jumps over the lazy dog", "776992547"),
         // The paper of SipHash, whose number is a129ca6149be45e5, and the pages of FNV and xxHash.
         (Method::SipHash, sixteen, fifteen, "e545be4961ca29a1"),
         (Method::Fnv1a, "", "foobar", "0xbf9cf968"),
@@ -168,15 +177,29 @@ fn what_goes_there_comes_back() {
     }
 }
 
+/// Also the longest that a method makes, because it can be saved, and a file is of no use when it does not open again.
 #[test]
-fn a_longer_text_than_any_in_momentum_has_room() {
-    let text = "z".repeat(LONGEST);
-    let bacon = give(Method::Baconian, Way::To, "", &text).expect("a secret");
-    assert_eq!(give(Method::Baconian, Way::From, "", &bacon[..LONGEST - 2]), Ok("Z".repeat(102)));
-    assert_eq!(bacon.len(), 5 * LONGEST);
-    // Bytes that are no text take two letters each. Four letters are three bytes.
-    let bytes = give(Method::Base64, Way::From, "", &"_".repeat(LONGEST));
-    assert_eq!(bytes, Ok("F".repeat(LONGEST / 4 * 6)));
+fn the_longest_result_can_be_read() {
+    let mut keys = Keys::default();
+    keys.set_phrase(Phrase::Word, oxiflipper_design::Line::from_format(format_args!("Word")));
+    keys.set_phrase(Phrase::Secret, oxiflipper_design::Line::from_format(format_args!("Sixteen letters!")));
+    let loses = |method| matches!(method, Method::Playfair | Method::Polybius);
+    for method in every_method().filter(|method| method.group() != Group::Hashes && !loses(*method)) {
+        // The first one that has no room.
+        let fits = |count: &usize| work(method, Way::To, &keys, &"Z".repeat(*count)).is_ok();
+        let count = (1..=LONGEST).rev().find(fits).expect("a text that it takes");
+        let text = "Z".repeat(count);
+        let (there, _) = work(method, Way::To, &keys, &text).expect("a secret");
+        assert_eq!(work(method, Way::From, &keys, &there), Ok((text, Form::Text)), "{method:?}");
+        if count < LONGEST {
+            let more = "Z".repeat(count + 1);
+            assert_eq!(work(method, Way::To, &keys, &more), Err(Wrong::TooLong), "{method:?}");
+        }
+    }
+    // Bytes that are no text take two letters each.
+    let read = |count| give(Method::Base64, Way::From, "", &"_".repeat(count));
+    assert_eq!(read(1704), Ok("F".repeat(2556)));
+    assert_eq!(read(1708), Err(Wrong::TooLong));
 }
 
 #[test]

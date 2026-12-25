@@ -30,14 +30,14 @@ impl Method {
                     a has to be odd and not 13, or two letters would become the same. That leaves 312 keys, so a \
                     computer tries them all at once.\n\
                     The FlipCrypt of Momentum counts from A = 1. For one of its texts, b here is its a plus its b, \
-                    minus 1.",
+                    minus 1. When that is over 30, take 26 away.",
                 portuguese: "Cada letra é um número, de A = 0 a Z = 25. O segredo é a vezes o número, mais b, e o que \
                     passa de 26 dá a volta.\n\
                     Com a = 5 e b = 8, HELLO vira RCLLA.\n\
                     O a tem que ser ímpar e diferente de 13, senão duas letras virariam a mesma. Sobram 312 chaves, e \
                     um computador testa todas num instante.\n\
                     O FlipCrypt do Momentum conta a partir de A = 1. Para um texto dele, o b daqui é o a mais o b de \
-                    lá, menos 1.",
+                    lá, menos 1. Se passar de 30, tire 26.",
             },
             Self::Atbash => Both {
                 english: "The alphabet turned round: A becomes Z, B becomes Y, and so on. It comes from Hebrew, and \
@@ -291,25 +291,27 @@ impl Method {
             Self::Sha512 => Both {
                 english: "The longest of the family, with 64 bytes. It works like SHA-256, with words twice as long and \
                     80 rounds and not 64.\n\
-                    Linux systems have long kept passwords with it, thousands of times one after the other, so that who guesses has to \
-                    wait too.\n\
+                    Linux systems have long kept passwords with it, thousands of times one after the other, so that who \
+                    guesses has to wait too.\n\
                     It is safe today.",
                 portuguese: "O mais longo da família, com 64 bytes. Funciona como o SHA-256, com palavras do dobro do \
                     tamanho e 80 voltas em vez de 64.\n\
-                    Sistemas Linux guardam senhas com ele há muito tempo, milhares de vezes seguidas, para que quem tenta adivinhar também \
-                    tenha que esperar.\n\
+                    Sistemas Linux guardam senhas com ele há muito tempo, milhares de vezes seguidas, para que quem \
+                    tenta adivinhar também tenha que esperar.\n\
                     É seguro hoje.",
             },
             Self::SipHash => Both {
                 english: "A short hash with a key, by Aumasson and Bernstein in 2012. Who does not have the 16 bytes of \
                     the key cannot say which hash a text has.\n\
                     It is there for a reason: people stopped web servers by sending names that all fell in the same \
-                    place of a table. With a key, nobody knows which names those are. Python and Rust use a faster kind of it.\n\
+                    place of a table. With a key, nobody knows which names those are. Python and Rust use a faster kind of \
+                    it.\n\
                     This is SipHash-2-4, with 8 bytes, the lowest first.",
                 portuguese: "Um hash curto com chave, de Aumasson e Bernstein, de 2012. Quem não tem os 16 bytes da \
                     chave não sabe dizer que hash um texto tem.\n\
                     Ele existe por um motivo: derrubavam servidores da web mandando nomes que caíam todos no mesmo \
-                    lugar de uma tabela. Com uma chave, ninguém sabe quais são esses nomes. Python e Rust usam um tipo mais rápido dele.\n\
+                    lugar de uma tabela. Com uma chave, ninguém sabe quais são esses nomes. Python e Rust usam um tipo \
+                    mais rápido dele.\n\
                     Este é o SipHash-2-4, com 8 bytes, o mais baixo primeiro.",
             },
             Self::XxHash64 => Both {

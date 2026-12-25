@@ -6,10 +6,10 @@ use core::{array, fmt::Write as _};
 
 use md5::{Digest as _, Md5};
 
-use crate::{bytes::Made, method::Method, sha2};
+use crate::{bytes::Bytes, method::Method, sha2};
 
 /// None for a method that is no hash. `key` is for SipHash, the only one that has a key.
-pub fn hash(method: Method, key: [u8; 16], text: &[u8], out: &mut Made) -> Option<()> {
+pub fn hash(method: Method, key: [u8; 16], text: &[u8], out: &mut Bytes) -> Option<()> {
     match method {
         Method::Blake2s => out.hex(&blake2s(text)),
         Method::Fnv1a => write!(out, "0x{:08x}", fnv_1a(text)).ok()?,
