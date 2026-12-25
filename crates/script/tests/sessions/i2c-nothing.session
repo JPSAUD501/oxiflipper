@@ -1,0 +1,2 @@
+script modules/i2c.js
+answer i2c.isDeviceReady 5 false

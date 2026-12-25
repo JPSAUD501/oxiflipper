@@ -1,0 +1,7 @@
+# The router answers, knows the command, and shows its key.
+script modules/bad_uart.js
+answer serial.expect 120 0
+answer serial.expect 40 1
+answer serial.expect 5 0
+answer serial.expect 60 0
+answer serial.readln 3 "'correct horse'"

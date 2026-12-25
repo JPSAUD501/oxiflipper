@@ -1,0 +1,7 @@
+# The button is pressed twice, and the lamps go on meanwhile.
+script modules/gpio.js
+answer pin.readAnalog 0 1650
+answer pin.readAnalog 0 3299.5
+event 25 interrupt0 undefined
+event 1500 interrupt0 undefined
+stop 2100

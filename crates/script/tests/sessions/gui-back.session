@@ -1,0 +1,3 @@
+script modules/gui.js
+answer flipper.getName 0 "Oxi"
+event 60 navigation undefined

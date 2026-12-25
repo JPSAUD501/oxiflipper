@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::world::{self, Session, Steps};
 use super::{Outcome, run};
 
 pub const TOPICS: &[&str] = &[
@@ -87,4 +88,26 @@ pub fn file(name: &str) -> Option<Vec<u8>> {
 
 pub fn run_ours(source: &str) -> Outcome {
     run(FILE, source.as_bytes(), &mut vec![0; MEMORY], &file)
+}
+
+/// Where the sessions are. `tools/mjs/README.md` says what is in one.
+pub fn sessions() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sessions")
+}
+
+#[allow(dead_code, reason = "only the sessions need it")]
+pub fn session_names() -> Vec<String> {
+    let entries = std::fs::read_dir(sessions()).expect("the folder is there").flatten();
+    let stem = |path: PathBuf| path.file_stem().map(|name| name.to_string_lossy().into_owned());
+    let mut names: Vec<String> = entries.filter_map(|entry| stem(entry.path())).collect();
+    names.sort();
+    names
+}
+
+/// Runs a session on our engine with so much memory, for so many steps at a time.
+#[allow(dead_code, reason = "who asks mJS does not need it")]
+pub fn run_session(name: &str, memory: usize, steps: u32) -> String {
+    let session = Session::parse(&text(&sessions().join(name).with_extension("session")));
+    let open = |path: &str| std::fs::read(folder().join(path)).unwrap_or_else(|error| panic!("{path}: {error}"));
+    world::run(session, &open, &mut vec![0; memory], &mut Steps(steps)).to_string()
 }

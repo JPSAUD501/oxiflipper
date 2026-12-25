@@ -1,0 +1,13 @@
+script modules/subghz.js
+answer subghz.getState 0 "IDLE"
+answer subghz.getState 0 "RX"
+answer subghz.getState 0 "RX"
+answer subghz.getState 0 "IDLE"
+answer subghz.getState 0 "RX"
+answer subghz.getState 0 "IDLE"
+answer subghz.getRssi 0 -92.5
+answer subghz.getRssi 0 -101
+answer subghz.getFrequency 0 433920000
+answer subghz.getFrequency 0 315000000
+answer subghz.isExternal 0 false
+answer subghz.transmitFile 640 true

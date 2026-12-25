@@ -1,0 +1,7 @@
+script modules/uart_echo.js
+answer serial.readBytes 10 buffer(01)
+answer serial.readBytes 1000 undefined
+answer serial.readBytes 990 buffer(ff)
+answer serial.readBytes 0 buffer(20)
+answer serial.readBytes 1000 undefined
+stop 5000

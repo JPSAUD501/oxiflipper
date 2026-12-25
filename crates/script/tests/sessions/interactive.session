@@ -1,0 +1,23 @@
+# Somebody types a few lines. The names of one line are there for the next one, and Back leaves.
+script modules/interactive.js
+answer doesSdkSupport 0 true
+event 100 dialog0.input "center"
+event 200 text_input0.input "2+2"
+event 300 dialog0.input "center"
+event 400 text_input0.input "let count = 40; let word = 'fox'; count + 2"
+event 500 dialog0.input "center"
+event 600 text_input0.input "count++; word + count.toString()"
+event 700 dialog0.input "center"
+event 800 text_input0.input "(function(a) { return a * count; })"
+event 900 dialog0.input "center"
+event 1000 text_input0.input "let twice = function(a) { return a * 2; }; print(twice(21)); null"
+event 1100 dialog0.input "center"
+event 1200 text_input0.input "twice(count) === 82"
+event 1300 dialog0.input "center"
+event 1400 text_input0.input "({list: [1, 2]})"
+event 1500 dialog0.input "center"
+event 1600 text_input0.input "let nothing;"
+event 1700 dialog0.input "center"
+event 1800 text_input0.input "for (let i = 0; i < 3; i++) print(i);"
+event 1900 dialog0.input "left"
+event 2000 navigation undefined

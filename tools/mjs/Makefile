@@ -24,10 +24,10 @@ SOURCES := $(filter-out %/platform_flipper.c, $(shell find $(MOMENTUM)/lib/mjs -
 	$(MOMENTUM)/lib/print/printf_tiny.c $(MOMENTUM)/lib/toolbox/strint.c
 OBJECTS := $(patsubst $(MOMENTUM)/%.c, $(FOLDER)/objects/%.o, $(SOURCES))
 
-$(FOLDER)/mjs: $(FOLDER)/objects/main.o $(OBJECTS)
+$(FOLDER)/mjs: $(FOLDER)/objects/main.o $(FOLDER)/objects/world.o $(OBJECTS)
 	@gcc -m32 -static $(LIBRARIES) -Wl,--wrap,snprintf,--wrap,vsnprintf,--wrap,printf $^ -o $@ -lm
 
-$(FOLDER)/objects/main.o: main.c shim/furi.h Makefile
+$(FOLDER)/objects/main.o $(FOLDER)/objects/world.o: $(FOLDER)/objects/%.o: %.c host.h shim/furi.h Makefile
 	@mkdir -p $(@D)
 	@gcc $(FLAGS) -Wall -Wextra -Werror $(SYSROOT) -c $< -o $@
 

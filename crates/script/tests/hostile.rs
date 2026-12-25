@@ -3,6 +3,8 @@
 //! Scripts that nobody should write, and memory that is too small. Whatever comes, the engine answers, and what it answers
 //! is right or an error.
 
+extern crate alloc;
+
 mod shell;
 
 use oxiflipper_script::{Event, Failure, Fault, Function, Script, Text, Value};

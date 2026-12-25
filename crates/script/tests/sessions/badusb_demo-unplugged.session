@@ -1,0 +1,5 @@
+# The first key is not the one that starts it.
+script modules/badusb_demo.js
+answer badusb.isConnected 0 false
+event 100 dialog0.input "left"
+event 500 dialog0.input "center"

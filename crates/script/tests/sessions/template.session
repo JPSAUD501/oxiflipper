@@ -1,0 +1,4 @@
+# The template of Momentum's SDK, as its tools make a script of it.
+script modules/template.js
+answer isSdkCompatible 0 true
+event 100 dialog0.input "center"

@@ -1,0 +1,9 @@
+# The first two addresses have nothing, and the memory is busy once after the write.
+script modules/i2c.js
+answer i2c.isDeviceReady 5 false
+answer i2c.isDeviceReady 5 false
+answer i2c.isDeviceReady 1 true
+answer i2c.isDeviceReady 9 false
+answer i2c.isDeviceReady 1 true
+answer i2c.writeRead 1 buffer(424344)
+answer i2c.read 1 buffer(4546)
