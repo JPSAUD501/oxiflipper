@@ -4,7 +4,7 @@
 //!
 //! A function takes stack where it starts, and calls others by their address, so both are in the code. What is not
 //! there is who is called through a pointer, such as a method of a `dyn`. [`Depth::is_open`] says when there was one, and
-//! the number is then the least that it takes.
+//! what that one takes comes on top of the number.
 
 use std::collections::HashMap;
 
