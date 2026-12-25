@@ -44,6 +44,7 @@ pub struct Reversi {
 }
 
 /// What the game waits for.
+#[expect(clippy::large_enum_variant, reason = "there is no heap, and a game has one")]
 enum State {
     Person,
     Thinking(Mind),
@@ -91,7 +92,13 @@ impl Reversi {
         let is_persons = self.game.is_persons_turn();
         let is_passed = self.game.take(square);
         self.taken = (!is_persons).then_some(square);
-        self.passed = is_passed.then_some(if is_persons { Passed::Flipper } else { Passed::Person });
+        // It is there until the person takes the next one.
+        self.passed = match (is_persons, is_passed) {
+            (true, true) => Some(Passed::Flipper),
+            (true, false) => None,
+            (false, true) => Some(Passed::Person),
+            (false, false) => self.passed,
+        };
         self.go_on(with.now);
         self.keep(with);
     }
@@ -153,8 +160,24 @@ impl Reversi {
         };
         let before = self.game.cursor;
         let (column, row) = (before / SIDE, before % SIDE);
-        let less = |place: u8| if place > 0 { place - 1 } else if goes_round { SIDE - 1 } else { 0 };
-        let more = |place: u8| if place + 1 < SIDE { place + 1 } else if goes_round { 0 } else { place };
+        let less = |place: u8| {
+            if place > 0 {
+                place - 1
+            } else if goes_round {
+                SIDE - 1
+            } else {
+                0
+            }
+        };
+        let more = |place: u8| {
+            if place + 1 < SIDE {
+                place + 1
+            } else if goes_round {
+                0
+            } else {
+                place
+            }
+        };
         let (column, row) = match key {
             Key::Left => (less(column), row),
             Key::Right => (more(column), row),
@@ -186,8 +209,8 @@ impl Reversi {
         let is_over = matches!(self.state, State::Over { .. });
         let note = match self.passed {
             Some(_) if is_over => "",
-            Some(Passed::Person) => words.you_pass,
-            Some(Passed::Flipper) => words.flipper_passes,
+            Some(Passed::Person) => words.you_passed,
+            Some(Passed::Flipper) => words.flipper_passed,
             None => "",
         };
         let ok = match self.state {
@@ -256,7 +279,7 @@ impl App for Reversi {
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "it thinks", card: Card::In(&[]), steps: &[PAUSE, DOWN, DOWN, OK, UP, UP, OK, OK] },
         Scene { name: "it took one", card: Card::In(&[]), steps: &[OK, Step::Wait(ANSWERED)] },
-        Scene { name: "you pass", card: Card::In(&[]), steps: &moves::<8, 45>([29, 13, 25, 18, 9, 44, 11, 8]) },
+        Scene { name: "you passed", card: Card::In(&[]), steps: &moves::<8, 45>([29, 13, 25, 18, 9, 44, 11, 8]) },
         Scene { name: "you lost", card: Card::In(&[]), steps: &moves::<6, 40>([20, 29, 12, 13, 37, 10]) },
         Scene { name: "paused", card: Card::In(&[]), steps: &[PAUSE, DOWN, DOWN] },
         Scene { name: "without a card", card: Card::Out, steps: &[OK, Step::Press(Key::Back), UP] },

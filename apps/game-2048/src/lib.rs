@@ -160,7 +160,11 @@ impl App for Game2048 {
         Scene { name: "paused", card: LARGE_TILES, steps: &[Step::Press(Key::Back)] },
         Scene { name: "over", card: STUCK, steps: &[Step::Wait(READ)] },
         Scene { name: "over, with a new best", card: STUCK_AT_BEST, steps: &[Step::Wait(READ)] },
-        Scene { name: "without a card", card: Card::Out, steps: &[LEFT, DOWN, Step::Press(Key::Ok), Step::Press(Key::Up)] },
+        Scene {
+            name: "without a card",
+            card: Card::Out,
+            steps: &[LEFT, DOWN, Step::Press(Key::Ok), Step::Press(Key::Up)],
+        },
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {

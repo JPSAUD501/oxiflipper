@@ -66,11 +66,7 @@ impl Count {
 
     /// It may be a runner, so the count of the batter stays.
     pub const fn out(self) -> (Self, Option<Ended>) {
-        if self.outs < OUTS {
-            (Self { outs: self.outs + 1, ..self }, None)
-        } else {
-            (Self::ZERO, Some(Ended::Half))
-        }
+        if self.outs < OUTS { (Self { outs: self.outs + 1, ..self }, None) } else { (Self::ZERO, Some(Ended::Half)) }
     }
 }
 

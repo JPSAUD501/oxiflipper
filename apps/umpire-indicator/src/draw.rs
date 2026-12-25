@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Line, Weight, drawing};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Line, NUMERAL_HEIGHT, Weight, drawing, numerals_width};
 
 use crate::{
     count::{BALLS, Count, OUTS, STRIKES},
@@ -39,7 +39,9 @@ pub fn draw(count: Count, can_undo: bool, note: &str, words: &Words, canvas: &mu
             draw_row(part, &mut canvas.part(Area::new(2, y, width - 4, 28)));
         }
         canvas.write(note, width / 2, 91, Align::Center, Weight::Bold);
-        for ((key, name), y) in [undo, batter].into_iter().zip([height - 23, height - 11]).filter_map(|(key, y)| Some((key?, y))) {
+        for ((key, name), y) in
+            [undo, batter].into_iter().zip([height - 23, height - 11]).filter_map(|(key, y)| Some((key?, y)))
+        {
             draw_key(key, name, (width - key_width(key, name)) / 2, y, canvas);
         }
     } else {
@@ -72,11 +74,11 @@ fn draw_row(part: &Part<'_>, canvas: &mut Canvas<'_>) {
 /// The number, with the key on the side where it is on the device.
 fn draw_count(part: &Part<'_>, middle: i32, y: i32, canvas: &mut Canvas<'_>) {
     let count = Line::from_format(format_args!("{}", part.count));
-    let width = canvas.numerals_width(count.as_str());
+    let width = numerals_width(count.as_str());
     let x = middle - width / 2;
     canvas.write_numerals(count.as_str(), x, y);
     let key_x = if core::ptr::eq(part.key, &RIGHT) { x + width + 3 } else { x - 3 - part.key.width() };
-    canvas.draw(part.key, key_x, y + (14 - part.key.height()) / 2);
+    canvas.draw(part.key, key_x, y + (NUMERAL_HEIGHT - part.key.height()) / 2);
 }
 
 fn draw_discs(part: &Part<'_>, x: i32, y: i32, canvas: &mut Canvas<'_>) {

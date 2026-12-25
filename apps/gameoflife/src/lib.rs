@@ -18,8 +18,9 @@ use field::Field;
 use settings::{Seed, Settings, Speed};
 use words::{WORDS, Words};
 
-/// What only goes round and round is at rest when it does so in no more generations than this.
-const ROUND: usize = 12;
+/// What only goes round and round is at rest when it does so in no more generations than this. Of what comes by chance,
+/// the pentadecathlon has the longest way, 15 generations, and beside it others go round in 2, 3 or 4.
+const ROUND: usize = 60;
 /// For how many generations it is left at rest before new cells come.
 const REST: u8 = 20;
 
@@ -257,3 +258,32 @@ impl App for GameOfLife {
 const UP: Step = Step::Press(Key::Up);
 const DOWN: Step = Step::Press(Key::Down);
 const OK: Step = Step::Press(Key::Ok);
+
+#[cfg(test)]
+mod tests {
+    use oxiflipper_design::Turn;
+    use oxiflipper_kit::Random;
+    use oxiflipper_stage::Slot;
+
+    use super::*;
+
+    #[test]
+    fn new_cells_come_once_the_others_only_go_round() {
+        // Ten in a row become a pentadecathlon, and three in a row turn. Together they go round in 30 generations.
+        let ten = 0x3FF << 40;
+        let field = Field(core::array::from_fn(|y| if y == 30 { ten } else { 0 } | if y == 5 { 7 << 90 } else { 0 }));
+        let (mut random, mut files) = (Random::new(2026), Slot::new(Card::In(&[])));
+        let mut with =
+            With { now: 0, language: Language::English, turn: Turn::Landscape, random: &mut random, files: &mut files };
+        let mut app = GameOfLife { field, ..GameOfLife::open(None, &mut with) };
+        let mut alone = app.field.clone();
+        let mut ages = 0;
+        while app.field == alone {
+            app.grow(&mut with);
+            alone.step();
+            ages += 1;
+        }
+        // They are there first, then once around, and then left at rest for a while.
+        assert!((30 + u32::from(REST)..200).contains(&ages), "after {ages} generations");
+    }
+}

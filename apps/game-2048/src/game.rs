@@ -52,7 +52,7 @@ pub fn shift(tiles: &Tiles, way: Way) -> (Tiles, u32) {
         for tile in places.map(|place| tiles[place]).into_iter().filter(|tile| *tile != 0).chain([0]) {
             let done = match waiting {
                 // Each one becomes another only once.
-                Some(before) if before == tile => {
+                Some(before) if before == tile && tile < MOST => {
                     points += 1 << (tile + 1);
                     waiting = None;
                     tile + 1

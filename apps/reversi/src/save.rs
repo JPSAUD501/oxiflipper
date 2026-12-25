@@ -65,7 +65,7 @@ fn from_bytes(bytes: &[u8; SIZE]) -> Option<Game> {
             None => return None,
         }
     }
-    let cursor = (column < SIDE && row < SIDE).then_some(column * SIDE + row)?;
+    let cursor = (column < SIDE && row < SIDE).then(|| column * SIDE + row)?;
     let has_discs = board.white | board.black != 0;
     has_discs.then_some(Game { board, person: color(person)?, turn: color(turn)?, cursor })
 }
@@ -80,13 +80,7 @@ fn to_bytes(game: &Game) -> [u8; SIZE] {
         }
     }
     let is_over = u8::from(game.board.is_over());
-    bytes[64..].copy_from_slice(&[
-        byte(game.turn),
-        byte(game.person),
-        game.cursor / SIDE,
-        game.cursor % SIDE,
-        is_over,
-    ]);
+    bytes[64..].copy_from_slice(&[byte(game.turn), byte(game.person), game.cursor / SIDE, game.cursor % SIDE, is_over]);
     bytes
 }
 

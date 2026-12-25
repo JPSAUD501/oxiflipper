@@ -234,11 +234,7 @@ const LEFT: Step = Step::Press(Key::Left);
 const OK: Step = Step::Press(Key::Ok);
 const BACK: Step = Step::Press(Key::Back);
 
-const HALF_WAY: Card = Card::In(&[(
-    "game.txt",
-    "Filetype: Oxiflipper Tic Tac Toe\nVersion: 1\nBoard: .OX.XOO.X\nTurn: X\nX: 4\nO: 12\n",
-)]);
-const FULL: Card = Card::In(&[(
-    "game.txt",
-    "Filetype: Oxiflipper Tic Tac Toe\nVersion: 1\nBoard: XOXXOOOXX\nTurn: X\nX: 4\nO: 12\n",
-)]);
+const HALF_WAY: Card =
+    Card::In(&[("game.txt", "Filetype: Oxiflipper Tic Tac Toe\nVersion: 1\nBoard: .OX.XOO.X\nTurn: X\nX: 4\nO: 12\n")]);
+const FULL: Card =
+    Card::In(&[("game.txt", "Filetype: Oxiflipper Tic Tac Toe\nVersion: 1\nBoard: XOXXOOOXX\nTurn: X\nX: 4\nO: 12\n")]);

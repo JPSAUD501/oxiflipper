@@ -212,7 +212,4 @@ impl App for UmpireIndicator {
     }
 }
 
-const FULL: Card = Card::In(&[(
-    "count.txt",
-    "Filetype: Oxiflipper Umpire Count\nVersion: 1\nCounts: 212 222 322\n",
-)]);
+const FULL: Card = Card::In(&[("count.txt", "Filetype: Oxiflipper Umpire Count\nVersion: 1\nCounts: 212 222 322\n")]);

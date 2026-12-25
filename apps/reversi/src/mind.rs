@@ -38,8 +38,15 @@ const WORTH: [[i32; 8]; 8] = [
 ];
 
 /// The squares of each worth, so that a board is worth a few counts and not 64 looks.
-const SQUARES: [(i32, u64); 7] =
-    [(100, worth(100)), (10, worth(10)), (5, worth(5)), (1, worth(1)), (-5, worth(-5)), (-10, worth(-10)), (-20, worth(-20))];
+const SQUARES: [(i32, u64); 7] = [
+    (100, worth(100)),
+    (10, worth(10)),
+    (5, worth(5)),
+    (1, worth(1)),
+    (-5, worth(-5)),
+    (-10, worth(-10)),
+    (-20, worth(-20)),
+];
 
 const fn worth(this: i32) -> u64 {
     let (mut squares, mut at) = (0, 0);
