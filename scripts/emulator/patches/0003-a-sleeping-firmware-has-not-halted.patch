@@ -1,0 +1,29 @@
+Tell a firmware that has halted from one that sleeps: only the first has its interrupts off.
+
+A CPU found twice in `wfi; b .-2` was taken for a crashed Furi and slowed to a hundredth. That is also the plainest way to
+wait for an interrupt, and what our firmware does while nothing runs. Furi turns the interrupts off first
+(`__furi_crash_implementation` and `__furi_halt_implementation` in furi/core/check.c).
+
+diff --git a/qemu/hw/arm/flipper/flipper_zero.c b/qemu/hw/arm/flipper/flipper_zero.c
+index dba6264..3845782 100644
+--- a/qemu/hw/arm/flipper/flipper_zero.c
++++ b/qemu/hw/arm/flipper/flipper_zero.c
+@@ -2336,7 +2336,8 @@ static void flipper_comp_val_read(void *opaque, int n)
+  * pending, and masked.  A real one only draws its current then; here a core
+  * of the host would run at full speed for nothing, so the CPU is left to run
+  * for a hundredth of the time.  A reset ends that, a debugger or a pause that
+- * stops it, and a PC that has left the loop.
++ * stops it, and a PC that has left the loop.  With the interrupts on, the
++ * same two instructions are how a firmware sleeps until the next one.
+  */
+ #define HALT_WATCH_NS   (250 * SCALE_MS)
+ #define HALT_REST_PCT   99
+@@ -2347,7 +2348,7 @@ static uint32_t flipper_halted_at(FlipperZeroState *s)
+     uint32_t pc = cpu->env.regs[15] & ~1u;
+     uint16_t code[3];
+ 
+-    if (pc < 2 ||
++    if (pc < 2 || !cpu->env.v7m.primask[M_REG_NS] ||
+         cpu_memory_rw_debug(CPU(cpu), pc - 2, code, sizeof(code), false)) {
+         return 0;
+     }
