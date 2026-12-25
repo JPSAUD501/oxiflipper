@@ -387,7 +387,10 @@ async fn try_the_flash(parts: &Parts) {
         faults.fetch_add(1, Relaxed);
         return;
     };
-    let mut writer = parts.flash.take(&parts.second_core).await;
+    let Ok(mut writer) = parts.flash.take(&parts.second_core).await else {
+        faults.fetch_add(1, Relaxed);
+        return;
+    };
     let check = |is_right: bool| _ = faults.fetch_add((!is_right).into(), Relaxed);
     check(writer.erase([page]).await.is_ok());
     check(page.bytes().iter().all(|byte| *byte == 0xFF));

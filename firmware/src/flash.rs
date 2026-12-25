@@ -88,16 +88,20 @@ impl Flash {
         Self(Mutex::new(part))
     }
 
-    pub async fn take<'f>(&'f self, core: &'f SecondCore) -> Writer<'f> {
+    /// It is [`Fault::Busy`] when the second core does not give the registers back.
+    pub async fn take<'f>(&'f self, core: &'f SecondCore) -> Result<Writer<'f>, Fault> {
         let turn = self.0.lock().await;
         let line = core.line().await;
-        let registers = loop {
-            match Semaphore::Flash.try_take() {
-                Some(held) => break held,
-                None => Timer::after_ticks(1).await,
+        let until = Instant::now() + PATIENCE;
+        loop {
+            if let Some(registers) = Semaphore::Flash.try_take() {
+                return Ok(Writer { _turn: turn, line, _registers: registers });
             }
-        };
-        Writer { _turn: turn, line, _registers: registers }
+            if Instant::now() > until {
+                return Err(Fault::Busy);
+            }
+            Timer::after_ticks(1).await;
+        }
     }
 }
 

@@ -8,7 +8,7 @@
 
 UPDATE is the update package of a release, as it is downloaded (flipper-z-f7-update-mntm-012.tgz). OURS is a .bt.keys that
 run.py wrote, and THEIRS is where this writes the one that Momentum makes. The phone is the same in all three. Momentum
-keeps the file on its card, and the emulator needs dosfstools to make one.
+keeps the file on its card, and the emulator needs dosfstools and mtools to make one.
 
 It ends with 0 when all held, 1 when something did not, and 4 when Momentum did not start.
 """
