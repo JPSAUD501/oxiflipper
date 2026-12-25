@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-expansion"
+description = "Modules that are put on the header of a Flipper and speak with it over a serial port"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+oxiflipper-client.workspace = true
+oxiflipper-golden.workspace = true
+oxiflipper-link = { path = "../../crates/link" }
+oxiflipper-protocol.workspace = true
+proptest.workspace = true
+prost = "0.14.6"
+
+[lints]
+workspace = true

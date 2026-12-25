@@ -55,6 +55,9 @@ MOMENTUM_SOURCES := \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
+	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
+	applications/services/expansion/expansion_settings.c applications/services/expansion/expansion_worker.c \
+	lib/toolbox/saved_struct.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
 	targets/f7/furi_hal/furi_hal_usb_u2f.c \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
