@@ -17,22 +17,9 @@ use core::hint::black_box;
 use core::panic::PanicInfo;
 
 use oxiflipper_script::{
-    Choice, Class, Event, Fault, Function, Host, List, Member, Object, OneOf, Reading, Script, Text, Value,
+    Choice, Class, ClassId, Classes, Event, Fault, File, Function, List, Member, Object, OneOf, Reading, Script, Text,
+    Value, Values,
 };
-
-#[derive(Clone, Copy)]
-enum Call {
-    Print,
-    Load,
-    Setup,
-    Dropped,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Module {
-    Global,
-    Timer,
-}
 
 #[derive(Clone, Copy)]
 enum Parity {
@@ -44,111 +31,104 @@ impl Choice for Parity {
     const CHOICES: &'static [(&'static str, Self)] = &[("even", Self::Even), ("odd", Self::Odd)];
 }
 
-struct Device;
+static GLOBAL: &[Class] =
+    &[Class { name: "global", members: &[("print", Member::Function), ("load", Member::Function)], is_owned: false }];
 
-impl Host for Device {
-    type Function = Call;
-    type Class = Module;
-    type Fault = ();
+static TIMER: &[Class] = &[Class {
+    name: "timer",
+    members: &[("setup", Member::Function), ("ticks", Member::Number(32.768)), ("name", Member::Text("timer"))],
+    is_owned: true,
+}];
 
-    const CLASSES: &'static [Class<Module, Call>] = &[
-        Class {
-            name: Module::Global,
-            members: &[("print", Member::Function(Call::Print)), ("load", Member::Function(Call::Load))],
-            dropped: None,
-        },
-        Class {
-            name: Module::Timer,
-            members: &[
-                ("setup", Member::Function(Call::Setup)),
-                ("ticks", Member::Number(32.768)),
-                ("name", Member::Text("timer")),
-            ],
-            dropped: Some(Call::Dropped),
-        },
-    ];
-}
-
-fn answer(script: &mut Script<Device>, call: Call) -> Result<Value, Fault> {
-    match call {
-        Call::Print => {
-            for index in 0..script.arguments().count() {
-                let value: Value = script.argument(index as u8)?;
-                script.show(value, &mut |bytes| {
-                    black_box(bytes);
-                })?;
+fn answer(values: &mut dyn Values, timer: ClassId, class: ClassId, item: u8) -> Result<Value, Fault> {
+    if class == timer {
+        let speed: u32 = values.argument(0)?;
+        let options: Option<Object> = values.argument(1)?;
+        if let Some(options) = options {
+            let OneOf(parity) = values.field::<OneOf<Parity>>(options, "parity")?;
+            black_box(parity);
+            let mut fields = values.fields(options);
+            while let Some((name, value)) = values.next_field(&mut fields)? {
+                black_box((values.text(name), value));
             }
-            Ok(Value::UNDEFINED)
         }
-        Call::Load => script.argument::<Text>(0).map(Value::from),
-        Call::Setup => {
-            let speed: u32 = script.argument(0)?;
-            let options: Option<Object> = script.argument(1)?;
-            if let Some(options) = options {
-                let OneOf(parity) = script.field::<OneOf<Parity>>(options, "parity")?;
-                black_box(parity);
-                let mut fields = script.fields(options);
-                while let Some((name, value)) = script.next_field(&mut fields)? {
-                    black_box((script.text(name), value));
-                }
-            }
-            black_box((speed, script.this(Module::Timer)?));
-            let callback: Function = script.argument(2)?;
-            let kept = script.keep(callback.into())?;
-            black_box(script.kept(&kept));
-            script.release(kept);
-            let list: List = script.new_list()?;
-            let number = script.new_number(1.5)?;
-            script.append(list, number)?;
-            black_box(script.element(list, 0));
-            let object = script.new_object()?;
-            let text = script.new_text(b"abc")?;
-            script.set(object, "name", text)?;
-            script.new_buffer(&[1, 2])?;
-            Ok(script.new_handle(Module::Timer, 5)?.into())
-        }
-        Call::Dropped => Ok(Value::NULL),
+        black_box((speed, values.this(timer)?));
+        let callback: Function = values.argument(2)?;
+        let kept = values.keep(callback.into())?;
+        black_box(values.kept(&kept));
+        values.release(kept);
+        let list: List = values.new_list()?;
+        let number = values.new_number(1.5)?;
+        values.append(list, number)?;
+        black_box((values.element(list, 0), values.length(list)));
+        let object = values.new_object()?;
+        let text = values.new_text(b"abc")?;
+        values.set(object, "name", text)?;
+        values.new_buffer(&[1, 2])?;
+        return Ok(values.new_handle(timer, 5)?.into());
     }
+    if item == 1 {
+        return values.argument::<Text>(0).map(Value::from);
+    }
+    let mut index = 0;
+    while let Some(value) = values.given(index) {
+        values.show(value, &mut |bytes| {
+            black_box(bytes);
+        })?;
+        index += 1;
+    }
+    Ok(Value::UNDEFINED)
 }
 
 #[inline(never)]
-fn run(memory: &mut [u8], scratch: &mut [u8], file: &[u8]) {
-    let Ok(mut script) = Script::<Device>::new(memory) else { return };
-    let timer = script.module(Module::Timer);
-    let global = script.global();
-    black_box(script.set(global, "timer", timer)).ok();
-    let Ok(mut reader) = script.open(b"main.js", scratch, black_box(None)) else { return };
+fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
+    let classes = Classes::new(GLOBAL);
+    let timer = classes.register(TIMER)?;
+    let mut script = Script::new(memory, &classes).ok()?;
+    let values = script.values()?;
+    let global = values.global();
+    black_box(values.set(global, "timer", timer.into())).ok();
+    while !script.ready_to_read() {
+        script.run(black_box(1000));
+    }
+    let mut file = File::open(script.pause(), b"main.js", scratch, black_box(None))?;
     loop {
-        match script.read(&mut reader, black_box(1000)) {
+        match file.read(black_box(1000)) {
             Reading::Paused => {}
-            Reading::Page(at) => reader.give(file.get(at as usize..).unwrap_or_default()),
+            Reading::Page(at) => file.give(source.get(at as usize..).unwrap_or_default()),
             Reading::Done => break,
         }
     }
-    script.start(reader);
+    let mut script = Script::resume(file.close(), &classes)?;
+    black_box(script.start());
     loop {
         match script.run(black_box(1000)) {
-            Event::Call(call) => match answer(&mut script, call) {
-                Ok(value) => script.answer(value),
+            Event::Call(call, class, item) => match answer(script.values()?, timer, class, item) {
+                Ok(value) => {
+                    script.answer(call, value);
+                }
                 Err(fault) => script.fail(fault),
             },
-            Event::Returned(value) => {
-                if let Some(function) = script.read_as(value) {
-                    script.call(function, Value::NULL, &[value]);
+            Event::Returned(call, value) => {
+                black_box(call);
+                let function = script.values()?.read_as(value)?;
+                if !script.room_for(black_box(100), 2).ok()? {
+                    script.run(black_box(1000));
                 }
+                script.call(function, Value::NULL, &[value]).ok()?;
             }
-            Event::Failed(failure) => {
-                black_box((failure, script.subject()));
+            Event::Failed(fault) => {
+                black_box((fault, script.subject()));
                 let mut index = 0;
                 while let Some(place) = script.place(index) {
                     black_box(place);
                     index += 1;
                 }
-                return;
+                return None;
             }
             Event::Dropped(..) => script.collect(),
-            Event::Paused => {}
-            Event::Idle => return,
+            Event::Paused { .. } => {}
+            Event::Idle => return Some(()),
         }
     }
 }

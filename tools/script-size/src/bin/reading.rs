@@ -8,30 +8,22 @@
 use core::hint::black_box;
 use core::panic::PanicInfo;
 
-use oxiflipper_script::{Class, Host, Reading, Script};
-
-struct Nobody;
-
-impl Host for Nobody {
-    type Function = ();
-    type Class = ();
-    type Fault = ();
-    const CLASSES: &'static [Class<(), ()>] = &[];
-}
+use oxiflipper_script::{Classes, File, Reading, Script};
 
 #[inline(never)]
-fn read(memory: &mut [u8], scratch: &mut [u8], file: &[u8]) {
-    let Ok(mut script) = Script::<Nobody>::new(memory) else { return };
-    let Ok(mut reader) = script.open(b"main.js", scratch, black_box(None)) else { return };
+fn read(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
+    let classes = Classes::new(&[]);
+    let script = Script::new(memory, &classes).ok()?;
+    let mut file = File::open(script.pause(), b"main.js", scratch, black_box(None))?;
     loop {
-        match black_box(script.read(&mut reader, black_box(1000))) {
+        match black_box(file.read(black_box(1000))) {
             Reading::Paused => {}
-            Reading::Page(at) => reader.give(file.get(at as usize..).unwrap_or_default()),
+            Reading::Page(at) => file.give(source.get(at as usize..).unwrap_or_default()),
             Reading::Done => break,
         }
     }
-    black_box(&mut script);
-    black_box(&mut reader);
+    black_box(file.close());
+    Some(())
 }
 
 #[panic_handler]

@@ -72,6 +72,7 @@ impl Task {
     }
 
     /// A turn of a step begins, with the first of its tasks.
+    #[inline(always)]
     pub fn begin(&self) {
         self.begin_with(TURN);
     }
@@ -81,6 +82,7 @@ impl Task {
         self.begin_with(u32::MAX);
     }
 
+    #[inline(always)]
     fn begin_with(&self, most: u32) {
         self.next.set(0);
         self.work.set(0);
@@ -90,6 +92,7 @@ impl Task {
     }
 
     /// The step is over.
+    #[inline(always)]
     pub fn end(&self) {
         self.done.set(0);
         self.at.set(0);

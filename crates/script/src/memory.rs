@@ -324,6 +324,7 @@ impl<'m> Memory<'m> {
     }
 
     /// A turn of a step begins.
+    #[inline(always)]
     pub fn begin(&mut self) {
         self.begun = self.depth;
         self.task.begin();

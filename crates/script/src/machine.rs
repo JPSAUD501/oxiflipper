@@ -74,6 +74,8 @@ pub(crate) struct Machine<'m> {
     unit: u8,
     /// Where the frame is on the stack, or 0.
     frame: usize,
+    /// Whether the frame is one with code, and not a call of the host or none.
+    has_code: bool,
     /// What the next step calls, instead of what the code says.
     next: Option<Call>,
     /// The number that the last call has, to the host or from it, and that of the file which starts next, or 0.
@@ -121,6 +123,7 @@ impl<'m> Machine<'m> {
             pc: 0,
             unit: 0,
             frame: 0,
+            has_code: false,
             next: None,
             last_id: 0,
             file: 0,
@@ -144,6 +147,7 @@ impl<'m> Machine<'m> {
         words.word(&mut fault);
         words.is(&mut self.is_over);
         (self.unit, self.next, self.fault) = (unit as u8, Call::from_value(next), Fault::unpack(fault));
+        self.stand_on(self.frame);
         if self.memory.unit_block(self.unit) != crate::memory::NONE {
             self.memory.use_unit(self.unit);
         }
@@ -155,8 +159,9 @@ impl<'m> Machine<'m> {
     }
 
     /// Whether no code of the script goes on by itself.
+    #[inline(always)]
     pub fn is_still(&self) -> bool {
-        self.next.is_none() && (self.frame == 0 || self.is_host(self.frame))
+        !self.has_code && self.next.is_none()
     }
 
     fn new_id(&mut self) -> u32 {
@@ -254,7 +259,11 @@ impl<'m> Machine<'m> {
         self.memory.push(Value::int(self.pc as i32 | (self.unit as i32) << 16 | flags));
         self.memory.push(Value::int(down as i32 | (count as i32) << 16));
         self.memory.push(scope);
-        self.frame = frame;
+        self.stand_on(frame);
+    }
+
+    fn stand_on(&mut self, frame: usize) {
+        (self.frame, self.has_code) = (frame, frame != 0 && !self.is_host(frame));
     }
 
     /// The frame before another one, or 0.
@@ -341,7 +350,7 @@ impl<'m> Machine<'m> {
         let back = number_of(self.memory.stack(self.frame));
         let before = self.before(self.frame);
         self.memory.depth = self.frame - self.count(self.frame) - 2;
-        self.frame = before;
+        self.stand_on(before);
         self.go(Spot { unit: (back >> 16) as u8, at: back as u16 });
         if back & FROM_HOST as usize != 0 {
             return Some(self.give(value));
@@ -640,51 +649,61 @@ impl<'m> Machine<'m> {
     /// Runs for about so many steps. Each turn does a part of a collection, or a step, or a part of one that takes long.
     pub fn run(&mut self, budget: u32) -> Result<Stop, Fault> {
         let mut left = budget.saturating_mul(STEP);
+        if self.memory.collection.is_over() && self.memory.root(Root::Held) != Value::UNDEFINED {
+            // The host is done with what it made, or made it for nobody.
+            self.memory.set_root(Root::Held, Value::UNDEFINED);
+            self.memory.is_clean = false;
+        }
         while left > 0 {
             self.memory.begin();
             if !self.memory.collection.is_over() {
-                self.memory.collect_some();
-                if self.memory.collection.is_over() {
-                    self.met = [NOT_MET; 8];
-                    if self.memory.collection.is_asked {
-                        // The host does what it wanted the room for before the script takes it.
-                        return Ok(Stop::Paused);
+                if self.collect()? {
+                    return Ok(Stop::Paused);
+                }
+            } else if self.is_over {
+                return Ok(Stop::Idle);
+            } else {
+                let (start, depth, next) = (self.pc, self.memory.depth, self.next);
+                match if self.is_still() { self.go_on() } else { self.step() } {
+                    Ok(None) => self.memory.task.end(),
+                    Ok(Some(stop)) => {
+                        self.memory.task.end();
+                        return Ok(stop);
                     }
-                    if !self.memory.has_room() {
-                        return Err(Fault::Memory);
+                    Err(Raised) => {
+                        let end = core::mem::replace(&mut self.pc, start);
+                        (self.memory.depth, self.next) = (depth, next);
+                        match self.memory.end() {
+                            // The next turn begins the step again, and goes on where this one ended.
+                            End::Again => {}
+                            End::Lack(words) => self.memory.start_collection(words, 0, false),
+                            End::Wrong(fault) => {
+                                // An error is where the step ends.
+                                self.pc = end;
+                                return Err(fault);
+                            }
+                        }
                     }
                 }
-            } else if let Some(stop) = self.turn()? {
-                return Ok(stop);
             }
             left = left.saturating_sub(STEP.saturating_add(self.memory.work()));
         }
         Ok(Stop::Paused)
     }
 
-    fn turn(&mut self) -> Result<Option<Stop>, Fault> {
-        if self.is_over {
-            return Ok(Some(Stop::Idle));
+    /// Goes on with the collection. It says whether that was one for the host, and is over: then the host does what it
+    /// wanted the room for before the script takes it.
+    fn collect(&mut self) -> Result<bool, Fault> {
+        self.memory.collect_some();
+        if !self.memory.collection.is_over() {
+            return Ok(false);
         }
-        let (start, depth, next) = (self.pc, self.memory.depth, self.next);
-        let result = if self.is_still() { self.go_on() } else { self.step() };
-        if let Ok(stop) = result {
-            self.memory.task.end();
-            return Ok(stop);
+        self.met = [NOT_MET; 8];
+        if self.memory.collection.is_asked || self.memory.has_room() {
+            Ok(self.memory.collection.is_asked)
+        } else {
+            Err(Fault::Memory)
         }
-        let end = core::mem::replace(&mut self.pc, start);
-        (self.memory.depth, self.next) = (depth, next);
-        match self.memory.end() {
-            // The next turn begins the step again, and goes on where this one ended.
-            End::Again => {}
-            End::Lack(words) => self.memory.start_collection(words, 0, false),
-            End::Wrong(fault) => {
-                // An error is where the step ends.
-                self.pc = end;
-                return Err(fault);
-            }
-        }
-        Ok(None)
     }
 
     /// No code runs: goes on with what the host did.
@@ -698,11 +717,6 @@ impl<'m> Machine<'m> {
         } else if let Some(call) = self.memory.root(Root::FirstCall).as_block() {
             self.enter(call)?;
         } else {
-            if self.memory.root(Root::Held) != Value::UNDEFINED {
-                // The host made something for nobody.
-                self.memory.set_root(Root::Held, Value::UNDEFINED);
-                self.memory.is_clean = false;
-            }
             return Ok(Some(Stop::Idle));
         }
         Ok(None)
@@ -712,7 +726,6 @@ impl<'m> Machine<'m> {
     /// stack, and changes nothing that decides about its [tasks](crate::task).
     fn step(&mut self) -> Result<Option<Stop>, Raised> {
         self.memory.is_clean = false;
-        self.memory.set_root(Root::Held, Value::UNDEFINED);
         self.memory.need(HEADROOM)?;
         if let Some(call) = self.next.take() {
             return self.call(call);

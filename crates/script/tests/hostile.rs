@@ -427,6 +427,57 @@ fn a_call_waits_until_no_code_runs() {
     assert_eq!(returned(&mut script), (file, Some(0.0)));
 }
 
+/// Each of these takes many turns, and is cut wherever a turn ends. The collector is at work in between.
+#[test]
+fn what_is_cut_in_parts_comes_to_the_same() {
+    let before =
+        "let a = []; for (let i = 0; i < 3000; i++) { a.push(i); } let t = 'ab'; while (t.length < 8000) { t += t; }";
+    for (source, printed) in [
+        (
+            "let b = a.splice(10, 700, 'x', 'y'); print(b.length, b[0], b[699], a.length, a[9], a[10], a[11], a[12], a[2301]);",
+            "700 10 709 2302 9 x y 710 2999",
+        ),
+        ("a.splice(1, 0, 'x', 'y', 'z'); print(a.length, a[0], a[3], a[4], a[3002]);", "3003 0 z 1 2999"),
+        ("let b = ['b']; b.push.apply(b, a); print(b.length, b[0], b[1], b[3000]);", "3001 b 0 2999"),
+        ("let f = function(a, b) { return arguments.length + b; }; print(f.apply(null, a));", "3001"),
+        ("a.length = 5; a.length = 2000; print(a.length, a[4], a[5], a[1999]);", "2000 4 undefined undefined"),
+        (
+            "let v = Uint16Array(a); let w = Uint8Array(v.buffer.slice(5000, 5002)); print(v[2999], w[0], w[1]);",
+            "2999 196 9",
+        ),
+        ("let sum = 0; for (let key in a) { sum += a[key]; } print(sum);", "4498500"),
+        (
+            "let o = {}; for (let i = 0; i < 900; i++) { o['k' + a[i].toString()] = i; } print(o.k0, o.k899, o.k900);",
+            "0 899 undefined",
+        ),
+        (
+            "let o = {deep: 'yes'}; for (let i = 0; i < 1500; i++) { o = Object.create(o); } print(o.deep, o.high);",
+            "yes undefined",
+        ),
+        (
+            "let u = t.slice(0, 8191) + 'c'; print(t < u, t === u, u.indexOf('c'), u.indexOf('bc'), t.indexOf('bc'));",
+            "true false 8191 -1 -1",
+        ),
+        (
+            "let u = t.slice(1) + 'cab'; print(u.length, u.indexOf('bcab'), u.indexOf('ac'), u.toUpperCase().slice(-6));",
+            "8194 8190 -1 BABCAB",
+        ),
+        (
+            "let u = t + t.slice(0, 5000); let o = {}; o[u] = 1; print(o[t + t.slice(0, 5000)], o[t + t.slice(1, 5001)]);",
+            "1 undefined",
+        ),
+        (
+            "let z = '0'; while (z.length < 8000) { z += z; } print(parseInt(z + '12'), parseInt(z), parseInt(z + 'ff', 16));",
+            "12 0 255",
+        ),
+    ] {
+        let source = format!("{before} {source}");
+        let whole = run(&source, 96 * 1024);
+        assert_eq!(whole.printed.trim_end(), printed, "{source}: {}", whole.end);
+        assert_eq!(shell::run_moved(cases::FILE, source.as_bytes(), 96 * 1024, &cases::file), whole, "{source}");
+    }
+}
+
 /// Whatever a script is in the middle of, it is its block, so the block can go anywhere.
 #[test]
 fn a_script_goes_on_at_another_address() {

@@ -11,7 +11,7 @@
 //! tools/script-count/run.sh 48 crates/script/tests/sessions/gui.session    # KB of memory for the script, and files
 //! ```
 //!
-//! The program has 192 KB of memory, as the firmware, so a script gets 160 KB here at most.
+//! The program has 192 KB of memory, as the firmware, so a script gets 144 KB here at most.
 
 #![no_std]
 #![no_main]
@@ -29,8 +29,9 @@ use core::fmt::Write;
 use core::hint::black_box;
 
 use emulator::{Terminal, timer};
-use oxiflipper_script::{Event, Reader, Reading, Script};
-use shell::world::{self, Broken, Name, Pace, Session, World};
+use oxiflipper_script::{Event, File, Reading, Script};
+use shell::turns::Pace;
+use shell::world::{self, Session};
 
 /// Where the files of a session are.
 const SCRIPTS: &str = "crates/script/tests/scripts/";
@@ -64,12 +65,12 @@ struct Count {
 }
 
 impl Pace for Count {
-    fn read(&mut self, script: &mut Script<World>, reader: &mut Reader) -> Reading {
+    fn read(&mut self, file: &mut File) -> Reading {
         let steps = self.steps;
-        self.read.of(|| script.read(reader, steps))
+        self.read.of(|| file.read(steps))
     }
 
-    fn run(&mut self, script: &mut Script<World>) -> Event<Name, Broken> {
+    fn run(&mut self, script: &mut Script) -> Event {
         let steps = self.steps;
         self.run.of(|| script.run(steps))
     }

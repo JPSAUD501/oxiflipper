@@ -70,4 +70,5 @@ moment theirs runs on our engine, ours can go.
 ## How long a step takes
 
 [`tools/script-count`](../script-count/src/main.rs) counts the instructions of a script or a session on a model of the chip:
-the longest `read(1)` and `run(1)`, and all of it.
+the longest `read(1)` and `run(1)`, and all of it. The scripts in
+[`hostile.js`](../../crates/script/tests/scripts/hostile.js) are written to make a step long. None may come to 100,000.

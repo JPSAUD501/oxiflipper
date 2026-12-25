@@ -94,6 +94,7 @@ impl Collection {
         words.is(&mut self.is_asked);
     }
 
+    #[inline(always)]
     pub fn is_over(&self) -> bool {
         self.phase == Phase::Rest
     }
@@ -234,7 +235,7 @@ impl Memory<'_> {
             self.top = to;
             let room = (self.size() / WORD).saturating_sub(HEAD + self.collection.least + to - self.base + self.depth);
             // The more there is to look at, the more blocks between two collections.
-            let spare = 32 + (to - self.base) / 16;
+            let spare = self.collection.places + 24 + (to - self.base) / 16;
             let spare =
                 spare.min(room.saturating_sub(self.collection.needed) / 4).max(self.collection.places).min(room);
             self.collection.to = HEAD + self.collection.least.max(self.collection.count + spare);

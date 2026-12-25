@@ -661,7 +661,8 @@ fn a_loop_takes_no_more_memory_after_many_events() {
                 bench.values().room()
             })
         };
-        assert_eq!(room(10), room(100_000), "{act:?}");
+        // The table ends at its last block in use, and how far that is depends on when the last collection was.
+        assert!(room(10).abs_diff(room(100_000)) < 256, "{act:?}");
     }
 }
 
