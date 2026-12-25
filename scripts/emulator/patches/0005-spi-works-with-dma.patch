@@ -1,17 +1,21 @@
 SPI: transfers with DMA work.
 
-The model asks for DMA from inside a write to one of its registers, and DMA answers at once with a write of its own. QEMU
-takes that for a device that calls itself by mistake and refuses it, so every such transfer ended in a bus error. The model
-of the timers already allows it.
+The model asks for DMA from inside a write to one of its registers, and DMA answers at once with a write of its own.
+QEMU takes that for a device that calls itself by mistake and refuses it, so a transfer that starts with a write to
+the SPI, as Embassy's do, ended in a bus error. Momentum starts its own at the DMA, and they worked. The model of the
+timers already allows it.
 
 What is sent also arrives at once here. On the chip a byte takes its time on the wire, and DMA takes the one before it
-meanwhile. So the next one now waits until that has happened. Otherwise a channel for sending that comes before the one
-for receiving fills the FIFO, bytes are lost, and the transfer never ends. A firmware that receives fewer bytes than it
-sends, both with DMA, would wait forever here and not on the chip. Neither ours nor Momentum does that.
+meanwhile. So the next one now waits until that has happened. Otherwise a channel for sending that comes before the
+one for receiving fills the FIFO, bytes are lost, and the transfer never ends.
+
+Two things are still not like the chip. A firmware that sends at least two bytes more than it receives, both with DMA,
+waits forever here. And one that sends with DMA before it asks for DMA to receive, or reads by itself what DMA sends,
+loses bytes. Neither ours nor Momentum does any of that.
 
 Whoever only sends leaves the flag of an overrun behind. Reading DR and then SR clears it, as ST's own driver does
-(LL_SPI_ClearFlag_OVR in stm32wbxx_ll_spi.h). The model only knew a write to SR, which that register does not take, so the
-next transfer failed.
+(LL_SPI_ClearFlag_OVR in stm32wbxx_ll_spi.h). The model only knew a write to SR, which that register does not take, so
+a driver that looks at the flag failed at its next transfer.
 
 diff --git a/qemu/hw/arm/flipper/stm32wb55_spi.c b/qemu/hw/arm/flipper/stm32wb55_spi.c
 --- a/qemu/hw/arm/flipper/stm32wb55_spi.c

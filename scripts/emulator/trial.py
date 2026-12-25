@@ -7,10 +7,12 @@ is."""
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
 
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
@@ -31,13 +33,16 @@ class Trial:
         name = f"trial-{os.getpid()}"
         self.emulator = emulator
         self.device = emulator / "devices" / name
+        shutil.rmtree(self.device, ignore_errors=True)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
         call = [sys.executable, str(emulator / "flipperemu"), "--device", name, "run", "--firmware", str(firmware)]
         call += ["--headless", "--audio", "none", "--no-sd", "--", "-icount", "shift=4,sleep=off"]
         with self.said.open("wb") as output:
-            self.process = subprocess.Popen(call, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+            self.process = subprocess.Popen(
+                call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
+            )
 
     def __enter__(self) -> "Trial":
         return self
@@ -45,7 +50,9 @@ class Trial:
     def __exit__(self, *_) -> None:
         if self.monitor:
             self.monitor.close()
-        self.process.terminate()
+        # An emulator that hangs does not end when it is asked to.
+        with suppress(ProcessLookupError):
+            os.killpg(self.process.pid, signal.SIGKILL)
         self.process.wait()
         shutil.rmtree(self.device, ignore_errors=True)
         self.scratch.cleanup()
