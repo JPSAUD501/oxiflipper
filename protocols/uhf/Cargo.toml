@@ -1,0 +1,16 @@
+[package]
+name = "oxiflipper-uhf"
+description = "The readers of UHF tags on the serial line, what they say of a tag, and the file of saved tags"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

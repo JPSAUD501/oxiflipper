@@ -2159,6 +2159,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-dither"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-doom"
 version = "0.1.0"
 dependencies = [
@@ -2190,6 +2198,13 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-rfid",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-esp-boot"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
 ]
 
 [[package]]
@@ -3302,6 +3317,13 @@ dependencies = [
  "p256",
  "proptest",
  "sha2",
+]
+
+[[package]]
+name = "oxiflipper-uhf"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
 ]
 
 [[package]]
