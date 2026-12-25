@@ -39,13 +39,14 @@ fn open<'b>(contact: Peri<'b, PB14>) -> Flex<'b> {
 /// Asks keys of 1-Wire. They get their power from the wire, and some need the 5 V for it, which somebody else turns on.
 pub struct Host<'b> {
     contact: Flex<'b>,
-    /// When the last slot is over, as the cycle counter has it.
-    is_free: u32,
+    /// When the last slot let go or looked, as the cycle counter has it, and for how long nothing may happen after that.
+    last: u32,
+    rest: u32,
 }
 
 impl<'b> Host<'b> {
     pub fn new(contact: Peri<'b, PB14>) -> Self {
-        Self { contact: open(contact), is_free: DWT::cycle_count() }
+        Self { contact: open(contact), last: 0, rest: 0 }
     }
 
     /// Whether nobody pulls the wire, as it has to be before a reset.
@@ -59,7 +60,7 @@ impl<'b> Host<'b> {
     /// key does not mind.
     pub async fn slot(&mut self, slot: Slot) -> bool {
         yield_now().await;
-        while (self.is_free.wrapping_sub(DWT::cycle_count()) as i32) > 0 {}
+        while DWT::cycle_count().wrapping_sub(self.last) < self.rest {}
 
         let alone = slot.alone();
         let is_alone = |at: u32| alone.is_some_and(|start| at >= start);
@@ -76,7 +77,7 @@ impl<'b> Host<'b> {
             });
         }
         let is_high = at_work.is_high;
-        self.is_free = DWT::cycle_count().wrapping_add(slot.rest * PER_MICRO);
+        (self.last, self.rest) = (DWT::cycle_count(), slot.rest * PER_MICRO);
         is_high
     }
 }

@@ -1,0 +1,38 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[USART]
+file: "\xEA\x00\x00\x00\x00\x00\x00\x00\x00"
+port: 0
+
+[LPUART]
+file: "\xEA\x00\x01\x00\x00\x00\x00\x00\x01"
+port: 1
+
+[None]
+file: "\xEA\x00\x02\x00\x00\x00\x00\x00\x02"
+port: 2
+
+[a port that nobody knows]
+file: "\xEA\x00\t\x00\x00\x00\x00\x00\t"
+port: 9
+
+[no file]
+file: ""
+port: 0
+
+[half a file]
+file: "\xEA\x00\x01\x00\x00\x00\x00\x00"
+port: 0
+
+[another sum]
+file: "\xEA\x00\x00\x00\x00\x00\x00\x00\x01"
+port: 0
+
+[another mark]
+file: "\xEB\x00\x01\x00\x00\x00\x00\x00\x01"
+port: 0
+
+[another version]
+file: "\xEA\x01\x01\x00\x00\x00\x00\x00\x01"
+port: 0

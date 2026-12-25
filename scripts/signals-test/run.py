@@ -4,15 +4,14 @@
 signal was off.
 
     cargo firmware --example signals_test
-    run.py target/thumbv7em-none-eabihf/release/examples/signals_test [PART...]
+    run.py target/thumbv7em-none-eabihf/release/examples/signals_test EMULATOR [PART...]
 
-OXIFLIPPER_EMULATOR picks the emulator, as for boot.py. It has to be one that setup.sh made, because two of our patches
-are what lets DMA take the time of an edge, and what tells us what the timers do.
+EMULATOR is a folder where scripts/emulator/setup.sh built one. It needs our patches: they let DMA take the time of an
+edge, and tell what the timers do.
 
 What goes in are the captures that Momentum's own tests have, from crates/golden, and what comes out of the decoders has
 to be what Momentum says. What goes out is put together from what DMA wrote to the timers, by the manual of the chip, so
-it is exact to the beat. The emulator counts instructions, 16 ns for each, so nothing depends on how busy this computer
-is. It ends with 0 when all was right, with 1 when it was not, and with the codes of boot.py otherwise.
+it is exact to the beat. It ends with 0 when all was right, 1 when it was not, and 4 when the emulator did not run.
 """
 
 import argparse
@@ -28,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/emulator"))
-from boot import BROKEN, CRASHED, EMULATOR, RAM, RAM_SIZE, Failure, Flipper  # noqa: E402
+from trial import PATIENCE, NoEmulator, Trial  # noqa: E402
 
 MARK = b"oxi signal test1"
 WORDS = ("trial", "done", "millis", "pictures", "blocks", "keys", "heard_length", "said_length")
@@ -112,16 +111,17 @@ def made(count: int, shortest: int, span: int) -> Pulses:
     return row
 
 
+class Stuck(Exception):
+    """The program crashed, or does not go on."""
+
+
 class Report:
-    def __init__(self, ram: bytes):
-        at = ram.find(MARK)
-        if at < 0:
-            raise ValueError("the firmware did not start yet")
-        at += len(MARK)
-        self.words = dict(zip(WORDS, struct.unpack_from(f"<{len(WORDS)}I", ram, at), strict=True))
-        at += 4 * len(WORDS)
-        self.heard_ring = struct.unpack_from(f"<{HEARD}i", ram, at)
-        self.said_ring = ram[at + 4 * HEARD : at + 4 * HEARD + SAID]
+    def __init__(self, memory: bytes):
+        """`memory` is what comes after the mark."""
+        self.words = dict(zip(WORDS, struct.unpack_from(f"<{len(WORDS)}I", memory), strict=True))
+        at = 4 * len(WORDS)
+        self.heard_ring = struct.unpack_from(f"<{HEARD}i", memory, at)
+        self.said_ring = memory[at + 4 * HEARD : at + 4 * HEARD + SAID]
 
     def __getattr__(self, name: str) -> int:
         return self.words[name]
@@ -169,36 +169,31 @@ class Turn:
         return [sign * rest, -sign * (self.wave - rest)]
 
 
-class Trial(Flipper):
-    def __init__(self, firmware: Path):
-        super().__init__(firmware, None, ["--", "-icount", "shift=4,sleep=off"], 60)
-        self.right, self.shown = True, 0
+class Signals(Trial):
+    def __init__(self, firmware: Path, emulator: Path):
+        super().__init__(firmware, emulator)
+        self.right = True
         self.trace = Path(os.environ["OXIFLIPPER_TIMER_TRACE"])
 
-    def wait_for(self, _: object) -> bool:
-        """The example shows an empty picture, so there is nothing to wait for."""
-        return True
-
     def report(self) -> Report:
-        copy = Path(self.scratch.name) / "ram"
-        self.command(f'pmemsave {RAM} {RAM_SIZE} "{copy}"')
-        return Report(copy.read_bytes())
+        return self.until(lambda _: True, "the start")
 
     def until(self, is_so: Callable[[Report], bool], what: str) -> Report:
-        end = time.monotonic() + 120
+        end = time.monotonic() + PATIENCE
         while time.monotonic() < end:
-            try:
-                report = self.report()
-                if is_so(report):
-                    return report
-            except ValueError:
-                pass
+            memory = self.after(MARK)
+            if memory and is_so(report := Report(memory)):
+                return report
             time.sleep(0.01)
         self.check()
-        raise Failure(BROKEN, f"{what}: it did not come. {self.report().words}")
+        raise Stuck(f"{what} did not come")
+
+    def check(self) -> None:
+        if fault := self.fault():
+            raise Stuck(f"the program stopped: {fault}")
 
     def touch(self, key: str) -> None:
-        self.command(f"sendkey {({'ok': 'ret'}).get(key, key)} 30")
+        self.ask(f"sendkey {'ret' if key == 'ok' else key} 30")
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
@@ -206,10 +201,6 @@ class Trial(Flipper):
         for key in ("up", "left"):
             self.touch(key)
         return self.until(lambda report: report.millis >= start + millis, "time")
-
-    def go_to(self, trial: int) -> None:
-        now = self.until(lambda _: True, "the start")
-        assert now.trial == trial, f"it is at {now.trial}, and not at {trial}"
 
     def leave(self) -> None:
         before = self.report()
@@ -257,12 +248,11 @@ class Trial(Flipper):
     def give(self, part: str, name: str, value: str) -> None:
         file = Path(self.scratch.name) / "signal"
         file.write_text(value)
-        answer = self.command(f"qom-set /machine/{part} {name} file:{file}")
-        if answer:
-            raise Failure(BROKEN, f"{part} {name}: {answer}")
+        answer = self.ask(f"qom-set /machine/{part} {name} file:{file}")
+        assert not answer, f"{part} {name}: {answer}"
 
-    def ask(self, part: str, name: str) -> str:
-        return self.command(f"qom-get /machine/{part} {name}").strip().strip('"')
+    def look_at(self, part: str, name: str) -> str:
+        return self.ask(f"qom-get /machine/{part} {name}").strip().strip('"')
 
     # ----------------------------------------------------------------- hearing
 
@@ -275,7 +265,7 @@ class Trial(Flipper):
     def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
         before = self.report()
         self.give(part, "rx", ",".join(map(str, pulses)))
-        while self.ask(part, "rx"):
+        while self.look_at(part, "rx"):
             self.touch("up")
         after = self.pass_time(millis)
         return after.heard(before.heard_length), after.said(before.said_length)
@@ -383,7 +373,7 @@ class Trial(Flipper):
         self.tell(f"{count} cards are heard as they are, twice around", not wrong, ", ".join(wrong))
         self.tell("no pulse is off by more than a tick of 1 us", most <= 1, f"{most}")
         self.tell_load(start, self.report())
-        self.command("qom-set /machine/rfid tag none")
+        self.ask("qom-set /machine/rfid tag none")
 
     def hear_talking_keys(self) -> None:
         for kind, *data in (("cyfral", "A1", "B2"), ("metakom", "C3", "55", "33", "0F")):
@@ -393,10 +383,10 @@ class Trial(Flipper):
             heard = [pulse for pulse in now.heard(max(0, now.heard_length - HEARD)) if pulse][-2 * len(round_) - 1 : -1]
             off = off_round(heard, round_)
             self.tell(f"a key of {kind}, twice around", off is not None and off <= 1, f"off by {off} us")
-        self.command("qom-set /machine/ibutton key none")
+        self.ask("qom-set /machine/ibutton key none")
 
     def key(self, kind: str, *data: str) -> str:
-        script = str(EMULATOR / "scripts/fe_ibutton.py")
+        script = str(self.emulator / "scripts/fe_ibutton.py")
         text = subprocess.run([sys.executable, script, kind, *data], capture_output=True, text=True, check=True).stdout
         self.give("ibutton", "key", text)
         return text
@@ -408,7 +398,7 @@ class Trial(Flipper):
             rom = re.search(r"^rom (.*)$", self.key("ds1990", *number.split()), re.M)[1].upper()
             _, said = self.ok()
             self.tell(f"the number of a DS1990A, {rom}", said.strip() == f"true {rom}", said.strip())
-        self.command("qom-set /machine/ibutton key none")
+        self.ask("qom-set /machine/ibutton key none")
         _, said = self.ok()
         self.tell("nobody there", said.startswith("false"), said.strip())
 
@@ -425,7 +415,7 @@ class Trial(Flipper):
                 line += [-start, 60 - start + gap]
             before = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
-            while (said := self.ask("ibutton", "line")) == "busy":
+            while (said := self.look_at("ibutton", "line")) == "busy":
                 self.touch("up")
             self.tell_load(before, self.pass_time(50))
             moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
@@ -451,10 +441,10 @@ class Trial(Flipper):
         _, said = self.ok()
         found = re.search(r"\d+", said)
         self.tell("the field of a reader, 125000 Hz", found is not None and abs(int(found[0]) - 125_000) <= 125, said.strip())
-        self.command("qom-set /machine/rfid reader off")
+        self.ask("qom-set /machine/rfid reader off")
         _, said = self.ok()
         self.tell("none", said.strip() == "None", said.strip())
-        self.command("qom-set /machine/rfid reader on")
+        self.ask("qom-set /machine/rfid reader on")
 
     def judge(self, name: str, played: Pulses, wanted: Pulses, limit: int, unit: str, is_low_at_rest: bool = True) -> None:
         """Both in beats or ticks. The edges count from the start of the signal, so errors do not hide in a sum."""
@@ -570,10 +560,8 @@ class Trial(Flipper):
     }
 
     def try_all(self, parts: list[str]) -> None:
-        self.start()
         self.until(lambda report: report.pictures > 2, "the first pictures")
         for number, (name, part) in enumerate(self.PARTS.items(), 1):
-            self.go_to(number)
             if not parts or name in parts:
                 print(f"{name}", flush=True)
                 part(self)
@@ -613,22 +601,21 @@ def off_round(heard: Pulses, round_: Pulses) -> int | None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("firmware", type=Path)
-    parser.add_argument("parts", nargs="*", metavar="PART", choices=[[], *Trial.PARTS], help=", ".join(Trial.PARTS))
+    parser.add_argument("emulator", type=Path)
+    parser.add_argument("parts", nargs="*", metavar="PART", choices=[[], *Signals.PARTS], help=", ".join(Signals.PARTS))
     given = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="signals-test-") as folder:
         os.environ["OXIFLIPPER_TIMER_TRACE"] = str(Path(folder) / "trace")
-        trial = Trial(given.firmware)
         try:
-            trial.try_all(given.parts)
-        except Failure as failure:
-            print(failure, file=sys.stderr, flush=True)
-            if failure.code == CRASHED:
-                trial.log()
-                trial.tell_fault()
-            return failure.code
-        finally:
-            trial.close()
-    return 0 if trial.right else 1
+            with Signals(given.firmware.resolve(), given.emulator.resolve()) as trial:
+                trial.try_all(given.parts)
+                return 0 if trial.right else 1
+        except Stuck as stuck:
+            print(stuck, file=sys.stderr)
+            return 1
+        except NoEmulator as trouble:
+            print(trouble, file=sys.stderr)
+            return 4
 
 
 if __name__ == "__main__":
