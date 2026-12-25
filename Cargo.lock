@@ -1150,6 +1150,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-ibutton"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-infrared"
 version = "0.1.0"
 dependencies = [

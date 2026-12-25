@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-ibutton"
+description = "Touch keys: read, emulated, written to a blank, and kept in files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-signal.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true
