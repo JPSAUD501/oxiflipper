@@ -19,6 +19,9 @@ oxiflipper-scorched-tanks = { path = "../../apps/scorched-tanks" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
+oxiflipper-air-arkanoid = { path = "../../apps/air-arkanoid" }
+oxiflipper-air-labyrinth = { path = "../../apps/air-labyrinth" }
+oxiflipper-quadrastic = { path = "../../apps/quadrastic" }
 oxiflipper-kit.workspace = true
 
 [lints]
