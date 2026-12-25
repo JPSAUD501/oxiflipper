@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-weather"
+description = "What weather stations and tire sensors send below 1 GHz, and the files that keep it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-subghz = { path = "../subghz" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

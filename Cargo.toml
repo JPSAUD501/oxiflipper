@@ -105,6 +105,9 @@ opt-level = "z"
 [profile.release.package.oxiflipper-subghz]
 opt-level = "z"
 
+[profile.release.package.oxiflipper-weather]
+opt-level = "z"
+
 # It has milliseconds for each decision.
 [profile.release.package.oxiflipper-second-core]
 opt-level = "z"
