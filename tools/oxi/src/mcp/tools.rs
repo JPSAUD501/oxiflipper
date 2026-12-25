@@ -44,14 +44,17 @@ impl Offered {
         }
         let asked = arguments.remove(OPERATION);
         let asked = asked.as_ref().and_then(Value::as_str);
-        let chosen = self.operations.iter().find(|known| Some(short(known)) == asked);
-        chosen.copied().ok_or_else(|| self.operations.iter().map(|known| short(known)).collect::<Vec<_>>().join(", "))
+        let name = |known: &&'static Operation| short(known, &self.operations);
+        let chosen = self.operations.iter().find(|known| Some(name(known)) == asked);
+        chosen.copied().ok_or_else(|| self.operations.iter().map(name).collect::<Vec<_>>().join(", "))
     }
 }
 
-/// "read" of "files.read".
-fn short(operation: &Operation) -> &'static str {
-    operation.name.split('.').next_back().unwrap_or(operation.name)
+/// "read" of "files.read", or all of it where another one of the tool ends in the same word.
+fn short(operation: &Operation, tool: &[&Operation]) -> &'static str {
+    let last = |known: &Operation| known.name.split('.').next_back().unwrap_or(known.name);
+    let is_alone = tool.iter().filter(|other| last(other) == last(operation)).count() < 2;
+    if is_alone { last(operation) } else { operation.name }
 }
 
 fn annotations(effect: &str) -> ToolAnnotations {
@@ -68,8 +71,9 @@ fn input(operations: &[&Operation]) -> Object {
     if let [alone] = operations {
         return object(&alone.input);
     }
-    let choices: Vec<_> = operations.iter().map(|known| short(known)).collect();
-    let said: Vec<_> = operations.iter().map(|known| format!("{}: {}", short(known), known.description)).collect();
+    let called = |known: &&Operation| short(known, operations);
+    let choices: Vec<_> = operations.iter().map(called).collect();
+    let said: Vec<_> = operations.iter().map(|known| format!("{}: {}", called(known), known.description)).collect();
     let mut properties = Object::new();
     properties.insert(OPERATION.into(), json!({ "type": "string", "enum": choices, "description": said.join(" ") }));
     for operation in operations {
@@ -77,7 +81,7 @@ fn input(operations: &[&Operation]) -> Object {
         for (name, schema) in object(&operation.input["properties"]) {
             let need = if required.is_some_and(|required| required.contains(&json!(name))) { " (needed)" } else { "" };
             let own = schema["description"].as_str().map_or(String::new(), |own| format!(": {own}"));
-            let said = format!("For {}{need}{own}", short(operation));
+            let said = format!("For {}{need}{own}", called(operation));
             let known = properties.entry(name).or_insert_with(|| {
                 let mut schema = schema.clone();
                 schema["description"] = json!("");

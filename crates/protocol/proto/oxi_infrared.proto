@@ -32,7 +32,7 @@ message InfraredFacts {
 message InfraredSend {
   option (operation) = {effect: SENDS, is_job: true, longest_ms: 60000, tool: SEND, is_planned: true};
   // As the files have it, such as "NEC", "NECext", "Samsung32", "RC5" or "SIRC".
-  string protocol = 1 [(size) = {bytes: 16, is_required: true}];
+  string protocol = 1 [(size) = {bytes: 32, is_required: true}];
   // One with more bits than the protocol has is answered with INVALID.
   uint32 address = 2;
   uint32 command = 3;
@@ -82,7 +82,7 @@ message InfraredSave {
   option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
   string button = 2 [(size) = {bytes: 64, is_required: true}];
-  string protocol = 3 [(size) = {bytes: 16, is_required: true}];
+  string protocol = 3 [(size) = {bytes: 32, is_required: true}];
   uint32 address = 4;
   uint32 command = 5;
 }

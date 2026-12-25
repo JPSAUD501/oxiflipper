@@ -10,7 +10,7 @@
     "properties": {
       "protocol": {
         "type": "string",
-        "maxLength": 16,
+        "maxLength": 32,
         "description": "As the files have it, such as \"NEC\", \"NECext\", \"Samsung32\", \"RC5\" or \"SIRC\"."
       },
       "address": {

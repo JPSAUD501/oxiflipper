@@ -1605,7 +1605,7 @@ pub mod oxi {
     impl<'a> Read<'a> for InfraredSend<'a> {
         fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
             match number {
-                1 => self.protocol = value.text(16)?,
+                1 => self.protocol = value.text(32)?,
                 2 => self.address = value.uint32()?,
                 3 => self.command = value.uint32()?,
                 4 => self.times = value.uint32()?,
@@ -1720,7 +1720,7 @@ pub mod oxi {
             match number {
                 1 => self.path = value.text(255)?,
                 2 => self.button = value.text(64)?,
-                3 => self.protocol = value.text(16)?,
+                3 => self.protocol = value.text(32)?,
                 4 => self.address = value.uint32()?,
                 5 => self.command = value.uint32()?,
                 _ => {}
