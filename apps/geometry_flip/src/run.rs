@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One run through a level. How it falls, jumps and flies, and what stops it, are as in Momentum's app, so a level that
-//! can be passed there can be passed here. Only one thing differs: a platform holds for all of its length, where that
-//! of Momentum is gone once its first block left the display.
+//! One run through a level. How it falls, jumps and flies, and what stops it, are as in Momentum's app, because levels
+//! are made for that. But a platform holds for all of its length, where that of Momentum is gone once its first block
+//! left the display.
 
 use crate::level::{Kind, Level, Thing};
 
@@ -23,7 +23,6 @@ const JUMP: f32 = 120.0;
 const CUBE_FALLS: f32 = 250.0;
 const FLAP: f32 = 100.0;
 const SHIP_FALLS: f32 = 150.0;
-const FASTEST: f32 = 200.0;
 /// A cube can still jump for so many milliseconds after it stood on a block, or landed on the ground.
 const GRACE: u32 = 120;
 
@@ -186,11 +185,8 @@ impl Run {
     }
 
     fn glide(&mut self, time: f32) {
-        self.speed = if self.falls_up {
-            (self.speed - SHIP_FALLS * time).max(-FASTEST)
-        } else {
-            (self.speed + SHIP_FALLS * time).min(FASTEST)
-        };
+        // Momentum stops it at 200 dots a second, but the display is too low to get there.
+        self.speed += if self.falls_up { -SHIP_FALLS } else { SHIP_FALLS } * time;
         self.y += self.speed * time;
         if !(0.0..=LOWEST).contains(&self.y) {
             (self.y, self.speed) = (self.y.clamp(0.0, LOWEST), 0.0);

@@ -50,8 +50,8 @@ impl Scene<'_> {
         write_boxed(meters(self.world.meters()).as_str(), 125, 1, Align::Right, canvas);
         write_boxed(count(self.world.coins).as_str(), 12, 1, Align::Left, canvas);
         draw_solid(&COIN, 3, 1, false, canvas);
-        self.draw_rockets_and_flyer(0, canvas);
         self.write_hint(Area::new(0, 20, canvas.width(), LINE), canvas);
+        self.draw_rockets_and_flyer(0, canvas);
     }
 
     /// The flyer is close to the left edge, where there is less to see than behind a rocket that comes. The mark of one
@@ -76,8 +76,8 @@ impl Scene<'_> {
         let field = &mut canvas.part(Area::new(0, height - HEIGHT, width, HEIGHT));
         self.draw_wall(BEFORE, field);
         self.draw_harmless(BEFORE, field);
-        self.draw_rockets_and_flyer(BEFORE, field);
         self.write_hint(Area::new(1, CEILING + 3, width - 2, 2 * LINE), field);
+        self.draw_rockets_and_flyer(BEFORE, field);
     }
 
     fn write_hint(&self, area: Area, canvas: &mut Canvas<'_>) {

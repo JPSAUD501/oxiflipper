@@ -87,9 +87,10 @@ impl Scene<'_> {
 
     fn draw_wide(&self, canvas: &mut Canvas<'_>) {
         let (width, height) = (canvas.width(), canvas.height());
+        // What is there after a pause goes over the words, or it would come as a surprise.
+        self.write_hint(3, canvas);
         self.draw_field(0, &mut canvas.part(Area::new(0, 0, width, GROUND + 1)));
         self.draw_way(Area::new(0, height - 4, width, 3), canvas);
-        self.write_hint(3, canvas);
     }
 
     /// The field is only as wide as the display, which is not far enough to see what comes. So all of it is over that,
@@ -104,8 +105,8 @@ impl Scene<'_> {
         canvas.write("%", x + numerals + 2, 9, Align::Left, Weight::Bold);
         self.draw_way(Area::new(0, 20, width, 3), canvas);
         self.draw_map(&mut canvas.part(Area::new(0, 28, width, GROUND / HALF + 1)));
-        self.draw_field(BEFORE, &mut canvas.part(Area::new(0, height - GROUND - 2, width, GROUND + 1)));
         self.write_hint(height - GROUND + 2, canvas);
+        self.draw_field(BEFORE, &mut canvas.part(Area::new(0, height - GROUND - 2, width, GROUND + 1)));
     }
 
     /// How much of the level is gone.

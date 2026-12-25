@@ -143,8 +143,10 @@ impl JetpackJoyride {
             self.world.arrive(self.is_up, with.random);
             return Change::Progress;
         }
-        let is_best = self.world.meters() > self.saved.and(self.owed).best / METER;
+        let is_farther = self.world.meters() > self.saved.and(self.owed).best / METER;
         self.count_game(with);
+        // The card may have come only now, with a better one.
+        let is_best = is_farther && self.world.meters() == self.saved.and(self.owed).best / METER;
         self.state = State::Crashed { since: with.now, is_best };
         if is_best { Change::Says(Signal::Done) } else { Change::Felt }
     }

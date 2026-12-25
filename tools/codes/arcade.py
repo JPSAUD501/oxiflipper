@@ -140,6 +140,8 @@ z,32,0
 9,54,1
 b,10,5,9
 2,56,1"""
+# It ends 10 columns after where the platform begins, and not after its end.
+END_OF_W = "b,2,0,3\nw,20,0,30\n"
 
 
 def made_level(chance):
@@ -200,7 +202,7 @@ def record_geometry(apps, folder, place):
         ",".join([*line.split(",")[:3], "5\n"]) if line.startswith(("b,10,", "w,30,")) else line
         for line in demo.splitlines(keepends=True)
     )
-    levels = {"demo": demo, "odd": ODD, "short demo": short}
+    levels = {"demo": demo, "odd": ODD, "end of w": END_OF_W, "short demo": short}
     levels |= {f"made {at}": made_level(chance) for at in range(1, 13)}
     out = [COMMENT.format(what="Levels of Geometry Flip, and runs through them", more="")]
     for name, text in levels.items():
@@ -209,7 +211,7 @@ def record_geometry(apps, folder, place):
         with Asked(program, level) as game:
             *things, end = game.ask("things").split(", ")
         out.append(f"\n[{name}]\ntext: {quote(text)}\nthings: {', '.join(things)}\nend: {end}\n")
-        if name in ("demo", "odd"):
+        if name in ("demo", "odd", "end of w"):
             continue
         runs = [run(program, level, someone(chance)) for _ in range(3)]
         for pace in (50, 24):

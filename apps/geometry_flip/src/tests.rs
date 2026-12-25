@@ -74,8 +74,8 @@ fn nothing_moves_in_a_pause_nor_after_it_until_ok_goes_down() {
 
 #[test]
 fn a_level_with_too_much_is_there_up_to_where_momentum_reads_it() {
-    let text: String = (0..=MOST).map(|x| format!("1,{},9\n", x * 3)).collect();
+    let text: String = (0..=2_000).map(|x| format!("1,{},9\n", x * 3)).collect();
     let mut level = Level::empty();
     level.load_text(&text);
-    assert_eq!((level.things().len(), level.is_cut, level.end), (MOST, true, (MOST as i32 - 1) * 3 + 10));
+    assert_eq!((level.things().len(), level.is_cut, level.end), (2_000, true, 1_999 * 3 + 10));
 }

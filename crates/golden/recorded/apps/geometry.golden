@@ -11,6 +11,11 @@ text: "# comment\nb,3,1\nb, 5, 2, 4 # spaces, and a comma, and 9\nw,9,0,3\n1,12,
 things: 1 3 1 1, 1 5 2 4, 1 9 0 3, 1 12 0 1, 2 14 0 1, 2 16 2 1, 3 18 1 1, 1 20 1 100, 1 24 3 1, 1 26 3 1, 1 28 3 1, 4 40 1 1, 5 42 1 1, 2 44 0 1, 2 46 2 1, 6 48 0 1, 7 50 1 1, 8 52 1 1, 9 54 1 1, 1 10 5 9, 2 56 1 1
 end: 129
 
+[end of w]
+text: "b,2,0,3\nw,20,0,30\n"
+things: 1 2 0 3, 1 20 0 30
+end: 30
+
 [short demo]
 text: "# Geometry Flip Physics Engine Testing\n# Demo with blocks, platforms, walls, spikes; ship, cube, gravity portals\n# Leave comments like in Python!\n# The level starts here\n1,5,0\n1,6,0\n2,8,0 # Upside down spike\n\n# TODO FOR DOCS: b is a platform mark, id, sort of.\nb,10,0,5\n2,25,0 # Spike on the end\n\n# TODO FOR DOCS: w is a wall mark\nw,30,0,5\n2,30,8 # Spike on the wall peak\n\n# Portals\nb,35,0,5 # Platform\n6,37,0 # TODO FOR DOCS: Ship portal (6)\nb,40,0,3 # Platform for portal\nb,45,1,3 # Ground platform\n\n# Gravity for ship\nb,50,0,2\n8,51,1 # Upside down portal (8)\nb,55,2,2 # Platform in the air\n\n# Cube portal\n7,60,0 # TODO FOR DOCS: cube is (7)\n\n# Section to test coyote time\nb,65,0,3 # Platform\n3,66,1 # Upside down test spike\n2,70,0 # Normal test spike\n\n# Portal for the ship\n6,75,0 # Id for ship is (6)\nb,80,0,3\n9,81,1 # Normal gravity portal with id (9)\nb,85,2,2 # A funky block\n\n# Become cube again\n7,90,0 # Cube is id (7)\nb,95,0,5 # Final platform!\n2,100,0 # Final spike!\n"
 things: 1 5 0 1, 1 6 0 1, 2 8 0 1, 1 10 0 5, 2 25 0 1, 1 30 0 5, 2 30 8 1, 1 35 0 5, 6 37 0 1, 1 40 0 3, 1 45 1 3, 1 50 0 2, 8 51 1 1, 1 55 2 2, 7 60 0 1, 1 65 0 3, 3 66 1 1, 2 70 0 1, 6 75 0 1, 1 80 0 3, 9 81 1 1, 1 85 2 2, 7 90 0 1, 1 95 0 5, 2 100 0 1

@@ -47,16 +47,22 @@ fn a_game_that_is_left_in_the_middle_counts() {
 #[test]
 fn what_the_card_did_not_take_is_added_to_the_one_that_comes_next() {
     let mut stage = stage(Card::Out);
-    stage.hold(Key::Ok, 500);
-    while !matches!(stage.app().state, State::Over { .. }) {
-        stage.wait(1_000);
+    let mut games = Save::default();
+    for _ in 0..2 {
+        stage.hold(Key::Ok, 500);
+        while !matches!(stage.app().state, State::Over { .. }) {
+            stage.wait(1_000);
+        }
+        assert_eq!(stage.app().trouble, Some(Trouble::NoCard));
+        games = games.and(stage.app().game());
+        // A new one.
+        stage.press(Key::Ok);
     }
-    let game = stage.app().game();
-    assert_eq!(stage.app().trouble, Some(Trouble::NoCard));
+    assert!(games.coins > stage.app().game().coins);
     stage.change_slot(|slot| *slot = Slot::new(SCORES));
     stage.press(Key::Back);
     assert!(stage.has_left());
-    assert_eq!(on_card(&stage), BEFORE.and(game));
+    assert_eq!(on_card(&stage), BEFORE.and(games));
 }
 
 #[test]

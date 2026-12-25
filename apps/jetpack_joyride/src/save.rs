@@ -55,6 +55,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn coins_that_momentum_counted_to_under_zero_are_none() {
+        let mut slot = Slot::new(Card::In(&[]));
+        slot.put(FILE, &[7, 0, 0, 0, 0, 0, 0, 0x80]);
+        assert_eq!(Save::read(&mut slot), Ok(Save { best: 7, coins: 0 }));
+        let most = Save { best: 7, coins: MOST };
+        assert_eq!(most.and(Save { best: 0, coins: 1 }), most);
+    }
+
+    #[test]
     fn a_game_is_added_to_the_file_as_in_momentum() {
         let golden = oxiflipper_golden::open("apps/jetpack");
         for case in golden.cases().iter().filter(|case| case.find("before").is_some()) {
