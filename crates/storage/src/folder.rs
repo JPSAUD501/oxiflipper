@@ -451,7 +451,7 @@ impl<B: Blocks> Storage<B> {
         if folder.is_fixed(shape) || walk.index >= most {
             return Err(Error::FolderFull);
         }
-        let (cluster, _) = self.take(shape, walk.cluster + 1, 1).await?;
+        let (cluster, _) = self.take(shape, walk.cluster, 1).await?;
         self.zero_cluster(shape, cluster).await?;
         let chain = self.attach(shape, folder.chain, walk.cluster).await?;
         if let Some(home) = folder.home.filter(|_| shape.is_exfat()) {

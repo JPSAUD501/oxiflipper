@@ -17,8 +17,9 @@ const BLOCK_SIZE: u64 = BLOCK as u64;
 /// loses nothing.
 ///
 /// It stays with the name: after a [`Storage::save`] or a [`Storage::replace`] over the file, it has what is there
-/// now. If the file is renamed or deleted, the next use gives [`Error::Changed`]. Only one that takes its entries
-/// with the same name and the same date of creation, to two seconds, cannot be told from it.
+/// now. If the file is renamed or deleted, the next use gives [`Error::Changed`]. When it is a folder around it that
+/// gets another name or place, it goes on as before. Only a file that takes its entries with the same name and the same
+/// date of creation, to two seconds, cannot be told from it.
 #[derive(Clone)]
 pub struct File {
     span: Span,
@@ -319,14 +320,23 @@ impl<B: Blocks> Storage<B> {
         let size = end.max(file.size);
         check_size(shape, size)?;
 
-        // First the room that the file has after its last byte, which nobody reads yet, and then new clusters.
-        let has = shape.clusters_for(file.size);
-        let (mut last, mut near) = (0, self.near);
+        // First the room that the file has after its last byte, which nobody reads yet, and then new clusters. A file of
+        // FAT can have more of that than its size says, as after a power cut.
+        let mut has = shape.clusters_for(file.size).max(u32::from(file.chain.first != 0));
+        let mut last = 0;
         if has > 0 {
             let start = u64::from(has - 1) * shape.cluster();
             let mut place = file.at;
             self.run(shape, file.chain, &mut place, start, 1).await?;
-            (last, near) = (place.cluster, place.cluster + 1);
+            last = place.cluster;
+        }
+        while file.chain.count == Chain::ALL
+            && u64::from(has) * shape.cluster() < size
+            && let Link::To(next) = self.link(shape, last).await?
+            && shape.has(next)
+            && self.link(shape, next).await? != Link::Free
+        {
+            (last, has) = (next, has + 1);
         }
         let mut place = file.valid;
         let room = u64::from(has) * shape.cluster();
@@ -336,7 +346,7 @@ impl<B: Blocks> Storage<B> {
                 let (block, left) = if place < room {
                     self.run(shape, file.chain, &mut file.at, place, part.len()).await?
                 } else {
-                    self.new_room(shape, near, place - room, part.len()).await?
+                    self.new_room(shape, last, place - room, part.len()).await?
                 };
                 let left = if place < room { left.min(room - place) } else { left };
                 let (now, rest) = part.split(left);
@@ -345,34 +355,26 @@ impl<B: Blocks> Storage<B> {
                 part = rest;
             }
         }
-        // A file of FAT can have more clusters than it uses. When new ones come, those are given back.
-        let (mut chain, mut spare) = (file.chain, Chain::NONE);
-        if !shape.is_exfat() && !self.loose.is_empty() {
-            if has == 0 {
-                (chain, spare) = (Chain::NONE, file.chain);
-            } else if let Link::To(next) = self.link(shape, last).await? {
-                spare = Chain::linked(next);
-            }
-        }
-        let chain = self.attach(shape, chain, last).await?;
+        let chain = self.attach(shape, file.chain, last).await?;
         self.plan_place(&file.span, chain, size, end, true).await?;
-        self.decide(spare)?;
+        self.decide(Chain::NONE)?;
         (file.chain, file.size, file.valid) = (chain, size, end);
         Ok(bytes.len())
     }
 
-    /// Room at a place of the loose clusters, which takes more of them when the place is after the last one.
+    /// Room at a place of the loose clusters, which takes more of them when the place is after the last one. `last` is
+    /// as in [`Storage::take`].
     pub(crate) async fn new_room(
         &mut self,
         shape: &Shape,
-        near: u32,
+        last: u32,
         at: u64,
         wanted: u64,
     ) -> Result<(u32, u64), Error> {
         let number = (at / shape.cluster()) as u32;
         if number >= self.loose.chain.count {
             let more = shape.clusters_for(at + wanted) - self.loose.chain.count;
-            let (first, count) = self.take(shape, near, more).await?;
+            let (first, count) = self.take(shape, last, more).await?;
             return Ok((shape.block_of(first), u64::from(count) * shape.cluster()));
         }
         // It is in the last cluster that was taken, or a dropped call left more than it used.
@@ -410,10 +412,18 @@ impl<B: Blocks> Storage<B> {
         } else {
             let start = u64::from(keeps - 1) * shape.cluster();
             self.run(shape, chain, &mut file.at, start, 1).await?;
-            if let Some(next) = self.after(shape, chain, file.at.cluster, keeps - 1).await? {
-                cut = Some(file.at.cluster);
-                let count = if chain.count == Chain::ALL { Chain::ALL } else { chain.count - keeps };
-                spare = Chain { first: next, count, solid: false };
+            let (mut last, mut number) = (file.at.cluster, keeps);
+            while number <= shape.clusters
+                && let Some(next) = self.after(shape, chain, last, number - 1).await?
+            {
+                if shape.can_lead(last, next) {
+                    cut = Some(last);
+                    let count = if chain.count == Chain::ALL { Chain::ALL } else { chain.count - number };
+                    spare = Chain { first: next, count, solid: false };
+                    break;
+                }
+                // The file keeps this one too, for when it grows again.
+                (last, number) = (next, number + 1);
             }
             if chain.count != Chain::ALL {
                 chain.count = keeps;

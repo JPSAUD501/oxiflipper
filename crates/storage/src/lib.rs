@@ -53,7 +53,8 @@ pub enum Error {
     Unknown,
     /// What the card says about its files makes no sense.
     Corrupt,
-    /// There is no room on the card, for this or for the hidden file that keeps a change whole.
+    /// There is no room on the card, for this or for the hidden file that keeps a change whole. A nearly full card of
+    /// FAT12 can also say it of a file or folder that cannot grow into the clusters that are left.
     Full,
     /// The folder has as many files as it can have. The root of a small card has the lowest limit, and when that is
     /// where the hidden file finds no room, this can come from a change in any folder.

@@ -15,8 +15,9 @@
 //! a plan is first written to a block of its own, in a hidden file of the root, where the next mount finds it. It
 //! completes the plan only if that one block, the turn, was written. Before it, the plan changed nothing for anyone,
 //! so another device may have used its clusters for something else, or deleted the folder that it is about. After it,
-//! they are in use by the change itself. A card that is full can have no room for the hidden file, and then such a
-//! plan is refused.
+//! they are in use by the change itself. So the turn is always in a folder, in the entries that lead to the clusters,
+//! and it is a block that comes out different: one that stays the same cannot tell whether it was written. A card that
+//! is full can have no room for the hidden file, and then such a plan is refused.
 
 use crate::{
     Error, Storage,
@@ -243,17 +244,19 @@ impl<B: Blocks> Storage<B> {
     pub(crate) async fn settle(&mut self) -> Result<(), Error> {
         let shape = self.shape.ok_or(Error::Gone)?;
         if self.plan.stage == Stage::Decided {
-            if let Some(note) = self.note.ok().filter(|_| self.plan.needs_note()) {
+            if self.plan.needs_note() {
                 self.sum_up(shape.serial).await?;
-                if let Err(fault) = self.card.write(note, core::slice::from_ref(&self.plan.block)).await {
-                    if fault == Fault::Damaged {
-                        // Nothing of the change is on the card yet, so it is as if it was never made.
-                        self.plan.clear();
-                        (self.freeing, self.note) = (Freeing::NOTHING, Err(Error::NoLog));
-                        self.changes = self.changes.wrapping_add(1);
-                    }
-                    return Err(fault.into());
+            }
+            if let Some(note) = self.note.ok().filter(|_| self.plan.needs_note())
+                && let Err(fault) = self.card.write(note, core::slice::from_ref(&self.plan.block)).await
+            {
+                if fault == Fault::Damaged {
+                    // Nothing of the change is on the card yet, so it is as if it was never made.
+                    self.plan.clear();
+                    (self.freeing, self.note) = (Freeing::NOTHING, Err(Error::NoLog));
+                    self.changes = self.changes.wrapping_add(1);
                 }
+                return Err(fault.into());
             }
             self.loose = Loose::NOTHING;
             self.plan.stage = Stage::Safe;
@@ -281,7 +284,8 @@ impl<B: Blocks> Storage<B> {
         self.free_all(&shape).await
     }
 
-    /// Notes what each block has now and what it will have, so that a mount can tell whether the plan still fits.
+    /// Notes what each block has now and what it will have, so that a mount can tell whether the plan still fits. This
+    /// is also when it shows which block is the turn.
     async fn sum_up(&mut self, serial: u32) -> Result<(), Error> {
         let (mut next, mut number) = (HEAD, 0);
         while let Some(write) = self.plan.at(next) {
@@ -293,6 +297,9 @@ impl<B: Blocks> Storage<B> {
             let before = self.plan.sum(next, end, here);
             self.plan.change(next, end, write.block, here);
             let after = self.plan.sum(next, end, here);
+            if self.plan.turn == Some(number) && before == after {
+                self.plan.turn = Some(number + 1);
+            }
             next = end;
             let sums = self.plan.sums(number);
             sums[..4].copy_from_slice(&before.to_le_bytes());

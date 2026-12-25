@@ -8,6 +8,9 @@ use crate::{
     shape::{Chain, Shape, System, long, word},
 };
 
+/// The numbers from here on end a chain of FAT12.
+const END_12: u32 = 0xff8;
+
 /// What the table says about a cluster.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Link {
@@ -26,8 +29,21 @@ impl Shape {
         }
     }
 
+    /// A cell of FAT12 can lie across two blocks, and one of them is written first.
+    fn is_split(&self, cluster: u32) -> bool {
+        self.system == System::Fat12 && self.cell(cluster) as usize % BLOCK == BLOCK - 1
+    }
+
+    /// Whether the last cluster of a chain can get this one after it, or lose it again, without leading anywhere else
+    /// on the way. [`Storage::plan_link`] writes a split cell so that its top is that of an end until both halves are
+    /// there. So with the right low digits in the next cluster, half a link is an end for every system.
+    pub(crate) fn can_lead(&self, last: u32, next: u32) -> bool {
+        let low = if last.is_multiple_of(2) { 0x0ff } else { 0x00f };
+        !self.is_split(last) || next | !low & 0xfff >= END_12
+    }
+
     /// The bytes of a cluster in the table: which of their bits are its own, and what they get.
-    fn cell_bytes(&self, cluster: u32, link: Link) -> impl Iterator<Item = (u32, u8, u8)> + use<> {
+    fn cell_bytes(&self, cluster: u32, link: Link) -> impl DoubleEndedIterator<Item = (u32, u8, u8)> + use<> {
         let to = match link {
             Link::Free => 0,
             Link::To(next) => next,
@@ -112,7 +128,7 @@ impl<B: Blocks> Storage<B> {
                     self.cache.get(slot)[0]
                 };
                 let both = low | u32::from(high) << 8;
-                (if cluster.is_multiple_of(2) { both & 0xfff } else { both >> 4 }, 0xff8)
+                (if cluster.is_multiple_of(2) { both & 0xfff } else { both >> 4 }, END_12)
             }
             System::Fat16 => (word(here, in_block), 0xfff8),
             System::Fat32 => (long(here, in_block) & 0x0fff_ffff, 0x0fff_fff8),
@@ -179,20 +195,18 @@ impl<B: Blocks> Storage<B> {
         Ok(())
     }
 
-    /// Adds to the plan that a cluster leads somewhere else, in every table.
+    /// Adds to the plan that the end of a chain leads to a cluster, or that a chain now ends here, in every table. It is
+    /// one of those that [`Shape::can_lead`] allows.
     pub(crate) async fn plan_link(&mut self, shape: &Shape, cluster: u32, link: Link) -> Result<(), Error> {
-        // A cell of FAT12 can be in two blocks, and half of it leads anywhere.
-        let is_split = shape.system == System::Fat12 && shape.cell(cluster) as usize % BLOCK == BLOCK - 1;
         for table in (0..shape.tables).rev() {
-            for (at, mask, to) in shape.cell_bytes(cluster, link) {
+            let mut bytes = shape.cell_bytes(cluster, link);
+            // An end comes with its top first, and goes with its top last.
+            while let Some((at, mask, to)) = if link == Link::End { bytes.next_back() } else { bytes.next() } {
                 let block = shape.table + table * shape.table_length + at / BLOCK as u32;
                 let in_block = at as usize % BLOCK;
                 let slot = self.cache.load(&mut self.card, block).await?;
                 let byte = self.cache.get(slot)[in_block] & !mask | to;
                 self.plan.write(block, in_block, &[byte])?;
-                if is_split && table == 0 {
-                    self.plan.turns_here();
-                }
             }
         }
         Ok(())
@@ -226,8 +240,8 @@ impl<B: Blocks> Storage<B> {
         Ok(self.cache.get(slot)[bit / 8 % BLOCK] & 1 << (bit % 8) == 0)
     }
 
-    /// Free clusters in a row, up to as many as are wanted, from the first ones after `near`.
-    async fn find_free(&mut self, shape: &Shape, near: u32, wanted: u32) -> Result<(u32, u32), Error> {
+    /// Free clusters in a row, up to as many as are wanted, from the first ones after `near` that `last` can lead to.
+    async fn find_free(&mut self, shape: &Shape, near: u32, last: u32, wanted: u32) -> Result<(u32, u32), Error> {
         if self.is_full {
             return Err(Error::Full);
         }
@@ -238,7 +252,8 @@ impl<B: Blocks> Storage<B> {
             if starts_over && run.is_some() {
                 break;
             }
-            if self.is_free(shape, cluster).await? {
+            let fits = run.is_some() || shape.can_lead(last, cluster);
+            if fits && self.is_free(shape, cluster).await? {
                 let (_, count) = run.get_or_insert((cluster, 0));
                 *count += 1;
                 if *count == wanted {
@@ -248,17 +263,23 @@ impl<B: Blocks> Storage<B> {
                 break;
             }
         }
-        self.is_full = run.is_none();
+        self.is_full = run.is_none() && !shape.is_split(last);
         run.ok_or(Error::Full)
     }
 
-    /// Takes free clusters in a row, at most as many as are wanted, and hangs them on what is loose. What is loose
-    /// is given back by itself if nothing comes of it.
-    pub(crate) async fn take(&mut self, shape: &Shape, near: u32, wanted: u32) -> Result<(u32, u32), Error> {
+    /// Takes free clusters in a row, at most as many as are wanted, and hangs them on what is loose. The first ones are
+    /// for after `last`, or for something new when that is 0. What is loose is given back by itself if nothing comes of
+    /// it.
+    pub(crate) async fn take(&mut self, shape: &Shape, last: u32, wanted: u32) -> Result<(u32, u32), Error> {
         self.hide_count(shape).await?;
         self.mend(shape).await?;
-        let near = if self.loose.last == 0 { near } else { self.loose.last + 1 };
-        let (first, count) = self.find_free(shape, near, wanted).await?;
+        let (near, leads) = match (self.loose.last, last) {
+            (0, 0) => (self.near, 0),
+            (0, last) => (last + 1, last),
+            // Nobody sees what is loose, so its own links can go through anything.
+            (loose, _) => (loose + 1, 0),
+        };
+        let (first, count) = self.find_free(shape, near, leads, wanted).await?;
         self.loose.taking = Some((first, count));
         self.free = self.free.map(|free| free.saturating_sub(count));
         let Loose { chain, last, .. } = self.loose;

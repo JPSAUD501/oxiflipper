@@ -349,6 +349,13 @@ fn a_dropped_call_was_made_or_was_not() {
     }
 }
 
+/// What a card has for someone who knows nothing of the hidden file. `None` when a change is halfway for them.
+fn for_others(cut: &Image) -> Option<View> {
+    let mut image = cut.clone();
+    image.blocks.retain(|_, block| !block.starts_with(b"OXI1"));
+    look(&image).ok().map(|look| look.view)
+}
+
 #[test]
 fn a_power_cut_leaves_what_was_or_what_is_to_be() {
     for (name, image) in cards() {
@@ -364,10 +371,11 @@ fn a_power_cut_leaves_what_was_or_what_is_to_be() {
                 }
                 assert_eq!(run(files.stat("keep.txt")), Err(Error::Gone));
                 ram.heal();
+                let has_begun = for_others(&ram.image()).is_none_or(|view| view != before);
                 let (ram, mut files) = mounted_after_a_drop(ram.image(), writes * 5 % 31);
                 run(files.rest()).unwrap();
                 let look = look(&ram.image()).unwrap_or_else(|error| panic!("{name} {change:?} cut {writes}: {error}"));
-                let fits = look.view == after || look.view == before;
+                let fits = has_begun && look.view == after || look.view == before;
                 assert!(fits, "{name} {change:?} cut {writes}: {}", apart(&look.view, &before));
             }
         }
@@ -692,33 +700,57 @@ fn a_mount_does_not_undo_what_another_device_did() {
     assert!(waited > 0);
 }
 
-/// Files with something that changes in one go but lies across two blocks: on exFAT what says where a file is, and on
-/// FAT12 the link of its last cluster.
+/// Files of exFAT that have the entries that say where they are in two blocks.
 fn cards_with_a_seam() -> Vec<(String, Image, String)> {
     let mut all = vec![];
     for (name, image) in cards().filter(|(name, _)| *name == "fat12" || name.contains("exfat")) {
         let (ram, mut files) = mounted(image);
-        if name == "fat12" {
-            // The cell of cluster 341 has the last byte of the first block of the table, and one of the next.
-            let table = u32::from(ram.image().get(0)[14]);
-            run(save(&mut files, "dir/long", b"")).unwrap();
-            while ram.image().get(table)[511] < 0xf0 || ram.image().get(table + 1)[0] != 0xff {
-                let mut file = run(files.open("dir/long")).unwrap();
-                let size = file.size();
-                run(files.write(&mut file, size, &text(1, 512))).unwrap();
-            }
-            run(files.unmount()).unwrap();
-            all.push((name.into(), ram.image(), "dir/long".into()));
-            continue;
-        }
-        // Each takes three entries, so one of these is at the end of a block of 16.
+        // On exFAT each takes three entries, so one of these is at the end of a block of 16.
         for number in 0..16 {
             run(save(&mut files, &format!("empty/n{number}"), &text(1, 3000))).unwrap();
         }
         run(files.unmount()).unwrap();
+        if name.contains("exfat") {
+            all.push((name.into(), one_that_looks_the_same(&ram.image()), "empty/n5".into()));
+        }
         all.extend((0..16).map(|number| (name.into(), ram.image(), format!("empty/n{number}"))));
     }
     all
+}
+
+/// The first of the two blocks has a sum of 16 bits and a date. Here both stay the same when `last.txt` takes the place
+/// of `empty/n5`, so that block cannot tell whether it was written.
+fn one_that_looks_the_same(image: &Image) -> Image {
+    let is_first = |at: u32| {
+        let next = image.get(at + 1);
+        image.get(at)[480] == 0x85 && has_letters(next[32..64].try_into().unwrap(), "n5")
+    };
+    let block = image.blocks.keys().copied().find(|&at| is_first(at)).unwrap();
+    let first = |image: &Image| -> [u8; 32] { image.get(block)[480..].try_into().unwrap() };
+    for filler in 0..100 {
+        let with = |length| {
+            let (ram, mut files) = mounted(image.clone());
+            run(save(&mut files, "filler", &text(5, 1 + filler * 4096))).unwrap();
+            run(save(&mut files, "last.txt", &text(10, length))).unwrap();
+            run(files.unmount()).unwrap();
+            ram.image()
+        };
+        let (ram, mut files) = mounted(with(1000));
+        run(files.replace("last.txt", "empty/n5")).unwrap();
+        let mut set = vec![first(&ram.image())];
+        set.extend(&ram.image().get(block + 1).as_chunks().0[..2]);
+        let length = (1000..3000usize).find(|length| {
+            for at in [8, 24] {
+                set[1][at..at + 8].copy_from_slice(&length.to_le_bytes());
+            }
+            sign(&mut set);
+            set[0] == first(image)
+        });
+        if let Some(length) = length {
+            return with(length);
+        }
+    }
+    panic!("no length gives the same sum");
 }
 
 /// What a computer does with clusters that no file has: it makes one of them.
@@ -784,10 +816,12 @@ fn a_change_across_two_blocks_is_whole_after_a_cut() {
                 }
                 let mut cut = ram.image();
                 let when = format!("{name}, {path}, {turn}, cut {writes}");
+                let has_begun = for_others(&cut).is_none_or(|view| view != before);
                 let (ram, mut files) = mounted(cut.clone());
                 run(files.rest()).unwrap();
                 let look = look(&ram.image()).unwrap_or_else(|error| panic!("{when}: {error}"));
-                assert!(look.view == before || look.view == after, "{when}: {}", apart(&look.view, &before));
+                let fits = has_begun && look.view == after || look.view == before;
+                assert!(fits, "{when}: {}", apart(&look.view, &before));
 
                 let Some(note) = waiting(&cut) else { continue };
                 waited.insert(name.clone());
@@ -822,6 +856,121 @@ fn a_change_across_two_blocks_is_whole_after_a_cut() {
         }
     }
     assert!(waited.len() == 3 && given > 0);
+}
+
+/// The clusters of `dir/long`, or how the table of FAT12 ends them.
+fn clusters_of_long(image: &Image) -> Vec<u32> {
+    let entry =
+        image.blocks.values().flat_map(|block| block.as_chunks::<32>().0).find(|it| it.starts_with(b"LONG    "));
+    let mut all = vec![entry.map_or(0, |entry| u32::from(entry[26]) | u32::from(entry[27]) << 8)];
+    while let Some(&last) = all.last().filter(|last| (2..0xff8).contains(*last)) {
+        let byte = |at: u32| u32::from(image.get(1 + at / 512)[at as usize % 512]);
+        let at = last * 3 / 2;
+        all.push((byte(at) | byte(at + 1) << 8) >> (last % 2 * 4) & 0xfff);
+    }
+    all
+}
+
+/// The FAT12 card with a file `dir/long` that ends in a cluster, and how long it is.
+fn card_with_a_long_file(until: u32) -> (Ram, Files, usize) {
+    let start = |clusters: u32| {
+        let length = 512 * clusters as usize;
+        let (ram, mut files) = mounted(cards().next().unwrap().1);
+        run(files.make_folder("dir/folder")).unwrap();
+        run(save(&mut files, "dir/long", &text(1, length))).unwrap();
+        (ram, files, length)
+    };
+    let last = |ram: &Ram| clusters_of_long(&ram.image()).into_iter().nth_back(1);
+    // From some point on, its clusters are in a row.
+    let some = start(200);
+    let (ram, files, length) = start(200 + until - last(&some.0).unwrap());
+    assert_eq!(last(&ram), Some(until));
+    (ram, files, length)
+}
+
+/// The number of a cluster of FAT12 can lie across two blocks of the table, and half of it must not lead anywhere. This
+/// looks at the card right after the cut, as any other device would, and never asks our mount.
+#[test]
+fn a_link_across_two_blocks_leads_nowhere_until_it_is_whole() {
+    // The first has four of its bits in the first block, and the other one eight.
+    for (split, others) in [341, 682].into_iter().flat_map(|split| (0..17).map(move |others| (split, others))) {
+        for turn in 0..4 {
+            // The folder is to have the cluster after the file, and one of the files goes on to the next in a row, which
+            // makes a link that cannot be cut.
+            let (ram, mut files, length) = match turn {
+                2 => card_with_a_long_file(split + 6),
+                3 => card_with_a_long_file(split - 1),
+                _ => card_with_a_long_file(split),
+            };
+            let length = if turn == 2 { length - 3072 } else { length };
+            let append = |files: &mut Files, bytes: usize| {
+                let mut file = run(files.open("dir/long"))?;
+                run(files.write(&mut file, length as u64, &text(3, bytes))).map(|_| ())
+            };
+            if turn == 3 {
+                (0..30).for_each(|n| _ = run(files.create(&format!("dir/folder/F{n}"))).unwrap());
+            }
+            run(save(&mut files, "others", &text(5, others * 512))).unwrap();
+            if turn == 1 {
+                append(&mut files, 3000).unwrap();
+            }
+            let make = |files: &mut Files| match turn {
+                0 => append(files, 3000),
+                1 => run(async {
+                    let mut file = files.open("dir/long").await?;
+                    files.shorten(&mut file, length as u64).await
+                }),
+                2 => {
+                    let mut file = run(files.open("dir/long"))?;
+                    run(files.shorten(&mut file, length as u64))?;
+                    append(files, 3000)
+                }
+                _ => run(files.create("dir/folder/one more")).map(|_| ()),
+            };
+            run(files.unmount()).unwrap();
+            let image = ram.image();
+            let mut states = vec![look(&image).unwrap().view];
+            let mut files = Storage::new(ram.clone());
+            run(files.mount()).unwrap();
+            make(&mut files).unwrap();
+            run(files.unmount()).unwrap();
+            states.push(clean(&ram, "whole").view);
+            if turn == 2 {
+                let mut between = states[0].clone();
+                between.insert("/dir/long".into(), Some(text(1, length)));
+                states.push(between);
+            }
+            for writes in 0.. {
+                let (ram, mut files) = mounted(image.clone());
+                ram.fail_after(writes, Fault::Gone);
+                if make(&mut files).is_ok() {
+                    break;
+                }
+                let when = format!("cluster {split}, {others} others, {turn}, cut {writes}");
+                assert!(waiting(&ram.image()).is_none(), "{when}: it needs no hidden file");
+                let look = look(&ram.image()).unwrap_or_else(|error| panic!("{when}: {error}"));
+                assert!(states.contains(&look.view), "{when}: {}", apart(&look.view, &states[0]));
+            }
+        }
+    }
+}
+
+/// When none of the clusters that are left can follow the last one, only what needs that is refused.
+#[test]
+fn a_file_that_cannot_grow_can_still_be_saved_again() {
+    let (ram, mut files, length) = card_with_a_long_file(682);
+    for (number, bytes) in [400_000, 30_000, 512].into_iter().flat_map(|bytes| (0..60).map(move |n| (n, bytes))) {
+        _ = run(save(&mut files, &format!("dir/{bytes} {number}"), &text(5, bytes)));
+    }
+    assert_eq!(run(files.space()).unwrap().free, 0);
+    run(files.delete("keep.txt")).unwrap();
+    let mut file = run(files.open("dir/long")).unwrap();
+    assert_eq!(run(files.write(&mut file, length as u64, b"more")), Err(Error::Full));
+    assert_eq!(run(files.read(&mut file, 0, &mut [0; 9])), Ok(9));
+    run(save(&mut files, "dir/new", &text(2, 5000))).unwrap();
+    assert_eq!(run(files.write(&mut file, length as u64, b"more")), Err(Error::Full));
+    run(files.rest()).unwrap();
+    assert_eq!(clean(&ram, "").view["/dir/long"], Some(text(1, length)));
 }
 
 #[test]
@@ -900,16 +1049,25 @@ fn a_hidden_file_on_a_broken_block_costs_nothing_else() {
 #[test]
 fn a_dropped_rest_leaves_no_count_that_gets_old() {
     let (_, image) = cards().find(|(name, _)| *name == "fat32").unwrap();
-    for polls in 0.. {
+    // Another one like it is a copy that nobody keeps up to date.
+    let at = *image.blocks.iter().find(|(_, block)| block.starts_with(b"RRaA")).unwrap().0;
+    let counted = |ram: &Ram| ram.image().get(at)[488..492] != [0xff; 4];
+    for (polls, way) in (0..14).flat_map(|polls| (0..4).map(move |way| (polls, way))) {
+        let when = format!("after {polls}, way {way}");
         let (ram, mut files) = mounted(image.clone());
         run(files.space()).unwrap();
         run(save(&mut files, "dir/one", &text(1, 3000))).unwrap();
-        let is_done = run_for(polls, files.rest()).is_some();
-        run(save(&mut files, "dir/two", &text(2, 20_000))).unwrap();
-        look(&ram.image()).unwrap_or_else(|error| panic!("after {polls}: {error}"));
-        if is_done {
-            break;
+        assert!(!counted(&ram));
+        _ = if way == 0 { run_for(polls, files.unmount()) } else { run_for(polls, files.rest()) };
+        if way == 1 {
+            run(files.rest()).unwrap();
+            assert!(counted(&ram), "{when}: the next one makes up for it");
         }
+        if way == 2 || files.system().is_none() {
+            run(files.mount()).unwrap();
+        }
+        run(save(&mut files, "dir/two", &text(2, 20_000))).unwrap();
+        look(&ram.image()).unwrap_or_else(|error| panic!("{when}: {error}"));
     }
 }
 

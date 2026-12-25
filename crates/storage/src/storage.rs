@@ -30,8 +30,7 @@ pub struct Storage<B> {
     pub(crate) freeing: Freeing,
     /// How many clusters are free, once someone counted them.
     pub(crate) free: Option<u32>,
-    /// The card itself can have a count of what is free, which has to go before the next change.
-    is_counted: bool,
+    count: Count,
     /// Where to look for free clusters first.
     pub(crate) near: u32,
     /// Someone looked for a free cluster everywhere, and there was none.
@@ -43,6 +42,15 @@ pub struct Storage<B> {
     /// The name of the entry that was read last.
     pub(crate) name: [u16; names::LONGEST_NAME + 1],
     pub(crate) now: Stamp,
+}
+
+/// What FAT32 itself says about how many clusters are free. It has to go before the next change.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Count {
+    Hidden,
+    /// A call was dropped while it was written.
+    Unsure,
+    Shown,
 }
 
 /// What there is to know about a file or a folder, besides its name.
@@ -102,7 +110,7 @@ impl<B: Blocks> Storage<B> {
             loose: Loose::NOTHING,
             freeing: Freeing::NOTHING,
             free: None,
-            is_counted: false,
+            count: Count::Hidden,
             near: 0,
             is_full: false,
             note: Err(Error::NotFound),
@@ -221,7 +229,7 @@ impl<B: Blocks> Storage<B> {
         self.cache.forget();
         self.plan.clear();
         (self.loose, self.freeing) = (Loose::NOTHING, Freeing::NOTHING);
-        (self.free, self.is_counted, self.near) = (None, false, 0);
+        (self.free, self.count, self.near) = (None, Count::Hidden, 0);
         (self.is_full, self.note) = (false, Err(Error::NotFound));
         self.changes = self.changes.wrapping_add(1);
     }
@@ -238,7 +246,7 @@ impl<B: Blocks> Storage<B> {
         let (free, near) = (long(here, 488), long(here, 492));
         self.near = near;
         if free <= shape.clusters {
-            self.is_counted = true;
+            self.count = Count::Shown;
             // A computer marks the card while it uses it. When it did not get to clean that up, the count is old.
             let slot = self.cache.load(&mut self.card, shape.table).await?;
             let was_left_well = long(self.cache.get(slot), 4) & 0x0c00_0000 == 0x0c00_0000;
@@ -249,15 +257,16 @@ impl<B: Blocks> Storage<B> {
 
     /// Takes the count of free clusters off the card before it stops being true. [`Storage::rest`] puts it back.
     pub(crate) async fn hide_count(&mut self, shape: &Shape) -> Result<(), Error> {
-        if self.is_counted {
+        if self.count != Count::Hidden {
             self.write_count(shape, u32::MAX).await?;
-            self.is_counted = false;
+            self.count = Count::Hidden;
         }
         Ok(())
     }
 
     async fn write_count(&mut self, shape: &Shape, free: u32) -> Result<(), Error> {
         let Some(at) = shape.count_at else { return Ok(()) };
+        self.count = Count::Unsure;
         let near = if shape.has(self.near) { self.near } else { u32::MAX };
         let slot = self.cache.load(&mut self.card, at).await?;
         let here = self.cache.change(slot);
@@ -286,12 +295,11 @@ impl<B: Blocks> Storage<B> {
         self.settle().await?;
         let shape = self.shape.ok_or(Error::Gone)?;
         if let Some(free) = self.free
-            && !self.is_counted
+            && self.count != Count::Shown
             && shape.count_at.is_some()
         {
-            // This comes first, because a call can be dropped when the count is on the card already.
-            self.is_counted = true;
             self.write_count(&shape, free).await?;
+            self.count = Count::Shown;
         }
         Ok(())
     }
@@ -348,7 +356,7 @@ impl<B: Blocks> Storage<B> {
     async fn make_note(&mut self, shape: &Shape) -> Result<(), Error> {
         let mut root = Folder::root(shape);
         let (span, short) = self.make_room(shape, &mut root, PLAN, None).await?;
-        let (cluster, _) = self.take(shape, self.near, 1).await?;
+        let (cluster, _) = self.take(shape, 0, 1).await?;
         let block = shape.block_of(cluster);
         self.cache.forget_blocks(block, 1);
         self.card.zero(block, 1).await?;
@@ -447,7 +455,7 @@ impl<B: Blocks> Storage<B> {
         names::check(name)?;
         let mut folder = self.folder(shape, folder, None).await?;
         let (span, short) = self.make_room(shape, &mut folder, name, None).await?;
-        let (cluster, _) = self.take(shape, self.near, 1).await?;
+        let (cluster, _) = self.take(shape, 0, 1).await?;
         self.zero_cluster(shape, cluster).await?;
         let (mut head, mut stream) = self.new_entry(shape, FOLDER);
         set_place(shape, &mut head, &mut stream, self.loose.chain, shape.cluster());

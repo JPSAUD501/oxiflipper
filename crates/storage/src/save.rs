@@ -81,7 +81,7 @@ impl<B: Blocks> Save<'_, B> {
                 self.size = size;
                 return Ok(());
             }
-            let (block, _) = self.storage.new_room(&self.shape, self.storage.near, at, BLOCK as u64).await?;
+            let (block, _) = self.storage.new_room(&self.shape, 0, at, BLOCK as u64).await?;
             self.storage.cache.forget_blocks(block, 1);
             self.storage.card.write(block, core::slice::from_ref(&self.rest)).await?;
             at += BLOCK as u64;
@@ -90,7 +90,7 @@ impl<B: Blocks> Save<'_, B> {
         let (mut whole, rest) = bytes.split_at(bytes.len() / BLOCK * BLOCK);
         while !whole.is_empty() {
             let wanted = whole.len() as u64;
-            let (block, left) = self.storage.new_room(&self.shape, self.storage.near, at, wanted).await?;
+            let (block, left) = self.storage.new_room(&self.shape, 0, at, wanted).await?;
             let count = whole.len().min(usize::try_from(left).unwrap_or(usize::MAX));
             let (now, others) = whole.split_at(count);
             self.storage.fill(block, 0, Bytes::These(now)).await?;
@@ -131,7 +131,7 @@ impl<B: Blocks> Save<'_, B> {
         let waiting = (self.size % BLOCK as u64) as usize;
         if waiting > 0 {
             let at = self.size - waiting as u64;
-            let (block, _) = storage.new_room(shape, storage.near, at, waiting as u64).await?;
+            let (block, _) = storage.new_room(shape, 0, at, waiting as u64).await?;
             storage.fill(block, 0, Bytes::These(&self.rest[..waiting])).await?;
         }
         storage.trim(shape, shape.clusters_for(self.size)).await?;
