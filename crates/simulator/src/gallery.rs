@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The design system's own pictures: its letters, its icons, and every kind of screen.
+
+use std::{error::Error, path::Path};
+
+use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Turn, Weight};
+use oxiflipper_gallery::{EXTREMES, Gallery, Pose, SCREENS};
+use oxiflipper_ui::Language;
+
+use crate::sheet::Sheet;
+
+/// Draws them, and refuses a screen with words that cannot be read.
+pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
+    for (language, suffix) in [(Language::English, "en"), (Language::Portuguese, "pt-BR")] {
+        for (turn, name, columns) in [(Turn::Landscape, "landscape", 4), (Turn::Portrait, "portrait", 8)] {
+            let draw_pose = |pose: &Pose| (pose.0, pose.1(Gallery::new(turn, language)).draw());
+            let screens = SCREENS.iter().map(draw_pose).collect::<Vec<_>>();
+            let extremes = EXTREMES.iter().map(|(name, moment, draw)| {
+                let mut frame = Frame::new();
+                draw(&mut Canvas::new(&mut frame, turn, *moment), language);
+                (*name, frame)
+            });
+            for (kind, frames) in [("", screens), ("extremes.", extremes.collect())] {
+                for (pose, frame) in &frames {
+                    check(&format!("{pose} in {name}, {suffix}"), frame, Fit::Shortened)?;
+                }
+                let frames = frames.into_iter().map(|(_, frame)| frame).collect::<Vec<_>>();
+                Sheet { scale: 3, columns, turn }.save(&frames, &folder.join(format!("{kind}{name}.{suffix}.png")))?;
+            }
+        }
+    }
+    let letters = REGULAR.map(|lines| letters(Weight::Regular, lines)).into_iter();
+    let frames = letters.chain(BOLD.map(|lines| self::letters(Weight::Bold, lines))).chain([icons()]);
+    let frames = frames.collect::<Vec<_>>();
+    for frame in &frames {
+        check("the letters", frame, Fit::Whole)?;
+    }
+    Sheet { scale: 4, columns: 2, turn: Turn::Landscape }.save(&frames, &folder.join("letters-and-icons.png"))
+}
+
+/// `worst` is how bad it may be.
+pub fn check(name: &str, frame: &Frame, worst: Fit) -> Result<(), Box<dyn Error>> {
+    if frame.fit() > worst { Err(format!("the words of {name} are {:?}", frame.fit()).into()) } else { Ok(()) }
+}
+
+const REGULAR: [[&str; 5]; 2] = [
+    ["ABCDEFGHIJKLMNOP", "QRSTUVWXYZ", "abcdefghijklmnopqrs", "tuvwxyz", "0123456789"],
+    [
+        "ÁÂÃÀ ÉÊ Í ÓÔÕ Ú Ç",
+        "áâãà éê í óôõ úü ç",
+        "!\"#$%&'()*+,-./:;<=>?",
+        "@[\\]^_`{|}~ ° • …",
+        "Garagem 433.92 MHz 23°",
+    ],
+];
+const BOLD: [[&str; 5]; 2] = [
+    ["ABCDEFGHIJKLMN", "OPQRSTUVWXYZ", "abcdefghijklmno", "pqrstuvwxyz", "0123456789"],
+    ["ÁÂÃÀ ÉÊ Í ÓÔÕ Ú", "áâãà éê í óôõ ú ç", "!\"#$%&'()*+,-./", ":;<=>?@[]^_{|}~", "Água Configurações"],
+];
+
+fn letters(weight: Weight, lines: [&str; 5]) -> Frame {
+    let mut frame = Frame::new();
+    let mut canvas = Canvas::new(&mut frame, Turn::Landscape, Moment::default());
+    for (line, row) in lines.into_iter().zip(0..) {
+        canvas.write(line, 2, 3 + row * 12, Align::Left, weight);
+    }
+    frame
+}
+
+fn icons() -> Frame {
+    let mut frame = Frame::new();
+    let mut canvas = Canvas::new(&mut frame, Turn::Landscape, Moment::default());
+    for (icon, at) in Icon::ALL.iter().zip(0..) {
+        canvas.draw(icon.drawing(), 1 + at % 12 * 10, 1 + at / 12 * 11);
+    }
+    for (icon, at) in [Icon::Gate, Icon::Badge, Icon::Card, Icon::Remote, Icon::Warning].iter().zip(0..) {
+        canvas.draw_large(icon.drawing(), 2 + at * 25, 46);
+    }
+    frame
+}

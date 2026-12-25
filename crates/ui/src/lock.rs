@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_design::{
+    Canvas, Key, Line, Touch,
+    system::{Lock, Passcode},
+};
+
+use crate::language::Text;
+
+/// How many steps a passcode has.
+const SHORTEST: usize = 4;
+const LONGEST: usize = 10;
+/// After this many wrong ones in a row, none is taken for a while, in milliseconds. It is twice as long each time, up to
+/// four minutes, so that nobody goes through all of them in an afternoon.
+const TRIES: u32 = 3;
+const WAIT: u32 = 30_000;
+const MOST_TIMES_LONGER: u32 = 3;
+/// How long the steps that were given stay without another one, in milliseconds.
+const PATIENCE: u32 = 10_000;
+
+/// The keys that open the device, in order.
+#[derive(Clone, Copy)]
+pub struct Code(Steps);
+
+/// The steps given so far. The places after them are `None`, so two are equal only when every step is.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+struct Steps([Option<Key>; LONGEST]);
+
+impl Steps {
+    fn count(&self) -> usize {
+        self.0.iter().flatten().count()
+    }
+
+    fn push(&mut self, key: Key) {
+        if let Some(place) = self.0.iter_mut().find(|step| step.is_none()) {
+            *place = Some(key);
+        }
+    }
+}
+
+impl Code {
+    /// Not with Back, which always leaves.
+    pub fn new(keys: &[Key]) -> Option<Self> {
+        let mut steps = Steps::default();
+        keys.iter().for_each(|key| steps.push(*key));
+        let is_code = (SHORTEST..=LONGEST).contains(&keys.len()) && !keys.contains(&Key::Back);
+        is_code.then_some(Self(steps))
+    }
+}
+
+/// What the device knows while it is locked.
+pub(crate) struct State<'a> {
+    pub time: &'a str,
+    /// Something came that the person has not seen.
+    pub is_waiting: bool,
+    /// For how long Back is down.
+    pub down_for: u32,
+}
+
+/// The device while it is locked. Only Back wakes it, so that nothing happens in a pocket. Without a passcode it has to be
+/// held, because one touch is not enough to be on purpose.
+#[derive(Default)]
+pub(crate) struct Locked {
+    /// What was given, once the passcode is asked for.
+    given: Option<Steps>,
+    /// When the last key was.
+    touched: u32,
+    wrong: u32,
+    /// Since when none is taken.
+    waiting: Option<u32>,
+}
+
+impl Locked {
+    /// Whether this touch opens the device.
+    pub fn touch(&mut self, touch: Touch, code: Option<&Code>, now: u32) -> bool {
+        let is_waiting = self.wait(now) > 0;
+        self.touched = now;
+        match (touch, &mut self.given, code) {
+            (Touch::Hold(Key::Back), None, None) => return true,
+            (Touch::Press(Key::Back) | Touch::Hold(Key::Back), None, Some(_)) => self.given = Some(Steps::default()),
+            (Touch::Press(Key::Back), Some(_), _) => self.given = None,
+            // A slow OK is a step like any other.
+            (Touch::Press(key) | Touch::Hold(key @ Key::Ok), Some(given), Some(Code(steps))) if !is_waiting => {
+                given.push(key);
+                if given == steps {
+                    return true;
+                }
+                if given.count() == steps.count() {
+                    *given = Steps::default();
+                    self.wrong += 1;
+                    self.waiting = self.wrong.is_multiple_of(TRIES).then_some(now);
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// Whether the person is giving the passcode.
+    pub const fn is_asking(&self) -> bool {
+        self.given.is_some()
+    }
+
+    /// A passcode that somebody began and left is not there for the next one to end.
+    pub fn tick(&mut self, now: u32) {
+        if self.wait(now) == 0 && now.wrapping_sub(self.touched) >= PATIENCE {
+            self.given = None;
+        }
+    }
+
+    /// For how long no passcode is taken yet, in milliseconds.
+    fn wait(&self, now: u32) -> u32 {
+        let wait = WAIT << (self.wrong / TRIES).saturating_sub(1).min(MOST_TIMES_LONGER);
+        self.waiting.map_or(0, |since| wait.saturating_sub(now.wrapping_sub(since)))
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>, text: &Text, code: Option<&Code>, state: &State<'_>, now: u32) {
+        let (Some(given), Some(Code(steps))) = (self.given, code) else {
+            let (hint, down_for) = if code.is_some() { (text.press_back, 0) } else { (text.hold_back, state.down_for) };
+            let note = if state.is_waiting { text.waiting } else { "" };
+            return Lock { time: state.time, note, hint, down_for }.draw(canvas);
+        };
+        let wait;
+        let hint = match self.wait(now) {
+            0 if self.wrong > 0 && given.count() == 0 => text.wrong,
+            0 => text.arrows_and_ok,
+            left => {
+                wait = Line::from_format(format_args!("{} {} s", text.wrong_wait, left.div_ceil(1000)));
+                wait.as_str()
+            }
+        };
+        Passcode { heading: text.passcode, length: steps.count(), given: given.count(), hint }.draw(canvas);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrong_passcodes_make_the_person_wait_and_the_right_one_opens() {
+        let right = [Key::Up, Key::Ok, Key::Down, Key::Left];
+        let code = Code::new(&right);
+        let mut locked = Locked::default();
+        let mut give = |keys: &[Key], now| keys.iter().any(|key| locked.touch(Touch::Press(*key), code.as_ref(), now));
+        assert!(!give(&right, 0), "nobody asked for it yet");
+        assert!(!give(&[Key::Back], 0));
+        for _ in 0..TRIES {
+            assert!(!give(&[Key::Up; 4], 0));
+        }
+        assert!(!give(&right, WAIT - 1));
+        for _ in 0..TRIES {
+            assert!(!give(&[Key::Up; 4], WAIT));
+        }
+        assert!(!give(&right, 3 * WAIT - 1));
+        assert!(give(&right, 3 * WAIT));
+    }
+
+    #[test]
+    fn a_passcode_that_was_left_has_to_begin_again() {
+        let code = Code::new(&[Key::Up, Key::Ok, Key::Down, Key::Left]);
+        let mut locked = Locked::default();
+        for key in [Key::Back, Key::Up, Key::Ok] {
+            locked.touch(Touch::Press(key), code.as_ref(), 0);
+        }
+        locked.tick(PATIENCE);
+        assert!(![Key::Down, Key::Left].iter().any(|key| locked.touch(Touch::Press(*key), code.as_ref(), PATIENCE)));
+    }
+}

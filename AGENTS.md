@@ -41,7 +41,8 @@ Read these instructions as good defaults. If one fights the task in front of you
 
 The most common defect is a change that works where it was tried and is missing everywhere else. Before you call something done, walk this list:
 
-- **Both languages.** English and Brazilian Portuguese, in [`language.rs`](crates/ui/src/language.rs). A sentence is translated whole, and has to fit the 20 characters of a line.
+- **Both languages.** English and Brazilian Portuguese, in [`language.rs`](crates/ui/src/language.rs). A sentence is translated whole, and has to fit whole in portrait too.
+- **Both ways to hold it.** Landscape and portrait, with the keys turned to match. A `View` gives both, and the picture proves it.
 - **The way back.** Back leaves every screen, and stops what the screen started.
 - **Nothing there, too much there, and gone wrong.** An empty list, a list longer than the display, a missing SD card, a card pulled out halfway.
 - **Simulator and firmware.** What a person sees lives in `crates/ui`, so both get it.
@@ -57,10 +58,10 @@ cargo clippy --all-targets -- --deny warnings   # everything but the firmware
 cargo test
 cargo firmware-lint                             # clippy for the chip
 cargo firmware                                  # links only if it fits beside the radio stack
-cargo screens && cargo brand                    # must leave no difference in git
+cargo screens && cargo gallery && cargo brand   # must leave no difference in git
 ```
 
-- **A change someone can see** is looked at. Run `cargo screens` and open the images in `docs/screens`, in both languages. Add a new screen to [the list](crates/simulator/src/main.rs).
+- **A change someone can see** is looked at. Run `cargo screens` and open the images in `docs/screens`, in both languages and both ways to hold it. Add a new screen to [the list](crates/simulator/src/main.rs). When a piece of the design system changes, run `cargo gallery` and look at [its sheets](docs/design/gallery) whole: a change to one piece reaches every screen.
 - **"It compiles" says nothing about the hardware.** When a change touches a pin, a clock, a bus or a radio and was not tried on a device, say so in the pull request.
 - **Size counts.** Say in the pull request how much a new dependency or protocol added to the firmware.
 
@@ -103,8 +104,10 @@ Most code changes need no change to the docs. Agents can read the code. But when
 
 ## Where code lives
 
-- `crates/ui` - every screen, the brand's drawings and both languages. Keys go in, frames come out. It knows no hardware.
-- `crates/simulator` - draws on a computer, with the same code: the screens in `docs/screens` and the files in `assets/brand`.
+- `crates/design` - the design system: letters, icons, every piece of a screen, what a touch of a key means, and the signals of light, vibration and sound. No dependencies.
+- `crates/ui` - every screen, in both languages, and the shell they all run in: keys and time go in, frames and signals come out. It knows no hardware.
+- `crates/gallery` - the pieces at work with made-up things, for what no real screen uses yet. When a real screen covers a piece, its made-up one goes.
+- `crates/simulator` - draws on a computer, with the same code: `docs/screens`, `docs/design/gallery` and `assets/brand`.
 - `firmware` - the device: display, keys, and the program that joins them to the UI. The only crate that knows the chip.
 - `scripts` - what is not Rust.
 

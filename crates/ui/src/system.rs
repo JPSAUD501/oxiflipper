@@ -1,22 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use embedded_graphics::{image::Image, prelude::*};
-
-use crate::{
-    brand, components,
-    frame::Frame,
-    language::{Language, Text},
+use oxiflipper_design::{
+    Action, Canvas, Content, Detail, Key, List, Message, Picture, Row, Touch, View, brand::MARK, step,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Key {
-    Up,
-    Down,
-    Left,
-    Right,
-    Ok,
-    Back,
-}
+use crate::{App, Change, Language, Nature, Settings};
 
 #[derive(Clone, Copy)]
 enum Screen {
@@ -29,82 +17,138 @@ enum Screen {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Entry {
     Language,
+    Grip,
     About,
 }
 
 impl Entry {
-    const ALL: [Self; 2] = [Self::Language, Self::About];
-
-    const fn name(self, text: &Text) -> &'static str {
-        match self {
-            Self::Language => text.language,
-            Self::About => text.about,
-        }
-    }
+    const ALL: [Self; 3] = [Self::Language, Self::Grip, Self::About];
 }
 
-/// What the person is looking at, and what each key does about it.
+/// The screens there are so far, and where the person is in them.
 pub struct System {
     screen: Screen,
-    language: Language,
 }
 
 impl System {
-    pub const fn new(language: Language) -> Self {
-        Self { screen: Screen::Home, language }
+    pub const fn new() -> Self {
+        Self { screen: Screen::Home }
     }
 
-    pub fn press(&mut self, key: Key) {
-        self.screen = match (self.screen, key) {
-            (Screen::Home, Key::Ok) => Screen::Menu { selected: Entry::Language },
-
-            (Screen::Menu { selected }, Key::Up | Key::Down) => {
-                Screen::Menu { selected: step(&Entry::ALL, selected, key) }
-            }
-            (Screen::Menu { selected: Entry::Language }, Key::Ok) => Screen::Language { selected: self.language },
-            (Screen::Menu { selected: Entry::About }, Key::Ok) => Screen::About,
-            (Screen::Menu { .. }, Key::Back) => Screen::Home,
-
-            (Screen::Language { selected }, Key::Up | Key::Down) => {
-                Screen::Language { selected: step(&Language::ALL, selected, key) }
-            }
-            (Screen::Language { selected }, Key::Ok) => {
-                self.language = selected;
-                Screen::Menu { selected: Entry::Language }
-            }
-            (Screen::Language { .. }, Key::Back) => Screen::Menu { selected: Entry::Language },
-
-            (Screen::About, Key::Back) => Screen::Menu { selected: Entry::About },
-
-            (screen, _) => screen,
+    fn back(&mut self) -> Change {
+        self.screen = match self.screen {
+            Screen::Home | Screen::Menu { .. } => Screen::Home,
+            Screen::Language { .. } => Screen::Menu { selected: Entry::Language },
+            Screen::About => Screen::Menu { selected: Entry::About },
         };
+        Change::Returned
+    }
+}
+
+impl Default for System {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl App for System {
+    fn nature(&self) -> Nature {
+        Nature::STILL
     }
 
-    pub fn draw(&self) -> Frame {
-        let mut frame = Frame::new();
-        let text = self.language.text();
-        match self.screen {
-            Screen::Home => {
-                let Ok(()) = Image::new(&brand::MARK, Point::new(10, 14)).draw(&mut frame);
-                let Ok(()) = Image::new(&brand::WORDMARK, Point::new(50, 23)).draw(&mut frame);
-                components::action(&mut frame, text.menu);
+    fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, _: u32) -> Change {
+        let next = match self.screen {
+            Screen::Home if is_ok => Screen::Menu { selected: Entry::Language },
+            Screen::Menu { selected } if is_ok => match selected {
+                Entry::Language => Screen::Language { selected: settings.language },
+                Entry::Grip => {
+                    settings.turn_with(Key::Ok);
+                    return Change::Moved;
+                }
+                Entry::About => Screen::About,
+            },
+            Screen::Language { selected } if is_ok => {
+                settings.language = selected;
+                return self.back();
             }
+            _ if touch == Touch::Press(Key::Back) => return self.back(),
             Screen::Menu { selected } => {
-                components::title(&mut frame, text.menu);
-                let names = Entry::ALL.iter().map(|entry| entry.name(text));
-                components::list(&mut frame, names, position(&Entry::ALL, selected));
+                // Only as the key goes down. One that stays down would turn the picture round and round.
+                if let (Entry::Grip, Touch::Press(key @ (Key::Left | Key::Right))) = (selected, touch) {
+                    settings.turn_with(key);
+                    return Change::Moved;
+                }
+                self.screen = Screen::Menu { selected: step_in(&Entry::ALL, selected, touch) };
+                return Change::Moved;
             }
             Screen::Language { selected } => {
-                components::title(&mut frame, text.language);
-                let names = Language::ALL.iter().map(|language| language.name());
-                components::list(&mut frame, names, position(&Language::ALL, selected));
+                self.screen = Screen::Language { selected: step_in(&Language::ALL, selected, touch) };
+                return Change::Moved;
+            }
+            Screen::Home | Screen::About => return Change::Stay,
+        };
+        self.screen = next;
+        Change::Opened
+    }
+
+    /// No screen here ends by itself.
+    fn end(&mut self) -> Change {
+        Change::Stay
+    }
+
+    /// No screen here does any work.
+    fn stop(&mut self) -> Change {
+        Change::Stay
+    }
+
+    fn home(&mut self) {
+        self.screen = Screen::Home;
+    }
+
+    fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {
+        let text = settings.language.text();
+        match self.screen {
+            // Until there are favorites to open on, home is the name of the firmware and the way to the menu.
+            Screen::Home => {
+                let picture = Picture::Large(&MARK);
+                let message = Message { picture, heading: "Oxiflipper", body: text.tagline, progress: None };
+                View { action: Some(Action::press(text.menu)), ..View::new("", Content::Message(message)) }
+                    .draw(canvas);
+            }
+            Screen::Menu { selected } => {
+                let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let open = Action::press(text.open);
+                    show(match Entry::ALL[index] {
+                        Entry::Language => Row::new(text.language, open).detail(Detail::More),
+                        Entry::Grip => Row::new(text.grip, Action::press(text.change))
+                            .detail(Detail::Choice(text.turn(settings.turn).into())),
+                        Entry::About => Row::new(text.about, open).detail(Detail::More),
+                    });
+                };
+                let selected = position(&Entry::ALL, selected);
+                let list = List { count: Entry::ALL.len(), selected, row: &row, empty: None };
+                View::new(text.menu, Content::List(list)).draw(canvas);
+            }
+            Screen::Language { selected } => {
+                let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let language = Language::ALL[index];
+                    let row = Row::new(language.name(), Action::press(text.use_it));
+                    show(row.detail(Detail::Chosen(language == settings.language)));
+                };
+                let selected = position(&Language::ALL, selected);
+                let list = List { count: Language::ALL.len(), selected, row: &row, empty: None };
+                View::new(text.language, Content::List(list)).draw(canvas);
             }
             Screen::About => {
-                components::title(&mut frame, text.about);
-                components::paragraph(&mut frame, &text.about_lines);
+                let message = Message {
+                    picture: Picture::Large(&MARK),
+                    heading: text.version,
+                    body: text.about_body,
+                    progress: None,
+                };
+                View::new(text.about, Content::Message(message)).draw(canvas);
             }
         }
-        frame
     }
 }
 
@@ -112,8 +156,6 @@ fn position<T: PartialEq>(items: &[T], item: T) -> usize {
     items.iter().position(|other| *other == item).unwrap_or(0)
 }
 
-/// The next item in the key's direction. A list goes round at its ends.
-fn step<T: Copy + PartialEq>(items: &[T], from: T, key: Key) -> T {
-    let distance = if key == Key::Up { items.len() - 1 } else { 1 };
-    items[(position(items, from) + distance) % items.len()]
+fn step_in<T: Copy + PartialEq>(items: &[T], from: T, touch: Touch) -> T {
+    items[step(position(items, from), items.len(), touch)]
 }

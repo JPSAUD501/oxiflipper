@@ -1,0 +1,719 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::fmt;
+
+use crate::{
+    Drawing, Icon,
+    action::{Action, Foot},
+    canvas::{Area, Canvas},
+    drawing,
+    frame::{Fit, Ink},
+    keyboard::{Commands, Keyboard},
+    letters::{Align, LINE, Label, Rule, Weight, fits},
+    line::Line,
+    list::List,
+    message::{Message, Question},
+    pad::Pad,
+    value::{Details, Dialing, Graph, Page, Value},
+};
+
+/// What a screen has to say. Where each piece goes is decided here, for each way to hold the device, so a screen or a
+/// mod never does it.
+#[derive(Clone, Copy)]
+pub struct View<'a> {
+    /// Empty when the content says it all, and then it gets the room.
+    pub title: Label<'a>,
+    pub tabs: Option<Tabs<'a>>,
+    pub status: Option<Status<'a>>,
+    pub content: Content<'a>,
+    /// What OK does. In a list each row says it, and this one is for while the list is empty.
+    pub action: Option<Action<'a>>,
+    /// What Back does, when it does more than go back: "Stops sending".
+    pub back: Option<&'a str>,
+    /// What Down opens: "Details", for all there is to know about the thing in the title, and all that can be done with it.
+    /// Only on a [`Content::Message`], a [`Content::Invite`] or a [`Content::Graph`], where Down does nothing else.
+    pub more: Option<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Content<'a> {
+    /// Things to choose from. A row that is a [`Name`](crate::Name) is what its own action acts on.
+    List(List<'a>),
+    /// What can be done with the thing in the title, or the buttons of its remote. All of it acts on that thing, whatever the
+    /// rows say, so its name has to be read first.
+    Menu(List<'a>),
+    Message(Message<'a>),
+    /// How to use what is in the title: "Hold OK". While a long name goes by OK does nothing yet, so the words come after it.
+    Invite(Message<'a>),
+    Question(Question<'a>),
+    Pad(Pad<'a>),
+    Value(Value<'a>),
+    Dial(Dialing<'a>),
+    Details(Details<'a>),
+    Page(Page<'a>),
+    Graph(Graph<'a>),
+    Keyboard {
+        keyboard: &'a Keyboard,
+        words: Commands<'a>,
+    },
+    /// Anything else, such as a game. It gets the whole display, and the way it is held.
+    Drawing(&'a dyn Fn(&mut Canvas<'_>)),
+}
+
+/// Places side by side, always in the same order. Left and Right go from one to the other.
+#[derive(Clone, Copy)]
+pub struct Tabs<'a> {
+    pub icons: &'a [Icon],
+    pub selected: usize,
+}
+
+#[derive(Clone, Copy)]
+pub struct Status<'a> {
+    pub time: &'a str,
+    /// From 0 to 100.
+    pub battery: u8,
+    pub charging: bool,
+    /// Nothing vibrates or sounds.
+    pub is_silent: bool,
+}
+
+/// It is this small so that the title keeps its room.
+const SILENT: Drawing = drawing!(
+    "...#...."
+    "..##...."
+    "####.#.#"
+    "####..#."
+    "####.#.#"
+    "..##...."
+    "...#...."
+);
+
+/// It has a clear edge of its own, and the charge shows on both sides of it.
+const BOLT: Drawing = drawing!(
+    "..#.."
+    ".##.."
+    "#####"
+    "..##."
+    "..#.."
+);
+
+impl<'a> View<'a> {
+    /// `title` is ours, or the [`Name`](crate::Name) of the thing the screen is about.
+    pub fn new(title: impl Into<Label<'a>>, content: Content<'a>) -> Self {
+        Self { title: title.into(), tabs: None, status: None, content, action: None, back: None, more: None }
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        if let Content::Drawing(draw) = self.content {
+            return draw(canvas);
+        }
+        let empty;
+        let content = match &self.content {
+            Content::List(List { count: 0, empty: Some(message), .. })
+            | Content::Menu(List { count: 0, empty: Some(message), .. }) => {
+                empty = Content::Message(*message);
+                &empty
+            }
+            content => content,
+        };
+        let portrait = canvas.is_portrait();
+        let mut area = canvas.area();
+        if let (Some(tabs), false) = (&self.tabs, portrait) {
+            let place = area.take_left(15);
+            tabs.draw(&mut canvas.part(place));
+            area.take_left(1);
+        }
+        let mut foot = Area::new(0, 0, 0, 0);
+        self.foot(content, portrait, &mut |part| foot = area.take_bottom(part.height(canvas)));
+        if portrait {
+            if let Some(status) = &self.status {
+                let place = area.take_top(11);
+                status.draw(&mut canvas.part(place));
+            }
+            if let Some(tabs) = &self.tabs {
+                let place = area.take_top(14);
+                tabs.draw(&mut canvas.part(place));
+            }
+        }
+        self.title(content, canvas, &mut area);
+        if self.more.is_some() && !matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_)) {
+            canvas.worsen(Fit::Broken);
+        }
+
+        let part = &mut canvas.part(area);
+        let is_target = self.action.is_some_and(|action| action.needs_name());
+        match content {
+            Content::List(list) | Content::Menu(list) => list.draw(part),
+            Content::Invite(message) if is_target && !part.can_offer_hold() => {
+                Message { heading: "", body: "", ..*message }.draw(part);
+            }
+            Content::Message(message) | Content::Invite(message) => message.draw(part),
+            Content::Question(question) => question.draw(part),
+            Content::Pad(pad) => pad.draw(part),
+            Content::Value(value) => value.draw(part),
+            Content::Dial(dialing) => dialing.draw(part),
+            Content::Details(details) => details.draw(part, is_target),
+            Content::Page(page) => page.draw(part, is_target),
+            Content::Graph(graph) => graph.draw(part),
+            Content::Keyboard { keyboard, words } => {
+                keyboard.draw(part, self.title.text, words);
+            }
+            Content::Drawing(_) => {}
+        }
+        // After the words, because what they look like decides what OK may do.
+        self.foot(content, portrait, &mut |part| part.draw(&mut canvas.part(foot)));
+    }
+
+    /// Gives the foot of this screen to whoever draws it.
+    fn foot(&self, content: &Content<'_>, portrait: bool, show: &mut dyn FnMut(Foot<'_>)) {
+        let state = match content {
+            Content::Value(value) => value.state,
+            Content::Dial(dialing) => dialing.note,
+            _ => "",
+        };
+        let list = content.list();
+        let has_rule = portrait || list.is_none();
+        let keeps_place = portrait && list.is_some_and(|list| list.selected().is_some());
+        let mut show = |action: Option<Action<'_>>| {
+            show(Foot { action, back: self.back, more: self.more, state, has_rule, keeps_place });
+        };
+        match list {
+            // In landscape the row itself says what OK does with it.
+            Some(_) if !portrait => show(None),
+            Some(list) => match list.selected() {
+                Some(selected) => (list.row)(selected, &mut |row| show(row.action)),
+                None => show(None),
+            },
+            None => show(self.action),
+        }
+    }
+
+    /// Writes the title at the top of the area, and leaves the rest of it.
+    fn title(&self, content: &Content<'_>, canvas: &mut Canvas<'_>, area: &mut Area) {
+        let portrait = canvas.is_portrait();
+        let list = content.list();
+        let is_menu = matches!(content, Content::Menu(_));
+        let mut has_own_name = false;
+        if let (Content::List(list), Some(selected)) = (content, list.and_then(List::selected)) {
+            (list.row)(selected, &mut |row| {
+                has_own_name = row.name.rule == Rule::Name;
+                // It may be done to the thing in the title, or to one of the others, and nothing says which.
+                if self.title.rule == Rule::Name
+                    && !has_own_name
+                    && row.action.is_some_and(|action| action.needs_name())
+                {
+                    canvas.worsen(Fit::Broken);
+                }
+            });
+        }
+        // What is done to a thing is the same from any list that has it.
+        if !has_own_name {
+            if self.title.rule == Rule::Name {
+                canvas.aim_at_name(self.title.text);
+            } else {
+                // Our own words may tick: "Playing 0:12". What cannot be taken back is still only done under the same ones.
+                canvas.aim_with_words(self.title.text);
+            }
+        }
+        canvas.name_screen(self.title.text);
+        if self.title.text.is_empty() && self.title.rule == Rule::Name {
+            canvas.worsen(Fit::Broken);
+        }
+        // In landscape the keyboard needs every row, and says what it is for in its field.
+        if self.title.text.is_empty() || (!portrait && matches!(content, Content::Keyboard { .. })) {
+            return;
+        }
+        let count = list.filter(|list| !portrait && self.status.is_none() && list.overflows(area.height - LINE));
+        let count =
+            count.and_then(|list| Some(Line::from_format(format_args!("{}/{}", list.selected()? + 1, list.count))));
+
+        let mut room = Area { height: 0, ..*area }.inset(2, 0);
+        if let (Some(status), false) = (&self.status, portrait) {
+            let place = Area { height: LINE, ..room.take_right(status.width()) };
+            status.draw(&mut canvas.part(place));
+        }
+        // The name of what everything here acts on comes before how many there are.
+        let has_room = |count: &Line| {
+            Weight::Bold.width(self.title.text) + 4 + Weight::Regular.width(count.as_str()) <= room.width
+        };
+        if let Some(count) = count.filter(|count| !is_menu || has_room(count)) {
+            canvas.write(count.as_str(), room.right(), room.y + 1, Align::Right, Weight::Regular);
+            room.take_right(Weight::Regular.width(count.as_str()) + 4);
+        }
+        // Where OK acts on the thing in the title, its name has the lines it needs. Any name typed here fits whole. Where it
+        // only says what goes on, the rest of the picture matters more.
+        let is_target = self.action.is_some_and(|action| action.needs_name());
+        let is_about_title = is_menu
+            || matches!(content, Content::Message(_) | Content::Invite(_) | Content::Details(_) | Content::Page(_));
+        let most = match (content, portrait) {
+            _ if is_menu => 2 + i32::from(portrait),
+            (_, false) if is_about_title => 2 + i32::from(is_target),
+            (_, true) if is_about_title => 3 + 3 * i32::from(is_target),
+            (_, false) => 1,
+            (_, true) => 2,
+        };
+        // Our words have to be whole, and a long name can go by, so it gets the lines that they leave.
+        let least = match content {
+            Content::Message(message) | Content::Invite(message) => message.least_height(area.width, portrait),
+            Content::Value(value) if portrait => value.least_height(area.width),
+            _ => 0,
+        };
+        let most = most.min((area.height - 2 - least) / LINE).max(1);
+        let weight = self.title.weight(room.width, most);
+        room.height = self.title.lines(room.width, weight).min(most) * LINE;
+        let align = if portrait && self.tabs.is_some() { Align::Center } else { Align::Left };
+        // The next screens may have less room for it than the row that opened them. Who read it there does not wait here.
+        let is_remote = matches!(content, Content::Pad(_) | Content::Value(Value { sends: true, .. }));
+        if is_about_title || is_remote || (is_target && list.is_none()) {
+            canvas.write_target(self.title, room, align, weight);
+        } else {
+            let shown = canvas.write_lines(self.title, room, align, weight);
+            // In a list it is the row that names what OK acts on.
+            if list.is_none() && !fits(self.title, room.width, shown, weight) {
+                canvas.cut_name();
+            }
+        }
+        area.take_top(room.height);
+        // Rows only fit whole right under the title. When they do not need to, there is a line between them.
+        let is_tight = !portrait && (self.tabs.is_some() || list.is_some_and(|list| list.overflows(area.height - 2)));
+        if !is_tight {
+            let line = area.take_top(2);
+            if self.tabs.is_none() {
+                canvas.part(line).rule(1);
+            }
+        }
+    }
+}
+
+impl<'a> Content<'a> {
+    fn list(&self) -> Option<&List<'a>> {
+        if let Self::List(list) | Self::Menu(list) = self { Some(list) } else { None }
+    }
+}
+
+impl Tabs<'_> {
+    fn draw(&self, canvas: &mut Canvas<'_>) {
+        let portrait = canvas.is_portrait();
+        let (width, height) = (canvas.width(), canvas.height());
+        let count = self.icons.len() as i32;
+        for (icon, at) in self.icons.iter().zip(0..) {
+            // The places share the length so that no dot is left at the end.
+            let place = if portrait {
+                Area::new(at * width / count, 0, (at + 1) * width / count - at * width / count, height - 1)
+            } else {
+                Area::new(0, at * height / count, width - 1, (at + 1) * height / count - at * height / count)
+            };
+            let middle = place.center(Icon::SIZE, Icon::SIZE);
+            canvas.draw(icon.drawing(), middle.x, middle.y);
+            if at as usize == self.selected {
+                canvas.fill(place, Ink::Flip);
+            }
+        }
+        let line = if portrait { Area::new(0, height - 1, width, 1) } else { Area::new(width - 1, 0, 1, height) };
+        canvas.fill(line, Ink::Dark);
+    }
+}
+
+impl Status<'_> {
+    /// Beside a title.
+    fn width(&self) -> i32 {
+        44 + if self.is_silent { SILENT.width() + 3 } else { 0 }
+    }
+
+    fn draw(&self, canvas: &mut Canvas<'_>) {
+        let right = canvas.width();
+        let battery = Area::new(right - 14, 1, 12, 7);
+        canvas.outline(battery);
+        canvas.fill(Area::new(battery.right(), 3, 1, 3), Ink::Dark);
+        // It looks empty when there is nearly nothing left.
+        let level = (8 * i32::from(self.battery.min(100)) + 50) / 100;
+        canvas.fill(Area::new(battery.x + 2, 3, level, 3), Ink::Dark);
+        if self.charging {
+            canvas.fill(Area::new(battery.x + 3, battery.y + 1, 6, 5), Ink::Clear);
+            canvas.draw(&BOLT, battery.x + 3, battery.y + 1);
+        }
+        let (x, align) = if canvas.is_portrait() { (2, Align::Left) } else { (battery.x - 3, Align::Right) };
+        canvas.write(self.time, x, 1, align, Weight::Regular);
+        if self.is_silent {
+            let time = Weight::Regular.width(self.time);
+            let x = if canvas.is_portrait() { battery.x - 3 } else { x - time - 4 } - SILENT.width();
+            canvas.draw(&SILENT, x, 1);
+        }
+    }
+}
+
+impl fmt::Debug for View<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("View").field("title", &self.title.text).finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Detail, Dial, Fact, Frame, Graph, Icon, Key, Meaning, Moment, Name, Picture, Progress, Row, Scroll, Touch, Turn,
+    };
+
+    /// A hold that fills says that something is on its way.
+    #[test]
+    fn a_hold_does_not_fill_while_ok_does_nothing() {
+        let name = "Controle do portão do estacionamento do prédio da avó, entrada de trás, lado esquerdo, cópia 2";
+        let list = List { count: 1, selected: 0, row: &|_, show| show(Row::of(Action::hold("Apagar"))), empty: None };
+        for turn in Turn::ALL {
+            let [before, after] = [0, 400].map(|ok_down_for| {
+                let mut frame = Frame::new();
+                let moment = Moment { ok_down_for, ..Moment::default() };
+                View::new(Name(name), Content::Menu(list)).draw(&mut Canvas::new(&mut frame, turn, moment));
+                frame
+            });
+            assert!(!after.offers(Touch::Hold(Key::Ok)) && before == after, "{turn:?}");
+        }
+    }
+
+    /// What the person reads is what they allow. When any of it changes, a key that is on its way is for something else.
+    /// Only [`Detail::News`] and what moves by itself, such as [`Progress`], say that they do not matter.
+    #[test]
+    fn a_held_ok_is_for_every_word_on_the_picture() {
+        const WORDS: usize = 4;
+        type Draw = fn(&mut Canvas<'_>, [&str; WORDS]);
+        const HOLD: Action<'static> = Action::hold("Permitir");
+        fn view<'a>(title: &'a str, content: Content<'a>) -> View<'a> {
+            View { action: Some(HOLD), ..View::new(title, content) }
+        }
+        // How many words each of them has.
+        let pieces: [(&str, usize, Draw); 10] = [
+            ("message", 3, |canvas, [title, heading, body, _]| {
+                let message = Message { picture: Picture::Icon(Icon::Card), heading, body, progress: None };
+                view(title, Content::Message(message)).draw(canvas);
+            }),
+            ("invite", 3, |canvas, [title, heading, body, _]| {
+                let message = Message { picture: Picture::Icon(Icon::Card), heading, body, progress: None };
+                view(title, Content::Invite(message)).draw(canvas);
+            }),
+            ("question", 2, |canvas, [title, thing, ..]| {
+                let question = Question { icon: Icon::Card, thing: Name(thing), answers: &[HOLD], selected: 0 };
+                View::new(title, Content::Question(question)).draw(canvas);
+            }),
+            ("value", 4, |canvas, [title, number, name, value]| {
+                let value = Value { number, facts: &[Fact::new(name, value)], state: "", sends: false, pressed: None };
+                view(title, Content::Value(value)).draw(canvas);
+            }),
+            ("dial", 3, |canvas, [title, number, unit, _]| {
+                view(title, Content::Dial(Dialing { dial: &Dial::new(number), unit, note: "" })).draw(canvas);
+            }),
+            ("details", 3, |canvas, [title, name, value, _]| {
+                let details = Details { facts: &[Fact::new(name, value)], scroll: &Scroll::default() };
+                view(title, Content::Details(details)).draw(canvas);
+            }),
+            ("page", 2, |canvas, [title, text, ..]| {
+                view(title, Content::Page(Page { text, scroll: &Scroll::default() })).draw(canvas);
+            }),
+            ("graph", 3, |canvas, [title, number, unit, _]| {
+                view(title, Content::Graph(Graph { number, unit, samples: &[], threshold: 45 })).draw(canvas);
+            }),
+            ("list", 3, |canvas, [title, name, detail, _]| {
+                let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    show(Row::new(name, HOLD).detail(Detail::Text(detail.into())));
+                };
+                View::new(title, Content::List(List { count: 1, selected: 0, row: &row, empty: None })).draw(canvas);
+            }),
+            ("menu", 3, |canvas, [title, name, detail, _]| {
+                let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    show(Row::new(name, HOLD).detail(Detail::Choice(detail.into())));
+                };
+                let list = List { count: 1, selected: 0, row: &row, empty: None };
+                View::new(Name(title), Content::Menu(list)).draw(canvas);
+            }),
+        ];
+        for (turn, (piece, count, draw)) in Turn::ALL.into_iter().flat_map(|turn| pieces.map(|piece| (turn, piece))) {
+            let meaning = |words| {
+                let mut frame = Frame::new();
+                draw(&mut Canvas::new(&mut frame, turn, Moment::default()), words);
+                assert!(frame.offers(Touch::Hold(Key::Ok)), "{turn:?} {piece}");
+                frame.meaning(Key::Ok)
+            };
+            // Digits are words as well, and a number can only have those.
+            let before = ["12"; WORDS];
+            for at in 0..count {
+                let mut after = before;
+                after[at] = "34";
+                assert!(meaning(after) != meaning(before), "{turn:?} {piece}: {at}");
+            }
+        }
+    }
+
+    /// Every remote has the same keys.
+    #[test]
+    fn an_arrow_says_which_remote_it_is_for() {
+        fn draw(title: Label<'_>, turn: Turn) -> Frame {
+            let facts = [Fact { sideways: true, ..Fact::new("Vento", "Forte") }];
+            let value = Value { number: "23°", facts: &facts, state: "", sends: true, pressed: None };
+            let mut frame = Frame::new();
+            let action = Some(Action::press("Mais"));
+            let canvas = &mut Canvas::new(&mut frame, turn, Moment::default());
+            View { action, ..View::new(title, Content::Value(value)) }.draw(canvas);
+            frame
+        }
+        for (turn, key) in Turn::ALL.into_iter().flat_map(|turn| [Key::Up, Key::Left].map(|key| (turn, key))) {
+            let [one, other] =
+                [Name("Ar da sala"), Name("Ar do quarto")].map(|name| draw(name.into(), turn).meaning(key));
+            assert!(one.is_some() && other.is_some() && one != other, "{turn:?}");
+            let number = |number, fact| {
+                let facts = [Fact::new(fact, "1 h")];
+                let value = Value { number, facts: &facts, state: "", sends: true, pressed: None };
+                let mut frame = Frame::new();
+                let action = Some(Action::press("Enviar").sends());
+                let canvas = &mut Canvas::new(&mut frame, turn, Moment::default());
+                View { action, ..View::new(Name("Ar da sala"), Content::Value(value)) }.draw(canvas);
+                [Key::Up, Key::Ok].map(|key| frame.meaning(key))
+            };
+            // The same key of the same remote, for the next degree and for something else.
+            let [up, ok] = number("23°", "Desligar em");
+            assert!(up.is_some() && up == number("24°", "Desligar em")[0], "{turn:?}");
+            assert!(up != number("01:00", "Desligar em")[0], "{turn:?}");
+            assert!(ok.is_some() && ok != number("23°", "Ligar em")[1], "{turn:?}");
+            let unnamed = draw("Ar da sala".into(), turn);
+            assert!(unnamed.fit() == Fit::Broken && !unnamed.sends(Touch::Press(key)), "{turn:?}");
+        }
+    }
+
+    /// Whoever waits for two long names sees how long that still is.
+    #[test]
+    fn the_wait_for_long_names_only_goes_forward() {
+        let long = "Controle_do_portao_da_garagem_do_condominio_da_Avenida_Brasil_10_".repeat(3);
+        let lengths = || (30..190).step_by(39);
+        for (turn, name, value) in Turn::ALL
+            .into_iter()
+            .flat_map(|turn| lengths().flat_map(move |name| lengths().map(move |value| (turn, name, value))))
+        {
+            let mut last = 0;
+            for age in (0..30_000).step_by(500) {
+                let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let row = Row::new(Name(&long[..name]), Action::hold("Apagar"));
+                    show(row.detail(Detail::Text(Name(&long[..value]).into())));
+                };
+                let mut frame = Frame::new();
+                let moment = Moment { age, ..Moment::default() };
+                let list = List { count: 3, selected: 0, row: &row, empty: None };
+                View::new("Tags", Content::List(list)).draw(&mut Canvas::new(&mut frame, turn, moment));
+                let passed = frame.name_passed().unwrap_or(100);
+                assert!(passed >= last, "{turn:?}: {name} and {value} after {age} ms");
+                last = passed;
+            }
+            assert_eq!(last, 100, "{turn:?}: {name} and {value}");
+        }
+    }
+
+    /// A key that went down for one number does not send another one.
+    #[test]
+    fn ok_is_for_the_value_that_was_there() {
+        const SEND: Action<'static> = Action::press("Enviar").sends();
+        fn meaning(turn: Turn, content: Content<'_>) -> Option<Meaning> {
+            let mut frame = Frame::new();
+            let action = content.list().is_none().then_some(SEND);
+            let view = View { action, ..View::new(Name("Portão"), content) };
+            view.draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
+            assert!(frame.sends(Touch::Press(Key::Ok)));
+            frame.meaning(Key::Ok)
+        }
+        for turn in Turn::ALL {
+            let dial =
+                |number| meaning(turn, Content::Dial(Dialing { dial: &Dial::new(number), unit: "MHz", note: "" }));
+            let graph =
+                |number| meaning(turn, Content::Graph(Graph { number, unit: "MHz", samples: &[], threshold: 45 }));
+            let row = |detail: Detail<'_>| {
+                let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::new("Modo", SEND).detail(detail));
+                meaning(turn, Content::Menu(List { count: 1, selected: 0, row: &row, empty: None }))
+            };
+            assert!(dial("433.920") != dial("315.000") && dial("433.920") == dial("433.920"), "{turn:?}");
+            assert!(graph("433.92") != graph("315.00"), "{turn:?}");
+            assert!(row(Detail::Choice("Frio".into())) != row(Detail::Choice("Quente".into())), "{turn:?}");
+            assert!(row(Detail::Switch(true)) != row(Detail::Switch(false)), "{turn:?}");
+        }
+    }
+
+    /// A mode and a fan may both be on automatic, and nobody can change them back without the arrows.
+    #[test]
+    fn no_value_takes_the_arrows_away() {
+        const VALUES: [&str; 6] = ["1", "Forte", "Quente", "Automático", "Desumidificar", "Ventilação forte do quarto"];
+        let names = ["Modo", "Vento", "Aletas"];
+        let ways = Turn::ALL.into_iter().flat_map(|turn| (1..=3).map(move |count| (turn, count)));
+        for ((turn, count), pick) in ways.flat_map(|way| (0..VALUES.len().pow(3)).map(move |pick| (way, pick))) {
+            for sideways in 0..count {
+                let facts = [0, 1, 2].map(|at| {
+                    let value = VALUES[pick / VALUES.len().pow(at as u32) % VALUES.len()];
+                    Fact { sideways: at == sideways, ..Fact::new(names[at], value) }
+                });
+                let value =
+                    Value { number: "23°", facts: &facts[..count], state: "Enviado", sends: true, pressed: None };
+                let action = Some(Action::press("Mais"));
+                let mut frame = Frame::new();
+                let canvas = &mut Canvas::new(&mut frame, turn, Moment::default());
+                View { action, ..View::new(Name("Ar do quarto"), Content::Value(value)) }.draw(canvas);
+                let sends = [Key::Up, Key::Down, Key::Left, Key::Right].map(|key| frame.sends(Touch::Press(key)));
+                assert!(sends == [true; 4], "{turn:?} {:?}", facts.map(|fact| fact.value));
+            }
+        }
+    }
+
+    /// Left and Right change it, and the person sees that they did.
+    #[test]
+    fn a_value_that_is_cut_still_shows_that_it_changed() {
+        let draw = |value: &str, turn| {
+            let facts = [
+                Fact::new("Modo", "Desumidificar"),
+                Fact { sideways: true, ..Fact::new("Ventilação", value) },
+                Fact::new("Aletas", "Para cima e para baixo"),
+            ];
+            let value = Value { number: "23°", facts: &facts, state: "Enviado", sends: true, pressed: None };
+            let mut frame = Frame::new();
+            let action = Some(Action::press("Mais"));
+            let canvas = &mut Canvas::new(&mut frame, turn, Moment::default());
+            View { action, ..View::new(Name("Ar do quarto"), Content::Value(value)) }.draw(canvas);
+            frame
+        };
+        let values = ["Automática 1", "Automática 2", "Automático, forte", "Automático, fraco", "Automático"];
+        for (turn, one) in Turn::ALL.into_iter().flat_map(|turn| (0..values.len()).map(move |one| (turn, one))) {
+            for other in 0..one {
+                let is_same = draw(values[one], turn).strips().eq(draw(values[other], turn).strips());
+                assert!(!is_same, "{turn:?}: {} and {}", values[one], values[other]);
+            }
+        }
+    }
+
+    /// A name and a value that change places are something else.
+    #[test]
+    fn the_name_is_not_the_value() {
+        let meaning = |name, value: &'static str| {
+            let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                show(Row::new(name, Action::press("Enviar").sends()).detail(Detail::Text(value.into())));
+            };
+            let mut frame = Frame::new();
+            let canvas = &mut Canvas::new(&mut frame, Turn::Landscape, Moment::default());
+            View::new("", Content::List(List { count: 1, selected: 0, row: &row, empty: None })).draw(canvas);
+            frame.meaning(Key::Ok)
+        };
+        assert!(meaning("Sala", "Quarto").is_some() && meaning("Sala", "Quarto") != meaning("Quarto", "Sala"));
+    }
+
+    /// The value of a row can come from anywhere, and it may be the only thing that says what is deleted.
+    #[test]
+    fn two_values_never_look_the_same_all_the_way_to_a_held_action() {
+        let long = |middle: &str| ["https://example.com/", &"abc".repeat(24), middle, &"def".repeat(24)].concat();
+        let pairs = [("Gate", "Gate "), ("東京", "京都"), (&*long("X"), &*long("Y"))];
+        for (turn, (one, other)) in Turn::ALL.into_iter().flat_map(|turn| pairs.map(|pair| (turn, pair))) {
+            let at = |value, age| {
+                let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    show(Row::new("NFC", Action::hold("Apagar")).detail(Detail::Text(Name(value).into())));
+                };
+                let mut frame = Frame::new();
+                let canvas = &mut Canvas::new(&mut frame, turn, Moment { age, ..Moment::default() });
+                View::new("Tags", Content::List(List { count: 1, selected: 0, row: &row, empty: None })).draw(canvas);
+                frame
+            };
+            let mut is_told = false;
+            for age in (0..60_000).step_by(100) {
+                let (one, other) = (at(one, age), at(other, age));
+                is_told |= !one.strips().eq(other.strips());
+                assert!(is_told || !one.offers(Touch::Hold(Key::Ok)), "{turn:?}: {age}");
+            }
+            assert!(is_told && at(one, 60_000).offers(Touch::Hold(Key::Ok)), "{turn:?}: {one}");
+        }
+    }
+
+    #[test]
+    fn a_long_name_and_a_long_value_leave_a_place_for_a_held_action() {
+        let long = "Controle_do_portao_da_garagem_do_condominio_da_Avenida_Brasil_10_".repeat(3);
+        for (turn, count) in Turn::ALL.into_iter().flat_map(|turn| [1, 6, 300].map(|count| (turn, count))) {
+            for (name, value) in
+                (1..190).step_by(9).flat_map(|name| (1..190).step_by(9).map(move |value| (name, value)))
+            {
+                let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let row = Row::new(Name(&long[..name]), Action::hold("Apagar"));
+                    show(row.detail(Detail::Text(Name(&long[..value]).into())));
+                };
+                let mut frame = Frame::new();
+                let moment = Moment { age: 60_000, ..Moment::default() };
+                let list = List { count, selected: 0, row: &row, empty: None };
+                View::new("Tags", Content::List(list)).draw(&mut Canvas::new(&mut frame, turn, moment));
+                assert!(frame.offers(Touch::Hold(Key::Ok)), "{turn:?}: {count} rows, {name} and {value}");
+            }
+        }
+    }
+
+    /// Two of these would look the same, and a mod may put them where only our words go.
+    #[test]
+    fn words_that_nobody_can_tell_apart_are_not_for_a_held_ok() {
+        type Draw = fn(&mut Canvas<'_>, &str);
+        const HOLD: Action<'static> = Action::hold("Gravar");
+        let pieces: [Draw; 4] = [
+            |canvas, title| {
+                let message = Message { picture: Picture::Icon(Icon::Card), heading: "A", body: "B", progress: None };
+                View { action: Some(HOLD), ..View::new(title, Content::Message(message)) }.draw(canvas);
+            },
+            |canvas, body| {
+                let message = Message { picture: Picture::Icon(Icon::Card), heading: "A", body, progress: None };
+                View { action: Some(HOLD), ..View::new("A", Content::Message(message)) }.draw(canvas);
+            },
+            |canvas, unit| {
+                let graph = Graph { number: "433.92", unit, samples: &[], threshold: 45 };
+                View { action: Some(HOLD), ..View::new("A", Content::Graph(graph)) }.draw(canvas);
+            },
+            |canvas, detail| {
+                let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    show(Row::new(Name("Office"), HOLD).detail(Detail::Text(detail.into())));
+                };
+                View::new("A", Content::List(List { count: 1, selected: 0, row: &row, empty: None })).draw(canvas);
+            },
+        ];
+        for (turn, (draw, at)) in
+            Turn::ALL.into_iter().flat_map(|turn| pieces.into_iter().zip(0..).map(move |piece| (turn, piece)))
+        {
+            for (words, is_clear) in [("Rede", true), ("東京", false), ("Rede ", false), ("A  B", false)] {
+                let mut frame = Frame::new();
+                draw(&mut Canvas::new(&mut frame, turn, Moment::default()), words);
+                assert_eq!(frame.offers(Touch::Hold(Key::Ok)), is_clear, "{turn:?} {at}: {words:?}");
+            }
+        }
+    }
+
+    /// Whoever writes a screen sees it with a short name.
+    #[test]
+    fn a_held_action_is_there_whatever_the_name_is() {
+        let message = |heading, body, progress| Message { picture: Picture::Icon(Icon::Card), heading, body, progress };
+        let facts = [Fact::new("Modo", "Frio"), Fact { sideways: true, ..Fact::new("Vento", "Forte") }];
+        let value = Value { number: "23°", facts: &facts, state: "Enviado: desligar", sends: true, pressed: None };
+        let (dial, scroll) = (Dial::new("433.920"), Scroll::default());
+        let contents = [
+            Content::Invite(message("Segure OK", "Encoste o cartão e segure até o fim", None)),
+            Content::Message(message("Gravar cartão", "O que está nele será apagado", None)),
+            Content::Message(message("Parou no meio", "Encoste de novo para continuar", Some(Progress::Known(40)))),
+            Content::Value(value),
+            Content::Value(Value { sends: false, pressed: None, ..value }),
+            Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &[40; 40], threshold: 45 }),
+            Content::Dial(Dialing { dial: &dial, unit: "MHz", note: "" }),
+            Content::Details(Details { facts: &facts, scroll: &scroll }),
+            Content::Page(Page { text: "DELAY 500", scroll: &scroll }),
+        ];
+        let long = [
+            "Controle do portão da garagem do condomínio da Avenida Brasil 10",
+            "2024-11-03_Controle_do_portao_do_estacionamento_norte_bloco_B_02",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+        ];
+        let actions = [Action::hold("Gravar"), Action::press("Gravar").sends()];
+        let views = contents.into_iter().zip(0..).flat_map(|(content, at)| actions.map(|action| (content, action, at)));
+        for (content, action, at) in views {
+            let view = View { action: Some(action), ..View::new("", content) };
+            for (turn, name) in Turn::ALL.into_iter().flat_map(|turn| long.map(|name| (turn, name))) {
+                for end in name.char_indices().map(|(at, letter)| at + letter.len_utf8()) {
+                    let view = View { title: Name(&name[..end]).into(), ..view };
+                    let mut frame = Frame::new();
+                    view.draw(&mut Canvas::new(&mut frame, turn, Moment { age: 60_000, ..Moment::default() }));
+                    let touch = if action.held { Touch::Hold(Key::Ok) } else { Touch::Press(Key::Ok) };
+                    assert!(frame.offers(touch), "{turn:?}: {at} with {:?}", &name[..end]);
+                }
+            }
+        }
+    }
+}

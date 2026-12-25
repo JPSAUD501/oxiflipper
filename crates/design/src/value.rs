@@ -1,0 +1,665 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::cell::Cell;
+
+use crate::{
+    action::{ROW, Sends},
+    canvas::{Area, Canvas},
+    drawing,
+    drawing::Drawing,
+    frame::{Fit, Ink},
+    keys::{Key, Touch},
+    letters::{Align, ExactLine, LINE, Weight, count_lines, exact_lines, exact_value, exact_width, shortened, wrap},
+    line::Line,
+    list::scroll_bar,
+    numerals::{NUMERAL_HEIGHT, numerals_width},
+};
+
+/// A name and what is known about it.
+#[derive(Clone, Copy)]
+pub struct Fact<'a> {
+    pub name: &'a str,
+    pub value: &'a str,
+    /// Left and Right change it.
+    pub sideways: bool,
+}
+
+impl<'a> Fact<'a> {
+    pub const fn new(name: &'a str, value: &'a str) -> Self {
+        Self { name, value, sideways: false }
+    }
+}
+
+/// One number the screen is about, and Up and Down change it.
+#[derive(Clone, Copy)]
+pub struct Value<'a> {
+    pub number: &'a str,
+    pub facts: &'a [Fact<'a>],
+    /// What became of the last change: "Sent", "Off".
+    pub state: &'a str,
+    /// Each change is sent as it is made, as with an [`Action::sends`](crate::Action::sends).
+    pub sends: bool,
+    /// The key that was just used, as on a [`Pad`](crate::Pad). At its end the number stays the same, and this still shows.
+    pub pressed: Option<Key>,
+}
+
+/// "On in 1 h" is not "Off in 1 h".
+fn aim_with_facts(canvas: &mut Canvas<'_>, facts: &[Fact<'_>]) {
+    facts.iter().flat_map(|fact| [fact.name, fact.value]).for_each(|text| canvas.aim_with(text));
+}
+
+/// How tall a number is with its arrows.
+const LEAST: i32 = NUMERAL_HEIGHT + 14;
+
+impl Value<'_> {
+    /// What it needs in portrait, when it is this wide. In landscape the title has one line.
+    pub(crate) fn least_height(&self, width: i32) -> i32 {
+        LEAST + self.state_height(width) + self.facts_height(width - 4)
+    }
+
+    /// In portrait. In landscape it is at the foot.
+    fn state_height(&self, width: i32) -> i32 {
+        count_lines(self.state, width, Weight::Regular) * LINE + 1
+    }
+
+    fn facts_height(&self, width: i32) -> i32 {
+        self.facts.iter().map(|fact| fact.height_as(Packing::Airy, width)).sum()
+    }
+
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+        self.draw_parts(canvas);
+        // Left and Right cannot change two things at once.
+        if self.facts.iter().filter(|fact| fact.sideways).count() > 1 {
+            canvas.worsen(Fit::Broken);
+        }
+        // An arrow does the same whatever the number is by now, and OK may send it.
+        canvas.aim_with(self.number);
+        aim_with_facts(canvas, self.facts);
+    }
+
+    /// What Up or Down does, to be told apart from the same key for another number of the same thing: a temperature is not
+    /// a time. The number itself may change while the key is down, and what comes with it stays.
+    fn step(&self, sign: &str) -> Line {
+        let mut step = Line::from_format(format_args!("{sign}"));
+        let is_of_number = |letter: &char| letter.is_ascii_digit() || matches!(letter, '-' | '−' | '+' | '.' | ',');
+        let unit = self.number.chars().filter(|letter| !is_of_number(letter));
+        let names = self.facts.iter().flat_map(|fact| core::iter::once('\n').chain(fact.name.chars()));
+        unit.chain(names).for_each(|letter| _ = step.push(letter));
+        step
+    }
+
+    fn draw_parts(&self, canvas: &mut Canvas<'_>) {
+        let is_used = |key| self.pressed == Some(key);
+        let number = numerals_width(self.number);
+        let mut area = canvas.area();
+        let portrait = canvas.is_portrait();
+        let state_height = if portrait { self.state_height(area.width) } else { 0 };
+        let height_in = |width| self.facts_height(width);
+        let place = if portrait {
+            // The facts need their place more than the number needs air.
+            area.take_top((area.height - state_height - height_in(area.width - 4)).clamp(LEAST, 36))
+        } else {
+            area.take_left(48)
+        };
+        let place = place.center(number, NUMERAL_HEIGHT);
+        canvas.write_numerals(self.number, place.x, place.y);
+        // The arrows go over the digits and leave out the unit.
+        let middle = place.x + numerals_width(self.number.trim_end_matches('°')) / 2;
+        let (more, less) = (self.step("+"), self.step("−"));
+        let [more, less] = [&more, &less].map(|step| Sends { words: step.as_str(), repeats: true });
+        canvas.draw_arrow(Key::Up, middle - 2, place.y - 6, self.sends.then_some(more));
+        canvas.draw_arrow(Key::Down, middle - 2, place.bottom() + 3, self.sends.then_some(less));
+        for (key, y) in [(Key::Up, place.y - 7), (Key::Down, place.bottom() + 2)] {
+            if is_used(key) {
+                canvas.select(Area::new(middle - 4, y, 9, 5));
+            }
+        }
+
+        if portrait {
+            let state = area.take_bottom(state_height);
+            canvas.write_lines(self.state, state, Align::Center, Weight::Regular);
+            const STACKED: i32 = 2 * LINE + 3;
+            if self.facts.len() as i32 * STACKED <= area.height {
+                let middle = area.x + area.width / 2;
+                for fact in self.facts {
+                    let place = area.take_top(STACKED);
+                    canvas.write(fact.name, middle, place.y + 2, Align::Center, Weight::Regular);
+                    let weight = fact.weight(place.width);
+                    let (most, wide) = (place.width - 12, weight.width(fact.value));
+                    let right = middle + wide.min(most) / 2;
+                    fact.value(canvas, most + 6, right, place.y + 2 + LINE, weight, self);
+                }
+                return;
+            }
+        }
+        area = area.inset(if portrait { 2 } else { 0 }, 0);
+        if !portrait {
+            area.take_left(3);
+        }
+        // With what the values are by now they may take more than there is. They give way, and the keys never go.
+        let height_as =
+            |packing: Packing| self.facts.iter().map(|fact| fact.height_as(packing, area.width)).sum::<i32>();
+        let packing = Packing::ALL.into_iter().find(|packing| height_as(*packing) <= area.height);
+        let packing = packing.unwrap_or(Packing::Least);
+        area.take_top((area.height - height_as(packing)).max(0) / 2);
+        for fact in self.facts {
+            let place = area.take_top(fact.height_as(packing, area.width));
+            let air = i32::from(packing == Packing::Airy);
+            canvas.write(fact.name, place.x, place.y + 1 + air, Align::Left, Weight::Regular);
+            let is_beside = place.height <= ROW;
+            let room = place.width - if is_beside { Weight::Regular.width(fact.name) + 4 } else { 0 };
+            let weight = if packing < Packing::Tight { fact.weight(room) } else { Weight::Regular };
+            // The values are in line, whether they have an arrow or not. One that is too wide for that has none.
+            let arrow = if fact.sideways || weight.width(fact.value) + 9 <= room { 9 } else { 0 };
+            fact.value(canvas, room - arrow, place.right() - arrow, place.bottom() + 2 - ROW, weight, self);
+        }
+    }
+}
+
+/// How the facts beside a number give way when there is little room, each one more than the one before.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Packing {
+    /// A value under its name when it does not fit after it, and air between two facts.
+    Airy,
+    /// Without the air.
+    Close,
+    /// In regular letters, and in line only where there is room for it.
+    Tight,
+    /// Every value after its name, with its middle cut, but not the one that Left and Right change.
+    Short,
+    /// That one as well.
+    Least,
+}
+
+impl Packing {
+    const ALL: [Self; 5] = [Self::Airy, Self::Close, Self::Tight, Self::Short, Self::Least];
+}
+
+impl Fact<'_> {
+    /// In a place this wide, beside a large number: its value has a line of its own when it does not fit after the name.
+    fn height_as(&self, packing: Packing, width: i32) -> i32 {
+        let (weight, arrows) = match packing {
+            Packing::Airy | Packing::Close => (Weight::Bold, if self.sideways { 18 } else { 9 }),
+            Packing::Tight | Packing::Short | Packing::Least => (Weight::Regular, if self.sideways { 15 } else { 0 }),
+        };
+        let needed = Weight::Regular.width(self.name) + 4 + weight.width(self.value) + arrows;
+        let is_cut = packing == Packing::Least || packing == Packing::Short && !self.sideways;
+        let is_beside = is_cut || needed <= width;
+        let lines = if is_beside { LINE } else { 2 * LINE };
+        lines + i32::from(packing == Packing::Airy)
+    }
+
+    /// Bold, unless it does not fit like that, with its arrows, on a line this wide.
+    fn weight(&self, width: i32) -> Weight {
+        let arrows = if self.sideways { 15 } else { 0 };
+        let is_tight = Weight::Bold.width(self.value) + arrows > width;
+        if is_tight { Weight::Regular } else { Weight::Bold }
+    }
+
+    /// Its value up to `right`, with the arrows that change it around. It has this much room on the left of that.
+    fn value(&self, canvas: &mut Canvas<'_>, room: i32, right: i32, y: i32, weight: Weight, of: &Value<'_>) {
+        let room = room - if self.sideways { 6 } else { 0 };
+        let mut width = weight.width(self.value);
+        if width <= room {
+            canvas.write(self.value, right, y, Align::Right, weight);
+        } else {
+            let short = shortened(self.value, room, weight);
+            width = weight.width(short.as_str());
+            canvas.write(short.as_str(), right, y, Align::Right, weight);
+            canvas.worsen(Fit::Shortened);
+        }
+        let sends = of.sends.then_some(Sends { words: self.name, repeats: false });
+        if self.sideways {
+            for (key, x) in [(Key::Left, right - width - 6), (Key::Right, right + 3)] {
+                canvas.draw_arrow(key, x, y + 1, sends);
+                if of.pressed == Some(key) {
+                    canvas.select(Area::new(x - 1, y, 5, 7));
+                }
+            }
+        }
+    }
+}
+
+/// A number typed digit by digit: a frequency, a time. Left and Right go to a digit, and Up and Down change it.
+#[derive(Clone)]
+pub struct Dial {
+    text: Line,
+    at: usize,
+}
+
+impl Dial {
+    /// Anything in the text that is not a digit stays as it is.
+    pub fn new(text: &str) -> Self {
+        let mut line = Line::default();
+        text.chars().all(|character| line.push(character));
+        let at = line.as_str().bytes().position(|byte| byte.is_ascii_digit()).unwrap_or(0);
+        Self { text: line, at }
+    }
+
+    pub fn text(&self) -> &str {
+        self.text.as_str()
+    }
+
+    pub fn press(&mut self, key: Key) {
+        let bytes = self.text().as_bytes();
+        let is_digit = |at: &usize| bytes.get(*at).is_some_and(u8::is_ascii_digit);
+        match key {
+            Key::Left => self.at = (0..self.at).rev().find(is_digit).unwrap_or(self.at),
+            Key::Right => self.at = (self.at + 1..bytes.len()).find(is_digit).unwrap_or(self.at),
+            Key::Up | Key::Down => {
+                if let Some(digit) = bytes.get(self.at).filter(|byte| byte.is_ascii_digit()) {
+                    let next = (digit - b'0' + if key == Key::Up { 1 } else { 9 }) % 10 + b'0';
+                    self.text.replace_ascii(self.at, next);
+                }
+            }
+            Key::Ok | Key::Back => {}
+        }
+    }
+
+    fn draw(&self, canvas: &mut Canvas<'_>, unit: &str, note: &str) {
+        let (text, mut area) = (self.text(), canvas.area());
+        let place = if canvas.is_portrait() {
+            let place = area.take_top(60).center(numerals_width(text), NUMERAL_HEIGHT);
+            canvas.write(unit, area.width / 2, place.bottom() + 12, Align::Center, Weight::Regular);
+            canvas.write_lines(note, area.inset(2, 0), Align::Center, Weight::Regular);
+            place
+        } else {
+            // The note is at the foot, where the action would be, so the number stays where it is.
+            let place = area.center(numerals_width(text) + Weight::Regular.width(unit) + 5, NUMERAL_HEIGHT);
+            canvas.write(unit, place.right(), place.bottom() - 7, Align::Right, Weight::Regular);
+            place
+        };
+        canvas.write_numerals(text, place.x, place.y);
+        let before = numerals_width(&text[..self.at]);
+        let middle = place.x + if self.at == 0 { 0 } else { before + 2 } + 3;
+        canvas.draw_arrow(Key::Up, middle - 2, place.y - 6, None);
+        canvas.draw_arrow(Key::Down, middle - 2, place.bottom() + 3, None);
+    }
+}
+
+/// A [`Dial`] on a screen.
+#[derive(Clone, Copy)]
+pub struct Dialing<'a> {
+    pub dial: &'a Dial,
+    pub unit: &'a str,
+    /// Why this number cannot be used, or nothing. The screen offers no action until it can.
+    pub note: &'a str,
+}
+
+impl Dialing<'_> {
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+        self.dial.draw(canvas, self.unit, self.note);
+        // OK is for this number, and not for another one that came as the key went down.
+        [self.dial.text(), self.unit].into_iter().for_each(|text| canvas.aim_with_words(text));
+    }
+}
+
+/// Gives where each line of a text starts in it.
+type Starts<'a> = dyn Fn(&mut dyn FnMut(usize)) + 'a;
+
+/// How far into a text the person is. It is a place in the text and not a number of lines, because the lines are others
+/// when the device is turned.
+#[derive(Clone, Default, Debug)]
+pub struct Scroll {
+    /// Where the first line in sight starts.
+    at: Cell<usize>,
+    /// The lines to go over in the next picture, which knows where they are.
+    steps: Cell<i32>,
+}
+
+impl Scroll {
+    /// This many lines under the start.
+    pub const fn down(lines: i32) -> Self {
+        Self { at: Cell::new(0), steps: Cell::new(lines) }
+    }
+
+    /// Up and Down go line by line.
+    pub fn touch(&self, touch: Touch) {
+        match touch {
+            Touch::Press(Key::Down) | Touch::Repeat(Key::Down) => self.steps.set(self.steps.get().saturating_add(1)),
+            Touch::Press(Key::Up) | Touch::Repeat(Key::Up) => self.steps.set(self.steps.get().saturating_sub(1)),
+            _ => {}
+        }
+    }
+
+    /// The first line in sight, and at most this one. `each_start` gives where each line starts. Only the person changes the
+    /// place: what one way to hold the device cannot show is there again in the other.
+    fn first(&self, each_start: &Starts<'_>, furthest: usize) -> usize {
+        let at = self.at.get();
+        let (mut line, mut count) = (0_usize, 0);
+        each_start(&mut |start| {
+            line = if start <= at { count } else { line };
+            count += 1;
+        });
+        let line = line.min(furthest);
+        let next = line.saturating_add_signed(self.steps.take() as isize).min(furthest);
+        if next != line {
+            let mut index = 0;
+            each_start(&mut |start| {
+                if index == next {
+                    self.at.set(start);
+                }
+                index += 1;
+            });
+        }
+        next
+    }
+}
+
+/// Where a part of a text starts in it.
+fn start_in(text: &str, part: &str) -> usize {
+    part.as_ptr() as usize - text.as_ptr() as usize
+}
+
+/// Everything known about a thing. Up and Down go through it line by line.
+#[derive(Clone, Copy)]
+pub struct Details<'a> {
+    /// The names are ours, and a value can come from anywhere. Where OK does something that takes the name of a thing, every
+    /// letter and space of a value is told apart, as in a [`Page`] that OK runs.
+    pub facts: &'a [Fact<'a>],
+    pub scroll: &'a Scroll,
+}
+
+/// One line of [`Details`].
+#[derive(Clone, Copy)]
+enum Part<'a> {
+    Name(&'a Fact<'a>),
+    Value(&'a str),
+    Exact(ExactLine<'a>),
+}
+
+impl Part<'_> {
+    const fn height(&self) -> i32 {
+        match self {
+            Self::Name(_) => ROW,
+            Self::Value(_) | Self::Exact(_) => LINE,
+        }
+    }
+}
+
+impl<'a> Details<'a> {
+    /// A value goes beside its name if both fit, and under it if not.
+    fn is_beside(fact: &Fact<'_>, width: i32, is_exact: bool) -> bool {
+        let value = if is_exact { exact_width(fact.value, Weight::Bold) } else { Weight::Bold.width(fact.value) };
+        Weight::Regular.width(fact.name) + value + 12 <= width
+    }
+
+    /// Gives each line, and where it starts in all the names and values as if they were one text.
+    fn each(&self, width: i32, is_exact: bool, show: &mut dyn FnMut(usize, Part<'a>)) {
+        let mut start = 0;
+        for fact in self.facts {
+            show(start, Part::Name(fact));
+            start += fact.name.len() + 1;
+            let room = width - 8;
+            let is_under = !Self::is_beside(fact, width, is_exact);
+            if is_under && is_exact {
+                exact_value(fact.value, room, 0, Weight::Bold)
+                    .for_each(|line| show(start + start_in(fact.value, line.line), Part::Exact(line)));
+            } else if is_under {
+                wrap(fact.value, room, Weight::Bold)
+                    .for_each(|line| show(start + start_in(fact.value, line), Part::Value(line)));
+            }
+            start += fact.value.len() + 1;
+        }
+    }
+
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
+        let (width, height) = (canvas.width() - 3, canvas.height());
+        let (mut below, mut count) = (0, 0);
+        self.each(width, is_exact, &mut |_, part| {
+            below += part.height();
+            count += 1;
+        });
+        let mut furthest = 0;
+        self.each(width, is_exact, &mut |_, part| {
+            furthest += usize::from(below > height);
+            below -= part.height();
+        });
+        let first = self.scroll.first(&|show| self.each(width, is_exact, &mut |start, _| show(start)), furthest);
+        // OK is about all of it, and not only what is in sight.
+        aim_with_facts(canvas, self.facts);
+        if is_exact {
+            self.facts.iter().for_each(|fact| canvas.need_words(fact.name));
+        }
+
+        let (mut y, mut index) = (0, 0);
+        self.each(width, is_exact, &mut |_, part| {
+            index += 1;
+            if index > first && y + part.height() <= height {
+                Self::draw_part(canvas, part, y, width, is_exact);
+            }
+            y += if index > first { part.height() } else { 0 };
+        });
+        if furthest > 0 {
+            let bar = canvas.area().take_right(3);
+            scroll_bar(&mut canvas.part(bar), first as i32, count - furthest as i32, count);
+        }
+    }
+
+    fn draw_part(canvas: &mut Canvas<'_>, part: Part<'_>, y: i32, width: i32, is_exact: bool) {
+        let fact = match part {
+            Part::Name(fact) => fact,
+            Part::Value(line) => return canvas.write(line, 6, y + 1, Align::Left, Weight::Bold),
+            Part::Exact(line) => return canvas.write_exactly(&line, 6, y + 1, Weight::Bold),
+        };
+        let line = Area::new(2, y + 1, width - 4, LINE);
+        canvas.write_lines(fact.name, line, Align::Left, Weight::Regular);
+        let is_beside = Self::is_beside(fact, width, is_exact);
+        if is_beside && is_exact {
+            let x = width - 2 - exact_width(fact.value, Weight::Bold);
+            canvas.write_exactly(&ExactLine::of(fact.value), x, y + 2, Weight::Bold);
+        } else if is_beside {
+            canvas.write(fact.value, width - 2, y + 2, Align::Right, Weight::Bold);
+        }
+    }
+}
+
+/// Before a line that goes on from the one over it.
+const GOES_ON: Drawing = drawing!("#...." "#..#." "#####" "...#.");
+
+/// A text to read. Up and Down go line by line.
+#[derive(Clone, Copy)]
+pub struct Page<'a> {
+    pub text: &'a str,
+    pub scroll: &'a Scroll,
+}
+
+impl Page<'_> {
+    /// `is_exact` is for what OK runs: then no two texts look the same.
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
+        let room = canvas.width() - 8;
+        let further = GOES_ON.width() + 3;
+        // OK runs all of it, and not only what is in sight.
+        canvas.aim_with(self.text);
+        let each = |show: &mut dyn FnMut(ExactLine<'_>)| {
+            if is_exact {
+                exact_lines(self.text, room, further).for_each(show);
+            } else {
+                wrap(self.text, room, Weight::Regular).map(ExactLine::of).for_each(show);
+            }
+        };
+        let (mut count, shown) = (0_usize, (canvas.height() / LINE) as usize);
+        each(&mut |_| count += 1);
+        let furthest = count.saturating_sub(shown);
+        let first = self.scroll.first(&|show| each(&mut |line| show(start_in(self.text, line.line))), furthest);
+        if furthest > 0 {
+            let bar = canvas.area().take_right(3);
+            scroll_bar(&mut canvas.part(bar), first as i32, shown as i32, count as i32);
+        }
+        let mut index = 0;
+        each(&mut |line| {
+            if (first..first + shown).contains(&index) {
+                let y = 1 + (index - first) as i32 * LINE;
+                if line.goes_on {
+                    canvas.draw(&GOES_ON, 2, y + 1);
+                }
+                if is_exact {
+                    canvas.write_exactly(&line, if line.goes_on { 2 + further } else { 2 }, y, Weight::Regular);
+                } else {
+                    canvas.write(line.line, 2, y, Align::Left, Weight::Regular);
+                }
+            }
+            index += 1;
+        });
+    }
+}
+
+/// A number and how strong what is behind it has been, the newest on the right.
+#[derive(Clone, Copy)]
+pub struct Graph<'a> {
+    pub number: &'a str,
+    pub unit: &'a str,
+    /// From 0 to 100.
+    pub samples: &'a [u8],
+    /// Above this, something is there.
+    pub threshold: u8,
+}
+
+impl Graph<'_> {
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+        let mut area = canvas.area();
+        let number = if canvas.is_portrait() { area.take_top(36) } else { area.take_left(62) };
+        let place = number.center(numerals_width(self.number), NUMERAL_HEIGHT + 3 + LINE);
+        canvas.write_numerals(self.number, place.x, place.y);
+        canvas.write(self.unit, place.x + place.width / 2, place.bottom() - LINE + 1, Align::Center, Weight::Regular);
+
+        let plot = area.inset(3, 3);
+        let height = |sample: u8| plot.height * i32::from(sample.min(100)) / 100;
+        for (sample, column) in self.samples.iter().rev().zip(0..plot.width / 3) {
+            let tall = height(*sample).max(1);
+            canvas.fill(Area::new(plot.right() - 2 - 3 * column, plot.bottom() - tall, 2, tall), Ink::Dark);
+        }
+        for x in (plot.x..plot.right()).step_by(2) {
+            canvas.dot(x, plot.bottom() - height(self.threshold), Ink::Flip);
+        }
+        [self.number, self.unit].into_iter().for_each(|text| canvas.aim_with_words(text));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use std::vec::Vec;
+
+    use super::*;
+    use crate::{Action, Content, Frame, Moment, Name, Turn, View};
+
+    /// Every dot of the screen where these are written, from its start to its end.
+    fn dots(turn: Turn, facts: &[Fact<'_>]) -> Vec<u8> {
+        let scroll = Scroll::default();
+        let mut dots = Vec::new();
+        let mut last = None;
+        loop {
+            let mut frame = Frame::new();
+            let content = Content::Details(Details { facts, scroll: &scroll });
+            let view = View { action: Some(Action::hold("Gravar")), ..View::new(Name("Office"), content) };
+            view.draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
+            assert!(frame.offers(Touch::Hold(Key::Ok)));
+            if last.as_ref() == Some(&frame) {
+                return dots;
+            }
+            dots.extend(frame.strips().flatten());
+            last = Some(frame);
+            scroll.touch(Touch::Press(Key::Down));
+        }
+    }
+
+    #[test]
+    fn no_two_values_that_ok_writes_look_the_same() {
+        const VALUES: [&str; 17] = [
+            "",
+            " ",
+            "11",
+            "11 ",
+            " 11",
+            "OfficeGuestNetworkWest",
+            "OfficeGuestNetworkWest ",
+            "OfficeGuestNetwork West",
+            "Reception-Private-West",
+            "Reception- Private-West",
+            "Reception -Private-West",
+            "Reception-Private-West\n",
+            "Reception-Private\n-West",
+            "Office 東京",
+            "Office 京都",
+            "Office  東京",
+            "Office □□",
+        ];
+        for turn in Turn::ALL {
+            let all = VALUES.map(|value| dots(turn, &[Fact::new("Rede", value), Fact::new("Canal", "11")]));
+            for (at, picture) in all.iter().enumerate() {
+                let same = all[..at].iter().position(|other| other == picture).map(|other| VALUES[other]);
+                assert!(same.is_none(), "{turn:?}: {:?} and {same:?}", VALUES[at]);
+            }
+        }
+    }
+
+    /// The lines are others in portrait, and the person goes on reading where they were.
+    #[test]
+    fn turning_it_keeps_the_place_in_a_text() {
+        let text = "STRING Have a good day at the beach with a dolphin ENTER\nDELAY 500\n".repeat(6);
+        let facts = [Fact::new("Link", &text), Fact::new("Rede", "Office"), Fact::new("Texto", &text)];
+        for (is_page, action) in
+            [true, false].into_iter().flat_map(|kind| [None, Some(Action::hold("Rodar"))].map(|action| (kind, action)))
+        {
+            let draw = |scroll: &Scroll, turn| {
+                let mut frame = Frame::new();
+                let page = Content::Page(Page { text: &text, scroll });
+                let content = if is_page { page } else { Content::Details(Details { facts: &facts, scroll }) };
+                View { action, ..View::new("Texto", content) }.draw(&mut Canvas::new(
+                    &mut frame,
+                    turn,
+                    Moment::default(),
+                ));
+                frame
+            };
+            let ways = [(Turn::Landscape, Turn::Portrait), (Turn::Portrait, Turn::LeftHanded)];
+            for (lines, (turn, other)) in [1, 4, 9, i32::MAX].into_iter().flat_map(|lines| ways.map(|way| (lines, way)))
+            {
+                let scroll = Scroll::down(lines);
+                let before = draw(&scroll, turn);
+                assert!(draw(&scroll, other) != before && draw(&scroll, turn) == before, "{turn:?}: {lines}");
+                // One line back and one down is the same place again.
+                scroll.touch(Touch::Press(Key::Up));
+                assert!(draw(&scroll, turn) != before);
+                scroll.touch(Touch::Press(Key::Down));
+                assert!(draw(&scroll, turn) == before);
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_scripts_look_the_same() {
+        let draw = |text, turn| {
+            let mut frame = Frame::new();
+            let page = Page { text, scroll: &Scroll::default() };
+            let action = Some(Action::hold("Run"));
+            View { action, ..View::new("Script", Content::Page(page)) }.draw(&mut Canvas::new(
+                &mut frame,
+                turn,
+                Moment::default(),
+            ));
+            frame
+        };
+        for turn in Turn::ALL {
+            let texts = [
+                "STRING Have a good day ENTER",
+                "STRING Have a good day\nENTER",
+                "STRING Have a good day \nENTER",
+                "STRING Have a good  day ENTER",
+                " STRING Have a good day ENTER",
+                "STRING Have a good_day ENTER",
+                "STRING Have a good_ day ENTER",
+                "STRING Have a good day\n\nENTER",
+                "STRING Have a gooд day ENTER",
+                "STRING Have a gooж day ENTER",
+                "STRING Have a good\tday ENTER",
+            ];
+            for (text, other) in texts.iter().flat_map(|text| texts.map(|other| (*text, other))) {
+                let is_same = draw(text, turn).strips().eq(draw(other, turn).strips());
+                assert_eq!(is_same, text == other, "{turn:?}: {text:?} and {other:?}");
+            }
+        }
+    }
+}

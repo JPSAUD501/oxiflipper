@@ -8,7 +8,7 @@ use embassy_stm32::{
     spi::{self, Spi, mode::Master},
 };
 use embassy_time::Timer;
-use oxiflipper_ui::Frame;
+use oxiflipper_design::Frame;
 
 mod command {
     pub const RESET: u8 = 0xe2;

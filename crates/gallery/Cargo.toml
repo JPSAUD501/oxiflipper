@@ -1,0 +1,15 @@
+[package]
+name = "oxiflipper-gallery"
+description = "Every piece of the design system at work, with made-up things"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-ui.workspace = true
+
+[lints]
+workspace = true

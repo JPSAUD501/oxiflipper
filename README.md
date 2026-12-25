@@ -9,7 +9,7 @@ Oxiflipper takes [Momentum](https://github.com/Next-Flip/Momentum-Firmware) as i
 
 | | | |
 | --- | --- | --- |
-| ![Home, with the dolphin and the name](docs/screens/home.en.png) | ![The menu](docs/screens/menu.en.png) | ![About](docs/screens/about.pt-BR.png) |
+| ![Home, with the dolphin and the name](docs/screens/home.landscape.en.png) | ![The menu](docs/screens/menu.landscape.en.png) | ![About](docs/screens/about.landscape.pt-BR.png) |
 
 ## Status
 
@@ -23,6 +23,7 @@ You need [rustup](https://rustup.rs). It installs the right Rust by itself.
 
 ```sh
 cargo screens    # draws every screen into docs/screens
+cargo gallery    # draws the design system into docs/design/gallery
 cargo test
 cargo firmware   # builds for the Flipper, without installing anything
 ```
