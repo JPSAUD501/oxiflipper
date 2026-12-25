@@ -38,7 +38,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
         for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
             let shell = |system| {
                 let settings = Settings::new(language, turn);
-                Shell::new(system, settings)
+                Shell::of_scene(system, settings)
             };
             let save = |mut shell: Shell<System>, area: Option<&str>, words: &str| {
                 // The dolphin draws itself first, and what takes a while says so.
