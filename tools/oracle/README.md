@@ -38,6 +38,12 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid show NAME DATA [imperial]` | the texts that a person reads |
 | `lfrfid write NAME DATA` | the words that go into a blank T5577 and a blank EM4305 |
 | `lfrfid protocols`, `lfrfid file FILE` | as for infrared, with `.rfid` files |
+| `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
+| `subghz encode FILE [KEY]` | what a `.sub` file sends, and the file after it. A key of 1 to 4 is Up, Down, Left, Right |
+| `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
+| `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
+| `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
+| `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
@@ -74,6 +80,19 @@ and one digit per pulse that says which value it is.
   what a reader gives.
 - **`lfrfid/files`**: the card in the file or `none`, and the file that saves it again. A space in a name is written `_`,
   except inside of files.
+- **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
+- **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not come
+  here. A real name is there when Momentum treats that name in a way of its own. The tables of Nice FloR-S and Alutech AT-4N
+  are made up too, in [`src/subghz.c`](src/subghz.c), so the serial and the counter of a real capture come out wrong, and
+  those of a remote we made come out right.
+- **`subghz/keeloq`**: the name is the data, the key and the seed.
+- **`subghz/captures`**: a message in one of Momentum's captures, cut to the shortest piece that still says it. `brief` is
+  its line in the list of what was heard. `file` starts at the line `Protocol`: what comes before is always the same.
+- **`subghz/encode`**: what a remote sends for one press: `before`, then `rounds` times `round`, then `end`. `after` is the
+  file when sending changed it, which is how a rolling code goes on. `text` is what a person reads before that, and
+  `heard_text` what Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much
+  shorter or longer all pulses can be, in steps of 4. `up`, `down`, `left` and `right` are the file after another button.
+- **`subghz/files`**: what Momentum takes for a good file.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -84,7 +103,8 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - Memory that starts as zeros, and Momentum's own `printf`, which rounds in its own way.
 - Each request has a process of its own, so none sees what another one left.
 
-What it does not have: the workers, the radios and anything that waits. ARM can join a multiplication and an addition of
+What it does not have: the workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out of
+its list (weather, TPMS, POCSAG), the radios and anything that waits. ARM can join a multiplication and an addition of
 floats into one step with one rounding, and x86 does not, so the last digit of a float can differ. `strtof` is glibc's.
 
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
@@ -113,6 +133,19 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **An IoProxXSF card with many ones in a row is not heard.** The reader counts 6 waves per bit where there are 6.4, so it
   finds one bit too many in a run of 11 or 12. `0100FF80` and `0101FFF0` are such cards. The parts of the card are
   separated by a one, which joins them.
+
+### Sub-GHz
+
+- **KeeLoq remotes of two ways of learning never change their code.** Those of types 7 and 8 (magic serial 2 and 3) are heard
+  and shown well, but `subghz_protocol_keeloq_gen_data` has no case for them. It sends the code that it heard once more,
+  which a receiver takes for a copy. See `KeeLoq of Test_Serial_2`: there is no `after`. A new one gets a key of zeros.
+- **A new Phoenix V2 remote loses the last digit of its serial.** The app takes 8 digits, and the signal has room for 7.
+  `0x1A345678` is shown on the screen, and `0x1A345670` goes out.
+- **Some protocols do not hear their own signal when it is 4 percent off.** Marantec24 needs it no longer, Feron and Nero
+  Sketch no shorter (`heard_at_percent`). Remotes differ by more than that.
+- **The command line shows zeros for Hörmann BiSecur.** `get_string` prints fields that only `get_string_brief` works out,
+  and `subghz rx` never calls that one. The app does.
+- **The lines of a `.sub` file have to be in order.** With `Key` before `Bit` it says that there is no `Key`.
 
 ### Flipper Format
 

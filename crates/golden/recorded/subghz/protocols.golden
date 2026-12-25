@@ -1,0 +1,238 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[GateTX]
+type: static
+flags: decode 433 AM save load send
+
+[KeeLoq]
+type: dynamic
+flags: decode 315 433 868 AM save load send
+
+[Star Line]
+type: dynamic
+flags: decode 433 AM save load send
+filters: cars
+
+[Nice FLO]
+type: static
+flags: decode 315 433 AM save load send
+
+[CAME]
+type: static
+flags: decode 315 433 AM save load send
+
+[Faac SLH]
+type: dynamic
+flags: decode 433 868 AM save load send
+
+[Nice FloR-S]
+type: dynamic
+flags: decode 433 868 AM save load send
+filters: nice_flor_s
+
+[CAME TWEE]
+type: static
+flags: decode 433 AM save load send
+
+[CAME Atomo]
+type: dynamic
+flags: decode 433 AM save load send
+
+[Nero Sketch]
+type: static
+flags: decode 433 AM save load send
+
+[iDo 117/111]
+type: dynamic
+flags: decode 433 AM save
+
+[KIA Seed]
+type: dynamic
+flags: decode 433 FM
+filters: cars
+
+[Hormann HSM]
+type: static
+flags: decode 433 868 AM save load send
+
+[Nero Radio]
+type: static
+flags: decode 433 AM save load send
+
+[Somfy Telis]
+type: dynamic
+flags: decode 433 868 AM save send
+
+[Somfy Keytis]
+type: dynamic
+flags: decode 433 868 AM save send
+
+[Scher-Khan]
+type: dynamic
+flags: decode 433 FM save
+filters: cars
+
+[Princeton]
+type: static
+flags: decode 315 433 868 AM save load send
+filters: princeton
+
+[RAW]
+type: raw
+flags: raw 315 433 868 AM FM save load send
+
+[Linear]
+type: static
+flags: decode 315 AM save load send
+
+[Security+ 2.0]
+type: dynamic
+flags: decode 315 AM save load send
+
+[Security+ 1.0]
+type: dynamic
+flags: decode 315 AM save load send
+
+[MegaCode]
+type: static
+flags: decode 315 AM save load send
+
+[Holtek]
+type: static
+flags: decode 315 433 868 AM save load send
+
+[Cham_Code]
+type: static
+flags: decode 315 AM save load send
+
+[Power Smart]
+type: static
+flags: decode 433 AM save load send
+
+[Marantec]
+type: static
+flags: decode 433 AM save load send
+
+[BETT]
+type: static
+flags: decode 433 AM save load send
+
+[Doitrand]
+type: static
+flags: decode 433 AM save load send
+
+[Phoenix_V2]
+type: dynamic
+flags: decode 433 AM save load send
+
+[Honeywell Sec]
+type: static
+flags: decode 315 AM save load send
+filters: sensors
+
+[Honeywell]
+type: static
+flags: decode 315 433 AM save load send
+filters: sensors
+
+[Magellan]
+type: static
+flags: decode 433 AM save load send
+filters: sensors
+
+[Intertechno_V3]
+type: static
+flags: decode 315 433 868 AM save load send
+
+[Clemsa]
+type: static
+flags: decode 433 AM save load send
+
+[Ansonic]
+type: static
+flags: decode 315 433 FM save load send
+
+[SMC5326]
+type: static
+flags: decode 315 433 868 AM save load send
+
+[Holtek_HT12X]
+type: static
+flags: decode 315 433 868 AM FM save load send
+
+[LinearDelta3]
+type: static
+flags: decode 315 AM save load send
+
+[Dooya]
+type: static
+flags: decode 315 433 AM save load send
+
+[Alutech AT-4N]
+type: dynamic
+flags: decode 433 AM save load send
+
+[KingGates Stylo4k]
+type: dynamic
+flags: decode 433 AM save load send
+
+[BinRAW]
+type: bin_raw
+flags: 315 433 868 AM FM save load send bin_raw
+
+[Mastercode]
+type: static
+flags: decode 433 AM save load send
+
+[X10]
+type: dynamic
+flags: decode 315 AM
+
+[Hormann BiSecur]
+type: dynamic
+flags: decode 868 FM save load send
+
+[Legrand]
+type: static
+flags: decode 433 AM save load send
+filters: sensors
+
+[Dickert_MAHS]
+type: static
+flags: decode 433 AM save load send
+
+[GangQi]
+type: static
+flags: decode 433 AM save load send
+filters: alarms
+
+[Marantec24]
+type: static
+flags: decode 868 AM save load send
+
+[Hollarm]
+type: static
+flags: decode 433 AM save load send
+filters: alarms
+
+[Hay21]
+type: dynamic
+flags: decode 433 AM save load send
+
+[Revers_RB2]
+type: static
+flags: decode 433 AM save load send
+
+[Feron]
+type: static
+flags: decode 433 AM save load send
+filters: sensors
+
+[Roger]
+type: static
+flags: decode 433 868 AM save load send
+
+[Elplast]
+type: static
+flags: decode 433 AM save load send

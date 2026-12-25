@@ -13,7 +13,7 @@ ABI := -m32 -msse2 -mfpmath=sse -funsigned-char -fshort-enums -fsingle-precision
 
 INCLUDES := -Ishim/furi -Ishim \
 	$(addprefix -I$(MOMENTUM)/, . furi lib lib/mlib lib/mbedtls/include lib/toolbox lib/flipper_format lib/infrared \
-	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid targets/furi_hal_include targets/f7/furi_hal \
+	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/subghz targets/furi_hal_include targets/f7/furi_hal \
 	applications/services)
 
 # An error at an index, a shift or a cast that C does not define is written down in the answer (see src/main.c).
@@ -35,11 +35,14 @@ MOMENTUM_SOURCES := \
 	lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
 	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
+	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
+	lib/subghz/transmitter.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	$(patsubst $(MOMENTUM)/%, %, $(wildcard $(addprefix $(MOMENTUM)/, \
 	lib/toolbox/stream/*.c \
 	lib/flipper_format/*.c \
 	lib/lfrfid/protocols/*.c \
+	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c)))
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(wildcard src/*.c shim/*.c))
@@ -64,5 +67,8 @@ $(OBJECTS)/ours/%.o: %.c Makefile
 $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
+
+# It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
+$(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
 
 -include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d)

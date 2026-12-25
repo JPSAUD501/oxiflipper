@@ -362,6 +362,7 @@ static _Noreturn void serve(char* line) {
         {"infrared", answer_infrared},
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},
+        {"subghz", answer_subghz},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

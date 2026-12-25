@@ -9,6 +9,7 @@ mod format;
 mod infrared;
 mod lfrfid;
 mod oracle;
+mod subghz;
 
 use std::path::{Path, PathBuf};
 
@@ -17,8 +18,12 @@ use oxiflipper_golden::{Case, Golden};
 
 type Record = fn(&mut Oracle, &mut Book);
 
-const AREAS: &[(&str, Record)] =
-    &[("format", format::record), ("infrared", infrared::record), ("lfrfid", lfrfid::record)];
+const AREAS: &[(&str, Record)] = &[
+    ("format", format::record),
+    ("infrared", infrared::record),
+    ("lfrfid", lfrfid::record),
+    ("subghz", subghz::record),
+];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
 Made by tools/oracle. Do not edit: `make -C tools/oracle record`.";
