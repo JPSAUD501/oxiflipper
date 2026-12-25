@@ -10,16 +10,16 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 | --- | --- |
 | `apps/<name>` | One crate per app: its screens, its words, its files, its rules |
 | [`crates/kit`](../../crates/kit/src/lib.rs) | All that an app may use, besides the design system and the text format of the files |
-| [`crates/stage`](../../crates/stage/src/lib.rs) | Runs an app in the real shell, with a card in memory, a speaker, a light and a computer that write down what they are given, and a clock that a test moves. It is in the place of the platform |
+| [`crates/stage`](../../crates/stage/src/lib.rs) | Runs an app in the real shell, with a card in memory, a speaker, a light, a computer and radios that write down what they are given, and a clock that a test moves. It is in the place of the platform |
 | [`crates/apps`](../../crates/apps/src/lib.rs) | The list of all apps, for whatever goes through them |
 
 **An app depends on `kit`, `design`, `files`, and libraries that need no hardware either.** Never on `ui`, `firmware`, `storage`, `stage` or another app. What two apps need is a library of its own, as [`crates/qr`](../../crates/qr/src/lib.rs) is, or [`crates/arcade`](../../crates/arcade/src/lib.rs), with the pause, the end, the best and the fingers on Left and Right of our small games, or a crate in `protocols`. It is `no_std`, has no heap and no `unsafe`, and `cargo device-lint` goes through it with the others.
 
-**What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number that is set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. A person who typed an answer never hears that it is wrong afterwards: how many bytes, and from which number to which, is a part of the question. To type on a computer is such a question too. A new kind of app, one that reads a card or a pin, brings one more thing to ask for, and the apps that are there do not change. It comes with the first app that needs it.
+**What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number that is set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. A person who typed an answer never hears that it is wrong afterwards: how many bytes, and from which number to which, is a part of the question. To type on a computer is such a question too. What goes on while the app has its own screens, such as a radio or a pin, is [another thing](#radios-cards-pins-and-cables).
 
 **A text is asked for as what it is.** `Ask::Text` is a name or a sentence, and loses the spaces that nobody sees. `Ask::Exact` keeps them all, for a text that goes into something else. `Ask::Secret` is a password: nobody reads it on the display, and the firmware wipes its copy as soon as the app has heard it. What the app keeps of it is the app's to wipe. A number may have a sign, and goes as far as an `i32`.
 
-**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. An app saves in `leave`, or as it happens, and not on the way back.
+**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. What the device is for something else, a pin that it drives or a serial port, goes on after Back. An app saves in `leave`, or as it happens, and not on the way back.
 
 ## Two kinds of screens
 
@@ -53,6 +53,7 @@ The panel and the lock cover an app at any time, and its own questions do when i
 | `Device::light` and `Device::backlight` | Give way to the firmware, and come back by themselves. A charge that was held back goes on meanwhile |
 | `Device::blink` and `Device::vibrate` | Stop, and do nothing. They do not come back |
 | `Ask::Type` | Stops, and the app hears how far it got. It does not go on by itself |
+| `Hardware` | What sends ends, and the app hears it. What the device is for others goes on under the panel, and ends with the lock. What listens goes on under the panel, rests behind the lock, and comes back by itself. The 5 V stay on |
 | `App::pause` | Comes once or more for the panel and the lock, and not for the app's own question |
 | `App::clock_set` | Comes as ever |
 
@@ -93,7 +94,92 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 **It ends with Back, the panel, the lock, or the computer that goes away,** and never goes on by itself. The app hears how many strokes are behind it. Nothing is typed from the moment on that Back is down. When no computer comes in two minutes it ends too, so that nothing is typed into whatever is plugged in an hour later.
 
-A remote, whose keys stay down for as long as the person's do, and a mouse are not here yet.
+**A text is typed like this, and a remote or a mouse is not.** Their keys stay down for as long as the person's do, so they are a [device](#radios-cards-pins-and-cables) that the app is.
+
+## Radios, cards, pins and cables
+
+**An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
+
+**What comes by itself gets to `App::news`,** and what an app asks a chip or a card is answered by the call. We looked at two other shapes. A `Change` for each use can only come out of a key, says nothing at once, and leaves no room for two uses. A value that the app holds and drops would be a second account of what the firmware knows, and wrong as soon as Back or the lock ended it.
+
+**Three things decide when a use begins and ends,** and each call says which it is ([`Nature`](../../crates/kit/src/hardware.rs)):
+
+| | Begins | Back | Panel | Lock |
+| --- | --- | --- | --- | --- |
+| Listens: receives, reads a card, looks at a pin, talks on I2C | At any time | Goes on | Goes on | Rests, and comes back |
+| Serves: drives a pin, SPI, a serial port, a disk, a service of its own | With a key that sends | Goes on | Goes on | Ends |
+| Powers: the 5 V | With a key that sends | Goes on | Goes on | Goes on |
+| Sends: a signal, being a card, talking to one or writing it, a keyboard, a field | With a key that sends | Ends | Ends | Ends |
+
+A key that sends is one whose `Action` `sends` on the picture, as for typing, so the person read what it does. From a timer, an answer or any other key the refusal is `Ban::Key`. A list of signals, or one in every hour, begins with `keep_sending`: then the app sends again without a key for each, and the device says all that time that it sends.
+
+**A board with many screens is why Back does not end what serves.** Its 5 V and its serial port would go away with each step back. What only pulls a line low, I2C and 1-Wire, begins without a key, so a sensor has its value as the app opens. The firmware cannot tell a write that chooses a register from one that erases a memory. So whoever writes an app for a memory chip puts what erases or writes on a key that says so.
+
+**A right lets an app listen, and never lets it send.** `App::RIGHTS` names the rights of all that it uses: `Radio` for infrared and Sub-GHz, `Card` for the three kinds of cards and keys, `Pins` for pins, buses and the 5 V, `Keyboard` for what types, `Accessory` for whatever else the device is to a computer or a phone, and `Terminal`. To send with a radio or to be a card, it is enough that the app names the right, and the key is what counts. A device for people (HID) could type, so it takes `Keyboard`, whatever it says that it is.
+
+**What is refused has its sentence,** as a trouble with a file has: `Refusal::message` says in both languages what is in use, what is missing, what is not allowed. The region of the device counts for every radio. `SubGhz::may_send` says it before the person tries.
+
+An infrared remote, whole:
+
+```rust
+fn touch(&mut self, _: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+    if is_ok {
+        self.refused = with.hardware.infrared().send(Signal::Known(self.button), Lasts::WhileHeld).err();
+    }
+    Change::Progress
+}
+
+fn news(&mut self, news: News<'_>, _: &mut With<'_>) -> Change {
+    let News::Infrared(Signal::Known(button)) = news else { return Change::Stay };
+    self.button = button;
+    Change::Moved
+}
+```
+
+And how the others begin, each with what comes of it:
+
+```rust
+// Sub-GHz: News::Code, News::Pulses, News::Packet
+hardware.subghz().listen(&Tuning::new(433_920_000, Preset::Am650))?;
+hardware.subghz().send_file("/ext/subghz/Gate.sub", Radio::Chosen, Lasts::Once)?;
+// NFC: News::Card, News::Asked, News::Field
+hardware.nfc().read(&[Family::Ultralight])?;
+hardware.nfc().talk(Technology::A)?; // then, for each News::Card:
+let count = hardware.nfc().exchange(Layer::Command, &SELECT, &mut answer)?;
+hardware.nfc().be(Role::File("/ext/nfc/Badge.nfc"))?;
+// 125 kHz: News::Tag. Contact keys: News::ContactKey
+hardware.rfid().write(&card)?;
+hardware.contact_keys().be(KeyRole::Key(ContactKey::Cyfral(0x1234)))?;
+// The cable: News::Connected, News::Bytes, News::Request
+hardware.usb().be(UsbRole::Controls(None))?;
+hardware.usb().press(Report::Mouse(Mouse { x: 5, ..Mouse::default() }))?;
+hardware.usb().be(UsbRole::Disk { file: "Stick.img", is_read_only: false })?;
+// Bluetooth: the same news
+hardware.bluetooth().be(BluetoothRole::Serial(Name::new("Flipper")))?;
+// Pins: News::Pin, News::PinPulses, News::Samples
+hardware.pins().watch(Pin::B2, Pull::Up)?;
+hardware.pins().drive(Pin::A7, Drive::Both, Level::Low)?; // and from then on, without a key:
+hardware.pins().pulses(Pin::A7, &[Pulse::high(10), Pulse::low(1)], Lasts::Once)?;
+hardware.pins().wave(Pin::A4, 38_000, 330_000)?;
+// Buses: the call has the answer. A serial port: News::Bytes
+hardware.i2c().open(400_000)?;
+hardware.i2c().exchange(0x23, &[0x10], &mut light)?;
+hardware.spi().open(SpiSettings { speed: 8_000_000, mode: SpiMode::Mode0, is_lowest_first: false, select: Pin::A4 })?;
+hardware.spi().exchange(&[0x9F], &mut kind)?;
+hardware.one_wire().open(Pin::W1)?;
+hardware.one_wire().exchange(&[0xCC, 0xBE], &mut warmth)?;
+hardware.serial().open(SerialPort::Main, SerialSettings::new(115_200))?;
+// The 5 V: News::Ended when too much hangs on them
+hardware.power().turn_on()?;
+// The terminal: News::Command
+hardware.terminal().open("sensor")?;
+```
+
+To hold the charge back is `Glow::holding_charge`, with the light.
+
+**A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, and says what a chip or a card answers. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
+
+**Nothing of this is in the firmware yet.** `stage` holds the rules, and whoever joins the drivers to it gives them the same ones.
 
 ## Words
 
