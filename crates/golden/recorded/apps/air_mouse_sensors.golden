@@ -1,0 +1,102 @@
+# The sensors of the Air Mouse. tools/codes/chips/imu.c says what is in the lines.
+# Made by tools/codes/chips/record.py, from Momentum-Apps 85b0cdb.
+
+[setup BMI160]
+registers: 40=2a 41=05 42=2a
+commands: b61115
+
+[sample BMI160 0]
+bytes: c67e816b4bfbe2fb54f6bddf
+acceleration: -1.26217535 -2.96503431 -9.89023358
+rotation: 34.5720917 29.3171423 -1.28364364
+
+[sample BMI160 1]
+bytes: 7c1ce18701bf31de56720f47
+acceleration: -10.3644475 35.0511123 21.7839011
+rotation: 7.76790821 -32.7579464 -17.7249348
+
+[sample BMI160 2]
+bytes: 67668759aa883c59ea56137b
+acceleration: 27.3559143 26.6445934 37.7299418
+rotation: 27.925907 24.4147954 -32.5438283
+
+[sample BMI160 3]
+bytes: d285a1d83c54552f37ae655b
+acceleration: 14.5102265 -25.072263 28.0181372
+rotation: -33.3193408 -10.7368002 22.9713621
+
+[sample BMI160 4]
+bytes: da027998cce31a768e5fd999
+acceleration: 36.2055118 29.2934851 -31.3160792
+rotation: 0.777643032 -28.2327031 -7.69120917
+
+[sample BMI160 5]
+bytes: 8f1f3f36ee43784d0dfabea6
+acceleration: 23.7490147 -1.82380745 -27.3630993
+rotation: 8.60627131 14.7933271 18.5249484
+
+[setup LSM6DS3TR-C]
+registers: 10=4a 11=4c 12=44
+
+[sample LSM6DS3TR-C 0]
+bytes: dae4868edc296d4eff56e170
+acceleration: 1.35853101 1.22469702 -1.76271704
+rotation: -35.4912701 -8.49102675 -13.0920637
+
+[sample LSM6DS3TR-C 1]
+bytes: 20fb8fb1580590c509dc53cd
+acceleration: -0.561627014 -0.912559998 0.791353027
+rotation: -24.5335695 -1.52471962 -1.67132728
+
+[sample LSM6DS3TR-C 2]
+bytes: aa3b489952d3529d069feab5
+acceleration: -1.51438599 -1.54098206 1.15692603
+rotation: -32.1266244 18.6607112 13.9741531
+
+[sample LSM6DS3TR-C 3]
+bytes: c206139849b2011eac328831
+acceleration: 0.791291992 0.468541016 -0.77347998
+rotation: -32.5041391 2.11359371 24.3063276
+
+[sample LSM6DS3TR-C 4]
+bytes: 9c52469571368f57f6391d16
+acceleration: 0.905117981 1.36731506 -0.345321014
+rotation: -33.3801198 25.8371559 -17.0272575
+
+[sample LSM6DS3TR-C 5]
+bytes: fa8874f5987c175c41bb6d71
+acceleration: -1.07353906 1.43807507 -1.77125708
+rotation: -3.29867226 -37.2261273 -38.968315
+
+[setup LSM6DSO]
+registers: 10=48 11=4c 12=44
+
+[sample LSM6DSO 0]
+bytes: 8e0f7059c7011b2f333d91c0
+acceleration: 0.955687012 -0.990579041 0.735598999
+rotation: 27.9727408 0.555887362 4.86493072
+
+[sample LSM6DSO 1]
+bytes: 1da50d0dab338d7e5e8f3ee6
+acceleration: -1.75887402 -0.402234009 1.97621704
+rotation: 4.08180149 16.1598289 -28.4260028
+
+[sample LSM6DSO 2]
+bytes: 6874a63ab1c39311a864c7db
+acceleration: 1.57184802 -0.565653015 0.274438995
+rotation: 18.3430612 -18.8622967 36.4075679
+
+[sample LSM6DSO 3]
+bytes: cae060e1f3bf090067a2e325
+acceleration: -1.46162097 0.591638977 0.000549000025
+rotation: -9.57836686 -20.0327145 -9.76162643
+
+[sample LSM6DSO 4]
+bytes: a0213187d562c5a84f7e2e09
+acceleration: 1.97243506 0.143350006 -1.36219104
+rotation: -37.7844582 30.9110025 10.5166559
+
+[sample LSM6DSO 5]
+bytes: 6b949fb06da99e5a0b467080
+acceleration: 1.09379102 -1.99201599 1.415078
+rotation: -24.8267848 -27.0772123 -33.6476788

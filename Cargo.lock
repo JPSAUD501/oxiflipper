@@ -2061,6 +2061,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-chips"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-client"
 version = "0.1.0"
 dependencies = [
