@@ -17,8 +17,8 @@ pub struct Face<'a> {
     pub chosen: Option<usize>,
     /// One after the other, a second each. They have the same size.
     pub pictures: &'a [Drawing],
-    /// Two short things to read under the digits, side by side where there is room for both.
-    pub pair: Option<[&'a str; 2]>,
+    /// Two short things to read under the digits, side by side where there is room for both. The second may be empty.
+    pub pairs: &'a [[&'a str; 2]],
     /// What there is to read under them, the most important first. What has no room is left out, from the end.
     pub under: &'a [&'a str],
     pub progress: Option<Progress>,
@@ -100,25 +100,34 @@ impl Face<'_> {
         self.write(&mut canvas.part(area));
     }
 
+    /// What is under the digits, a paragraph each.
+    fn read(&self, width: i32, each: &mut dyn FnMut(&str)) {
+        for [one, other] in self.pairs {
+            let both = Line::from_format(format_args!("{one}   {other}"));
+            match () {
+                () if other.is_empty() => each(one),
+                () if Weight::Regular.width(both.as_str()) <= width => each(both.as_str()),
+                () => [one, other].into_iter().for_each(|words| each(words)),
+            }
+        }
+        self.under.iter().for_each(|words| each(words));
+    }
+
     /// The digits and what is under them, in the middle of their place.
     fn write(&self, canvas: &mut Canvas<'_>) {
         let (width, height) = (canvas.width(), canvas.height());
         let marks = if self.chosen.is_some() { MARK } else { 0 };
         let digits = NUMERAL_HEIGHT + 2 * marks;
 
-        let pair = self.pair.unwrap_or_default();
-        let both = Line::from_format(format_args!("{}   {}", pair[0], pair[1]));
-        let is_beside = self.pair.is_some() && Weight::Regular.width(both.as_str()) <= width - 2;
-        let pair = if is_beside { [both.as_str(), ""] } else { pair };
-        let under = || pair.into_iter().filter(|words| !words.is_empty()).chain(self.under.iter().copied());
-        let lines = |words: &str| wrap(words, width - 2, Weight::Regular).count() as i32 * LINE;
-        let mut left = height - digits - AIR;
-        let fitting = under().take_while(|words| {
-            left -= lines(words);
-            left >= 0
+        let room = height - digits - AIR;
+        let (mut words, mut count, mut is_full) = (0, 0, false);
+        self.read(width - 2, &mut |text| {
+            let lines = wrap(text, width - 2, Weight::Regular).count() as i32 * LINE;
+            is_full |= words + lines > room;
+            if !is_full {
+                (words, count) = (words + lines, count + 1);
+            }
         });
-        let count = fitting.count();
-        let words: i32 = under().take(count).map(lines).sum();
         let air = if count == 0 { 0 } else { AIR };
         // Upright there is much room under it, and a time in the middle of it would be far from its title.
         let top = ((height - digits - air - words + 1) / 2).min(20);
@@ -131,15 +140,19 @@ impl Face<'_> {
             canvas.draw(&DOWN, x, top + marks + NUMERAL_HEIGHT + MARK - DOWN.height());
         }
         let mut area = Area::new(1, top + digits + air, width - 2, height);
-        if let (Some(_), Some(name)) = (self.chosen, under().take(count).next()) {
-            // Left and Right go to another two digits, and this is the name of these.
-            let half = Weight::Regular.width(name) / 2 + 5;
-            canvas.draw(&LEFT, width / 2 - half - LEFT.width(), area.y + 1);
-            canvas.draw(&RIGHT, width / 2 + half, area.y + 1);
-        }
-        for words in under().take(count) {
-            let taken = canvas.write_lines(words, area, Align::Center, Weight::Regular);
-            area.take_top(taken * LINE);
-        }
+        let mut at = 0;
+        self.read(width - 2, &mut |text| {
+            if at == 0 && count > 0 && self.chosen.is_some() {
+                // Left and Right go to another two digits, and this is the name of these.
+                let half = Weight::Regular.width(text) / 2 + 5;
+                canvas.draw(&LEFT, width / 2 - half - LEFT.width(), area.y + 1);
+                canvas.draw(&RIGHT, width / 2 + half, area.y + 1);
+            }
+            if at < count {
+                let taken = canvas.write_lines(text, area, Align::Center, Weight::Regular);
+                area.take_top(taken * LINE);
+            }
+            at += 1;
+        });
     }
 }

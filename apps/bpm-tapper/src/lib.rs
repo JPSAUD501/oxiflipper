@@ -110,9 +110,10 @@ impl BpmTapper {
                 let (double, half) = (written(tempo.double(), words), written(tempo.half(), words));
                 let double = Line::from_format(format_args!("x2 {}", double.as_str()));
                 let half = Line::from_format(format_args!("/2 {}", half.as_str()));
-                let pair = Some([double.as_str(), half.as_str()]);
-                let beats = Line::from_format(format_args!("{taps} {}, {gap} ms", words.beats));
-                Face { pair, under: &[beats.as_str()], ..face }.show(show);
+                let beats = Line::from_format(format_args!("{taps} {}", words.beats));
+                let gap = Line::from_format(format_args!("{gap} ms"));
+                let pairs = &[[double.as_str(), half.as_str()], [beats.as_str(), gap.as_str()]];
+                Face { pairs, ..face }.show(show);
             }
             (None, 0) => Face { under: &[words.begin], ..face }.show(show),
             (None, _) => Face { under: &[words.another], ..face }.show(show),

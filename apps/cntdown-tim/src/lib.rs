@@ -79,10 +79,10 @@ enum State {
         /// In seconds. It is more than what was set when the person gave it more on the way.
         whole: u32,
         run: Elapsed,
-        until: Line,
+        until: [Line; 2],
     },
     Over {
-        at: Line,
+        at: [Line; 2],
         alarm: Alarm,
     },
 }
@@ -98,13 +98,10 @@ fn shown(left: u32) -> u32 {
 }
 
 /// When this many seconds are over: 14:57, and then the day too when it is another one.
-fn end(clock: &Clock, seconds: u32) -> Line {
+fn end(clock: &Clock, seconds: u32) -> [Line; 2] {
     let end = DateTime::from_seconds(clock.time.seconds().saturating_add(seconds));
-    let time = clock.to_minute(end);
-    if end.date() == clock.time.date() {
-        return time;
-    }
-    Line::from_format(format_args!("{}, {}", time.as_str(), clock.date(end).as_str()))
+    let day = if end.date() == clock.time.date() { Line::default() } else { clock.date(end) };
+    [clock.to_minute(end), day]
 }
 
 impl Countdown {
@@ -206,9 +203,10 @@ impl App for Countdown {
                 let digits = hours(shown(left));
                 let face = Face { digits: digits.as_str(), ..face };
                 if run.is_running() {
-                    let until = Line::from_format(format_args!("{} {}", words.until, until.as_str()));
+                    let [time, day] = until;
+                    let time = Line::from_format(format_args!("{} {}", words.until, time.as_str()));
                     Face {
-                        under: &[until.as_str()],
+                        pairs: &[[time.as_str(), day.as_str()]],
                         progress: Some(Progress::Known(percent)),
                         action: Some(Action::press(words.pause)),
                         back: Some(words.stop),
@@ -228,10 +226,11 @@ impl App for Countdown {
                 }
             }
             State::Over { at, .. } => {
-                let at = Line::from_format(format_args!("{} {}", words.ended_at, at.as_str()));
+                let [time, day] = at;
+                let time = Line::from_format(format_args!("{} {}", words.ended_at, time.as_str()));
+                let pairs = &[[time.as_str(), day.as_str()]];
                 let action = Some(Action::press(words.stop));
-                Face { title: words.is_up, digits: hours(0).as_str(), under: &[at.as_str()], action, ..face }
-                    .show(show);
+                Face { title: words.is_up, digits: hours(0).as_str(), pairs, action, ..face }.show(show);
             }
         }
     }
