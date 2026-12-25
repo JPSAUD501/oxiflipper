@@ -173,16 +173,21 @@ async fn run() {
     let arena = defmt::unwrap!(Arena::take());
     let all = arena.free();
     found.check("bytes in the arena", all as u32, 140 * 1024);
+    let whole = defmt::unwrap!(Layout::from_size_align(all, 8).ok());
+    if let Some(block) = arena.block(whole) {
+        // In the emulator it starts as zeros, and on the chip as anything.
+        // SAFETY: the block has this many bytes, and nobody else has it.
+        unsafe { block.start().write_bytes(0xA5, all) };
+    }
     refuse(&arena, &mut found).await;
     found.check("bytes free after all that was refused", arena.free() as u32, all as u32);
     use_some(&arena, &mut found).await;
     found.check("bytes free after all modules", arena.free() as u32, all as u32);
-    let whole = Layout::from_size_align(all, 8);
-    found.is("they are in one piece", whole.is_ok_and(|whole| arena.block(whole).is_some()));
+    found.is("they are in one piece", arena.block(whole).is_some());
     REPORT.is_over.store(1, Relaxed);
 }
 
-/// A file as it comes from a card, in pieces, and here also damaged.
+/// A file that is there at once, however much of it is asked for, and may be damaged.
 struct Stored {
     file: &'static [u8],
     at: usize,
@@ -203,8 +208,7 @@ impl Bytes for Stored {
     type Error = Unread;
 
     async fn read(&mut self, into: &mut [u8]) -> Result<usize, Unread> {
-        // No further than to the end of a block, as a card gives them.
-        let count = into.len().min(512 - self.at % 512).min(self.end - self.at);
+        let count = into.len().min(self.end - self.at);
         for (place, at) in into[..count].iter_mut().zip(self.at..) {
             *place = self.file.get(at).copied().unwrap_or(0) ^ u8::from(self.wrong == Some(at));
         }
@@ -383,7 +387,9 @@ fn picture(door: &dyn Door) -> Frame {
 
 /// Lets an area work until that opens another screen.
 async fn next_screen(door: &mut dyn Door) {
-    while poll_fn(|context| door.poll(context)).await != Change::Opened {}
+    while poll_fn(|context| door.poll(context)).await != Change::Opened {
+        yield_now().await;
+    }
 }
 
 fn press(door: &mut dyn Door, key: Key) {

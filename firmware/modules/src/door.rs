@@ -58,7 +58,8 @@ pub trait Door {
     fn touch(&mut self, touch: Touch, is_ok: bool) -> Step;
 
     /// Lets the work go on, and says the next thing that it changed on the screen. Call it after each touch, because that
-    /// is what the work follows from, and whenever the waker is called.
+    /// is what the work follows from, and whenever the waker is called. There may be a change each time, so whoever calls
+    /// it gives way between two.
     fn poll(&mut self, context: &mut Context<'_>) -> Poll<Change>;
 }
 
