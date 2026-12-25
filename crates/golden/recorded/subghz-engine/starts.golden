@@ -1,0 +1,17 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[AM270]
+file: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok270Async\nLat: nan\nLon: nan\nProtocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 0B 7F\n"
+
+[AM650 in Sao Paulo]
+file: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 315000000\nPreset: FuriHalSubGhzPresetOok650Async\nLat: -23.550520\nLon: -46.633308\nProtocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 0B 7F\n"
+
+[FM238 at zero]
+file: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 868350000\nPreset: FuriHalSubGhzPreset2FSKDev238Async\nLat: 0.000000\nLon: 0.000000\nProtocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 0B 7F\n"
+
+[FM476]
+file: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433420000\nPreset: FuriHalSubGhzPreset2FSKDev476Async\nLat: 51.500000\nLon: -0.100000\nProtocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 0B 7F\n"
+
+[a preset of the person]
+file: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetCustom\nCustom_preset_module: CC1101\nCustom_preset_data: 02 0D 03 07 08 32 0B 06 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 FB 22 11 21 B6 00 00 00 C0 00 00 00 00 00 00\nLat: nan\nLon: nan\nProtocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 0B 7F\n"

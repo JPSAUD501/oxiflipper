@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-findmy"
+description = "A Flipper that is found like a lost key: the tags of Apple, Samsung and Tile, their files and their signals"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-bluetooth = { path = "../bluetooth" }
+oxiflipper-files.workspace = true
+oxiflipper-hash.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true
