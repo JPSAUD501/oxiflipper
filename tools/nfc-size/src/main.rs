@@ -7,12 +7,20 @@
 //! export RUSTFLAGS="-C link-arg=--entry=_start -C target-cpu=cortex-m4"
 //! cargo build --locked --release --manifest-path tools/nfc-size/Cargo.toml --target-dir target/nfc-size \
 //!     --target thumbv7em-none-eabihf      # and --no-default-features --features a,files for a part of it
+//! # A family is a feature too, such as desfire, with readers, facts, writers, family-cards and family-files for its parts.
 //! size -A target/nfc-size/thumbv7em-none-eabihf/release/nfc-size    # .text and .rodata
 //! nm -S target/nfc-size/thumbv7em-none-eabihf/release/nfc-size | grep MEMORY    # the size of each state, in hex
 //! ```
 
 #![no_std]
 #![no_main]
+
+#[cfg(feature = "desfire")]
+mod desfire;
+#[cfg(feature = "emv")]
+mod emv;
+#[cfg(feature = "st25tb")]
+mod st25tb;
 
 use core::hint::black_box;
 use core::panic::PanicInfo;
@@ -40,6 +48,27 @@ memory! {
     MEMORY_CARD_4A: a::Chip<Answering<Echo<0>>>,
     MEMORY_CARD_4B: b::Chip<Answering<Echo<0>>>,
     MEMORY_SCAN: Scan,
+}
+
+#[cfg(feature = "desfire")]
+memory! {
+    MEMORY_DESFIRE_READER: a::Reader<Asking<oxiflipper_desfire::Reading<'static>>>,
+    MEMORY_DESFIRE_LOADING: oxiflipper_desfire::Loading<'static>,
+}
+
+#[cfg(feature = "emv")]
+memory! {
+    MEMORY_EMV_READER: a::Reader<Asking<oxiflipper_emv::Reading>>,
+    MEMORY_EMV_CARD: oxiflipper_emv::Card,
+    MEMORY_EMV_LOADING: oxiflipper_emv::Loading,
+}
+
+#[cfg(feature = "st25tb")]
+memory! {
+    MEMORY_ST25TB_READER: oxiflipper_st25tb::Reader<oxiflipper_st25tb::Reading>,
+    MEMORY_ST25TB_WRITER: oxiflipper_st25tb::Reader<oxiflipper_st25tb::Writing>,
+    MEMORY_ST25TB_CARD: oxiflipper_st25tb::Memory,
+    MEMORY_ST25TB_CHIP: oxiflipper_st25tb::Chip,
 }
 
 /// The least that a family can be. The number makes several of them.
@@ -79,7 +108,7 @@ impl<const KIND: u8> Application for Echo<KIND> {
 }
 
 #[inline(never)]
-fn read(mut reader: impl Reader) {
+fn read(reader: &mut impl Reader) {
     loop {
         match reader.next() {
             Step::Over => return,
@@ -104,11 +133,16 @@ fn keep<L: Load + Default, S: Stored>(text: &[u8], protocol: Protocol, card: imp
         return;
     }
     if let Some(card) = card(&loading) {
-        let mut writer = save(&card);
-        let mut piece = [0; 64];
-        while writer.fill(&mut piece) != 0 {
-            black_box(&piece);
-        }
+        put(&card);
+    }
+}
+
+#[inline(never)]
+fn put(card: &impl Stored) {
+    let mut writer = save(card);
+    let mut piece = [0; 64];
+    while writer.fill(&mut piece) != 0 {
+        black_box(&piece);
     }
 }
 
@@ -132,16 +166,16 @@ fn run() {
     let number_b = black_box(b::Identity { uid: [0; 4], application: [0; 4], protocol: [0; 3] });
     let ats = Ats::new(text).unwrap_or_default();
     if cfg!(feature = "a") {
-        read(session(()));
+        read(&mut session(()));
     }
     if cfg!(feature = "blocks-a") {
-        read(session(Asking::new(Asker::<0>)));
+        read(&mut session(Asking::new(Asker::<0>)));
     }
     if cfg!(feature = "b") {
-        read(b::Reader::new(()));
+        read(&mut b::Reader::new(()));
     }
     if cfg!(feature = "blocks-b") {
-        read(b::Reader::new(Asking::new(Asker::<0>)));
+        read(&mut b::Reader::new(Asking::new(Asker::<0>)));
     }
     if cfg!(feature = "cards") {
         if cfg!(feature = "a") {
@@ -155,7 +189,7 @@ fn run() {
         }
     }
     if cfg!(feature = "reader-again") {
-        read(session(Asking::new(Asker::<1>)));
+        read(&mut session(Asking::new(Asker::<1>)));
     }
     if cfg!(feature = "card-again") {
         be(a::Chip::new(number, Answering::new(ats, Echo::<1>)), &frame);
@@ -174,6 +208,12 @@ fn run() {
             keep(text, Protocol::Iso14443_4b, |card: &b::Loading| card.identity().map(blocks::CardB));
         }
     }
+    #[cfg(feature = "desfire")]
+    desfire::run(text, &frame, number);
+    #[cfg(feature = "emv")]
+    emv::run(text, number);
+    #[cfg(feature = "st25tb")]
+    st25tb::run(text, &frame);
 }
 
 #[panic_handler]
