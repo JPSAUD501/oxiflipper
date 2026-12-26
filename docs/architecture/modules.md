@@ -101,5 +101,5 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 
 - **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too.
 - **In time:** 100 instructions for each byte, so at least 130 ms on the chip for Bad USB, and then the card, which nobody has measured.
-- **In RAM:** Bad USB takes 84,488 bytes and Pins 95,096. A work takes 3,136 and 2,080 more while it goes on. With 112 KB of arena, `cargo budget` finds both too large: a part may take 71,424.
+- **In RAM:** Bad USB takes 84,504 bytes and Pins 95,056. A work takes 3,136 and 2,080 more while it goes on. With 112 KB of arena, `cargo budget` finds both too large: a part may take 71,424.
 - **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.
