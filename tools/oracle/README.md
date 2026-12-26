@@ -54,6 +54,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
 | `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
+| `subghz weather decode all\|NAME PULSES...`, `subghz weather show FILE` | the same for the weather sensors that the firmware has the code of and does not listen for |
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
 | `subghz by-hand NUMBER` | the files of the remotes that "Add manually" makes in one step, when that is the number that chance gives |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
@@ -278,6 +279,10 @@ and one digit per pulse that says which value it is.
 - **`subghz/raw_captured`**: `heard` are the pulses from the radio. `is_the_same` says that the file plays them again.
 - **`subghz/binraw`**: Momentum's raw captures without the ones that say something to another protocol. `round` is what the
   saved file sends.
+- **`subghz/weather`**: what the weather sensors of the firmware, which it does not listen for, hear in the signals of the
+  same names in `apps/weather`, and a `file` as in `subghz/captures`. A case without one is a signal
+  that nobody hears. `status` is there when Momentum cannot open the file that it saved, and says why
+  (`SubGhzProtocolStatus`).
 - **`subghz/files`**: what Momentum takes for a good file.
 - **`subghz-engine/settings`**, **`subghz-engine/last_settings`**: a file, and what Momentum makes of it. A `preset` is its
   registers and its name. The library does not have the presets FM95, FM15k and Pagers: the app adds them after those of
