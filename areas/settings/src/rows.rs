@@ -26,6 +26,8 @@ pub(crate) const SPEED: Both = Both("Speed", "Velocidade");
 pub(crate) const FORMAT: Both = Both("Format", "Formatar");
 pub(crate) const RESET: Both = Both("Reset settings", "Zerar ajustes");
 pub(crate) const RECOVERY: Both = Both("Recovery mode", "Modo de recuperação");
+/// The same where the device is held upright.
+pub(crate) const RECOVERY_SHORT: Both = Both("Recovery", "Recuperar");
 pub(crate) const RESTART: Both = Both("Restart", "Reiniciar");
 pub(crate) const DELETE: Both = Both("Delete", "Apagar");
 pub(crate) const DELETE_ALL: Both = Both("Delete all", "Apagar tudo");
@@ -574,7 +576,7 @@ fn short_name(item: Item) -> Option<Both> {
         Item::Set("display.stays_lit") => Both("Lit", "Acesa"),
         Item::Set("display.light") => Both("Light", "Luz"),
         Item::Set("display.status_light") => Both("Status", "Aviso"),
-        Item::Set("power.off_after") => Both("By itself", "Sozinho"),
+        Item::Set("power.off_after") => Both("Off", "Sozinho"),
         Item::Set("power.charge_up_to") => Both("Up to", "Até"),
         Item::Set("lock.after") => Both("After", "Após"),
         Item::Set("advanced.units") => Both("Units", "Medidas"),
@@ -596,7 +598,10 @@ fn short_name(item: Item) -> Option<Both> {
         Item::Set("lock_shows.hint") => Both("Hint", "Dica"),
         Item::Set("lock_shows.dolphin") => Both("Dolphin", "Golfinho"),
         Item::Set("line.dark_band") => Both("Band", "Faixa"),
-        Item::Set(ANGRIER_AFTER) => Both("Angrier", "Mais bravo"),
+        Item::Set(ANGRIER_AFTER) => Both("Angrier", "Bravo"),
+        Item::Set(KEYS_VIBRATE) => Both("Keys", "Teclas"),
+        Item::Recovery => RECOVERY_SHORT,
+        Item::Reset => Both("Reset", "Zerar"),
         Item::Set("dolphin.always_happy") => Both("Happy", "Feliz"),
         _ => return None,
     })
@@ -607,6 +612,9 @@ fn short_value(name: &str, value: &str) -> Option<Both> {
     Some(match (name, value) {
         ("mods.send", "each_time") => Both("Ask", "Pede"),
         ("mods.send", "once") => Both("Once", "1 vez"),
+        ("advanced.long_names", "line_by_line") => Both("Lines", "Linhas"),
+        ("advanced.long_names", "go_around") => Both("Round", "Volta"),
+        ("advanced.long_names", "to_and_fro") => Both("Sway", "Vaivém"),
         ("advanced.units", "metric") => Both("°C", "°C"),
         ("advanced.units", "imperial") => Both("°F", "°F"),
         // Only the order is told.
@@ -686,7 +694,8 @@ impl Rows<'_> {
                 open(TIME).detail(Detail::News(text.as_str().into()))
             }
             Item::Date => {
-                text = now.map_or(Short::of(NOTHING), |now| say::date(now, settings.clock.date));
+                let date = if self.is_short { say::day_and_month } else { say::date };
+                text = now.map_or(Short::of(NOTHING), |now| date(now, settings.clock.date));
                 open(Page::Date.title()).detail(Detail::News(text.as_str().into()))
             }
             Item::Save => does(SAVE),
@@ -765,7 +774,9 @@ impl Rows<'_> {
             Item::Speed => Row::new(say(SPEED), press(Both("Measure", "Medir")).commits()),
             Item::NewNames => {
                 let (.., name) = NEW_NAMES[new_names(settings)];
-                change(Both("New names", "Nomes novos")).detail(Detail::Choice(say(name).into()))
+                let row = change(Both("New names", "Nomes novos"));
+                // A whole name has no room beside it.
+                if self.is_short { row } else { row.detail(Detail::Choice(say(name).into())) }
             }
             Item::Format => does(FORMAT),
             Item::RealName => {
@@ -784,7 +795,8 @@ impl Rows<'_> {
             Item::Reset => does(RESET),
             Item::Wipe => does(DELETE_ALL),
             Item::Passcode => {
-                let has = if settings.code.is_some() { Detail::More } else { Detail::Text(say(NONE).into()) };
+                let none = if self.is_short { Both("No", "Não") } else { NONE };
+                let has = if settings.code.is_some() { Detail::More } else { Detail::Text(say(none).into()) };
                 open(PASSCODE).detail(has)
             }
             Item::NewPasscode => open(NEW_PASSCODE),

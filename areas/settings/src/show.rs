@@ -17,7 +17,7 @@ use oxiflipper_ui::{
 use crate::{
     Asks, Does, INTRO, Known, Lack, Screen, Settings, What,
     rows::{
-        ABOUT, BATTERY, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, PASSCODE, POINTS, Page, RECOVERY, RESET,
+        ABOUT, BATTERY, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, PASSCODE, POINTS, Page, RECOVERY, RECOVERY_SHORT, RESET,
         RESTART, Rows, SAVE, SPEED, Seen, TIME, USE_IT, name,
     },
     say::{self, NOTHING, Short, short},
@@ -395,7 +395,12 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
     ];
     // Debug mode is told only while it is on, and before all else: it is what makes this device other than it should be.
     let facts = &facts[usize::from(!settings.system.debug)..];
-    let action = sight.has(INTRO).then(|| Action::press(say(Both("See the start", "Rever o início"))));
+    // Held upright, the whole of it has no room at the foot.
+    let see_the_start = match settings.turn {
+        Turn::Portrait => Both("Intro", "Introdução"),
+        _ => Both("See the start", "Rever o início"),
+    };
+    let action = sight.has(INTRO).then(|| Action::press(say(see_the_start)));
     let content = Content::Details(Details { facts, scroll });
     to.view("about", &View { action, ..View::new(say(ABOUT), content) });
 }
@@ -420,7 +425,7 @@ fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sig
         *fact = Fact::new(name.as_str(), value.as_str());
     }
     let content = Content::Details(Details { facts: &facts, scroll });
-    let action = Some(Action::press(say(Both("Measure again", "Medir de novo"))).commits());
+    let action = Some(Action::press(say(Both("Repeat", "Repetir"))).commits());
     to.view("card.speeds", &View { action, ..View::new(say(SPEED), content) });
 }
 
@@ -553,10 +558,11 @@ impl Settings {
             Screen::Recovery(scroll) => {
                 let action = Some(Action::hold(say(RESTART)));
                 let page = Content::Page(Text::new(say(keys::in_the_recovery(sight.settings.turn)), scroll));
-                to.view("recovery", &View { action, ..View::new(say(RECOVERY), page) });
+                let title = if sight.settings.turn == Turn::Portrait { RECOVERY_SHORT } else { RECOVERY };
+                to.view("recovery", &View { action, ..View::new(say(title), page) });
             }
             Screen::Guide => {
-                let heading = Both("Arrows and OK", "Setas e OK");
+                let heading = Both("Arrows and\u{a0}OK", "Setas e\u{a0}OK");
                 let body = Both("Forgot it? Hold Up while it starts", "Esqueceu? Segure Cima ao ligar");
                 let notice = Notice::new("lock.passcode.about", PASSCODE, heading, body).ok(NEXT, false);
                 notice.more(Both("More", "Saber mais")).show(Icon::Lock, None, to, language);
@@ -632,7 +638,7 @@ impl Settings {
                     icon: if matches!(asks, Asks::Usb) { Icon::Usb } else { Icon::Bluetooth },
                     thing: if matches!(asks, Asks::Usb) { "USB" } else { "Bluetooth" },
                     words: say(Both(
-                        "A paired program uses and opens it without the passcode",
+                        "A paired program opens it with no passcode",
                         "Um programa pareado usa e abre sem código",
                     )),
                     by: "",

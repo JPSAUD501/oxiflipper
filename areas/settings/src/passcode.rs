@@ -8,7 +8,7 @@ use oxiflipper_ui::{Both, Code, PasscodeAnswer, Settings as Device, Shown, Sight
 const CURRENT: Both = Both("Current passcode", "Código atual");
 const NEW: Both = Both("New passcode", "Novo código");
 const AGAIN: Both = Both("Once more", "Mais uma vez");
-const ARROWS_AND_OK: Both = Both("Arrows and OK", "Setas e OK");
+const ARROWS_AND_OK: Both = Both("Arrows and\u{a0}OK", "Setas e\u{a0}OK");
 const DIFFERENT: Both = Both("Different. Start again", "Diferente. Comece de novo");
 
 /// One time that the steps are given.

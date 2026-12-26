@@ -130,6 +130,15 @@ pub(crate) fn date(on: Stamp, order: DateOrder) -> Short {
     }
 }
 
+/// The same, where the year has no room.
+pub(crate) fn day_and_month(on: Stamp, order: DateOrder) -> Short {
+    let Stamp { month, day, .. } = on;
+    match order {
+        DateOrder::DayFirst => short!("{day:02}/{month:02}"),
+        DateOrder::MonthFirst | DateOrder::YearFirst => short!("{month:02}/{day:02}"),
+    }
+}
+
 /// From 1.
 pub(crate) fn month(month: u8) -> Both {
     MONTHS[usize::from(month.clamp(1, 12) - 1)]

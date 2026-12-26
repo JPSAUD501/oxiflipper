@@ -33,19 +33,19 @@ pub const fn in_the_recovery(turn: Turn) -> Both {
             "The display goes dark and the light turns blue.\n\n\
              OK installs from the SD card.\nUp waits for a computer.\nBack turns it off.\n\nIt ends by itself in 10\u{a0}min.",
             "A tela apaga e a luz fica azul.\n\n\
-             OK instala do cartão SD.\nCima espera um computador.\nVoltar desliga.\n\nSai sozinho em 10\u{a0}min.",
+             OK instala do cartão SD.\nCima espera o PC.\nVoltar desliga.\n\nSai sozinho em 10\u{a0}min.",
         ),
         Key::Right => Both(
             "The display goes dark and the light turns blue.\n\n\
              OK installs from the SD card.\nRight waits for a computer.\nBack turns it off.\n\nIt ends by itself in 10\u{a0}min.",
             "A tela apaga e a luz fica azul.\n\n\
-             OK instala do cartão SD.\nDireita espera um computador.\nVoltar desliga.\n\nSai sozinho em 10\u{a0}min.",
+             OK instala do cartão SD.\nDireita espera o PC.\nVoltar desliga.\n\nSai sozinho em 10\u{a0}min.",
         ),
         _ => Both(
             "The display goes dark and the light turns blue.\n\n\
              OK installs from the SD card.\nLeft waits for a computer.\nBack turns it off.\n\nIt ends by itself in 10\u{a0}min.",
             "A tela apaga e a luz fica azul.\n\n\
-             OK instala do cartão SD.\nEsquerda espera um computador.\nVoltar desliga.\n\nSai sozinho em 10\u{a0}min.",
+             OK instala do cartão SD.\nEsquerda espera o PC.\nVoltar desliga.\n\nSai sozinho em 10\u{a0}min.",
         ),
     }
 }
