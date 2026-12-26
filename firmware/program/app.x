@@ -1,5 +1,6 @@
 /* How an app is linked: what it runs and reads from _code on, and what it writes from _data on. The two are far apart here,
-   and next to each other in memory. `cargo apps` finds every address, and puts them where they go.
+   and next to each other in memory. `cargo apps` and `oxi app build` find every
+   address, and put them where they go.
 
    The stack comes first in the data. So when it is full it runs into what the app may not write, and not into its data. */
 SECTIONS

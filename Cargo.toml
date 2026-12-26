@@ -3,14 +3,15 @@ resolver = "3"
 # A new crate in one of these folders is a member without a change here. Whoever needs a protocol names it by its path.
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules", "firmware/rescue",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules",
+    "firmware/program", "firmware/rescue",
     "tools/budget", "tools/bundle", "tools/crash", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
-    "tools/oracle/recorder", "tools/oxi",
+    "tools/oracle/recorder", "tools/oxi", "tools/starter",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash",
-    "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/starter",
 ]
 
 [workspace.package]
@@ -44,8 +45,10 @@ oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
 oxiflipper-parts = { path = "crates/parts" }
+oxiflipper-pictures = { path = "crates/pictures" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-pretend = { path = "crates/pretend" }
+oxiflipper-program = { path = "firmware/program" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-rescue = { path = "crates/rescue" }

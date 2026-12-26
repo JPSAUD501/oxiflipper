@@ -10,7 +10,7 @@ repository.workspace = true
 publish.workspace = true
 autobins = false
 
-# Each program is an app. `cargo apps` links them with app.x, which is not how the firmware is linked.
+# Each program is an app. `cargo apps` links them with firmware/program/app.x, which is not how the firmware is linked.
 [[bin]]
 name = "barcode_app"
 test = false
@@ -43,14 +43,14 @@ doctest = false
 
 [dependencies]
 oxiflipper-barcode = { path = "../../apps/barcode" }
-oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../../apps/counter" }
-oxiflipper-kit.workspace = true
+oxiflipper-program.workspace = true
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 
 [dev-dependencies]
 oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
 
 [lints]
 workspace = true

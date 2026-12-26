@@ -13,36 +13,20 @@
 use std::env;
 use std::error::Error;
 use std::fs;
-use std::path::Path;
 
-use object::read::elf::ElfFile32;
-use object::{Object, ObjectSection};
-use oxiflipper_calls::{Card, DESK, VERSION};
-use oxiflipper_hash::sha256;
-use oxiflipper_pack::{Program, Workspace, run};
-use oxiflipper_sandbox::{Head, Sizes};
-
-/// Where the code and the data are linked. The two are far apart, because how far they are in memory depends on how large
-/// they are, and only the second time says whether every address was found.
-const LINKED: [[u32; 2]; 2] = [[0, 0x1000_0000], [0x2001_E008, 0x3004_7018]];
-/// Where the app goes to see that the loader can move it.
-const ELSEWHERE: u32 = 0x2001_E000;
+use oxiflipper_pack::{Workspace, link_apps, pack, run};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let workspace = Workspace::find()?;
     let mut only: Vec<String> = env::args().skip(1).collect();
     let more = only.split_off(only.iter().position(|word| word.starts_with('-')).unwrap_or(only.len()));
     let folder = workspace.root.join("target/apps");
-    let link = |[code, data]: [u32; 2]| {
-        let starts = [("_code", code), ("_data", data)];
-        // The apps, and those that are only for a trial.
-        let these: Vec<&str> = match &only[..] {
-            [] => vec!["--bins", "--examples"],
-            only => only.iter().flat_map(|name| ["--bin", name]).collect(),
-        };
-        workspace.link("oxiflipper-firmware-apps", "firmware/apps/app.x", &folder, &starts, &these)
+    // The apps, and those that are only for a trial.
+    let these: Vec<&str> = match &only[..] {
+        [] => vec!["--bins", "--examples"],
+        only => only.iter().flat_map(|name| ["--bin", name]).collect(),
     };
-    let programs = [link(LINKED[0])?, link(LINKED[1])?];
+    let programs = link_apps(&workspace, "oxiflipper-firmware-apps", &folder, &these)?;
 
     println!(
         "{:12} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7}",
@@ -58,67 +42,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         names.sort();
         for name in names {
             let files = programs.each_ref().map(|folder| folder.join(among).join(&name));
-            pack(&name, files.each_ref().map(|file| &**file), &folder).map_err(|why| format!("{name}: {why}"))?;
+            let app = pack(&name, files.each_ref().map(|file| &**file)).map_err(|why| format!("{name}: {why}"))?;
+            fs::write(folder.join(format!("{name}.oxi")), &app.package)?;
+            if !app.notice.is_empty() {
+                fs::write(folder.join(format!("{name}.txt")), &app.notice)?;
+            }
+            let ([runs, fixed], [starts_with, zeros]) = (app.code, app.data);
+            println!(
+                "{name:12} {runs:7} {fixed:7} {starts_with:7} {zeros:7} {:7} {:7} {:7}",
+                app.stack,
+                app.package.len(),
+                app.memory
+            );
         }
     }
 
     if !more.is_empty() {
         run(workspace.build("oxiflipper-firmware").env("OXIFLIPPER_APPS", &folder).args(more))?;
     }
-    Ok(())
-}
-
-fn pack(name: &str, [file, other]: [&Path; 2], folder: &Path) -> Result<(), Box<dyn Error>> {
-    let file = fs::read(file)?;
-    let program = Program::read(&file, &LINKED[0])?;
-    if program != Program::read(&fs::read(other)?, &LINKED[1])? {
-        return Err("it is not the same when it is linked elsewhere".into());
-    }
-    let elf = ElfFile32::<object::Endianness>::parse(&*file)?;
-    // These two are for here, and no part of the program.
-    let section =
-        |name| elf.section_by_name(name).ok_or("it was not made with `app!`")?.data().map_err(|why| why.to_string());
-    let (length, card) = section(".card")?.split_first_chunk().ok_or("its card is empty")?;
-    let card = card.get(..u16::from_le_bytes(*length).into()).ok_or("its card is cut")?;
-    let said = Card::read(card).map_err(|_| "its card makes no sense")?;
-    if said.id != name {
-        return Err(format!("it says that it is {}", said.id).into());
-    }
-    let notice = section(".notice")?;
-
-    let [code, data] = &program.pieces[..] else { return Err("it has other pieces".into()) };
-    let sizes = Sizes {
-        code: code.bytes.len() as u32,
-        stack: data.room - DESK as u32,
-        data: data.bytes.len() as u32,
-        zeros: data.zeros,
-        moves: 0,
-    };
-    let (places, memory) = sizes.place().ok_or("it does not fit in any memory")?;
-    // What the protection cannot leave out is the stack's, so its lowest part has no address in the program.
-    let starts = [0, places.desk.end - data.room];
-    let placed = program.place(&starts, 0)?;
-    if placed.moved(ELSEWHERE)? != program.place(&starts, ELSEWHERE)?.image {
-        return Err("it is not what the linker makes of it when it is moved".into());
-    }
-
-    let sizes = Sizes { moves: placed.moves.len() as u32, ..sizes };
-    let mut head = Head { calls: VERSION, card: card.len() as u16, sizes, hash: [0; 32] };
-    let body =
-        [card, &placed.image[..code.bytes.len()], &placed.image[places.desk.end as usize..], &placed.moves].concat();
-    head.hash = sha256(&[&head.write()[..Head::HASHED], &body]);
-    let package = [&head.write()[..], &body].concat();
-    fs::write(folder.join(format!("{name}.oxi")), &package)?;
-    if !notice.is_empty() {
-        fs::write(folder.join(format!("{name}.txt")), notice)?;
-    }
-    let ([runs, fixed, _], [.., starts_with]) = (code.sizes, data.sizes);
-    println!(
-        "{name:12} {runs:7} {fixed:7} {starts_with:7} {:7} {:7} {:7} {:7}",
-        data.zeros,
-        places.stack.len(),
-        package.len(),
-        memory.size()
-    );
     Ok(())
 }

@@ -26,7 +26,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let workspace = Workspace::find()?;
     let folder = workspace.root.join("target/modules");
     let link = |base: u32| {
-        workspace.link("oxiflipper-firmware-modules", "firmware/modules/module.x", &folder, &[("_base", base)], &[])
+        workspace.link(
+            "oxiflipper-firmware-modules",
+            Path::new("firmware/modules/module.x"),
+            &folder,
+            &[("_base", base)],
+            &[],
+        )
     };
     let (programs, elsewhere) = (link(0)?, link(ELSEWHERE)?);
 
