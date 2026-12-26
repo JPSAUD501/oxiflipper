@@ -16,6 +16,7 @@ oxiflipper-gallery.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-stage.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 
 [lints]
 workspace = true

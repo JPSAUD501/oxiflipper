@@ -12,9 +12,11 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rescue::POINTER;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, card_code};
-use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step, Workspace, check, check_files};
+use oxiflipper_update::{
+    ASKED, Checked, Device, Files as _, Part, Problem, Reason, Step, Viewer, Workspace, check, check_files,
+};
 
-use super::{ASKED, Asker, OnCard, Ports, beside, described, kilobytes, path, until};
+use super::{Asker, OnCard, Ports, beside, described, kilobytes, path, until};
 use crate::{
     VERSION,
     packages::Place,
@@ -82,7 +84,7 @@ async fn begin(
             }
         }
         Work::Check { place } => _ = look_at(card, place, ports, space, tell).await?,
-        Work::Install { place, may_be_unsigned } => {
+        Work::Install { place, may_be_unsigned, viewer } => {
             // Nobody signs a package yet, so all of them need a yes.
             if !may_be_unsigned {
                 return Err(ProblemCode::Refused);
@@ -91,7 +93,7 @@ async fn begin(
             if !charge.is_charging && charge.percent.is_some_and(|percent| percent < ENOUGH) {
                 tell.fact(Found::BatteryIsLow).await;
             } else if look_at(card, place, ports, space, tell).await? {
-                if let Err(reason) = leave_word(card, place, ports, asker).await {
+                if let Err(reason) = leave_word(card, place, ports, asker, *viewer).await {
                     tell.fact(Found::Refused(Step::Package.problem(reason))).await;
                     return Ok(Next::Nothing);
                 }
@@ -161,13 +163,15 @@ async fn leave_word(
     place: &Place,
     ports: Ports<'_>,
     asker: Asker<'_>,
+    viewer: Viewer,
 ) -> Result<(), Reason> {
     let failed = |_: Error| Reason::CardWrite;
     let now = ports.clock.date();
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-    let asked = Text::<256>::from_format(format_args!(
+    let [language, held] = viewer.lines();
+    let asked = Text::<320>::from_format(format_args!(
         "Filetype: Oxiflipper asked for an update\nVersion: 1\nFolder: {folder}\nFrom: {VERSION}\n\
-         Date: {:04}-{:02}-{:02} {:02}:{:02}\nBy: {}\n",
+         Date: {:04}-{:02}-{:02} {:02}:{:02}\nBy: {}\n{language}\n{held}\n",
         now.year,
         now.month,
         now.day,

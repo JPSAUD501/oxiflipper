@@ -6,6 +6,9 @@ use crate::{Event, Files, Reason, Tar, Unpacker, Workspace};
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Sink<F: Files> {
     async fn take(&mut self, files: &mut F, event: Event<'_>) -> Result<(), Reason>;
+
+    /// So much of 100 of the archive was read.
+    fn passed(&mut self, _percent: u8) {}
 }
 
 /// Reads an archive to its end, with everything that says whether it is whole.
@@ -35,6 +38,7 @@ pub async fn read_archive<F: Files>(
                 sink.take(files, event).await?;
             }
         }
+        sink.passed((at * 100 / file.size().max(1)) as u8);
     }
     unpacker.finish().and_then(|()| tar.finish()).map_err(|_| Reason::Damaged)
 }

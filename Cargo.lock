@@ -1901,6 +1901,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-packs",
  "oxiflipper-ports",
@@ -2455,6 +2456,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-ui",
+ "oxiflipper-update",
  "png",
 ]
 
@@ -2552,8 +2554,10 @@ version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "oxiflipper-bundle",
+ "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hash",
+ "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-pretend",
  "oxiflipper-rescue",

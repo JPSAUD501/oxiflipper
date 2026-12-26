@@ -5,20 +5,20 @@
 #![no_std]
 #![no_main]
 
-use core::{cell::RefCell, mem::MaybeUninit};
+use core::mem::MaybeUninit;
 
 use cortex_m_rt::{ExceptionFrame, entry, exception};
-use oxiflipper_design::Color;
+use oxiflipper_design::{Color, Frame};
 use oxiflipper_firmware_rescue::{
-    Chip, Keys, Slot,
+    Chip, Display, Keys, Slot,
     clock::{self, wait},
     has_card, jump, kept,
     light::{self, Light},
     open_slot, options,
 };
-use oxiflipper_rescue::{Flash, Journal, Mode, Notes, State};
+use oxiflipper_rescue::{Flash, Journal, Mode, Notes, State, finish};
 use oxiflipper_storage::{Storage, sd::Card};
-use oxiflipper_update::{Device, End, Step, Workspace, run};
+use oxiflipper_update::{Device, End, Shown, Step, Viewer, Workspace, run};
 
 // Upstream keeps programs out of some addresses, and starts this one like that. This turns it off, before `cortex-m-rt`
 // fills the memory.
@@ -52,36 +52,76 @@ fn main() -> ! {
     let files = FILES.write(Storage::new(Card::new(Slot)));
     let mut chip = Chip::take();
     let device = Device { target: 7, end: chip.end(), options: options(), radio: None };
-    let light = RefCell::new(Light::start());
-    let show = |color| light.borrow_mut().show(Some(color));
+    let mut face = Face::start();
     loop {
-        show(Color::Purple);
+        // Who comes from another firmware did not say how they have the device.
+        if finish(files.mount()).is_ok() {
+            face.viewer = Viewer::read(files);
+        }
+        face.shown = None;
         // White while a loss of power would matter most, and purple for the rest.
-        let mut last = Step::Package;
-        let mut tell = |step, _| {
-            if step != last {
-                last = step;
-                show(if step == Step::Write { Color::White } else { Color::Purple });
-            }
+        let mut tell = |step, percent| {
+            let color = if step == Step::Write { Color::White } else { Color::Purple };
+            face.show(color, Shown::going(step, percent));
         };
         match run(files, &mut chip, &device, jump::myself(), WORK, &mut tell) {
             Ok(End::Ours(None)) => jump::restart(Mode::Normal),
             Ok(End::Ours(Some(_))) => {
-                show(Color::Red);
+                face.shine(Color::Red);
                 wait(2_000_000);
                 jump::restart(Mode::Normal);
             }
             Ok(End::Other) => jump::restart(Mode::AfterUpdate),
-            Err(_) => {
-                show(Color::Red);
-                wait(2_000_000);
+            Err(problem) => {
                 if !matches!(Journal::read(&mut chip).state(), State::Writing(_)) {
                     // The firmware of before is still there, and can say what went wrong.
+                    face.shine(Color::Red);
+                    wait(2_000_000);
                     jump::restart(Mode::Normal);
                 }
+                face.show(Color::Red, if has_card() { Shown::Failed(problem) } else { Shown::NoCard });
                 wait_for_another_try();
             }
         }
+    }
+}
+
+/// All that it says: the display, and the light for whoever looks at the device from far.
+struct Face {
+    display: Display,
+    light: Light,
+    color: Option<Color>,
+    shown: Option<Shown>,
+    viewer: Viewer,
+}
+
+impl Face {
+    fn start() -> Self {
+        let mut light = Light::start();
+        let display = Display::start();
+        light.show_display();
+        Self { display, light, color: None, shown: None, viewer: Viewer::UNKNOWN }
+    }
+
+    fn shine(&mut self, color: Color) {
+        if self.color != Some(color) {
+            self.color = Some(color);
+            self.light.show(self.color);
+        }
+    }
+
+    fn show(&mut self, color: Color, shown: Shown) {
+        self.shine(color);
+        // To write goes there and back between its steps, and what is done stays done.
+        if let (Some(Shown::Going(before)), Shown::Going(now)) = (self.shown, shown)
+            && now <= before
+        {
+            return;
+        }
+        self.shown = Some(shown);
+        let mut frame = Frame::new();
+        shown.draw(self.viewer, &mut frame);
+        self.display.show(&frame);
     }
 }
 

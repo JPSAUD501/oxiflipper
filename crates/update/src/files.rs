@@ -34,7 +34,7 @@ pub async fn put_files<F: Files>(
     delete_all(files, STAGING).await.map_err(unpacking)?;
     make_folders(files, STAGING).await.map_err(unpacking)?;
     make_folder(files, STAGING).await.map_err(unpacking)?;
-    read_archive(files, archive, work, &mut Unpack { file: None }).await.map_err(unpacking)?;
+    read_archive(files, archive, work, &mut Unpack { file: None, tell: &mut *tell }).await.map_err(unpacking)?;
     let new_list = staged(LIST).map_err(unpacking)?;
     let mut lines = Lines::open(files, &new_list).await.map_err(unpacking)?;
     while let Some(line) = lines.next(files).await.map_err(unpacking)? {
@@ -355,11 +355,17 @@ async fn delete_all<F: Files>(files: &mut F, folder: &str) -> Result<(), Reason>
     }
 }
 
-struct Unpack {
+struct Unpack<'a> {
     file: Option<(File, u64)>,
+    tell: &'a mut dyn FnMut(Step, u8),
 }
 
-impl<F: Files> Sink<F> for Unpack {
+impl<F: Files> Sink<F> for Unpack<'_> {
+    /// The other half is to put each file in its place.
+    fn passed(&mut self, percent: u8) {
+        (self.tell)(Step::Files, percent / 2);
+    }
+
     async fn take(&mut self, files: &mut F, event: Event<'_>) -> Result<(), Reason> {
         match event {
             Event::Folder("") | Event::End => self.file = None,

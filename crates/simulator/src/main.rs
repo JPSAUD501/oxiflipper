@@ -12,6 +12,7 @@ mod apps;
 mod brand;
 mod gallery;
 mod sheet;
+mod updater;
 
 use sheet::Sheet;
 
@@ -20,6 +21,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     match env::args().nth(1).as_deref() {
         Some("screens") => {
             screens(&root.join("docs/screens"))?;
+            updater::write(&root.join("docs/screens/update"))?;
             apps::write(&root.join("docs/screens/apps"))
         }
         Some("gallery") => gallery::write(&root.join("docs/design/gallery")),

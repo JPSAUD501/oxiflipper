@@ -37,6 +37,13 @@ impl Light {
             _ = write(light::ADDRESS, change);
         }
     }
+
+    /// The one behind the display.
+    pub fn show_display(&mut self) {
+        /// As bright as the firmware has it when nobody chose.
+        const LEVEL: u8 = 255;
+        _ = write(light::ADDRESS, light::display(LEVEL));
+    }
 }
 
 /// Takes the battery away. With a cable in, the device stays on, and this comes back.

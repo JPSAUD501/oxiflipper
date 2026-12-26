@@ -11,11 +11,10 @@ use oxiflipper_ui::{
     Both, Language, NoOptions, Shown, Sight,
     words::{card, common},
 };
-use oxiflipper_update::{Problem, Reason, Step};
+use oxiflipper_update::{COPIED, Problem, Reason, Step};
 
 use crate::{
-    Before, BeforeNews, COPIED, COPY, Group, Item, Last, Names, Outcome, Package, Recovery, Screen, Trouble, Update,
-    packages,
+    Before, BeforeNews, COPY, Group, Item, Last, Names, Outcome, Package, Recovery, Screen, Trouble, Update, packages,
     words::{self, *},
 };
 

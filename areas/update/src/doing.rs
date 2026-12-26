@@ -30,8 +30,6 @@ pub(crate) use repair::MOST_CHANGED;
 pub use repair::repair;
 pub use restore::restore;
 
-/// Beside the end of the last update: who asked for it, and from where. The updater does not know.
-const ASKED: &str = "update/.asked";
 /// Where the copies of the settings are.
 const BACKUPS: Folder = Folder::new("backup");
 

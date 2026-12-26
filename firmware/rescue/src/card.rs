@@ -52,10 +52,15 @@ fn connect() {
 }
 
 fn set_pace(pace: Pace) {
-    let halvings = halvings(match pace {
+    set_speed(match pace {
         Pace::Slow => 400,
         Pace::Fast => 25_000,
     });
+}
+
+/// In kHz. The card and the display each set their own before they use the wires.
+pub(crate) fn set_speed(kilohertz: u32) {
+    let halvings = halvings(kilohertz);
     SPI2.cr1().modify(|w| w.set_spe(false));
     SPI2.cr2().write(|w| {
         w.set_ds(Ds::Bits8);
@@ -70,7 +75,7 @@ fn set_pace(pace: Pace) {
     });
 }
 
-fn swap(byte: u8) -> u8 {
+pub(crate) fn swap(byte: u8) -> u8 {
     SPI2.dr8().write_value(byte);
     while !SPI2.sr().read().rxne() {}
     SPI2.dr8().read()

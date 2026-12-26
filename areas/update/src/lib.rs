@@ -16,9 +16,9 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Errand, Language, Nature, NoOptions,
-    Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Thing, To, Told,
+    Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Step, Thing, To, Told,
 };
-use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
+use oxiflipper_update::{COPIED, Part, Problem, Reason, Repaired, Step as Stage, Viewer};
 
 mod doing;
 mod packages;
@@ -63,6 +63,8 @@ pub struct Update {
     said: Text<480>,
     /// The files did not open over this screen, and the person has to know why nothing happened.
     not_opened: Option<ProblemCode>,
+    /// For the updater, which does not know the settings.
+    viewer: Viewer,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the texts in")]
@@ -255,9 +257,6 @@ fn for_program<'a>(problem: &Problem, code: &'a str) -> UpdateProblem<'a> {
     }
 }
 
-/// So much of the way to a new version is done when the device restarts, in percent. The updater goes on from there.
-const COPIED: u8 = 60;
-
 /// Where a file waits that an update or a repair took the place of.
 const TRASH: &str = "files.trash";
 
@@ -329,6 +328,15 @@ pub enum Group {
     Repair,
 }
 
+/// How the person has the device, for the updater.
+const fn viewer(settings: &Settings) -> Viewer {
+    let language = match settings.language {
+        Language::English => oxiflipper_kit::Language::English,
+        Language::Portuguese => oxiflipper_kit::Language::Portuguese,
+    };
+    Viewer { language, turn: settings.turn }
+}
+
 impl Update {
     /// The one that has the screen which is on.
     pub const fn group(&self) -> Group {
@@ -392,7 +400,26 @@ impl Update {
             asked: None,
             said: Text::default(),
             not_opened: None,
+            viewer: Viewer::UNKNOWN,
         }
+    }
+
+    fn at(to: To<'_>) -> Option<Self> {
+        let screen = match to {
+            To::Screen(At { entry, .. }) => match entry {
+                "" => return Some(Self::new(Screen::Look { for_versions: false }, true)),
+                "versions" => Screen::Look { for_versions: true },
+                "backup" => Screen::backups(),
+                "repair" => Screen::Repair,
+                "last" => Screen::Ending { is_new: false },
+                "done" => Screen::Ending { is_new: true },
+                "help" => Screen::Help { scroll: Scroll::default() },
+                _ => return None,
+            },
+            To::File(path) => return Some(Self::about(place(path)?, Screen::Describe)),
+            To::Use(_) | To::Errand(_) => return None,
+        };
+        Some(Self::new(screen, false))
     }
 
     /// For a package that is not read yet.
@@ -970,22 +997,8 @@ impl Area for Update {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-        let screen = match to {
-            To::Screen(At { entry, .. }) => match entry {
-                "" => return Some(Self::new(Screen::Look { for_versions: false }, true)),
-                "versions" => Screen::Look { for_versions: true },
-                "backup" => Screen::backups(),
-                "repair" => Screen::Repair,
-                "last" => Screen::Ending { is_new: false },
-                "done" => Screen::Ending { is_new: true },
-                "help" => Screen::Help { scroll: Scroll::default() },
-                _ => return None,
-            },
-            To::File(path) => return Some(Self::about(place(path)?, Screen::Describe)),
-            To::Use(_) | To::Errand(_) => return None,
-        };
-        Some(Self::new(screen, false))
+    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+        Some(Self { viewer: viewer(around.settings()), ..Self::at(to)? })
     }
 
     fn nature(&self) -> Nature {
@@ -1029,6 +1042,7 @@ impl Area for Update {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.viewer = viewer(around.settings());
         let language = around.settings().language;
         if self.not_opened.is_some() {
             if is_ok || touch == Touch::Press(Key::Back) {
@@ -1091,7 +1105,7 @@ impl Area for Update {
             Screen::Describe => Work::Describe { place: chosen()? },
             Screen::Check { .. } => Work::Check { place: chosen()? },
             Screen::Copy { may_be_unsigned, .. } | Screen::Install { may_be_unsigned } => {
-                Work::Install { place: chosen()?, may_be_unsigned: *may_be_unsigned }
+                Work::Install { place: chosen()?, may_be_unsigned: *may_be_unsigned, viewer: self.viewer }
             }
             Screen::News { is_there: false, language, before, .. } => {
                 Work::News { place: self.with_news(*before)?.clone(), language: *language }
@@ -1176,7 +1190,7 @@ impl Area for Update {
         false
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
         let place = |path| place(path).ok_or(ProblemCode::Invalid);
         let update = match request {
             Request::UpdateList(asked) => Self {
@@ -1201,7 +1215,7 @@ impl Area for Update {
             }
             _ => return Err(ProblemCode::Unsupported),
         };
-        Ok(Self { asked: request.operation(), ..update })
+        Ok(Self { asked: request.operation(), viewer: viewer(around.settings()), ..update })
     }
 
     fn found(&self) -> JobFound<'_> {
