@@ -24,7 +24,7 @@ use oxiflipper_design::{
     Style, Text, Touch, Turn, View, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::{Action as Does, List, find, label};
+use oxiflipper_shortcuts::{Action as Does, List, Place, find, label};
 use oxiflipper_ui::{
     Area, Around, Arrow, At, Backdrop, Beside, Both, Card, CardProblem, CardTrouble, Change, Dolphin, End, Ending,
     Entry, Language, Mood, Nature, NoOptions, Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Step,
@@ -80,6 +80,7 @@ const CELEBRATES: u32 = 3_000;
 
 const ALARM_PAGE: &str = "settings.alarms";
 const CLOCK_PAGE: &str = "settings.clock";
+const CARD_PAGE: &str = "settings.card";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
@@ -345,8 +346,14 @@ impl Home {
         };
         self.stage.press();
         // The dolphin says so on the screen.
-        if (key, is_held) == (Key::Right, false) && around.home().dolphin.go_up() {
-            return self.goes(Screen::Level { from: Under::Dolphin });
+        if (key, is_held) == (Key::Right, false) {
+            if around.home().dolphin.go_up() {
+                return self.goes(Screen::Level { from: Under::Dolphin });
+            }
+            if let Some(page) = self.stage.leads().filter(|page| around.has(page)) {
+                self.led = find(page).map(Place::target);
+                return Step::Go(Route::to(page));
+            }
         }
         match around.home().arrows.get(Arrow { key, is_held }).cloned() {
             Some(target) => self.lead(&target, around),

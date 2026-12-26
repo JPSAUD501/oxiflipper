@@ -3,12 +3,19 @@
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
 use oxiflipper_animations::{Act, Piece, Play, balloon, balloon_size};
-use oxiflipper_design::{Action, Align, Area, Canvas, Content, Ink, LINE, Text, View, Weight, brand::MARK};
+use oxiflipper_design::{
+    Action, Align, Area, Canvas, Content, Drawing, Ink, LINE, Line, Text, View, Weight, brand::MARK, drawing,
+};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
 use oxiflipper_ui::{Around, Backdrop, Both, NoOptions, SdCard, Shown, Sight, settings::NextOne};
 
-use crate::{CELEBRATES, DOLPHIN, say_level};
+use crate::{CARD_PAGE, CELEBRATES, DOLPHIN, say_level};
+
+/// Before the mark of the key that does something about what it says.
+const PRESS: Both = Both("Press", "Aperte");
+/// The mark and not its name, because the name is another one when the device is held another way.
+const TO_RIGHT: Drawing = drawing!("#..." "##.." "###." "####" "###." "##.." "#...");
 
 /// How long it says that a card works, in milliseconds.
 pub const SAYS_FOR: u32 = 3_000;
@@ -28,10 +35,18 @@ impl Saying {
     /// The lines are ours, because the display held upright is only twelve letters wide.
     const fn words(self) -> Both {
         match self {
-            Self::NewLevel => Both("A new level\nPress Right", "Nível novo\nDireita abre"),
+            Self::NewLevel => Both("A new level!", "Nível novo!"),
             Self::NoCard => Both("No SD card", "Sem\ncartão SD"),
             Self::NotRead => Both("SD card\nnot read", "Cartão SD\nnão lido"),
             Self::CardWorks => Both("The card\nworks", "O cartão\nfunciona"),
+        }
+    }
+
+    /// The page that puts it right, which Right opens in the place of what the person has on it.
+    pub const fn page(self) -> Option<&'static str> {
+        match self {
+            Self::NoCard | Self::NotRead => Some(CARD_PAGE),
+            Self::NewLevel | Self::CardWorks => None,
         }
     }
 }
@@ -112,6 +127,11 @@ impl Stage {
         self.saying == Some(Saying::CardWorks)
     }
 
+    /// The page that Right opens now, because of what it says.
+    pub fn leads(&self) -> Option<&'static str> {
+        self.saying.and_then(Saying::page)
+    }
+
     pub fn end_news(&mut self) {
         self.saying = None;
     }
@@ -160,7 +180,10 @@ impl Stage {
         let draw = |canvas: &mut Canvas<'_>| {
             canvas.hold_arrows();
             match self.saying {
-                Some(saying) => speak(canvas, sight.say(saying.words())),
+                Some(saying) => {
+                    let has_key = saying == Saying::NewLevel || saying.page().is_some_and(|page| sight.has(page));
+                    speak(canvas, sight.say(saying.words()), has_key.then(|| sight.say(PRESS)));
+                }
                 None if self.act.has_picture() => self.act.draw(canvas),
                 None => {
                     let place = canvas.area().center(MARK.width(), MARK.height());
@@ -218,21 +241,36 @@ impl Backdrop for Stage {
     }
 }
 
-/// Our dolphin with a bubble: beside it, and over it when the display is upright.
-fn speak(canvas: &mut Canvas<'_>, words: &str) {
+/// Our dolphin with a bubble: beside it, and over it when the display is upright. Its last line says that Right does
+/// something about it, with the mark of that key.
+fn speak(canvas: &mut Canvas<'_>, words: &str, press: Option<&str>) {
     const AIR: i32 = 6;
+    let words = match press {
+        // The spaces are the place of the mark.
+        Some(press) => Line::from_format(format_args!("{words}\n{press}    ")),
+        None => Line::of(words),
+    };
+    let words = words.as_str();
     let (width, height) = balloon_size(words);
     let (mark, across) = (MARK.width(), canvas.width());
+    let draw_key = |canvas: &mut Canvas<'_>, x: i32, y: i32| {
+        if let Some(press) = press {
+            canvas.draw(&TO_RIGHT, x + 4 + Weight::Regular.width(press) + 4, y + height - LINE);
+        }
+    };
     if canvas.is_portrait() {
         let top = (canvas.height() - height - AIR - MARK.height()) / 2;
         balloon(canvas, (across - width) / 2, top, words, Some(Tail::CenterBottom));
+        draw_key(canvas, (across - width) / 2, top);
         canvas.draw(&MARK, (across - mark) / 2, top + height + AIR);
     } else {
         let left = (across - mark - AIR - width) / 2;
         // The line at the top is over it.
         let place = Area { y: LINE, height: canvas.height() - LINE, ..canvas.area() };
         canvas.draw(&MARK, left, place.center(mark, MARK.height()).y);
-        balloon(canvas, left + mark + AIR, place.center(width, height).y, words, Some(Tail::LeftCenter));
+        let top = place.center(width, height).y;
+        balloon(canvas, left + mark + AIR, top, words, Some(Tail::LeftCenter));
+        draw_key(canvas, left + mark + AIR, top);
     }
 }
 
