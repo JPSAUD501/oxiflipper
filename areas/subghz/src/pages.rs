@@ -14,7 +14,8 @@ use oxiflipper_subghz::Settings;
 use oxiflipper_ui::{Around, Both, Change, Choice, Shown, Sight, Step, words::common};
 
 use crate::{
-    For, Gps, Hertz, List, ListEdit, Lists, Module, Options, Problem, Screen, Subghz, facts::yes, listen::long, words,
+    For, Gps, Hertz, List, ListEdit, Lists, Module, Options, Problem, Screen, Sheet, Subghz, facts::yes, listen::long,
+    words,
 };
 
 const SEVERAL: Both = Both("Several", "Várias");
@@ -133,16 +134,21 @@ fn country(region: &Region) -> Option<Text<4>> {
     str::from_utf8(&region.country).ok().map(Text::of)
 }
 
-/// "433.05 to 434.79 MHz".
-fn between(band: &Band, sight: &Sight<'_, Options>) -> Text<64> {
+/// "433.05 to 434.79 MHz, 12 dBm, 10%", and how long it has to wait there when its time is used up.
+fn between(band: &Band, wait: u8, sight: &Sight<'_, Options>) -> Text<80> {
     let number = |hertz: u32| Text::<12>::of(long(hertz).as_str().trim_end_matches('0').trim_end_matches('.'));
     let to = sight.say(Both("to", "a"));
+    let wait = match wait {
+        0 => Text::default(),
+        minutes => Text::<24>::from_format(format_args!(", {} {minutes} min", sight.say(Both("wait", "espere")))),
+    };
     Text::from_format(format_args!(
-        "{} {to} {} MHz, {} dBm, {}%",
+        "{} {to} {} MHz, {} dBm, {}%{}",
         number(band.from).as_str(),
         number(band.to).as_str(),
         band.power,
-        band.duty
+        band.duty,
+        wait.as_str()
     ))
 }
 
@@ -597,14 +603,14 @@ impl Subghz {
     }
 
     fn show_bands(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let Some(region) = &self.sheet.region().flatten() else {
+        let Sheet::Region { region: Some(region), waits } = &self.sheet else {
             let loading = Content::Loading(sight.say(words::OPENING));
             return to.view("bands", &View::new(sight.say(COUNTRY), loading));
         };
         let country = country(region).unwrap_or_else(|| Text::of("?"));
         let names: [Text<16>; Region::BANDS] =
             from_fn(|at| Text::from_format(format_args!("{} {}", sight.say(Both("Band", "Faixa")), at + 1)));
-        let values = region.bands.map(|band| band.map(|band| between(&band, sight)));
+        let values: [_; Region::BANDS] = from_fn(|at| region.bands[at].map(|band| between(&band, waits[at], sight)));
         let mut facts = [Fact::new("", ""); Region::BANDS + 1];
         facts[0] = Fact::new(sight.say(COUNTRY), country.as_str());
         let mut count = 1;

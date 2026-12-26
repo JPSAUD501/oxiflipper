@@ -117,6 +117,17 @@ impl Moves {
     }
 }
 
+/// Whether the counter of this kind can move in the way that has this number.
+pub(crate) fn has_mode(protocol: Protocol, mode: u32) -> bool {
+    (mode as usize) < Moves::of(protocol).len()
+}
+
+/// Whether the counter of this kind can be this number.
+pub(crate) const fn fits_counter(protocol: Protocol, counter: u32) -> bool {
+    // It has no more digits than a number here.
+    counter as u64 >> (4 * digits(protocol)[0]) == 0
+}
+
 /// How many digits the counter of this kind has.
 const fn digits(protocol: Protocol) -> &'static [usize] {
     match protocol {
@@ -249,7 +260,6 @@ impl Subghz {
         if let Some(code) = failure {
             return self.fail_instead(Problem::file(words::NOTHING_CHANGED, code).again(Screen::Changing(to)));
         }
-        self.is_old = true;
         self.way.pop_to(|screen| screen == Screen::Counter);
         Change::Returned.into()
     }

@@ -8,13 +8,14 @@ use oxiflipper_design::{Line, free_name};
 use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
 use oxiflipper_ports::{Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
-use oxiflipper_subghz::{BinRaw, Cipher, Code, Radio, Refused, Remote, Saved, Signal};
+use oxiflipper_subghz::{BinRaw, Cipher, Code, Edit, Extra, Maker, Radio, Refused, Remote, Saved, Secret, Signal};
 use oxiflipper_ui::Language;
 
 use super::air::go_through;
-use super::{SIGNALS, Trouble, path_of, place, read, secret, secret_of_new, update};
+use super::{SIGNALS, Trouble, owner, path_of, place, read, secret, secret_of_new, update};
 use crate::{
-    Counter, ENDING, Found, Held, Kept, Kind, List, ListEdit, Lists, Model, Opened, What,
+    Changes, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Model, Opened, What,
+    edit::{fits_counter, has_mode},
     held::is_same_remote,
     name::{PROPOSED, moment as named},
     name_of,
@@ -34,18 +35,46 @@ pub fn file_of(name: &str) -> Line {
     Line::from_format(format_args!("{name}{ENDING}"))
 }
 
-/// This name, or the next one with a number that no signal in the folder has.
-pub async fn free(files: &mut Files<'_>, folder: Folder, wanted: &str) -> Result<Line, Trouble> {
+/// This name, or the next one with a number that nothing has.
+async fn first_free(wanted: &str, mut is_taken: impl AsyncFnMut(&str) -> Result<bool, Error>) -> Result<Line, Trouble> {
     for number in 0..=99 {
         let asked = Cell::new(0);
         let name = free_name(wanted, |_| asked.replace(asked.get() + 1) < number).ok_or(Error::BadName)?;
-        match files.stat(folder.path(file_of(name.as_str()).as_str())?).await {
-            Ok(_) => {}
-            Err(Error::NotFound) => return Ok(name),
-            Err(error) => return Err(error.into()),
+        if !is_taken(name.as_str()).await? {
+            return Ok(name);
         }
     }
     Err(Error::Exists.into())
+}
+
+async fn is_there(files: &mut Files<'_>, path: Path<'_>) -> Result<bool, Error> {
+    match files.stat(path).await {
+        Ok(_) => Ok(true),
+        Err(Error::NotFound) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// The same for a signal in this folder.
+pub async fn free(files: &mut Files<'_>, folder: Folder, wanted: &str) -> Result<Line, Trouble> {
+    let is_taken = async |name: &str| is_there(files, folder.path(file_of(name).as_str())?).await;
+    first_free(wanted, is_taken).await
+}
+
+/// Puts a free path in the place of one that is taken, and says which. Without `is_numbered` that is all.
+pub async fn number(
+    path: &mut Line,
+    is_numbered: bool,
+    files: &mut Files<'_>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let free = first_free(path.as_str(), async |path| is_there(files, place(path)?).await).await?;
+    if free == *path {
+        return Ok(());
+    }
+    tell.fact(Found::NameTaken(free.clone())).await;
+    *path = free;
+    if is_numbered { Ok(()) } else { Err(Error::Exists.into()) }
 }
 
 /// Writes something that was heard. It is there once the answer is finished.
@@ -80,11 +109,7 @@ pub async fn make<'f>(path: &str, radio: &Radio, code: &Code, files: &'f mut Fil
 /// The place for a new file.
 pub async fn is_free<'p>(path: &'p str, files: &mut Files<'_>) -> Result<Path<'p>, Error> {
     let to = place(path)?;
-    match files.stat(to).await {
-        Ok(_) => Err(Error::Exists),
-        Err(Error::NotFound) => Ok(to),
-        Err(error) => Err(error),
-    }
+    if is_there(files, to).await? { Err(Error::Exists) } else { Ok(to) }
 }
 
 /// Says which name is free when this one is not.
@@ -115,6 +140,26 @@ pub async fn roll(
     secret_of_new(files, cipher, recipe).await?;
     tell.fact(Found::Rolled(recipe.roll(random))).await;
     Ok(())
+}
+
+/// A remote for a program. `path` is where it is in the end.
+#[allow(clippy::too_many_arguments, reason = "each is a part of the device, or says what to make")]
+pub async fn create<'f>(
+    path: &mut Line,
+    model: Model,
+    given: &Given,
+    is_numbered: bool,
+    files: &'f mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    random: &dyn Random,
+    tell: &Tell<'_, Found>,
+) -> Result<Saving<'f>, Trouble> {
+    number(path, is_numbered, files, tell).await?;
+    let recipe = model.recipe();
+    let secret = secret_of_new(files, cipher, recipe).await?;
+    let numbers = recipe.given(recipe.roll(random), given).ok_or(Trouble::Invalid)?;
+    let code = recipe.code(&numbers, &secret)?;
+    Ok(write(files, place(path.as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
 pub async fn save<'f>(
@@ -210,22 +255,64 @@ pub async fn look_for_names(files: &mut Files<'_>, language: Language, tell: &Te
 
 pub async fn change<'f>(
     path: &str,
-    to: Counter,
+    to: &Changes,
     files: &'f mut Files<'_>,
     cipher: &mut dyn Cipher,
 ) -> Result<Saving<'f>, Trouble> {
     let mut bits = BinRaw::EMPTY;
     let (saved, _) = read(files, path, &mut bits).await?;
-    let Signal::Code(code) = saved.signal else { return Err(Refused::CannotBeSent.into()) };
-    let (code, secret) = secret(files, cipher, code).await;
-    let remote = code.remote(&secret).ok_or(Refused::CannotBeSent)?;
-    let now = remote.counter.ok_or(Refused::NoMaker)?;
-    let counter = Some(match to {
-        Counter::Is(number) => number,
-        Counter::Moves(steps) => now.wrapping_add(steps),
+    let code = match saved.signal {
+        Signal::Code(code) if to.mode.is_some_and(|mode| !has_mode(code.protocol(), mode)) => {
+            return Err(Trouble::Invalid);
+        }
+        Signal::Code(code) if to.are_in_code() => Some(changed(code, to, files, cipher).await?),
+        Signal::BinRaw | Signal::Raw(_) if to.are_in_code() || to.mode.is_some() => {
+            return Err(Refused::CannotBeSent.into());
+        }
+        _ => None,
+    };
+    let edit = Edit { code: code.as_ref(), mode: to.mode, frequency: to.frequency };
+    update(files, path, edit.update()).await
+}
+
+/// The remote as somebody wants it.
+async fn changed(code: Code, to: &Changes, files: &mut Files<'_>, cipher: &mut dyn Cipher) -> Result<Code, Trouble> {
+    let protocol = code.protocol();
+    let (mut code, mut secret) = secret(files, cipher, code).await;
+    let old = code.remote(&secret).ok_or(Refused::CannotBeSent)?;
+    if let Some(name) = &to.maker {
+        let Extra::Maker(Maker { seed, .. }) = *code.extra() else { return Err(Trouble::Invalid) };
+        let owner = owner(files, cipher, name.as_str()).await.ok_or(Refused::NoMaker)?;
+        code = code.with(Extra::Maker(Maker { name: Some(*owner.name()), seed }));
+        secret = Secret::Maker(owner);
+    }
+    if let Some(seed) = to.seed {
+        code = code.with(match *code.extra() {
+            Extra::Maker(Maker { name, .. }) => Extra::Maker(Maker { name, seed: Some(seed) }),
+            Extra::Seed(_) => Extra::Seed(Some(seed)),
+            _ => return Err(Trouble::Invalid),
+        });
+    }
+    let counter = match to.counter {
+        Some(counter) if protocol.is_rolling() && fits_counter(protocol, counter) => Some(counter),
+        Some(_) => return Err(Trouble::Invalid),
+        // It goes on from where it was. When nobody could read that before, the new key or seed may be the one that can.
+        None => old.counter.or_else(|| code.remote(&secret)?.counter),
+    };
+    if protocol.is_rolling() && counter.is_none() {
+        return Err(Refused::NoMaker.into());
+    }
+    let button = to.button.unwrap_or(old.button);
+    let serial = to.serial.map_or(old.serial, u64::from);
+    let code = match code.with_remote(&Remote { serial, button, counter }, &secret) {
+        Err(Refused::NoSuchButton) => return Err(Trouble::Invalid),
+        code => code?,
+    };
+    // A number that is too long loses its first digits, and some buttons say something else in the place of the counter.
+    let is_it = code.remote(&secret).is_some_and(|remote| {
+        (remote.serial, remote.button, remote.counter.is_some()) == (serial, button, counter.is_some())
     });
-    let code = code.with_remote(&Remote { counter, ..remote }, &secret)?;
-    update(files, path, &code).await
+    if is_it { Ok(code) } else { Err(Trouble::Invalid) }
 }
 
 pub async fn list(folder: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {

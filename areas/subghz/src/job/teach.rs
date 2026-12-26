@@ -95,7 +95,7 @@ pub async fn learn(
 }
 
 /// What a remote says that is teaching, and nothing for any other code.
-fn said_seed(code: &Code) -> Option<NonZeroU32> {
+pub fn said_seed(code: &Code) -> Option<NonZeroU32> {
     let (mut is_teaching, mut seed) = (false, None);
     code.facts(&Secret::None, |fact| match (code.protocol(), fact) {
         (Protocol::FaacSlh, Fact::Programming) | (Protocol::KeeLoq, Fact::Button(TEACHING, _)) => is_teaching = true,

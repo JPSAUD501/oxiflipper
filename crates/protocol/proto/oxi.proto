@@ -58,6 +58,11 @@ message Request {
     SubghzFind subghz_find = 310;
     SubghzRepeat subghz_repeat = 311;
     SubghzStatus subghz_status = 312;
+    SubghzKinds subghz_kinds = 313;
+    SubghzCreate subghz_create = 314;
+    SubghzSteps subghz_steps = 315;
+    SubghzRegion subghz_region = 316;
+    SubghzEncrypt subghz_encrypt = 317;
   }
 }
 
@@ -238,6 +243,11 @@ message Job {
       SubghzFindResult subghz_find = 310;
       SubghzRepeatResult subghz_repeat = 311;
       SubghzStatusResult subghz_status = 312;
+      SubghzKindsResult subghz_kinds = 313;
+      SubghzCreateResult subghz_create = 314;
+      SubghzStepsResult subghz_steps = 315;
+      SubghzRegionResult subghz_region = 316;
+      SubghzEncryptResult subghz_encrypt = 317;
     }
   }
 

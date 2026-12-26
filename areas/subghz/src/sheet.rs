@@ -2,8 +2,9 @@
 
 use oxiflipper_design::{Dial, Keyboard, Line};
 use oxiflipper_ports::Region;
+use oxiflipper_protocol::oxi::{SubghzBand, SubghzKind, SubghzStep, SubghzWay};
 
-use crate::{Lists, folder::Folder, make::Making, name::Naming};
+use crate::{Changes, Given, Lists, folder::Folder, make::Making, name::Naming};
 
 /// What only a few screens that belong together have to remember. Whoever comes next takes its place, and what is lost
 /// is read again when the person goes back, so all of it needs no more room than the largest one.
@@ -24,7 +25,58 @@ pub(crate) enum Sheet {
         dial: Option<Dial>,
     },
     /// None when nobody told the device where it is.
-    Region(Option<Region>),
+    Region {
+        region: Option<Region>,
+        /// In so many minutes it may send again in each band.
+        waits: [u8; Region::BANDS],
+    },
+    /// What a program wants to change in a remote.
+    Changes(Changes),
+    /// The numbers that it wants a new one to have, and the path that is free when something has its name.
+    New {
+        given: Given,
+        free: Option<Line>,
+    },
+    /// The file that it wants encrypted.
+    Plain {
+        from: Line,
+        start: Option<[u8; 16]>,
+        free: Option<Line>,
+    },
+    // What it gets, until it takes it.
+    Kinds(Few<SubghzKind<'static>, 8>),
+    Lesson {
+        ways: Few<SubghzWay<'static>, 4>,
+        steps: Few<SubghzStep<'static>, 7>,
+    },
+    Bands {
+        country: [u8; 2],
+        bands: Few<SubghzBand, { Region::BANDS }>,
+    },
+}
+
+/// Up to so many of something.
+pub(crate) struct Few<T, const MOST: usize> {
+    all: [T; MOST],
+    count: usize,
+}
+
+impl<T: Copy + Default, const MOST: usize> FromIterator<T> for Few<T, MOST> {
+    /// What there is no room for is left out.
+    fn from_iter<I: IntoIterator<Item = T>>(from: I) -> Self {
+        let mut few = Self { all: [T::default(); MOST], count: 0 };
+        for (place, one) in few.all.iter_mut().zip(from) {
+            *place = one;
+            few.count += 1;
+        }
+        few
+    }
+}
+
+impl<T, const MOST: usize> Few<T, MOST> {
+    pub fn all(&self) -> &[T] {
+        &self.all[..self.count]
+    }
 }
 
 impl Sheet {
@@ -116,10 +168,12 @@ impl Sheet {
         }
     }
 
+    pub const NO_REGION: Self = Self::Region { region: None, waits: [0; Region::BANDS] };
+
     /// None until somebody looked.
     pub const fn region(&self) -> Option<Option<Region>> {
         match self {
-            Self::Region(region) => Some(*region),
+            Self::Region { region, .. } => Some(*region),
             _ => None,
         }
     }

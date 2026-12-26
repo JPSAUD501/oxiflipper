@@ -8,19 +8,19 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
-    Finding, Found, Hearing, Held, How, Kind, Learning as Lesson, Listening, Model, Modulation, Numbers, Opened,
-    Recording, Repeating, Repeats, Sending, Serial, Setting, Tools, Wants, Watching, What, WhenFull, Where, Which,
-    Work, work,
+    Changes, Counter, Finding, Found, Given, Hearing, Held, How, Kind, Learning as Lesson, Listening, Model,
+    Modulation, Numbers, Opened, Recording, Repeating, Repeats, Sending, Serial, Setting, Tables, Tools, Wants,
+    Watching, What, WhenFull, Where, Which, Work, work,
 };
 use oxiflipper_design::Line;
-use oxiflipper_ports::{self as ports, Antenna, Barred, Desk, Files, Limits, SerialPins, Slot, serve};
+use oxiflipper_ports::{self as ports, Antenna, Band, Barred, Desk, Files, Limits, Region, SerialPins, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_subghz::{
-    BinRaw, Cipher, Code, Extra, Key, Learning, MakerKey, Name, New, Owner, Pace, Protocol, Remote, Secret, Selection,
-    Sender, Signal, Step, Strength, SubReader,
+    BinRaw, Cipher, Code, Extra, Key, Learning, Maker, MakerKey, Name, New, Owner, Pace, Protocol, Remote, Secret,
+    Selection, Sender, Signal, Step, Strength, SubReader,
 };
 use oxiflipper_ui::Language;
 
@@ -44,10 +44,14 @@ const RECORD: Work = Work::Record(RECORDING);
 struct Permit;
 impl ports::Permit for Permit {}
 
-/// The cards here have no keys of makers.
+/// Leaves each block as it is, because the key of the chip is only in the chip.
 struct NoKeys;
 impl Cipher for NoKeys {
     fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        block
+    }
+
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
         block
     }
 }
@@ -494,7 +498,10 @@ fn a_radio_outside_that_is_pulled_out_leaves_the_one_inside_and_what_is_recorded
     radio.set_module(true);
     let outside = |antenna| Setting { antenna, ..SETTING };
     let watching = Watching { gps: None, looks_outside: true, seconds: Some(2) };
-    assert_eq!(stage.does(Work::Watch(watching)).1, [Found::Region(None), Found::HasModule(true)]);
+    assert_eq!(
+        stage.does(Work::Watch(watching)).1,
+        [Found::Region(None), Found::Tables(Tables::default()), Found::HasModule(true)]
+    );
 
     stage.start(Work::Listen(Listening { setting: outside(Antenna::Automatic), ..LISTENING }));
     stage.run_for(1_000);
@@ -690,4 +697,144 @@ fn a_new_remote_gets_what_only_the_old_one_of_its_gate_says() {
     let (result, found) = stage.does(Work::Others { maker: "DoorHan", path: Line::of("/ext/subghz/New.sub") });
     let file = |name: &str| Found::File { name: Line::of(name), is_folder: false };
     assert_eq!((result, found), (Ok(()), vec![file("Old.sub"), file("Beach/Older.sub")]));
+}
+
+const PLAIN_KEYS: &str = "Filetype: Flipper SubGhz Keystore File\nVersion: 0\nEncryption: 0\n\
+                          0102030405060708:3:BFT\n0102030405060708:2:DoorHan\n";
+const KEYS: &str = "subghz/assets/keeloq_mfcodes_user";
+
+fn model_of(maker: &str, protocol: Protocol) -> Model {
+    let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
+    Model::all().find(is_it).expect("it can be made")
+}
+
+fn create(name: &str, model: Model, given: Given, is_numbered: bool) -> Work {
+    Work::Create { path: Line::of(name), model, given, is_numbered }
+}
+
+#[test]
+fn a_program_makes_a_remote_with_its_numbers_and_never_in_the_place_of_another() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let atomo = model_of("CAME", Protocol::CameAtomo);
+    let given = Given { serial: Some(0x1234_5678), counter: Some(0x20), ..Given::default() };
+    let gate = "/ext/subghz/Gate.sub";
+    let (result, found) = stage.does(create(gate, atomo, given, false));
+    let remote = opened(&found).remote(&Secret::None).expect("it has parts");
+    assert_eq!((result, remote.serial, remote.counter), (Ok(()), 0x1234_5678, Some(0x20)));
+    let first = stage.file("subghz/Gate.sub");
+
+    let free = Found::NameTaken(Line::of("/ext/subghz/Gate 2.sub"));
+    assert_eq!(stage.does(create(gate, atomo, given, false)), (Err(ProblemCode::Exists), vec![free.clone()]));
+    let (result, found) = stage.does(create(gate, atomo, Given::default(), true));
+    assert_eq!((result, &found[0]), (Ok(()), &free));
+    assert_ne!(stage.file("subghz/Gate 2.sub"), first);
+    assert_eq!(stage.file("subghz/Gate.sub"), first);
+    assert!(room.device.radio.emitter.plays().is_empty());
+
+    // Which kinds need what the card does not have is known before somebody chooses one.
+    let brand = |maker| Model::all().map(Model::brand).find(|brand| brand.name() == maker);
+    assert_eq!(stage.does(Work::LookForKeys(brand("CAME"))).1, [Found::Known(0b0111_1111)]);
+    let bft = model_of("BFT", Protocol::KeeLoq);
+    let (result, found) = stage.does(create("/ext/subghz/Bft.sub", bft, Given::default(), false));
+    assert_eq!((result, found), (Err(ProblemCode::Unsupported), vec![]));
+}
+
+#[test]
+fn what_changes_in_a_saved_remote_is_what_was_asked_for_and_nothing_else() {
+    let room = Room::new();
+    room.device.card.put(KEYS, PLAIN_KEYS.as_bytes());
+    let mut stage = Stage::new(&room);
+    let change = |stage: &mut Stage<'_>, name: &str, to| {
+        stage.does(Work::Change { path: Line::from_format(format_args!("/ext/subghz/{name}.sub")), to })
+    };
+    let nothing = Changes::default();
+    let given = Given { serial: Some(0x1234_5678), counter: Some(0x20), ..Given::default() };
+    let atomo = model_of("CAME", Protocol::CameAtomo);
+    assert_eq!(stage.does(create("/ext/subghz/Gate.sub", atomo, given, false)).0, Ok(()));
+
+    // How it moves is a field of its own, and the counter stays.
+    let (result, found) = change(&mut stage, "Gate", Counter::Moves(2).into());
+    let Some(Found::Opened(Opened { kind: Kind::Code { code, mode, .. }, .. })) = found.last() else {
+        panic!("{result:?} {found:?}")
+    };
+    assert_eq!((*mode, counter_of(code)), (2, Some(0x20)));
+    let (_, found) = change(&mut stage, "Gate", Changes { button: Some(3), frequency: Some(868_350_000), ..nothing });
+    let Some(Found::Opened(gate)) = found.last() else { panic!("{found:?}") };
+    let Kind::Code { code, mode, .. } = &gate.kind else { panic!("{gate:?}") };
+    assert_eq!((gate.frequency, *mode), (868_350_000, 2));
+    let remote = Remote { serial: 0x1234_5678, button: 3, counter: Some(0x20) };
+    assert_eq!(code.remote(&Secret::None), Some(remote));
+
+    // What such a remote cannot have leaves the file as it is.
+    let before = stage.file("subghz/Gate.sub");
+    for to in [
+        Changes { mode: Some(4), ..nothing },
+        Changes { counter: Some(0x1_0000), ..nothing },
+        Changes { seed: Some(1), ..nothing },
+        Changes { maker: Name::new("BFT"), ..nothing },
+    ] {
+        assert_eq!(change(&mut stage, "Gate", to), (Err(ProblemCode::Invalid), vec![]), "{to:?}");
+    }
+    assert_eq!(stage.file("subghz/Gate.sub"), before);
+
+    // A BFT counts on under the seed of the old one, and a wrong maker is put right.
+    let given = Given { counter: Some(0x30), ..Given::default() };
+    let bft = model_of("BFT", Protocol::KeeLoq);
+    assert_eq!(stage.does(create("/ext/subghz/Bft.sub", bft, given, false)).0, Ok(()));
+    let (_, found) = change(&mut stage, "Bft", Changes { seed: Some(0x5_1234), ..nothing });
+    let owned = |found: &[Found]| match found.last() {
+        Some(Found::Opened(Opened { kind: Kind::Code { code, secret, .. }, .. })) => {
+            (code.maker(), code.remote(secret).and_then(|remote| remote.counter))
+        }
+        other => panic!("{other:?}"),
+    };
+    let maker = |name| Maker { name: Name::new(name), seed: Some(0x5_1234) };
+    assert_eq!(owned(&found), (maker("BFT"), Some(0x30)));
+    let (_, found) = change(&mut stage, "Bft", Changes { maker: Name::new("DoorHan"), ..nothing });
+    assert_eq!(owned(&found), (maker("DoorHan"), Some(0x30)));
+    for to in [Changes { button: Some(0x1F), ..nothing }, Changes { serial: Some(0x1000_0000), ..nothing }] {
+        assert_eq!(change(&mut stage, "Bft", to), (Err(ProblemCode::Invalid), vec![]), "{to:?}");
+    }
+    let unknown = Changes { maker: Name::new("Nobody"), ..nothing };
+    assert_eq!(change(&mut stage, "Bft", unknown), (Err(ProblemCode::Unsupported), vec![]));
+}
+
+#[test]
+fn keys_that_were_encrypted_here_are_read_like_the_plain_ones() {
+    let room = Room::new();
+    room.device.card.put("mine.txt", PLAIN_KEYS.as_bytes());
+    let broken = format!("{PLAIN_KEYS}0102030405060708:99:Other\n");
+    room.device.card.put("broken.txt", broken.as_bytes());
+    let mut stage = Stage::new(&room);
+    let start = Some([7; 16]);
+    let encrypt = |from: &str, to: &str, start| Work::Encrypt {
+        path: Line::from_format(format_args!("/ext/{to}")),
+        from: Line::of(from),
+        start,
+        is_numbered: false,
+    };
+    assert_eq!(stage.does(encrypt("/ext/mine.txt", KEYS, start)), (Ok(()), vec![]));
+    let file = String::from_utf8(stage.file(KEYS)).expect("it is text");
+    assert!(file.contains("Encryption: 1") && !file.contains("BFT"), "{file}");
+    let free = Found::NameTaken(Line::from_format(format_args!("/ext/{KEYS} 2")));
+    assert_eq!(stage.does(encrypt("/ext/mine.txt", KEYS, None)), (Err(ProblemCode::Exists), vec![free]));
+    let door = model_of("DoorHan", Protocol::KeeLoq);
+    assert_eq!(stage.does(create("/ext/subghz/Door.sub", door, Given::default(), false)).0, Ok(()));
+
+    // Half of a file would look like all of it.
+    assert_eq!(stage.does(encrypt("/ext/broken.txt", "half", start)).0, Err(ProblemCode::Invalid));
+    assert_eq!(room.device.card.file("half"), None);
+}
+
+#[test]
+fn a_program_reads_how_long_a_band_of_the_region_is_closed() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let mut bands = [None; Region::BANDS];
+    bands[0] = Some(Band { from: 868_000_000, to: 868_600_000, power: 14, duty: 1 });
+    let region = Some(Region { country: *b"PT", bands });
+    room.device.radio.set_region(region);
+    room.device.radio.bar(Some(Barred::TimeUp { minutes: 12 }));
+    assert_eq!(stage.does(Work::ReadRegion).1, [Found::Region(region), Found::Waits([12, 0, 0, 0, 0, 0])]);
 }

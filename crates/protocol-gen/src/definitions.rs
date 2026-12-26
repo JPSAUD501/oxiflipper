@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, error::Error, path::Path};
 
 use prost_reflect::{
     DescriptorPool, DynamicMessage, EnumDescriptor, ExtensionDescriptor, FieldDescriptor, FileDescriptor, Kind,
-    MessageDescriptor, prost::Message as _, prost_types::FileDescriptorSet,
+    MessageDescriptor, OneofDescriptor, prost::Message as _, prost_types::FileDescriptorSet,
 };
 
 pub struct Definitions {
@@ -218,8 +218,8 @@ impl Definitions {
             };
             (varint_length((field.number() << 3) as usize) + one) * if field.is_list() { size.items } else { 1 }
         };
-        let own: usize = message.fields().filter(|field| field.containing_oneof().is_none()).map(largest).sum();
-        let chosen: usize = message.oneofs().map(|oneof| oneof.fields().map(largest).max().unwrap_or(0)).sum();
+        let own: usize = message.fields().filter(|field| choice_of(field).is_none()).map(largest).sum();
+        let chosen: usize = choice_in(message).map_or(0, |choice| choice.fields().map(largest).max().unwrap_or(0));
         own + chosen
     }
 
@@ -235,8 +235,11 @@ impl Definitions {
                     ));
                 }
                 let is_message = matches!(kind, Kind::Message(_));
-                if field.is_list() && !is_message || field.containing_oneof().is_some() && !is_message {
+                if field.is_list() && !is_message || choice_of(&field).is_some() && !is_message {
                     return Err(format!("{name}: what is in a list or a choice is a message"));
+                }
+                if is_optional(&field) && kind != Kind::Uint32 {
+                    return Err(format!("{name}: only a number says whether it is there"));
                 }
                 let is_old = matches!(kind, Kind::Int32 | Kind::Uint64);
                 let is_simple = matches!(kind, Kind::Bool | Kind::Uint32 | Kind::Enum(_));
@@ -244,7 +247,7 @@ impl Definitions {
                     return Err(format!("{name}: nothing here writes a {kind:?} yet"));
                 }
             }
-            if message.oneofs().len() > 1 {
+            if choices_in(&message).count() > 1 {
                 return Err(format!("{} has more than one choice", message.full_name()));
             }
         }
@@ -261,6 +264,25 @@ fn is_ours(package: &str) -> bool {
 
 fn is_ours_alone(file: &str) -> bool {
     file.starts_with("google/") || file == "oxi_options.proto"
+}
+
+/// A number that also says whether it is there, so that a zero is a number like the others.
+pub fn is_optional(field: &FieldDescriptor) -> bool {
+    field.containing_oneof().is_some_and(|choice| choice.is_synthetic())
+}
+
+/// The choice that a field is one of. What is optional counts as a choice of its own for protobuf, and not here.
+pub fn choice_of(field: &FieldDescriptor) -> Option<OneofDescriptor> {
+    field.containing_oneof().filter(|choice| !choice.is_synthetic())
+}
+
+/// The choice that a message has. `check_fields` leaves one at most.
+pub fn choice_in(message: &MessageDescriptor) -> Option<OneofDescriptor> {
+    choices_in(message).next()
+}
+
+fn choices_in(message: &MessageDescriptor) -> impl Iterator<Item = OneofDescriptor> {
+    message.oneofs().filter(|choice| !choice.is_synthetic())
 }
 
 pub fn message_of(field: &FieldDescriptor) -> Result<MessageDescriptor, String> {

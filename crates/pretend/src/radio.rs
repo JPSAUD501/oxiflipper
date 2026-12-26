@@ -23,6 +23,7 @@ type Remote = Box<dyn Fn(u32) -> i16>;
 struct Now {
     frequency: Cell<Option<u32>>,
     barred: Cell<Option<Barred>>,
+    region: Cell<Option<Region>>,
     untuned: Cell<Option<Untuned>>,
     /// Somebody who sends all the time, and how loud that is at each frequency.
     remote: RefCell<Option<Remote>>,
@@ -66,6 +67,11 @@ impl Radio {
         self.now.has_module.set(has_module);
     }
 
+    /// Where it is from now on.
+    pub fn set_region(&self, region: Option<Region>) {
+        self.now.region.set(region);
+    }
+
     /// Why it may not send from now on.
     pub fn bar(&self, barred: Option<Barred>) {
         self.now.barred.set(barred);
@@ -98,7 +104,7 @@ impl ports::Radio for Radio {
     }
 
     fn region(&self) -> Option<Region> {
-        None
+        self.now.region.get()
     }
 
     fn listen(&mut self) -> (&mut dyn ports::Ear, &mut dyn ports::Meter) {

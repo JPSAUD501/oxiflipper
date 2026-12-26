@@ -1,0 +1,124 @@
+{
+  "name": "subghz.steps",
+  "description": "Says how a receiver learns a saved remote. It sends nothing. Tell the person what to do in your own words, one step after the other, and wait until they did it.",
+  "effect": "READS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "way": {
+        "type": "string",
+        "maxLength": 8,
+        "description": "One of the names in `ways`. Empty for the first one."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "lesson": {
+        "type": "object",
+        "properties": {
+          "ways": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 8,
+                  "description": "Such as \"box\", for who can open the box of the motor, \"remote\", for who has one that works, and \"copy\", for who has a saved copy of one."
+                },
+                "risks_the_old": {
+                  "type": "boolean",
+                  "description": "The remote that it begins with may not work any more after it. The person has to know that before."
+                }
+              },
+              "required": [
+                "name",
+                "risks_the_old"
+              ]
+            },
+            "description": "Ask the person which of these they have."
+          },
+          "steps": {
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 16,
+                  "description": "What it is, such as \"send-twice\" and \"wait-ten\". One name is always the same thing."
+                },
+                "does": {
+                  "type": "string",
+                  "enum": [
+                    "PERSON",
+                    "SENDS",
+                    "HEARS",
+                    "CHOOSES",
+                    "MAKES"
+                  ],
+                  "description": "PERSON: The person does it, at the receiver or with the old remote. SENDS: The Flipper sends, with \"signal.send\". HEARS: The Flipper hears the old remote, with \"subghz.listen\". What it says there as its `seed` is for \"subghz.edit\" of the new one. CHOOSES: The person says which saved remote is a copy of the old one. MAKES: This receiver never learns this remote. Make one of `maker`."
+                },
+                "is_old": {
+                  "type": "boolean",
+                  "description": "It is about the old remote, of which there is a saved copy, and not about the new one."
+                },
+                "button": {
+                  "type": "string",
+                  "maxLength": 2,
+                  "description": "For SENDS, what \"signal.send\" takes as its button. Empty for the one that was saved."
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "description": "How long it takes, or how long to send. 0 when the receiver shows when it is enough."
+                },
+                "times": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "description": "How often, when that is more than once."
+                },
+                "maker": {
+                  "type": "string",
+                  "maxLength": 12,
+                  "description": "For MAKES, whose remote this receiver learns."
+                }
+              },
+              "required": [
+                "name",
+                "does",
+                "is_old",
+                "button",
+                "seconds",
+                "times",
+                "maker"
+              ]
+            },
+            "description": "Those of one of the ways."
+          }
+        },
+        "required": [
+          "ways",
+          "steps"
+        ]
+      }
+    }
+  }
+}

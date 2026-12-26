@@ -11,7 +11,7 @@ use std::{
 
 use prost_reflect::{EnumDescriptor, FieldDescriptor, Kind, MessageDescriptor, OneofDescriptor};
 
-use crate::definitions::{Definitions, comment, message_of, messages};
+use crate::definitions::{Definitions, choice_in, choice_of, comment, is_optional, message_of, messages};
 
 pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
     let mut device = Device { definitions, heard: HashSet::new(), said: HashSet::new() };
@@ -86,7 +86,7 @@ fn is_on(side: Side, field: &FieldDescriptor) -> bool {
     let only_said = name.ends_with("_response") || matches!(name, "empty" | "desktop_status" | "reply" | "event");
     let on_both =
         matches!(name, "gui_screen_frame" | "gui_send_input_event_request" | "app_data_exchange_request" | "oxi");
-    let has_side = is_split(field.parent_message()) && field.containing_oneof().is_some();
+    let has_side = is_split(field.parent_message()) && choice_of(field).is_some();
     !has_side || on_both || only_said == (side == Side::Said)
 }
 
@@ -145,8 +145,8 @@ impl Device<'_> {
     fn kind(&self, out: &mut String, message: &MessageDescriptor, kinds: Kinds) -> Result<(), Box<dyn Error>> {
         let name = kinds.named(&type_name(message));
         let doc = documentation(&comment(&message.parent_file(), message.path()));
-        let own: Vec<_> = message.fields().filter(|field| field.containing_oneof().is_none()).collect();
-        match message.oneofs().next() {
+        let own: Vec<_> = message.fields().filter(|field| choice_of(field).is_none()).collect();
+        match choice_in(message) {
             Some(choice) if own.is_empty() => self.choice(out, &choice, &name, &doc, kinds),
             _ => self.structure(out, message, &name, &doc, own, kinds),
         }
@@ -161,7 +161,7 @@ impl Device<'_> {
         own: Vec<FieldDescriptor>,
         kinds: Kinds,
     ) -> Result<(), Box<dyn Error>> {
-        let choice = message.oneofs().next();
+        let choice = choice_in(message);
         let life = lifetime(message);
         let choice_type = |oneof: &OneofDescriptor| format!("{name}{}", pascal(oneof.name()));
         if let Some(choice) = &choice {
@@ -379,6 +379,7 @@ fn field_type(definitions: &Definitions, field: &FieldDescriptor) -> String {
                 (false, false) => format!("Option<{name}>"),
             }
         }
+        _ if is_optional(field) => "Option<u32>".into(),
         _ => "u32".into(),
     }
 }
@@ -402,6 +403,7 @@ fn read_value(definitions: &Definitions, field: &FieldDescriptor) -> String {
         Kind::Enum(_) => "value.try_into()?".into(),
         Kind::Message(message) if is_only_choice(&message) => "value.message()?".into(),
         Kind::Message(_) => "Some(value.message()?)".into(),
+        _ if is_optional(field) => "Some(value.uint32()?)".into(),
         _ => "value.uint32()?".into(),
     }
 }
@@ -431,6 +433,7 @@ fn write_field(definitions: &Definitions, field: &FieldDescriptor) -> String {
             format!("if !matches!(self.{name}, {unknown}::Unknown) {{ to.message({number}, &self.{name}); }}")
         }
         Kind::Message(_) => format!("if let Some(message) = &self.{name} {{ to.message({number}, message); }}"),
+        _ if is_optional(field) => format!("to.optional({number}, self.{name});"),
         _ => format!("to.number({number}, u64::from(self.{name}));"),
     }
 }
@@ -442,7 +445,7 @@ fn is_empty(message: &MessageDescriptor) -> bool {
 
 /// It has a choice and nothing else, so its type is the choice.
 fn is_only_choice(message: &MessageDescriptor) -> bool {
-    message.oneofs().len() == 1 && message.fields().all(|field| field.containing_oneof().is_some())
+    choice_in(message).is_some() && message.fields().all(|field| choice_of(&field).is_some())
 }
 
 fn has_lifetime(field: &FieldDescriptor) -> bool {

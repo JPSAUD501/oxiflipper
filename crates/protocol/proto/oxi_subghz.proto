@@ -34,6 +34,18 @@ message SubghzSignal {
   uint32 pulses = 14;
   // Where it was heard, when a GPS said so.
   SubghzPlace place = 15;
+  // How the counter moves with each press. 0 for the usual way, and "subghz.edit" says what the others are.
+  uint32 mode = 16;
+  // What some receivers know all of their remotes by. A remote says it while it teaches, and else only its file has it.
+  optional uint32 seed = 17;
+}
+
+// What to do when there is something with that name already. Nothing is ever written over.
+enum OnTaken {
+  // Fail with EXISTS, and say which name is free.
+  REFUSE = 0;
+  // Take that free name, which has a number at its end.
+  NUMBER = 1;
 }
 
 // A place on the ground, in millionths of a degree.
@@ -119,15 +131,29 @@ message SubghzRecordResult {
   bool is_cut = 2;
 }
 
-// Changes the counter of a saved remote whose code is another one with each press. It sends nothing. A receiver that is
-// far from the new number no longer opens for this remote.
+// Changes a saved remote. What is left out stays as it is, and at least one thing has to change. It sends nothing. A
+// receiver that knew the remote may not open for it any more, so ask the person before you change one that they use.
 message SubghzEdit {
   option (operation) = {effect: REPLACES, is_job: true, longest_ms: 10000, tool: FILES_REPLACE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
-  uint32 counter = 2 [(size) = {is_required: true}];
+  // For a remote whose code is another one with each press. A receiver that is far from the new number does not open.
+  optional uint32 counter = 2;
+  // How the counter moves with each press of this remote. 0 is one more each time. Some kinds have others, which go
+  // through a few numbers again and again: KeeLoq up to 6, CAME Atomo up to 3, Nice FloR-S and Alutech AT-4N up to 2.
+  optional uint32 mode = 3;
+  optional uint32 button = 4;
+  optional uint32 serial = 5;
+  optional uint32 seed = 6;
+  // Whose key a KeeLoq remote uses, by the name that this key has on the card.
+  string maker = 7 [(size) = {bytes: 31}];
+  // In hertz.
+  uint32 frequency = 8;
 }
 
-message SubghzEditResult {}
+message SubghzEditResult {
+  // The remote as it is now.
+  SubghzSignal signal = 1;
+}
 
 // Says which frequencies the person added to those of the firmware, and changes that list by one thing. When it is asked
 // for no change it only says it.
@@ -212,5 +238,193 @@ message SubghzStatusResult {
   bool has_time = 7;
   uint32 time = 8;
   // Such as "BR". Empty when nobody told the Flipper where it is, and then it only sends when the person allowed that.
+  // "subghz.region" says where it may send, and for how long.
   string country = 9 [(size) = {bytes: 2}];
+  // How far the person let it send: "region", "beyond" for the three usual bands, or "wider". No program changes that.
+  string limits = 10 [(size) = {bytes: 8}];
+  // The radio outside is the one that would be used now.
+  bool uses_module = 11;
+  // How fast the GPS speaks, once it was understood.
+  uint32 gps_speed = 12;
+  // The card has keys of makers, which KeeLoq and FAAC SLH need.
+  bool has_maker_keys = 13;
+  // The card has the table without which there is no Nice FloR-S, and the one of Alutech AT-4N.
+  bool has_nice_table = 14;
+  bool has_alutech_table = 15;
+}
+
+// Says which new remotes "subghz.create" can make: the makers, or the kinds of one of them.
+message SubghzKinds {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
+  // One of the names of the makers. Empty for all of these names.
+  string maker = 1 [(size) = {bytes: 12}];
+}
+
+message SubghzKindsResult {
+  oneof found {
+    SubghzMakers makers = 1;
+    SubghzMakerKinds of_maker = 2;
+  }
+}
+
+message SubghzMakers {
+  repeated SubghzMaker makers = 1 [(size) = {items: 43}];
+}
+
+message SubghzMaker {
+  string name = 1 [(size) = {bytes: 12}];
+}
+
+message SubghzMakerKinds {
+  repeated SubghzKind kinds = 1 [(size) = {items: 8}];
+}
+
+// Of a number that a kind does not have there are no digits.
+message SubghzKind {
+  // Empty when this maker has only one, or when they differ by their frequency alone.
+  string kind = 1 [(size) = {bytes: 12}];
+  // In hertz.
+  uint32 frequency = 2;
+  string modulation = 3 [(size) = {bytes: 8}];
+  uint32 bits = 4;
+  // The code is another one with each press, so a receiver has to be taught it: see "subghz.steps".
+  bool is_rolling = 5;
+  // How many hexadecimal digits each number can have that a person or a program chooses.
+  uint32 code_digits = 6;
+  uint32 serial_digits = 7;
+  uint32 button_digits = 8;
+  uint32 counter_digits = 9;
+  uint32 seed_digits = 10;
+  // The card does not have the key or the table of this maker, so it cannot be made.
+  bool is_missing = 11;
+}
+
+// Makes a new remote and saves it. It sends nothing, and no receiver knows it before it was taught. Without numbers it
+// gets some that no other remote has, which is best. UNSUPPORTED when the card does not have what its maker needs.
+message SubghzCreate {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE, is_planned: true};
+  // Such as "/ext/subghz/Gate.sub".
+  string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
+  // As "subghz.kinds" says them, and the next two too.
+  string maker = 2 [(size) = {bytes: 12, is_required: true}];
+  string kind = 3 [(size) = {bytes: 12}];
+  // 0 for the first one of that kind.
+  uint32 frequency = 4;
+  OnTaken on_taken = 5;
+  // Any of these that the kind has. INVALID when one of them is too long, or is not there for this kind.
+  optional uint32 serial = 6;
+  optional uint32 button = 7;
+  optional uint32 counter = 8;
+  optional uint32 seed = 9;
+  // All of a code that never changes.
+  bytes code = 10 [(size) = {bytes: 8}];
+}
+
+message SubghzCreateResult {
+  // The file that was made. With EXISTS nothing was, and this name is free.
+  string path = 1 [(size) = {bytes: 255}];
+  SubghzSignal signal = 2;
+  // How a receiver learns it, in the first of the ways that its maker has.
+  SubghzLesson lesson = 3;
+}
+
+// Says how a receiver learns a saved remote. It sends nothing. Tell the person what to do in your own words, one step
+// after the other, and wait until they did it.
+message SubghzSteps {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
+  // One of the names in `ways`. Empty for the first one.
+  string way = 2 [(size) = {bytes: 8}];
+}
+
+message SubghzStepsResult {
+  SubghzLesson lesson = 1;
+}
+
+// Nothing is in it for a remote whose code never changes, which a receiver learns by its own button, or not at all.
+message SubghzLesson {
+  // Ask the person which of these they have.
+  repeated SubghzWay ways = 1 [(size) = {items: 4}];
+  // Those of one of the ways.
+  repeated SubghzStep steps = 2 [(size) = {items: 7}];
+}
+
+message SubghzWay {
+  // Such as "box", for who can open the box of the motor, "remote", for who has one that works, and "copy", for who has a
+  // saved copy of one.
+  string name = 1 [(size) = {bytes: 8}];
+  // The remote that it begins with may not work any more after it. The person has to know that before.
+  bool risks_the_old = 2;
+}
+
+message SubghzStep {
+  // What it is, such as "send-twice" and "wait-ten". One name is always the same thing.
+  string name = 1 [(size) = {bytes: 16}];
+  Does does = 2;
+  // It is about the old remote, of which there is a saved copy, and not about the new one.
+  bool is_old = 3;
+  // For SENDS, what "signal.send" takes as its button. Empty for the one that was saved.
+  string button = 4 [(size) = {bytes: 2}];
+  // How long it takes, or how long to send. 0 when the receiver shows when it is enough.
+  uint32 seconds = 5;
+  // How often, when that is more than once.
+  uint32 times = 6;
+  // For MAKES, whose remote this receiver learns.
+  string maker = 7 [(size) = {bytes: 12}];
+
+  enum Does {
+    // The person does it, at the receiver or with the old remote.
+    PERSON = 0;
+    // The Flipper sends, with "signal.send".
+    SENDS = 1;
+    // The Flipper hears the old remote, with "subghz.listen". What it says there as its `seed` is for "subghz.edit" of the
+    // new one.
+    HEARS = 2;
+    // The person says which saved remote is a copy of the old one.
+    CHOOSES = 3;
+    // This receiver never learns this remote. Make one of `maker`.
+    MAKES = 4;
+  }
+}
+
+// Says where the Flipper may send, and how much time is left there. Only the person changes it, on the Flipper.
+message SubghzRegion {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: FILES_READ, is_planned: true};
+}
+
+message SubghzRegionResult {
+  // As in "subghz.status", and the next one too.
+  string country = 1 [(size) = {bytes: 2}];
+  string limits = 2 [(size) = {bytes: 8}];
+  repeated SubghzBand bands = 3 [(size) = {items: 6}];
+}
+
+message SubghzBand {
+  // In hertz, and so is the next.
+  uint32 from = 1;
+  uint32 to = 2;
+  // In dBm.
+  uint32 power = 3;
+  // How much of an hour it may send, in percent.
+  uint32 duty = 4;
+  // That was used up. In so many minutes there is some again.
+  uint32 minutes = 5;
+}
+
+// Encrypts a file with keys of makers or with the table of one, so that only a Flipper reads it. The result is a new
+// file, and the plain one stays.
+message SubghzEncrypt {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE, is_planned: true};
+  // The new file, such as "/ext/subghz/assets/keeloq_mfcodes_user".
+  string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
+  // The plain one. It is a keystore as Momentum has it, and what is wrong in it makes this INVALID.
+  string from = 2 [(size) = {bytes: 255, is_required: true}];
+  OnTaken on_taken = 3;
+  // What the encryption starts with, 16 bytes. Empty for some by chance.
+  bytes iv = 4 [(size) = {bytes: 16}];
+}
+
+message SubghzEncryptResult {
+  // As in "subghz.create".
+  string path = 1 [(size) = {bytes: 255}];
 }

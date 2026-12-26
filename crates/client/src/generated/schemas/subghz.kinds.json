@@ -1,0 +1,132 @@
+{
+  "name": "subghz.kinds",
+  "description": "Says which new remotes \"subghz.create\" can make: the makers, or the kinds of one of them.",
+  "effect": "READS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "maker": {
+        "type": "string",
+        "maxLength": 12,
+        "description": "One of the names of the makers. Empty for all of these names."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "makers": {
+        "type": "object",
+        "properties": {
+          "makers": {
+            "type": "array",
+            "maxItems": 43,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 12
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "makers"
+        ]
+      },
+      "of_maker": {
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "maxLength": 12,
+                  "description": "Empty when this maker has only one, or when they differ by their frequency alone."
+                },
+                "frequency": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "description": "In hertz."
+                },
+                "modulation": {
+                  "type": "string",
+                  "maxLength": 8
+                },
+                "bits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "is_rolling": {
+                  "type": "boolean",
+                  "description": "The code is another one with each press, so a receiver has to be taught it: see \"subghz.steps\"."
+                },
+                "code_digits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "description": "How many hexadecimal digits each number can have that a person or a program chooses."
+                },
+                "serial_digits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "button_digits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "counter_digits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "seed_digits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "is_missing": {
+                  "type": "boolean",
+                  "description": "The card does not have the key or the table of this maker, so it cannot be made."
+                }
+              },
+              "required": [
+                "kind",
+                "frequency",
+                "modulation",
+                "bits",
+                "is_rolling",
+                "code_digits",
+                "serial_digits",
+                "button_digits",
+                "counter_digits",
+                "seed_digits",
+                "is_missing"
+              ]
+            }
+          }
+        },
+        "required": [
+          "kinds"
+        ]
+      }
+    }
+  }
+}

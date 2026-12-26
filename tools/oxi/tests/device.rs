@@ -27,7 +27,7 @@ fn job(bench: &Bench, device: &Device, operation: &str, arguments: Value, during
         bench.sees(|notice| matches!(notice, Notice::Started { .. }));
         during();
         runs.join().expect("it does not panic").map(|done| match done {
-            Done::Job(job) => job,
+            Done::Job(job) => *job,
             done => panic!("{operation} is a job, and it gave {done:?}"),
         })
     })
@@ -264,7 +264,11 @@ fn what_is_not_marked_as_planned_works() {
         let given = |name: &str| match &operation.input["properties"][name] {
             schema if schema["type"] == "integer" => json!(1),
             schema if schema["contentEncoding"] == "base64" => json!("AQ=="),
-            _ => json!("/ext/infrared/Television.ir"),
+            schema => {
+                let text = "/ext/infrared/Television.ir";
+                let longest = schema["maxLength"].as_u64().map_or(text.len(), |most| text.len().min(most as usize));
+                json!(text[..longest])
+            }
         };
         let arguments: Value = required.map(|name| (name.to_owned(), given(name))).collect();
         let done = run(&device, operation.name, arguments);

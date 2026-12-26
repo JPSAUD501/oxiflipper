@@ -1,0 +1,55 @@
+{
+  "name": "subghz.encrypt",
+  "description": "Encrypts a file with keys of makers or with the table of one, so that only a Flipper reads it. The result is a new file, and the plain one stays.",
+  "effect": "CHANGES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The new file, such as \"/ext/subghz/assets/keeloq_mfcodes_user\"."
+      },
+      "from": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The plain one. It is a keystore as Momentum has it, and what is wrong in it makes this INVALID."
+      },
+      "on_taken": {
+        "type": "string",
+        "enum": [
+          "REFUSE",
+          "NUMBER"
+        ],
+        "description": "REFUSE: Fail with EXISTS, and say which name is free. NUMBER: Take that free name, which has a number at its end."
+      },
+      "iv": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "What the encryption starts with, 16 bytes. Empty for some by chance."
+      }
+    },
+    "required": [
+      "path",
+      "from"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "As in \"subghz.create\"."
+      }
+    },
+    "required": [
+      "path"
+    ]
+  }
+}

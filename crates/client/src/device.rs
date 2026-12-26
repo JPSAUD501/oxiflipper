@@ -95,7 +95,7 @@ pub enum Done {
     /// As the `outputSchema` of the operation has it.
     Said(Value),
     /// The operation started a job, or waited for one. It can still be running.
-    Job(Job),
+    Job(Box<Job>),
     /// The picture of the display.
     Image(ScreenImageResult),
 }
@@ -131,14 +131,16 @@ impl Device {
             Ok(oxi::Request { operation: Some(asked) }) => {
                 let (said, boot) = self.ask(asked, json::only_reads(operation))?;
                 match said {
-                    Said::Job(started) => self.wait(started.job, Some(boot), wait).map(Done::Job),
+                    Said::Job(started) => self.wait(started.job, Some(boot), wait).map(|job| Done::Job(Box::new(job))),
                     Said::ScreenImage(image) => Ok(Done::Image(image)),
                     said => Ok(Done::Said(result(&oxi::Reply { result: Some(said) }))),
                 }
             }
             Err(Refused::Arguments(why)) => Err(Refused::Arguments(why).into()),
             _ => match request::<computer::Request>(operation, arguments)?.operation {
-                Some(computer::request::Operation::JobWait(asked)) => self.wait(asked.job, None, wait).map(Done::Job),
+                Some(computer::request::Operation::JobWait(asked)) => {
+                    self.wait(asked.job, None, wait).map(|job| Done::Job(Box::new(job)))
+                }
                 Some(asked) => {
                     let done = self.compute(asked)?;
                     Ok(Done::Said(computed(&computer::Reply { result: Some(done) })))

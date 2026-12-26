@@ -9,10 +9,11 @@ use oxiflipper_area_subghz::{
     Found, Heard, How, Kind, Model, Modulation, Numbers, Opened, Sending, Strongest, What, Work,
 };
 use oxiflipper_catalog::{self as catalog, System};
-use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::Barred;
+use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::{
-    JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzListen, SubghzRecord, SubghzSave,
+    JobFound, OnTaken, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzKinds,
+    SubghzKindsResult, SubghzListen, SubghzRecord, SubghzSave, SubghzStepDoes, SubghzSteps,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
@@ -74,7 +75,7 @@ impl Air {
         let catalog::Work::Subghz(work) = &order.work else { panic!("nothing else has any work") };
         let mut tell = |told| _ = device.shell.tell(order.number, told);
         match work {
-            Work::Open { .. } => {
+            Work::Open { .. } | Work::Change { .. } => {
                 let mut opened = opened();
                 if let Some((code, secret)) = self.code {
                     opened.kind = Kind::Code { code, secret, mode: 0 };
@@ -97,7 +98,13 @@ impl Air {
                 self.repeats.push(permit.by());
                 return self.going = Some(order);
             }
-            Work::Listen(_) | Work::Learn(_) | Work::RecordTo { .. } | Work::Find(_) => {
+            Work::Listen(_)
+            | Work::Learn(_)
+            | Work::RecordTo { .. }
+            | Work::Find(_)
+            | Work::Create { .. }
+            | Work::LookForKeys(_)
+            | Work::ReadRegion => {
                 return self.going = Some(order);
             }
             Work::Roll(_) => match self.dice {
@@ -179,6 +186,16 @@ impl Port {
 fn code() -> Code {
     let pace = Extra::Pace(Pace { pulse: 400, guard: None });
     Code::new(Protocol::Princeton, 24, 0x5C_3F01).expect("it fits").with(pace)
+}
+
+/// One of a FAAC, which has two ways to be taught.
+fn rolling() -> (Code, Secret) {
+    let name = Name::new("FAAC_SLH").expect("it is short");
+    let owner = Owner::of(&MakerKey { name, learning: Learning::Faac, key: 0x0102_0304_0506_0708 });
+    let secret = Secret::Maker(owner.expect("it is known how it is used"));
+    let remote = Remote { serial: 0xA5_3F01, button: 6, counter: Some(2) };
+    let code = New { protocol: Protocol::FaacSlh, bits: 64, remote, seed: Some(7) }.code(&secret);
+    (code.expect("it can be made"), secret)
 }
 
 fn opened() -> Opened {
@@ -309,13 +326,8 @@ fn a_new_remote_has_the_numbers_that_the_person_sees_and_is_saved_with_its_name(
 
 #[test]
 fn a_receiver_is_taught_one_step_after_the_other_and_only_a_key_sends_in_them() {
-    let name = Name::new("FAAC_SLH").expect("it is short");
-    let owner = Owner::of(&MakerKey { name, learning: Learning::Faac, key: 0x0102_0304_0506_0708 });
-    let secret = Secret::Maker(owner.expect("it is known how it is used"));
-    let remote = Remote { serial: 0xA5_3F01, button: 6, counter: Some(2) };
-    let code = New { protocol: Protocol::FaacSlh, bits: 64, remote, seed: Some(7) }.code(&secret);
     let mut port = Port::new();
-    port.air.code = Some((code.expect("it can be made"), secret));
+    port.air.code = Some(rolling());
     port.device.shell.open("", Some(GATE)).expect("it opens");
     port.air.run(&mut port.device);
     port.wait(3_000);
@@ -418,4 +430,87 @@ fn a_program_hears_a_remote_saves_it_and_sends_it() {
     port.press_for(Key::Back, 50);
     assert!(port.air.going.is_none());
     assert_eq!(port.ask(&Request::SubghzRecord(record)), Err(ProblemCode::StoppedByPerson));
+}
+
+#[test]
+fn a_program_chooses_a_new_remote_from_what_can_be_made() {
+    let mut port = Port::new();
+    port.ask(&Request::SubghzKinds(SubghzKinds { maker: "" })).expect("it reads");
+    port.end(Ending::Done);
+    let JobFound::SubghzKinds(SubghzKindsResult::Makers(makers)) = port.device.shell.found() else {
+        panic!("it has no answer")
+    };
+    assert!(makers.makers.iter().any(|maker| maker.name == "CAME"));
+
+    port.wait(3_000);
+    port.ask(&Request::SubghzKinds(SubghzKinds { maker: "CAME" })).expect("it reads");
+    port.find(Found::Known(0b0111_1111));
+    port.end(Ending::Done);
+    let JobFound::SubghzKinds(SubghzKindsResult::OfMaker(of)) = port.device.shell.found() else {
+        panic!("it has no answer")
+    };
+    let missing: Vec<_> = of.kinds.iter().filter(|kind| kind.is_missing).map(|kind| kind.kind).collect();
+    assert_eq!((of.kinds.len(), &missing[..]), (8, &["Space"][..]));
+    let atomo = of.kinds.iter().find(|kind| kind.kind == "Atomo").expect("it is there");
+    assert_eq!((atomo.frequency, atomo.is_rolling, atomo.serial_digits, atomo.code_digits), (433_920_000, true, 8, 0));
+
+    port.wait(3_000);
+    let gate = SubghzCreate { path: GATE, maker: "CAME", kind: "Atomo", ..SubghzCreate::default() };
+    for (wrong, code) in [
+        (SubghzCreate { maker: "Nobody", ..gate }, ProblemCode::NotFound),
+        (SubghzCreate { frequency: 315_000_000, ..gate }, ProblemCode::NotFound),
+        (SubghzCreate { kind: "", ..gate }, ProblemCode::Invalid),
+        (SubghzCreate { counter: Some(0x1_0000), ..gate }, ProblemCode::Invalid),
+        (SubghzCreate { code: &[1], ..gate }, ProblemCode::Invalid),
+        (SubghzCreate { path: "/ext/subghz/Gate.txt", ..gate }, ProblemCode::Invalid),
+    ] {
+        assert_eq!(port.ask(&Request::SubghzCreate(wrong)), Err(code), "{wrong:?}");
+    }
+    let free = "/ext/subghz/Gate 2.sub";
+    let is_taken = Found::NameTaken(Line::of(free));
+    port.ask(&Request::SubghzCreate(gate)).expect("it makes one");
+    port.find(is_taken.clone());
+    port.end(Ending::Failed(ProblemCode::Exists));
+    let JobFound::SubghzCreate(result) = port.device.shell.found() else { panic!("it does not say what is free") };
+    assert_eq!((result.path, result.signal), (free, None));
+
+    let mut port = Port::new();
+    port.ask(&Request::SubghzCreate(SubghzCreate { on_taken: OnTaken::Number, ..gate })).expect("it makes one");
+    port.find(is_taken);
+    let (code, secret) = rolling();
+    let kind = Kind::Code { code, secret, mode: 0 };
+    port.find(Found::Opened(Opened { kind, ..opened() }));
+    port.end(Ending::Done);
+    let JobFound::SubghzCreate(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let signal = result.signal.expect("it is there");
+    assert_eq!((result.path, signal.counter, signal.seed), (free, 2, Some(7)));
+    assert_eq!(result.lesson.expect("a receiver learns it").ways.len(), 2);
+}
+
+#[test]
+fn a_program_gets_the_steps_as_data_and_the_limits_only_to_read() {
+    let mut port = Port::new();
+    port.air.code = Some(rolling());
+    let steps = |way| Request::SubghzSteps(SubghzSteps { path: GATE, way });
+    port.ask(&steps("remote")).expect("it reads");
+    let JobFound::SubghzSteps(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let lesson = result.lesson.expect("it is taught");
+    let does: Vec<_> = lesson.steps.iter().map(|step| (step.name, step.does)).collect();
+    assert_eq!(lesson.ways.iter().map(|way| way.name).collect::<Vec<_>>(), ["box", "remote"]);
+    assert_eq!(does[1..3], [("master-hear", SubghzStepDoes::Hears), ("send-some", SubghzStepDoes::Sends)]);
+    assert!(port.air.sent.is_empty());
+
+    port.wait(3_000);
+    assert_eq!(port.ask(&steps("by-magic")), Err(ProblemCode::Invalid));
+    let edit = SubghzEdit { path: GATE, ..SubghzEdit::default() };
+    assert_eq!(port.ask(&Request::SubghzEdit(edit)), Err(ProblemCode::Invalid), "nothing is to change");
+    port.ask(&Request::SubghzRegion).expect("it reads");
+    let mut bands = [None; Region::BANDS];
+    bands[0] = Some(Band { from: 868_000_000, to: 868_600_000, power: 14, duty: 1 });
+    port.find(Found::Region(Some(Region { country: *b"PT", bands })));
+    port.find(Found::Waits([12, 0, 0, 0, 0, 0]));
+    port.end(Ending::Done);
+    let JobFound::SubghzRegion(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let [band] = result.bands else { panic!("{result:?}") };
+    assert_eq!((result.country, result.limits, band.duty, band.minutes), ("PT", "region", 1, 12));
 }

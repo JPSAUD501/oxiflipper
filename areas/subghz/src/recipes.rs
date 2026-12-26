@@ -6,6 +6,7 @@
 //! `applications/main/subghz/helpers/subghz_gen_info.c`), so that a receiver takes this remote as it takes that one.
 
 use oxiflipper_ports::Random;
+use oxiflipper_protocol::oxi::{ProblemCode, SubghzKind, SubghzMaker};
 use oxiflipper_subghz::{Code, Extra, New, Owner, Pace, Preset, Protocol, Radio, Refused, Remote, Secret};
 use oxiflipper_ui::{Both, Choice};
 
@@ -81,6 +82,16 @@ pub enum Part {
     Button,
     Counter,
     Seed,
+}
+
+/// The numbers that a program chose for a new remote. The rest of them is chance.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Given {
+    pub code: Option<u64>,
+    pub serial: Option<u32>,
+    pub button: Option<u32>,
+    pub counter: Option<u32>,
+    pub seed: Option<u32>,
 }
 
 struct Maker {
@@ -333,8 +344,35 @@ const fn sommer(kind: &'static str, always: u64) -> Recipe {
     keeloq(kind, "Sommer(fsk476)", 0xFFFF, always, [2, 3]).at(434_420_000)
 }
 
+impl Given {
+    fn of(&self, part: Part) -> Option<u64> {
+        match part {
+            Part::Code => self.code,
+            Part::Serial => self.serial.map(u64::from),
+            Part::Button => self.button.map(u64::from),
+            Part::Counter => self.counter.map(u64::from),
+            Part::Seed => self.seed.map(u64::from),
+        }
+    }
+}
+
 impl Brand {
     pub(crate) const FIRST: Self = Self(0);
+
+    /// The names, as a program gets them.
+    pub(crate) const TOLD: &'static [SubghzMaker<'static>] = &{
+        let mut told = [SubghzMaker { name: "" }; MAKERS.len()];
+        let mut at = 0;
+        while at < told.len() {
+            told[at].name = MAKERS[at].name;
+            at += 1;
+        }
+        told
+    };
+
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|brand| brand.name() == name)
+    }
 
     const EACH: [Self; MAKERS.len()] = {
         let mut each = [Self(0); MAKERS.len()];
@@ -401,6 +439,23 @@ impl Model {
 
     pub const fn brand(self) -> Brand {
         self.brand
+    }
+
+    /// The one that a program means. A frequency of zero is the first that there is, and without the name of a kind the
+    /// maker may only have one.
+    pub(crate) fn named(maker: &str, kind: &str, frequency: u32) -> Result<Self, ProblemCode> {
+        let brand = Brand::named(maker).ok_or(ProblemCode::NotFound)?;
+        let mut kinds = brand.models().map(|model| model.recipe().kind);
+        let first = kinds.next().unwrap_or("");
+        if kind.is_empty() && !first.is_empty() && kinds.any(|kind| kind != first) {
+            return Err(ProblemCode::Invalid);
+        }
+        let kind = if kind.is_empty() { first } else { kind };
+        let is_it = |model: &Self| {
+            let recipe = model.recipe();
+            recipe.kind == kind && (frequency == 0 || recipe.frequency == frequency)
+        };
+        brand.models().find(is_it).ok_or(ProblemCode::NotFound)
     }
 
     pub fn recipe(self) -> &'static Recipe {
@@ -488,6 +543,42 @@ impl Recipe {
                 _ if seed.is_some() => SEEDED,
                 _ => SEEDED.split_at(3).0,
             },
+        }
+    }
+
+    /// The same with the numbers that a program chose. None when this kind does not have one of them, or cannot have that.
+    pub fn given(&self, mut numbers: Numbers, given: &Given) -> Option<Numbers> {
+        let parts = self.parts();
+        for part in [Part::Code, Part::Serial, Part::Button, Part::Counter, Part::Seed] {
+            let Some(value) = given.of(part) else { continue };
+            let (_, digits) = parts.iter().find(|(has, _)| *has == part)?;
+            // A shift by all of the bits is none.
+            if value.checked_shr(4 * *digits as u32).unwrap_or(0) != 0 {
+                return None;
+            }
+            numbers = self.with(numbers, part, value)?;
+        }
+        Some(numbers)
+    }
+
+    /// As a program gets it.
+    pub(crate) fn told(&self, is_missing: bool) -> SubghzKind<'static> {
+        let digits = |part| {
+            let of = self.parts().iter().find(|(has, _)| *has == part);
+            of.map_or(0, |(_, digits)| *digits as u32)
+        };
+        SubghzKind {
+            kind: self.kind,
+            frequency: self.frequency,
+            modulation: self.modulation.key(),
+            bits: self.bits.into(),
+            is_rolling: self.is_rolling(),
+            code_digits: digits(Part::Code),
+            serial_digits: digits(Part::Serial),
+            button_digits: digits(Part::Button),
+            counter_digits: digits(Part::Counter),
+            seed_digits: digits(Part::Seed),
+            is_missing,
         }
     }
 

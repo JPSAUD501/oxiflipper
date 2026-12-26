@@ -129,6 +129,18 @@
               "is_west"
             ],
             "description": "Where it was heard, when a GPS said so."
+          },
+          "mode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How the counter moves with each press. 0 for the usual way, and \"subghz.edit\" says what the others are."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What some receivers know all of their remotes by. A remote says it while it teaches, and else only its file has it."
           }
         },
         "required": [
@@ -145,7 +157,8 @@
           "has_counter",
           "counter",
           "milliseconds",
-          "pulses"
+          "pulses",
+          "mode"
         ]
       }
     }

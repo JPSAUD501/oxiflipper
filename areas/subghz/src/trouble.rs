@@ -72,6 +72,15 @@ impl Problem {
         }
     }
 
+    /// No remote can be as a program wants it.
+    pub fn making(heading: Both, why: Option<&Why>, code: ProblemCode) -> Self {
+        match (why, code) {
+            (None, ProblemCode::Invalid) => Self::new(heading, words::NUMBERS_WRONG),
+            (None, ProblemCode::Unsupported) => Self::new(heading, words::NO_KEYS),
+            _ => Self::file(heading, code),
+        }
+    }
+
     /// Something about the card.
     pub fn file(heading: Both, code: ProblemCode) -> Self {
         let why = match code {
@@ -139,7 +148,7 @@ impl Subghz {
             Screen::Folder if self.sheet.folder().is_none() => self.end_list(),
             Screen::Names(About::New) if !self.has_numbers() => return self.leave(),
             Screen::Names(_) if self.taken().is_none() => self.set_taken(0),
-            Screen::Region | Screen::Bands if self.sheet.region().is_none() => self.sheet = Sheet::Region(None),
+            Screen::Region | Screen::Bands if self.sheet.region().is_none() => self.sheet = Sheet::NO_REGION,
             Screen::Lists | Screen::Own(_) | Screen::Frequency(_) | Screen::AllFrequencies(_)
                 if self.sheet.lists().is_none() =>
             {

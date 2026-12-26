@@ -27,9 +27,13 @@ const WHEN: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 30
 const PATH: &str = "/ext/subghz/Casa/Portão da rua.sub";
 const THERE: Where = Where { latitude: -23_550_520, longitude: -46_633_310 };
 const HERE: Where = Where { latitude: -23_559_810, longitude: -46_626_140 };
-const SEEN: Sky =
-    Sky::Speaks { place: Some(HERE), satellites: Some(9), time: Some(Time { hour: 17, minute: 30, second: 4 }) };
-const NO_PLACE: Sky = Sky::Speaks { place: None, satellites: Some(2), time: None };
+const SEEN: Sky = Sky::Speaks {
+    place: Some(HERE),
+    satellites: Some(9),
+    time: Some(Time { hour: 17, minute: 30, second: 4 }),
+    speed: 9_600,
+};
+const NO_PLACE: Sky = Sky::Speaks { place: None, satellites: Some(2), time: None, speed: 9_600 };
 
 fn blank(screen: Screen) -> Subghz {
     Subghz::new(Place::new(screen), &Options::default())
@@ -176,7 +180,7 @@ fn listed(mut area: Subghz) -> Subghz {
 fn in_region(area: Subghz) -> Subghz {
     let band = |from, to, duty| Some(Band { from, to, power: 12, duty });
     let bands = [band(433_050_000, 434_790_000, 50), band(868_150_000, 868_550_000, 10), None, None, None, None];
-    with(area, Sheet::Region(Some(Region { country: *b"BR", bands })))
+    with(area, Sheet::Region { region: Some(Region { country: *b"BR", bands }), waits: [0; Region::BANDS] })
 }
 
 fn folder(area: Subghz, names: &[(&str, bool)]) -> Subghz {
@@ -389,10 +393,14 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("save", asked(Asked::Save));
     give("find", blank(Screen::Asked(Asked::Find)));
     give("status", blank(Screen::Asked(Asked::Status)));
+    let brand = Some(Brand::FIRST);
+    give("kinds", blank(Screen::Asked(Asked::Kinds(brand))));
+    give("encrypt", asked(Asked::Encrypt { is_numbered: false }));
     give("listen", file(Screen::Done(Asked::Listen)));
     give("record", file(Screen::Done(Asked::Record { seconds: 10 })));
     give("open", file(Screen::Done(Asked::Facts)));
     give("save", file(Screen::Done(Asked::Save)));
+    give("kinds", blank(Screen::Done(Asked::Kinds(brand))));
     let mut answered = blank(Screen::Done(Asked::Find));
     answered.finder.now = Some(Strongest { hertz: 433_657_000, strength: Strength(-520) });
     give("find", answered);
@@ -500,8 +508,13 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     (gone.radio.module, gone.has_module) = (Module::Outside, Some(false));
     give("no-module", gone);
     give("", in_region(blank(Screen::Region)));
-    give("not-set", with(blank(Screen::Region), Sheet::Region(None)));
+    give("not-set", with(blank(Screen::Region), Sheet::NO_REGION));
     give("", in_region(blank(Screen::Bands)));
+    let mut used_up = in_region(blank(Screen::Bands));
+    if let Sheet::Region { waits, .. } = &mut used_up.sheet {
+        waits[1] = 12;
+    }
+    give("wait", used_up);
     give("", blank(Screen::Allow { is_wider: false }));
     give("wider", blank(Screen::Allow { is_wider: true }));
     give("", listed(blank(Screen::Lists)));
@@ -543,6 +556,9 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     let not_saved = Problem::file(words::NOT_SAVED, ProblemCode::NoCard).again(Screen::Saving(About::File));
     let name = Text::of("Garagem");
     give("no-card", with(problem(not_saved), Sheet::Naming(Naming { name, ..Naming::default() })));
+    let mut wrong_numbers = asked(Asked::Edit);
+    wrong_numbers.was_done(Asked::Edit, Some(ProblemCode::Invalid));
+    give("wrong-numbers", wrong_numbers);
     give("not-changed", problem(Problem::file(words::NOTHING_CHANGED, ProblemCode::Failed)));
     give("not-here", problem(Problem::other(ProblemCode::NotFound)));
     let mut none = over(Screen::Signals, Screen::Problem);

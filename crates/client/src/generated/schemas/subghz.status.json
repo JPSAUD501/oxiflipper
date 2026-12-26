@@ -78,7 +78,33 @@
       "country": {
         "type": "string",
         "maxLength": 2,
-        "description": "Such as \"BR\". Empty when nobody told the Flipper where it is, and then it only sends when the person allowed that."
+        "description": "Such as \"BR\". Empty when nobody told the Flipper where it is, and then it only sends when the person allowed that. \"subghz.region\" says where it may send, and for how long."
+      },
+      "limits": {
+        "type": "string",
+        "maxLength": 8,
+        "description": "How far the person let it send: \"region\", \"beyond\" for the three usual bands, or \"wider\". No program changes that."
+      },
+      "uses_module": {
+        "type": "boolean",
+        "description": "The radio outside is the one that would be used now."
+      },
+      "gps_speed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How fast the GPS speaks, once it was understood."
+      },
+      "has_maker_keys": {
+        "type": "boolean",
+        "description": "The card has keys of makers, which KeeLoq and FAAC SLH need."
+      },
+      "has_nice_table": {
+        "type": "boolean",
+        "description": "The card has the table without which there is no Nice FloR-S, and the one of Alutech AT-4N."
+      },
+      "has_alutech_table": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -89,7 +115,13 @@
       "satellites",
       "has_time",
       "time",
-      "country"
+      "country",
+      "limits",
+      "uses_module",
+      "gps_speed",
+      "has_maker_keys",
+      "has_nice_table",
+      "has_alutech_table"
     ]
   }
 }

@@ -863,7 +863,7 @@ async fn prepare(
                     }
                     what => {
                         let path = path_of(what).unwrap_or_default();
-                        update(files, path, &press.kept).await?.finish().await?;
+                        update(files, path, press.kept.update()).await?.finish().await?;
                     }
                 }
             }

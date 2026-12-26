@@ -168,7 +168,12 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzFrequencies(_)
         | Request::SubghzFind(_)
         | Request::SubghzRepeat(_)
-        | Request::SubghzStatus => Area::Signals,
+        | Request::SubghzStatus
+        | Request::SubghzKinds(_)
+        | Request::SubghzCreate(_)
+        | Request::SubghzSteps(_)
+        | Request::SubghzRegion
+        | Request::SubghzEncrypt(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
     };
     let operation = request.operation()?;

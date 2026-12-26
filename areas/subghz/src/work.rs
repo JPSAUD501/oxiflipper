@@ -12,7 +12,7 @@ use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{self as subghz, Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
 
-use crate::{Model, Modulation, Module, Numbers, Options, Repeats, WhenFull};
+use crate::{Brand, Given, Model, Modulation, Module, Numbers, Options, Repeats, WhenFull};
 
 /// The name of a folder in the one that the area has.
 pub type Inside = Text<64>;
@@ -75,10 +75,29 @@ pub enum Work {
         radio: Radio,
         code: Code,
     },
-    /// Changes the counter of a saved remote. It sends nothing.
+    /// Makes a new remote for a program, which is [`Found::Opened`] then. When something has that name, the free one is
+    /// [`Found::NameTaken`], as a path, and it is only made there with `is_numbered`.
+    Create {
+        path: Line,
+        model: Model,
+        given: Given,
+        is_numbered: bool,
+    },
+    /// Which kinds of this maker the card has what is needed for, as [`Found::Known`]. Without a maker there is nothing to
+    /// look for.
+    LookForKeys(Option<Brand>),
+    /// Makes an encrypted file from a plain one with keys or a table. The name is as in [`Work::Create`].
+    Encrypt {
+        path: Line,
+        from: Line,
+        /// None is one by chance.
+        start: Option<[u8; 16]>,
+        is_numbered: bool,
+    },
+    /// Changes a saved remote, which is [`Found::Opened`] then. It sends nothing.
     Change {
         path: Line,
-        to: Counter,
+        to: Changes,
     },
     List {
         folder: Inside,
@@ -193,6 +212,8 @@ pub enum Sky {
         place: Option<Where>,
         satellites: Option<u8>,
         time: Option<Time>,
+        /// At which it is understood.
+        speed: u32,
     },
 }
 
@@ -255,10 +276,50 @@ pub enum How {
     Times(u32),
 }
 
+/// What a person changes about a counter.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Counter {
     Is(u32),
+    /// By the number that this way to move has in the file.
     Moves(u32),
+}
+
+/// What changes in a saved remote. The rest stays as it is.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Changes {
+    pub counter: Option<u32>,
+    /// How the counter moves.
+    pub mode: Option<u32>,
+    pub button: Option<u8>,
+    pub serial: Option<u32>,
+    pub seed: Option<u32>,
+    pub maker: Option<Name>,
+    pub frequency: Option<u32>,
+}
+
+impl From<Counter> for Changes {
+    fn from(counter: Counter) -> Self {
+        match counter {
+            Counter::Is(number) => Self { counter: Some(number), ..Self::default() },
+            Counter::Moves(mode) => Self { mode: Some(mode), ..Self::default() },
+        }
+    }
+}
+
+impl Changes {
+    /// Whether the code is another one with them.
+    pub(crate) const fn are_in_code(&self) -> bool {
+        let Self { counter, button, serial, seed, maker, .. } = self;
+        counter.is_some() || button.is_some() || serial.is_some() || seed.is_some() || maker.is_some()
+    }
+}
+
+/// What the card has of the secrets that some kinds of remote need.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Tables {
+    pub has_makers: bool,
+    pub has_nice: bool,
+    pub has_alutech: bool,
 }
 
 /// The two lists of frequencies that a person has in `setting_user`.
@@ -287,12 +348,18 @@ impl oxiflipper_ui::Work for Work {
             | Self::Watch(_)
             | Self::Roll(_)
             | Self::LookForNames
+            | Self::LookForKeys(_)
             | Self::List { .. }
             | Self::Others { .. }
             | Self::ReadRegion
             | Self::ReadLists => Effect::Reads,
             Self::Listen(_) | Self::Record(_) | Self::Find(_) | Self::Learn(_) => Effect::Listens,
-            Self::Save { .. } | Self::Make { .. } | Self::RecordTo { .. } | Self::ChangeLists(_) => Effect::Changes,
+            Self::Save { .. }
+            | Self::Make { .. }
+            | Self::Create { .. }
+            | Self::Encrypt { .. }
+            | Self::RecordTo { .. }
+            | Self::ChangeLists(_) => Effect::Changes,
             Self::Change { .. } => Effect::Replaces,
             Self::Send(_) | Self::Repeat(_) => Effect::Sends,
         }
@@ -313,6 +380,9 @@ impl oxiflipper_ui::Work for Work {
             Self::Roll(_) => "subghz.new",
             Self::LookForNames => "subghz.names",
             Self::Save { .. } | Self::Make { .. } => "subghz.save",
+            Self::Create { .. } => "subghz.create",
+            Self::LookForKeys(_) => "subghz.kinds",
+            Self::Encrypt { .. } => "subghz.encrypt",
             Self::Change { .. } => "subghz.edit",
             Self::List { .. } | Self::Others { .. } => "subghz.list",
             Self::ReadRegion => "subghz.region",
@@ -391,6 +461,11 @@ pub enum Found {
     Fault(Fault),
     /// None when nobody told the device where it is.
     Region(Option<Region>),
+    /// In so many minutes it may send again in each of these bands. Zero where it still may.
+    Waits([u8; Region::BANDS]),
+    Tables(Tables),
+    /// One bit for each kind of a maker, when the card has what it needs.
+    Known(u8),
     Lists(Lists),
 }
 

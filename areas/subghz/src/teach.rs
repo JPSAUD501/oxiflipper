@@ -13,11 +13,11 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{
-    About, Brand, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Options, Problem, STAY, Screen, Sending,
-    Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
+    About, Brand, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY, Screen,
+    Sending, Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
     finder::NOTHING_YET,
     folder_list::NOT_ALL,
-    lessons::{Button, Course, Does, Ear, Lesson, Task, Whose},
+    lessons::{Course, Does, Ear, Lesson, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE, NEEDS_CARD},
     name_of, words,
 };
@@ -71,16 +71,19 @@ impl Stage {
     }
 }
 
+impl Opened {
+    /// How a receiver learns this remote.
+    pub(crate) fn course(&self) -> Option<Course> {
+        let Kind::Code { code, .. } = &self.kind else { return None };
+        let maker = code.maker().name;
+        Some(Course::of(code.protocol(), maker.as_ref().map_or("", |name| name.as_str())))
+    }
+}
+
 impl Subghz {
     /// How the receiver of the remote that is open learns it.
     pub(crate) fn course(&self) -> Option<Course> {
-        match &self.facts()?.kind {
-            Kind::Code { code, .. } => {
-                let maker = code.maker().name;
-                Some(Course::of(code.protocol(), maker.as_ref().map_or("", |name| name.as_str())))
-            }
-            _ => None,
-        }
+        self.facts()?.course()
     }
 
     /// With one way there is nothing to choose.
@@ -209,10 +212,7 @@ impl Subghz {
     /// What the step sends now, with its button and no other one.
     pub(crate) fn taught_by(&self, stage: Stage) -> Option<Work> {
         let Does::Sends(whose, button) = stage.does() else { return None };
-        let which = match button {
-            Button::Own => Which::Key(oxiflipper_subghz::Key::Ok),
-            Button::Code(code) => Which::Button(code),
-        };
+        let which = Which::named(button)?;
         let what = What::File(self.sent_from(whose)?.clone());
         let seed = stage.seed.filter(|_| whose == Whose::New);
         Some(Work::Send(Sending { seed, ..self.sending(what, which, How::Held) }))

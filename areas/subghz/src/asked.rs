@@ -3,18 +3,28 @@
 //! What a program asks for by the name of an operation, what the display says meanwhile, and what the program gets.
 
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, View};
+use oxiflipper_ports::Limits;
 use oxiflipper_protocol::oxi::{
-    JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzDecodeResult, SubghzFactsResult,
-    SubghzFindResult, SubghzFrequenciesResult, SubghzListenResult, SubghzPlace, SubghzRecordResult, SubghzRepeatResult,
-    SubghzSave, SubghzSignal, SubghzStatusResult,
+    JobFound, OnTaken, Operation, ProblemCode, Request, SignalSendResult, SubghzBand, SubghzCreate, SubghzCreateResult,
+    SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult,
+    SubghzFrequenciesResult, SubghzKindsResult, SubghzLesson, SubghzListenResult, SubghzMakerKinds, SubghzMakers,
+    SubghzPlace, SubghzRecordResult, SubghzRegionResult, SubghzRepeatResult, SubghzSave, SubghzSignal,
+    SubghzStatusResult, SubghzStepsResult,
 };
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Code, Extra, Maker, Pace, Protocol, Radio as Tuned, Secret, Selection, Strength};
+use oxiflipper_subghz::{
+    Code, Extra, Maker, Name as KeyName, Pace, Protocol, Radio as Tuned, Secret, Selection, Strength,
+};
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
 
 use crate::{
-    Counter, Hertz, How, Kind, List, ListEdit, Modulation, Of, Opened, Options, Place, Problem, Repeats, Screen, Sheet,
-    Sky, Strongest, Subghz, What, WhenFull, Where, Which, Why, Work, finder, listen::long, words,
+    Brand, Changes, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module, Numbers, Of, Opened,
+    Options, Place, Problem, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz, What, WhenFull, Where, Which, Why,
+    Work, finder,
+    job::said_seed,
+    lessons::{Course, Lesson, Task},
+    listen::long,
+    words,
 };
 
 const LISTENING: Both = Both("Listening", "Ouvindo");
@@ -34,6 +44,11 @@ pub(crate) const OPERATIONS: &[Operation] = &[
     Operation::SubghzFind,
     Operation::SubghzRepeat,
     Operation::SubghzStatus,
+    Operation::SubghzKinds,
+    Operation::SubghzCreate,
+    Operation::SubghzSteps,
+    Operation::SubghzRegion,
+    Operation::SubghzEncrypt,
 ];
 
 /// The longest recording that a program makes, in seconds.
@@ -61,14 +76,29 @@ pub(crate) enum Asked {
     Record {
         seconds: u32,
     },
-    Edit {
-        counter: u32,
-    },
+    /// What changes is in the sheet.
+    Edit,
     /// Nothing only asks which there are.
     Frequencies(Option<ListEdit>),
     Find,
     Repeat,
     Status,
+    /// Of this maker, or the makers.
+    Kinds(Option<Brand>),
+    /// Its numbers are in the sheet.
+    Create {
+        model: Model,
+        is_numbered: bool,
+    },
+    Steps {
+        /// Nothing is the first one.
+        way: &'static str,
+    },
+    Region,
+    /// What to encrypt is in the sheet.
+    Encrypt {
+        is_numbered: bool,
+    },
 }
 
 impl Subghz {
@@ -113,7 +143,9 @@ impl Subghz {
                 area.radio.above = None;
                 Ok(area)
             }
-            Request::SubghzEdit(request) => new(Asked::Edit { counter: request.counter }, request.path),
+            Request::SubghzEdit(request) => {
+                Ok(Self { sheet: Sheet::Changes(changes(request)?), ..new(Asked::Edit, request.path)? })
+            }
             Request::SubghzFrequencies(request) => {
                 let list = if request.is_for_hopping { List::Hopping } else { List::Mine };
                 let hertz = |hertz| Hertz::new(hertz).map(Hertz::get).ok_or(ProblemCode::Invalid);
@@ -158,6 +190,41 @@ impl Subghz {
                 (watching.looks_outside, watching.seconds) = (true, Some(LOOKS));
                 Ok(area)
             }
+            Request::SubghzKinds(request) => {
+                let brand = match request.maker {
+                    "" => None,
+                    name => Some(Brand::named(name).ok_or(ProblemCode::NotFound)?),
+                };
+                new(Asked::Kinds(brand), "")
+            }
+            Request::SubghzCreate(request) => {
+                let model = Model::named(request.maker, request.kind, request.frequency)?;
+                let given = given(request);
+                let has_name = request.path.strip_suffix(ENDING).is_some_and(|path| !path.ends_with('/'));
+                if !has_name || model.recipe().given(Numbers::default(), &given).is_none() {
+                    return Err(ProblemCode::Invalid);
+                }
+                let asked = Asked::Create { model, is_numbered: request.on_taken == OnTaken::Number };
+                Ok(Self { sheet: Sheet::New { given, free: None }, ..new(asked, request.path)? })
+            }
+            Request::SubghzSteps(request) => {
+                let mut ways = Course::all().flat_map(Course::lessons).map(|lesson| lesson.told().name);
+                let way = match request.way {
+                    "" => "",
+                    name => ways.find(|way| *way == name).ok_or(ProblemCode::Invalid)?,
+                };
+                new(Asked::Steps { way }, request.path)
+            }
+            Request::SubghzRegion => new(Asked::Region, ""),
+            Request::SubghzEncrypt(request) => {
+                let start = match request.iv {
+                    [] => None,
+                    all => Some(all.try_into().map_err(|_| ProblemCode::Invalid)?),
+                };
+                let from = Line::whole(request.from).ok_or(ProblemCode::Invalid)?;
+                let asked = Asked::Encrypt { is_numbered: request.on_taken == OnTaken::Number };
+                Ok(Self { sheet: Sheet::Plain { from, start, free: None }, ..new(asked, request.path)? })
+            }
             _ => Err(ProblemCode::Unsupported),
         }
     }
@@ -190,34 +257,130 @@ impl Subghz {
                 _ => return None,
             },
             Asked::Record { seconds } => Work::RecordTo { how: self.radio.recording(None), path, seconds },
-            Asked::Edit { counter } => Work::Change { path, to: Counter::Is(counter) },
+            Asked::Edit => match &self.sheet {
+                Sheet::Changes(to) => Work::Change { path, to: *to },
+                _ => return None,
+            },
             Asked::Frequencies(Some(edit)) => Work::ChangeLists(edit),
             Asked::Frequencies(None) => Work::ReadLists,
             Asked::Find => Work::Find(self.radio.finding),
             Asked::Repeat => Work::Repeat(self.radio.repeating()),
             Asked::Status => Work::Watch(self.radio.watching),
+            Asked::Kinds(brand) => Work::LookForKeys(brand),
+            Asked::Create { model, is_numbered } => match &self.sheet {
+                Sheet::New { given, .. } => Work::Create { path, model, given: *given, is_numbered },
+                _ => return None,
+            },
+            Asked::Steps { .. } => Work::Open { what: What::File(path) },
+            Asked::Region => Work::ReadRegion,
+            Asked::Encrypt { is_numbered } => match &self.sheet {
+                Sheet::Plain { from, start, .. } => {
+                    Work::Encrypt { path, from: from.clone(), start: *start, is_numbered }
+                }
+                _ => return None,
+            },
         })
     }
 
     pub(crate) fn was_done(&mut self, asked: Asked, failure: Option<ProblemCode>) -> Step {
         let Some(code) = failure else {
+            self.take_answer(asked);
             self.way.replace(Screen::Done(asked));
             return Change::Opened.into();
         };
+        if let Asked::Create { is_numbered: true, .. } | Asked::Encrypt { is_numbered: true } = asked {
+            // It was to be made there, and is not.
+            self.sheet = Sheet::Nothing;
+        }
         let why = self.why.as_ref();
         let problem = match asked {
             Asked::Send { .. } | Asked::Repeat if matches!(why, Some(Why::Barred(_))) => {
                 self.way.replace(Screen::Refused);
                 return Change::Opened.into();
             }
-            Asked::Facts | Asked::Decode { .. } => return self.did_not_open(&What::File(self.path.clone()), code),
+            Asked::Facts | Asked::Decode { .. } | Asked::Steps { .. } => {
+                return self.did_not_open(&What::File(self.path.clone()), code);
+            }
             Asked::Send { .. } => Problem::sending(why, code),
             Asked::Listen | Asked::Find | Asked::Repeat | Asked::Status => Problem::radio(why, code),
             Asked::Record { .. } if why.is_some() => Problem::radio(why, code),
-            Asked::Record { .. } | Asked::Save => Problem::file(words::NOT_SAVED, code),
-            Asked::Edit { .. } | Asked::Frequencies(_) => Problem::file(words::NOTHING_CHANGED, code),
+            Asked::Record { .. } | Asked::Save | Asked::Encrypt { .. } => Problem::file(words::NOT_SAVED, code),
+            Asked::Create { .. } => Problem::making(words::NOT_SAVED, why, code),
+            Asked::Edit => Problem::making(words::NOTHING_CHANGED, why, code),
+            Asked::Frequencies(_) => Problem::file(words::NOTHING_CHANGED, code),
+            Asked::Kinds(_) | Asked::Region => Problem::file(words::DOES_NOT_OPEN, code),
         };
         self.fail_instead(problem)
+    }
+
+    /// Puts what the screen does not have in one piece together, as the program gets it.
+    fn take_answer(&mut self, asked: Asked) {
+        match (asked, &mut self.sheet) {
+            (Asked::Create { .. }, Sheet::New { free, .. }) => {
+                self.path = free.take().unwrap_or_else(|| self.path.clone());
+                self.sheet = self.lesson("");
+            }
+            (Asked::Encrypt { .. }, Sheet::Plain { free, .. }) => {
+                self.path = free.take().unwrap_or_else(|| self.path.clone());
+            }
+            (Asked::Steps { way }, _) => self.sheet = self.lesson(way),
+            (Asked::Region, Sheet::Region { region: Some(region), waits }) => {
+                let bands = region.bands.iter().zip(waits).filter_map(|(band, minutes)| {
+                    let band = (*band)?;
+                    Some(SubghzBand {
+                        from: band.from,
+                        to: band.to,
+                        power: band.power.into(),
+                        duty: band.duty.into(),
+                        minutes: (*minutes).into(),
+                    })
+                });
+                self.sheet = Sheet::Bands { country: region.country, bands: bands.collect() };
+            }
+            _ => {}
+        }
+    }
+
+    /// How a receiver learns the remote that is open.
+    fn lesson(&self, way: &str) -> Sheet {
+        let is_rolling =
+            |opened: &&Opened| matches!(&opened.kind, Kind::Code { code, .. } if code.protocol().is_rolling());
+        let course = self.opened.as_ref().filter(is_rolling).and_then(Opened::course);
+        let tasks = course.and_then(|course| course.lesson(way)).map_or(&[][..], Lesson::tasks);
+        Sheet::Lesson {
+            ways: course.into_iter().flat_map(Course::lessons).map(Lesson::told).collect(),
+            steps: tasks.iter().map(Task::told).collect(),
+        }
+    }
+
+    /// For which kinds the card has what is needed.
+    pub(crate) fn found_known(&mut self, work: &Work, known: u8) -> Step {
+        if let Work::LookForKeys(Some(brand)) = work {
+            let models = brand.models().enumerate();
+            let kinds = models.map(|(at, model)| model.recipe().told(known & 1 << at == 0));
+            self.sheet = Sheet::Kinds(kinds.collect());
+        }
+        STAY
+    }
+
+    /// When nothing was made because something has that name, a program gets the one that is free.
+    pub(crate) fn answer_of_failed(&self) -> JobFound<'_> {
+        match &self.sheet {
+            Sheet::New { free: Some(path), .. } => {
+                JobFound::SubghzCreate(SubghzCreateResult { path: path.as_str(), ..SubghzCreateResult::default() })
+            }
+            Sheet::Plain { free: Some(path), .. } => {
+                JobFound::SubghzEncrypt(SubghzEncryptResult { path: path.as_str() })
+            }
+            _ => JobFound::Unknown,
+        }
+    }
+
+    fn told_lesson(&self) -> Option<SubghzLesson<'_>> {
+        match &self.sheet {
+            Sheet::Lesson { ways, steps } => Some(SubghzLesson { ways: ways.all(), steps: steps.all() }),
+            _ => None,
+        }
     }
 
     pub(crate) fn answer(&self, asked: Asked) -> JobFound<'_> {
@@ -234,7 +397,7 @@ impl Subghz {
                 milliseconds: self.samples.tenths.saturating_mul(100),
                 is_cut: self.samples.is_cut,
             }),
-            Asked::Edit { .. } => JobFound::SubghzEdit,
+            Asked::Edit => JobFound::SubghzEdit(SubghzEditResult { signal: self.signal() }),
             Asked::Frequencies(_) => {
                 let lists = self.sheet.lists();
                 JobFound::SubghzFrequencies(SubghzFrequenciesResult {
@@ -251,21 +414,50 @@ impl Subghz {
             }),
             Asked::Repeat => JobFound::SubghzRepeat(SubghzRepeatResult { sent: self.sent }),
             Asked::Status => JobFound::SubghzStatus(self.status()),
+            Asked::Kinds(None) => {
+                JobFound::SubghzKinds(SubghzKindsResult::Makers(SubghzMakers { makers: Brand::TOLD }))
+            }
+            Asked::Kinds(Some(_)) => {
+                let kinds = if let Sheet::Kinds(kinds) = &self.sheet { kinds.all() } else { &[] };
+                JobFound::SubghzKinds(SubghzKindsResult::OfMaker(SubghzMakerKinds { kinds }))
+            }
+            Asked::Create { .. } => {
+                let (path, signal, lesson) = (self.path.as_str(), self.signal(), self.told_lesson());
+                JobFound::SubghzCreate(SubghzCreateResult { path, signal, lesson })
+            }
+            Asked::Steps { .. } => JobFound::SubghzSteps(SubghzStepsResult { lesson: self.told_lesson() }),
+            Asked::Region => {
+                let (country, bands) = match &self.sheet {
+                    Sheet::Bands { country, bands } => (str::from_utf8(country).unwrap_or(""), bands.all()),
+                    _ => ("", &[][..]),
+                };
+                JobFound::SubghzRegion(SubghzRegionResult { country, limits: self.limits(), bands })
+            }
+            Asked::Encrypt { .. } => JobFound::SubghzEncrypt(SubghzEncryptResult { path: self.path.as_str() }),
+        }
+    }
+
+    fn limits(&self) -> &'static str {
+        match self.radio.limits {
+            Limits::Region => "region",
+            Limits::Beyond => "beyond",
+            Limits::Wider => "wider",
         }
     }
 
     fn status(&self) -> SubghzStatusResult<'_> {
-        let (gps_answers, satellites, time) = match &self.sky {
-            Some(Sky::Speaks { satellites, time, .. }) => (true, satellites.unwrap_or(0), *time),
-            _ => (false, 0, None),
+        let (gps_answers, satellites, time, gps_speed) = match &self.sky {
+            Some(Sky::Speaks { satellites, time, speed, .. }) => (true, satellites.unwrap_or(0), *time, *speed),
+            _ => (false, 0, None, 0),
         };
         let country = match &self.sheet {
-            Sheet::Region(Some(region)) => str::from_utf8(&region.country).unwrap_or(""),
+            Sheet::Region { region: Some(region), .. } => str::from_utf8(&region.country).unwrap_or(""),
             _ => "",
         };
         SubghzStatusResult {
             module: self.radio.module.key(),
             has_module: self.has_module == Some(true),
+            uses_module: self.has_module == Some(true) && self.radio.module != Module::Inside,
             gps: self.radio.gps.key(),
             gps_answers,
             satellites: satellites.into(),
@@ -275,6 +467,11 @@ impl Subghz {
                 u32::from(time.hour) * 10_000 + u32::from(time.minute) * 100 + u32::from(time.second)
             }),
             country,
+            limits: self.limits(),
+            gps_speed,
+            has_maker_keys: self.tables.has_makers,
+            has_nice_table: self.tables.has_nice,
+            has_alutech_table: self.tables.has_alutech,
         }
     }
 
@@ -288,13 +485,14 @@ impl Subghz {
                 SubghzSignal { protocol: "RAW", milliseconds: *milliseconds, pulses: *pulses, ..signal }
             }
             Kind::Bits { bits, pulse } => SubghzSignal { protocol: "BinRAW", bits: *bits, pulse: *pulse, ..signal },
-            Kind::Code { code, secret, .. } => {
+            Kind::Code { code, secret, mode } => {
                 let remote = code.remote(secret);
                 let counter = remote.and_then(|remote| remote.counter);
-                let (pulse, maker) = match code.extra() {
-                    Extra::Pace(pace) => (pace.pulse, ""),
-                    Extra::Maker(Maker { name: Some(name), .. }) => (0, name.as_str()),
-                    _ => (0, ""),
+                let (pulse, maker, seed) = match code.extra() {
+                    Extra::Pace(pace) => (pace.pulse, "", None),
+                    Extra::Maker(Maker { name, seed }) => (0, name.as_ref().map_or("", |name| name.as_str()), *seed),
+                    Extra::Seed(seed) => (0, "", *seed),
+                    _ => (0, "", None),
                 };
                 SubghzSignal {
                     protocol: code.protocol().name(),
@@ -307,6 +505,8 @@ impl Subghz {
                     is_rolling: code.protocol().is_rolling(),
                     has_counter: counter.is_some(),
                     counter: counter.unwrap_or(0),
+                    mode: *mode,
+                    seed: seed.or_else(|| said_seed(code).map(|seed| seed.get())),
                     ..signal
                 }
             }
@@ -336,21 +536,37 @@ impl Subghz {
                     let progress = Some(Progress::Known(self.samples.percent));
                     message(Picture::Receiving(Icon::Sound), sight.say(RECORDING), progress)
                 }
-                Asked::Facts | Asked::Decode { .. } | Asked::Frequencies(None) | Asked::Status => {
-                    Content::Loading(sight.say(words::OPENING))
-                }
-                Asked::Save | Asked::Edit { .. } | Asked::Frequencies(Some(_)) => {
-                    Content::Loading(sight.say(words::SAVING))
-                }
+                Asked::Facts
+                | Asked::Decode { .. }
+                | Asked::Frequencies(None)
+                | Asked::Status
+                | Asked::Kinds(_)
+                | Asked::Steps { .. }
+                | Asked::Region => Content::Loading(sight.say(words::OPENING)),
+                Asked::Save
+                | Asked::Edit
+                | Asked::Frequencies(Some(_))
+                | Asked::Create { .. }
+                | Asked::Encrypt { .. } => Content::Loading(sight.say(words::SAVING)),
             },
             Screen::Done(asked) => {
                 let said = match asked {
                     Asked::Send { .. } | Asked::Repeat => sight.say(words::SENT),
                     Asked::Listen => self.signal().map_or(sight.say(READ), |signal| signal.protocol),
                     Asked::Find => found.as_ref().map_or(sight.say(finder::NOTHING_YET), Line::as_str),
-                    Asked::Facts | Asked::Decode { .. } | Asked::Frequencies(None) | Asked::Status => sight.say(READ),
+                    Asked::Facts
+                    | Asked::Decode { .. }
+                    | Asked::Frequencies(None)
+                    | Asked::Status
+                    | Asked::Kinds(_)
+                    | Asked::Steps { .. }
+                    | Asked::Region => sight.say(READ),
                     Asked::Record { .. } => sight.say(RECORDED),
-                    Asked::Save | Asked::Edit { .. } | Asked::Frequencies(Some(_)) => sight.say(words::SAVED),
+                    Asked::Save
+                    | Asked::Edit
+                    | Asked::Frequencies(Some(_))
+                    | Asked::Create { .. }
+                    | Asked::Encrypt { .. } => sight.say(words::SAVED),
                 };
                 message(Picture::Icon(Icon::Check), said, None)
             }
@@ -368,12 +584,38 @@ impl Subghz {
     }
 }
 
+/// What a program wants to change, which is at least one thing.
+fn changes(asked: &SubghzEdit<'_>) -> Result<Changes, ProblemCode> {
+    let button = asked.button.map(u8::try_from).transpose().map_err(|_| ProblemCode::Invalid)?;
+    let maker = match asked.maker {
+        "" => None,
+        name => Some(KeyName::new(name).ok_or(ProblemCode::Invalid)?),
+    };
+    let frequency = match asked.frequency {
+        0 => None,
+        hertz => Some(Hertz::new(hertz).ok_or(ProblemCode::Invalid)?.get()),
+    };
+    let SubghzEdit { counter, mode, serial, seed, .. } = *asked;
+    let changes = Changes { counter, mode, button, serial, seed, maker, frequency };
+    if changes == Changes::default() { Err(ProblemCode::Invalid) } else { Ok(changes) }
+}
+
+fn given(asked: &SubghzCreate<'_>) -> Given {
+    let SubghzCreate { serial, button, counter, seed, code, .. } = *asked;
+    let code = (!code.is_empty()).then(|| number(code));
+    Given { code, serial, button, counter, seed }
+}
+
+fn number(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0, |number, byte| number << 8 | u64::from(*byte))
+}
+
 /// The remote that a program describes, as something that is open.
 fn described(asked: &SubghzSave<'_>) -> Result<Opened, ProblemCode> {
     let protocol =
         Protocol::named(asked.protocol).filter(|protocol| protocol.can_be_saved()).ok_or(ProblemCode::Unsupported)?;
     let bits = u16::try_from(asked.bits).map_err(|_| ProblemCode::Invalid)?;
-    let key = asked.key.iter().fold(0, |key, byte| key << 8 | u64::from(*byte));
+    let key = number(asked.key);
     let extra = match protocol {
         Protocol::Princeton | Protocol::Smc5326 | Protocol::HoltekHt12x | Protocol::Legrand => {
             if asked.pulse == 0 {

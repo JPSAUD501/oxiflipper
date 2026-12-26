@@ -5,12 +5,12 @@
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
 //! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
-//! - `card` is what only uses files, and `log` is the file of what was heard.
+//! - `card` is what only uses files, `secrets` is the keys of the makers, and `log` is the file of what was heard.
 
 use core::ops::ControlFlow;
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::Text;
+use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{self as files, Place, Update};
 use oxiflipper_ports::{Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Untuned};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -27,8 +27,11 @@ mod card;
 mod find;
 mod log;
 mod repeat;
+mod secrets;
 mod sky;
 mod teach;
+
+pub(crate) use teach::said_seed;
 
 /// What the device lends to a work.
 pub struct Tools<'t, P> {
@@ -63,7 +66,7 @@ pub async fn work<P: Permit>(
         Work::LookBack => stop.race(|| log::look_back(files, tell)).await,
         Work::Find(how) => stop.race(|| find::find(how, files, clock, radio, tell)).await,
         Work::Repeat(how) => Ok(repeat::repeat(how, files, clock, radio, cipher, permit, held, stop, tell).await),
-        Work::Watch(how) => stop.race(|| sky::watch(how, clock, radio, gps, held, tell)).await,
+        Work::Watch(how) => stop.race(|| sky::watch(how, files, clock, radio, gps, cipher, held, tell)).await,
         Work::Record(how) => Ok(air::record(how, crate::DRAFT, None, files, clock, radio, held, stop, tell).await),
         Work::RecordTo { how, path, seconds } => {
             Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, held, stop, tell).await)
@@ -91,12 +94,42 @@ pub async fn work<P: Permit>(
         Work::Make { path, radio, code } => {
             card::finish(stop.race(|| card::make(path.as_str(), radio, code, files)).await).await
         }
+        Work::Create { path, model, given, is_numbered } => {
+            let mut to = path.clone();
+            let making = stop.race(|| card::create(&mut to, *model, given, *is_numbered, files, cipher, random, tell));
+            match card::finish(making.await).await {
+                Ok(Ok(())) => {
+                    look(to, files, cipher, held, stop, tell).await;
+                    Ok(Ok(()))
+                }
+                other => other,
+            }
+        }
+        Work::LookForKeys(brand) => stop.race(|| secrets::known(*brand, files, cipher, tell)).await,
+        Work::Encrypt { path, from, start, is_numbered } => {
+            let mut to = path.clone();
+            let (from, start, is_numbered) = (from.as_str(), *start, *is_numbered);
+            card::finish(
+                stop.race(|| secrets::encrypt(from, &mut to, start, is_numbered, files, cipher, random, tell)).await,
+            )
+            .await
+        }
         Work::Change { path, to } => {
-            card::finish(stop.race(|| card::change(path.as_str(), *to, files, cipher)).await).await
+            match card::finish(stop.race(|| card::change(path.as_str(), to, files, cipher)).await).await {
+                Ok(Ok(())) => {
+                    look(path.clone(), files, cipher, held, stop, tell).await;
+                    Ok(Ok(()))
+                }
+                other => other,
+            }
         }
         Work::List { folder } => stop.race(|| card::list(folder.as_str(), files, tell)).await,
         Work::ReadRegion => {
-            tell.fact(Found::Region(radio.region())).await;
+            let region = radio.region();
+            tell.fact(Found::Region(region)).await;
+            if let Some(region) = region {
+                tell.fact(Found::Waits(sky::waits(&region, radio))).await;
+            }
             Ok(Ok(()))
         }
         Work::ReadLists => stop.race(|| card::read_lists(files, tell)).await,
@@ -110,6 +143,19 @@ pub async fn work<P: Permit>(
         // Stopped, or done.
         _ => Ok(()),
     }
+}
+
+/// Says how a file is that was just written. It is there in any case, and at worst somebody has to read it again.
+async fn look(
+    path: Line,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) {
+    let what = What::File(path);
+    let _ = stop.race(|| card::open(&what, files, cipher, held, tell)).await;
 }
 
 /// Why a work could not be done.
@@ -126,6 +172,8 @@ enum Trouble {
     Unasked,
     /// The card was slower than the signal.
     Late,
+    /// No remote of its kind can be so.
+    Invalid,
 }
 
 impl From<Error> for Trouble {
@@ -171,6 +219,7 @@ impl Trouble {
             Self::Refused(_) => (None, ProblemCode::Unsupported),
             Self::Unasked => (None, ProblemCode::Refused),
             Self::Late => (None, ProblemCode::Failed),
+            Self::Invalid => (None, ProblemCode::Invalid),
         };
         if let Some(found) = found {
             tell.fact(found).await;
@@ -235,11 +284,14 @@ async fn read(files: &mut Files<'_>, path: &str, bits: &mut BinRaw) -> Result<(S
     Ok((reader.finish()?, file))
 }
 
-/// Puts what changed in a code into its file. It is there once the answer is finished.
-async fn update<'f>(files: &'f mut Files<'_>, path: &str, code: &Code) -> Result<Saving<'f>, Trouble> {
+/// Puts what changed into a file. It is there once the answer is finished.
+async fn update<'f, const COUNT: usize>(
+    files: &'f mut Files<'_>,
+    path: &str,
+    mut update: Update<'_, COUNT>,
+) -> Result<Saving<'f>, Trouble> {
     let path = place(path)?;
     let mut file = files.open(path).await?;
-    let mut update: Update<'_, 2> = code.update();
     let _: ControlFlow<()> = files
         .read_text(&mut file, Place::START, |part| {
             update.scan(&part);
@@ -279,16 +331,13 @@ async fn secret_of_new(files: &mut Files<'_>, cipher: &mut dyn Cipher, recipe: &
             secret => Ok(secret),
         };
     };
-    let owner = match recipe.open_owner() {
-        None => owner(files, cipher, name).await,
-        open => open,
-    };
-    owner.map(Secret::Maker).ok_or(Refused::NoMaker)
+    owner(files, cipher, name).await.map(Secret::Maker).ok_or(Refused::NoMaker)
 }
 
 /// A maker, by the name that its key has on the card.
 async fn owner(files: &mut Files<'_>, cipher: &mut dyn Cipher, name: &str) -> Option<Owner> {
-    let mut owner = None;
+    // Two of them encrypt nothing, and need no key.
+    let mut owner = [Owner::AN_MOTORS, Owner::HCS101].into_iter().find(|owner| owner.name().as_str() == name);
     for path in KEYS {
         if owner.is_some() {
             break;
@@ -331,13 +380,6 @@ async fn read_secrets(
     path: &str,
     mut is_last: impl FnMut(Secrets) -> bool,
 ) {
-    struct Chip<'c>(&'c mut dyn Cipher);
-    impl Cipher for Chip<'_> {
-        fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
-            self.0.decrypt(block)
-        }
-    }
-
     let Ok(path) = place(path) else { return };
     let Ok(mut file) = files.open(path).await else { return };
     let mut reader = SecretReader::default();
@@ -349,6 +391,19 @@ async fn read_secrets(
             _ => ControlFlow::Continue(()),
         })
         .await;
+}
+
+/// The chip, for whoever wants to know what it is.
+struct Chip<'c>(&'c mut dyn Cipher);
+
+impl Cipher for Chip<'_> {
+    fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        self.0.decrypt(block)
+    }
+
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        self.0.encrypt(block)
+    }
 }
 
 /// The file of something that is not only in memory.

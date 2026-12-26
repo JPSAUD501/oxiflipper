@@ -4,10 +4,11 @@ use core::iter;
 
 use oxiflipper_app::Tell;
 use oxiflipper_gps::{Receiver, SPEEDS};
-use oxiflipper_ports::{Clock, Gps, Radio, Receiving};
+use oxiflipper_ports::{Barred, Clock, Files, Gps, Limits, Radio, Receiving, Region};
+use oxiflipper_subghz::Cipher;
 
-use super::Trouble;
 use super::air::TENTH;
+use super::{Trouble, secrets};
 use crate::{Found, Held, Serial, Sky, Watching, Where};
 
 /// In milliseconds, as all here. A module speaks once a second, so a whole line of it comes in this time.
@@ -81,7 +82,7 @@ impl<'g> Watcher<'g> {
         self.said_at = Some(now);
         let here = self.receiver.here(now);
         Some(if self.is_heard(now) {
-            Sky::Speaks { place: self.place(now), satellites: here.satellites, time: here.time }
+            Sky::Speaks { place: self.place(now), satellites: here.satellites, time: here.time, speed: self.speed }
         } else if self.tried >= if self.tries { SPEEDS.len() } else { 1 } {
             Sky::NoAnswer
         } else {
@@ -95,19 +96,34 @@ impl<'g> Watcher<'g> {
     }
 }
 
-/// Says how it goes with the GPS and the radio outside.
+/// How long each of the bands is closed because its time is used up.
+pub fn waits(region: &Region, radio: &dyn Radio) -> [u8; Region::BANDS] {
+    region.bands.map(|band| {
+        let middle = band.map(|band| band.from + (band.to - band.from) / 2);
+        match middle.map(|middle| radio.may_send(middle, Limits::Region)) {
+            Some(Err(Barred::TimeUp { minutes })) => minutes,
+            _ => 0,
+        }
+    })
+}
+
+/// Says how it goes with the GPS and the radio outside. A program also hears what else the radio needs.
+#[allow(clippy::too_many_arguments, reason = "each is a part of the device")]
 pub async fn watch(
     how: &Watching,
+    files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
     gps: &mut dyn Gps,
+    cipher: &mut dyn Cipher,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let began = clock.now();
     if how.seconds.is_some() {
         tell.fact(Found::Region(radio.region())).await;
+        tell.fact(Found::Tables(secrets::tables(files, cipher).await)).await;
     }
+    let began = clock.now();
     let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, began));
     let mut had_module = None;
     let mut looks_at = began;

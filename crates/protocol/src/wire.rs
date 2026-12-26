@@ -145,6 +145,14 @@ impl<'b> Writer<'b> {
         }
     }
 
+    /// One that says whether it is there, so a zero is written too.
+    pub fn optional(&mut self, field: u32, number: Option<u32>) {
+        if let Some(number) = number {
+            self.varint(u64::from(field) << 3);
+            self.varint(number.into());
+        }
+    }
+
     pub fn int32(&mut self, field: u32, number: i32) {
         self.number(field, i64::from(number).cast_unsigned());
     }

@@ -17,7 +17,7 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Touch, leap};
-use oxiflipper_ports::Limits;
+use oxiflipper_ports::{Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_subghz::{Step as CounterMoves, Strength};
 use oxiflipper_ui::{
@@ -65,15 +65,16 @@ pub use options::{
     CounterStep, Each, FindAbove, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats, TellBy,
     WhenFull,
 };
-pub use recipes::{Brand, Model, Numbers, Part, Recipe};
+pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
 use sheet::Sheet;
 use teach::Stage;
 use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
-    Counter, Fault, Finding, Found, Heard, How, Inside, Kind, Learning, List, ListEdit, Listening, Lists, Opened,
-    Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Wants, Watching, What, Where, Which, Work, Wrong,
+    Changes, Counter, Fault, Finding, Found, Heard, How, Inside, Kind, Learning, List, ListEdit, Listening, Lists,
+    Opened, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching, What, Where,
+    Which, Work, Wrong,
 };
 
 /// Where `.sub` files are, here and in Momentum.
@@ -113,6 +114,8 @@ pub struct Subghz {
     sky: Option<Sky>,
     /// None until somebody looked for the radio outside.
     has_module: Option<bool>,
+    /// What a program was told of the card.
+    tables: Tables,
     /// What the last time left.
     waiting: Waiting,
     from_card: FromCard,
@@ -225,6 +228,7 @@ impl Subghz {
             hears_from: HearsFrom::Inside,
             sky: None,
             has_module: None,
+            tables: Tables::default(),
             waiting: Waiting::default(),
             from_card: FromCard::No,
             repeats_now: false,
@@ -587,7 +591,7 @@ impl Subghz {
             Work::List { .. } => self.was_listed(failure),
             Work::ReadRegion => {
                 if self.sheet.region().is_none() {
-                    self.sheet = Sheet::Region(None);
+                    self.sheet = Sheet::NO_REGION;
                 }
                 Change::Moved.into()
             }
@@ -599,7 +603,11 @@ impl Subghz {
             }
             Work::ChangeLists(edit) => self.were_changed(*edit, failure),
             // Only a program asks for these.
-            Work::RecordTo { .. } | Work::Make { .. } => Change::Stay.into(),
+            Work::RecordTo { .. }
+            | Work::Make { .. }
+            | Work::Create { .. }
+            | Work::LookForKeys(_)
+            | Work::Encrypt { .. } => Change::Stay.into(),
         }
     }
 }
@@ -868,7 +876,7 @@ impl Area for Subghz {
             Screen::Analyzer { is_on: true } => Some(Work::Find(self.radio.finding)),
             Screen::Repeater { is_on: true } => Some(Work::Repeat(self.radio.repeating())),
             Screen::Teach(stage) => self.stage_work(stage),
-            Screen::Changing(to) => Some(Work::Change { path: self.path.clone(), to }),
+            Screen::Changing(to) => Some(Work::Change { path: self.path.clone(), to: to.into() }),
             Screen::ChangingLists(edit) => Some(Work::ChangeLists(edit)),
             Screen::Decode { is_on: true } => Some(Work::Decode { what: self.decoded(), opens: None }),
             Screen::Folder if self.sheet.folder().is_none() => Some(Work::List { folder: self.inside.clone() }),
@@ -927,6 +935,7 @@ impl Area for Subghz {
             Work::List { .. } => self.sheet = Sheet::Folder(Folder::default()),
             Work::Others { .. } => self.sheet = Sheet::Copies(Folder::default()),
             Work::Send(_) => self.sent = 0,
+            Work::Change { .. } => self.is_old = true,
             _ => {}
         }
     }
@@ -1019,7 +1028,7 @@ impl Area for Subghz {
             Found::Opened(opened) => {
                 let about = match work {
                     Work::Open { what: What::Heard(at) } => (About::Heard, *at),
-                    Work::Open { what: What::File(_) } => (About::File, 0),
+                    Work::Open { what: What::File(_) } | Work::Change { .. } | Work::Create { .. } => (About::File, 0),
                     _ => (About::Draft, 0),
                 };
                 if let Kind::Code { code, .. } = &opened.kind {
@@ -1033,7 +1042,13 @@ impl Area for Subghz {
                 self.set_taken(names);
                 Change::Moved.into()
             }
-            Found::NameTaken(name) => self.offer(&name),
+            Found::NameTaken(name) => match &mut self.sheet {
+                Sheet::New { free, .. } | Sheet::Plain { free, .. } => {
+                    *free = Some(name);
+                    STAY
+                }
+                _ => self.offer(&name),
+            },
             Found::File { name, is_folder } => {
                 if let Sheet::Folder(folder) | Sheet::Copies(folder) = &mut self.sheet {
                     folder.push(name.as_str(), is_folder);
@@ -1061,9 +1076,20 @@ impl Area for Subghz {
                 Change::Stay.into()
             }
             Found::Region(region) => {
-                self.sheet = Sheet::Region(region);
+                self.sheet = Sheet::Region { region, waits: [0; Region::BANDS] };
                 Change::Moved.into()
             }
+            Found::Waits(minutes) => {
+                if let Sheet::Region { waits, .. } = &mut self.sheet {
+                    *waits = minutes;
+                }
+                Change::Moved.into()
+            }
+            Found::Tables(tables) => {
+                self.tables = tables;
+                STAY
+            }
+            Found::Known(known) => self.found_known(work, known),
             Found::Lists(lists) => {
                 self.sheet.set_lists(lists);
                 Change::Moved.into()
@@ -1120,7 +1146,7 @@ impl Area for Subghz {
     fn found(&self) -> JobFound<'_> {
         match self.screen() {
             Screen::Asked(asked) | Screen::Done(asked) => self.answer(asked),
-            _ => JobFound::Unknown,
+            _ => self.answer_of_failed(),
         }
     }
 
