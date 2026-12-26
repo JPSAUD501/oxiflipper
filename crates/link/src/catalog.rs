@@ -210,7 +210,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::UpdateList(_) | Request::UpdateCheck(_) | Request::UpdateInstall(_) => Area::Update,
         Request::UpdateRepair(_) | Request::UpdateLast => Area::Update,
         Request::SettingsSave(_) | Request::SettingsRestore(_) => Area::Backup,
-        Request::DeviceRecovery => Area::Power,
+        Request::DeviceRecovery(_) => Area::Power,
         Request::FindRead | Request::FindStart | Request::FindStop | Request::FindSave(_) => Area::Find,
         Request::PinsLook
         | Request::PinsSet(_)

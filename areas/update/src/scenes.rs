@@ -7,7 +7,9 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
 
-use crate::{Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Screen, Update};
+use crate::{
+    Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Recovery, Screen, Update,
+};
 
 const HERE: &str = "1.3.0";
 
@@ -185,6 +187,8 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("failed", after(last(Outcome::Failed, Some(not_equal)), sheet()));
     give("empty", on(sheet()));
     give("", on(Screen::Help { scroll: Scroll::default() }));
-    give("", on(Screen::Computer));
-    give("", on(Screen::NotRestarted));
+    for which in [Recovery::Chip, Recovery::Ours] {
+        give("", on(Screen::Recovery(which)));
+        give("", on(Screen::NotRestarted(which)));
+    }
 }

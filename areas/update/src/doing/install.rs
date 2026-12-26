@@ -18,7 +18,7 @@ use super::{ASKED, Asker, OnCard, Ports, beside, described, kilobytes, path, unt
 use crate::{
     VERSION,
     packages::Place,
-    work::{Found, Work},
+    work::{Found, Recovery, Work},
 };
 
 /// With less than this many percent and no cable the power could end in the middle.
@@ -52,7 +52,13 @@ pub async fn install(
     // It is gone before there is an answer, or a little after it.
     let whole = Whole::new(ports.machine);
     let _ = match work {
-        Work::Bootloader => whole.ask(Ask::Restart(Restart::Recovery), &mut |_, _| {}).await,
+        Work::Recovery(which) => {
+            let start = match which {
+                Recovery::Chip => Restart::Recovery,
+                Recovery::Ours => Restart::OwnRecovery,
+            };
+            whole.ask(Ask::Restart(start), &mut |_, _| {}).await
+        }
         _ => whole.install(permit).await,
     };
     ports.clock.sleep(RESTART).await;
@@ -92,7 +98,7 @@ async fn begin(
                 return Ok(Next::Restart);
             }
         }
-        Work::Bootloader => return Ok(Next::Restart),
+        Work::Recovery(_) => return Ok(Next::Restart),
         _ => return Err(ProblemCode::Unsupported),
     }
     Ok(Next::Nothing)

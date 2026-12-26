@@ -5002,10 +5002,15 @@ pub struct SettingsRestoreResult {
     #[prost(string, tag = "2")]
     pub saved: ::prost::alloc::string::String,
 }
-/// Restarts the device into the recovery of its chip, where only a computer with a cable can do something, such as write a
-/// firmware. The display stays on "From a PC". The person leaves it by holding Left and Back.
+/// Restarts the device into a recovery, so the link ends. In that of its chip only a computer with a cable can do something,
+/// such as write a firmware. The display stays on "From a PC", and the person leaves it by holding Left and Back.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DeviceRecovery {}
+pub struct DeviceRecovery {
+    /// The one of Oxiflipper instead, with a blue light. There the person at the device chooses: OK installs the package that is
+    /// on the SD card, Left goes to the recovery of the chip, and Back turns it off.
+    #[prost(bool, tag = "1")]
+    pub ours: bool,
+}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeviceRecoveryResult {}
 #[derive(Clone, PartialEq, ::prost::Message)]

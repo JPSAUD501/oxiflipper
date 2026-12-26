@@ -14,7 +14,8 @@ use oxiflipper_ui::{
 use oxiflipper_update::{Problem, Reason, Step};
 
 use crate::{
-    Before, BeforeNews, COPIED, COPY, Group, Item, Last, Names, Outcome, Package, Screen, Trouble, Update, packages,
+    Before, BeforeNews, COPIED, COPY, Group, Item, Last, Names, Outcome, Package, Recovery, Screen, Trouble, Update,
+    packages,
     words::{self, *},
 };
 
@@ -272,13 +273,21 @@ impl Update {
             Screen::Problem { trouble, scroll, before } => {
                 self.show_problem(to, trouble, scroll, *before, language);
             }
-            Screen::Computer => {
+            Screen::Recovery(Recovery::Chip) => {
                 let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
                 to.view("computer", &View::new(say(FROM_COMPUTER), content));
             }
-            Screen::NotRestarted => {
+            Screen::Recovery(Recovery::Ours) => {
+                let content = message(Picture::Icon(Icon::Tools), say(BLUE_LIGHT), say(RECOVERY_KEYS));
+                to.view("recovery", &View::new(say(RECOVERY), content));
+            }
+            Screen::NotRestarted(which) => {
+                let (name, title) = match which {
+                    Recovery::Chip => ("computer.failed", FROM_COMPUTER),
+                    Recovery::Ours => ("recovery.failed", RECOVERY),
+                };
                 let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
-                to.view("computer.failed", &View { action: close, ..View::new(say(FROM_COMPUTER), content) });
+                to.view(name, &View { action: close, ..View::new(say(title), content) });
             }
             _ => {}
         }

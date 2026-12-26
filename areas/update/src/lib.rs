@@ -30,7 +30,7 @@ mod work;
 use doing::MOST_CHANGED;
 pub use doing::{Asker, Ports, install, look, repair, restore, work};
 pub use packages::{Package, Packages, Place, Radios, Version};
-pub use work::{Asked, Found, Last, Outcome, Work};
+pub use work::{Asked, Found, Last, Outcome, Recovery, Work};
 
 /// The one that is in use.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -171,8 +171,8 @@ enum Screen {
         scroll: Scroll,
     },
     /// The device starts again for a computer. The picture stays, because the chip draws nothing.
-    Computer,
-    NotRestarted,
+    Recovery(Recovery),
+    NotRestarted(Recovery),
 }
 
 /// What a work found, as far as nothing else keeps it.
@@ -334,8 +334,8 @@ impl Update {
             | Screen::Install { .. }
             | Screen::Failed(_)
             | Screen::Problem { .. }
-            | Screen::Computer
-            | Screen::NotRestarted => Group::Install,
+            | Screen::Recovery(_)
+            | Screen::NotRestarted(_) => Group::Install,
             Screen::Restore { .. } | Screen::Restored | Screen::NotRestored(_) => Group::Restore,
             Screen::Repair
             | Screen::Repairing { .. }
@@ -562,7 +562,7 @@ impl Update {
             | Screen::PartsMissing
             | Screen::RepairStopped
             | Screen::NotRepaired(_)
-            | Screen::NotRestarted => self.back(),
+            | Screen::NotRestarted(_) => self.back(),
             _ => Change::Stay.into(),
         }
     }
@@ -755,7 +755,7 @@ impl Update {
                     Screen::AskChanged { names, done, selected: 0 }
                 }
             }
-            (Work::Bootloader, _) => Screen::NotRestarted,
+            (Work::Recovery(which), _) => Screen::NotRestarted(*which),
             // It said nothing that a screen could show, so the shell stops it there.
             _ => return Change::Stay.into(),
         };
@@ -780,7 +780,7 @@ impl Update {
             (Work::Save { .. }, _) => Screen::Unsaved,
             (Work::Restore { .. }, _) => Screen::NotRestored(code),
             (Work::Repair { .. }, _) => Screen::NotRepaired(code),
-            (Work::Bootloader, _) => Screen::NotRestarted,
+            (Work::Recovery(which), _) => Screen::NotRestarted(*which),
             (Work::WaitForCable, _) => Screen::Ready,
             (Work::News { .. }, _) => return self.back(),
             _ => return self.not_read(code),
@@ -952,7 +952,7 @@ impl Area for Update {
             | Screen::News { is_there: false, .. }
             | Screen::Backups { is_there: false, .. } => (Says::Signal(Signal::Working), true),
             // Half of the settings of one time and half of another are no settings.
-            Screen::Install { .. } | Screen::Restore { .. } | Screen::Computer => (Says::Critical, true),
+            Screen::Install { .. } | Screen::Restore { .. } | Screen::Recovery(_) => (Says::Critical, true),
             Screen::Done | Screen::Saved | Screen::Restored | Screen::Repaired { .. } => {
                 (Says::Signal(Signal::Done), false)
             }
@@ -964,7 +964,7 @@ impl Area for Update {
             | Screen::PartsMissing
             | Screen::NotRestored(_)
             | Screen::NotRepaired(_)
-            | Screen::NotRestarted => (Says::Signal(Signal::Failed), false),
+            | Screen::NotRestarted(_) => (Says::Signal(Signal::Failed), false),
             _ => (Says::Nothing, false),
         };
         Nature { says, is_awaited, ..Nature::STILL }
@@ -1015,7 +1015,7 @@ impl Area for Update {
             Screen::Repairing { .. } => self.to(Screen::RepairStopped),
             Screen::Restore { .. } => self.to(Screen::NotRestored(ProblemCode::Stopped)),
             Screen::Install { .. } => self.to(Screen::Failed(nobody_knows().into())),
-            Screen::Computer => self.to(Screen::NotRestarted),
+            Screen::Recovery(which) => self.to(Screen::NotRestarted(*which)),
             _ => Step::Leave,
         }
     }
@@ -1038,7 +1038,7 @@ impl Area for Update {
             Screen::Save { to } => Work::Save { to: to.clone() },
             Screen::Restore { from } => Work::Restore { from: from.clone() },
             Screen::Repairing { replaces, .. } => Work::Repair { replaces: *replaces },
-            Screen::Computer => Work::Bootloader,
+            Screen::Recovery(which) => Work::Recovery(*which),
             _ => return None,
         })
     }
@@ -1130,7 +1130,10 @@ impl Area for Update {
                 Self::new(Screen::Save { to }, false)
             }
             Request::SettingsRestore(asked) => Self::new(Screen::Restore { from: place(asked.path)? }, false),
-            Request::DeviceRecovery => Self::new(Screen::Computer, false),
+            Request::DeviceRecovery(asked) => {
+                let which = if asked.ours { Recovery::Ours } else { Recovery::Chip };
+                Self::new(Screen::Recovery(which), false)
+            }
             _ => return Err(ProblemCode::Unsupported),
         };
         Ok(Self { asked: request.operation(), ..update })

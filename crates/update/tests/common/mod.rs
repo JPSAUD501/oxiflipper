@@ -209,7 +209,7 @@ impl Flipper {
         let mut seen = Seen {
             state: journal.state(),
             has_firmware,
-            is_left_held: false,
+            wants_recovery: false,
             is_asked: self.is_asked,
             notes: self.notes,
             has_no_updater: false,

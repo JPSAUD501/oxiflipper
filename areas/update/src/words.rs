@@ -116,6 +116,10 @@ pub const NO_UPDATE: Both = Both("No update yet", "Nenhuma ainda");
 pub const FROM_COMPUTER: Both = Both("From a PC", "Por um PC");
 pub const CONNECT: Both = Both("Connect the cable", "Ligue o cabo");
 pub const TO_LEAVE: Both = Both("To leave, hold Left and Back", "Para sair, segure Esquerda e Voltar");
+pub const RECOVERY: Both = Both("Recovery", "Recuperar");
+pub const BLUE_LIGHT: Both = Both("The light goes blue", "A luz fica azul");
+pub const RECOVERY_KEYS: Both =
+    Both("OK: from the card. Left: from a PC. Back: off", "OK: do cartão. Esquerda: por um PC. Voltar: desliga");
 pub const DID_NOT_START: Both = Both("It did not start again", "Não reiniciou");
 
 pub const STEP: Both = Both("Step", "Etapa");

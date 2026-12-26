@@ -34,8 +34,17 @@ pub enum Work {
     Restore { from: Place },
     /// Puts back the files that came with this version.
     Repair { replaces: bool },
-    /// Restarts the device into the bootloader of its chip.
-    Bootloader,
+    /// Restarts the device without its firmware.
+    Recovery(Recovery),
+}
+
+/// Where the device can be without its firmware.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Recovery {
+    /// The one of the chip, for a computer with a cable.
+    Chip,
+    /// Ours, with a light and three keys.
+    Ours,
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -51,7 +60,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Save { .. } | Self::Repair { replaces: false } => Effect::Changes,
             // What is critical cannot be stopped, and most of this one can. Its screen says when it cannot any more.
             Self::Install { .. } | Self::Restore { .. } | Self::Repair { replaces: true } => Effect::Replaces,
-            Self::Bootloader => Effect::Critical,
+            Self::Recovery(_) => Effect::Critical,
         }
     }
 
@@ -68,7 +77,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Save { .. } => "settings.save",
             Self::Restore { .. } => "settings.restore",
             Self::Repair { .. } => "update.repair",
-            Self::Bootloader => "device.recovery",
+            Self::Recovery(_) => "device.recovery",
         }
     }
 }
