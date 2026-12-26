@@ -202,6 +202,14 @@ message Request {
     CrashDelete crash_delete = 368;
     NfcUndo nfc_undo = 420;
     NfcKinds nfc_kinds = 421;
+    NfcEdit nfc_edit = 422;
+    NfcLog nfc_log = 423;
+    NfcOpen nfc_open = 424;
+    NfcListen nfc_listen = 425;
+    NfcScan nfc_scan = 426;
+    NfcSend nfc_send = 427;
+    PageRead page_read = 428;
+    PageWrite page_write = 429;
   }
 }
 
@@ -264,6 +272,7 @@ message Reply {
     CrashListResult crash_list = 366;
     CrashReadResult crash_read = 367;
     CrashDeleteResult crash_delete = 368;
+    NfcLogResult nfc_log = 423;
 
     Problem problem = 100;
     Job job = 101;
@@ -516,6 +525,13 @@ message Job {
       AppStartResult app_start = 355;
       TagFactsResult nfc_undo = 420;
       NfcKindsResult nfc_kinds = 421;
+      TagFactsResult nfc_edit = 422;
+      NfcOpenResult nfc_open = 424;
+      NfcListenResult nfc_listen = 425;
+      NfcScanResult nfc_scan = 426;
+      NfcSendResult nfc_send = 427;
+      PageResult page_read = 428;
+      PageResult page_write = 429;
     }
   }
 

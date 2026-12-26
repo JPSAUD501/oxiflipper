@@ -2249,6 +2249,16 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "why": {
+                "type": "string",
+                "enum": [
+                  "NOT_SAID",
+                  "PASSWORD",
+                  "LOCKED",
+                  "NOT_TAKEN"
+                ],
+                "description": "For NO_CHANGE, when the device can tell. PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and what it has now is something else."
               }
             },
             "required": [
@@ -2256,7 +2266,8 @@
               "had",
               "blank",
               "written",
-              "total"
+              "total",
+              "why"
             ]
           },
           "ibutton_kinds": {
@@ -3369,6 +3380,326 @@
             },
             "required": [
               "kinds"
+            ]
+          },
+          "nfc_edit": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is saved."
+              },
+              "technology": {
+                "type": "string",
+                "enum": [
+                  "ANY",
+                  "NFC",
+                  "RFID",
+                  "IBUTTON"
+                ],
+                "description": "ANY: Whichever is there."
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Such as \"DS1990\"."
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "uid": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "The number, in the order in which it is shown."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "Its check or its parity is not that of the rest."
+              },
+              "check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "For a kind that has one. When it is wrong, the two are not the same."
+              },
+              "right_check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "memory": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes of memory it has."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Another number whenever what is saved is something else."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 48,
+                "description": "What people call the card, such as \"Clipper\". Only `tag.facts` says this and what is below."
+              },
+              "facts": {
+                "type": "string",
+                "maxLength": 320,
+                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The first fact that had no room here, for another `tag.facts`. 0 is when there is none."
+              },
+              "missing_lists": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers."
+              }
+            },
+            "required": [
+              "path",
+              "technology",
+              "kind",
+              "maker",
+              "uid",
+              "is_wrong",
+              "check",
+              "right_check",
+              "memory",
+              "revision",
+              "name",
+              "facts",
+              "next",
+              "missing_lists"
+            ]
+          },
+          "nfc_open": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "OPENED",
+                  "SAME",
+                  "NO_CARD_THERE",
+                  "OTHER_CARD",
+                  "OTHER_KIND",
+                  "NO_CHANGE",
+                  "RISKY"
+                ],
+                "description": "NONE: It did not come to an end. OPENED: `read` says how much of it is known now. SAME: It was open already, and nothing was sent. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one of the file. OTHER_KIND: This kind has no password, or this way does not make one for it. NO_CHANGE: The password is wrong. RISKY: It could lock itself, so nothing was sent. `may_lock` goes on all the same."
+              },
+              "uid": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24
+              },
+              "read": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "password": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "What it was, or would have been, opened with."
+              },
+              "tries": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "It locks itself after so many wrong ones. 0 is when it never does, or does not say."
+              }
+            },
+            "required": [
+              "end",
+              "uid",
+              "read",
+              "total",
+              "password",
+              "tries"
+            ]
+          },
+          "nfc_listen": {
+            "type": "object",
+            "properties": {
+              "password": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 8
+              }
+            },
+            "required": [
+              "password"
+            ]
+          },
+          "nfc_scan": {
+            "type": "object",
+            "properties": {
+              "speaks": {
+                "type": "string",
+                "maxLength": 320,
+                "description": "One to a line, with the number that it has there: \"Mifare DESFire 04A17C3D5E2F80\". What another one stands on is not here."
+              }
+            },
+            "required": [
+              "speaks"
+            ]
+          },
+          "nfc_send": {
+            "type": "object",
+            "properties": {
+              "stop": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "NO_CARD_THERE",
+                  "OTHER_KIND",
+                  "SILENCE",
+                  "DAMAGED",
+                  "TOO_LONG"
+                ],
+                "description": "NONE: Every command has its answer. NO_CARD_THERE: Nothing came. OTHER_KIND: The card does not talk that way. SILENCE: It said nothing to the one after the last answer, or left. DAMAGED: It said something, and that did not come through. TOO_LONG: The answer to the one after the last here had no room."
+              },
+              "uid": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "Of the card that was chosen."
+              },
+              "answers": {
+                "type": "string",
+                "maxLength": 640,
+                "description": "In hexadecimal, one to a line, without the checksum. An answer of 4 bits is one byte here."
+              },
+              "answered": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "stop",
+              "uid",
+              "answers",
+              "answered",
+              "total"
+            ]
+          },
+          "page_read": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "DONE",
+                  "SAME",
+                  "NO_CARD_THERE",
+                  "OTHER_CARD",
+                  "OTHER_KIND",
+                  "NO_CHANGE"
+                ],
+                "description": "NONE: It did not come to an end. DONE: It was read, or written and read back. SAME: It had these bytes already, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says. OTHER_KIND: It is no NTAG or MIFARE Ultralight. NO_CHANGE: `why` says what was in the way."
+              },
+              "why": {
+                "type": "string",
+                "enum": [
+                  "NOT_SAID",
+                  "PASSWORD",
+                  "LOCKED",
+                  "NOT_TAKEN",
+                  "NO_SUCH_PAGE",
+                  "HIDDEN",
+                  "FOR_GOOD"
+                ],
+                "description": "PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and `contents` has what is there now. HIDDEN: The tag never shows this one, which has its password or its key. FOR_GOOD: It needs `for_good`. Nothing was written."
+              },
+              "uid": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24
+              },
+              "contents": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 8,
+                "description": "What is on the page now. Empty when nobody knows."
+              }
+            },
+            "required": [
+              "end",
+              "why",
+              "uid",
+              "contents"
+            ]
+          },
+          "page_write": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "DONE",
+                  "SAME",
+                  "NO_CARD_THERE",
+                  "OTHER_CARD",
+                  "OTHER_KIND",
+                  "NO_CHANGE"
+                ],
+                "description": "NONE: It did not come to an end. DONE: It was read, or written and read back. SAME: It had these bytes already, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says. OTHER_KIND: It is no NTAG or MIFARE Ultralight. NO_CHANGE: `why` says what was in the way."
+              },
+              "why": {
+                "type": "string",
+                "enum": [
+                  "NOT_SAID",
+                  "PASSWORD",
+                  "LOCKED",
+                  "NOT_TAKEN",
+                  "NO_SUCH_PAGE",
+                  "HIDDEN",
+                  "FOR_GOOD"
+                ],
+                "description": "PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and `contents` has what is there now. HIDDEN: The tag never shows this one, which has its password or its key. FOR_GOOD: It needs `for_good`. Nothing was written."
+              },
+              "uid": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24
+              },
+              "contents": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 8,
+                "description": "What is on the page now. Empty when nobody knows."
+              }
+            },
+            "required": [
+              "end",
+              "why",
+              "uid",
+              "contents"
             ]
           }
         },

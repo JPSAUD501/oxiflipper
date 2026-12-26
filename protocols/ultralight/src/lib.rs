@@ -7,6 +7,7 @@
 //!
 //! - [`Reading`] fills it from a tag, and says what is missing.
 //! - [`Writing`] brings a tag of the same model to what it says.
+//! - [`OnePage`] reads or writes a single page, for whoever knows which.
 //! - [`Emulated`] is the tag for a reader.
 //! - [`Loading`] and [`save`](oxiflipper_nfc::file::save) take it from a file and back.
 //!
@@ -24,6 +25,7 @@ mod keys;
 mod link;
 mod locks;
 mod model;
+mod one;
 pub mod password;
 mod reader;
 mod tag;
@@ -34,6 +36,7 @@ pub use file::{Key, Loading};
 pub use keys::Keys;
 pub use link::{Login, Secret};
 pub use model::{Counters, Model, Place};
+pub use one::{OnePage, Outcome, Write};
 pub use reader::Reading;
 pub use tag::Emulated;
 pub use writer::Writing;

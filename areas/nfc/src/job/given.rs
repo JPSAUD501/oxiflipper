@@ -7,7 +7,7 @@ use oxiflipper_ports::Files;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Error;
 
-use super::{Trouble, file, make, renumber};
+use super::{Trouble, file, make, renumber, take_any};
 use crate::{
     card::{InHand, New, Numbers, Uid},
     held::{Dump, Held},
@@ -84,8 +84,20 @@ pub(super) fn edit(edit: &Edit, card: &InHand, dump: &mut Dump) -> Result<(), Pr
             renumber(&Numbers { uid: *uid, answers: card.answers }, dump);
             Ok(())
         }
-        Edit::Memory { from, .. } => {
-            let (from, bytes) = (*from as usize, edit.bytes());
+        Edit::Own { answers, takes_any } => {
+            if answers.is_some() && card.answers.is_none() || takes_any.is_some() && card.has.takes_any.is_none() {
+                return Err(ProblemCode::Unsupported);
+            }
+            if answers.is_some() {
+                renumber(&Numbers { uid: card.uid, answers: *answers }, dump);
+            }
+            if let Some(takes) = takes_any {
+                take_any(*takes, dump);
+            }
+            Ok(())
+        }
+        Edit::Memory { from, bytes, count } => {
+            let (from, bytes) = (*from as usize, &bytes[..usize::from(*count)]);
             let end = from + bytes.len();
             match dump {
                 Dump::Ultralight(card) => {

@@ -6,14 +6,18 @@ use core::fmt::Write as _;
 
 use oxiflipper_design::{Line, Scroll, Text};
 use oxiflipper_protocol::oxi::{
-    JobFound, NfcKindsResult, NfcKindsResultKind, Operation, ProblemCode, Request, TagContentsResult, TagCopyPart,
-    TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
+    JobFound, NfcEditAnyPassword, NfcKindsResult, NfcKindsResultKind, NfcListenResult, NfcOpenMethod, NfcOpenResult,
+    NfcOpenResultEnd, NfcScanResult, NfcSend, NfcSendHow, NfcSendResult, NfcSendResultStop, Operation, PageResult,
+    PageResultEnd, PageResultWhy, ProblemCode, Request, TagContentsResult, TagCopyPart, TagCopyResult,
+    TagCopyResultEnd, TagCopyResultWhy, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
 };
 use oxiflipper_tags::{Hearing, Reader};
 use oxiflipper_ui::{Area as _, Language};
+use oxiflipper_ultralight::Outcome;
 
 use crate::{
-    Copied, Data, Edit, Facts, Hand, InHand, New, Nfc, Source, Style, There, Uid, Where, Window,
+    Commands, Copied, Data, Edit, Exchange, Facts, Hand, How, InHand, Method, New, Nfc, Opening, Paged, Risk, Secret,
+    Source, Style, Talked, There, Uid, Unlocked, Where, Window, Written,
     card::stem,
     screen::{Place, Screen, Undoing},
     view,
@@ -26,12 +30,14 @@ pub(crate) struct Asked {
     pub new: Option<(New, Uid)>,
     /// The tag that a copy may go to. Any other stays as it is.
     pub over: Option<Uid>,
-    /// The first byte, or the first fact, that is wanted.
+    /// The first byte, or the first fact, that is wanted. For a scan, how many seconds it may take.
     from: u32,
     /// What the card says of itself.
     pub told: Facts,
     /// Whether it was told what it only wanted to know.
     pub is_told: bool,
+    /// What a tag is opened with, and what a wrong one does to it.
+    pub prepared: Option<(Secret, Risk)>,
     kind: Text<24>,
     /// In hexadecimal.
     id: Text<20>,
@@ -45,6 +51,11 @@ impl Asked {
     /// From where on the facts of the card are wanted, when they are.
     pub fn facts_from(&self) -> Option<u32> {
         (self.operation == Operation::TagFacts).then_some(self.from)
+    }
+
+    /// For how many seconds to look for every way in which a card answers, when that is wanted.
+    pub fn scans_for(&self) -> Option<u32> {
+        (self.operation == Operation::NfcScan).then_some(self.from)
     }
 
     /// The card is what the program said itself, so it still has it.
@@ -93,6 +104,42 @@ fn uid(number: &[u8]) -> Result<Uid, ProblemCode> {
     if matches!(number.len(), 4 | 7 | 8 | 10) { Ok(Uid::new(number)) } else { Err(ProblemCode::Invalid) }
 }
 
+/// Four bytes, or none.
+fn password(bytes: &[u8]) -> Result<Option<[u8; 4]>, ProblemCode> {
+    match bytes {
+        [] => Ok(None),
+        bytes => bytes.try_into().map(Some).map_err(|_| ProblemCode::Invalid),
+    }
+}
+
+/// The only tag that it may be, when one is named.
+fn over(number: &[u8]) -> Result<Option<Uid>, ProblemCode> {
+    if number.is_empty() { Ok(None) } else { uid(number).map(Some) }
+}
+
+fn exchange(request: &NfcSend<'_>) -> Option<Exchange> {
+    /// A frame holds this much, with the checksum after it.
+    const FRAME: usize = 254;
+    let how = match request.how {
+        NfcSendHow::Commands => How::Blocks,
+        NfcSendHow::CommandsA => How::BlocksA,
+        NfcSendHow::CommandsB => How::BlocksB,
+        NfcSendHow::FramesA => How::FramesA,
+        NfcSendHow::FramesB => How::FramesB,
+        NfcSendHow::FramesV => How::FramesV,
+        NfcSendHow::FramesF => How::FramesF,
+    };
+    let commands = Commands::new(request.commands)?;
+    let is_whole = matches!(how, How::Blocks | How::BlocksA | How::BlocksB);
+    let is_short = (0..commands.count).all(|at| commands.get(at.into()).is_some_and(|it| it.len() <= FRAME));
+    let within = match request.wait_ms {
+        0 => 50,
+        wait @ 1..=1000 => wait as u16,
+        _ => return None,
+    };
+    (is_whole || is_short).then_some(Exchange { how, commands, within, has_checksum: !request.has_no_checksum })
+}
+
 /// A saved card by its path, or one that is nowhere by what it is.
 fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, Option<(New, Uid)>), ProblemCode> {
     match path {
@@ -111,9 +158,11 @@ impl Nfc {
             from: 0,
             told: Facts::default(),
             is_told: false,
+            prepared: None,
             kind: Text::default(),
             id: Text::default(),
         };
+        let mut typed = None;
         let (hand, screen) = match request {
             Request::TagRead(request) if request.technology == TagReadTechnology::Nfc => {
                 (Hand::Nothing, Screen::Read { hearing: Hearing::Nothing })
@@ -152,7 +201,8 @@ impl Nfc {
             Request::TagCopy(request) if request.part == TagCopyPart::Memory => {
                 let (hand, new) = subject(request.path, request.kind, request.uid)?;
                 asked.new = new;
-                asked.over = if request.over.is_empty() { None } else { Some(uid(request.over)?) };
+                asked.over = over(request.over)?;
+                typed = password(request.password)?;
                 let to = There { uid: Uid::default(), fits: true };
                 let place = Where::Here;
                 (hand, Screen::Copying { to, place, done: 0, total: 0, over: None, is_asked: true })
@@ -161,9 +211,70 @@ impl Nfc {
                 (Hand::File(file(request.path)?), Screen::Undoing(Undoing::Going(request.revision)))
             }
             Request::NfcKinds => (Hand::Nothing, Screen::At(Place::Add(0))),
+            Request::NfcEdit(request) => {
+                let answers = match request.answers {
+                    [] => None,
+                    &[high, low, sak] => Some(([high, low], sak)),
+                    _ => return Err(ProblemCode::Invalid),
+                };
+                let takes_any = match request.any_password {
+                    NfcEditAnyPassword::Stays => None,
+                    NfcEditAnyPassword::Yes => Some(true),
+                    NfcEditAnyPassword::No => Some(false),
+                };
+                if answers.is_none() && takes_any.is_none() {
+                    return Err(ProblemCode::Invalid);
+                }
+                let edit = Edit::Own { answers, takes_any };
+                (Hand::File(file(request.path)?), Screen::Editing { edit, revision: request.revision })
+            }
+            Request::NfcOpen(request) => {
+                if request.method != NfcOpenMethod::Password && !request.password.is_empty() {
+                    return Err(ProblemCode::Invalid);
+                }
+                let method = match request.method {
+                    NfcOpenMethod::Amiibo => Method::Amiibo,
+                    NfcOpenMethod::Xiaomi => Method::Xiaomi,
+                    NfcOpenMethod::Toniebox => Method::Toniebox,
+                    NfcOpenMethod::Password => Method::Typed(match request.password.try_into() {
+                        Ok(key) => Secret::Key(key),
+                        Err(_) => Secret::Password(password(request.password)?.ok_or(ProblemCode::Invalid)?),
+                    }),
+                };
+                let hand = if request.path.is_empty() { Hand::Nothing } else { Hand::File(file(request.path)?) };
+                (
+                    hand,
+                    Screen::Unlocking { with: Opening::Asked { method, may_lock: request.may_lock }, is_here: false },
+                )
+            }
+            Request::NfcListen(request) => {
+                (Hand::File(file(request.path)?), Screen::Listening { says_nothing: false, seconds: request.seconds })
+            }
+            Request::NfcScan(request) => {
+                asked.from = request.seconds;
+                (Hand::Nothing, Screen::Read { hearing: Hearing::Nothing })
+            }
+            Request::NfcSend(request) => {
+                let exchange = exchange(request).ok_or(ProblemCode::Invalid)?;
+                (Hand::Nothing, Screen::Talking { exchange, over: None })
+            }
+            Request::PageRead(request) => {
+                let page = u16::try_from(request.page).map_err(|_| ProblemCode::Invalid)?;
+                (Hand::Nothing, Screen::Page { page, write: None, over: None })
+            }
+            Request::PageWrite(request) => {
+                let page = u16::try_from(request.page).map_err(|_| ProblemCode::Invalid)?;
+                let write = Written {
+                    bytes: password(request.contents)?.ok_or(ProblemCode::Invalid)?,
+                    password: password(request.password)?,
+                    for_good: request.for_good,
+                    over: over(request.over)?,
+                };
+                (Hand::Nothing, Screen::Page { page, write: Some(write), over: None })
+            }
             _ => return Err(ProblemCode::Unsupported),
         };
-        Ok(Self { asked: Some(asked), ..Self::new(hand, screen, style) })
+        Ok(Self { asked: Some(asked), password: typed, ..Self::new(hand, screen, style) })
     }
 
     /// The card that a work is about, for a work that has to find it first.
@@ -210,6 +321,7 @@ impl Nfc {
             Operation::TagFacts => JobFound::TagFacts(facts(hand?, asked)?),
             Operation::TagSave => JobFound::TagSave(facts(hand?, asked)?),
             Operation::TagEdit => JobFound::TagEdit(facts(hand?, asked)?),
+            Operation::NfcEdit => JobFound::NfcEdit(facts(hand?, asked)?),
             Operation::NfcUndo => JobFound::NfcUndo(facts(hand?, asked)?),
             Operation::TagContents => {
                 let Screen::Data { window: Some(window), .. } = &self.screen else { return None };
@@ -243,11 +355,90 @@ impl Nfc {
                     Some(Copied::Another) => (TagCopyResultEnd::OtherKind, 0),
                     Some(Copied::Password | Copied::Locked | Copied::NotTaken) => (TagCopyResultEnd::NoChange, 0),
                 };
-                JobFound::TagCopy(TagCopyResult { end, had: to.uid.bytes(), blank: "", written, total: memory })
+                let why = match over {
+                    Some(Copied::Password) => TagCopyResultWhy::Password,
+                    Some(Copied::Locked) => TagCopyResultWhy::Locked,
+                    Some(Copied::NotTaken) => TagCopyResultWhy::NotTaken,
+                    _ => TagCopyResultWhy::NotSaid,
+                };
+                JobFound::TagCopy(TagCopyResult { end, had: to.uid.bytes(), blank: "", written, total: memory, why })
             }
             Operation::NfcKinds => JobFound::NfcKinds(NfcKindsResult { kinds: &KINDS }),
+            Operation::NfcOpen => {
+                let end = match &self.screen {
+                    Screen::Unlocked(unlocked) => match unlocked {
+                        Unlocked::All { .. } | Unlocked::Some { .. } | Unlocked::Shown(_) => NfcOpenResultEnd::Opened,
+                        Unlocked::Already => NfcOpenResultEnd::Same,
+                        Unlocked::Wrong => NfcOpenResultEnd::NoChange,
+                        Unlocked::NoPassword => NfcOpenResultEnd::OtherKind,
+                        Unlocked::Another => NfcOpenResultEnd::OtherCard,
+                        Unlocked::Nobody => NfcOpenResultEnd::NoCardThere,
+                        Unlocked::Risky => NfcOpenResultEnd::Risky,
+                    },
+                    _ => NfcOpenResultEnd::None,
+                };
+                JobFound::NfcOpen(NfcOpenResult {
+                    end,
+                    uid: hand.map_or(&[], |hand| hand.uid.bytes()),
+                    read: hand.map_or(0, |hand| hand.read.into()),
+                    total: hand.map_or(0, |hand| hand.total.into()),
+                    password: asked.prepared.as_ref().map_or(&[], |(secret, _)| secret.bytes()),
+                    tries: match asked.prepared {
+                        Some((_, Risk::LocksAfter(tries))) => tries.into(),
+                        _ => 0,
+                    },
+                })
+            }
+            Operation::NfcListen => JobFound::NfcListen(NfcListenResult {
+                password: if let Method::Reader(password) = &self.method { password } else { &[] },
+            }),
+            Operation::NfcScan => JobFound::NfcScan(NfcScanResult { speaks: asked.told.facts.as_str() }),
+            Operation::NfcSend => {
+                let Screen::Talking { exchange, over: Some((uid, answers, talked)) } = &self.screen else {
+                    return None;
+                };
+                JobFound::NfcSend(NfcSendResult {
+                    stop: match talked {
+                        Talked::All => NfcSendResultStop::None,
+                        Talked::Nobody => NfcSendResultStop::NoCardThere,
+                        Talked::OtherKind => NfcSendResultStop::OtherKind,
+                        Talked::Silence => NfcSendResultStop::Silence,
+                        Talked::Damaged => NfcSendResultStop::Damaged,
+                        Talked::TooLong => NfcSendResultStop::TooLong,
+                    },
+                    uid: uid.bytes(),
+                    answers: answers.text.as_str(),
+                    answered: answers.count.into(),
+                    total: exchange.commands.count.into(),
+                })
+            }
+            Operation::PageRead => JobFound::PageRead(self.page()?),
+            Operation::PageWrite => JobFound::PageWrite(self.page()?),
             _ => return None,
         })
+    }
+
+    fn page(&self) -> Option<PageResult<'_>> {
+        use {PageResultEnd as End, PageResultWhy as Why};
+        let Screen::Page { write, over: Some((uid, paged)), .. } = &self.screen else { return None };
+        let (end, why, contents): (_, _, &[u8]) = match paged {
+            Paged::Over(outcome) => match outcome {
+                Outcome::Read(page) => (End::Done, Why::NotSaid, page),
+                Outcome::Written(page) => (End::Done, Why::NotSaid, page.as_ref().map_or(&[], |page| page)),
+                Outcome::Same => (End::Same, Why::NotSaid, write.as_ref().map_or(&[], |write| &write.bytes)),
+                Outcome::NotTaken(page) => (End::NoChange, Why::NotTaken, page),
+                Outcome::Password => (End::NoChange, Why::Password, &[]),
+                Outcome::Locked => (End::NoChange, Why::Locked, &[]),
+                Outcome::NoSuchPage => (End::NoChange, Why::NoSuchPage, &[]),
+                Outcome::Hidden => (End::NoChange, Why::Hidden, &[]),
+                Outcome::ForGood => (End::NoChange, Why::ForGood, &[]),
+            },
+            Paged::Another => (End::OtherCard, Why::NotSaid, &[]),
+            Paged::OtherKind => (End::OtherKind, Why::NotSaid, &[]),
+            Paged::Nobody => (End::NoCardThere, Why::NotSaid, &[]),
+            Paged::Unclear => (End::None, Why::NotSaid, &[]),
+        };
+        Some(PageResult { end, why, uid: uid.bytes(), contents })
     }
 }
 

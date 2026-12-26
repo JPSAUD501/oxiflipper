@@ -1443,6 +1443,14 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::IbuttonSearch(_)
             | Request::NfcUndo(_)
             | Request::NfcKinds
+            | Request::NfcEdit(_)
+            | Request::NfcLog
+            | Request::NfcOpen(_)
+            | Request::NfcListen(_)
+            | Request::NfcScan(_)
+            | Request::NfcSend(_)
+            | Request::PageRead(_)
+            | Request::PageWrite(_)
             | Request::SubghzListen(_)
             | Request::SubghzFacts(_)
             | Request::SubghzSave(_)

@@ -32,3 +32,220 @@ message NfcKindsResult {
   }
   repeated Kind kinds = 1 [(size) = {items: 16}];
 }
+
+// Changes in a saved card what only NFC cards have. `tag.edit` changes its number and its memory, and `nfc.undo` takes both
+// back.
+message NfcEdit {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 10000, tool: FILES_REPLACE, is_planned: true};
+  enum AnyPassword {
+    STAYS = 0;
+    YES = 1;
+    NO = 2;
+  }
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+  uint32 revision = 2;
+  // What a card of type A says before anything else: the two bytes of its ATQA, as people write them, and its SAK. When it is
+  // empty, they stay.
+  bytes answers = 3 [(size) = {bytes: 3}];
+  // Whether a SLIX that is used takes any password.
+  AnyPassword any_password = 4;
+}
+
+// Shows what a reader and the device said to each other since `tag.use` began. Only while the card is on.
+message NfcLog {
+  option (operation) = {effect: READS, tool: LOOK, is_planned: true};
+}
+
+message NfcLogResult {
+  // How many frames there were, also those that are not here. 0 is also when no card is on.
+  uint32 frames = 1;
+  // The last ones, one to a line: R for the reader or C for the card, the time since the one before, and the bytes. As in
+  // "R 12.0 ms 30 04 26 EE". A line that ends in an ellipsis was longer.
+  string log = 2 [(size) = {bytes: 640}];
+}
+
+// Opens a tag that has a password or a key, and reads what was closed. It is closed again when it leaves the device. What was
+// closed is in the file of the card then, or on the display when there is no file.
+message NfcOpen {
+  option (operation) = {effect: WRITES_TAG, is_job: true, longest_ms: 120000, tool: WRITE_TAG, is_planned: true};
+  enum Method {
+    // The one in `password`.
+    PASSWORD = 0;
+    // These three are made from the number of the tag, or are always the same: figures for game consoles, filters of air
+    // purifiers, and figures of a music box.
+    AMIIBO = 1;
+    XIAOMI = 2;
+    TONIEBOX = 3;
+  }
+  // A saved one, and only that tag is opened. When it is empty, it is the first one that comes.
+  string path = 1 [(size) = {bytes: 255}];
+  Method method = 2;
+  // 4 bytes, or the 16 of a key.
+  bytes password = 3 [(size) = {bytes: 16}];
+  // Also when the tag could lock itself after some wrong passwords, or does not say whether it does.
+  bool may_lock = 4;
+}
+
+message NfcOpenResult {
+  enum End {
+    // It did not come to an end.
+    NONE = 0;
+    // `read` says how much of it is known now.
+    OPENED = 1;
+    // It was open already, and nothing was sent.
+    SAME = 2;
+    // Nothing answered.
+    NO_CARD_THERE = 3;
+    // It is not the one of the file.
+    OTHER_CARD = 4;
+    // This kind has no password, or this way does not make one for it.
+    OTHER_KIND = 5;
+    // The password is wrong.
+    NO_CHANGE = 6;
+    // It could lock itself, so nothing was sent. `may_lock` goes on all the same.
+    RISKY = 7;
+  }
+  End end = 1;
+  bytes uid = 2 [(size) = {bytes: 16}];
+  uint32 read = 3;
+  uint32 total = 4;
+  // What it was, or would have been, opened with.
+  bytes password = 5 [(size) = {bytes: 16}];
+  // It locks itself after so many wrong ones. 0 is when it never does, or does not say.
+  uint32 tries = 6;
+}
+
+// Is a saved tag for its own reader, until that says the password of the tag. Nothing is opened by it: `nfc.open` takes what it
+// found.
+message NfcListen {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 600000, tool: SEND, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // 0 is until somebody stops it. After it, the answer is NOT_FOUND.
+  uint32 seconds = 2;
+}
+
+message NfcListenResult {
+  bytes password = 1 [(size) = {bytes: 4}];
+}
+
+// Says every way in which what is on the back answers. A phone can be several cards at once.
+message NfcScan {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 60000, tool: LISTEN, is_planned: true};
+  // For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+  uint32 seconds = 1;
+}
+
+message NfcScanResult {
+  // One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
+  string speaks = 1 [(size) = {bytes: 320}];
+}
+
+// Says bytes to the card on the back just as they are, and gives what it answers. For whoever knows the commands of that card:
+// some of them write to it or lock it for good.
+message NfcSend {
+  option (operation) = {effect: WRITES_TAG, is_job: true, longest_ms: 60000, tool: WRITE_TAG, is_planned: true};
+  enum How {
+    // Whole commands of ISO 14443-4, such as an APDU, to a card of type A or B.
+    COMMANDS = 0;
+    COMMANDS_A = 1;
+    COMMANDS_B = 2;
+    // Single frames, once the card was chosen.
+    FRAMES_A = 3;
+    FRAMES_B = 4;
+    // ISO 15693.
+    FRAMES_V = 5;
+    // FeliCa. The first byte is the length of the frame.
+    FRAMES_F = 6;
+  }
+  // In hexadecimal, with a space between one command and the next. All go to the same card, without a pause that would make
+  // it forget. At most 8, and 264 bytes in all.
+  string commands = 1 [(size) = {bytes: 540, is_required: true}];
+  How how = 2;
+  // For a frame: how long the card has to begin its answer, up to 1000. 0 is 50.
+  uint32 wait_ms = 3;
+  // For a frame: the checksum is in the bytes already, or the card wants none.
+  bool has_no_checksum = 4;
+}
+
+message NfcSendResult {
+  enum Stop {
+    // Every command has its answer.
+    NONE = 0;
+    // Nothing came.
+    NO_CARD_THERE = 1;
+    // The card does not talk that way.
+    OTHER_KIND = 2;
+    // It said nothing to the one after the last answer, or left.
+    SILENCE = 3;
+    // It said something, and that did not come through.
+    DAMAGED = 4;
+    // The answer to the one after the last here had no room.
+    TOO_LONG = 5;
+  }
+  Stop stop = 1;
+  // Of the card that was chosen.
+  bytes uid = 2 [(size) = {bytes: 16}];
+  // In hexadecimal, one to a line, without the checksum. An answer of 4 bits is one byte here.
+  string answers = 3 [(size) = {bytes: 640}];
+  uint32 answered = 4;
+  uint32 total = 5;
+}
+
+// Reads one page of an NTAG or a MIFARE Ultralight on the back. For one that has a password there is `nfc.open`.
+message PageRead {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 60000, tool: LISTEN, is_planned: true};
+  uint32 page = 1;
+}
+
+// Writes one page of an NTAG or a MIFARE Ultralight on the back, and reads it again.
+message PageWrite {
+  option (operation) = {effect: WRITES_TAG, is_job: true, longest_ms: 60000, tool: WRITE_TAG, is_planned: true};
+  uint32 page = 1;
+  bytes contents = 2 [(size) = {bytes: 4, is_required: true}];
+  // The tag can count the wrong ones, so it hears it once, and only after it said no.
+  bytes password = 3 [(size) = {bytes: 4}];
+  // For a page that is not for the owner: locks, one-time bits, settings and the password. What is written there can stay for
+  // ever, or close the tag.
+  bool for_good = 4;
+  // The number of the only tag that may be written. When it is empty, it is the first one that comes.
+  bytes over = 5 [(size) = {bytes: 16}];
+}
+
+message PageResult {
+  enum End {
+    // It did not come to an end.
+    NONE = 0;
+    // It was read, or written and read back.
+    DONE = 1;
+    // It had these bytes already, and nothing was written.
+    SAME = 2;
+    // Nothing answered.
+    NO_CARD_THERE = 3;
+    // It is not the one that `over` says.
+    OTHER_CARD = 4;
+    // It is no NTAG or MIFARE Ultralight.
+    OTHER_KIND = 5;
+    // `why` says what was in the way.
+    NO_CHANGE = 6;
+  }
+  enum Why {
+    NOT_SAID = 0;
+    // It has a password, and did not hear the right one.
+    PASSWORD = 1;
+    // It is locked for good.
+    LOCKED = 2;
+    // It said yes, and `contents` has what is there now.
+    NOT_TAKEN = 3;
+    NO_SUCH_PAGE = 4;
+    // The tag never shows this one, which has its password or its key.
+    HIDDEN = 5;
+    // It needs `for_good`. Nothing was written.
+    FOR_GOOD = 6;
+  }
+  End end = 1;
+  Why why = 2;
+  bytes uid = 3 [(size) = {bytes: 16}];
+  // What is on the page now. Empty when nobody knows.
+  bytes contents = 4 [(size) = {bytes: 4}];
+}

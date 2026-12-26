@@ -11,7 +11,8 @@ use crate::{
     card::{InHand, New, Number, Uid, stem},
     facts::Style,
     work::{
-        Copied, Data, Edit, Entry, Level, Lines, LogWindow, Opens, Part, Place as Where, Risk, Secret, There, Unlocked, Wants, Window,
+        Answers, Copied, Data, Edit, Entry, Exchange, Level, Lines, LogWindow, Opening, Opens, Paged, Part,
+        Place as Where, Risk, Secret, Talked, There, Unlocked, Wants, Window, Written,
     },
 };
 
@@ -334,18 +335,35 @@ pub(crate) enum Screen {
     },
     Listening {
         says_nothing: bool,
+        /// After so many it ends by itself. 0 is for never. A program says it.
+        seconds: u32,
     },
     OpenReady {
         prepared: Option<(Secret, Risk)>,
         is_asking: bool,
     },
     Unlocking {
-        secret: Secret,
-        risk: Risk,
+        with: Opening,
         /// Whether the tag is there.
         is_here: bool,
     },
     Unlocked(Unlocked),
+    /// Every way in which a card answers.
+    Speaks {
+        lines: Lines,
+        scroll: Scroll,
+    },
+    /// A program talks to a card.
+    Talking {
+        exchange: Exchange,
+        over: Option<(Uid, Answers, Talked)>,
+    },
+    /// It wants one page of a tag.
+    Page {
+        page: u16,
+        write: Option<Written>,
+        over: Option<(Uid, Paged)>,
+    },
     Failed {
         fault: Option<NearFault>,
         details: Option<Scroll>,
@@ -389,6 +407,9 @@ impl Screen {
             | Self::Listening { .. }
             | Self::Unlocking { .. }
             | Self::Unlocked(_)
+            | Self::Speaks { .. }
+            | Self::Talking { .. }
+            | Self::Page { .. }
             | Self::Failed { .. }
             | Self::Broken { .. } => return None,
         })

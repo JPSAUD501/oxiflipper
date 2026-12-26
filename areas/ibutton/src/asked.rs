@@ -240,7 +240,14 @@ impl Ibutton {
                     Some(End::OtherKind) => TagCopyResultEnd::OtherKind,
                     Some(End::NoChange) => TagCopyResultEnd::NoChange,
                 };
-                JobFound::TagCopy(TagCopyResult { end, had, blank, written: *written, total: *total })
+                JobFound::TagCopy(TagCopyResult {
+                    end,
+                    had,
+                    blank,
+                    written: *written,
+                    total: *total,
+                    ..TagCopyResult::default()
+                })
             }
             Some(Operation::IbuttonKinds) => JobFound::IbuttonKinds(IbuttonKindsResult { kinds: &KINDS }),
             Some(Operation::IbuttonSearch) => {

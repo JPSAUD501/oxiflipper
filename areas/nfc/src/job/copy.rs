@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_type4::{Stop, Tag};
 use oxiflipper_ultralight::{Login, Model, Secret};
 
-use super::{Air, Trouble, read::Losing};
+use super::{Air, Trouble, raw::PATIENCE, read::Losing};
 use crate::{
     card::Uid,
     held::{Dump, Held, Stayed},
@@ -72,10 +72,9 @@ async fn seen<N: Near>(air: &mut Air<'_, N>, dump: &Dump) -> Result<Option<There
 pub(super) async fn copy_to<N: Near>(
     air: &mut Air<'_, N>,
     over: Option<Uid>,
+    password: Option<[u8; 4]>,
     held: &mut Held,
 ) -> Result<Copied, Trouble> {
-    /// How long a person has to put it there, in milliseconds.
-    const PATIENCE: u64 = 30_000;
     if !matches!(held.dump, Dump::Ultralight(_) | Dump::Type4 { .. }) {
         return Err(Trouble::Code(ProblemCode::Unsupported));
     }
@@ -93,7 +92,7 @@ pub(super) async fn copy_to<N: Near>(
     if !there.fits || over.is_some_and(|over| over != there.uid) {
         return Ok(Copied::Another);
     }
-    copy(air, there.uid, None, held).await
+    copy(air, there.uid, password, held).await
 }
 
 /// Says which tag is there each time that it is another one, until somebody stops it.
@@ -114,16 +113,16 @@ pub(super) async fn look<N: Near>(air: &mut Air<'_, N>, dump: &Dump) -> Result<(
     }
 }
 
-/// A dialog with the tag that the person said yes to, and with no other.
-struct Only<'a, D> {
-    uid: Uid,
-    is_other: bool,
-    dialog: &'a mut D,
+/// A dialog with the tag that somebody said yes to, and with no other. None is for any.
+pub(super) struct Only<'a, D> {
+    pub uid: Option<Uid>,
+    pub is_other: bool,
+    pub dialog: &'a mut D,
 }
 
 impl<D: Dialog<a::Identity>> Dialog<a::Identity> for Only<'_, D> {
     fn chosen(&mut self, card: &a::Identity) {
-        self.is_other = Uid::new(card.uid.bytes()) != self.uid;
+        self.is_other = self.uid.is_some_and(|uid| uid != Uid::new(card.uid.bytes()));
         if !self.is_other {
             self.dialog.chosen(card);
         }
@@ -150,7 +149,7 @@ async fn insist<N: Near, D: Dialog<a::Identity>>(
     let mut losing = Losing::default();
     let mut tries = 0;
     loop {
-        let mut reader = a::Reader::new(Only { uid: to, is_other: false, dialog });
+        let mut reader = a::Reader::new(Only { uid: Some(to), is_other: false, dialog });
         let mut telling = air.telling(&mut reader, 0, |reader| {
             let only = reader.dialog();
             reader.identity().filter(|_| !only.is_other).map(|_| count(only.dialog))

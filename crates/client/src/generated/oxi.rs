@@ -3446,6 +3446,482 @@ pub mod nfc_kinds_result {
         pub can_be_copied: bool,
     }
 }
+/// Changes in a saved card what only NFC cards have. `tag.edit` changes its number and its memory, and `nfc.undo` takes both
+/// back.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcEdit {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+    #[prost(uint32, tag = "2")]
+    pub revision: u32,
+    /// What a card of type A says before anything else: the two bytes of its ATQA, as people write them, and its SAK. When it is
+    /// empty, they stay.
+    #[prost(bytes = "vec", tag = "3")]
+    pub answers: ::prost::alloc::vec::Vec<u8>,
+    /// Whether a SLIX that is used takes any password.
+    #[prost(enumeration = "nfc_edit::AnyPassword", tag = "4")]
+    pub any_password: i32,
+}
+/// Nested message and enum types in `NfcEdit`.
+pub mod nfc_edit {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum AnyPassword {
+        Stays = 0,
+        Yes = 1,
+        No = 2,
+    }
+    impl AnyPassword {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Stays => "STAYS",
+                Self::Yes => "YES",
+                Self::No => "NO",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "STAYS" => Some(Self::Stays),
+                "YES" => Some(Self::Yes),
+                "NO" => Some(Self::No),
+                _ => None,
+            }
+        }
+    }
+}
+/// Shows what a reader and the device said to each other since `tag.use` began. Only while the card is on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcLog {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcLogResult {
+    /// How many frames there were, also those that are not here. 0 is also when no card is on.
+    #[prost(uint32, tag = "1")]
+    pub frames: u32,
+    /// The last ones, one to a line: R for the reader or C for the card, the time since the one before, and the bytes. As in
+    /// "R 12.0 ms 30 04 26 EE". A line that ends in an ellipsis was longer.
+    #[prost(string, tag = "2")]
+    pub log: ::prost::alloc::string::String,
+}
+/// Opens a tag that has a password or a key, and reads what was closed. It is closed again when it leaves the device. What was
+/// closed is in the file of the card then, or on the display when there is no file.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcOpen {
+    /// A saved one, and only that tag is opened. When it is empty, it is the first one that comes.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(enumeration = "nfc_open::Method", tag = "2")]
+    pub method: i32,
+    /// 4 bytes, or the 16 of a key.
+    #[prost(bytes = "vec", tag = "3")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+    /// Also when the tag could lock itself after some wrong passwords, or does not say whether it does.
+    #[prost(bool, tag = "4")]
+    pub may_lock: bool,
+}
+/// Nested message and enum types in `NfcOpen`.
+pub mod nfc_open {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Method {
+        /// The one in `password`.
+        Password = 0,
+        /// These three are made from the number of the tag, or are always the same: figures for game consoles, filters of air
+        /// purifiers, and figures of a music box.
+        Amiibo = 1,
+        Xiaomi = 2,
+        Toniebox = 3,
+    }
+    impl Method {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Password => "PASSWORD",
+                Self::Amiibo => "AMIIBO",
+                Self::Xiaomi => "XIAOMI",
+                Self::Toniebox => "TONIEBOX",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "PASSWORD" => Some(Self::Password),
+                "AMIIBO" => Some(Self::Amiibo),
+                "XIAOMI" => Some(Self::Xiaomi),
+                "TONIEBOX" => Some(Self::Toniebox),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcOpenResult {
+    #[prost(enumeration = "nfc_open_result::End", tag = "1")]
+    pub end: i32,
+    #[prost(bytes = "vec", tag = "2")]
+    pub uid: ::prost::alloc::vec::Vec<u8>,
+    #[prost(uint32, tag = "3")]
+    pub read: u32,
+    #[prost(uint32, tag = "4")]
+    pub total: u32,
+    /// What it was, or would have been, opened with.
+    #[prost(bytes = "vec", tag = "5")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+    /// It locks itself after so many wrong ones. 0 is when it never does, or does not say.
+    #[prost(uint32, tag = "6")]
+    pub tries: u32,
+}
+/// Nested message and enum types in `NfcOpenResult`.
+pub mod nfc_open_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum End {
+        /// It did not come to an end.
+        None = 0,
+        /// `read` says how much of it is known now.
+        Opened = 1,
+        /// It was open already, and nothing was sent.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one of the file.
+        OtherCard = 4,
+        /// This kind has no password, or this way does not make one for it.
+        OtherKind = 5,
+        /// The password is wrong.
+        NoChange = 6,
+        /// It could lock itself, so nothing was sent. `may_lock` goes on all the same.
+        Risky = 7,
+    }
+    impl End {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Opened => "OPENED",
+                Self::Same => "SAME",
+                Self::NoCardThere => "NO_CARD_THERE",
+                Self::OtherCard => "OTHER_CARD",
+                Self::OtherKind => "OTHER_KIND",
+                Self::NoChange => "NO_CHANGE",
+                Self::Risky => "RISKY",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "OPENED" => Some(Self::Opened),
+                "SAME" => Some(Self::Same),
+                "NO_CARD_THERE" => Some(Self::NoCardThere),
+                "OTHER_CARD" => Some(Self::OtherCard),
+                "OTHER_KIND" => Some(Self::OtherKind),
+                "NO_CHANGE" => Some(Self::NoChange),
+                "RISKY" => Some(Self::Risky),
+                _ => None,
+            }
+        }
+    }
+}
+/// Is a saved tag for its own reader, until that says the password of the tag. Nothing is opened by it: `nfc.open` takes what it
+/// found.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcListen {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// 0 is until somebody stops it. After it, the answer is NOT_FOUND.
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcListenResult {
+    #[prost(bytes = "vec", tag = "1")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+}
+/// Says every way in which what is on the back answers. A phone can be several cards at once.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcScan {
+    /// For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+    #[prost(uint32, tag = "1")]
+    pub seconds: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcScanResult {
+    /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
+    #[prost(string, tag = "1")]
+    pub speaks: ::prost::alloc::string::String,
+}
+/// Says bytes to the card on the back just as they are, and gives what it answers. For whoever knows the commands of that card:
+/// some of them write to it or lock it for good.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcSend {
+    /// In hexadecimal, with a space between one command and the next. All go to the same card, without a pause that would make
+    /// it forget. At most 8, and 264 bytes in all.
+    #[prost(string, tag = "1")]
+    pub commands: ::prost::alloc::string::String,
+    #[prost(enumeration = "nfc_send::How", tag = "2")]
+    pub how: i32,
+    /// For a frame: how long the card has to begin its answer, up to 1000. 0 is 50.
+    #[prost(uint32, tag = "3")]
+    pub wait_ms: u32,
+    /// For a frame: the checksum is in the bytes already, or the card wants none.
+    #[prost(bool, tag = "4")]
+    pub has_no_checksum: bool,
+}
+/// Nested message and enum types in `NfcSend`.
+pub mod nfc_send {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum How {
+        /// Whole commands of ISO 14443-4, such as an APDU, to a card of type A or B.
+        Commands = 0,
+        CommandsA = 1,
+        CommandsB = 2,
+        /// Single frames, once the card was chosen.
+        FramesA = 3,
+        FramesB = 4,
+        /// ISO 15693.
+        FramesV = 5,
+        /// FeliCa. The first byte is the length of the frame.
+        FramesF = 6,
+    }
+    impl How {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Commands => "COMMANDS",
+                Self::CommandsA => "COMMANDS_A",
+                Self::CommandsB => "COMMANDS_B",
+                Self::FramesA => "FRAMES_A",
+                Self::FramesB => "FRAMES_B",
+                Self::FramesV => "FRAMES_V",
+                Self::FramesF => "FRAMES_F",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "COMMANDS" => Some(Self::Commands),
+                "COMMANDS_A" => Some(Self::CommandsA),
+                "COMMANDS_B" => Some(Self::CommandsB),
+                "FRAMES_A" => Some(Self::FramesA),
+                "FRAMES_B" => Some(Self::FramesB),
+                "FRAMES_V" => Some(Self::FramesV),
+                "FRAMES_F" => Some(Self::FramesF),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcSendResult {
+    #[prost(enumeration = "nfc_send_result::Stop", tag = "1")]
+    pub stop: i32,
+    /// Of the card that was chosen.
+    #[prost(bytes = "vec", tag = "2")]
+    pub uid: ::prost::alloc::vec::Vec<u8>,
+    /// In hexadecimal, one to a line, without the checksum. An answer of 4 bits is one byte here.
+    #[prost(string, tag = "3")]
+    pub answers: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "4")]
+    pub answered: u32,
+    #[prost(uint32, tag = "5")]
+    pub total: u32,
+}
+/// Nested message and enum types in `NfcSendResult`.
+pub mod nfc_send_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Stop {
+        /// Every command has its answer.
+        None = 0,
+        /// Nothing came.
+        NoCardThere = 1,
+        /// The card does not talk that way.
+        OtherKind = 2,
+        /// It said nothing to the one after the last answer, or left.
+        Silence = 3,
+        /// It said something, and that did not come through.
+        Damaged = 4,
+        /// The answer to the one after the last here had no room.
+        TooLong = 5,
+    }
+    impl Stop {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::NoCardThere => "NO_CARD_THERE",
+                Self::OtherKind => "OTHER_KIND",
+                Self::Silence => "SILENCE",
+                Self::Damaged => "DAMAGED",
+                Self::TooLong => "TOO_LONG",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "NO_CARD_THERE" => Some(Self::NoCardThere),
+                "OTHER_KIND" => Some(Self::OtherKind),
+                "SILENCE" => Some(Self::Silence),
+                "DAMAGED" => Some(Self::Damaged),
+                "TOO_LONG" => Some(Self::TooLong),
+                _ => None,
+            }
+        }
+    }
+}
+/// Reads one page of an NTAG or a MIFARE Ultralight on the back. For one that has a password there is `nfc.open`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PageRead {
+    #[prost(uint32, tag = "1")]
+    pub page: u32,
+}
+/// Writes one page of an NTAG or a MIFARE Ultralight on the back, and reads it again.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PageWrite {
+    #[prost(uint32, tag = "1")]
+    pub page: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    pub contents: ::prost::alloc::vec::Vec<u8>,
+    /// The tag can count the wrong ones, so it hears it once, and only after it said no.
+    #[prost(bytes = "vec", tag = "3")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+    /// For a page that is not for the owner: locks, one-time bits, settings and the password. What is written there can stay for
+    /// ever, or close the tag.
+    #[prost(bool, tag = "4")]
+    pub for_good: bool,
+    /// The number of the only tag that may be written. When it is empty, it is the first one that comes.
+    #[prost(bytes = "vec", tag = "5")]
+    pub over: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PageResult {
+    #[prost(enumeration = "page_result::End", tag = "1")]
+    pub end: i32,
+    #[prost(enumeration = "page_result::Why", tag = "2")]
+    pub why: i32,
+    #[prost(bytes = "vec", tag = "3")]
+    pub uid: ::prost::alloc::vec::Vec<u8>,
+    /// What is on the page now. Empty when nobody knows.
+    #[prost(bytes = "vec", tag = "4")]
+    pub contents: ::prost::alloc::vec::Vec<u8>,
+}
+/// Nested message and enum types in `PageResult`.
+pub mod page_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum End {
+        /// It did not come to an end.
+        None = 0,
+        /// It was read, or written and read back.
+        Done = 1,
+        /// It had these bytes already, and nothing was written.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one that `over` says.
+        OtherCard = 4,
+        /// It is no NTAG or MIFARE Ultralight.
+        OtherKind = 5,
+        /// `why` says what was in the way.
+        NoChange = 6,
+    }
+    impl End {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Done => "DONE",
+                Self::Same => "SAME",
+                Self::NoCardThere => "NO_CARD_THERE",
+                Self::OtherCard => "OTHER_CARD",
+                Self::OtherKind => "OTHER_KIND",
+                Self::NoChange => "NO_CHANGE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "DONE" => Some(Self::Done),
+                "SAME" => Some(Self::Same),
+                "NO_CARD_THERE" => Some(Self::NoCardThere),
+                "OTHER_CARD" => Some(Self::OtherCard),
+                "OTHER_KIND" => Some(Self::OtherKind),
+                "NO_CHANGE" => Some(Self::NoChange),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Why {
+        NotSaid = 0,
+        /// It has a password, and did not hear the right one.
+        Password = 1,
+        /// It is locked for good.
+        Locked = 2,
+        /// It said yes, and `contents` has what is there now.
+        NotTaken = 3,
+        NoSuchPage = 4,
+        /// The tag never shows this one, which has its password or its key.
+        Hidden = 5,
+        /// It needs `for_good`. Nothing was written.
+        ForGood = 6,
+    }
+    impl Why {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::NotSaid => "NOT_SAID",
+                Self::Password => "PASSWORD",
+                Self::Locked => "LOCKED",
+                Self::NotTaken => "NOT_TAKEN",
+                Self::NoSuchPage => "NO_SUCH_PAGE",
+                Self::Hidden => "HIDDEN",
+                Self::ForGood => "FOR_GOOD",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOT_SAID" => Some(Self::NotSaid),
+                "PASSWORD" => Some(Self::Password),
+                "LOCKED" => Some(Self::Locked),
+                "NOT_TAKEN" => Some(Self::NotTaken),
+                "NO_SUCH_PAGE" => Some(Self::NoSuchPage),
+                "HIDDEN" => Some(Self::Hidden),
+                "FOR_GOOD" => Some(Self::ForGood),
+                _ => None,
+            }
+        }
+    }
+}
 /// Says what each of the 18 holes of the header does, and whether it gives 5 V.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PinsLook {}
@@ -4743,6 +5219,10 @@ pub struct TagCopy {
     /// that answers.
     #[prost(bytes = "vec", tag = "5")]
     pub over: ::prost::alloc::vec::Vec<u8>,
+    /// Of the one to be written, when it is not that of the card. Only an NFC tag has one. It can count the wrong ones, so it
+    /// hears it once, and only after it said no.
+    #[prost(bytes = "vec", tag = "6")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
 }
 /// Nested message and enum types in `TagCopy`.
 pub mod tag_copy {
@@ -4789,6 +5269,9 @@ pub struct TagCopyResult {
     pub written: u32,
     #[prost(uint32, tag = "5")]
     pub total: u32,
+    /// For NO_CHANGE, when the device can tell.
+    #[prost(enumeration = "tag_copy_result::Why", tag = "6")]
+    pub why: i32,
 }
 /// Nested message and enum types in `TagCopyResult`.
 pub mod tag_copy_result {
@@ -4836,6 +5319,41 @@ pub mod tag_copy_result {
                 "OTHER_CARD" => Some(Self::OtherCard),
                 "OTHER_KIND" => Some(Self::OtherKind),
                 "NO_CHANGE" => Some(Self::NoChange),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Why {
+        NotSaid = 0,
+        /// It has a password, and did not hear the right one.
+        Password = 1,
+        /// It is locked for good.
+        Locked = 2,
+        /// It said yes, and what it has now is something else.
+        NotTaken = 3,
+    }
+    impl Why {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::NotSaid => "NOT_SAID",
+                Self::Password => "PASSWORD",
+                Self::Locked => "LOCKED",
+                Self::NotTaken => "NOT_TAKEN",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOT_SAID" => Some(Self::NotSaid),
+                "PASSWORD" => Some(Self::Password),
+                "LOCKED" => Some(Self::Locked),
+                "NOT_TAKEN" => Some(Self::NotTaken),
                 _ => None,
             }
         }
@@ -5074,7 +5592,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 420, 421"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5372,6 +5890,22 @@ pub mod request {
         NfcUndo(super::NfcUndo),
         #[prost(message, tag = "421")]
         NfcKinds(super::NfcKinds),
+        #[prost(message, tag = "422")]
+        NfcEdit(super::NfcEdit),
+        #[prost(message, tag = "423")]
+        NfcLog(super::NfcLog),
+        #[prost(message, tag = "424")]
+        NfcOpen(super::NfcOpen),
+        #[prost(message, tag = "425")]
+        NfcListen(super::NfcListen),
+        #[prost(message, tag = "426")]
+        NfcScan(super::NfcScan),
+        #[prost(message, tag = "427")]
+        NfcSend(super::NfcSend),
+        #[prost(message, tag = "428")]
+        PageRead(super::PageRead),
+        #[prost(message, tag = "429")]
+        PageWrite(super::PageWrite),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -5379,7 +5913,7 @@ pub mod request {
 pub struct Reply {
     #[prost(
         oneof = "reply::Result",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 100, 101"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 423, 100, 101"
     )]
     pub result: ::core::option::Option<reply::Result>,
 }
@@ -5499,6 +6033,8 @@ pub mod reply {
         CrashRead(super::CrashReadResult),
         #[prost(message, tag = "368")]
         CrashDelete(super::CrashDeleteResult),
+        #[prost(message, tag = "423")]
+        NfcLog(super::NfcLogResult),
         #[prost(message, tag = "100")]
         Problem(super::Problem),
         #[prost(message, tag = "101")]
@@ -5826,7 +6362,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 420, 421"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 420, 421, 422, 424, 425, 426, 427, 428, 429"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -6012,6 +6548,20 @@ pub mod job {
             NfcUndo(super::super::TagFactsResult),
             #[prost(message, tag = "421")]
             NfcKinds(super::super::NfcKindsResult),
+            #[prost(message, tag = "422")]
+            NfcEdit(super::super::TagFactsResult),
+            #[prost(message, tag = "424")]
+            NfcOpen(super::super::NfcOpenResult),
+            #[prost(message, tag = "425")]
+            NfcListen(super::super::NfcListenResult),
+            #[prost(message, tag = "426")]
+            NfcScan(super::super::NfcScanResult),
+            #[prost(message, tag = "427")]
+            NfcSend(super::super::NfcSendResult),
+            #[prost(message, tag = "428")]
+            PageRead(super::super::PageResult),
+            #[prost(message, tag = "429")]
+            PageWrite(super::super::PageResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

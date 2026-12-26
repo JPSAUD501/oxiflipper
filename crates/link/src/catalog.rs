@@ -187,7 +187,9 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::TagCopy(_)
         | Request::IbuttonKinds
         | Request::IbuttonSearch(_) => Area::Tags,
-        Request::NfcUndo(_) | Request::NfcKinds => Area::Tags,
+        Request::NfcUndo(_) | Request::NfcKinds | Request::NfcEdit(_) | Request::NfcLog => Area::Tags,
+        Request::NfcOpen(_) | Request::NfcListen(_) | Request::NfcScan(_) | Request::NfcSend(_) => Area::Tags,
+        Request::PageRead(_) | Request::PageWrite(_) => Area::Tags,
         Request::SignalSend(_)
         | Request::SubghzListen(_)
         | Request::SubghzFacts(_)

@@ -8,13 +8,14 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Typing, leap, step};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step};
+use oxiflipper_protocol::oxi::{JobFound, NfcLogResult, Operation, ProblemCode, Reply, Request};
 use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Kinds, Nature, NoOptions,
     Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
 };
+use oxiflipper_ultralight::Outcome;
 
 mod asked;
 mod card;
@@ -37,8 +38,9 @@ pub use job::{Ports, work};
 pub use known::{About, Known, Missing};
 use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Then, Undoing, Way};
 pub use work::{
-    As, Copied, Data, Edit, Entry as Row, Found, Level, Lines, LogWindow, Method, Note, Opens, Part, Place as Where,
-    Risk, Secret, Source, There, Told as Facts, Unlocked, Wants, Window, Work,
+    Answers, As, Commands, Copied, Data, Edit, Entry as Row, Exchange, Found, How, Level, Lines, LogWindow, Method,
+    Note, Opening, Opens, Paged, Part, Place as Where, Risk, Secret, Source, Talked, There, Told as Facts, Unlocked,
+    Wants, Window, Work, Written,
 };
 
 /// Where cards are saved, here and in Momentum.
@@ -413,7 +415,7 @@ impl Nfc {
 
     fn open_with(&mut self, opener: Opener) -> Step {
         let method = match opener {
-            Opener::ItsReader => return self.open_screen(Screen::Listening { says_nothing: false }),
+            Opener::ItsReader => return self.open_screen(Screen::Listening { says_nothing: false, seconds: 0 }),
             Opener::TypeKey | Opener::TypeIt => return self.type_password(Purpose::Open),
             Opener::Amiibo => Method::Amiibo,
             Opener::Xiaomi => Method::Xiaomi,
@@ -713,10 +715,12 @@ impl Nfc {
             Screen::Copying { over: Some(over), .. } if *over != Copied::Same => self.turn(Place::CopyReady),
             Screen::OpenReady { prepared: Some((secret, risk)), .. } => {
                 let (secret, risk) = (*secret, *risk);
-                self.turn_screen(Screen::Unlocking { secret, risk, is_here: false })
+                self.turn_screen(Screen::Unlocking { with: Opening::Ready(secret, risk), is_here: false })
             }
             Screen::Unlocked(Unlocked::Wrong) => self.type_password(Purpose::Open),
-            Screen::Unlocked(Unlocked::NoPassword | Unlocked::Another) => Change::Stay.into(),
+            Screen::Unlocked(Unlocked::NoPassword | Unlocked::Another | Unlocked::Nobody | Unlocked::Risky) => {
+                Change::Stay.into()
+            }
             Screen::Unlocked(_) => self.see_opened(),
             Screen::Failed { .. } => {
                 self.way.cut(|place| place == Place::Read);
@@ -774,7 +778,12 @@ impl Nfc {
                 self.saved_one()
             }
             // It is what somebody named, and what goes on with it is next.
-            Work::Use { .. } | Work::Bytes { .. } | Work::CopyTo { .. } | Work::Store { .. } => {
+            Work::Use { .. }
+            | Work::Bytes { .. }
+            | Work::CopyTo { .. }
+            | Work::Store { .. }
+            | Work::OpenIt { .. }
+            | Work::Listen { .. } => {
                 self.hand = Hand::Card(card);
                 Change::Stay.into()
             }
@@ -880,10 +889,9 @@ impl Nfc {
                 Change::Stay.into()
             }
             (
-                Work::Bytes { .. } | Work::CopyTo { .. } | Work::Edit { .. } | Work::Keep { .. },
+                Work::Bytes { .. } | Work::CopyTo { .. } | Work::Edit { .. } | Work::Keep { .. } | Work::OpenIt { .. },
                 Told::Over(Ending::Failed(code)),
-            ) if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) =>
-            {
+            ) if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) => {
                 self.fail(Broken::Outside(code))
             }
             (Work::Use { .. }, Told::Over(Ending::Failed(code))) => match self.hand.card() {
@@ -891,7 +899,36 @@ impl Nfc {
                 _ if matches!(self.screen, Screen::Failed { .. }) => Change::Stay.into(),
                 _ => self.fail(Broken::Outside(code)),
             },
-            (Work::Use { .. } | Work::Listen, Told::Found(Found::Spoke(count))) => {
+            // Nobody came in time, and what a program waited for has nothing to show.
+            (Work::Scan { .. }, Told::Over(Ending::Failed(ProblemCode::NotFound))) => self.back(),
+            (Work::Listen { .. }, Told::Over(Ending::Failed(code)))
+                if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) =>
+            {
+                if self.hand.card().is_some() { self.first_screen() } else { self.fail(Broken::Outside(code)) }
+            }
+            (_, Told::Found(Found::Speaks(lines, text))) => {
+                if let Some(asked) = &mut self.asked {
+                    asked.told.facts = text;
+                }
+                self.turn_screen(Screen::Speaks { lines, scroll: Scroll::default() })
+            }
+            (_, Told::Found(Found::Talked(uid, answers, talked))) => {
+                let Screen::Talking { over, .. } = &mut self.screen else { return Change::Stay.into() };
+                *over = Some((uid, answers, talked));
+                Change::Opened.into()
+            }
+            (_, Told::Found(Found::Paged(uid, paged))) => {
+                let Screen::Page { over, .. } = &mut self.screen else { return Change::Stay.into() };
+                *over = Some((uid, paged));
+                Change::Opened.into()
+            }
+            (Work::OpenIt { .. }, Told::Found(Found::Prepared { secret, risk })) => {
+                if let Some(asked) = &mut self.asked {
+                    asked.prepared = Some((secret, risk));
+                }
+                Change::Progress.into()
+            }
+            (Work::Use { .. } | Work::Listen { .. }, Told::Found(Found::Spoke(count))) => {
                 self.frames = count;
                 if let Screen::Use { reader, .. } = &mut self.screen
                     && *reader != Reader::Asked
@@ -1024,7 +1061,7 @@ impl Nfc {
                 }
                 Change::Progress.into()
             }
-            (Work::Unlock { .. }, Told::Progress { .. }) => {
+            (Work::Unlock { .. } | Work::OpenIt { .. }, Told::Progress { .. }) => {
                 if let Screen::Unlocking { is_here, .. } = &mut self.screen {
                     *is_here = true;
                 }
@@ -1041,15 +1078,16 @@ impl Nfc {
                 }
                 Change::Corrected.into()
             }
-            (Work::Unlock { .. } | Work::Prepare { .. }, Told::Found(Found::Unlocked(unlocked))) => {
-                self.turn_screen(Screen::Unlocked(unlocked))
-            }
-            (Work::Listen, Told::Found(Found::Said(password))) => {
+            (
+                Work::Unlock { .. } | Work::Prepare { .. } | Work::OpenIt { .. },
+                Told::Found(Found::Unlocked(unlocked)),
+            ) => self.turn_screen(Screen::Unlocked(unlocked)),
+            (Work::Listen { .. }, Told::Found(Found::Said(password))) => {
                 self.method = Method::Reader(password);
                 self.turn(Place::OpenReady)
             }
-            (Work::Listen, Told::Found(Found::SaysNothing)) => {
-                if let Screen::Listening { says_nothing } = &mut self.screen {
+            (Work::Listen { .. }, Told::Found(Found::SaysNothing)) => {
+                if let Screen::Listening { says_nothing, .. } = &mut self.screen {
                     *says_nothing = true;
                 }
                 Change::Progress.into()
@@ -1109,6 +1147,14 @@ impl Area for Nfc {
             Operation::TagCopy,
             Operation::NfcUndo,
             Operation::NfcKinds,
+            Operation::NfcEdit,
+            Operation::NfcLog,
+            Operation::NfcOpen,
+            Operation::NfcListen,
+            Operation::NfcScan,
+            Operation::NfcSend,
+            Operation::PageRead,
+            Operation::PageWrite,
         ],
         guests: &[],
     };
@@ -1154,6 +1200,8 @@ impl Area for Nfc {
             Screen::Read { .. }
             | Screen::Reading { .. }
             | Screen::Copying { over: None, .. }
+            | Screen::Talking { over: None, .. }
+            | Screen::Page { over: None, .. }
             | Screen::Unlocking { .. } => signal(Signal::Working),
             Screen::Use { .. } | Screen::Listening { .. } => signal(Signal::Sending),
             Screen::At(Place::Found(_)) if self.hand.card().is_some_and(|hand| !hand.is_whole()) => {
@@ -1166,15 +1214,23 @@ impl Area for Nfc {
             | Screen::SaveLog(SaveLog::Done)
             | Screen::Undoing(Undoing::Done)
             | Screen::Copying { over: Some(Copied::Done | Copied::Same), .. }
+            | Screen::Speaks { .. }
+            | Screen::Talking { over: Some((_, _, Talked::All)), .. }
+            | Screen::Page {
+                over: Some((_, Paged::Over(Outcome::Read(_) | Outcome::Same | Outcome::Written(_)))),
+                ..
+            }
             | Screen::Unlocked(Unlocked::All { .. } | Unlocked::Shown(_) | Unlocked::Already) => signal(Signal::Done),
             Screen::Copying {
                 over: Some(Copied::Partly(_) | Copied::Password | Copied::Another | Copied::Nobody),
                 ..
             }
             | Screen::NotYet
-            | Screen::Unlocked(Unlocked::Some { .. } | Unlocked::NoPassword | Unlocked::Another) => {
-                signal(Signal::Attention)
-            }
+            | Screen::Talking { .. }
+            | Screen::Page { .. }
+            | Screen::Unlocked(
+                Unlocked::Some { .. } | Unlocked::NoPassword | Unlocked::Another | Unlocked::Nobody | Unlocked::Risky,
+            ) => signal(Signal::Attention),
             Screen::Saved { .. }
             | Screen::SaveLog(SaveLog::Failed(_))
             | Screen::Undoing(Undoing::Failed(_))
@@ -1196,6 +1252,8 @@ impl Area for Nfc {
             Screen::Read { .. }
                 | Screen::Reading { .. }
                 | Screen::Copying { over: None, .. }
+                | Screen::Talking { over: None, .. }
+                | Screen::Page { over: None, .. }
                 | Screen::Unlocking { .. }
                 | Screen::Listening { .. }
         );
@@ -1302,6 +1360,7 @@ impl Area for Nfc {
             | Screen::Log { scroll, .. }
             | Screen::Data { scroll, .. }
             | Screen::Part { scroll, .. }
+            | Screen::Speaks { scroll, .. }
             | Screen::Details { scroll }
             | Screen::Failed { details: Some(scroll), .. }
             | Screen::Broken { details: Some(scroll), .. } => {
@@ -1370,6 +1429,9 @@ impl Area for Nfc {
             Screen::At(Place::Add(_)) if self.asked.as_ref().is_some_and(|asked| asked.is_list() && !asked.is_told) => {
                 Work::Kinds
             }
+            Screen::Read { .. } if let Some(seconds) = self.asked.as_ref().and_then(Asked::scans_for) => {
+                Work::Scan { seconds }
+            }
             Screen::Read { .. } => Work::Read { ways: self.ways, goes_on: false, language },
             Screen::Reading { is_over: true, .. } => Work::Sum,
             Screen::Reading { goes_on, .. } => Work::Read { ways: self.ways, goes_on: *goes_on, language },
@@ -1402,12 +1464,17 @@ impl Area for Nfc {
             }
             Screen::CopyReady { is_looking: true, .. } => Work::Look,
             Screen::Copying { over: None, is_asked: true, .. } => {
-                Work::CopyTo { of: self.source(), over: self.asked.as_ref()?.over }
+                Work::CopyTo { of: self.source(), over: self.asked.as_ref()?.over, password: self.password }
             }
             Screen::Copying { to, over: None, .. } => Work::Copy { to: to.uid, password: self.password },
-            Screen::Listening { .. } => Work::Listen,
+            Screen::Listening { seconds, .. } => Work::Listen { of: self.source(), seconds: *seconds },
             Screen::OpenReady { is_asking: true, .. } => Work::Prepare { method: self.method, of: self.wants },
-            Screen::Unlocking { secret, risk, .. } => {
+            Screen::Unlocking { with: Opening::Asked { method, may_lock }, .. } => {
+                Work::OpenIt { of: self.source(), method: *method, may_lock: *may_lock }
+            }
+            Screen::Talking { exchange, over: None } => Work::Talk(exchange.clone()),
+            Screen::Page { page, write, over: None } => Work::Page { page: *page, write: *write },
+            Screen::Unlocking { with: Opening::Ready(secret, risk), .. } => {
                 let path = self.hand.path().filter(|_| self.wants == Wants::Hand).cloned();
                 Work::Unlock { secret: *secret, risk: *risk, of: self.wants, path }
             }
@@ -1515,6 +1582,17 @@ impl Area for Nfc {
 
     fn found(&self) -> JobFound<'_> {
         self.gives()
+    }
+
+    fn answer(&self, request: &Request<'_>, _: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        let (Request::NfcLog, Screen::Use { log, .. }) = (request, &self.screen) else { return false };
+        // For a program a number is the same in every language.
+        let mut text = Text::<{ LogWindow::ROOM }>::default();
+        for letter in log.text.as_str().chars() {
+            text.push(if letter == ',' { '.' } else { letter });
+        }
+        give(Reply::NfcLog(NfcLogResult { frames: log.frames, log: text.as_str() }));
+        true
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {

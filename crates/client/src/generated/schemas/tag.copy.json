@@ -35,6 +35,12 @@
         "contentEncoding": "base64",
         "maxLength": 24,
         "description": "The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers."
+      },
+      "password": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8,
+        "description": "Of the one to be written, when it is not that of the card. Only an NFC tag has one. It can count the wrong ones, so it hears it once, and only after it said no."
       }
     },
     "additionalProperties": false
@@ -76,6 +82,16 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295
+      },
+      "why": {
+        "type": "string",
+        "enum": [
+          "NOT_SAID",
+          "PASSWORD",
+          "LOCKED",
+          "NOT_TAKEN"
+        ],
+        "description": "For NO_CHANGE, when the device can tell. PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and what it has now is something else."
       }
     },
     "required": [
@@ -83,7 +99,8 @@
       "had",
       "blank",
       "written",
-      "total"
+      "total",
+      "why"
     ]
   }
 }

@@ -162,6 +162,9 @@ message TagCopy {
   // The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one
   // that answers.
   bytes over = 5 [(size) = {bytes: 16}];
+  // Of the one to be written, when it is not that of the card. Only an NFC tag has one. It can count the wrong ones, so it
+  // hears it once, and only after it said no.
+  bytes password = 6 [(size) = {bytes: 4}];
 }
 
 message TagCopyResult {
@@ -189,6 +192,17 @@ message TagCopyResult {
   // How many bytes of the memory it has by now, of all.
   uint32 written = 4;
   uint32 total = 5;
+  enum Why {
+    NOT_SAID = 0;
+    // It has a password, and did not hear the right one.
+    PASSWORD = 1;
+    // It is locked for good.
+    LOCKED = 2;
+    // It said yes, and what it has now is something else.
+    NOT_TAKEN = 3;
+  }
+  // For NO_CHANGE, when the device can tell.
+  Why why = 6;
 }
 
 // Lists the kinds of contact keys that there are.

@@ -10,16 +10,16 @@ use oxiflipper_felica::LiteBlock;
 use oxiflipper_ports::NearFault;
 use oxiflipper_tags::{Doors, Hearing, Menu, Menus, Reader, Reading, Sort, Wanted, commands, show_saved, why};
 use oxiflipper_ui::{Area, Both, Language, NoOptions, Shown, Sight, Target, words::common};
-use oxiflipper_ultralight::Model;
+use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
     Home, InHand, Inside, Nfc, Opener,
-    card::{Acts, Felica, Kind, New, Second},
+    card::{Acts, Felica, Kind, New, Second, Uid},
     facts::{Style, What},
     folder_of,
     screen::{Place, Purpose, Rows, SaveLog, Screen, Undoing},
+    work::{Answers, Exchange, Paged, Talked, Unlocked, Wants, Window, Written},
     work::{As, Copied, Data, Entry, Level, Lines, LogWindow, Method, Note, Part, Place as Where, Risk, Secret, There},
-    work::{Unlocked, Wants, Window},
 };
 
 const READ_CARD: Both = Both("Read a card", "Ler cartão");
@@ -145,6 +145,17 @@ const NO_PASSWORD: Both = Both("It has no password", "Ele não tem senha");
 const NOT_THIS_KIND: Both = Both("This kind cannot have one", "Esse tipo não usa");
 const SEE_IT: Both = Both("See it", "Ver");
 const NOT_RIGHT: Both = Both("Starts with E0", "Começa com E0");
+const COULD_LOCK: Both = Both("It could lock itself", "Ele poderia travar");
+
+const SPEAKS: Both = Both("It answers as", "Responde como");
+const ANSWERED: Both = Both("It answered", "Ele respondeu");
+const STOPPED: Both = Both("It stopped answering", "Parou de responder");
+const BROKEN_ANSWER: Both = Both("The answer was broken", "Resposta com erro");
+const TOO_LONG: Both = Both("The answer is too long", "Resposta longa demais");
+const WRITTEN: Both = Both("Written", "Gravado");
+const NO_SUCH_PAGE: Both = Both("It has no such page", "Ele não tem essa");
+const IS_HIDDEN: Both = Both("It never shows this one", "Ele não mostra essa");
+const WOULD_LOCK: Both = Both("It would be for good", "Seria para sempre");
 
 const NFC: Both = Both("NFC", "NFC");
 const NO_ANSWER: Both = Both("NFC does not answer", "NFC não responde");
@@ -351,7 +362,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             let words = commands(language, NEXT, NOT_RIGHT);
             to.view("password.type", &View::new(title, Content::Keyboard { keyboard, words }));
         }
-        Screen::Listening { says_nothing } => {
+        Screen::Listening { says_nothing, .. } => {
             let (heading, body) =
                 if *says_nothing { (DID_NOT_SAY, TAKE_IT_OFF) } else { (TO_ITS_READER, READER_SAYS_IT) };
             let message = message(Picture::Emitting(Icon::Badge), sight.say(heading), sight.say(body));
@@ -366,9 +377,20 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
                 },
                 false => message(Picture::Emitting(Icon::Key), sight.say(TO_BACK), sight.say(THEN_STILL)),
             };
-            stoppable("opening.tag", View::new(Name(name), Content::Message(message)), to, sight);
+            stoppable("opening.tag", of_tag(name, Content::Message(message), sight), to, sight);
         }
         Screen::Unlocked(unlocked) => show_unlocked(*unlocked, name, to, sight),
+        Screen::Speaks { lines, scroll } => {
+            show_facts("speaks", View::new(sight.say(SPEAKS), Content::Loading("")), lines, scroll, to, sight);
+        }
+        Screen::Talking { over: None, .. } => {
+            let message = message(Picture::Emitting(Icon::Card), sight.say(TO_BACK), sight.say(THEN_STILL));
+            stoppable("talk", View::new(sight.say(NFC), Content::Message(message)), to, sight);
+        }
+        Screen::Talking { exchange, over: Some((_, answers, talked)) } => {
+            show_talked(exchange, answers, *talked, to, sight);
+        }
+        Screen::Page { page, write, over } => show_page(*page, *write, over.as_ref(), to, sight),
         Screen::Failed { details: None, .. } => {
             let message = message(Picture::Icon(Icon::Warning), sight.say(NO_ANSWER), sight.say(OFF_AND_ON));
             let action = Some(Action::press(sight.say(common::TRY_AGAIN)));
@@ -388,6 +410,77 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         Screen::Broken { broken, details: None } => broken.show(name, to, language),
         Screen::Broken { broken, details: Some(scroll) } => broken.show_details(name, scroll, to, language),
     }
+}
+
+/// With the name of the tag, once it is known.
+fn of_tag<'a>(name: &'a str, content: Content<'a>, sight: &Sight<'_, NoOptions>) -> View<'a> {
+    match name {
+        "" => View::new(sight.say(UNLOCK), content),
+        name => View::new(Name(name), content),
+    }
+}
+
+fn show_talked(
+    exchange: &Exchange,
+    answers: &Answers,
+    talked: Talked,
+    to: &mut Shown<'_>,
+    sight: &Sight<'_, NoOptions>,
+) {
+    let (icon, heading) = match talked {
+        Talked::All => (Icon::Check, ANSWERED),
+        Talked::Nobody => (Icon::Card, NO_TAG),
+        Talked::OtherKind => (Icon::Card, ANOTHER_KIND),
+        Talked::Silence => (Icon::Warning, STOPPED),
+        Talked::Damaged => (Icon::Warning, BROKEN_ANSWER),
+        Talked::TooLong => (Icon::Warning, TOO_LONG),
+    };
+    let count = Text::<16>::from_format(format_args!("{} / {}", answers.count, exchange.commands.count));
+    let content = Content::Message(message(Picture::Icon(icon), sight.say(heading), count.as_str()));
+    to.view("talk.over", &View::new(sight.say(NFC), content));
+}
+
+fn show_page(
+    page: u16,
+    write: Option<Written>,
+    over: Option<&(Uid, Paged)>,
+    to: &mut Shown<'_>,
+    sight: &Sight<'_, NoOptions>,
+) {
+    let title = match sight.language() {
+        Language::English => Text::<16>::from_format(format_args!("Page {page}")),
+        Language::Portuguese => Text::from_format(format_args!("Página {page}")),
+    };
+    let Some((_, paged)) = over else {
+        let picture = if write.is_some() { Picture::Emitting(Icon::Card) } else { Picture::Receiving(Icon::Card) };
+        let message = message(picture, sight.say(TO_BACK), sight.say(THEN_STILL));
+        return stoppable("page", View::new(title.as_str(), Content::Message(message)), to, sight);
+    };
+    let bytes;
+    let nothing = if write.is_some() { sight.say(NOTHING_WRITTEN) } else { "" };
+    let (icon, heading, body) = match paged {
+        Paged::Over(Outcome::Read(page)) => {
+            bytes = Line::from_format(format_args!("{}", crate::card::Hex(page)));
+            (Icon::Check, bytes.as_str(), "")
+        }
+        Paged::Over(Outcome::Written(page)) => {
+            bytes = Line::from_format(format_args!("{}", crate::card::Hex(page.as_ref().map_or(&[], |page| page))));
+            (Icon::Check, sight.say(WRITTEN), bytes.as_str())
+        }
+        Paged::Over(Outcome::Same) => (Icon::Check, sight.say(SAME), sight.say(NOTHING_CHANGED)),
+        Paged::Over(Outcome::NotTaken(_)) => (Icon::Warning, sight.say(NOT_TAKEN), sight.say(HOLD_AND_TRY)),
+        Paged::Over(Outcome::Password) => (Icon::Lock, sight.say(HAS_PASSWORD), nothing),
+        Paged::Over(Outcome::Locked) => (Icon::Lock, sight.say(LOCKED_FOR_GOOD), nothing),
+        Paged::Over(Outcome::NoSuchPage) => (Icon::Card, sight.say(NO_SUCH_PAGE), nothing),
+        Paged::Over(Outcome::Hidden) => (Icon::Lock, sight.say(IS_HIDDEN), nothing),
+        Paged::Over(Outcome::ForGood) => (Icon::Warning, sight.say(WOULD_LOCK), nothing),
+        Paged::Another => (Icon::Card, sight.say(ANOTHER_CARD), nothing),
+        Paged::OtherKind => (Icon::Card, sight.say(ANOTHER_KIND), nothing),
+        Paged::Nobody => (Icon::Card, sight.say(NO_TAG), nothing),
+        Paged::Unclear => (Icon::Warning, sight.say(DOES_NOT_READ), sight.say(HOLD_AND_TRY)),
+    };
+    let content = Content::Message(message(Picture::Icon(icon), heading, body));
+    to.view("page.over", &View::new(title.as_str(), content));
 }
 
 /// Something that goes on, and that Back stops.
@@ -927,15 +1020,17 @@ fn show_unlocked(unlocked: Unlocked, name: &str, to: &mut Shown<'_>, sight: &Sig
         Unlocked::Wrong => (Icon::Lock, WRONG_PASSWORD, sight.say(NOTHING_OPENED)),
         Unlocked::NoPassword => (Icon::Card, NO_PASSWORD, sight.say(NOT_THIS_KIND)),
         Unlocked::Another => (Icon::Card, ANOTHER_CARD, sight.say(NOTHING_OPENED)),
+        Unlocked::Nobody => (Icon::Card, NO_TAG, sight.say(NOTHING_OPENED)),
+        Unlocked::Risky => (Icon::Warning, COULD_LOCK, sight.say(NOTHING_OPENED)),
     };
     let is_open = matches!(unlocked, Unlocked::All { .. } | Unlocked::Some { .. } | Unlocked::Shown(_));
     let action = match unlocked {
         Unlocked::Wrong => Some(TYPE_IT),
-        Unlocked::NoPassword | Unlocked::Another => None,
+        Unlocked::NoPassword | Unlocked::Another | Unlocked::Nobody | Unlocked::Risky => None,
         _ => Some(SEE_IT),
     };
     let action = action.map(|words| Action::press(sight.say(words)));
     let more = is_open.then(|| sight.say(ANOTHER));
     let content = Content::Message(message(Picture::Icon(icon), sight.say(heading), body));
-    to.view("open.over", &View { action, more, ..View::new(Name(name), content) });
+    to.view("open.over", &View { action, more, ..of_tag(name, content, sight) });
 }

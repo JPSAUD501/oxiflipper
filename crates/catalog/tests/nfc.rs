@@ -19,12 +19,14 @@ use oxiflipper_nfc::{Technology, a, b};
 use oxiflipper_ports::{Desk, Files, Near as _, Slot, serve};
 use oxiflipper_pretend::{self as pretend, Tasks};
 use oxiflipper_protocol::oxi::{
-    JobFound, NfcUndo, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd,
-    TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagUse,
+    JobFound, NfcEdit, NfcEditAnyPassword, NfcListen, NfcOpen, NfcOpenMethod, NfcOpenResultEnd, NfcScan, NfcSend,
+    NfcSendHow, NfcSendResultStop, NfcUndo, PageRead, PageResultEnd, PageResultWhy, PageWrite, ProblemCode, Reply,
+    Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd, TagCopyResultWhy, TagEdit, TagFacts,
+    TagRead, TagReadTechnology, TagSave, TagUse,
 };
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, SdCard, Told, Work as _};
-use oxiflipper_ultralight::{Card, Emulated, Loading, Model, Reading, Writing, password};
+use oxiflipper_ultralight::{Card, Emulated, Loading, Model, Reading, Secret, Writing, password};
 
 mod device;
 
@@ -556,6 +558,148 @@ fn a_program_is_a_card_for_as_long_as_it_says() {
     assert!(room.device.near.is_acting());
     stage.wait(1500);
     assert!(!room.device.near.is_acting(), "it ends by itself");
+}
+
+#[test]
+fn a_program_reads_what_a_reader_asked_while_it_is_a_card() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room, "nfc", None);
+    let mut log = String::new();
+    let mut give = |reply: Reply<'_>| {
+        let Reply::NfcLog(found) = reply else { panic!("it is the log") };
+        log = found.log.to_owned();
+    };
+    assert!(!stage.device.shell.answer(&Request::NfcLog, &mut give), "nothing is a card yet");
+    let number = [4, 1, 2, 3, 4, 5, 6];
+    let be = Request::TagUse(TagUse { path: "", kind: "NTAG213", uid: &number, seconds: 0 });
+    room.device.near.visit(a::Reader::new(Reading::new(Box::leak(Box::new(Card::new())))));
+    let _ = stage.ask(&be, 1500);
+    assert!(stage.device.shell.answer(&Request::NfcLog, &mut give));
+    assert!(log.contains("R 0.0 ms 3A 00 1F") && !log.contains(','), "{log}");
+}
+
+#[test]
+fn a_program_opens_a_tag_and_risks_it_only_when_it_says_so() {
+    let room = Room::new();
+    room.put(figure());
+    let mut stage = Stage::new(&room, "nfc", None);
+    let open = |may_lock| Request::NfcOpen(NfcOpen { method: NfcOpenMethod::Amiibo, may_lock, ..NfcOpen::default() });
+    // What says how many wrong ones it takes is closed too.
+    let Ok(JobFound::NfcOpen(found)) = stage.ask(&open(false), 3000) else { panic!("it is over") };
+    assert_eq!((found.end, found.password.len()), (NfcOpenResultEnd::Risky, 4));
+    assert!(found.read < found.total);
+    let Ok(JobFound::NfcOpen(found)) = stage.ask(&open(true), 3000) else { panic!("it is over") };
+    assert_eq!((found.end, found.read), (NfcOpenResultEnd::Opened, found.total));
+    room.device.near.take_away();
+    let Ok(JobFound::NfcOpen(found)) = stage.ask(&open(true), 31_000) else { panic!("it is over") };
+    assert_eq!(found.end, NfcOpenResultEnd::NoCardThere);
+}
+
+#[test]
+fn a_program_hears_the_password_that_a_reader_says() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room, "nfc", None);
+    let uid = [4, 1, 2, 3, 4, 5, 6];
+    let save = TagSave { path: FOX, kind: "NTAG213", uid: &uid, as_typed: false, is_numbered: false };
+    assert!(stage.ask(&Request::TagSave(save), 300).is_ok());
+    let secret = Secret::Password([1, 2, 3, 4]);
+    let reading = Reading::new(Box::leak(Box::new(Card::new()))).open_with(secret);
+    room.device.near.visit(a::Reader::new(reading));
+    let listen = Request::NfcListen(NfcListen { path: FOX, seconds: 5 });
+    let Ok(JobFound::NfcListen(found)) = stage.ask(&listen, 3000) else { panic!("it is over") };
+    assert_eq!(found.password, [1, 2, 3, 4]);
+    let _ = stage.ask(&listen, 3000);
+    assert!(room.device.near.is_acting());
+    stage.wait(3000);
+    assert!(!room.device.near.is_acting(), "it ends by itself");
+}
+
+#[test]
+fn a_program_writes_one_page_and_nothing_that_stays_for_ever_by_mistake() {
+    use {PageResultEnd as End, PageResultWhy as Why};
+    let room = Room::new();
+    let to = figure();
+    let number = to.identity.uid;
+    let right = password::amiibo(&number.bytes().try_into().expect("they have seven"));
+    let closed = to.model().settings().expect("it has some");
+    room.put(to);
+    let mut stage = Stage::new(&room, "nfc", None);
+    let mut write = |page, password: &[u8], over: &[u8], for_good| {
+        let request = PageWrite { page, contents: &[9, 8, 7, 6], password, for_good, over };
+        let Ok(JobFound::PageWrite(found)) = stage.ask(&Request::PageWrite(request), 3000) else {
+            panic!("it is over")
+        };
+        (found.end, found.why, found.contents.to_vec())
+    };
+    assert_eq!(write(10, &[], &[], false), (End::NoChange, Why::Password, vec![]));
+    assert_eq!(write(10, &right, &[4, 9, 9, 9, 9, 9, 9], false), (End::OtherCard, Why::NotSaid, vec![]));
+    for page in [3, closed.into()] {
+        assert_eq!(write(page, &right, &[], false), (End::NoChange, Why::ForGood, vec![]));
+    }
+    assert_eq!(write(300, &right, &[], true), (End::NoChange, Why::NoSuchPage, vec![]));
+    assert_eq!(write(10, &right, number.bytes(), false), (End::Done, Why::NotSaid, vec![9, 8, 7, 6]));
+    assert_eq!(write(10, &right, &[], false).0, End::Same);
+
+    let read = |page| Request::PageRead(PageRead { page });
+    let Ok(JobFound::PageRead(found)) = stage.ask(&read(10), 3000) else { panic!("it is over") };
+    assert_eq!((found.end, found.why), (End::NoChange, Why::Password));
+    let Ok(JobFound::PageRead(found)) = stage.ask(&read(3), 3000) else { panic!("it is over") };
+    assert_eq!((found.end, Some(found.contents)), (End::Done, tag(3).page(3).as_ref().map(|page| &page[..])));
+
+    // A whole card goes there with the same password.
+    let save = TagSave { path: FOX, kind: "NTAG213", uid: number.bytes(), as_typed: false, is_numbered: false };
+    assert!(stage.ask(&Request::TagSave(save), 300).is_ok());
+    let copy =
+        |password| Request::TagCopy(TagCopy { path: FOX, part: TagCopyPart::Memory, password, ..TagCopy::default() });
+    let Ok(JobFound::TagCopy(copied)) = stage.ask(&copy(&[]), 5000) else { panic!("it is over") };
+    assert_eq!((copied.end, copied.why), (TagCopyResultEnd::NoChange, TagCopyResultWhy::Password));
+    let Ok(JobFound::TagCopy(copied)) = stage.ask(&copy(&right), 5000) else { panic!("it is over") };
+    assert_eq!(copied.end, TagCopyResultEnd::Copied);
+}
+
+#[test]
+fn a_program_finds_all_that_a_card_is_and_talks_to_it() {
+    let room = Room::new();
+    let identity = a::Identity { uid: a::Uid::Four([8, 1, 2, 3]), atqa: [0x00, 0x04], sak: 0x20 };
+    let ats = Ats::new(&[0x07, 0x75, 0x77, 0x81, 0x02, 0x04, 0x09]).expect("it is whole");
+    room.device.near.put(Technology::A, a::Chip::new(identity, Answering::new(ats, TMoney)));
+    let mut stage = Stage::new(&room, "nfc", None);
+    let scan = Request::NfcScan(NfcScan { seconds: 2 });
+    let Ok(JobFound::NfcScan(found)) = stage.ask(&scan, 5000) else { panic!("it is over") };
+    assert_eq!(found.speaks, "ISO14443-4A 08010203");
+
+    let send = |commands, how| Request::NfcSend(NfcSend { commands, how, ..NfcSend::default() });
+    let ask = send("00A4040007D4100000030001 904c000004", NfcSendHow::Commands);
+    let Ok(JobFound::NfcSend(found)) = stage.ask(&ask, 3000) else { panic!("it is over") };
+    assert_eq!((found.stop, found.answers, found.total), (NfcSendResultStop::None, "9000\n000030399000", 2));
+
+    room.put(tag(3));
+    let Ok(JobFound::NfcSend(found)) = stage.ask(&ask, 3000) else { panic!("it is over") };
+    assert_eq!((found.stop, found.uid), (NfcSendResultStop::OtherKind, tag(3).identity.uid.bytes()));
+    let frames = send("3004 3005", NfcSendHow::FramesA);
+    let Ok(JobFound::NfcSend(found)) = stage.ask(&frames, 3000) else { panic!("it is over") };
+    let lines: Vec<_> = found.answers.lines().map(|line| (line.len(), &line[..8])).collect();
+    assert_eq!((found.stop, &lines[..]), (NfcSendResultStop::None, &[(32, "03040701"), (32, "03050701")][..]));
+    for wrong in ["", "3", "30 0G", "01 02 03 04 05 06 07 08 09"] {
+        assert_eq!(stage.ask(&send(wrong, NfcSendHow::FramesA), 100), Err(ProblemCode::Invalid));
+    }
+}
+
+#[test]
+fn a_program_changes_what_a_saved_card_answers_and_nothing_that_it_does_not_have() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room, "nfc", None);
+    let uid = [4, 1, 2, 3, 4, 5, 6];
+    let save = TagSave { path: FOX, kind: "NTAG213", uid: &uid, as_typed: false, is_numbered: false };
+    let Ok(JobFound::TagSave(made)) = stage.ask(&Request::TagSave(save), 300) else { panic!("it is saved") };
+    let edit = NfcEdit { path: FOX, revision: made.revision, ..NfcEdit::default() };
+    assert_eq!(stage.ask(&Request::NfcEdit(edit), 300), Err(ProblemCode::Invalid));
+    let wrong = NfcEdit { any_password: NfcEditAnyPassword::Yes, ..edit };
+    assert!(!matches!(stage.ask(&Request::NfcEdit(wrong), 300), Ok(JobFound::NfcEdit(_))));
+    let right = NfcEdit { answers: &[0x03, 0x44, 0x20], ..edit };
+    let Ok(JobFound::NfcEdit(_)) = stage.ask(&Request::NfcEdit(right), 300) else { panic!("it is changed") };
+    let identity = room.saved("nfc/Fox.shd").expect("it opens").identity;
+    assert_eq!((identity.atqa, identity.sak, identity.uid.bytes()), ([0x03, 0x44], 0x20, &uid[..]));
 }
 
 /// The file of a recorded case. Most have only the lines that are not as in the last whole one.

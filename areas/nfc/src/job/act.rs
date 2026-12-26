@@ -230,27 +230,35 @@ fn password_in(frame: &Frame) -> Option<[u8; 4]> {
     }
 }
 
-/// Waits until the reader of the tag in hand says its password.
+/// Waits until the reader of the tag in hand says its password, for so many seconds or with 0 for as long as it takes.
 pub(super) async fn listen<N: Near>(
     air: &mut Air<'_, N>,
     permit: &Permit,
     dump: &mut Dump,
     seed: u64,
+    seconds: u32,
 ) -> Result<[u8; 4], Trouble> {
     /// A reader that says nothing for so long will not say it later.
     const PATIENCE: u64 = 10_000;
     let Dump::Ultralight(card) = dump else { return Err(Trouble::Code(ProblemCode::Unsupported)) };
+    if card.model().settings().is_none() {
+        return Err(Trouble::Code(ProblemCode::Unsupported));
+    }
     let (said, first) = (Cell::new(None), Cell::new(None));
     let guise = Guise::A(card.identity);
     let (clock, tell) = (air.clock, air.tell);
     let chip = a::Chip::new(card.identity, Emulated::new(card, seed));
     let mut card = Listening { chip, clock, said: &said, first: &first };
+    let until = (seconds > 0).then(|| clock.now() + u64::from(seconds) * 1000);
     let watch = async {
         let mut is_told = false;
         loop {
             clock.sleep(50).await;
             if let Some(password) = said.get() {
-                return password;
+                return Some(password);
+            }
+            if until.is_some_and(|until| clock.now() >= until) {
+                return None;
             }
             if !is_told && first.get().is_some_and(|first| clock.now() - first >= PATIENCE) {
                 is_told = true;
@@ -260,6 +268,6 @@ pub(super) async fn listen<N: Near>(
     };
     match air.stop.race(|| either(air.near.act(permit, &guise, &mut card), watch)).await? {
         Either::First(fault) => Err(Trouble::Near(fault)),
-        Either::Second(password) => Ok(password),
+        Either::Second(password) => password.ok_or(Trouble::Code(ProblemCode::NotFound)),
     }
 }

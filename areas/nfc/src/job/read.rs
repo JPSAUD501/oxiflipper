@@ -27,7 +27,7 @@ const PATIENCE: u64 = 2000;
 
 /// The ways to ask who is there.
 #[derive(Clone, Copy)]
-enum Way {
+pub(super) enum Way {
     A,
     V,
     B,
@@ -35,15 +35,16 @@ enum Way {
     St25tb,
 }
 
-enum Root {
+/// Who is there, with the number that it has there.
+pub(super) enum Root {
     A(a::Identity),
     V([u8; 8]),
     B(b::Identity),
-    F,
-    St25tb,
+    F([u8; 8]),
+    St25tb([u8; 8]),
 }
 
-enum End {
+pub(super) enum End {
     /// All that it gives. The kind is there when the memory does not say it.
     Read(Option<Kind>),
     /// It is a card of another kind.
@@ -80,7 +81,7 @@ impl Waiting {
 }
 
 /// The cards that this version only knows by name, by what they answer.
-const fn classic(sak: u8) -> Option<Kind> {
+pub(super) const fn classic(sak: u8) -> Option<Kind> {
     Some(Kind::Classic(match sak {
         0x09 => Classic::Mini,
         0x08 | 0x28 | 0x88 => Classic::K1,
@@ -140,7 +141,7 @@ impl<N: Near> Air<'_, N> {
     }
 
     /// Who is there. An error is for something that nobody understands.
-    async fn look(&mut self, way: Way) -> Result<Result<Option<Root>, ()>, Trouble> {
+    pub(super) async fn look(&mut self, way: Way) -> Result<Result<Option<Root>, ()>, Trouble> {
         let (result, root) = match way {
             Way::A => {
                 let mut reader = a::Reader::new(());
@@ -161,12 +162,12 @@ impl<N: Near> Air<'_, N> {
             Way::F => {
                 let mut reader = oxiflipper_felica::Reader::new(());
                 self.talk(&mut reader).await?;
-                (reader.result(), reader.identity().map(|_| Root::F))
+                (reader.result(), reader.identity().map(|card| Root::F(card.idm)))
             }
             Way::St25tb => {
                 let mut reader = st25tb::Reader::new(());
                 self.talk(&mut reader).await?;
-                (reader.result(), reader.identity().map(|_| Root::St25tb))
+                (reader.result(), reader.identity().map(|card| Root::St25tb(card.uid)))
             }
         };
         Ok(match result {
@@ -195,12 +196,12 @@ impl<N: Near> Air<'_, N> {
                 let is_slix = ways != As::V && oxiflipper_slix::Model::of(uid).is_some();
                 if ways == As::Slix && !is_slix { End::NotThis } else { self.read_v(is_slix, dump).await? }
             }
-            Root::F => self.read_felica(dump).await?,
-            Root::St25tb => self.read_st25tb(dump).await?,
+            Root::F(_) => self.read_felica(dump).await?,
+            Root::St25tb(_) => self.read_st25tb(dump).await?,
         })
     }
 
-    async fn read_a(&mut self, card: a::Identity, ways: As, dump: &mut Dump) -> Result<End, Trouble> {
+    pub(super) async fn read_a(&mut self, card: a::Identity, ways: As, dump: &mut Dump) -> Result<End, Trouble> {
         let is_best = ways == As::Best;
         if ways == As::A {
             *dump = Dump::A(card);
@@ -247,9 +248,10 @@ impl<N: Near> Air<'_, N> {
         *dump = Dump::Blocks(CardA { identity, ats });
         let is_plus = said::sum(dump).is_some_and(|hand| matches!(hand.kind, Kind::Plus(_)));
         Ok(match ways {
-            As::Plus if !is_plus => End::NotThis,
             As::Best if !is_plus => End::Read(classic(card.sak)),
-            _ => End::Read(None),
+            As::Plus if !is_plus => End::NotThis,
+            As::Best | As::BlocksA | As::Plus => End::Read(None),
+            _ => End::NotThis,
         })
     }
 

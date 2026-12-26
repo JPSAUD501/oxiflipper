@@ -10,6 +10,7 @@ use oxiflipper_ports::NearFault;
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_tags::{Free, Hearing, Wanted};
 use oxiflipper_ui::{Both, Language};
+use oxiflipper_ultralight::Outcome;
 
 use crate::{
     card::{InHand, New, Numbers, Uid},
@@ -65,6 +66,15 @@ pub enum Method {
     Typed(Secret),
 }
 
+impl Secret {
+    pub(crate) fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Password(bytes) => bytes,
+            Self::Key(bytes) => bytes,
+        }
+    }
+}
+
 /// The card that a work is about. One that is in the memory already is not brought there again.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
@@ -79,7 +89,17 @@ pub enum Source {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Edit {
     Number(Uid),
-    Memory { from: u32, bytes: [u8; Self::MOST], count: u8 },
+    Memory {
+        from: u32,
+        bytes: [u8; Self::MOST],
+        count: u8,
+    },
+    /// What stays as it is, is None.
+    Own {
+        /// ATQA, as people write it, and SAK.
+        answers: Option<([u8; 2], u8)>,
+        takes_any: Option<bool>,
+    },
 }
 
 impl Edit {
@@ -90,13 +110,140 @@ impl Edit {
         bytes.get_mut(..contents.len())?.copy_from_slice(contents);
         Some(Self::Memory { from, bytes, count: contents.len() as u8 })
     }
+}
 
-    pub(crate) fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Number(uid) => uid.bytes(),
-            Self::Memory { bytes, count, .. } => &bytes[..usize::from(*count)],
+/// One page that a program writes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Written {
+    pub bytes: [u8; 4],
+    pub password: Option<[u8; 4]>,
+    /// Also where bits can stay for ever.
+    pub for_good: bool,
+    /// The only tag that it may be, when one is named.
+    pub over: Option<Uid>,
+}
+
+/// How it went with a page.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Paged {
+    Over(Outcome),
+    Another,
+    OtherKind,
+    /// None came.
+    Nobody,
+    /// It is there, and nothing that it says can be understood.
+    Unclear,
+}
+
+/// How a program talks to a card.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum How {
+    /// Whole commands, to a card of type A or B.
+    Blocks,
+    BlocksA,
+    BlocksB,
+    FramesA,
+    FramesB,
+    FramesV,
+    FramesF,
+}
+
+/// What a program says to a card, and how.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Exchange {
+    pub how: How,
+    pub commands: Commands,
+    /// How long a frame waits for its answer, in milliseconds.
+    pub within: u16,
+    /// Whether the checksum goes after a frame.
+    pub has_checksum: bool,
+}
+
+/// A few commands, one after the other.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Commands {
+    bytes: [u8; Self::ROOM],
+    ends: [u16; Self::MOST],
+    pub count: u8,
+}
+
+impl Commands {
+    /// The longest command of a card, with a little more.
+    const ROOM: usize = 264;
+    const MOST: usize = 8;
+
+    /// From hexadecimal, with a space between one and the next.
+    pub(crate) fn new(text: &str) -> Option<Self> {
+        let mut commands = Self { bytes: [0; Self::ROOM], ends: [0; Self::MOST], count: 0 };
+        let mut end = 0;
+        for word in text.split_ascii_whitespace() {
+            let (pairs, []) = word.as_bytes().as_chunks::<2>() else { return None };
+            for [high, low] in pairs {
+                let digit = |letter: u8| char::from(letter).to_digit(16);
+                *commands.bytes.get_mut(end)? = (digit(*high)? << 4 | digit(*low)?) as u8;
+                end += 1;
+            }
+            *commands.ends.get_mut(usize::from(commands.count))? = end as u16;
+            commands.count += 1;
         }
+        (commands.count > 0).then_some(commands)
     }
+
+    pub(crate) fn get(&self, at: usize) -> Option<&[u8]> {
+        let ends = &self.ends[..self.count.into()];
+        let start = at.checked_sub(1).and_then(|before| ends.get(before)).copied().unwrap_or(0);
+        self.bytes.get(start.into()..(*ends.get(at)?).into())
+    }
+}
+
+/// What the card said, in hexadecimal and one answer to a line.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct Answers {
+    pub text: Text<640>,
+    pub count: u8,
+}
+
+impl Answers {
+    /// Takes one more, or says that it has no room for it.
+    pub(crate) fn push(&mut self, bytes: &[u8]) -> bool {
+        if self.text.as_str().len() + usize::from(self.count > 0) + 2 * bytes.len() > 640 {
+            return false;
+        }
+        if self.count > 0 {
+            self.text.push('\n');
+        }
+        for digit in bytes.iter().flat_map(|byte| [byte >> 4, byte & 0xF]) {
+            self.text.push(char::from_digit(digit.into(), 16).unwrap_or('0').to_ascii_uppercase());
+        }
+        self.count += 1;
+        true
+    }
+}
+
+/// How the talk with a card ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Talked {
+    /// Each command has its answer.
+    All,
+    Nobody,
+    OtherKind,
+    Silence,
+    Damaged,
+    /// The next answer had no room.
+    TooLong,
+}
+
+/// What a tag is opened with, as far as it is known before.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Opening {
+    /// The person saw this.
+    Ready(Secret, Risk),
+    /// A program wants it, and nobody looked at the tag yet.
+    Asked {
+        method: Method,
+        /// Also when the tag could lock itself.
+        may_lock: bool,
+    },
 }
 
 /// Which tag is to be opened.
@@ -416,6 +563,7 @@ pub enum Work {
     CopyTo {
         of: Source,
         over: Option<Uid>,
+        password: Option<[u8; 4]>,
     },
     /// Finds out what a tag is opened with. It reads the tag first when it is not the one in hand.
     Prepare {
@@ -429,8 +577,28 @@ pub enum Work {
         /// Of the card in hand, whose file gets what was closed.
         path: Option<Line>,
     },
+    /// Both of these in one go, for a program. The tag is that of the file, or the first one that comes.
+    OpenIt {
+        of: Source,
+        method: Method,
+        may_lock: bool,
+    },
     /// The device is the tag until its own reader says the password.
-    Listen,
+    Listen {
+        of: Source,
+        /// For how long. 0 is until somebody stops it.
+        seconds: u32,
+    },
+    /// Finds every way in which the card answers.
+    Scan {
+        /// As in [`Work::Listen`].
+        seconds: u32,
+    },
+    Talk(Exchange),
+    Page {
+        page: u16,
+        write: Option<Written>,
+    },
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -448,15 +616,25 @@ impl oxiflipper_ui::Work for Work {
             // It is in no file yet.
             | Self::Change { path: None, .. }
             | Self::TakeAny { path: None, .. } => Effect::Reads,
-            Self::Read { .. } | Self::Look | Self::Prepare { .. } => Effect::Listens,
+            Self::Read { .. }
+            | Self::Look
+            | Self::Prepare { .. }
+            | Self::Scan { .. }
+            | Self::Page { write: None, .. } => Effect::Listens,
             Self::Save { .. } | Self::Store { .. } | Self::SaveLog { .. } => Effect::Changes,
             Self::Change { .. }
             | Self::Edit { .. }
             | Self::TakeAny { .. }
             | Self::Undo { .. }
             | Self::Keep { .. } => Effect::Replaces,
-            Self::Use { .. } | Self::Listen => Effect::Sends,
-            Self::Copy { .. } | Self::CopyTo { .. } | Self::Unlock { .. } => Effect::WritesTag,
+            Self::Use { .. } | Self::Listen { .. } => Effect::Sends,
+            // Some of the commands of a card write to it, and nobody here knows which.
+            Self::Talk(_)
+            | Self::Page { .. }
+            | Self::Copy { .. }
+            | Self::CopyTo { .. }
+            | Self::Unlock { .. }
+            | Self::OpenIt { .. } => Effect::WritesTag,
         }
     }
 
@@ -481,8 +659,12 @@ impl oxiflipper_ui::Work for Work {
             Self::Look => "nfc.look",
             Self::Copy { .. } | Self::CopyTo { .. } => "nfc.copy",
             Self::Prepare { .. } => "nfc.prepare",
-            Self::Unlock { .. } => "nfc.open",
-            Self::Listen => "nfc.listen",
+            Self::Unlock { .. } | Self::OpenIt { .. } => "nfc.open",
+            Self::Listen { .. } => "nfc.listen",
+            Self::Scan { .. } => "nfc.scan",
+            Self::Talk(_) => "nfc.send",
+            Self::Page { write: None, .. } => "page.read",
+            Self::Page { .. } => "page.write",
         }
     }
 }
@@ -533,6 +715,10 @@ pub enum Unlocked {
     NoPassword,
     /// Not the tag in hand.
     Another,
+    /// None came.
+    Nobody,
+    /// It could lock itself, and the program did not say that it may.
+    Risky,
 }
 
 impl Unlocked {
@@ -588,6 +774,10 @@ pub enum Found {
     Said([u8; 4]),
     /// A reader is there and says no password.
     SaysNothing,
+    /// Every way in which the card answers, for a person and for a program.
+    Speaks(Lines, Text<320>),
+    Talked(Uid, Answers, Talked),
+    Paged(Uid, Paged),
     /// The chip does not work.
     Fault(NearFault),
 }

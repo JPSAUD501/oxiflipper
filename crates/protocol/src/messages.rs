@@ -5538,6 +5538,481 @@ pub mod oxi {
         }
     }
 
+    /// Changes in a saved card what only NFC cards have. `tag.edit` changes its number and its memory, and `nfc.undo` takes both back.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcEdit<'a> {
+        pub path: &'a str,
+        /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
+        /// What a card of type A says before anything else: the two bytes of its ATQA, as people write them, and its SAK. When it is empty, they stay.
+        pub answers: &'a [u8],
+        /// Whether a SLIX that is used takes any password.
+        pub any_password: NfcEditAnyPassword,
+    }
+
+    impl<'a> Read<'a> for NfcEdit<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.revision = value.uint32()?,
+                3 => self.answers = value.bytes(3)?,
+                4 => self.any_password = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum NfcEditAnyPassword {
+        #[default]
+        Stays = 0,
+        Yes = 1,
+        No = 2,
+    }
+
+    impl TryFrom<Value<'_>> for NfcEditAnyPassword {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Stays,
+                1 => Self::Yes,
+                2 => Self::No,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcLogResult<'a> {
+        /// How many frames there were, also those that are not here. 0 is also when no card is on.
+        pub frames: u32,
+        /// The last ones, one to a line: R for the reader or C for the card, the time since the one before, and the bytes. As in "R 12.0 ms 30 04 26 EE". A line that ends in an ellipsis was longer.
+        pub log: &'a str,
+    }
+
+    impl Write for NfcLogResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frames));
+            to.text(2, self.log, 640);
+        }
+    }
+
+    /// Opens a tag that has a password or a key, and reads what was closed. It is closed again when it leaves the device. What was closed is in the file of the card then, or on the display when there is no file.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcOpen<'a> {
+        /// A saved one, and only that tag is opened. When it is empty, it is the first one that comes.
+        pub path: &'a str,
+        pub method: NfcOpenMethod,
+        /// 4 bytes, or the 16 of a key.
+        pub password: &'a [u8],
+        /// Also when the tag could lock itself after some wrong passwords, or does not say whether it does.
+        pub may_lock: bool,
+    }
+
+    impl<'a> Read<'a> for NfcOpen<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.method = value.try_into()?,
+                3 => self.password = value.bytes(16)?,
+                4 => self.may_lock = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum NfcOpenMethod {
+        /// The one in `password`.
+        #[default]
+        Password = 0,
+        /// These three are made from the number of the tag, or are always the same: figures for game consoles, filters of air purifiers, and figures of a music box.
+        Amiibo = 1,
+        Xiaomi = 2,
+        Toniebox = 3,
+    }
+
+    impl TryFrom<Value<'_>> for NfcOpenMethod {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Password,
+                1 => Self::Amiibo,
+                2 => Self::Xiaomi,
+                3 => Self::Toniebox,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcOpenResult<'a> {
+        pub end: NfcOpenResultEnd,
+        pub uid: &'a [u8],
+        pub read: u32,
+        pub total: u32,
+        /// What it was, or would have been, opened with.
+        pub password: &'a [u8],
+        /// It locks itself after so many wrong ones. 0 is when it never does, or does not say.
+        pub tries: u32,
+    }
+
+    impl Write for NfcOpenResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.bytes(2, self.uid);
+            to.number(3, u64::from(self.read));
+            to.number(4, u64::from(self.total));
+            to.bytes(5, self.password);
+            to.number(6, u64::from(self.tries));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum NfcOpenResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// `read` says how much of it is known now.
+        Opened = 1,
+        /// It was open already, and nothing was sent.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one of the file.
+        OtherCard = 4,
+        /// This kind has no password, or this way does not make one for it.
+        OtherKind = 5,
+        /// The password is wrong.
+        NoChange = 6,
+        /// It could lock itself, so nothing was sent. `may_lock` goes on all the same.
+        Risky = 7,
+    }
+
+    impl TryFrom<Value<'_>> for NfcOpenResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Opened,
+                2 => Self::Same,
+                3 => Self::NoCardThere,
+                4 => Self::OtherCard,
+                5 => Self::OtherKind,
+                6 => Self::NoChange,
+                7 => Self::Risky,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Is a saved tag for its own reader, until that says the password of the tag. Nothing is opened by it: `nfc.open` takes what it found.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcListen<'a> {
+        pub path: &'a str,
+        /// 0 is until somebody stops it. After it, the answer is NOT_FOUND.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for NfcListen<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcListenResult<'a> {
+        pub password: &'a [u8],
+    }
+
+    impl Write for NfcListenResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.bytes(1, self.password);
+        }
+    }
+
+    /// Says every way in which what is on the back answers. A phone can be several cards at once.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcScan {
+        /// For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+        pub seconds: u32,
+    }
+
+    impl Read<'_> for NfcScan {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcScanResult<'a> {
+        /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
+        pub speaks: &'a str,
+    }
+
+    impl Write for NfcScanResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.speaks, 320);
+        }
+    }
+
+    /// Says bytes to the card on the back just as they are, and gives what it answers. For whoever knows the commands of that card: some of them write to it or lock it for good.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcSend<'a> {
+        /// In hexadecimal, with a space between one command and the next. All go to the same card, without a pause that would make it forget. At most 8, and 264 bytes in all.
+        pub commands: &'a str,
+        pub how: NfcSendHow,
+        /// For a frame: how long the card has to begin its answer, up to 1000. 0 is 50.
+        pub wait_ms: u32,
+        /// For a frame: the checksum is in the bytes already, or the card wants none.
+        pub has_no_checksum: bool,
+    }
+
+    impl<'a> Read<'a> for NfcSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.commands = value.text(540)?,
+                2 => self.how = value.try_into()?,
+                3 => self.wait_ms = value.uint32()?,
+                4 => self.has_no_checksum = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum NfcSendHow {
+        /// Whole commands of ISO 14443-4, such as an APDU, to a card of type A or B.
+        #[default]
+        Commands = 0,
+        CommandsA = 1,
+        CommandsB = 2,
+        /// Single frames, once the card was chosen.
+        FramesA = 3,
+        FramesB = 4,
+        /// ISO 15693.
+        FramesV = 5,
+        /// FeliCa. The first byte is the length of the frame.
+        FramesF = 6,
+    }
+
+    impl TryFrom<Value<'_>> for NfcSendHow {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Commands,
+                1 => Self::CommandsA,
+                2 => Self::CommandsB,
+                3 => Self::FramesA,
+                4 => Self::FramesB,
+                5 => Self::FramesV,
+                6 => Self::FramesF,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcSendResult<'a> {
+        pub stop: NfcSendResultStop,
+        /// Of the card that was chosen.
+        pub uid: &'a [u8],
+        /// In hexadecimal, one to a line, without the checksum. An answer of 4 bits is one byte here.
+        pub answers: &'a str,
+        pub answered: u32,
+        pub total: u32,
+    }
+
+    impl Write for NfcSendResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.stop as u64);
+            to.bytes(2, self.uid);
+            to.text(3, self.answers, 640);
+            to.number(4, u64::from(self.answered));
+            to.number(5, u64::from(self.total));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum NfcSendResultStop {
+        /// Every command has its answer.
+        #[default]
+        None = 0,
+        /// Nothing came.
+        NoCardThere = 1,
+        /// The card does not talk that way.
+        OtherKind = 2,
+        /// It said nothing to the one after the last answer, or left.
+        Silence = 3,
+        /// It said something, and that did not come through.
+        Damaged = 4,
+        /// The answer to the one after the last here had no room.
+        TooLong = 5,
+    }
+
+    impl TryFrom<Value<'_>> for NfcSendResultStop {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::NoCardThere,
+                2 => Self::OtherKind,
+                3 => Self::Silence,
+                4 => Self::Damaged,
+                5 => Self::TooLong,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Reads one page of an NTAG or a MIFARE Ultralight on the back. For one that has a password there is `nfc.open`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PageRead {
+        pub page: u32,
+    }
+
+    impl Read<'_> for PageRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.page = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Writes one page of an NTAG or a MIFARE Ultralight on the back, and reads it again.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PageWrite<'a> {
+        pub page: u32,
+        pub contents: &'a [u8],
+        /// The tag can count the wrong ones, so it hears it once, and only after it said no.
+        pub password: &'a [u8],
+        /// For a page that is not for the owner: locks, one-time bits, settings and the password. What is written there can stay for ever, or close the tag.
+        pub for_good: bool,
+        /// The number of the only tag that may be written. When it is empty, it is the first one that comes.
+        pub over: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for PageWrite<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.page = value.uint32()?,
+                2 => self.contents = value.bytes(4)?,
+                3 => self.password = value.bytes(4)?,
+                4 => self.for_good = value.number()? != 0,
+                5 => self.over = value.bytes(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PageResult<'a> {
+        pub end: PageResultEnd,
+        pub why: PageResultWhy,
+        pub uid: &'a [u8],
+        /// What is on the page now. Empty when nobody knows.
+        pub contents: &'a [u8],
+    }
+
+    impl Write for PageResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.number(2, self.why as u64);
+            to.bytes(3, self.uid);
+            to.bytes(4, self.contents);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum PageResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// It was read, or written and read back.
+        Done = 1,
+        /// It had these bytes already, and nothing was written.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one that `over` says.
+        OtherCard = 4,
+        /// It is no NTAG or MIFARE Ultralight.
+        OtherKind = 5,
+        /// `why` says what was in the way.
+        NoChange = 6,
+    }
+
+    impl TryFrom<Value<'_>> for PageResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Done,
+                2 => Self::Same,
+                3 => Self::NoCardThere,
+                4 => Self::OtherCard,
+                5 => Self::OtherKind,
+                6 => Self::NoChange,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum PageResultWhy {
+        #[default]
+        NotSaid = 0,
+        /// It has a password, and did not hear the right one.
+        Password = 1,
+        /// It is locked for good.
+        Locked = 2,
+        /// It said yes, and `contents` has what is there now.
+        NotTaken = 3,
+        NoSuchPage = 4,
+        /// The tag never shows this one, which has its password or its key.
+        Hidden = 5,
+        /// It needs `for_good`. Nothing was written.
+        ForGood = 6,
+    }
+
+    impl TryFrom<Value<'_>> for PageResultWhy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::NotSaid,
+                1 => Self::Password,
+                2 => Self::Locked,
+                3 => Self::NotTaken,
+                4 => Self::NoSuchPage,
+                5 => Self::Hidden,
+                6 => Self::ForGood,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NfcKindsResultKind<'a> {
         /// What `tag.save`, `tag.use` and `tag.copy` take.
@@ -7057,6 +7532,8 @@ pub mod oxi {
         pub part: TagCopyPart,
         /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers.
         pub over: &'a [u8],
+        /// Of the one to be written, when it is not that of the card. Only an NFC tag has one. It can count the wrong ones, so it hears it once, and only after it said no.
+        pub password: &'a [u8],
     }
 
     impl<'a> Read<'a> for TagCopy<'a> {
@@ -7067,6 +7544,7 @@ pub mod oxi {
                 3 => self.uid = value.bytes(16)?,
                 4 => self.part = value.try_into()?,
                 5 => self.over = value.bytes(16)?,
+                6 => self.password = value.bytes(4)?,
                 _ => {}
             }
             Ok(())
@@ -7103,6 +7581,8 @@ pub mod oxi {
         /// How many bytes of the memory it has by now, of all.
         pub written: u32,
         pub total: u32,
+        /// For NO_CHANGE, when the device can tell.
+        pub why: TagCopyResultWhy,
     }
 
     impl Write for TagCopyResult<'_> {
@@ -7112,6 +7592,7 @@ pub mod oxi {
             to.text(3, self.blank, 16);
             to.number(4, u64::from(self.written));
             to.number(5, u64::from(self.total));
+            to.number(6, self.why as u64);
         }
     }
 
@@ -7146,6 +7627,32 @@ pub mod oxi {
                 4 => Self::OtherCard,
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum TagCopyResultWhy {
+        #[default]
+        NotSaid = 0,
+        /// It has a password, and did not hear the right one.
+        Password = 1,
+        /// It is locked for good.
+        Locked = 2,
+        /// It said yes, and what it has now is something else.
+        NotTaken = 3,
+    }
+
+    impl TryFrom<Value<'_>> for TagCopyResultWhy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::NotSaid,
+                1 => Self::Password,
+                2 => Self::Locked,
+                3 => Self::NotTaken,
                 _ => return Err(Broken::Value),
             })
         }
@@ -7716,6 +8223,14 @@ pub mod oxi {
         CrashDelete(CrashDelete),
         NfcUndo(NfcUndo<'a>),
         NfcKinds,
+        NfcEdit(NfcEdit<'a>),
+        NfcLog,
+        NfcOpen(NfcOpen<'a>),
+        NfcListen(NfcListen<'a>),
+        NfcScan(NfcScan),
+        NfcSend(NfcSend<'a>),
+        PageRead(PageRead),
+        PageWrite(PageWrite<'a>),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -7986,6 +8501,17 @@ pub mod oxi {
                     value.nothing()?;
                     Self::NfcKinds
                 }
+                422 => Self::NfcEdit(value.message()?),
+                423 => {
+                    value.nothing()?;
+                    Self::NfcLog
+                }
+                424 => Self::NfcOpen(value.message()?),
+                425 => Self::NfcListen(value.message()?),
+                426 => Self::NfcScan(value.message()?),
+                427 => Self::NfcSend(value.message()?),
+                428 => Self::PageRead(value.message()?),
+                429 => Self::PageWrite(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -8056,6 +8582,7 @@ pub mod oxi {
         CrashList(CrashListResult<'a>),
         CrashRead(CrashReadResult<'a>),
         CrashDelete(CrashDeleteResult),
+        NfcLog(NfcLogResult<'a>),
     }
 
     impl Write for Reply<'_> {
@@ -8120,6 +8647,7 @@ pub mod oxi {
                 Self::CrashList(message) => (366, message),
                 Self::CrashRead(message) => (367, message),
                 Self::CrashDelete(message) => (368, message),
+                Self::NfcLog(message) => (423, message),
             };
             to.message(number, message);
         }
@@ -8711,6 +9239,13 @@ pub mod oxi {
         AppStart(AppStartResult<'a>),
         NfcUndo(TagFactsResult<'a>),
         NfcKinds(NfcKindsResult<'a>),
+        NfcEdit(TagFactsResult<'a>),
+        NfcOpen(NfcOpenResult<'a>),
+        NfcListen(NfcListenResult<'a>),
+        NfcScan(NfcScanResult<'a>),
+        NfcSend(NfcSendResult<'a>),
+        PageRead(PageResult<'a>),
+        PageWrite(PageResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -8806,6 +9341,13 @@ pub mod oxi {
                 Self::AppStart(message) => (355, message),
                 Self::NfcUndo(message) => (420, message),
                 Self::NfcKinds(message) => (421, message),
+                Self::NfcEdit(message) => (422, message),
+                Self::NfcOpen(message) => (424, message),
+                Self::NfcListen(message) => (425, message),
+                Self::NfcScan(message) => (426, message),
+                Self::NfcSend(message) => (427, message),
+                Self::PageRead(message) => (428, message),
+                Self::PageWrite(message) => (429, message),
             };
             to.message(number, message);
         }
@@ -9130,6 +9672,14 @@ pub mod oxi {
         CrashDelete,
         NfcUndo,
         NfcKinds,
+        NfcEdit,
+        NfcLog,
+        NfcOpen,
+        NfcListen,
+        NfcScan,
+        NfcSend,
+        PageRead,
+        PageWrite,
     }
 
     impl Operation {
@@ -9281,6 +9831,14 @@ pub mod oxi {
                 Self::CrashDelete => "crash.delete",
                 Self::NfcUndo => "nfc.undo",
                 Self::NfcKinds => "nfc.kinds",
+                Self::NfcEdit => "nfc.edit",
+                Self::NfcLog => "nfc.log",
+                Self::NfcOpen => "nfc.open",
+                Self::NfcListen => "nfc.listen",
+                Self::NfcScan => "nfc.scan",
+                Self::NfcSend => "nfc.send",
+                Self::PageRead => "page.read",
+                Self::PageWrite => "page.write",
             }
         }
 
@@ -9334,7 +9892,8 @@ pub mod oxi {
                 | Self::NoticeList
                 | Self::CrashList
                 | Self::CrashRead
-                | Self::NfcKinds => Effect::Reads,
+                | Self::NfcKinds
+                | Self::NfcLog => Effect::Reads,
                 Self::TagRead
                 | Self::LoginOpen
                 | Self::PinsWatch
@@ -9345,7 +9904,9 @@ pub mod oxi {
                 | Self::IbuttonSearch
                 | Self::SubghzListen
                 | Self::KeysFollow
-                | Self::RadioListen => Effect::Listens,
+                | Self::RadioListen
+                | Self::NfcScan
+                | Self::PageRead => Effect::Listens,
                 Self::JobStop
                 | Self::FileCopy
                 | Self::FileMove
@@ -9402,7 +9963,8 @@ pub mod oxi {
                 | Self::MenuReset
                 | Self::ArrowsReset
                 | Self::CrashDelete
-                | Self::NfcUndo => Effect::Replaces,
+                | Self::NfcUndo
+                | Self::NfcEdit => Effect::Replaces,
                 Self::ScreenChoose
                 | Self::ScreenPress
                 | Self::SignalSend
@@ -9424,8 +9986,9 @@ pub mod oxi {
                 | Self::InfraredTest
                 | Self::FieldSet
                 | Self::CardFollow
-                | Self::AppStart => Effect::Sends,
-                Self::TagCopy => Effect::WritesTag,
+                | Self::AppStart
+                | Self::NfcListen => Effect::Sends,
+                Self::TagCopy | Self::NfcOpen | Self::NfcSend | Self::PageWrite => Effect::WritesTag,
                 Self::UpdateInstall | Self::DeviceRecovery => Effect::Critical,
             }
         }
@@ -9522,6 +10085,13 @@ pub mod oxi {
                 Self::AppStart => Some(86400000),
                 Self::NfcUndo => Some(10000),
                 Self::NfcKinds => Some(1000),
+                Self::NfcEdit => Some(10000),
+                Self::NfcOpen => Some(120000),
+                Self::NfcListen => Some(600000),
+                Self::NfcScan => Some(60000),
+                Self::NfcSend => Some(60000),
+                Self::PageRead => Some(60000),
+                Self::PageWrite => Some(60000),
                 _ => None,
             }
         }
@@ -9681,6 +10251,14 @@ pub mod oxi {
                 Self::CrashDelete(_) => Operation::CrashDelete,
                 Self::NfcUndo(_) => Operation::NfcUndo,
                 Self::NfcKinds => Operation::NfcKinds,
+                Self::NfcEdit(_) => Operation::NfcEdit,
+                Self::NfcLog => Operation::NfcLog,
+                Self::NfcOpen(_) => Operation::NfcOpen,
+                Self::NfcListen(_) => Operation::NfcListen,
+                Self::NfcScan(_) => Operation::NfcScan,
+                Self::NfcSend(_) => Operation::NfcSend,
+                Self::PageRead(_) => Operation::PageRead,
+                Self::PageWrite(_) => Operation::PageWrite,
             })
         }
 
@@ -9714,6 +10292,8 @@ pub mod oxi {
                 Self::HomeOpen(request) => request.to,
                 Self::AppStart(request) => request.name,
                 Self::NfcUndo(request) => request.path,
+                Self::NfcEdit(request) => request.path,
+                Self::NfcListen(request) => request.path,
                 _ => "",
             }
         }

@@ -11,11 +11,12 @@ use oxiflipper_ports::NearFault;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::{Broken, Hearing, Naming};
 use oxiflipper_ui::Both;
-use oxiflipper_ultralight::Model;
+use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
-    Classic, Copied, Data, Fact, Hand, InHand, Kind, Level, Lines, LogWindow, Method, Nfc, Note, Numbers, Opens, Part,
-    Risk, Row, Secret, Style, There, Uid, Unlocked, Value, Wants, What, Where, Window,
+    Answers, Classic, Commands, Copied, Data, Exchange, Fact, Hand, How, InHand, Kind, Level, Lines, LogWindow, Method,
+    Nfc, Note, Numbers, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, There, Uid, Unlocked, Value, Wants, What,
+    Where, Window, Written,
     card::{Felica, Has, Secrets},
     screen::{Place, Purpose, Rows, SaveLog, Screen, Then, Undoing},
 };
@@ -307,8 +308,52 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         ("wrong", Unlocked::Wrong),
         ("none", Unlocked::NoPassword),
         ("another", Unlocked::Another),
+        ("nobody", Unlocked::Nobody),
+        ("risky", Unlocked::Risky),
     ] {
         give(words, of(&tag, Screen::Unlocked(unlocked)));
+    }
+
+    let speaks = [
+        ("14443-3A", "04 A1 7C 3D 5E 2F 80"),
+        ("14443-4A", "04 A1 7C 3D 5E 2F 80"),
+        ("DESFire", "04 A1 7C 3D 5E 2F 80"),
+    ];
+    let speaks = lines(&speaks.map(|(name, uid)| (Both(name, name), uid)), None);
+    give("", nothing(Screen::Speaks { lines: speaks, scroll: Scroll::default() }));
+    if let Some(commands) = Commands::new("60 30A0 3000") {
+        let exchange = Exchange { how: How::FramesA, commands, within: 50, has_checksum: true };
+        for (words, count, talked) in [
+            ("", 3, Talked::All),
+            ("nobody", 0, Talked::Nobody),
+            ("other", 0, Talked::OtherKind),
+            ("silence", 1, Talked::Silence),
+            ("broken", 1, Talked::Damaged),
+            ("long", 1, Talked::TooLong),
+        ] {
+            let mut answers = Answers::default();
+            (0..count).for_each(|_| _ = answers.push(&[0; 4]));
+            give(words, nothing(Screen::Talking { exchange: exchange.clone(), over: Some((uid, answers, talked)) }));
+        }
+    }
+    let bytes = [0x04, 0xA1, 0x7C, 0x51];
+    let written = Written { bytes, password: None, for_good: false, over: None };
+    for (words, write, paged) in [
+        ("", None, Paged::Over(Outcome::Read(bytes))),
+        ("hidden", None, Paged::Over(Outcome::Hidden)),
+        ("none", None, Paged::Over(Outcome::NoSuchPage)),
+        ("unclear", None, Paged::Unclear),
+        ("written", Some(written), Paged::Over(Outcome::Written(Some(bytes)))),
+        ("same", Some(written), Paged::Over(Outcome::Same)),
+        ("not-taken", Some(written), Paged::Over(Outcome::NotTaken([0; 4]))),
+        ("password", Some(written), Paged::Over(Outcome::Password)),
+        ("locked", Some(written), Paged::Over(Outcome::Locked)),
+        ("for-good", Some(written), Paged::Over(Outcome::ForGood)),
+        ("another", Some(written), Paged::Another),
+        ("other", Some(written), Paged::OtherKind),
+        ("nobody", Some(written), Paged::Nobody),
+    ] {
+        give(words, nothing(Screen::Page { page: 41, write, over: Some((uid, paged)) }));
     }
 
     let failed = |details| Screen::Failed { fault: Some(NearFault::WrongChip), details };

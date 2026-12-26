@@ -7,6 +7,7 @@ use core::pin::pin;
 use core::task::Poll;
 
 use oxiflipper_app::Tell;
+use oxiflipper_design::Line;
 use oxiflipper_files::Error as FileError;
 use oxiflipper_nfc::{Heard, Reader, Step};
 use oxiflipper_ports::{Clock, Files, Near, NearFault, Random, Stop, Stopped};
@@ -21,7 +22,7 @@ use crate::{
     held::{Dump, Held, Log},
     known::About,
     said,
-    work::{As, Found, Level, Part, Source, Wants, Work},
+    work::{As, Found, Level, Method, Part, Risk, Secret, Source, Unlocked, Wants, Work},
 };
 
 mod act;
@@ -30,6 +31,7 @@ mod extra;
 mod file;
 mod given;
 mod names;
+mod raw;
 mod read;
 mod unlock;
 
@@ -339,12 +341,12 @@ async fn go<N: Near>(
             let copied = copy::copy(&mut air, *to, *password, held).await?;
             air.say(Found::Copied(copied)).await;
         }
-        Work::CopyTo { of, over } => {
+        Work::CopyTo { of, over, password } => {
             permit?;
             if let Some(card) = given::bring(&mut files, of, held).await? {
                 show(&air, &mut files, held, card).await;
             }
-            let copied = copy::copy_to(&mut air, *over, held).await?;
+            let copied = copy::copy_to(&mut air, *over, *password, held).await?;
             air.say(Found::Copied(copied)).await;
         }
         Work::Prepare { method, of } => {
@@ -360,32 +362,104 @@ async fn go<N: Near>(
         }
         Work::Unlock { secret, risk, of, path } => {
             permit?;
-            held.is_unkept &= path.is_some();
-            let before = file::sum(&mut held.dump);
             let mut chance = [0; 16];
             random.fill(&mut chance);
-            let unlocked = unlock::unlock(&mut air, *secret, *risk, *of, chance, &mut held.dump).await?;
-            let is_changed = path.is_some() && file::sum(&mut held.dump) != before;
-            if let Some(path) = path
-                && is_changed
-            {
-                // It is open all the same. The screens say what is not saved, and offer to do it again.
-                let _ = file::keep(&mut files, path, held).await;
-            }
-            if let Some(card) = said::sum(&mut held.dump) {
-                let revision = if path.is_some() { file::revision(&mut held.dump) } else { 0 };
-                show(&air, &mut files, held, InHand { is_changed, revision, ..card }).await;
-            }
-            air.say(Found::Unlocked(unlocked)).await;
+            open_up(&mut air, &mut files, held, (*secret, *risk, *of), path.as_ref(), chance).await?;
         }
-        Work::Listen => {
+        Work::OpenIt { of, method, may_lock } => {
+            permit?;
+            let path = if let Source::File(path) = of { Some(path) } else { None };
+            let wants = if path.is_none() && *method == Method::Toniebox { Wants::SlixL } else { Wants::Hand };
+            if path.is_some() {
+                let card = given::bring(&mut files, of, held).await?;
+                if let Some(card) = card {
+                    show(&air, &mut files, held, card).await;
+                }
+            } else if wants == Wants::Hand {
+                match either(air.read(As::Best, false, &mut held.dump), clock.sleep(raw::PATIENCE)).await {
+                    Either::First(read) => read.map(drop)?,
+                    Either::Second(()) => {
+                        air.say(Found::Unlocked(Unlocked::Nobody)).await;
+                        return Ok(());
+                    }
+                }
+                if let Some(card) = said::sum(&mut held.dump) {
+                    show(&air, &mut files, held, card).await;
+                }
+            }
+            let found = unlock::prepare(*method, wants, &mut held.dump)?;
+            let ready = if let Found::Prepared { secret, risk } = found { Some((secret, risk)) } else { None };
+            air.say(found).await;
+            match ready {
+                None => {}
+                Some((_, risk)) if risk != Risk::NoLimit && !may_lock => {
+                    air.say(Found::Unlocked(Unlocked::Risky)).await;
+                }
+                Some((secret, risk)) => {
+                    let mut chance = [0; 16];
+                    random.fill(&mut chance);
+                    let opening = open_up(&mut air, &mut files, held, (secret, risk, wants), path, chance);
+                    if let Either::First(opened) = either(opening, clock.sleep(2 * raw::PATIENCE)).await {
+                        return opened;
+                    }
+                    air.say(Found::Unlocked(Unlocked::Nobody)).await;
+                }
+            }
+        }
+        Work::Scan { seconds } => {
+            let (text, lines) = raw::scan(&mut air, *seconds, &mut held.dump).await?;
+            air.say(Found::Speaks(lines, text)).await;
+        }
+        Work::Talk(exchange) => {
+            permit?;
+            let (uid, answers, talked) = raw::talk(&mut air, exchange).await?;
+            air.say(Found::Talked(uid, answers, talked)).await;
+        }
+        Work::Page { page, write } => {
+            if write.is_some() {
+                permit?;
+            }
+            let (uid, paged) = raw::page(&mut air, *page, *write).await?;
+            air.say(Found::Paged(uid, paged)).await;
+        }
+        Work::Listen { of, seconds } => {
             let permit = permit?;
+            if let Some(card) = given::bring(&mut files, of, held).await? {
+                show(&air, &mut files, held, card).await;
+            }
             let mut seed = [0; 8];
             random.fill(&mut seed);
-            let password = act::listen(&mut air, permit, &mut held.dump, u64::from_le_bytes(seed)).await?;
+            let password = act::listen(&mut air, permit, &mut held.dump, u64::from_le_bytes(seed), *seconds).await?;
             air.say(Found::Said(password)).await;
         }
     }
+    Ok(())
+}
+
+/// Opens a tag, and puts what was closed into the file of the card in hand.
+async fn open_up<N: Near>(
+    air: &mut Air<'_, N>,
+    files: &mut Files<'_>,
+    held: &mut Held,
+    (secret, risk, of): (Secret, Risk, Wants),
+    path: Option<&Line>,
+    chance: [u8; 16],
+) -> Result<(), Trouble> {
+    held.is_unkept &= path.is_some();
+    let before = file::sum(&mut held.dump);
+    let unlocked = unlock::unlock(air, secret, risk, of, chance, &mut held.dump).await?;
+    let is_changed = path.is_some() && file::sum(&mut held.dump) != before;
+    if let Some(path) = path
+        && is_changed
+    {
+        // It is open all the same. The screens say what is not saved, and offer to do it again.
+        let _ = file::keep(files, path, held).await;
+    }
+    if let Some(card) = said::sum(&mut held.dump) {
+        let revision = if path.is_some() { file::revision(&mut held.dump) } else { 0 };
+        show(air, files, held, InHand { is_changed, revision, path: path.cloned(), ..card }).await;
+    }
+    air.say(Found::Unlocked(unlocked)).await;
     Ok(())
 }
 
