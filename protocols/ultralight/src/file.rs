@@ -8,10 +8,14 @@ use oxiflipper_nfc::file::{Head, Load, Stored};
 use oxiflipper_nfc::{Protocol, Seen, a};
 
 use crate::card::MOST_PAGES;
-use crate::{Card, Model};
+use crate::{Card, Counters, Model};
 
 /// The layout of the lines. The first one did not say which model it is, nor how many pages were read.
 const LAYOUT: u32 = 2;
+/// Only in our files, with the number of a counter that has a zero there because nobody read it. Momentum opens no file without
+/// the counters, and skips lines that it does not know.
+const NO_COUNTER: &str = "Counter not read";
+const NO_TEARING: &str = "Tearing not read";
 
 /// The start of a line.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,6 +56,8 @@ pub struct Loading<'a> {
     has_signature: bool,
     has_version: bool,
     has_failed: bool,
+    /// The counters whose zeros are none, and their flags.
+    lacks: [[bool; 3]; 2],
 }
 
 impl<'a> Loading<'a> {
@@ -67,6 +73,7 @@ impl<'a> Loading<'a> {
             has_signature: false,
             has_version: false,
             has_failed: false,
+            lacks: [[false; 3]; 2],
         }
     }
 
@@ -93,6 +100,15 @@ impl<'a> Loading<'a> {
         self.card.identity = self.base.identity().ok_or(Fault::Missing("UID"))?;
         // Momentum takes a new file with the first layout for an Ultralight too.
         self.card.model = self.model.or(self.old_model).unwrap_or(Model::Ultralight);
+
+        let [counters, tearing] = self.lacks;
+        self.card
+            .counters
+            .iter_mut()
+            .zip(counters)
+            .filter(|(_, lacks)| *lacks)
+            .for_each(|(counter, _)| *counter = None);
+        self.card.tearing.iter_mut().zip(tearing).filter(|(_, lacks)| *lacks).for_each(|(flag, _)| *flag = None);
 
         let total = self.total.unwrap_or(0);
         let read = self.read.unwrap_or(total);
@@ -144,7 +160,7 @@ impl Load for Loading<'_> {
                 self.has_failed = true;
             }
             key => {
-                let Some((name, Ok(number))) = key.split_once(' ').map(|(name, number)| (name, number.parse::<u16>()))
+                let Some((name, Ok(number))) = key.rsplit_once(' ').map(|(name, number)| (name, number.parse::<u16>()))
                 else {
                     return Ok(false);
                 };
@@ -158,6 +174,9 @@ impl Load for Loading<'_> {
                     }
                     "Tearing" if self.card.tearing.get(at) == Some(&None) => {
                         self.card.tearing[at] = Some(value.bytes().one()?);
+                    }
+                    NO_COUNTER | NO_TEARING if at < 3 => {
+                        self.lacks[usize::from(name == NO_TEARING)][at] = value.switches().one()?;
                     }
                     _ => return Ok(false),
                 }
@@ -219,6 +238,16 @@ impl Stored for Card {
                 Line::Field(Key::Numbered("Tearing", at), Data::Bytes(tearing)),
             ]
         });
+        let lacks = (0..3_u16).zip(self.counters.iter().zip(&self.tearing)).flat_map(|(at, (counter, tearing))| {
+            let (has_counter, has_tearing) = match self.model.counters() {
+                Counters::None => (false, false),
+                Counters::Three => (true, true),
+                Counters::Readings => (at == 2, false),
+            };
+            let line =
+                |name, is_there: bool| is_there.then_some(Line::Field(Key::Numbered(name, at), Data::Switch(true)));
+            [line(NO_COUNTER, has_counter && counter.is_none()), line(NO_TEARING, has_tearing && tearing.is_none())]
+        });
         let counts = [
             Line::Field("Pages total".into(), Data::Number(self.total().into())),
             Line::Field("Pages read".into(), Data::Number(self.read_in_file().into())),
@@ -227,6 +256,13 @@ impl Stored for Card {
             .zip(&self.pages)
             .map(|(at, page)| Line::Field(Key::Numbered("Page", at), Data::Bytes(page)));
         let failed = Line::Field("Failed authentication attempts".into(), Data::Number(self.failed_logins));
-        self.identity.lines().chain(start).chain(counters).chain(counts).chain(pages).chain([failed])
+        self.identity
+            .lines()
+            .chain(start)
+            .chain(counters)
+            .chain(lacks.flatten())
+            .chain(counts)
+            .chain(pages)
+            .chain([failed])
     }
 }

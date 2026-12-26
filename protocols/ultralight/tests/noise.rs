@@ -4,8 +4,9 @@
 //! nothing about other tags: `momentum.rs` is for that.
 
 use oxiflipper_nfc::air::{Harm, meet};
-use oxiflipper_nfc::{Card as Chip, Checksum, Frame, Reply, Technology, Trouble, a};
-use oxiflipper_ultralight::{Card, Counters, Emulated, Login, Model, Reading, Secret, Writing};
+use oxiflipper_nfc::file::{load, save};
+use oxiflipper_nfc::{Card as Chip, Checksum, Frame, Protocol, Reply, Technology, Trouble, a};
+use oxiflipper_ultralight::{Card, Counters, Emulated, Loading, Login, Model, Reading, Secret, Writing};
 use proptest::prelude::*;
 
 const PASSWORD: [u8; 4] = [1, 2, 3, 4];
@@ -84,6 +85,25 @@ fn assert_same(read: &Card, tag: &Card) -> Result<(), TestCaseError> {
 fn harms() -> impl Strategy<Value = Vec<Harm>> {
     let harm = prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..2100_usize).prop_map(Harm::Flip)];
     prop::collection::vec(prop_oneof![4 => Just(Harm::None), 1 => harm], 0..300)
+}
+
+fn text(card: &Card) -> String {
+    let mut writer = save(card);
+    let mut text = Vec::new();
+    let mut piece = [0; 64];
+    loop {
+        match writer.fill(&mut piece) {
+            0 => return String::from_utf8(text).expect("a file is text"),
+            count => text.extend_from_slice(&piece[..count]),
+        }
+    }
+}
+
+/// The card after it was saved and opened.
+fn reopened(card: &Card) -> Card {
+    let mut again = Card::new();
+    load(text(card).as_bytes(), Protocol::Ultralight, &mut Loading::new(&mut again)).expect("it is ours");
+    again
 }
 
 proptest! {
@@ -289,6 +309,21 @@ fn an_answer_that_is_too_long_is_not_a_password() {
     let mut reader = a::Reader::new(Reading::new(&mut card));
     assert!(meet(&mut reader, &mut [(Technology::A, &mut chip)], |_| Harm::None, 20_000));
     assert_eq!((reader.result(), card.known()), (Some(Err(Trouble::Unexpected)), 0));
+}
+
+#[test]
+fn a_counter_that_nobody_read_is_not_zero_in_the_file() {
+    for (model, command) in [(Model::Ultralight11, 0x39), (Model::Ultralight11, 0x3E), (Model::Ntag213, 0x39)] {
+        let mut original = tag(model, 1, None);
+        let mut card = Card::new();
+        read(&mut card, &mut original, None, harming(command, &[Harm::Break; 5]));
+        let again = reopened(&card);
+        assert_eq!(
+            (again.counters[2], again.tearing[0]),
+            (card.counters[2], card.tearing[0].or(Some(0).filter(|_| model == Model::Ntag213)))
+        );
+        assert_eq!(text(&again), text(&card));
+    }
 }
 
 #[test]
