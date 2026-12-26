@@ -136,10 +136,14 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 - A full card says so. Scripts of upstream take it for an error that they do not know.
 - `storage migrate` deletes the folders that it emptied, and says when a file has the name of a folder.
 - A session that cannot start says why, after the words that programs look for.
+- What sends goes out with the radio that was asked for, or not at all. Upstream takes the one inside when none answers on the pins. Here only what listens does.
+- What fails says why, where upstream ends as if all had gone well.
 - Nothing is sent with a number that nobody typed. Upstream has a frequency, a key and a power of its own for `subghz tx`, `subghz tx_carrier` and `bt tx_carrier` without them.
 - `crypto store_key` asks on the display, and never writes the master key or the ten slots of the factory.
 
 **The person is asked here as in the messages.** What the device is needs no answer. The first command that reads a file or changes something asks once for as long as the cable is in, with the same setting that never asks. A script waits for the prompt meanwhile, and after a minute it reads that nobody answered. Back stops a command, and for ten seconds the next ones that do more than read are refused, as in the messages. Both say that the person pressed Back. When it was one that takes the content of a file, what still comes of that is dropped until nothing came for half a second, or the rest of the file would be read as commands.
+
+**A command runs the job that the screens run.** `crates/operations` opens the doors of infrared, 125 kHz, iButton, Sub-GHz and the speaker: a command becomes a work of the area, and what its job finds becomes text, piece by piece as it comes. It takes the radio on loan from the jobs of the screens, so whoever comes second hears who has it, on both sides. The display marks it as it marks a paired agent, also while it only listens. It ends with Ctrl+C, with the cable, with Back and with its own numbers, and the next prompt comes when the radio is free again. Only the chat has a job of its own there, as no screen has one.
 
 **A file that comes in messages is written beside the old one,** hidden in the root of the card, and gets its name with the last part. So a cable that is pulled out leaves the old file and not half of the new one, and the card needs room for both. `storage write_chunk` cannot do that, as nothing says which one is the last: scripts send a file in pieces that are commands of their own, and check its MD5 at the end.
 
