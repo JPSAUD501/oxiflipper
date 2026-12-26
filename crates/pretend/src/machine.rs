@@ -68,6 +68,7 @@ impl Machine {
             serial: 0x5a3f_01b2,
             month: 3,
             year: 2024,
+            is_locked: false,
         }
     }
 

@@ -2046,6 +2046,13 @@ pub mod oxi {
         pub serial: u32,
         pub made_in_month: u32,
         pub made_in_year: u32,
+        /// What was deleted and can come back.
+        pub trash_count: u32,
+        pub trash_kilobytes: u32,
+        /// The card says that nothing may be written on it.
+        pub is_locked: bool,
+        /// A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone.
+        pub is_blocked: bool,
     }
 
     impl Write for CardReadResult<'_> {
@@ -2061,6 +2068,10 @@ pub mod oxi {
             to.number(9, u64::from(self.serial));
             to.number(10, u64::from(self.made_in_month));
             to.number(11, u64::from(self.made_in_year));
+            to.number(12, u64::from(self.trash_count));
+            to.number(13, u64::from(self.trash_kilobytes));
+            to.number(14, u64::from(self.is_locked));
+            to.number(15, u64::from(self.is_blocked));
         }
     }
 
@@ -9493,6 +9504,8 @@ pub mod oxi {
         Lock(EventLockChanged),
         Card(EventCardChanged),
         Stopped(EventStopped),
+        Setting(EventSettingChanged<'a>),
+        Alarms(EventAlarmsChanged),
         App(EventAppChanged<'a>),
         Notice(EventNoticeChanged<'a>),
         Battery(EventBatteryChanged),
@@ -9509,6 +9522,8 @@ pub mod oxi {
                 Self::Lock(message) => (6, message),
                 Self::Card(message) => (7, message),
                 Self::Stopped(message) => (8, message),
+                Self::Setting(message) => (260, message),
+                Self::Alarms(message) => (261, message),
                 Self::App(message) => (340, message),
                 Self::Notice(message) => (341, message),
                 Self::Battery(message) => (342, message),
@@ -9959,6 +9974,38 @@ pub mod oxi {
     impl Write for EventStopped {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.again_after_ms));
+        }
+    }
+
+    /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that they go through.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventSettingChanged<'a> {
+        /// As "settings.get" knows it.
+        pub key: &'a str,
+        pub value: &'a str,
+    }
+
+    impl Write for EventSettingChanged<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.key, 48);
+            to.text(2, self.value, 96);
+        }
+    }
+
+    /// One of them rings or rings no more, or the list is another one.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventAlarmsChanged {
+        pub is_ringing: bool,
+        /// What the alarm that rings was set to. 0 when none does.
+        pub hour: u32,
+        pub minute: u32,
+    }
+
+    impl Write for EventAlarmsChanged {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_ringing));
+            to.number(2, u64::from(self.hour));
+            to.number(3, u64::from(self.minute));
         }
     }
 

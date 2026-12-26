@@ -112,6 +112,13 @@ impl<A: App> Shell<A> {
         if may_come {
             return self.let_in(number);
         }
+        // Nothing may come over what is critical, and who sleeps has to hear it all the same.
+        if rank == Rank::Alarm && self.scene.is_none() {
+            if self.once.is_none() {
+                self.say_once(Some(Signal::Alarm.pattern()));
+            }
+            return;
+        }
         // Nothing on the display says so yet, so the light and the vibration do, once for each.
         if (self.is_locked() || is_busy) && number > self.called_for {
             self.called_for = number;

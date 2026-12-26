@@ -744,6 +744,16 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         self.state.news.home.battery(number, self.state.now, percent, is_charging);
     }
 
+    /// A setting has this value now, and stays there.
+    pub fn setting_changed(&mut self, key: &str, value: &str) {
+        self.state.news.setting(key, value, self.state.now);
+    }
+
+    /// An alarm rings, set to this hour and minute, or none does. Also when the list of them is another one.
+    pub fn alarms_changed(&mut self, rings: Option<(u8, u8)>) {
+        self.state.news.alarms(rings, self.state.now);
+    }
+
     /// There is a new picture on the display, also one that says the same.
     pub fn drawn(&mut self) {
         self.state.drawn += 1;

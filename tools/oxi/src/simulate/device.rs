@@ -7,6 +7,7 @@ use std::{collections::VecDeque, ops::ControlFlow};
 
 use oxiflipper_area_connection as connection;
 use oxiflipper_area_home as home;
+use oxiflipper_area_settings as settings;
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
@@ -28,7 +29,7 @@ use oxiflipper_shortcuts::{List, bring, each, edit, keep_arrows, keep_dolphin};
 use oxiflipper_storage::Stamp;
 use oxiflipper_trash::room;
 use oxiflipper_ui::{
-    Condition, Ending, Favorites, Order as Ordered, Reply as Answered, SdCard, Settings, Shell, Told,
+    Condition, Ending, Favorites, Has, Order as Ordered, Reply as Answered, SdCard, Settings, Shell, Told,
     settings::LockAfter,
 };
 
@@ -104,11 +105,20 @@ pub enum Notice {
     Ended {
         job: u32,
     },
+    Rings {
+        hour: u8,
+        minute: u8,
+    },
+    TurnedOff,
 }
 
 pub struct Flipper {
     link: Link<SESSIONS>,
     shell: Shell<System>,
+    ringer: settings::Ringer,
+    rings: Option<(u8, u8)>,
+    /// What the programs that follow know of the settings.
+    settings: settings::News,
     card: Card,
     /// What the programs that follow know of the lists, the dolphin and the notices.
     news: home::News,
@@ -193,9 +203,12 @@ enum Content {
 impl Flipper {
     /// Two that run at once need two chips. With `is_planned` it also pretends to do what no firmware does yet.
     pub fn new(chip: String, is_planned: bool) -> Self {
-        let shell = shell();
+        let shell = shell(settings_of_new());
         let mut flipper = Self {
             link: Link::new(areas(is_planned), [None; MOST_PAIRINGS], number()),
+            ringer: settings::Ringer::new(&home::ALARM),
+            rings: None,
+            settings: settings::News::new(&shell),
             news: home::News::new(&shell),
             shell,
             card: Card::new(),
@@ -284,7 +297,12 @@ impl Flipper {
     }
 
     pub fn connect(&mut self) -> Option<SessionId> {
-        self.link.open(ActorWay::Simulator, MANNERS)
+        if self.is_off() { None } else { self.link.open(ActorWay::Simulator, MANNERS) }
+    }
+
+    /// Any key turns it on again.
+    pub fn is_off(&self) -> bool {
+        self.shell.is_off()
     }
 
     pub fn disconnect(&mut self, session: SessionId) {
@@ -312,6 +330,9 @@ impl Flipper {
     pub fn act(&mut self, act: Act) {
         let now = self.now as u32;
         match act {
+            Act::Press(_) | Act::Hold(_) if self.is_off() => self.act(Act::Restart),
+            Act::Restart => self.restart(),
+            _ if self.is_off() => {}
             Act::Yes | Act::No => {
                 let Some(question) = self.question.take() else { return };
                 let decision = if act == Act::Yes { Decision::Yes(token()) } else { Decision::No };
@@ -341,17 +362,20 @@ impl Flipper {
             }
             Act::FillCard => self.card.fill(),
             Act::Unplug => self.link.ask_again(ActorWay::Simulator),
-            Act::Restart => {
-                let pairings: [Option<Pairing>; MOST_PAIRINGS] = *self.link.pairings();
-                let card = std::mem::replace(&mut self.card, Card::new());
-                let chip = std::mem::take(&mut self.chip);
-                let notices = self.notices();
-                let link = Link::new(areas(self.is_planned), pairings, number());
-                *self = Self { link, card, notices, now: self.now, ..Self::new(chip, self.is_planned) };
-                self.knows_card();
-                self.news = home::News::new(&self.shell);
-            }
         }
+    }
+
+    fn restart(&mut self) {
+        let pairings: [Option<Pairing>; MOST_PAIRINGS] = *self.link.pairings();
+        let card = std::mem::replace(&mut self.card, Card::new());
+        let chip = std::mem::take(&mut self.chip);
+        let notices = self.notices();
+        let link = Link::new(areas(self.is_planned), pairings, number());
+        let shell = shell(std::mem::replace(&mut self.shell.settings, settings_of_new()));
+        let settings = settings::News::new(&shell);
+        *self = Self { link, card, notices, shell, settings, now: self.now, ..Self::new(chip, self.is_planned) };
+        self.knows_card();
+        self.news = home::News::new(&self.shell);
     }
 
     fn stops(&mut self) -> bool {
@@ -365,14 +389,27 @@ impl Flipper {
 
     /// Does all that there is to do by now. `now` is in milliseconds, and only goes up. Gives the sessions that are over.
     pub fn go_on(&mut self, now: u64) -> Vec<SessionId> {
+        let was_off = self.is_off();
         while self.now < now {
             self.now = now.min(self.now + TICK);
             self.shell.tick(self.now as u32);
+            if self.is_off() {
+                continue;
+            }
+            self.shell.condition = Some(condition(self.now));
+            self.ringer.tick(&mut self.shell, date(self.now));
             if let Some((key, _)) = self.held.take_if(|(_, until)| *until <= self.now) {
                 self.shell.up(key, self.now as u32);
             }
         }
+        if self.is_off() {
+            if !was_off {
+                self.notices.push(Notice::TurnedOff);
+            }
+            return Vec::new();
+        }
         self.serve_home();
+        self.follow_settings();
         self.work();
         self.hear();
         let over = self.obey();
@@ -399,10 +436,30 @@ impl Flipper {
         }
     }
 
+    /// Says what changed to the programs that follow it.
+    fn follow_settings(&mut self) {
+        let Self { link, shell, ringer, settings: news, .. } = self;
+        let mut are_alarms_others = self.rings != ringer.rings();
+        if let Some(kept) = shell.has_settings_to_keep() {
+            news.look(shell, &mut |changed| match changed {
+                settings::Changed::Setting { key, value } => link.setting_changed(key, value),
+                settings::Changed::Alarms => are_alarms_others = true,
+            });
+            shell.settings_are_kept(kept);
+        }
+        if are_alarms_others {
+            link.alarms_changed(ringer.rings());
+        }
+        if self.rings != ringer.rings() {
+            self.rings = ringer.rings();
+            self.notices.extend(self.rings.map(|(hour, minute)| Notice::Rings { hour, minute }));
+        }
+    }
+
     fn obey(&mut self) -> Vec<SessionId> {
         let mut over = Vec::new();
         loop {
-            let Self { link, card, chip, shell, .. } = self;
+            let Self { link, card, chip, shell, ringer, .. } = self;
             let Some(order) = link.next(self.now) else { return over };
             match order {
                 Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
@@ -421,8 +478,15 @@ impl Flipper {
                             Content::Image { revision: self.revision, picture: self.picture.clone() }
                         }
                         Request::ConnectionList(asked) => Content::People(asked.first),
-                        // Home answers its own. The shell can do most of the others, and nothing here asks it to yet.
-                        _ => at_home(shell, card, &asked, who.program.as_str(), date(self.now)),
+                        // Home and the settings answer their own. The shell can do most of the others, and nothing here
+                        // asks it to yet.
+                        _ => {
+                            let when = date(self.now);
+                            match at_home(shell, card, &asked, who.program.as_str(), when) {
+                                Content::Problem(ProblemCode::Unsupported) => in_settings(shell, ringer, &asked, when),
+                                content => content,
+                            }
+                        }
                     };
                     self.answers.push_back((ticket, Answer::with(content)));
                     // First of all, because a program that locked the device is shut out by that.
@@ -585,15 +649,20 @@ impl Flipper {
 
 fn areas(is_planned: bool) -> Areas {
     let areas = Areas::NONE.with(Area::Device).with(Area::Storage).with(Area::Screen);
-    let areas = areas.with(Area::Home).with(Area::Lock);
+    let areas = areas.with(Area::Home).with(Area::Lock).with(Area::Settings);
     if is_planned { areas.with(Area::Tags).with(Area::Signals).with(Area::Connection) } else { areas }
 }
 
-fn shell() -> Shell<System> {
+fn settings_of_new() -> Settings {
     let mut settings = Settings { sound: Some(false), ..Settings::default() };
     settings.lock.after = LockAfter::Never;
+    settings
+}
+
+fn shell(settings: Settings) -> Shell<System> {
     let mut shell = Shell::new(System::default(), settings);
-    shell.condition = Some(Condition { time: Text::of("12:00"), battery: Some(87), ..Condition::default() });
+    shell.condition = Some(condition(0));
+    shell.has = Has { turn_off: true, ..Has::default() };
     shell
 }
 
@@ -651,6 +720,21 @@ fn date(now: u64) -> Stamp {
         minute: (of_day / 60 % 60) as u8,
         second: (of_day % 60) as u8,
     }
+}
+
+fn in_settings(shell: &mut Shell<System>, ringer: &mut settings::Ringer, asked: &Request<'_>, when: Stamp) -> Content {
+    let mut content = Content::Problem(ProblemCode::Unsupported);
+    let give = &mut |reply: Reply<'_>| content = Content::Kept(written(&reply));
+    match settings::answer((shell, ringer), asked, when, give) {
+        Ok(()) => content,
+        Err(why) => Content::Problem(why),
+    }
+}
+
+fn condition(now: u64) -> Condition {
+    let Stamp { hour, minute, .. } = date(now);
+    let time = Text::from_format(format_args!("{hour:02}:{minute:02}"));
+    Condition { time, battery: Some(87), ..Condition::default() }
 }
 
 fn written(reply: &Reply<'_>) -> Vec<u8> {

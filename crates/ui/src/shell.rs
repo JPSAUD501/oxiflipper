@@ -825,7 +825,8 @@ impl<A: App> Shell<A> {
 
     /// What to vibrate and to play, once, as it begins. There is nothing in silent mode, except for an alarm.
     pub fn started(&mut self) -> Option<Pattern> {
-        self.started.take().filter(|_| self.settings.sound != Some(false) || self.is_ringing())
+        let started = self.started.take();
+        started.filter(|pattern| pattern.insists || self.settings.sound != Some(false) || self.is_ringing())
     }
 
     /// Whether anything may be sent right now, to a radio, a reader or a computer. [`Shell::wants`] goes by it. What a

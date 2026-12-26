@@ -8,10 +8,12 @@
 mod home;
 
 use oxiflipper_protocol::oxi::{
-    Event, EventCardChanged, EventLockChanged, EventScreenChanged, EventStopped, EventWhat,
+    Event, EventAlarmsChanged, EventCardChanged, EventLockChanged, EventScreenChanged, EventSettingChanged,
+    EventStopped, EventWhat,
 };
 
 use crate::{
+    Words,
     history::ago,
     jobs::Jobs,
     stops::{Place, Stops},
@@ -32,6 +34,10 @@ pub(crate) struct News {
     lock: Changed<bool>,
     card: Changed<bool>,
     pub home: HomeNews,
+    /// The last one that changed, with its value.
+    setting: Changed<(Words<48>, Words<96>)>,
+    /// When the one that rings was set to ring.
+    alarms: Changed<Option<(u8, u8)>>,
     /// The last event of something that is no longer kept.
     lost: u32,
 }
@@ -44,6 +50,8 @@ impl News {
             lock: Changed { number: 0, at: 0, to: false },
             card: Changed { number: 0, at: 0, to: false },
             home: HomeNews::new(),
+            setting: Changed { number: 0, at: 0, to: (Words::EMPTY, Words::EMPTY) },
+            alarms: Changed { number: 0, at: 0, to: None },
             lost: 0,
         }
     }
@@ -69,6 +77,18 @@ impl News {
         self.card = Changed { number: self.next(), at: now, to: has_card };
     }
 
+    pub fn setting(&mut self, key: &str, value: &str, now: u64) {
+        // Another one that nobody heard of yet is still true, and there is no place for it.
+        if self.setting.to.0.as_str() != key {
+            self.lose(self.setting.number);
+        }
+        self.setting = Changed { number: self.next(), at: now, to: (Words::end_of(key), Words::end_of(value)) };
+    }
+
+    pub fn alarms(&mut self, rings: Option<(u8, u8)>, now: u64) {
+        self.alarms = Changed { number: self.next(), at: now, to: rings };
+    }
+
     /// The number of a change that is kept elsewhere, as that of a job.
     pub fn next(&mut self) -> u32 {
         self.last += 1;
@@ -88,10 +108,11 @@ impl News {
         place: Place,
         now: u64,
     ) -> Option<Event<'n>> {
-        let Self { screen, lock, card, .. } = self;
+        let Self { screen, lock, card, setting, alarms, .. } = self;
         let of_jobs = jobs.iter().map(|job| job.event).chain(self.home.numbers());
         let stop = stops.event(place, now);
-        let events = [screen.number, lock.number, card.number].into_iter().chain(of_jobs);
+        let events =
+            [screen.number, lock.number, card.number, setting.number, alarms.number].into_iter().chain(of_jobs);
         let events = events.chain(stop.map(|(number, _)| number));
         let next = events.filter(|event| *event > number).min()?;
         let (at, what) = if next == screen.number {
@@ -104,6 +125,13 @@ impl News {
             of_home
         } else if let Some((_, at)) = stop.filter(|(number, _)| next == *number) {
             (at, EventWhat::Stopped(EventStopped { again_after_ms: stops.left(place, now) }))
+        } else if next == setting.number {
+            let (key, value) = &setting.to;
+            (setting.at, EventWhat::Setting(EventSettingChanged { key: key.as_str(), value: value.as_str() }))
+        } else if next == alarms.number {
+            let (hour, minute) = alarms.to.map_or((0, 0), |(hour, minute)| (hour.into(), minute.into()));
+            let changed = EventAlarmsChanged { is_ringing: alarms.to.is_some(), hour, minute };
+            (alarms.at, EventWhat::Alarms(changed))
         } else {
             let job = jobs.iter().find(|job| job.event == next)?;
             (job.changed_at, EventWhat::Job(job.as_event(place, stops, now)))

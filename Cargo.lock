@@ -2067,6 +2067,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 
@@ -3082,6 +3083,7 @@ dependencies = [
  "md-5",
  "oxiflipper-area-connection",
  "oxiflipper-area-home",
+ "oxiflipper-area-settings",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",

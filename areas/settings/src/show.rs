@@ -15,7 +15,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Asks, Does, Known, Lack, Screen, Settings, What,
+    Asks, Does, INTRO, Known, Lack, Screen, Settings, What,
     rows::{
         ABOUT, BATTERY, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, PASSCODE, POINTS, Page, RESET, Rows, SAVE,
         SPEED, Seen, TIME, USE_IT, name,
@@ -28,6 +28,7 @@ const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");
 const LEAVE_IN: Both = Both("Leave the card in", "Não tire o cartão");
 const READING: Both = Both("Reading the SD card", "Lendo o cartão SD");
 const RESTARTING: Both = Both("Restarting", "Reiniciando");
+const PUT_BACK: Both = Both("Put back", "Repor");
 /// What it needs from a card, in bytes each second for what is written in blocks of 512. **Assumed**, until cards were
 /// measured on a device.
 const FAST_ENOUGH: u32 = 80_000;
@@ -380,7 +381,9 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
         Fact::new(say(Both("Address", "Endereço")), "Suite B #551, 2803 Philadelphia Pike, Claymont, DE, USA 19703"),
         Fact::new(say(Both("On the web", "Na web")), "www.flipp.dev/compliance"),
     ];
-    details("about", say(ABOUT), &facts, scroll, to);
+    let action = sight.has(INTRO).then(|| Action::press(say(Both("Intro", "Abertura"))));
+    let content = Content::Details(Details { facts: &facts, scroll });
+    to.view("about", &View { action, ..View::new(say(ABOUT), content) });
 }
 
 fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -511,13 +514,14 @@ impl Settings {
                     to.view("restarting", &View::new("", Content::Loading(say(RESTARTING))));
                 }
             },
-            Screen::Ready => {
+            Screen::Ready { puts_back } => {
                 let notice = Notice::new(
                     "card.ready",
                     FORMAT,
                     Both("Ready", "Pronto"),
                     Both("The card is empty", "O cartão está vazio"),
                 );
+                let notice = if *puts_back { notice.ok(PUT_BACK, true) } else { notice };
                 notice.show(Icon::Check, None, to, language);
             }
             Screen::Wiped { is_all } => {
