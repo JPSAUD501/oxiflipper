@@ -564,12 +564,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             self.clear();
             return Ok(Change::Opened);
         }
-        self.open_with(
-            part,
-            is_asking,
-            |here, with| here.open(to, with).ok_or(ProblemCode::NotFound),
-            device,
-        )
+        self.open_with(part, is_asking, |here, with| here.open(to, with).ok_or(ProblemCode::NotFound), device)
     }
 
     fn open_with(
