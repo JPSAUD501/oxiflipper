@@ -153,7 +153,7 @@ struct Report {
 const ORIGINAL_ROW: usize = 0;
 const BEFORE_THEMES: usize = 1;
 /// The main menu, in the style of the settings, for whoever wants to see one: Back comes from there to the list of them.
-const TRY_MENU: &str = "home.menu";
+const TRY_MENU: &str = "home.more";
 /// Two pages of the settings, which say how the device looks and are kept there.
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TOP_BAR_PAGE: &str = "settings.line";
@@ -1030,7 +1030,11 @@ impl Look {
                     around.change_device().look.menu = *menu;
                 }
                 // Its name says little to who never had one of these, so it is seen at once.
-                if around.has(TRY_MENU) { Step::Go(Route::to(TRY_MENU)) } else { Change::Moved.into() }
+                if around.has(TRY_MENU) {
+                    Step::Go(Route::Spot(Spot::new(TRY_MENU).about(oxiflipper_design::Line::of("look"))))
+                } else {
+                    Change::Moved.into()
+                }
             }
             Screen::Menus { selected } if goes => {
                 *selected = leap(*selected, Menu::ALL.len(), touch);

@@ -512,7 +512,6 @@ impl Area for Home {
             Entry { name: "remotes", words: tabs::REMOTES },
             Entry { name: "cards", words: tabs::CARDS },
             Entry { name: "more", words: tabs::MORE },
-            Entry { name: "menu", words: tabs::MORE },
             Entry { name: "dolphin", words: DOLPHIN },
             Entry { name: "clock", words: CLOCK },
             Entry { name: "passport", words: DOLPHIN },
@@ -531,15 +530,16 @@ impl Area for Home {
     type Held = ();
 
     fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-        let To::Screen(At { entry, row, .. }) = to else { return None };
+        let To::Screen(At { entry, about, row }) = to else { return None };
         let from = Under::Tabs;
         let mut tab = Tab::Favorites;
         let mut edits = None;
+        let is_tried = (entry, about) == ("more", "look");
         let screen = match entry {
             "" => Screen::First,
             "dolphin" => Screen::Dolphin,
             // For who is choosing a style: see `tried`.
-            "menu" => {
+            _ if is_tried => {
                 tab = Tab::More;
                 menu::style(around.settings().look.menu).map_or(Screen::Tabs, |style| Screen::Menu { style })
             }
@@ -562,7 +562,7 @@ impl Area for Home {
         if let Screen::Menu { style } = home.screen {
             home.open_menu(style);
         }
-        home.tried = (entry == "menu").then_some(around.now);
+        home.tried = is_tried.then_some(around.now);
         match edits {
             Some(what) => {
                 home.edits(what, Page::Rows);
@@ -649,7 +649,7 @@ impl Area for Home {
         if is_trying && is_back && around.has(MENUS_PAGE) {
             return Step::Go(Route::Spot(Spot::new(MENUS_PAGE).about(Line::of("look"))));
         }
-        self.tried = Some(around.now).filter(|_| is_trying && !is_ok);
+        self.tried = (is_trying && !is_ok).then_some(around.now);
         match &mut self.screen {
             Screen::First | Screen::Tabs => self.touch_tabs(touch, is_ok, around),
             Screen::Dolphin => self.touch_dolphin(touch, around),

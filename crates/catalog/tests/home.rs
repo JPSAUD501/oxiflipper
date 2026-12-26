@@ -25,7 +25,7 @@ use oxiflipper_shortcuts::{List, OLD_MENU, each, edit};
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
     Edit, Ending, Favorites, Language, Order, SdCard, Target, Told,
-    settings::{Menu, NextOne, OpensOn},
+    settings::{LockAfter, Menu, NextOne, OpensOn},
 };
 
 mod device;
@@ -532,4 +532,31 @@ fn the_dolphin_plays_from_the_card_and_goes_on_where_it_stood() {
     device.shell.sd_card(ready);
     let (_, new) = play(device.shell.order(|_| Some(3))).expect("there is a card");
     assert_eq!(new.goes_on, None);
+}
+
+/// Back goes to the styles again only while the person is still choosing.
+#[test]
+fn a_style_of_the_menu_can_be_tried_and_the_next_one_chosen() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    let press = |device: &mut Device, key| {
+        device.press_for(key, 50, &mut |_| {});
+        device.wait_and(500, &mut |_| {});
+    };
+    device.shell.settings.lock.after = LockAfter::Never;
+    assert!(device.shell.open("look.menus", None).is_ok());
+    device.wait_and(1_000, &mut |_| {});
+    for style in [Menu::Dsi, Menu::List] {
+        press(&mut device, Key::Down);
+        press(&mut device, Key::Ok);
+        assert_eq!((device.shell.settings.look.menu, device.screen()), (style, "home.menu".to_owned()));
+        press(&mut device, Key::Right);
+        press(&mut device, Key::Back);
+        assert_eq!(device.screen(), "look.menus");
+    }
+    press(&mut device, Key::Ok);
+    device.wait_and(70_000, &mut |_| {});
+    // The first one lights the display.
+    press(&mut device, Key::Back);
+    press(&mut device, Key::Back);
+    assert_eq!(device.screen(), "home.dolphin");
 }
