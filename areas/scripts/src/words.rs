@@ -180,6 +180,11 @@ pub fn reason(why: Fault, about: &str, language: Language) -> Line {
             Some(Refusal::NotLoaded) => Both("‹ did not run", "‹ não rodou"),
             Some(Refusal::Unopened) => Both("The file cannot be opened", "Não dá para abrir o arquivo"),
             Some(Refusal::UnknownWord) => Both("Only start or end", "Só start ou end"),
+            Some(Refusal::WrongFont) => Both("The font is text or hex", "A fonte é text ou hex"),
+            Some(Refusal::ShorterThanText) => {
+                Both("‹ is less than defaultText has", "‹ é menos do que defaultText tem")
+            }
+            Some(Refusal::TooLong) => Both("‹ is too long", "‹ é longo demais"),
             Some(Refusal::WrongLength(_)) => Both("It has to have # bytes", "Precisa ter # bytes"),
             Some(Refusal::InUse) => Both("It is in use already", "Já está em uso"),
             Some(Refusal::TooMany) => Both("It has too many of these", "Tem coisas demais destas"),

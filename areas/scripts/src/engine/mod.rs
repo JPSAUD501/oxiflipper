@@ -21,7 +21,7 @@ use core::task::Poll;
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
-use oxiflipper_ports::{Battery, Clock, Files, Images, Random, Stop};
+use oxiflipper_ports::{Battery, Clock, Files, Images, Person, Random, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{Classes, Event, Fault, FileDoor, Language, PAGE, Reading, ScriptDoor, Values};
 use oxiflipper_storage::{Error, File};
@@ -45,6 +45,8 @@ mod host;
 mod life;
 mod machine;
 mod paths;
+mod question;
+mod signals;
 mod storage;
 mod store;
 mod texts;
@@ -62,6 +64,8 @@ pub struct Ports<'p> {
     pub clock: &'p dyn Clock,
     pub battery: &'p dyn Battery,
     pub random: &'p dyn Random,
+    /// The light, the vibration and the speaker.
+    pub person: &'p dyn Person,
     /// What the person calls the device.
     pub name: &'p str,
     pub language: oxiflipper_ui::Language,

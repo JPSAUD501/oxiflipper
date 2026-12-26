@@ -10,7 +10,7 @@
 use oxiflipper_script::{CallId, Class, ClassId, Classes, Fault, ScriptDoor, Value, Values};
 
 use super::life::Reply;
-use super::{Ports, host, storage};
+use super::{Ports, host, signals, storage};
 use crate::work::Refusal;
 
 /// A function of a device that the script called.
@@ -227,7 +227,7 @@ devices! {
     "i2c" I2c i2c: Later,
 
     /// Light, sound and vibration.
-    "notification" Notification notification: Later,
+    "notification" Notification notification: signals::Signals,
 
     /// Another device on the pins of a serial port.
     "serial" Serial serial: Later,

@@ -57,7 +57,7 @@ impl Room {
 async fn works(room: &Room) {
     let mut printed = vec![0; 8 * 1024];
     let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(), &mut printed);
-    let Device { clock, battery, random, .. } = &room.device;
+    let Device { clock, battery, random, person, .. } = &room.device;
     loop {
         let (running, work) = room.jobs.next().await;
         let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
@@ -67,6 +67,7 @@ async fn works(room: &Room) {
             clock,
             battery,
             random,
+            person,
             name: "Oxi",
             language: Language::English,
             library: "/ext/.int/script",

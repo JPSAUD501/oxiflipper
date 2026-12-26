@@ -12,6 +12,7 @@ use oxiflipper_script::{Argument, Bytes, Fault, Kept, Kind, List, Object, OneOf,
 
 use super::host::{Call, Is, PICTURES, Side as Order, Sort, Thing};
 use super::life::{Asked, How, Life, Reply, Source, What, refuse, room};
+use super::question;
 use super::texts::cut;
 use crate::work::{Act, BYTES, ListOf, ListRow, Press, Refusal, Screen, Shows, Side, Small};
 
@@ -258,6 +259,9 @@ impl Gui {
             while let Some((name, value)) = values.next_field(&mut fields)? {
                 let name: Written<32> = cut(values.text(name));
                 let (at, value) = checked(values, sort, name.as_str(), value)?;
+                if sort == Sort::Text {
+                    question::check(values, name.as_str(), value, own[place_of(sort, "defaultText")])?;
+                }
                 own[at] = value;
             }
         }
@@ -288,6 +292,10 @@ impl Gui {
     fn set(&mut self, values: &mut dyn Values, at: u8, name: &str, value: Value) -> Result<(), Fault> {
         let sort = self.view(at)?.sort;
         let (place, value) = checked(values, sort, name, value)?;
+        if sort == Sort::Text {
+            let starts = self.field(values, at, "defaultText").unwrap_or(Value::UNDEFINED);
+            question::check(values, name, value, starts)?;
+        }
         if let Some(view) = self.view_mut(at)
             && let Some(old) = values.read_as(values.kept(&view.fields))
         {
@@ -478,15 +486,10 @@ impl Gui {
                 Screen::Page { is_even: is("font", b"hex"), at_end: is("focus", b"end") }
             }
             Sort::Text => {
-                let number = |name| self.number(values, at, name);
-                let most = number("maxLength").map_or(32, |most| (most as u8).clamp(1, 64));
-                Screen::Text {
-                    starts: self.written(values, at, "defaultText"),
-                    least: number("minLength").map_or(0, |least| (least as u8).min(most)),
-                    most,
-                    clears: self.field(values, at, "defaultTextClear").unwrap_or(false),
-                    is_free: self.field(values, at, "illegalSymbols").unwrap_or(false),
-                }
+                let lengths = ["minLength", "maxLength"].map(|name| self.number(values, at, name));
+                let is = |name| self.field(values, at, name).unwrap_or(false);
+                let starts = self.written(values, at, "defaultText");
+                question::screen(starts, lengths, is("defaultTextClear"), is("illegalSymbols"))
             }
             Sort::Bytes => {
                 let (starts, count) = self.data(values, at).unwrap_or(([0; BYTES], 1));
@@ -513,7 +516,9 @@ impl Gui {
         let icon = child.of::<Value>(values, "icon").and_then(|icon| image(values, icon));
         let icon = icon.map(|image| self.small(values, image));
         let Some(variants) = child.of::<List>(values, "variants") else {
-            return ListRow { name, icon, ..ListRow::default() };
+            let before = row.checked_sub(1).and_then(|before| self.child(values, at, before));
+            let is_apart = before.is_some_and(|before| is_control(values, before) != is_control(values, child));
+            return ListRow { name, icon, is_apart, ..ListRow::default() };
         };
         let count = values.length(variants) as u32;
         let at = child.of::<u32>(values, "defaultSelected").unwrap_or(0).min(count.saturating_sub(1));
@@ -523,7 +528,7 @@ impl Gui {
         _ = values.show(variant, &mut |bytes| {
             super::texts::utf8(bytes).chars().for_each(|letter| _ = value.push(letter));
         });
-        ListRow { name, value, at, values: count, icon }
+        ListRow { name, value, at, values: count, icon, is_apart: false }
     }
 
     pub fn size(&self, values: &dyn Values, image: Image) -> (i32, i32) {
@@ -612,6 +617,15 @@ pub fn image(values: &dyn Values, value: Value) -> Option<Image> {
     values.handle(value, Thing::Picture.id()).map(Image::of)
 }
 
+/// Whether a button is of the kind that is about the list itself.
+fn is_control(values: &dyn Values, button: Child) -> bool {
+    button.of::<Text>(values, "type").is_some_and(|of| values.text(of) == b"control")
+}
+
+fn place_of(sort: Sort, name: &str) -> usize {
+    sort.traits().properties.iter().position(|one| one.0 == name).unwrap_or(0)
+}
+
 /// The place of a property, and the value as it stays with the screen, if it is what it has to be.
 fn checked(values: &mut dyn Values, sort: Sort, name: &str, value: Value) -> Result<(usize, Value), Fault> {
     let properties = sort.traits().properties;
@@ -638,7 +652,7 @@ fn checked(values: &mut dyn Values, sort: Sort, name: &str, value: Value) -> Res
             Some(b"text" | b"hex") if is == Is::Font => return Ok((at, value)),
             Some(b"start" | b"end") if is == Is::Focus => return Ok((at, value)),
             Some(_) if is == Is::Focus => Refusal::UnknownWord,
-            Some(_) => Refusal::BadProperty,
+            Some(_) => Refusal::WrongFont,
         },
         Is::Data => {
             let mut copy = [0; BYTES + 1];
@@ -742,12 +756,15 @@ impl Life {
             (Sort::Submenu | Sort::Menu, Act::Row(row, _)) => What::Number(row.into()),
             (Sort::Buttons, Act::Row(row, press)) => {
                 let child = self.gui.child(values, at, row as usize);
-                let of = child.and_then(|child| child.of::<Text>(values, "type"));
-                let is_control = of.is_some_and(|of| values.text(of) == b"control");
-                // One hears the key go down and up, and the other only that it was used.
+                let is_control = child.is_some_and(|child| is_control(values, child));
+                let was_held = self.gui.is_held;
+                self.gui.is_held = press == Press::Hold;
+                // One hears the key go down and up, and the other only that it was used. Both hear that it is held.
                 let how = match (is_control, press) {
+                    (_, Press::Hold) => How::Long,
+                    (true, Press::Up) if was_held => return Ok(()),
                     (true, Press::Up | Press::Tap) => How::Short,
-                    (true, _) | (false, Press::Hold | Press::Repeat) => return Ok(()),
+                    (true, Press::Down) | (_, Press::Repeat) => return Ok(()),
                     (false, Press::Down) => How::Press,
                     (false, Press::Up) => How::Release,
                     (false, Press::Tap) => {

@@ -24,9 +24,11 @@ One task has an `Engine` for as long as the device is on, and gives it each work
 
 ## What a module of the hardware brings
 
-`badusb`, `blebeacon`, `subghz`, `gpio`, `serial`, `i2c`, `spi`, `storage`, `usbdisk` and `notification` are not here. A script that asks for one stops and says that this firmware does not have it yet. Each one needs:
+`storage` and `notification` are here. `badusb`, `blebeacon`, `subghz`, `gpio`, `serial`, `i2c`, `spi`, `usbdisk` and `vgm` are not: a script that asks for one stops and says that this firmware does not have it yet. In the table of [`devices.rs`](../../areas/scripts/src/engine/devices.rs) each of them is `Later`. Whoever writes one touches nothing of the others:
 
-- **Its functions** in the table of [`host.rs`](../../areas/scripts/src/engine/host.rs), and a call that waits kept in the [`Life`](../../areas/scripts/src/engine/life.rs) of the script, because the job can be dropped at any point.
+- **A file of its own** with a type that is a `Device`, and the functions of it in the macro of [`things.rs`](../../areas/scripts/src/engine/things.rs). [`signals.rs`](../../areas/scripts/src/engine/signals.rs) is the short example, and [`storage.rs`](../../areas/scripts/src/engine/storage.rs) the one that waits. The type takes the place of `Later`.
+- **What it needs of the device,** as a field of `Ports`. What it has of the hardware is its `Held`, which lives as long as one job. When the script pauses, ends or goes to the card, it is dropped, and lets go of all of it: a key that is down, a carrier, a pin, the 5 V.
+- **What a call waits for,** in the `Device` itself and not in its `does`, because the job can be dropped at any point and the next one begins that part again.
 - **What it uses,** in `Use::of`. The page says it, and `Use::needs_yes` is for what somebody outside hears of. Before it does that it looks at what the script said. 5 V is a use of its own, for `subghz` too when it is told to use the module on the pins.
-- **An end.** When the script pauses, ends or goes to the card, what it holds is let go: a key that is down, a carrier, a pin, the 5 V.
+- **What a script can ask for by name,** in `FEATURES` of [`host.rs`](../../areas/scripts/src/engine/host.rs).
 - **Its events,** as another source of the event loop.

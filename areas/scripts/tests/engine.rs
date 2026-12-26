@@ -11,9 +11,9 @@ use oxiflipper_area_scripts::{
     Act, END, Fits, Found, ListOf, ListRow, Made as Screen, Press, Refusal, Run, Said, Side, Sort, Use, Uses, Work,
     Wrong,
 };
-use oxiflipper_design::{Key, Line, Text};
-use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, serve};
-use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_design::{Key, Line, Signal, Text};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Sign, Slot, serve};
+use oxiflipper_pretend::{Device, Said as Told, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{Fault, Missing};
 use oxiflipper_storage::Storage;
@@ -40,7 +40,7 @@ const LIBRARY: &str = "/ext/.int/script";
 async fn works(room: &Room) {
     let mut printed = vec![0; 8 * 1024];
     let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(), &mut printed);
-    let Device { clock, battery, random, .. } = &room.device;
+    let Device { clock, battery, random, person, .. } = &room.device;
     loop {
         let (running, work) = room.jobs.next().await;
         let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
@@ -51,6 +51,7 @@ async fn works(room: &Room) {
             clock,
             battery,
             random,
+            person,
             name: "Oxi",
             language: room.language.get(),
             library: LIBRARY,
@@ -695,4 +696,146 @@ fn a_command_line_gets_all_that_is_printed_however_slowly_it_reads() {
     let all: String = (0..3000).map(|at| format!("line {at}\n")).collect();
     assert!(text == all, "{} of {}", text.len(), all.len());
     assert_eq!(last, ["Nothing is called lamp", "at x.js:2"]);
+}
+
+/// What the person got from the script, with the time of each.
+fn heard(stage: &mut Stage, milliseconds: u64) -> Vec<(u64, Told)> {
+    let clock = &stage.room.device.clock;
+    let first = clock.time();
+    let mut heard = Vec::new();
+    // Every time of the scripts here is a multiple of this.
+    for _ in 0..=milliseconds / 10 {
+        stage.wait(0);
+        heard.extend(stage.room.device.person.take().into_iter().map(|said| (clock.time() - first, said)));
+        stage.wait(10);
+    }
+    heard
+}
+
+#[test]
+fn the_notify_example_is_heard_as_it_was_written() {
+    let room = room();
+    let mut stage = Stage::new(&room, &[(ON_CARD, &example("notify.js"))]);
+    stage.begin(true);
+    let blink = Told::Own(Sign::Light { color: [255, 0, 0], milliseconds: 10 });
+    let mut wanted = vec![(0, Told::Signal(Signal::Failed)), (1000, Told::Signal(Signal::Done))];
+    wanted.extend((0..10).map(|at| (2000 + 500 * at, blink)));
+    wanted.push((7000, Told::Quiet));
+    assert_eq!(heard(&mut stage, 7000), wanted);
+}
+
+#[test]
+fn signals_come_one_after_the_other_and_wait_with_the_script() {
+    let source = br#"let notify = require("notification");
+notify.vibrate(200); notify.tone(440, 300); notify.blink("cyan", "long");
+print("asked");
+notify.light(true);"#;
+    let room = room();
+    let mut stage = Stage::new(&room, &[(ON_CARD, source)]);
+    stage.begin(true);
+    let vibration = Told::Own(Sign::Vibration { milliseconds: 200 });
+    assert_eq!(heard(&mut stage, 100), [(0, vibration)]);
+    assert_eq!(stage.text().0, "asked", "the script goes on while they are given");
+    stage.pause();
+    assert_eq!(heard(&mut stage, 1000), [(0, Told::Quiet)]);
+    stage.begin(false);
+    let rest = heard(&mut stage, 1000);
+    let said: Vec<Told> = rest.iter().map(|(_, said)| *said).collect();
+    let tone = Told::Own(Sign::Tone { hertz: 440, milliseconds: 300 });
+    let light = Told::Own(Sign::Light { color: [0, 255, 255], milliseconds: 100 });
+    assert_eq!(said, [tone, light, Told::Own(Sign::Display { is_lit: true }), Told::Quiet]);
+    assert_eq!([rest[1].0 - rest[0].0, rest[2].0 - rest[1].0], [300, 100]);
+}
+
+#[test]
+fn a_question_keeps_to_the_lengths_that_the_script_asked() {
+    let view = "require(\"event_loop\"); let gui = require(\"gui\"); let text = require(\"gui/text_input\"); let v = ";
+    let asked = |properties: &str| {
+        let source = format!(
+            "{view}text.makeWith({properties}); gui.viewDispatcher.switchTo(v); require(\"event_loop\").run();"
+        );
+        let room = room();
+        let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes())]);
+        stage.begin(true);
+        match stage.shows().1 {
+            Screen::Text { least, most, .. } => (*least, *most),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(asked("{}"), (1, 32));
+    assert_eq!(asked("{ minLength: 0, maxLength: 100 }"), (0, 100));
+    // The text that is there has to fit, whatever the script said before.
+    assert_eq!(asked("{ maxLength: 4, defaultText: \"garage\" }"), (1, 6));
+
+    let refused = |then: &str| outcome(&[(ON_CARD, format!("{view}{then}").as_bytes())]).1.expect("it is wrong");
+    let wrong = refused("text.makeWith({ defaultText: \"garage\", maxLength: 4 });");
+    assert_eq!((wrong.why, wrong.about.as_str()), (Refusal::ShorterThanText.fault(), "maxLength"));
+    let wrong = refused("text.makeWith({ defaultText: \"garage\" }); v.set(\"maxLength\", 4);");
+    assert_eq!((wrong.why, wrong.about.as_str()), (Refusal::ShorterThanText.fault(), "maxLength"));
+}
+
+#[test]
+fn the_buttons_of_a_script_say_how_they_were_used() {
+    let source = br#"let loop = require("event_loop"); let gui = require("gui");
+let menu = require("gui/button_menu").makeWith({ header: "Remote" }, [
+    { type: "common", label: "Power" }, { type: "common", label: "Mute" }, { type: "control", label: "New" },
+]);
+loop.subscribe(menu.input, function(_, input) { print(input.index, input.type); });
+gui.viewDispatcher.switchTo(menu);
+loop.run();"#;
+    let room = room();
+    let mut stage = Stage::new(&room, &[(ON_CARD, source)]);
+    stage.run.look = 0;
+    stage.begin(true);
+    assert_eq!(stage.shows(), ("Remote", &Screen::List(ListOf::Buttons, 3)));
+    assert_eq!(stage.rows().iter().map(|row| row.is_apart).collect::<Vec<_>>(), [false, false, true]);
+    for (row, press) in [
+        (1, Press::Down),
+        (1, Press::Hold),
+        (1, Press::Up),
+        (2, Press::Down),
+        (2, Press::Up),
+        (2, Press::Down),
+        (2, Press::Hold),
+        (2, Press::Up),
+    ] {
+        stage.act(Act::Row(row, press));
+    }
+    stage.wait(100);
+    stage.pause();
+    stage.does(Work::Printed { from: END });
+    assert_eq!(stage.text().0, "1 press\n1 long\n1 release\n2 short\n2 long");
+}
+
+#[test]
+fn a_script_can_count_on_what_require_gives_and_on_nothing_else() {
+    let source =
+        br#"print(doesSdkSupport(["baseline", "gui-widget", "gui-textinput-illegalsymbols", "notification-custom"]));
+print(doesSdkSupport(["subghz"]), doesSdkSupport(["storage-virtual"]), doesSdkSupport(["ffi"]));
+print(require("@next-flip/fz-sdk-mntm/math") === require("math"));"#;
+    assert_eq!(outcome(&[(ON_CARD, source)]), ("true\nfalse true false\ntrue".into(), None));
+}
+
+#[test]
+fn a_widget_keeps_its_columns_and_ends_a_long_text_with_dots() {
+    let source = br#"let gui = require("gui"); let loop = require("event_loop");
+gui.viewDispatcher.switchTo(require("gui/widget").makeWith({}, [
+    { element: "string", x: 0, y: 0, align: "tl", font: "keyboard", text: "iii 1" },
+    { element: "string", x: 0, y: 10, align: "tl", font: "keyboard", text: "WWW 1" },
+    { element: "text_box", x: 0, y: 40, w: 60, h: 8, align: "tl", font: "secondary", stripToDots: true,
+        text: "It is longer than its box" },
+]));
+loop.run();"#;
+    let room = room();
+    let mut stage = Stage::new(&room, &[(ON_CARD, source)]);
+    stage.begin(true);
+    let dots = stage.dots();
+    let row = |y: usize| -> String {
+        (0..128).map(|x| if dots[16 * y + x / 8] >> (x % 8) & 1 == 1 { '#' } else { ' ' }).collect()
+    };
+    // The numbers are the fifth letters of both lines.
+    for y in 0..7 {
+        assert_eq!(row(y)[24..], row(10 + y)[24..]);
+    }
+    assert!((40..48).any(|y| row(y).trim_end().ends_with("# # #")));
 }

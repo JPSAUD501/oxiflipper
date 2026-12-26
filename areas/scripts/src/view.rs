@@ -45,7 +45,7 @@ pub enum Done {
     Leaves,
 }
 
-/// 0 to 64, of which a keyboard takes the ones that a text may have.
+/// 0 to 64, of which a keyboard takes the one that the bytes have.
 const LENGTHS: [usize; 65] = {
     let mut all = [0; 65];
     let mut at = 0;
@@ -63,17 +63,21 @@ impl View {
             Screen::Page { at_end: true, .. } => Body::Text(Window::end()),
             Screen::Page { .. } | Screen::Message | Screen::Question(_) => Body::Text(Window::new()),
             Screen::List(..) => Body::Rows(Rows::new()),
-            Screen::Text { starts, least, most, is_free, .. } => {
-                let alphabet = if *is_free { Alphabet::Name } else { Alphabet::File };
-                let most = usize::from(*most).clamp(1, 64);
-                let lengths = &LENGTHS[usize::from(*least).clamp(1, most)..=most];
-                Body::Keyboard(keyboard(alphabet, most, lengths, starts.as_str()))
+            Screen::Text { starts, least, most, clears, is_free } => {
+                let [least, most] = [*least, *most].map(usize::from);
+                let empty = |alphabet| Keyboard::new(alphabet, most).with_least(least);
+                // What it starts with may have a letter that no name of a file has.
+                let kinds = [Alphabet::File, Alphabet::Exact].into_iter().skip(usize::from(*is_free));
+                let keyboard = { kinds }.find_map(|alphabet| empty(alphabet).with_text(starts.as_str()));
+                let keyboard = keyboard.unwrap_or_else(|| empty(Alphabet::Exact));
+                Body::Keyboard(if *clears { keyboard.replaced() } else { keyboard })
             }
             Screen::Bytes { starts, count } => {
                 let count = usize::from(*count).clamp(1, BYTES);
                 let mut text = Line::default();
                 starts[..count].iter().for_each(|byte| _ = write!(text, "{byte:02X}"));
-                Body::Keyboard(keyboard(Alphabet::Hex, 2 * count, &LENGTHS[2 * count..=2 * count], text.as_str()))
+                let empty = Keyboard::new(Alphabet::Hex, 2 * count).with_lengths(&LENGTHS[2 * count..=2 * count]);
+                Body::Keyboard(empty.clone().with_text(text.as_str()).unwrap_or(empty))
             }
             Screen::Number { starts, least, most } => {
                 let digits = [*starts, *least, *most].map(|number| number.unsigned_abs().max(1).ilog10() as usize + 1);
@@ -264,6 +268,7 @@ impl View {
             let value = row.value.as_str();
             let value = if value == COMES { COMES.into() } else { Name(value).into() };
             let line = if of == ListOf::Values { line.detail(Detail::Choice(value)) } else { line };
+            let line = if row.is_apart { line.apart() } else { line };
             match &icon {
                 Some(icon) => show(line.picture(icon)),
                 None => show(line),
@@ -309,6 +314,7 @@ impl View {
                 match (of, touch) {
                     _ if count == 0 => Done::Nothing,
                     (ListOf::Buttons, _) if is_ok => Done::Act(Act::Row(at, Press::Down)),
+                    (ListOf::Buttons, Touch::Hold(Key::Ok)) => Done::Act(Act::Row(at, Press::Hold)),
                     (ListOf::Buttons, Touch::Release(Key::Ok)) => Done::Act(Act::Row(at, Press::Up)),
                     (ListOf::Values, Touch::Press(Key::Left | Key::Right) | Touch::Repeat(Key::Left | Key::Right))
                     | (ListOf::Values, Touch::Press(Key::Ok)) => {
@@ -371,11 +377,6 @@ const WIDTH: i32 = 60;
 
 fn number(dial: &Dial, least: i32, most: i32) -> Option<i32> {
     dial.text().parse().ok().filter(|number| (least..=most).contains(number))
-}
-
-fn keyboard(alphabet: Alphabet, most: usize, lengths: &'static [usize], text: &str) -> Keyboard {
-    let empty = Keyboard::new(alphabet, most).with_lengths(lengths);
-    empty.clone().with_text(text).unwrap_or(empty)
 }
 
 pub fn commands<'a>(sight: &Sight<'_, Options>, save: Both) -> Commands<'a> {

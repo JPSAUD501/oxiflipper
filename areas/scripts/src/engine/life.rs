@@ -14,7 +14,7 @@ use oxiflipper_script::{
 use super::checks;
 use super::devices::{Called, Devices, Held, Which};
 use super::gui::Gui;
-use super::host::{self, Call, FEATURES, Module, Often, Thing};
+use super::host::{self, Call, Module, Often, Thing, has_feature};
 use super::paths::Where;
 use super::texts::{Printed, cut};
 use oxiflipper_ui::Language;
@@ -32,6 +32,8 @@ pub enum Reply {
     Later,
     /// The same, and the script can be called meanwhile.
     Parked,
+    /// There is no value, and the script stands still until this time.
+    At(u64),
     /// It is done in parts, and this was one of them.
     More,
     /// It is asked once more when what the script does not reach any more is gone.
@@ -360,6 +362,8 @@ pub struct Life {
     subscribed: u32,
     happened: Happened,
     firing: Option<Firing>,
+    /// It came to its end, and what it began last is still to be heard.
+    is_done: bool,
     is_stopped: bool,
     /// The first line of its file ran.
     has_begun: bool,
@@ -421,6 +425,7 @@ impl Life {
             subscribed: 0,
             happened: Happened { all: [None; Happened::MOST], count: 0 },
             firing: None,
+            is_done: false,
             is_stopped: false,
             has_begun: false,
             was_timer: false,
@@ -517,6 +522,20 @@ impl Life {
     }
 
     pub fn step(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Step {
+        let due = self.devices.passes(self.time, reach.held);
+        let step = if self.is_done { Step::Over(None) } else { self.moves(script, reach) };
+        match step {
+            Step::Rest(next) => Step::Rest(next.into_iter().chain(due).min()),
+            Step::Over(None) | Step::Line => {
+                self.is_done = matches!(step, Step::Over(_));
+                // A signal in its last line is heard like any other.
+                self.devices.stays(self.time).map_or(step, |end| Step::Rest(Some(due.unwrap_or(end))))
+            }
+            step => step,
+        }
+    }
+
+    fn moves(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Step {
         let needs = self.devices.needs(script.values().map(|values| &*values));
         if let Some((which, needs)) = needs {
             let has_room = match needs.room {
@@ -937,6 +956,11 @@ impl Life {
         match self.call(script.values().ok_or(Fault::Busy)?, &mut asked, reach) {
             Ok(Reply::Value(value)) => _ = script.answer(id, value),
             Ok(Reply::Later) => {}
+            Ok(Reply::At(time)) => {
+                if let Err(fault) = self.waits.push((id, Wait::Until(time))) {
+                    script.fail(id, fault);
+                }
+            }
             Ok(Reply::Parked) => _ = script.park(id),
             Ok(Reply::More) => self.asked = Some(asked),
             Ok(Reply::Tidies) => {
@@ -1282,7 +1306,7 @@ fn version(values: &dyn Values) -> Result<Option<Fits>, Fault> {
 
 /// The first feature that the script wants and that is not here.
 fn lacks(values: &dyn Values) -> Result<Option<Short>, Fault> {
-    let is_there = |name: Text| FEATURES.iter().any(|one| one.as_bytes() == values.text(name));
+    let is_there = |name: Text| has_feature(values.text(name));
     let wanted: Value = values.argument(0)?;
     if let Some(name) = values.read_as::<Text>(wanted) {
         return Ok((!is_there(name)).then(|| cut(values.text(name))));

@@ -449,23 +449,32 @@ impl Choice for Side {
     const CHOICES: &'static [(&'static str, Self)] = &[("front", Self::Front), ("back", Self::Back)];
 }
 
-/// What of Momentum's own a script can count on. `ffi` is not here: a script reaches nothing but what it is given.
-pub const FEATURES: &[&str] = &[
-    "baseline",
-    "gpio-pwm",
-    "gui-widget",
-    "serial-framing",
-    "gui-widget-extras",
-    "blebeacon",
-    "i2c",
-    "spi",
-    "subghz",
-    "usbdisk",
-    "vgm",
-    "gui-textinput-illegalsymbols",
-    "storage-virtual",
-    "usbdisk-createimage",
+/// What a script can ask for by a name of its own, and the module that has it. Whoever brings one of the modules brings all
+/// that is told of it here, or takes the line away. `ffi` is not here: a script reaches nothing but what it is given.
+const FEATURES: &[(&str, &str)] = &[
+    ("baseline", "gui"),
+    ("gpio-pwm", "gpio"),
+    ("gui-widget", "gui/widget"),
+    ("serial-framing", "serial"),
+    ("gui-widget-extras", "gui/widget"),
+    ("blebeacon", "blebeacon"),
+    ("i2c", "i2c"),
+    ("spi", "spi"),
+    ("subghz", "subghz"),
+    ("usbdisk", "usbdisk"),
+    ("vgm", "vgm"),
+    ("gui-textinput-illegalsymbols", "gui/text_input"),
+    ("storage-virtual", "storage"),
+    ("usbdisk-createimage", "usbdisk"),
+    ("badusb-mouse", "badusb"),
+    ("notification-custom", "notification"),
 ];
+
+/// Whether a script can use this. It can when `require` gives the module that has it, and at no other time.
+pub fn has_feature(name: &[u8]) -> bool {
+    let module = FEATURES.iter().find(|one| one.0.as_bytes() == name).and_then(|one| Module::find(one.1));
+    module.is_some_and(|module| !matches!(module, Module::Device(which) if !which.is_here()))
+}
 
 /// Ours in the place of Momentum's pictures: the one that means the same, in the size that the script expects.
 pub const PICTURES: &[(&str, Icon, u8, u8)] = &[

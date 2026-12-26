@@ -4,8 +4,8 @@
 //! places. They are drawn here, because what is on them is in the memory of the script.
 
 use oxiflipper_design::{
-    Action, Align, Area, Button, Canvas, Drawing, Frame, Ink, Key, LINE, Moment, NUMERAL_HEIGHT, Panel,
-    Text as Written, Touch, Turn, Weight, drawing, numerals_width, wrap,
+    Action, Align, Area, Button, CELL, Canvas, Drawing, Frame, Ink, Key, LINE, Moment, NUMERAL_HEIGHT, Panel,
+    Text as Written, Touch, Turn, Weight, drawing, numerals_width, started, wrap,
 };
 use oxiflipper_script::{Text, Value, Values};
 
@@ -29,6 +29,8 @@ const BUTTONS: usize = 32;
 pub enum Font {
     Primary,
     Secondary,
+    /// All of its letters are as wide, as in Momentum, so that columns line up.
+    Even,
     Numbers,
 }
 
@@ -36,7 +38,8 @@ impl Font {
     pub fn of(name: &[u8]) -> Option<Self> {
         Some(match name {
             b"primary" => Self::Primary,
-            b"secondary" | b"keyboard" => Self::Secondary,
+            b"secondary" => Self::Secondary,
+            b"keyboard" => Self::Even,
             b"big_numbers" | b"bit_numbers" => Self::Numbers,
             _ => return None,
         })
@@ -117,10 +120,21 @@ fn write(canvas: &mut Canvas<'_>, text: &str, (x, y): (i32, i32), (align, halves
     }
     let height = LINE * (text.split('\n').count() as i32 - 1) + CAPITAL;
     for (text, row) in text.split('\n').zip(0..) {
+        let top = y - halves * height / 2 + LINE * row;
+        if font == Font::Even {
+            let width = CELL * text.chars().count() as i32 - 1;
+            let left = match align {
+                Align::Left => x,
+                Align::Center => x - width / 2,
+                Align::Right => x - width,
+            };
+            canvas.write_even(text, left, top);
+            continue;
+        }
         // These letters are a little wider than the ones the script was made for.
         let over = if align == Align::Left { x + font.weight().width(text) - canvas.width() } else { 0 };
         let x = x - over.clamp(0, x.max(0));
-        canvas.write(text, x, y - halves * height / 2 + LINE * row, align, font.weight());
+        canvas.write(text, x, top, align, font.weight());
     }
 }
 
@@ -263,8 +277,17 @@ impl Gui {
                 "text_box" => {
                     let (align, halves) = aligned(values, child);
                     let Some(text) = child.of::<Text>(values, "text") else { continue };
-                    let lines = wrap(utf8(values.text(text)), width.max(8), Weight::Regular);
-                    let lines = lines.take(((height + LINE - CAPITAL) / LINE).max(1) as usize);
+                    let (text, width) = (utf8(values.text(text)), width.max(8));
+                    let all = wrap(text, width, Weight::Regular);
+                    let most = ((height + LINE - CAPITAL) / LINE).max(1) as usize;
+                    // The last line that has room, when there are more after it.
+                    let last = all.clone().nth(most).and_then(|_| all.clone().nth(most - 1));
+                    let last = last.filter(|_| child.of(values, "stripToDots").unwrap_or(false));
+                    let last = last.map(|last| {
+                        let rest = &text[last.as_ptr() as usize - text.as_ptr() as usize..];
+                        started(rest.lines().next().unwrap_or_default(), width, Weight::Regular)
+                    });
+                    let lines = all.take(most);
                     let tall = LINE * (lines.clone().count() as i32 - 1) + CAPITAL;
                     let left = match align {
                         Align::Left => x,
@@ -273,6 +296,8 @@ impl Gui {
                     };
                     let top = y + halves * (height - tall).max(0) / 2;
                     for (line, row) in lines.zip(0..) {
+                        let line =
+                            last.as_ref().filter(|_| row as usize + 1 == most).map_or(line, |last| last.as_str());
                         canvas.write(line, left, top + LINE * row, align, Weight::Regular);
                     }
                 }
