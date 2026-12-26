@@ -18,7 +18,7 @@ import sys
 import time
 from collections.abc import Callable
 
-from flipper import INFO, PATIENCE, POWER, PROMPT, SCREEN, WIDTH, Device, Port, Session, asked, dots, field, fields, port, run
+from flipper import INFO, PATIENCE, POWER, PROMPT, SCREEN, Device, Port, Session, asked, dots, field, fields, port, run
 
 
 # What is tried. Each has a device that was just turned on, and the cable in.
@@ -258,9 +258,7 @@ def program(device: Device) -> None:
         assert session.read("/ext/moved.bin") == data, "half of a file took its place"
         names = [fields(entry)[2][0] for _, content in session.ask(7, field(1, "/ext")).contents for entry in content[1]]
         assert b"moved.bin" in names and not [name for name in names if name.startswith(b".oxi")], names
-        end = time.monotonic() + PATIENCE
-        while sum(device.screen()[20 * WIDTH : 36 * WIDTH]) > 6 * 60:
-            assert time.monotonic() < end, "a key stayed down"
+        device.until(lambda report: report.down == 0)
 
 
 def pulled_cable(device: Device) -> None:

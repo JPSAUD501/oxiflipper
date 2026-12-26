@@ -15,10 +15,10 @@ use oxiflipper_client::{
 use oxiflipper_design::{HOLD, Key, Text, Turn};
 use oxiflipper_link::{Area as Part, Areas as Can, Link, Manners, PICTURE, SessionId, Ticket, Token};
 use oxiflipper_ports::{Deed, LinkTrouble, Links, Peer, Permit, Stack, StackVersion, Which};
-use oxiflipper_programs::{Known, Programs, Taken, Typist, World};
+use oxiflipper_programs::{Known, Programs, Taken, Typist, Wants, World};
 use oxiflipper_protocol::{
     gui::InputKey,
-    oxi::{ActorWay, StatusResult},
+    oxi::{ActorWay, Operation, StatusResult},
     pb::HeardMainContent,
 };
 use oxiflipper_storage::Stamp;
@@ -46,6 +46,7 @@ struct Desk {
     /// The source of chance does not answer yet.
     is_deaf: Cell<bool>,
     secrets: u8,
+    has_reset: bool,
     typist: Typist,
 }
 
@@ -82,6 +83,10 @@ impl World for Desk {
         give(&[0; PICTURE], Turn::Landscape);
     }
 
+    fn reset(&mut self) {
+        self.has_reset = true;
+    }
+
     fn close(&mut self, _: SessionId) {}
 
     fn typist(&self) -> Typist {
@@ -89,7 +94,7 @@ impl World for Desk {
     }
 
     fn allow_typist(&mut self, is_allowed: bool) {
-        self.typist = Typist { asks: false, acts: is_allowed };
+        self.typist = Typist { asks: None, acts: is_allowed };
     }
 
     fn stop_typist(&mut self) {
@@ -414,12 +419,43 @@ fn a_program_that_reads_nothing_keeps_nobody_else_waiting() {
 #[test]
 fn whoever_types_is_asked_about_once_and_back_stops_them_too() {
     let mut flipper = Flipper::new();
-    flipper.desk.typist.asks = true;
-    flipper.wait(100);
-    flipper.wait(1_000);
+    flipper.desk.typist.asks = Some(Wants::Act);
+    flipper.wait(1_100);
     flipper.press(Key::Ok);
-    assert_eq!(flipper.desk.typist, Typist { asks: false, acts: true });
+    assert_eq!(flipper.desk.typist, Typist { asks: None, acts: true });
     flipper.wait(2_000);
     flipper.press(Key::Back);
     assert!(!flipper.desk.typist.acts);
+}
+
+#[test]
+fn what_erases_asks_each_time_also_in_the_old_words() {
+    let mut flipper = Flipper::new();
+    let id = flipper.paired("qFlipper");
+    let reset = |command_id| {
+        let content = Content::SystemFactoryResetRequest(Default::default());
+        Main { command_id, content: Some(content), ..Main::default() }.encode_length_delimited_to_vec()
+    };
+    for (command_id, keys, is_done) in [(2, &[Key::Ok][..], false), (3, &[Key::Down, Key::Ok], true)] {
+        flipper.link.feed(id, &reset(command_id));
+        flipper.wait(1_100);
+        assert!(!flipper.desk.has_reset, "the person is asked first");
+        for key in keys {
+            // What erases is held.
+            if *key == Key::Ok {
+                flipper.hold(*key)
+            } else {
+                flipper.press(*key)
+            }
+            flipper.wait(1_000);
+        }
+        assert_eq!(flipper.desk.has_reset, is_done);
+        let mut packet = [0; 64];
+        assert_eq!(flipper.link.take(id, &mut packet) > 0, !is_done, "only a no is answered");
+    }
+
+    flipper.desk.typist.asks = Some(Wants::Once(Operation::CardFormat));
+    flipper.wait(1_100);
+    flipper.press(Key::Back);
+    assert_eq!(flipper.desk.typist, Typist::default());
 }

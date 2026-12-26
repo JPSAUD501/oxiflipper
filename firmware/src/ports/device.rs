@@ -177,6 +177,11 @@ impl Own {
         press(key, InputType::Release);
     }
 
+    /// A program asked for this, and may.
+    pub fn end(&self, end: End) {
+        self.end.set(Some(end));
+    }
+
     /// What a program asked for, once everything was said that it waits for.
     pub fn take_end(&self) -> Option<End> {
         self.end.take()
@@ -391,7 +396,7 @@ impl Device for Asked {
     }
 
     fn end(&mut self, end: End) -> bool {
-        self.0.end.set(Some(end));
+        self.0.end(end);
         true
     }
 

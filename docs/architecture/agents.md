@@ -145,7 +145,7 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 - `storage migrate` deletes the folders that it emptied, and says when a file has the name of a folder.
 - A session that cannot start says why, after the words that programs look for.
 
-**The person is asked here as in the messages.** What the device is needs no answer. The first command that reads a file or changes something asks once for as long as the cable is in, with the same setting that never asks. A script waits for the prompt meanwhile, and after a minute it reads that nobody answered. Back stops a command, and for ten seconds the next ones that do more than read are refused, as in the messages. Both say that the person pressed Back. When it was one that takes the content of a file, what still comes of that is dropped until nothing came for half a second, or the rest of the file would be read as commands.
+**The person is asked here as in the messages.** What the device is needs no answer. The first command that reads a file or changes something asks once for as long as the cable is in, with the same setting that never asks. What erases everything asks [each time](#the-session-on-the-device). A script waits for the prompt meanwhile, and after a minute it reads that nobody answered. Back stops a command, and for ten seconds the next ones that do more than read are refused, as in the messages. Both say that the person pressed Back. When it was one that takes the content of a file, what still comes of that is dropped until nothing came for half a second, or the rest of the file would be read as commands.
 
 **A file that comes in messages is written beside the old one,** hidden in the root of the card, and gets its name with the last part. So a cable that is pulled out leaves the old file and not half of the new one, and the card needs room for both. `storage write_chunk` cannot do that, as nothing says which one is the last: scripts send a file in pieces that are commands of their own, and check its MD5 at the end.
 
@@ -153,13 +153,13 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 **The port only carries bytes.** One task with a long life reads them, and goes from one program to the next. So when a program closes the port, what it sent before is still done, and a half-written file is put in order before the next one is heard. Only a cable that is out ends the yes of the person. A restart, or turning off, waits until its answer went out.
 
-**What needs a part that is not there says no.** An update or a factory reset that comes in the old messages is answered as not there, and the facts about the radio's second core are left out as if it did not answer.
+**What needs a part that is not there says no.** The facts about the radio's second core are left out as if it did not answer. An update without its package on the card is only a restart.
 
-**What was tried, and what was only read.** [`run.py`](../../scripts/console-test/run.py) plays the computer for the firmware in the emulator: a person who types, every old message in `old_messages.txt`, a cable that is pulled out in the middle and a restart. No real program was run against ours: not qFlipper, not a phone app. What qFlipper waits for was read in its source, at `1d26683f`, and `storage.py` of upstream is played back in a test. The answers about keys, the display and the alert are from our reading of upstream.
+**What was tried, and what was only read.** [`run.py`](../../scripts/console-test/run.py) plays the computer for the firmware in the emulator: a person who types, every old message in `old_messages.txt`, a cable that is pulled out in the middle and a restart. [Another one](../../scripts/link-test/run.py) lets the real `oxi` do it, over a bridge, as no kernel has the emulated cable: it pairs, copies a folder and reads how far that is, and is stopped by Back, by the lock, by the cable and by a restart. How `oxi` finds a port was not tried with a real one. No other program was run against ours: not qFlipper, not a phone app. What qFlipper waits for was read in its source, at `1d26683f`, and `storage.py` of upstream is played back in a test. The answers about keys, the display and the alert are from our reading of upstream.
 
 ## The screen, for an agent
 
-[`Shell`](../../crates/ui/src/shell/agent.rs) has a way in for a paired agent. The link does not use it yet, so `screen.look`, `screen.choose` and `screen.press` still answer `UNSUPPORTED`. `screen.image` needs only the picture.
+[`Shell`](../../crates/ui/src/shell/agent.rs) has a way in for a paired agent. `screen.look`, `screen.choose` and `screen.press` go there, and `screen.image` needs only the picture.
 
 **One walk for the picture and for the data.** A screen is shown once, as a `View`, and what is drawn and what an agent reads both come from it: the kind, the title, the rows with what OK does on each, and what Back does. Each screen has a name that is the same in every language, such as `infrared.learn`. The words that are not ours are marked.
 
@@ -169,10 +169,20 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 **The display says who acts.** Dashes go round the edge of whatever is there, over nothing that can be read, for as long as the agent does something, and for two seconds after. A Back in that time stops the agent and the work that goes on, and does not leave the screen. The next one does, as [nothing of the agent is left](../design/shell.md#a-paired-agent) by then. For ten seconds the agent then gets `STOPPED_BY_PERSON` for all but reading, so what tries again by itself does not undo the Back. After that it may act again, and the person has nothing to switch on.
 
+## The session on the device
+
+**Whoever has the shell has the programs too.** [`crates/programs`](../../crates/programs/src/lib.rs) is between the link and the shell, and knows no hardware: it asks the person, begins the jobs, lends the display, leads the apps and says who acts. `firmware/src/platform/link.rs` gives it the bytes, the card, the flash and the time. After every key, every tick and everything that came, there is one turn of it. Nothing in a turn waits, so a long answer holds up neither a key nor a picture: it goes out in pieces, and a computer that stops reading only keeps its own session waiting.
+
+**Everything in front goes through one order.** `Programs::order` stands in for `Shell::order`, as the numbers of the jobs are those of the link and an app that a program leads has its own steps. What a job says goes back through `Programs::tell`, so that whoever asked for it hears of it too. A key is Back for `Programs::back` first, which stops who acts and then hands it to the shell. One press does one thing: `Link::stop` says no to a press that only starts the time again, and then it is a key of the screen.
+
+**What erases asks each time,** also in words that have no `needs_yes`: the old message for a factory reset, and `factory_reset` and `storage format` on the command line. The no is in front. A command that was typed asks its `y/n` after that, as scripts expect it.
+
+**A program reads that its pairing is gone only when it asks.** Its events end without a word, because it is a stranger from then on. So whoever waits for a job asks for it again after five quiet seconds.
+
+**Who was let in is in the [store](update.md#the-store),** with the hour in which they were here last. It is written a moment after the yes. A battery that is torn out in the two seconds before can take a new pairing along, and an end that the device makes itself waits for it.
+
 Still missing:
 
-- **The question of a pairing,** with the program, the way it came by and the four digits, and a list of the pairings to take one back.
-- **An app that a program leads, on the device.** `Led` is not joined to the firmware yet. Whoever does it asks `Led::order` in the place of `Shell::order`, gives it `Order::LeaveApp`, and tells it of every job. None of our areas exchanges bytes with a program, so that message is refused, and `Link::app_says` waits for an app that does.
-- **The display that a program has.** `Shell` has all of it: `lends` answers whether the program gets it, `draws` takes `Order::Draw`, `lent_is_over` takes `Order::EndDisplay`, and `give_keys` brings the keys for `Link::key`. `tools/oxi/src/simulate/device.rs` joins them as the firmware has to, with `Condition::programs` and the colors of `oxiflipper_catalog::tv_colors` for the pictures that go out.
-- **Back goes to `Link::stop` first,** unless `Shell::is_over_lent` says that it is for something over the display that a program has, and only then is it a key of the screen. One press of Back does one thing: once it stopped a program or took the display, the shell drops what still comes of that press, its release too. If not, it would also stop the next program or leave a screen. The shell does so by itself for an agent that acts on a screen. `Link::stop` takes the time. It says no to a press that only starts the time again, and then that press is a key of the screen. Both keep when it was stopped, and the link also knows which one it was, so whoever joins them keeps only what the link knows.
-- **What the messages cannot say.** The value of a row has no mark for words from outside, and nobody is told what the arrows and Right do, except on a remote, where they are rows. No operation opens a screen by its name, types a text or changes a setting.
+- **What the messages cannot say.** The value of a row has no mark for words from outside, and nobody is told what the arrows and Right do, except on a remote, where they are rows. No operation opens a screen by its name or types a text.
+- **An app that exchanges bytes with a program.** None of our areas does, so that message is refused, and `Link::app_says` waits for one that does.
+- **The record is only in memory.** It has the last twelve things that were done, and a restart empties it.

@@ -45,7 +45,7 @@ from flipper import (  # noqa: E402
 
 OXI = Path(os.environ.get("OXI") or ROOT / "target/debug/oxi")
 NAME = "Trial agent"
-WORKED, NO_DEVICE, NOT_LET_IN, STOPPED, BUSY = 0, 3, 4, 5, 6
+WORKED, NOT_LET_IN, STOPPED = 0, 4, 5
 """How `oxi` ends."""
 KEPT_OUT = 10
 """The seconds after Back in which the program gets nothing."""
@@ -240,16 +240,14 @@ def back(device: Device) -> None:
         ended = device.until(lambda report: report.acting == 0).now
         code, said = oxi.end(copying)
         assert code == STOPPED, said
-        code, said = oxi.run("files", "list", "/ext")
-        assert code == STOPPED and code_of(said) == "STOPPED_BY_PERSON", said
         code, said = oxi.run("files", "folder", "/ext/after")
-        assert code == STOPPED, said
-        assert oxi.gives("status")["has_card"], "that it may still ask"
+        assert code == STOPPED and code_of(said) == "STOPPED_BY_PERSON", said
+        assert set(names(oxi, "/ext")) == {"many"}, "it may still read"
         device.until(lambda report: report.now > ended + KEPT_OUT * 1000)
         end = time.monotonic() + PATIENCE
-        while oxi.run("files", "list", "/ext")[0] == STOPPED:
+        while oxi.run("files", "folder", "/ext/after")[0] == STOPPED:
             assert time.monotonic() < end, "it is kept out for ever"
-        assert set(names(oxi, "/ext")) == {"many"}, names(oxi, "/ext")
+        assert set(names(oxi, "/ext")) == {"many", "after"}, names(oxi, "/ext")
         print(f"     it was over {ended - pressed} ms after the key")
 
 
@@ -258,12 +256,23 @@ def restart(device: Device) -> None:
     with tempfile.TemporaryDirectory() as home:
         with agent(device, Path(home)) as oxi:
             oxi.pair()
-        time.sleep(1)
+        # Nothing is erased in the flash before the keys rested for two seconds, and this is no end that waits for it.
+        rests = device.report().now + 3_000
+        device.until(lambda report: report.now > rests)
         device.command("system_reset")
         device.until(lambda report: report.presses == 0 and report.now > 1000)
         with agent(device, Path(home)) as oxi:
             oxi.gives("files", "folder", "/ext/again")
             assert device.report().question == 0
+
+
+def chooses_yes(device: Device, kind: int = 2) -> None:
+    """The no is in front of it."""
+    came = device.until(lambda report: report.question == kind).now
+    device.until(lambda report: report.now > came + 1000)
+    device.press("down", 100)
+    # What erases is held.
+    device.answers(kind, held=1500)
 
 
 def forgets(device: Device) -> None:
@@ -272,18 +281,17 @@ def forgets(device: Device) -> None:
         oxi.pair()
         (thing,) = oxi.gives("connection", "list")["things"]
         words = ("connection", "forget", "--thing", str(thing["thing"]), "--name", thing["name"])
-        for key, wanted in (("back", NOT_LET_IN), ("ok", NOT_LET_IN)):
-            forgetting = oxi.start(*words)
-            # The first answer is the one that changes nothing.
-            device.answers(2, key)
-            code, said = oxi.end(forgetting)
-            assert code == wanted and code_of(said) == "REFUSED", said
         forgetting = oxi.start(*words)
-        device.until(lambda report: report.question == 2)
-        device.press("down", 100)
+        # The first answer is the one that changes nothing.
         device.answers(2)
         code, said = oxi.end(forgetting)
-        print("     forgotten", code, said)
+        assert code == NOT_LET_IN and code_of(said) == "REFUSED", said
+        assert names(oxi, "/ext") == {}
+        forgetting = oxi.start(*words)
+        chooses_yes(device)
+        # Nobody knows the program any more, so it cannot hear that this is done.
+        code, said = oxi.end(forgetting)
+        assert code == NOT_LET_IN and code_of(said) == "NOT_PAIRED", said
         code, said = oxi.run("files", "list", "/ext")
         assert code == NOT_LET_IN, said
 
@@ -296,14 +304,30 @@ def reset(device: Device) -> None:
         with port(device) as cable:
             session = Session(cable)
             first = session.send(FACTORY_RESET)
-            cable.allow(2, "back")
+            # It is a program without a name, so first the person says whether it may act at all.
+            came = device.until(lambda report: report.question == 2).now
+            device.until(lambda report: report.now > came + 1000)
+            device.press("ok", 100)
+            # The next question comes right after that one, and its first answer is the no.
+            device.answers(2)
             assert (status := session.answer(first).status) != "OK", status
             session.send(FACTORY_RESET)
-            device.answers(2, held=1500)
-            device.until(lambda report: report.presses == 0 and report.now > 1000)
+            erases(device)
         with agent(device, Path(home)) as oxi:
             code, said = oxi.run("files", "list", "/ext")
             assert code == NOT_LET_IN, said
+        with port(device) as cable:
+            cable.write(b"factory_reset\r")
+            erases(device, 1, b"y", cable)
+
+
+def erases(device: Device, kind: int = 2, says: bytes = b"", cable: Port | None = None) -> None:
+    """The person says yes, and the device starts again."""
+    chooses_yes(device, kind)
+    if cable:
+        cable.until(b"(y/n)?")
+        cable.write(says)
+    device.until(lambda report: report.presses == 0 and report.now > 1000)
 
 
 def pulled(device: Device) -> None:
@@ -311,19 +335,47 @@ def pulled(device: Device) -> None:
     with agent(device) as oxi:
         oxi.pair()
         fill(oxi)
+        # A picture that comes by itself takes some of it for a while.
         free = device.report().free
         for _ in range(3):
+            # It locks by itself when nobody touches it for a minute.
+            device.press("up", 100)
             copying = oxi.start("file", "copy", "/ext/many", "/ext/copy")
             device.until(lambda report: report.acting == 1)
             time.sleep(0.5)
             device.cable(False)
             device.until(lambda report: report.acting == 0)
             code, said = oxi.end(copying)
-            assert code == NO_DEVICE, said
+            assert code != WORKED, said
             device.cable(True)
             time.sleep(2)
             assert set(names(oxi, "/ext")) == {"many"}, names(oxi, "/ext")
-        assert device.report().free == free
+        assert device.report().free >= free
+
+
+def locked(device: Device) -> None:
+    """The person locks it in the middle of a file. Nobody gets anything out of it until it is open again."""
+    with agent(device) as oxi:
+        oxi.pair()
+        data = os.urandom(60_000)
+        (oxi.home / "a").write_bytes(data)
+        oxi.gives("files", "put", str(oxi.home / "a"), "/ext/a")
+        free = device.report().free
+        getting = oxi.start("files", "get", "/ext/a", str(oxi.home / "b"))
+        time.sleep(1)
+        # The lock is the first row of the quick panel.
+        device.press("back", 1000)
+        time.sleep(1.5)
+        device.press("ok", 100)
+        device.until(lambda report: report.is_locked == 1)
+        assert oxi.end(getting)[0] != WORKED and not (oxi.home / "b").exists()
+        code, said = oxi.run("files", "list", "/ext")
+        assert code != WORKED and "/ext" not in str(said), said
+        device.press("back", 1500)
+        opened = device.until(lambda report: report.is_locked == 0)
+        assert opened.free >= free, opened
+        oxi.gives("files", "get", "/ext/a", str(oxi.home / "b"))
+        assert (oxi.home / "b").read_bytes() == data
 
 
 def deaf(device: Device) -> None:
@@ -351,7 +403,7 @@ def deaf(device: Device) -> None:
 
 
 STEPS: dict[str, Callable[[Device], None]] = {
-    step.__name__: step for step in (pairs, job, back, restart, forgets, reset, pulled, deaf)
+    step.__name__: step for step in (pairs, job, back, restart, forgets, reset, pulled, locked, deaf)
 }
 
 

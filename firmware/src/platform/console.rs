@@ -20,7 +20,7 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
 use oxiflipper_device::{DeviceCommands, FileCommands};
 use oxiflipper_link::Program;
-use oxiflipper_programs::Typist;
+use oxiflipper_programs::{Typist, Wants};
 use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_usb::Plug;
 
@@ -109,7 +109,7 @@ struct Talk {
     came: Rest<PACKET>,
     /// What comes is for a session, and no command.
     is_carrying: bool,
-    asks: bool,
+    asks: Option<Wants>,
 }
 
 /// Bytes on their way, of which some may have gone.
@@ -157,7 +157,7 @@ impl Console {
             rest: Rest::EMPTY,
             came: Rest::EMPTY,
             is_carrying: false,
-            asks: false,
+            asks: None,
         };
         Self {
             parts,
@@ -186,7 +186,7 @@ impl Console {
 
     /// What the person said about them. It changes nothing when nobody waits for that any more.
     pub fn allow(&self, is_allowed: bool) {
-        if self.typist.get().asks {
+        if self.typist.get().asks.is_some() {
             self.answer.set(Some(is_allowed));
             self.answered.signal(());
         }
@@ -301,7 +301,7 @@ impl Console {
             yield_now().await;
             if let Some(is_allowed) = self.answer.take() {
                 talk.shell.decide(if is_allowed { Trust::Yes } else { Trust::No });
-                talk.asks = false;
+                talk.asks = None;
             }
             let count = talk.shell.feed(talk.came.left());
             talk.came.at += count;
@@ -311,8 +311,9 @@ impl Console {
             match select(talk.shell.work(talk.commands, millis()), self.stopped.wait()).await {
                 Either::First(Work::Again) => {}
                 Either::First(Work::Wait(at)) => (goes_on, wakes_at) = (false, at),
-                Either::First(Work::Ask(_)) => talk.asks = true,
-                Either::First(Work::AskNoMore) => talk.asks = false,
+                Either::First(Work::Ask(_)) => talk.asks = Some(Wants::Act),
+                Either::First(Work::AskFor(operation)) => talk.asks = Some(Wants::Once(operation)),
+                Either::First(Work::AskNoMore) => talk.asks = None,
                 Either::First(Work::OpenSession) => {
                     self.said.write_all(said.left()).await;
                     said = Rest::EMPTY;
@@ -427,7 +428,7 @@ impl Console {
         if self.typist.replace(typist) != typist {
             self.parts.sessions.is_new();
         }
-        if !typist.asks {
+        if typist.asks.is_none() {
             self.answer.set(None);
         }
     }
@@ -451,7 +452,7 @@ impl Talk {
         // A line that was typed before its program left can still turn the device off.
         self.shell.close(self.commands, millis()).await;
         self.own.let_go();
-        self.asks = false;
+        self.asks = None;
     }
 }
 

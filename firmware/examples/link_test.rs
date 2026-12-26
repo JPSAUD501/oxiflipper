@@ -506,7 +506,7 @@ impl People {
     fn report(&mut self) {
         let typist = self.console.typist();
         let is_asking = self.shell.look(0).lend(|screen| screen.says == ScreenSays::Asking);
-        let question = u32::from(is_asking) * if typist.asks { 1 } else { 2 };
+        let question = u32::from(is_asking) * if typist.asks.is_some() { 1 } else { 2 };
         REPORT.question.store(question, Relaxed);
         REPORT.acting.store((typist.acts || self.sessions.acting().is_some()).into(), Relaxed);
         REPORT.free.store(self.arena.free() as u32, Relaxed);

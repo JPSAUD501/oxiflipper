@@ -29,6 +29,7 @@ mod work;
 
 use agent::Wanted;
 pub use agent::answer;
+pub use guests::question;
 use passcode::{After, Asking, Given};
 use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Note, Page, RESET, SPEED, Seen, TURN_OFF};
 use say::short;

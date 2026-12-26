@@ -50,8 +50,11 @@ impl Terminal {
                 }
                 seen.extend_from_slice(&packet[..count]);
             }
-            if work != Work::Again {
-                return seen;
+            match work {
+                Work::Again => {}
+                // The person says yes to every question of the display.
+                Work::AskFor(_) => self.shell.decide(Trust::Yes),
+                _ => return seen,
             }
         }
     }

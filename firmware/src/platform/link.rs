@@ -515,6 +515,12 @@ impl World for Here {
         display::look(|picture| give(picture, self.turn));
     }
 
+    fn reset(&mut self) {
+        self.sessions.parts.own.end(End::FactoryReset);
+        // Whoever carries the bytes looks whether the device ends.
+        self.sessions.lines.iter().for_each(Place::stir);
+    }
+
     fn close(&mut self, session: SessionId) {
         if let Some(place) = self.sessions.lines.iter().find(|place| place.session.get() == Some(session)) {
             place.is_over.set(true);

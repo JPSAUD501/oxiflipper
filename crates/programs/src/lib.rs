@@ -26,8 +26,8 @@ use oxiflipper_ports::Links;
 use oxiflipper_protocol::{
     gui::{InputKey, ScreenFrame, ScreenOrientation},
     oxi::{
-        ActorWay, CardFormat, ConnectionForget, JobFound, LoginResult, ProblemCode, Reply, Request, ScreenImageResult,
-        ScreenImageResultTurn, ScreenPressKey, StatusResult,
+        ActorWay, CardFormat, ConnectionForget, JobFound, LoginResult, Operation, ProblemCode, Reply, Request,
+        ScreenImageResult, ScreenImageResultTurn, ScreenPressKey, StatusResult,
     },
     pb::{CommandStatus, HeardMainContent, SaidMainContent},
 };
@@ -70,6 +70,9 @@ pub trait World {
     /// drawn.
     fn picture(&self, give: &mut dyn FnMut(&[u8; PICTURE], Turn));
 
+    /// Forgets all that the person set and starts again, once whoever asked for it has all of its answers. They said yes.
+    fn reset(&mut self);
+
     /// Everything that was said in this session was taken, and it is over.
     fn close(&mut self, session: SessionId);
 
@@ -84,10 +87,19 @@ pub trait World {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Typist {
-    /// They wait for a yes, until [`World::allow_typist`] was heard.
-    pub asks: bool,
+    /// They wait for this yes, until [`World::allow_typist`] was heard.
+    pub asks: Option<Wants>,
     /// One of their commands does more than read.
     pub acts: bool,
+}
+
+/// What somebody who cannot say who they are wants to do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wants {
+    /// To act, until the cable is out.
+    Act,
+    /// This, once.
+    Once(Operation),
 }
 
 /// What came of an old message.
@@ -110,7 +122,7 @@ pub struct Programs<A: App> {
     /// A job that begins as soon as somebody asks what to do.
     next: Option<Order<A::Work>>,
     /// The question about the [`Typist`]. It has no number any more once it was answered.
-    typed: Option<Option<u32>>,
+    typed: Option<(Wants, Option<u32>)>,
     /// What the person hears next, when the display has room for it.
     news: Option<(News, Program)>,
     /// When the display was last told that a program acts.
@@ -130,9 +142,14 @@ struct Asking {
 }
 
 struct Wish {
-    job: u32,
     shown: u32,
-    request: Kept,
+    of: Of,
+}
+
+enum Of {
+    Job(u32, Kept),
+    /// The old message that is a [`Request::DeviceReset`]. It is answered only when that does not happen.
+    OldReset(Ticket),
 }
 
 /// The requests that need a yes, without the message that they came in.
@@ -347,6 +364,15 @@ impl<A: App> Programs<A> {
                             }
                             if is_lent { CommandStatus::Ok } else { CommandStatus::ErrorBusy }
                         }
+                        HeardMainContent::SystemFactoryResetRequest => {
+                            match self.wish.is_none().then(|| ask_for(Operation::DeviceReset, who, shell)) {
+                                Some(Ok(shown)) => {
+                                    self.wish = Some(Wish { shown, of: Of::OldReset(ticket) });
+                                    continue;
+                                }
+                                _ => CommandStatus::ErrorBusy,
+                            }
+                        }
                         asked => match world.old(ticket, asked, has_more) {
                             Taken::Kept => {
                                 link.keep(ticket, has_more);
@@ -359,13 +385,21 @@ impl<A: App> Programs<A> {
                     // There is room for it, or the link had not given it out.
                     let _ = link.say(ticket, status, SaidMainContent::Empty, false);
                 }
+                Wanted::Start { job, .. } if self.wish.is_some() => {
+                    link.end(job, End::Failed(ProblemCode::Busy), JobFound::Unknown);
+                }
                 Wanted::Start { job, who, asked } => match begin(job, who, &asked, shell, world.links()) {
                     Ok(Begun::Now(order)) => self.next = Some(order),
                     Ok(Begun::Asks(wish)) => self.wish = Some(wish),
                     Err(code) => link.end(job, End::Failed(code), JobFound::Unknown),
                 },
                 Wanted::Stop { job, .. } => self.stop(job, now, link, shell),
-                Wanted::Abandon(ticket) => world.abandon(ticket),
+                Wanted::Abandon(ticket) => {
+                    match self.wish.take_if(|wish| matches!(wish.of, Of::OldReset(of) if of == ticket)) {
+                        Some(wish) => shell.withdraw(wish.shown),
+                        None => world.abandon(ticket),
+                    }
+                }
                 Wanted::Ask(question) => self.asking = Some(Asking { question, shown: None, is_yes: false }),
                 Wanted::AskNoMore => {
                     if let Some(Asking { question, shown, is_yes }) = self.asking.take() {
@@ -391,7 +425,7 @@ impl<A: App> Programs<A> {
     }
 
     fn stop<const N: usize>(&mut self, job: u32, now: u64, link: &mut Link<'_, N>, shell: &mut Shell<A>) {
-        if let Some(wish) = self.wish.take_if(|wish| wish.job == job) {
+        if let Some(wish) = self.wish.take_if(|wish| matches!(wish.of, Of::Job(of, _) if of == job)) {
             shell.withdraw(wish.shown);
             link.end(job, End::Stopped, JobFound::Unknown);
             return;
@@ -403,16 +437,22 @@ impl<A: App> Programs<A> {
         }
     }
 
-    fn ask_about_typist(&mut self, shell: &mut Shell<A>, asks: bool) {
-        match self.typed {
-            None if asks => self.typed = Coming::Old.arrival().and_then(|arrival| shell.come(arrival).ok()).map(Some),
-            Some(shown) if !asks => {
-                if let Some(shown) = shown {
-                    shell.withdraw(shown);
-                }
-                self.typed = None;
+    fn ask_about_typist(&mut self, shell: &mut Shell<A>, asks: Option<Wants>) {
+        if let Some((wants, shown)) = self.typed
+            && asks != Some(wants)
+        {
+            if let Some(shown) = shown {
+                shell.withdraw(shown);
             }
-            _ => {}
+            self.typed = None;
+        }
+        if let (None, Some(wants)) = (self.typed, asks) {
+            let arrival = match wants {
+                Wants::Act => Coming::Old.arrival(),
+                Wants::Once(operation) => settings::question(operation, ""),
+            };
+            // When too many wait already, it comes after them.
+            self.typed = arrival.and_then(|arrival| shell.come(arrival).ok()).map(|shown| (wants, Some(shown)));
         }
     }
 
@@ -437,14 +477,18 @@ impl<A: App> Programs<A> {
         }
         let shown = self.asking.as_ref().and_then(|asking| asking.shown);
         let wished = self.wish.as_ref().map(|wish| wish.shown);
-        let typed = self.typed.flatten();
+        let typed = self.typed.and_then(|(_, shown)| shown);
         while let Some((number, said)) = shell.reply(|number| [shown, wished, typed].contains(&Some(number))) {
-            if typed == Some(number) {
-                self.typed = Some(None);
+            if let Some((wants, shown)) = &mut self.typed
+                && *shown == Some(number)
+            {
+                *shown = None;
                 match said {
                     Said::Yes(_) => {
                         world.allow_typist(true);
-                        self.news = Some((News::Allowed, Program::end_of("")));
+                        if *wants == Wants::Act {
+                            self.news = Some((News::Allowed, Program::end_of("")));
+                        }
                     }
                     Said::No => world.allow_typist(false),
                     // They hear by themselves that nobody answered.
@@ -467,7 +511,19 @@ impl<A: App> Programs<A> {
                 }
                 continue;
             }
-            let Some(Wish { job, request, .. }) = self.wish.take() else { continue };
+            let Some(Wish { of, .. }) = self.wish.take() else { continue };
+            let (job, request) = match (of, &said) {
+                (Of::Job(job, request), _) => (job, request),
+                (Of::OldReset(_), Said::Yes(_)) => {
+                    world.reset();
+                    continue;
+                }
+                (Of::OldReset(ticket), _) => {
+                    // There is room for it, as nothing else of this program was heard since.
+                    let _ = link.say(ticket, CommandStatus::Error, SaidMainContent::Empty, false);
+                    continue;
+                }
+            };
             let result = match said {
                 Said::Yes(yes) => carry_out(job, &request, yes, shell),
                 Said::No => Err(ProblemCode::Refused),
@@ -592,7 +648,13 @@ fn begin<A: App>(
         _ => shell.come_for(operation, name, "")?,
     };
     let request = Kept::of(request).ok_or(ProblemCode::Unsupported)?;
-    Ok(Begun::Asks(Wish { job, shown, request }))
+    Ok(Begun::Asks(Wish { shown, of: Of::Job(job, request) }))
+}
+
+/// The same question for a message that is no [`Request`].
+fn ask_for<A: App>(operation: Operation, who: Who, shell: &mut Shell<A>) -> Result<u32, ProblemCode> {
+    shell.may_begin()?;
+    shell.come(settings::question(operation, who.program.as_str()).ok_or(ProblemCode::Unsupported)?)
 }
 
 fn carry_out<A: App>(job: u32, request: &Kept, yes: Yes, shell: &mut Shell<A>) -> Result<Order<A::Work>, ProblemCode> {
