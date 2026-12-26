@@ -524,7 +524,7 @@ impl Subghz {
                 ListenOption::SaveAll => choice(SAVE_BY, if options.save_all { words::ALL_OF_IT } else { BY_HAND }),
                 ListenOption::Sound => switch(words::SOUND, options.sound),
                 ListenOption::Reset => Row::of(Action::press(sight.say(RESET))),
-                ListenOption::Radio => Row::new(sight.say(words::RADIO), open).detail(Detail::More),
+                ListenOption::Radio => Row::new(sight.say(words::SETTINGS), open).detail(Detail::More),
             });
         };
         let list = Rows { count: ListenOption::ALL.len(), selected: self.row(), row: &row, empty: None };
@@ -559,7 +559,8 @@ impl Subghz {
             });
         };
         let list = Rows { count: self.count(), selected: self.row(), row: &row, empty: None };
-        to.view("radio", &View::new(sight.say(words::RADIO), Content::Menu(list)));
+        let title = if self.way.is_first() { words::RADIO } else { words::SETTINGS };
+        to.view("radio", &View::new(sight.say(title), Content::Menu(list)));
     }
 
     fn show_frequencies(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

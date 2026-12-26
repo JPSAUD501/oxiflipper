@@ -421,7 +421,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
         ..blank(Screen::Signals)
     };
     give("", left(0, false));
-    give("left", on_row(left(3, true), 4));
+    give("left", on_row(left(3, true), 7));
     give("", blank(listening));
     give("quiet", Subghz { is_quiet: true, ..blank(listening) });
     give("outside", Subghz { hears_from: HearsFrom::Outside, ..blank(listening) });

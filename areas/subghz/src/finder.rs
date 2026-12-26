@@ -200,7 +200,7 @@ impl Subghz {
                 progress: None,
             };
             let action = Some(Action::press(sight.say(common::TRY_AGAIN)));
-            let view = View::new(sight.say(words::FIND), Content::Message(message));
+            let view = View::new(sight.say(words::FREQUENCY), Content::Message(message));
             return to.view("analyzer", &View { action, more, ..view });
         }
         let title = match now {

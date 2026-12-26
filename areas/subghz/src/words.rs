@@ -11,7 +11,10 @@ pub const FIND: Both = Both("Find", "Procurar");
 pub const REPEATER: Both = Both("Repeater", "Repetidor");
 pub const HEARD: Both = Both("Heard", "Ouvidos");
 pub const SAVED_ONES: Both = Both("Saved", "Salvos");
+/// The settings of the area, for who comes from somewhere else.
 pub const RADIO: Both = Both("Sub-GHz", "Sub-GHz");
+/// The same, inside of the area.
+pub const SETTINGS: Both = Both("Settings", "Ajustes");
 
 pub const OPTIONS: Both = Both("Options", "Opções");
 pub const FREQUENCY: Both = Both("Frequency", "Frequência");

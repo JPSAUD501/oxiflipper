@@ -13,6 +13,8 @@ use crate::{
     heard, make::NEW, record::seconds, words,
 };
 
+const UNSAVED: Both = Both("Unsaved", "Não salvos");
+const UNSAVED_CLIP: Both = Both("Unsaved clip", "Gravação solta");
 const FULL: Both = Both("List is full", "Lista cheia");
 const HOPPING: Both = Both("Hopping", "Varrendo");
 const PRESS: Both = Both("Press the remote", "Aperte o controle");
@@ -25,16 +27,16 @@ const LOOKING: Both = Both("Looking inside", "Procurando");
 const NOTHING_FOUND: Both = Both("Nothing found", "Nada encontrado");
 const STILL_SENDS: Both = Both("You can still send it", "Ainda dá para enviar");
 
-/// The rows of the first screen.
+/// The rows of the first screen: what is mine, what I can get, the tools, and what waits to be saved.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Signals {
+    Saved,
     Listen,
     Record,
-    Find,
     New,
-    Saved,
-    Radio,
+    Find,
     Repeater,
+    Radio,
     /// What was heard and not saved, now or the last time.
     Heard,
     /// The recording that has no name.
@@ -43,28 +45,28 @@ pub(crate) enum Signals {
 
 impl Signals {
     const ALL: [Self; 9] = [
+        Self::Saved,
         Self::Listen,
         Self::Record,
-        Self::Find,
         Self::New,
-        Self::Saved,
-        Self::Radio,
+        Self::Find,
         Self::Repeater,
+        Self::Radio,
         Self::Heard,
         Self::Recording,
     ];
 
     const fn words(self) -> (Both, Icon) {
         match self {
-            Self::Listen => (words::LISTEN, Icon::Read),
-            Self::Record => (words::RECORD, Icon::Radio),
-            Self::Find => (words::FIND, Icon::Globe),
-            Self::New => (NEW, Icon::Plus),
             Self::Saved => (words::SAVED_ONES, Icon::Folder),
-            Self::Radio => (words::RADIO, Icon::Settings),
+            Self::Listen => (words::LISTEN, Icon::Radio),
+            Self::Record => (words::RECORD, Icon::Sound),
+            Self::New => (NEW, Icon::Plus),
+            Self::Find => (words::FREQUENCY, Icon::Globe),
             Self::Repeater => (words::REPEATER, Icon::Turn),
-            Self::Heard => (words::HEARD, Icon::Read),
-            Self::Recording => (words::RECORDING, Icon::Sound),
+            Self::Radio => (words::SETTINGS, Icon::Settings),
+            Self::Heard => (UNSAVED, Icon::Radio),
+            Self::Recording => (UNSAVED_CLIP, Icon::Sound),
         }
     }
 }

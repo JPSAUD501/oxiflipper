@@ -699,7 +699,7 @@ impl Area for Subghz {
         entries: &[
             Entry { name: "listen", words: words::LISTEN },
             Entry { name: "record", words: words::RECORD },
-            Entry { name: "analyzer", words: words::FIND },
+            Entry { name: "analyzer", words: words::FREQUENCY },
             Entry { name: "new.brand", words: make::NEW },
             Entry { name: "saved", words: words::SAVED_ONES },
             Entry { name: "radio", words: words::RADIO },
