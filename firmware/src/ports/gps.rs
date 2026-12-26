@@ -6,8 +6,7 @@ use oxiflipper_ports::{Gps, SerialPins};
 use crate::{
     header::{
         five_volts::Feed,
-        modules::Seat,
-        serial::{Came, Which},
+        serial::{Came, Seat, Which},
     },
     shared::{Shared, Supply},
     turns::Turn,
@@ -21,9 +20,8 @@ pub struct Receiver {
 }
 
 struct Heard {
-    port: Which,
     seat: Seat,
-    /// Most of them live from pin 1.
+    /// Most of them live from pin 1. The seat is not fed itself, because a fault there says nothing of one that does not.
     _feed: Feed,
     /// The others live from pin 9, which goes off when a card hangs, and one that starts anew has to find the satellites
     /// again.
@@ -44,11 +42,11 @@ impl Gps for Receiver {
         };
         let line = Line::at(speed.clamp(*Line::SPEEDS.start(), *Line::SPEEDS.end()));
         match &mut self.heard {
-            Some(heard) if heard.port == port => heard.seat.change(line),
-            Some(heard) => (heard.port, heard.seat) = (port, Seat::beside(self.shared, port, line)),
+            Some(heard) if heard.seat.which() == port => heard.seat.change(line),
+            Some(heard) => heard.seat = Seat::beside(port, line, "GPS"),
             None => {
-                let seat = Seat::beside(self.shared, port, line);
-                self.heard = Some(Heard { port, seat, _feed: Feed::new(), supply: None });
+                let seat = Seat::beside(port, line, "GPS");
+                self.heard = Some(Heard { seat, _feed: Feed::new(), supply: None });
             }
         }
         // It hears from here on when the port is free, and not from the first time that somebody reads.
@@ -60,7 +58,7 @@ impl Gps for Receiver {
         if heard.supply.is_none() {
             heard.supply = self.shared.supply.try_take();
         }
-        heard.seat.make_room(self.shared);
+        // Whoever reads comes again soon anyway.
         let Some(own) = heard.seat.own(None) else { return 0 };
         let mut count = 0;
         while count < into.len() {

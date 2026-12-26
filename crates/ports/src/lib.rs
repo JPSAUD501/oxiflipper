@@ -21,6 +21,7 @@ mod ear;
 mod emitter;
 mod gps;
 mod header;
+pub mod log;
 mod person;
 mod serial;
 mod settings;
@@ -36,6 +37,7 @@ pub use gps::{Gps, Receiving, SerialPins};
 pub use header::{
     Connected, Drives, Fault, HeldPins, Holder, ModuleEnd, Modules, Pin, PinSet, Pins, Power, Pull, Supply, Taken, Use,
 };
+pub use log::Log;
 pub use person::{Battery, Charge, Person, Random};
 pub use serial::{
     Bridge, BridgeNews, Bridging, Broken, ByteFormat, Computer, HeardByte, Parity, Passed, SerialBridge, SerialEar,

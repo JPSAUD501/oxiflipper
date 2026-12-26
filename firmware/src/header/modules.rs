@@ -1,30 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Who has the serial ports. While nobody wants one it waits for an expansion module, writes the log, or rests, as the
-//! person's settings say, and lets go at once when somebody asks here. Of those who ask, a job comes before a GPS that
-//! listens beside another one.
+//! What the serial ports do while no job has them: each waits for an expansion module, writes the log, or rests. It lets go
+//! of its pins for whoever asks for them, but for a module that is there. The person's settings say what a port does.
 //!
 //! Waiting costs nothing. The port is off, and only the falling edge of a module that calls wakes the chip.
 
-use core::{
-    cell::Cell,
-    future::pending,
-    mem,
-    ops::{Deref, DerefMut},
-    task::Waker,
-};
+use core::{cell::Cell, future::pending, mem};
 
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::gpio::Pull;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
-    waitqueue::AtomicWaker,
 };
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_expansion::{End, Host, Order, Port as ModulePort, PortUse, Power};
 use oxiflipper_header::{Line, Unfit};
-use oxiflipper_ports::{Connected, Holder, ModuleEnd, Taken};
+use oxiflipper_ports::{Connected, ModuleEnd, Taken};
 use oxiflipper_services::{
     Text,
     log::{LONGEST, Read, Reader},
@@ -34,12 +26,13 @@ use super::{
     Header, Loose,
     edges::{self, Edges},
     five_volts::Feed,
-    serial::{Came, Closed, Own, Port, Which},
+    owner::{Ask, Loan, Parts, Wish},
+    serial::{Came, Closed, Port, Which},
 };
 use crate::{
     log,
-    shared::{LowPowerSerial, Serial, Shared, Supply},
-    turns::{Rest, Turn, Turns},
+    shared::{Shared, Supply},
+    turns::{Turn, Turns},
 };
 
 /// What the person chose. Nobody reads the file about modules yet, so they are where a new Flipper has them: on TX and RX.
@@ -53,27 +46,8 @@ struct Settings {
 static SETTINGS: CriticalSectionMutex<Cell<Settings>> =
     CriticalSectionMutex::new(Cell::new(Settings { modules: Some(Which::Usart), log: None }));
 
-/// Those who have a port or wait for it.
-#[derive(Clone, Copy)]
-struct Wanted {
-    jobs: u8,
-    /// The job that has it, or that was the first to ask.
-    by: &'static str,
-    /// They only listen to what is plugged in there, and let go when a job comes.
-    beside: u8,
-}
-
-const NOBODY: Wanted = Wanted { jobs: 0, by: "", beside: 0 };
-
-static WANTED: [CriticalSectionMutex<Wanted>; 2] = [const { CriticalSectionMutex::new(NOBODY) }; 2];
-/// The settings are others, or somebody came or went.
+/// The settings are others.
 static NEWS: [Signal<CriticalSectionRawMutex, ()>; 2] = [Signal::new(), Signal::new()];
-/// For a job that has to ask again once a port is free.
-static FREED: [AtomicWaker; 2] = [AtomicWaker::new(), AtomicWaker::new()];
-
-fn wanted(port: Which) -> Wanted {
-    WANTED[port as usize].lock(|all| *all)
-}
 
 fn tell_all() {
     for news in &NEWS {
@@ -97,201 +71,18 @@ pub fn log_to(place: Option<(Which, Line)>) -> Result<(), Unfit> {
     Ok(())
 }
 
-/// One of the ports with its pins, for a job, until this is dropped.
-pub struct Lent<T: Rest + 'static> {
-    /// Dropped first, so that what waits in the background finds the port at rest.
-    turn: Turn<'static, T>,
-    _wish: Wish,
-}
+/// How a module goes by in the table of who has what. It says no name of its own.
+const MODULE: &str = "";
 
-impl<T: Rest> Deref for Lent<T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        &self.turn
-    }
-}
-
-impl<T: Rest> DerefMut for Lent<T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.turn
-    }
-}
-
-/// While there is one, nothing in the background takes the port.
-struct Wish {
-    port: Which,
-    /// The name of the job. There is none for who listens beside one.
-    by: Option<&'static str>,
-}
-
-impl Wish {
-    fn new(port: Which, by: Option<&'static str>) -> Self {
-        WANTED[port as usize].lock(|all| match by {
-            Some(name) => {
-                if all.jobs == 0 {
-                    all.by = name;
-                }
-                all.jobs += 1;
-            }
-            None => all.beside += 1,
-        });
-        NEWS[port as usize].signal(());
-        Self { port, by }
-    }
-
-    fn came_true(&self) {
-        if let Some(name) = self.by {
-            WANTED[self.port as usize].lock(|all| all.by = name);
+impl Ask {
+    /// For who had these parts before, or wants them beside what the person sees: a module lets go of them, and another job
+    /// does not.
+    pub fn again(by: &str, parts: Parts) -> Result<Wish, Taken> {
+        match Self::new(by, parts).lend() {
+            Err(taken) if taken.by.as_str() == MODULE => Self::new(by, parts).taking_over(true).lend(),
+            answer => answer,
         }
     }
-}
-
-impl Drop for Wish {
-    fn drop(&mut self) {
-        WANTED[self.port as usize].lock(|all| match self.by {
-            Some(_) => all.jobs -= 1,
-            None => all.beside -= 1,
-        });
-        NEWS[self.port as usize].signal(());
-        FREED[self.port as usize].wake();
-    }
-}
-
-/// TX and RX, from whatever has them in the background. It waits for another job that does. `by` is the name that the
-/// person knows this one by, for who is told that they are taken.
-pub async fn serial(shared: &'static Shared, by: &'static str) -> Lent<Serial> {
-    Asking::new(shared, Which::Usart, by).serial().await
-}
-
-/// The same for C1 and C0, also when they are for I2C.
-pub async fn low_power_serial(shared: &'static Shared, by: &'static str) -> Lent<LowPowerSerial> {
-    Asking::new(shared, Which::Lpuart, by).low_power_serial().await
-}
-
-/// Somebody who wants a port. What works there in the background stops as soon as there is one of these.
-pub struct Asking {
-    shared: &'static Shared,
-    wish: Wish,
-}
-
-impl Asking {
-    pub fn new(shared: &'static Shared, port: Which, by: &'static str) -> Self {
-        Self { shared, wish: Wish::new(port, Some(by)) }
-    }
-
-    async fn serial(self) -> Lent<Serial> {
-        let turn = self.shared.serial.take().await;
-        self.wish.came_true();
-        Lent { turn, _wish: self.wish }
-    }
-
-    pub async fn low_power_serial(self) -> Lent<LowPowerSerial> {
-        let turn = self.shared.low_power_serial.take().await;
-        self.wish.came_true();
-        Lent { turn, _wish: self.wish }
-    }
-
-    /// The port, unless somebody still has it. Then the waker is told when to ask again.
-    fn get(self, waker: Option<&Waker>) -> Result<LentPort, Self> {
-        let Self { shared, wish } = self;
-        if let Some(waker) = waker {
-            FREED[wish.port as usize].register(waker);
-        }
-        let turn = match wish.port {
-            Which::Usart => shared.serial.try_take().map(Kept::Usart),
-            Which::Lpuart => shared.low_power_serial.try_take().map(Kept::Lpuart),
-        };
-        match turn {
-            Some(turn) => {
-                wish.came_true();
-                Ok(LentPort { _turn: turn, wish })
-            }
-            None => Err(Self { shared, wish }),
-        }
-    }
-}
-
-/// One of the ports, whichever it is, until this is dropped.
-pub struct LentPort {
-    /// Dropped first, as in [`Lent`].
-    _turn: Kept,
-    wish: Wish,
-}
-
-#[expect(dead_code, reason = "they are only here to be dropped")]
-enum Kept {
-    Usart(Turn<'static, Serial>),
-    Lpuart(Turn<'static, LowPowerSerial>),
-}
-
-impl LentPort {
-    pub const fn which(&self) -> Which {
-        self.wish.port
-    }
-}
-
-/// A place at a port for who is only asked now and then: first in the line for it, and then with it open.
-pub struct Seat {
-    line: Line,
-    asking: Option<Asking>,
-    own: Option<Own>,
-}
-
-impl Seat {
-    /// For a job, by its name.
-    pub fn new(shared: &'static Shared, port: Which, line: Line, by: &'static str) -> Self {
-        Self { line, asking: Some(Asking::new(shared, port, by)), own: None }
-    }
-
-    /// For who listens beside a job. It lets go with [`Self::make_room`].
-    pub fn beside(shared: &'static Shared, port: Which, line: Line) -> Self {
-        Self { line, asking: Some(Asking { shared, wish: Wish::new(port, None) }), own: None }
-    }
-
-    /// The port, once it is there. Else the waker is told when to look again.
-    pub fn own(&mut self, waker: Option<&Waker>) -> Option<&mut Own> {
-        if let Some(asking) = self.asking.take() {
-            match asking.get(waker) {
-                Ok(lent) => match Own::new(lent, self.line) {
-                    Ok(own) => self.own = Some(own),
-                    Err(why) => defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(&why)),
-                },
-                Err(asking) => self.asking = Some(asking),
-            }
-        }
-        self.own.as_mut()
-    }
-
-    /// Another speed or format. One that the port cannot do changes nothing.
-    pub fn change(&mut self, line: Line) {
-        self.line = line;
-        if let Some(own) = &mut self.own
-            && let Err(why) = own.change(line)
-        {
-            defmt::warn!("a serial port stays as it is: {}", defmt::Debug2Format(&why));
-        }
-    }
-
-    /// Lets go of the port when a job wants it, and waits for it to come back.
-    pub fn make_room(&mut self, shared: &'static Shared) {
-        let Some(own) = self.own.take_if(|own| wanted(own.which()).jobs > 0) else { return };
-        // This one asks before the other one is gone, so that nothing in the background starts in between.
-        self.asking = Some(Asking { shared, wish: Wish::new(own.which(), None) });
-        drop(own);
-    }
-}
-
-/// Whether a job may ask for the port now, or who has it. What works in the background always lets go, but for a module
-/// that is connected: it does when the person or whoever asks said so.
-pub fn may_ask(port: Which, takes_over: bool) -> Result<(), Taken> {
-    let now = wanted(port);
-    if now.jobs > 0 {
-        return Err(Taken { by: Holder::of(now.by), is_cable: false });
-    }
-    let is_there = PLUGGED.lock(|now| now.module.is_some_and(|(place, _)| place == port));
-    // A module has no name.
-    if is_there && !takes_over { Err(Taken::default()) } else { Ok(()) }
 }
 
 /// The module that is there.
@@ -330,42 +121,28 @@ const fn seen(end: End) -> ModuleEnd {
 
 #[embassy_executor::task(pool_size = 2)]
 pub async fn run(port: Which, shared: &'static Shared) {
-    match port {
-        Which::Usart => {
-            serve(port, shared, &shared.serial, |part| Header::new(None, None, Some(part), None, None)).await
-        }
-        Which::Lpuart => {
-            serve(port, shared, &shared.low_power_serial, |part| Header::new(None, None, None, Some(part), None)).await
-        }
-    }
-}
-
-async fn serve<T: Rest>(
-    port: Which,
-    shared: &'static Shared,
-    turns: &'static Turns<T>,
-    header: fn(&mut T) -> Header<'_>,
-) {
     let news = &NEWS[port as usize];
+    let parts = port.parts().and(Parts::line(if port == Which::Usart { 7 } else { 0 }));
     // From the oldest line on, for who chooses a port only now.
     let mut reader = log::reader();
     loop {
         let now = SETTINGS.lock(|cell| cell.get());
         let listens = now.modules == Some(port);
         let log = now.log.filter(|(other, _)| *other == port).map(|(_, line)| line);
-        let wanted = wanted(port);
-        if wanted.jobs + wanted.beside > 0 || (!listens && log.is_none()) {
-            // Nothing of the background has it by now.
-            FREED[port as usize].wake();
+        if !listens && log.is_none() {
             news.wait().await;
             continue;
         }
-        let mut turn = turns.take_asleep().await;
-        let header = header(&mut turn);
+        let Ok(wish) = Ask::new(MODULE, parts).behind().asleep().lend() else {
+            news.wait().await;
+            continue;
+        };
+        let Either::Second(Ok(loan)) = select(news.wait(), wish).await else { continue };
         // Dropped halfway, all of it lets go: a module finds out because nobody answers.
-        if let Either::Second(Err(why)) =
-            select(news.wait(), work(&header, &shared.supply, port, listens, log, &mut reader)).await
-        {
+        let ended =
+            select3(news.wait(), loan.lost(), work(&loan, &shared.supply, port, listens, log, &mut reader)).await;
+        if let Either3::Third(Err(why)) = ended {
+            drop(loan);
             defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(&why));
             news.wait().await;
         }
@@ -411,7 +188,7 @@ impl Drop for Served {
 }
 
 async fn work(
-    header: &Header<'_>,
+    header: &Loan,
     supply: &'static Turns<Supply>,
     port: Which,
     listens: bool,
@@ -472,6 +249,7 @@ async fn work(
                     // Another speed comes with the next order.
                     let module = Connected { speed, since: millis() };
                     PLUGGED.lock(|now| now.module = Some((port, module)));
+                    header.stay_behind(false);
                     // The card may have them off right now, and the module does not wait for it.
                     served.supply = supply.try_take();
                 }
@@ -481,6 +259,7 @@ async fn work(
                 Order::Gone(why) => {
                     defmt::info!("the module is gone: {}", defmt::Debug2Format(&why));
                     gone(port, seen(why));
+                    header.stay_behind(true);
                     served.supply = None;
                 }
             }

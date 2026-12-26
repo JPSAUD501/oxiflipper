@@ -8,7 +8,7 @@ use core::{
     future::{Future, poll_fn},
     pin::pin,
     sync::atomic::{AtomicU8, Ordering::Relaxed},
-    task::{Context, Poll},
+    task::{Context, Poll, Waker},
 };
 
 use embassy_stm32::{
@@ -24,10 +24,14 @@ use embassy_stm32::{
     rcc,
 };
 use embassy_sync::{blocking_mutex::CriticalSectionMutex, waitqueue::AtomicWaker};
-use embassy_time::Timer;
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_header::{Ear, Heard, Line, Pin, Registers, Unfit, Wrong};
 
-use super::{Claim, Header, Loose, Parts, Refusal, Wire, modules::LentPort, set, wire};
+use super::{
+    Claim, Header, Loose, Parts, Refusal, Wire,
+    owner::{Ask, Loan, Wish},
+    set, wire,
+};
 use crate::{held::Held, sleep};
 
 bind_interrupts!(struct Interrupts {
@@ -135,6 +139,14 @@ impl Which {
         match self {
             Self::Usart => (Pin::Tx, Pin::Rx),
             Self::Lpuart => (Pin::C1, Pin::C0),
+        }
+    }
+
+    /// The port with its pins.
+    pub const fn parts(self) -> Parts {
+        match self {
+            Self::Usart => Parts::SERIAL,
+            Self::Lpuart => Parts::LOW_POWER_SERIAL,
         }
     }
 
@@ -262,21 +274,21 @@ pub struct Port<'h, H = Hears, S = Speaks<'h>> {
 }
 
 impl<'h> Port<'h> {
-    pub fn new(header: &'h Header<'_>, which: Which, line: Line) -> Result<Self, Closed> {
+    pub fn new(header: &Header<'h>, which: Which, line: Line) -> Result<Self, Closed> {
         let open = Open::new(header, which, line, Ways::Both)?;
         Ok(Self { open, hears: Hears::new(which), speaks: Speaks::new(which) })
     }
 }
 
 impl<'h> Port<'h, Hears, ()> {
-    pub fn that_hears(header: &'h Header<'_>, which: Which, line: Line) -> Result<Self, Closed> {
+    pub fn that_hears(header: &Header<'h>, which: Which, line: Line) -> Result<Self, Closed> {
         let open = Open::new(header, which, line, Ways::Hears)?;
         Ok(Self { open, hears: Hears::new(which), speaks: () })
     }
 }
 
 impl<'h> Port<'h, (), Speaks<'h>> {
-    pub fn that_speaks(header: &'h Header<'_>, which: Which, line: Line) -> Result<Self, Closed> {
+    pub fn that_speaks(header: &Header<'h>, which: Which, line: Line) -> Result<Self, Closed> {
         let open = Open::new(header, which, line, Ways::Speaks)?;
         Ok(Self { open, hears: (), speaks: Speaks::new(which) })
     }
@@ -298,26 +310,20 @@ impl<H, S> Port<'_, H, S> {
 struct Open<'h> {
     which: Which,
     line: Registers,
-    /// The one that it sends with, and the one that it hears with.
-    pins: [Option<Wire>; 2],
-    /// An [`Own`] has the whole turn instead.
-    _claim: Option<Claim<'h>>,
+    _pins: [Option<Wire>; 2],
+    _claim: Claim<'h>,
     /// The port needs its clock, also when who has it only waits.
     _awake: Held,
 }
 
 impl<'h> Open<'h> {
-    fn new(header: &'h Header<'_>, which: Which, line: Line, ways: Ways) -> Result<Self, Closed> {
+    fn new(header: &Header<'h>, which: Which, line: Line, ways: Ways) -> Result<Self, Closed> {
         let part = if which == Which::Usart { Parts::USART } else { Parts::LPUART };
         let registers = which.fit(line).map_err(Closed::Unfit)?;
         let pins = ways.pins(which);
         let claim = header.claim(pins.into_iter().flatten().fold(part, |parts, pin| parts.and(Parts::pin(pin))))?;
-        Ok(Self::start(which, registers, ways, Some(claim)))
-    }
-
-    /// Whoever calls this has the port and its pins.
-    fn start(which: Which, registers: Registers, ways: Ways, claim: Option<Claim<'h>>) -> Self {
         let does = |way| ways == Ways::Both || ways == way;
+
         match which {
             Which::Usart => rcc::enable_and_reset::<USART1>(),
             Which::Lpuart => rcc::enable_and_reset::<LPUART1>(),
@@ -333,7 +339,7 @@ impl<'h> Open<'h> {
             w.set_eie(does(Ways::Hears));
         });
         // The pins come before the port is on, and with their pulls, so that it takes no edge of that for a byte.
-        let pins = ways.pins(which).map(|pin| pin.map(wire));
+        let pins = pins.map(|pin| pin.map(wire));
         let [mut out, mut into] = pins;
         if let Some(pin) = &mut out {
             // It rests high until the port has it, as the line does.
@@ -364,7 +370,7 @@ impl<'h> Open<'h> {
             // SAFETY: its handler is above, and shares nothing outside of a critical section.
             unsafe { vector.enable() };
         }
-        Self { which, line: registers, pins: [out, into], _claim: claim, _awake: sleep::stay_awake() }
+        Ok(Self { which, line: registers, _pins: [out, into], _claim: claim, _awake: sleep::stay_awake() })
     }
 
     fn change(&mut self, line: Line) -> Result<(), Unfit> {
@@ -375,21 +381,6 @@ impl<'h> Open<'h> {
         port.cr1().modify(|w| w.set_ue(true));
         self.line = registers;
         Ok(())
-    }
-
-    /// One that only heard sends from here on as well, and misses nothing meanwhile.
-    fn speak_too(&mut self) {
-        if self.pins[0].is_some() {
-            return;
-        }
-        let mut out = wire(self.which.pins().0);
-        out.set_high();
-        out.set_as_output(Speed::VeryHigh);
-        let port = self.which.registers();
-        port.cr3().modify(|w| w.set_dmat(true));
-        cortex_m::interrupt::free(|_| port.cr1().modify(|w| w.set_te(true)));
-        out.set_as_af_unchecked(self.which.function(), AfType::output(OutputType::PushPull, Speed::VeryHigh));
-        self.pins[0] = Some(out);
     }
 }
 
@@ -545,53 +536,62 @@ impl Hears {
     }
 }
 
-/// A port for who is no future that could borrow it, and is only asked now and then: it has its whole turn with it. It
-/// hears, and has nothing to do with the pin that sends until there is something to send.
+/// A port for who is no future that could borrow it, and is only asked now and then: it has its loan with it. It hears, and
+/// has nothing to do with the pin that sends until there is something to send.
 pub struct Own {
-    /// Dropped first, so that the port is off before somebody else has it.
-    open: Open<'static>,
-    hears: Hears,
+    /// Dropped first, so that the port is off before its pin lets go.
+    port: Port<'static, Hears, ()>,
+    out: Option<Loose<'static>>,
     /// How many bytes are on their way out.
     going: usize,
-    _lent: LentPort,
+    loan: Loan,
 }
 
 impl Own {
-    pub fn new(lent: LentPort, line: Line) -> Result<Self, Unfit> {
-        let which = lent.which();
-        let open = Open::start(which, which.fit(line)?, Ways::Hears, None);
-        Ok(Self { open, hears: Hears::new(which), going: 0, _lent: lent })
-    }
-
-    pub const fn which(&self) -> Which {
-        self.open.which
-    }
-
-    /// As [`Port::change`].
-    pub fn change(&mut self, line: Line) -> Result<(), Unfit> {
-        self.open.change(line)
+    fn new(loan: Loan, which: Which, line: Line) -> Result<Self, Closed> {
+        Ok(Self { port: Port::that_hears(&loan, which, line)?, out: None, going: 0, loan })
     }
 
     /// As [`Hears::poll_hear`].
     pub fn poll_hear(&mut self, context: &mut Context<'_>, buffer: &mut [u8]) -> Poll<Came> {
-        self.hears.poll_hear(context, buffer)
+        self.port.hears.poll_hear(context, buffer)
     }
 
     /// As [`Hears::look`].
     pub fn look(&mut self, buffer: &mut [u8]) -> Option<Came> {
-        self.hears.look(buffer)
+        self.port.hears.look(buffer)
+    }
+
+    /// Sends from here on as well, and misses nothing meanwhile. Says no when somebody else has the pin.
+    fn speak_too(&mut self) -> Result<(), Refusal> {
+        if self.out.is_some() {
+            return Ok(());
+        }
+        let which = self.port.open.which;
+        let mut out = self.loan.pin(which.pins().0)?;
+        // It rests high until the port has it, as the line does.
+        out.drive(Level::High);
+        let port = which.registers();
+        port.cr3().modify(|w| w.set_dmat(true));
+        cortex_m::interrupt::free(|_| port.cr1().modify(|w| w.set_te(true)));
+        out.wire.set_as_af_unchecked(which.function(), AfType::output(OutputType::PushPull, Speed::VeryHigh));
+        self.out = Some(out);
+        Ok(())
     }
 
     /// Sends the first ones, and is ready with how many once their last bit is on the wire. It is asked with the same bytes
     /// until then. Others wait until those that somebody left halfway are out.
     pub fn poll_say(&mut self, context: &mut Context<'_>, bytes: &[u8]) -> Poll<usize> {
-        let which = self.open.which;
+        let which = self.port.open.which;
         let out = &OUT[which as usize];
         let now = &bytes[..bytes.len().min(AT_ONCE)];
         if now.is_empty() {
             return Poll::Ready(0);
         }
-        self.open.speak_too();
+        if self.speak_too().is_err() {
+            // The loan is lost, and who polls this hears that.
+            return Poll::Pending;
+        }
         which.state().speaker.register(context.waker());
         loop {
             if self.going == 0 {
@@ -611,6 +611,91 @@ impl Own {
             if count == now.len() && out.iter().zip(now).all(|(was, is)| was.load(Relaxed) == *is) {
                 return Poll::Ready(count);
             }
+        }
+    }
+}
+
+/// A place at a port, for who is only asked now and then. When somebody takes the port away it lets go the next time that
+/// it is asked, and has it again once it is free.
+pub struct Seat {
+    which: Which,
+    line: Line,
+    by: &'static str,
+    /// It lets go for whoever asks, and not only for who takes over.
+    is_beside: bool,
+    stage: Stage,
+}
+
+enum Stage {
+    /// Somebody else has it. Asks again then.
+    Away(Instant),
+    Comes(Wish),
+    Has(Own),
+}
+
+/// How long to leave somebody else alone who has a port.
+pub const AWAY: Duration = Duration::from_millis(200);
+
+impl Seat {
+    /// For a job that asked, by its name.
+    pub const fn new(wish: Wish, which: Which, line: Line, by: &'static str) -> Self {
+        Self { which, line, by, is_beside: false, stage: Stage::Comes(wish) }
+    }
+
+    /// For what listens beside a job. It takes the port from what works there in the background, and not from another job.
+    pub const fn beside(which: Which, line: Line, by: &'static str) -> Self {
+        Self { which, line, by, is_beside: true, stage: Stage::Away(Instant::MIN) }
+    }
+
+    pub const fn which(&self) -> Which {
+        self.which
+    }
+
+    /// The port, while this has it. Else the waker hears when to look again. Who gives none comes back by itself.
+    pub fn own(&mut self, waker: Option<&Waker>) -> Option<&mut Own> {
+        let mut context = Context::from_waker(waker.unwrap_or(Waker::noop()));
+        loop {
+            match &mut self.stage {
+                Stage::Away(until) if Instant::now() < *until => {
+                    if let Some(waker) = waker {
+                        embassy_time_driver::schedule_wake(until.as_ticks(), waker);
+                    }
+                    return None;
+                }
+                Stage::Away(_) => {
+                    let asked = Ask::again(self.by, self.which.parts());
+                    self.stage = asked.map_or_else(|_| Stage::Away(Instant::now() + AWAY), Stage::Comes);
+                }
+                Stage::Comes(wish) => {
+                    let Poll::Ready(loan) = pin!(wish).poll(&mut context) else { return None };
+                    let own = loan.ok().and_then(|loan| {
+                        if self.is_beside {
+                            loan.stay_behind(true);
+                        }
+                        let own = Own::new(loan, self.which, self.line);
+                        own.inspect_err(|why| {
+                            defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(why));
+                        })
+                        .ok()
+                    });
+                    self.stage = own.map_or_else(|| Stage::Away(Instant::now() + AWAY), Stage::Has);
+                }
+                Stage::Has(own) if own.loan.poll_lost(&mut context).is_ready() => {
+                    self.stage = Stage::Away(Instant::now() + AWAY);
+                }
+                Stage::Has(_) => break,
+            }
+        }
+        if let Stage::Has(own) = &mut self.stage { Some(own) } else { None }
+    }
+
+    /// Another speed or format. One that the port cannot do changes nothing.
+    pub fn change(&mut self, line: Line) {
+        self.line = line;
+        if let Stage::Has(own) = &mut self.stage
+            && let Err(why) = own.port.change(line)
+        {
+            defmt::warn!("a serial port stays as it is: {}", defmt::Debug2Format(&why));
         }
     }
 }

@@ -10,20 +10,22 @@ use core::{
     task::{Context, Poll},
 };
 
+use embassy_futures::select::select;
 use embassy_stm32::i2c::Error;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex, rwlock::RwLock};
-use embassy_time::Duration;
+use embassy_time::{Duration, Timer};
 use oxiflipper_ports::{NoAnswer, Taken, Wires};
 
-use crate::{
-    header::{
-        Header,
-        modules::{self, Asking},
-        serial::Which,
-        wires::{Chips, NoBus},
-    },
-    shared::Shared,
+use crate::header::{
+    owner::{Ask, Loan, Parts, Wish},
+    serial::{AWAY, Which},
+    wires::{Chips, NoBus},
 };
+
+/// The bus with its pins, which are those of the low-power serial port.
+const PARTS: Parts = Which::Lpuart.parts().without(Parts::LPUART).and(Parts::I2C);
+/// For whoever wants the pins meanwhile.
+const NAME: &str = "I2C";
 
 const HERTZ: u32 = 100_000;
 /// For one talk. The longest one takes 47 ms when no chip holds the clock.
@@ -42,6 +44,8 @@ pub struct Desk {
 enum Stage {
     Free,
     Asked,
+    /// It is on the wires.
+    Going,
     Done(Result<(), NoAnswer>),
 }
 
@@ -65,31 +69,26 @@ impl Desk {
     }
 }
 
-/// The two wires, for a job. It has the low-power serial port meanwhile, which has the same pins.
+/// The two wires, for a job. When somebody takes them away, what is on them has no answer, and what comes next waits until
+/// they are free again.
 pub struct TwoWires<'r, 'd, W> {
-    shared: &'static Shared,
     desk: &'d Desk,
     work: Pin<&'r mut Option<W>>,
-    begin: fn(Asking, &'d Desk) -> W,
+    begin: fn(Wish, &'d Desk) -> W,
 }
 
 impl<'r, 'd, W: Future<Output = ()>> TwoWires<'r, 'd, W> {
     /// `begin` is [`work`], whose type has no name to write here, and `room` is where it lives.
-    pub const fn new(
-        shared: &'static Shared,
-        desk: &'d Desk,
-        room: Pin<&'r mut Option<W>>,
-        begin: fn(Asking, &'d Desk) -> W,
-    ) -> Self {
-        Self { shared, desk, work: room, begin }
+    pub const fn new(desk: &'d Desk, room: Pin<&'r mut Option<W>>, begin: fn(Wish, &'d Desk) -> W) -> Self {
+        Self { desk, work: room, begin }
     }
 }
 
 impl<W: Future<Output = ()>> Wires for TwoWires<'_, '_, W> {
     fn take(&mut self, takes_over: bool) -> Result<(), Taken> {
         self.rest();
-        modules::may_ask(Which::Lpuart, takes_over)?;
-        self.work.set(Some((self.begin)(Asking::new(self.shared, Which::Lpuart, "I2C"), self.desk)));
+        let wish = Ask::new(NAME, PARTS).taking_over(takes_over).lend()?;
+        self.work.set(Some((self.begin)(wish, self.desk)));
         Ok(())
     }
 
@@ -106,12 +105,12 @@ impl<W: Future<Output = ()>> Wires for TwoWires<'_, '_, W> {
         }
         loop {
             match self.desk.stage.get() {
-                Stage::Asked => {
+                Stage::Asked | Stage::Going => {
                     let Some(work) = self.work.as_mut().as_pin_mut() else {
                         return Poll::Ready(Err(NoAnswer::Nobody));
                     };
                     _ = work.poll(cx);
-                    if matches!(self.desk.stage.get(), Stage::Asked) {
+                    if !matches!(self.desk.stage.get(), Stage::Done(_)) {
                         return Poll::Pending;
                     }
                 }
@@ -144,30 +143,45 @@ impl<W: Future<Output = ()>> Wires for TwoWires<'_, '_, W> {
 
 /// Does what is on the desk, until it is dropped. That lets go of the wires in the middle of a byte too, and whoever takes
 /// them next gives a chip that still waits for the rest of it the clocks that it needs.
-pub async fn work(asking: Asking, desk: &Desk) {
-    let mut lent = asking.low_power_serial().await;
-    let header = Header::new(None, None, None, Some(&mut lent), None);
+pub async fn work(wish: Wish, desk: &Desk) {
+    let mut next = Ok(wish);
+    loop {
+        if let Ok(wish) = next
+            && let Ok(loan) = wish.await
+        {
+            select(loan.lost(), serve(&loan, desk)).await;
+            if matches!(desk.stage.get(), Stage::Going) {
+                desk.stage.set(Stage::Done(Err(NoAnswer::Nobody)));
+            }
+        }
+        Timer::after(AWAY).await;
+        next = Ask::again(NAME, PARTS);
+    }
+}
+
+async fn serve(loan: &Loan, desk: &Desk) {
     let mut chips = None;
     loop {
         // Whoever puts something there polls this too, so nobody has to be woken.
         poll_fn(|_| if matches!(desk.stage.get(), Stage::Asked) { Poll::Ready(()) } else { Poll::Pending }).await;
+        desk.stage.set(Stage::Going);
         let answer = {
             let (given, mut read) = (desk.given.read().await, desk.read.lock().await);
-            talk(&header, &mut chips, &given, &mut read[..]).await
+            talk(loan, &mut chips, &given, &mut read[..]).await
         };
         desk.stage.set(Stage::Done(answer));
     }
 }
 
 async fn talk<'h>(
-    header: &'h Header<'_>,
+    loan: &'h Loan,
     chips: &mut Option<Chips<'h>>,
     given: &Given,
     read: &mut [u8],
 ) -> Result<(), NoAnswer> {
     let open = match chips {
         Some(open) => open,
-        None => chips.insert(connect(header)?),
+        None => chips.insert(connect(loan)?),
     };
     let (gives, read) = (&given.bytes[..given.gives], &mut read[..given.reads]);
     let done = match (gives, &mut *read) {
@@ -181,14 +195,14 @@ async fn talk<'h>(
         // Somebody held a wire for too long, or still does. Opening it again looks at both.
         Err(_) => {
             *chips = None;
-            *chips = Some(connect(header)?);
+            *chips = Some(connect(loan)?);
             Err(NoAnswer::Nobody)
         }
     }
 }
 
-fn connect<'h>(header: &'h Header<'_>) -> Result<Chips<'h>, NoAnswer> {
-    Chips::new(header, HERTZ, PATIENCE).map_err(|why| match why {
+fn connect(loan: &Loan) -> Result<Chips<'_>, NoAnswer> {
+    Chips::new(loan, HERTZ, PATIENCE).map_err(|why| match why {
         NoBus::Low(_) => NoAnswer::LinesLow,
         NoBus::Refused(_) => NoAnswer::Nobody,
     })

@@ -34,6 +34,7 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
 mod ports;
 mod power;

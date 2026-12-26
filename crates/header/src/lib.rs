@@ -11,6 +11,7 @@
 //! - [`Source`] and [`Divider`] are a clock of the chip that something outside can have.
 //! - [`Factory`] and [`Scale`] turn what the converter says into volts and degrees.
 //! - [`Moment`] is a time in microseconds, from a clock that is coarse and one that goes round.
+//! - [`Lending`] is who has which [`Parts`], and who has to let go of them.
 //! - [`FiveVolts`] is when the battery feeds pin 1, for whom, and why it stopped.
 
 #![no_std]
@@ -19,8 +20,10 @@
 mod clock;
 mod ear;
 mod five_volts;
+mod lending;
 mod line;
 mod moment;
+mod parts;
 mod pin;
 mod pulses;
 mod volts;
@@ -28,8 +31,10 @@ mod volts;
 pub use clock::{Divider, Source};
 pub use ear::{Ear, Heard, Wrong};
 pub use five_volts::{Do, FiveVolts, Seen, Share, State, Why};
+pub use lending::{Lending, Lost, Manner};
 pub use line::{Line, Parity, Registers, Stop, Unfit};
 pub use moment::Moment;
+pub use parts::Parts;
 pub use pin::Pin;
 pub use pulses::{Beat, Pulses};
 pub use volts::{Factory, Scale};

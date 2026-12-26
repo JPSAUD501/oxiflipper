@@ -5,35 +5,26 @@ use core::task::{Context, Poll};
 use oxiflipper_header::{Line, Parity, Stop, Wrong};
 use oxiflipper_ports::{self as ports, Broken, HeardByte, SerialEar, SerialLine, StopBits, Taken, Uart};
 
-use crate::{
-    header::{
-        modules::{self, Seat},
-        serial::{Came, Which},
-    },
-    shared::Shared,
+use crate::header::{
+    owner::Ask,
+    serial::{Came, Seat, Which},
 };
 
-/// One of the serial ports, for a job. It works beside any radio.
+/// One of the serial ports, for a job. It works beside any radio. When somebody takes the port away the line is quiet for the
+/// job, until it is free again.
+#[derive(Default)]
 pub struct Ear {
-    shared: &'static Shared,
     seat: Option<Seat>,
-}
-
-impl Ear {
-    pub const fn new(shared: &'static Shared) -> Self {
-        Self { shared, seat: None }
-    }
 }
 
 impl SerialEar for Ear {
     fn begin(&mut self, line: &SerialLine, takes_over: bool) -> Result<(), Taken> {
         self.rest();
         let port = which(line.uart);
-        modules::may_ask(port, takes_over)?;
-        let mut seat = Seat::new(self.shared, port, format(line), "UART");
+        let wish = Ask::new(NAME, port.parts()).taking_over(takes_over).lend()?;
+        let seat = self.seat.insert(Seat::new(wish, port, format(line), NAME));
         // So that it hears from here on when the port is free, and not from the first time that somebody asks.
         seat.own(None);
-        self.seat = Some(seat);
         Ok(())
     }
 
@@ -58,6 +49,9 @@ impl SerialEar for Ear {
         self.seat = None;
     }
 }
+
+/// For whoever wants the port meanwhile. It is what the case and every tool call it, in both languages.
+const NAME: &str = "UART";
 
 const fn which(uart: Uart) -> Which {
     match uart {

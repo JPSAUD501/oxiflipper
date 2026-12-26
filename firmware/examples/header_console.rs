@@ -80,6 +80,7 @@ mod light;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
 #[path = "../src/ports/mod.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod ports;
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -127,6 +128,7 @@ use header::{
     edges::{Change, Edges, Watch},
     five_volts, modules,
     one_wire::{Answerer, Answers, Asks, Presence},
+    owner::{Ask, Brings, Loan, Parts},
     pulses::Beats,
     serial::{Came, Hears, Port, Speaks, Which},
     wires::{Chip, Chips},
@@ -202,8 +204,9 @@ async fn console(shared: &'static Shared) {
     let mut lines = Lines::new();
     loop {
         let away = {
-            let mut lent = modules::serial(shared, "the console").await;
-            let header = Header::new(None, None, Some(&mut lent), None, None);
+            // A module may be there, and this is the only way to talk to the console.
+            let ask = Ask::new("console", Parts::SERIAL).taking_over(true);
+            let header = lend(ask).await;
             let away = {
                 let mut port = defmt::unwrap!(Port::new(&header, Which::Usart, Line::at(115_200)).ok());
                 say!(port.speaks, "ready");
@@ -225,6 +228,22 @@ async fn console(shared: &'static Shared) {
         }
     }
 }
+
+async fn lend(ask: Ask) -> Loan {
+    defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok())
+}
+
+/// All that one line may need.
+const REST: Parts = Parts::LOW_POWER_SERIAL
+    .and(Parts::pins([Pin::A7, Pin::A6, Pin::A4, Pin::B3, Pin::B2, Pin::C3, Pin::Swc, Pin::Sio]))
+    .and(Parts::pins([Pin::OneWire]))
+    .and(Parts::CONVERTER)
+    .and(Parts::LOW_POWER_TIMER_2)
+    .and(Parts::I2C)
+    .and(Parts::CHANGES)
+    .and(Parts::line(0))
+    .and(Parts::line(1))
+    .and(Parts::line(4));
 
 /// Why the console lets go of TX and RX.
 enum Away {
@@ -288,11 +307,8 @@ async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -
                     return core::future::pending().await;
                 }
                 let mut bench = shared.bench.take().await;
-                let mut pins = shared.header.take().await;
-                let mut low_power = modules::low_power_serial(shared, "a test").await;
-                let mut probe = shared.probe.take().await;
-                let header =
-                    Header::new(Some(&mut bench), Some(&mut pins), None, Some(&mut low_power), Some(&mut probe));
+                let loan = lend(Ask::new("console", REST).taking_over(true)).await;
+                let header = loan.with(Brings::bench(&mut bench));
                 if let Err(why) = act(&header, &line, &mut port.speaks).await {
                     say!(port.speaks, "no: {why}");
                 }
@@ -625,7 +641,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
         }
         // Says what it hears, and says it back once there is a `!` in it.
         "ear" => {
-            let mut ear = ports::serial_ear::Ear::new(shared);
+            let mut ear = ports::serial_ear::Ear::default();
             let line = second(number(words.next()));
             let mut listening = SerialListening::begin(&mut ear, &line, words.next() == Some("over")).map_err(taken)?;
             say!(speaks, "listens");
@@ -644,9 +660,50 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
                 }
             }
         }
+        // Another one that asks hears who has it, and one that takes over has it for a second.
+        "lose" => {
+            let line = second(115_200);
+            let mut ear = ports::serial_ear::Ear::default();
+            let mut listening = SerialListening::begin(&mut ear, &line, false).map_err(taken)?;
+            say!(speaks, "listens");
+            let heard = Cell::new(0);
+            let hears = async {
+                let mut bytes = [0; 128];
+                loop {
+                    if let HeardByte::Bytes(count) = listening.hear(&mut bytes).await {
+                        let refused = ports::serial_ear::Ear::default().begin(&line, false).err().map(taken);
+                        say!(speaks, "{}, {}", bytes[..count].escape_ascii(), refused.unwrap_or_default());
+                        heard.set(heard.get() + 1);
+                    }
+                }
+            };
+            select(hears, once_heard(&heard, |by| Ask::new(by, Parts::LOW_POWER_SERIAL).taking_over(true))).await;
+        }
+        "lose-chip" => {
+            let desk = ports::wires::Desk::new();
+            let room = pin!(None);
+            let mut wires = ports::wires::TwoWires::new(&desk, room, ports::wires::work);
+            let mut bus = Bus::take(&mut wires, false).map_err(taken)?;
+            let read = Cell::new(0);
+            let reads = async {
+                let mut last = embassy_time::Instant::now();
+                loop {
+                    let mut bytes = [0; 2];
+                    // Until the job asks again it does not notice that it lost them.
+                    let done = bus.read(0x30, &[5], &mut bytes).await;
+                    if last.elapsed() > Duration::from_millis(900) {
+                        break say!(speaks, "back, {done:?} {:02x}", bytes[0]);
+                    }
+                    last = embassy_time::Instant::now();
+                    read.set(read.get() + 1);
+                    Timer::after_millis(5).await;
+                }
+            };
+            select(reads, once_heard(&read, |by| Ask::new(by, Parts::pin(Pin::C0)).taking_over(true))).await;
+        }
         // Lets go of the port as soon as all is sent, after one that it drops halfway.
         "send" => {
-            let mut ear = ports::serial_ear::Ear::new(shared);
+            let mut ear = ports::serial_ear::Ear::default();
             ear.begin(&second(number(words.next())), true).map_err(taken)?;
             if words.next() == Some("dropped") {
                 once(poll_fn(|context| ear.poll_send(context, b"dropped "))).await;
@@ -663,8 +720,8 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
         // its pins for a second.
         "gps" => {
             let mut bench = shared.bench.take().await;
-            let mut pins = shared.header.take().await;
-            let header = Header::new(Some(&mut bench), Some(&mut pins), None, None, None);
+            let loan = lend(Ask::new("radio", Parts::pins([Pin::A7, Pin::A6, Pin::B3, Pin::A4]))).await;
+            let header = loan.with(Brings::bench(&mut bench));
             let mut radio = Chip::new(&header, Pin::A4, 4_000_000, spi::MODE_0).map_err(why)?;
             let mut receiver = ports::gps::Receiver::new(shared);
             let mut gps = Receiving::new(&mut receiver, SerialPins::Pins15And16, 9_600);
@@ -693,20 +750,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
                     }
                 }
             };
-            let other = async {
-                while heard.get() == 0 {
-                    Timer::after_millis(10).await;
-                }
-                {
-                    let mut lent = modules::low_power_serial(shared, "another job").await;
-                    let header = Header::new(None, None, None, Some(&mut lent), None);
-                    let mut port = defmt::unwrap!(Port::new(&header, Which::Lpuart, Line::at(19_200)).ok());
-                    port.speaks.say(b"another job\n").await;
-                    Timer::after_secs(1).await;
-                    port.speaks.say(b"is done\n").await;
-                }
-                core::future::pending::<()>().await;
-            };
+            let other = once_heard(&heard, |by| Ask::new(by, Parts::LOW_POWER_SERIAL));
             match select(hears, other).await {
                 Either::First(done) => return done,
                 Either::Second(()) => {}
@@ -716,7 +760,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
         "chip" | "dropped" => {
             let desk = ports::wires::Desk::new();
             let room = pin!(None);
-            let mut wires = ports::wires::TwoWires::new(shared, &desk, room, ports::wires::work);
+            let mut wires = ports::wires::TwoWires::new(&desk, room, ports::wires::work);
             wires.take(words.next() == Some("over")).map_err(taken)?;
             if what == "dropped" {
                 once(poll_fn(|context| wires.poll_talk(context, 0x55, &[0], &mut [0; 32]))).await;
@@ -734,7 +778,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
         "scan" => {
             let desk = ports::wires::Desk::new();
             let room = pin!(None);
-            let mut wires = ports::wires::TwoWires::new(shared, &desk, room, ports::wires::work);
+            let mut wires = ports::wires::TwoWires::new(&desk, room, ports::wires::work);
             let mut bus = Bus::take(&mut wires, true).map_err(taken)?;
             let mut text = Text::new();
             for address in 0x08..=0x77 {
@@ -745,7 +789,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
             say!(speaks, "found{text}");
         }
         "sizes" => {
-            fn size_of_work<'d, W>(_: fn(modules::Asking, &'d ports::wires::Desk) -> W) -> usize {
+            fn size_of_work<'d, W>(_: fn(header::owner::Wish, &'d ports::wires::Desk) -> W) -> usize {
                 size_of::<W>()
             }
             say!(
@@ -760,6 +804,25 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
         _ => return Err(why("which port?")),
     }
     Ok(())
+}
+
+/// Another job, which wants what it asks for for a second, after the first one heard something.
+async fn once_heard(heard: &Cell<u32>, ask: impl FnOnce(&'static str) -> Ask) {
+    while heard.get() == 0 {
+        Timer::after_millis(10).await;
+    }
+    {
+        let loan = lend(ask("another job")).await;
+        let port = Port::new(&loan, Which::Lpuart, Line::at(19_200));
+        if let Ok(mut port) = port {
+            port.speaks.say(b"another job\n").await;
+            Timer::after_secs(1).await;
+            port.speaks.say(b"is done\n").await;
+        } else {
+            Timer::after_secs(1).await;
+        }
+    }
+    core::future::pending().await
 }
 
 /// What is said here goes over a wire that somebody plugged in for this trial.
