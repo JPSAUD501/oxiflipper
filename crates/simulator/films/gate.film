@@ -1,0 +1,8 @@
+# A gate opens, from the favorites: OK goes down, and the code goes out for as long as it is held.
+wait 600
+press ok
+wait 1500
+hold ok 1200
+wait 1500
+press back
+wait 1200
