@@ -158,6 +158,8 @@ struct Talk {
     question: Option<Question>,
     /// What was typed after the command that starts a session.
     rest: Rest,
+    /// What came since then. It is not in [`Console::go`], which is dropped when the program leaves.
+    came: Rest<PACKET>,
     has_card: bool,
 }
 
@@ -222,6 +224,7 @@ impl Console {
             session: None,
             question: None,
             rest: Rest::EMPTY,
+            came: Rest::EMPTY,
             has_card: false,
         };
         Self {
@@ -359,6 +362,7 @@ impl Console {
             select(left, self.go(&mut talk)).await;
             if talk.session.is_none() {
                 // A script types its last command and leaves.
+                talk.shell.feed(talk.came.left());
                 let mut packet = [0; PACKET];
                 while let Ok(count) = self.came.try_read(&mut packet) {
                     talk.shell.feed(&packet[..count]);
@@ -372,13 +376,12 @@ impl Console {
 
     /// The session, until the device is to turn off or to start again.
     async fn go(&self, talk: &mut Talk) {
-        let mut came = Rest::<PACKET>::EMPTY;
         let mut said = Rest::<PACKET>::EMPTY;
         loop {
             // A session with much to do leaves room for the others.
             yield_now().await;
             self.hear_the_person(talk).await;
-            let mut has_moved = talk.feed(&mut came);
+            let mut has_moved = talk.feed();
             self.show(talk);
             let round = match select(talk.work(), self.stopped.wait()).await {
                 Either::First(round) => round,
@@ -406,6 +409,7 @@ impl Console {
                 continue;
             }
 
+            let has_session = talk.session.is_some();
             let has_room = async {
                 match said.is_empty() {
                     true => pending().await,
@@ -413,8 +417,8 @@ impl Console {
                 }
             };
             let more = async {
-                match came.is_empty() {
-                    true => self.came.read(&mut came.bytes).await,
+                match talk.came.is_empty() {
+                    true => self.came.read(&mut talk.came.bytes).await,
                     false => pending().await,
                 }
             };
@@ -426,15 +430,15 @@ impl Console {
                 }
             };
             let drawn = async {
-                match talk.session {
-                    Some(_) => display::drawn().await,
-                    None => pending().await,
+                match has_session {
+                    true => display::drawn().await,
+                    false => pending().await,
                 }
             };
             // Back has nothing to drop now, and is looked at in the next round.
             match select4(has_room, more, select3(time, self.news.wait(), self.stopped.wait()), drawn).await {
                 Either4::First(count) => said.at += count,
-                Either4::Second(count) => (came.at, came.end) = (0, count),
+                Either4::Second(count) => (talk.came.at, talk.came.end) = (0, count),
                 Either4::Third(Either3::Third(())) => talk.stop(),
                 Either4::Third(_) => {}
                 Either4::Fourth(()) => talk.link.drawn(),
@@ -504,7 +508,8 @@ impl Role for Console {
 
 impl Talk {
     /// Gives what came to the shell or to the session. Says whether that did something.
-    fn feed(&mut self, came: &mut Rest<PACKET>) -> bool {
+    fn feed(&mut self) -> bool {
+        let came = &mut self.came;
         let Some(id) = self.session else {
             let count = self.shell.feed(came.left());
             came.at += count;
@@ -657,7 +662,7 @@ impl Talk {
         self.follow_orders().await;
         while self.messages.work(self.link, &mut self.own, &mut self.files).await {}
         self.session = None;
-        self.rest = Rest::EMPTY;
+        (self.rest, self.came) = (Rest::EMPTY, Rest::EMPTY);
         self.shell.session_ended();
         // A line that was typed before its program left can still turn the device off.
         self.shell.close(self.commands, millis()).await;
