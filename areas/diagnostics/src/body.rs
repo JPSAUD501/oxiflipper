@@ -413,7 +413,7 @@ impl Page for Sound {
                 _ => words,
             }));
             show(match at {
-                0 => Row::new(sight.say(Both("Test tune", "Música teste")), act).detail(Detail::Chosen(is_playing)),
+                0 => Row::new(sight.say(Both("Test tune", "Música")), act).detail(Detail::Chosen(is_playing)),
                 1 => Row::new(sight.say(Both("Tone", "Tom")), act).detail(Detail::Choice(tone.as_str().into())),
                 2 => {
                     let detail = if is_playing { Detail::Chosen(true) } else { Detail::More };

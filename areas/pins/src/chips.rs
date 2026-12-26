@@ -25,8 +25,8 @@ const PORT: Both = Both("Port", "Porta");
 const ENERGY: Both = Both("Power", "Energia");
 const AUDIO: Both = Both("Audio", "Áudio");
 
-const NO_ANSWER: Both = Both("No answer", "Não responde");
-const UNKNOWN: Both = Both("Unknown", "Desconhecido");
+const NO_ANSWER: Both = Both("No answer", "Sumiu");
+const UNKNOWN: Both = Both("Unknown", "Sem nome");
 const LOOKING_FOR: Both = Both("Looking for chips", "Procurando chips");
 const LINES_LOW: Both = Both("The lines are low", "Linhas em nível baixo");
 const CHECK_POWER: Both = Both("Check the power and the ground", "Confira a energia e o terra");

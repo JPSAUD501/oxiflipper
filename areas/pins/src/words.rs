@@ -20,7 +20,8 @@ pub(crate) const LOW: Both = Both("Low", "Baixo");
 pub(crate) const WAVE: Both = Both("Wave", "Onda");
 pub(crate) const VOLTAGE: Both = Both("Voltage", "Tensão");
 pub(crate) const SPEED: Both = Both("Speed", "Velocidade");
-pub(crate) const OTHER_SPEED: Both = Both("Other speed", "Outro valor");
+/// Under [`SPEED`]. It has to leave room for its mark when the device is upright.
+pub(crate) const OTHER_SPEED: Both = Both("Type one", "Digitar uma");
 pub(crate) const NONE: Both = Both("None", "Nenhum");
 pub(crate) const PARITY: Both = Both("Parity", "Paridade");
 pub(crate) const RIGHT: Both = Both("Right", "Correta");

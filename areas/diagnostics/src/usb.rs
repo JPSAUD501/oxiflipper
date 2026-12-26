@@ -155,7 +155,7 @@ impl Page for Usb {
                     let change = Action::press(sight.say(common::CHANGE)).commits();
                     Row::new(sight.say(Both("Connected", "Conectado")), change).detail(Detail::Switch(now.is_connected))
                 }
-                UsbRow::StartAgain => Row::of(Action::press(sight.say(Both("Plug in again", "Reconectar"))).commits()),
+                UsbRow::StartAgain => Row::of(Action::press(sight.say(Both("Reconnect", "Reconectar"))).commits()),
                 UsbRow::Role(at) => {
                     let is_it = has_role && ROLES[at].1 == now.role;
                     Row::new(sight.say(ROLES[at].0), using).detail(Detail::Chosen(is_it))
