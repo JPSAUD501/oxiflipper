@@ -2,9 +2,9 @@
 
 //! The bits of a signal that no protocol knows. This follows Momentum's `bin_raw.c`, which is by Skorpionm.
 
-use oxiflipper_stays::Stays;
 use oxiflipper_files::{Data, Fault, Line};
 use oxiflipper_signal::{Encoder, Level, Pulse};
+use oxiflipper_stays::Stays;
 
 use crate::Strength;
 

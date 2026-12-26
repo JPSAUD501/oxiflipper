@@ -7,9 +7,8 @@ pub use oxiflipper_ports::{
     Bridge, Broken, Computer, Fault, Holder, ModuleEnd, Passed, Pin, PinSet, Pull, SerialLine, Supply, Taken, Uart, Use,
 };
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::Needs;
-use oxiflipper_ui::Stays;
 use oxiflipper_ui::options::{Rgb, Value};
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::{door::Code, options::TvColor, sfp::Module};
 

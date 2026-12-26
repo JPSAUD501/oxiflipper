@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What a paired agent asks for here. What takes a while is a screen that does it, as with every area: see
-//! [`Settings::for_program`]. A setting and an alarm have their answer at once: see [`answer`].
+//! [`Settings::ask_for`]. A setting and an alarm have their answer at once: see [`answer`].
 
-use oxiflipper_ui::Stays;
 use core::fmt::Write as _;
 
 use oxiflipper_design::Text;
@@ -16,7 +15,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    App, Options as _, Settings as Device, Shell, Unchanged,
+    App, Options as _, Settings as Device, Shell, Stays, Unchanged,
     options::{Counts, Kind, LONGEST, Setting, Unset},
     settings::{Alarm, Alarms, Days},
 };
@@ -72,7 +71,7 @@ const fn state_of(card: &CardIs) -> Option<CardReadResultState> {
 
 impl Settings {
     /// The screen that does what a program asked for.
-    pub(crate) fn for_program(request: &Request<'_>, settings: &Device) -> Result<Self, ProblemCode> {
+    pub(crate) fn ask_for(&mut self, request: &Request<'_>, settings: &Device) -> Result<(), ProblemCode> {
         let on_card = |item| Screen::List(Page::Card, item);
         let (screen, work) = match request {
             Request::BatteryRead => (Screen::Battery(<_>::default()), Work::Read(Topic::Power)),
@@ -96,9 +95,9 @@ impl Settings {
             revision: Text::default(),
             speeds: Default::default(),
         };
-        let mut area = Self::new(screen);
-        (area.doing, area.wanted, area.alarms) = (Some(work), Some(wanted), settings.alarms);
-        Ok(area)
+        (self.screen, self.doing) = (screen, Some(work));
+        (self.wanted, self.alarms) = (Some(wanted), settings.alarms);
+        Ok(())
     }
 
     pub(crate) fn job_found(&self) -> JobFound<'_> {

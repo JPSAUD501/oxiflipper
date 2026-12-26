@@ -3,8 +3,8 @@
 //! A tune as a text, in RTTTL: "Test:d=8,o=5,b=120:c,e,g,2c6". It comes letter by letter, so a file of any length can be
 //! played, and a mistake says where it is.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
+use oxiflipper_ui::Stays;
 
 /// What the device plays by itself: up a scale, and a chord.
 pub const TEST: &str = "Test:d=8,o=5,b=140:c,d,e,f,g,a,b,4c6,p,c,e,g,2c6";

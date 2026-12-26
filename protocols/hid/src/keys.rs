@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::num::{NonZeroU8, NonZeroU16};
 use core::ops::{BitOr, BitOrAssign};
+use oxiflipper_stays::Stays;
 
 /// A key by its place on a keyboard. Which letter comes out is up to the layout that the computer is set to.
 ///

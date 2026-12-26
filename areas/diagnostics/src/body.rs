@@ -2,7 +2,6 @@
 
 //! What a person can see, hear and feel of the device: its keys, its light, its motor, its speaker and its battery.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Axis, Content, Detail, Icon, Key, Line, List, Name, Pad, Row, Side, Signal, Text, Touch, View, step,
 };
@@ -11,7 +10,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, KeysFollowResult, KeysFollowResultKey, KeysFollowResultPressed, SoundPlayResult,
 };
 use oxiflipper_ui::{
-    Answer, Around, Both, Change, Errand, Kinds, Nature, Pick, Returned, Route, Settings, Shown, Sight, Title,
+    Answer, Around, Both, Change, Errand, Kinds, Nature, Pick, Returned, Route, Settings, Shown, Sight, Stays, Title,
     words::common,
 };
 

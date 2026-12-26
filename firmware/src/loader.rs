@@ -1,17 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Puts our own code from a file into memory, and lets it go again. `oxiflipper_modules` checks it. Here is what only the
-//! chip knows: where the memory is, and how to jump there.
+//! Puts our own code from a file into memory, and lets it go again. `oxiflipper_modules` checks it. Here is how to jump
+//! there.
 
-use core::{
-    alloc::Layout,
-    cell::RefCell,
-    marker::PhantomData,
-    ops::Range,
-    panic::Location,
-    ptr::{self, NonNull},
-    sync::atomic::{AtomicBool, Ordering},
-};
+use core::{alloc::Layout, marker::PhantomData, panic::Location, ptr::NonNull};
 
 use cortex_m::asm;
 use oxiflipper_firmware_modules::{
@@ -19,28 +11,9 @@ use oxiflipper_firmware_modules::{
     entry::{Entry, Head},
     ports::Ports,
 };
-use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal, Shelf, read};
+use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal, read};
 
-/// How many things can be there at once. A script has the most: Momentum's own examples load up to 14 modules.
-const MOST: usize = 32;
-
-unsafe extern "C" {
-    // memory.x says where they are. Only their addresses mean something.
-    static _arena_start: u8;
-    static _arena_end: u8;
-}
-
-/// The memory for what is not always there: modules, and what an open area holds.
-pub struct Arena {
-    start: NonNull<u8>,
-    shelf: RefCell<Shelf<MOST>>,
-}
-
-/// A piece of the arena, and nobody else's until it is dropped.
-pub struct Block<'a> {
-    arena: &'a Arena,
-    range: Range<usize>,
-}
+use crate::arena::{Arena, Block};
 
 /// Code of this build, checked and ready to run.
 pub struct Module<'a>(Block<'a>);
@@ -56,27 +29,6 @@ pub struct Open<'a, 'p, C> {
 }
 
 impl Arena {
-    /// It can only be had once.
-    pub fn take() -> Option<Self> {
-        static IS_TAKEN: AtomicBool = AtomicBool::new(false);
-        let (start, end) = ((&raw const _arena_start).addr(), (&raw const _arena_end).addr());
-        // It is no part of the program, so the compiler knows of nothing that is there.
-        let start = NonNull::new(ptr::with_exposed_provenance_mut(start))?;
-        let is_first = !IS_TAKEN.swap(true, Ordering::Relaxed);
-        is_first.then(|| Self { start, shelf: RefCell::new(Shelf::new(start.addr().get()..end)) })
-    }
-
-    /// None when there is no gap for it.
-    pub fn block(&self, layout: Layout) -> Option<Block<'_>> {
-        let range = self.shelf.borrow_mut().take(layout.size(), layout.align())?;
-        Some(Block { arena: self, range })
-    }
-
-    /// In bytes, all together.
-    pub fn free(&self) -> usize {
-        self.shelf.borrow().free()
-    }
-
     /// Reads a module of this build. Whatever is wrong with the file, nothing of it runs and the memory is free again.
     pub async fn load<B: Bytes>(
         &self,
@@ -96,26 +48,6 @@ impl Arena {
     }
 }
 
-impl Block<'_> {
-    pub fn start(&self) -> NonNull<u8> {
-        let start = self.arena.start;
-        // SAFETY: the shelf only gives out what is in the arena.
-        unsafe { start.add(self.range.start - start.addr().get()) }
-    }
-
-    fn bytes(&mut self) -> &mut [u8] {
-        // SAFETY: only this has the range. The arena is outside of the program, so what is there before anyone writes it is
-        // some number, and never undefined.
-        unsafe { NonNull::slice_from_raw_parts(self.start(), self.range.len()).as_mut() }
-    }
-}
-
-impl Drop for Block<'_> {
-    fn drop(&mut self) {
-        self.arena.shelf.borrow_mut().give_back(&self.range);
-    }
-}
-
 impl<'a> Module<'a> {
     pub fn start(&self) -> NonNull<u8> {
         self.0.start()
@@ -129,7 +61,7 @@ impl<'a> Module<'a> {
         let head = unsafe { self.start().cast::<Head>().as_ref() };
         head.tell_panics_to(panicked);
         let entry = head.entry;
-        let arena = self.0.arena;
+        let arena = self.0.arena();
         Open::new(arena, entry, self, ports)
     }
 }

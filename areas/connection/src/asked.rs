@@ -2,17 +2,14 @@
 
 //! What a program asks of this area: to forget somebody, once the person said yes.
 
-use oxiflipper_ui::Stays;
-use oxiflipper_design::{
-    Action, Content, Icon, Line, Message, Name, Picture, Question, Signal, Text, Touch, View, step,
-};
+use oxiflipper_design::{Content, Icon, Message, Name, Picture, Signal, Text, View};
 use oxiflipper_ports::{PEER_NAME, Which};
 use oxiflipper_protocol::oxi::{ConnectionForget, JobFound, ProblemCode};
-use oxiflipper_ui::{Answer, Both, Change, End, Ending, Language, Nature, Says, Shown, words::common};
+use oxiflipper_ui::{Both, Change, End, Ending, Language, Nature, Says, Shown, Stays, words::common};
 
 use crate::{
     Next, Work,
-    words::{COMPUTER, CONNECTION, FORGETTING, KEEP, name_or},
+    words::{COMPUTER, CONNECTION, FORGETTING, name_or},
 };
 
 const FORGOTTEN: Both = Both("Forgotten", "Esquecido");

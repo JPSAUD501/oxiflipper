@@ -2,8 +2,8 @@
 
 //! What the screens keep of what was found: the names of the themes, and the files that were left out.
 
-use oxiflipper_ui::Stays;
 use core::fmt::Write as _;
+use oxiflipper_ui::Stays;
 
 use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::{LookCheckResult, LookCheckResultLeft, LookThemesResult, LookThemesResultTheme};

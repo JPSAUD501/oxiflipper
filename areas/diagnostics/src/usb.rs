@@ -3,14 +3,13 @@
 //! What a computer finds on the cable. What is changed here holds only while the screen is open, and goes back at the
 //! first Back.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Key, List, Name, Question, Row, Scroll, Signal, Text, Touch, View,
     step,
 };
 use oxiflipper_ports::bench::{Holder, Look, Plug, Role};
 use oxiflipper_protocol::oxi::{CardFollowResult, JobFound, ProblemCode, UsbLookResult, UsbRole, UsbSet, UsbSetResult};
-use oxiflipper_ui::{Around, Both, Change, Nature, Route, Shown, Sight, words::common};
+use oxiflipper_ui::{Around, Both, Change, Nature, Route, Shown, Sight, Stays, words::common};
 
 use crate::{
     Give, Options, Place, Screen, What,

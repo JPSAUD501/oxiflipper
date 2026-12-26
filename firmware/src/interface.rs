@@ -12,11 +12,13 @@ use oxiflipper_parts::{
 use oxiflipper_ui::{Condition, Ending, SdCard, Settings, Shell, Told, oxi::ProblemCode};
 
 use crate::{
+    arena::Arena,
     display::{self, Display},
     feedback,
     keys::{self, Keys},
     light::{self, Wish},
     power,
+    rooms::Rooms,
     shared::DisplayAndCard,
     trial,
     turns::Turns,
@@ -30,7 +32,8 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
     let settings = Settings { sound: Some(true), ..Settings::default() };
-    let mut shell = Shell::new(System::default(), settings);
+    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let mut shell = Shell::new(System::new(Rooms(arena)), settings);
     shell.condition = Some(condition(None));
     // Nothing reads it yet.
     shell.sd_card(SdCard::Missing);

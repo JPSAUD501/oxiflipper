@@ -6,9 +6,9 @@
 //! The file is a [`Header`], and then blocks, each with a [`Block`] before what it has. Icons have the name that Momentum
 //! gives them, so a firmware with other icons reads the same file.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_packs::Flaw;
 use oxiflipper_protocol::oxi::LookCheckResultWhy;
+use oxiflipper_ui::Stays;
 
 /// The prepared file, in the folder of the theme. Its name keeps it out of the lists of a person.
 pub const PREPARED: &str = ".oxi.theme";

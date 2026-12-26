@@ -9,7 +9,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestoreResult, SettingsSaveResult, UpdateCheckResult,
@@ -17,7 +16,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Language, Nature, NoOptions, Says, SdCard,
-    Shown, Sight, Spot, Step, To, Told,
+    Shown, Sight, Spot, Stays, Step, To, Told,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 
@@ -284,6 +283,12 @@ enum Item {
     Help,
 }
 
+impl Default for Update {
+    fn default() -> Self {
+        Self::new(Screen::Look { for_versions: false }, true)
+    }
+}
+
 impl Update {
     fn new(screen: Screen, is_whole: bool) -> Self {
         Self {
@@ -305,9 +310,8 @@ impl Update {
     }
 
     /// For a package that is not read yet.
-    fn about(place: Place, screen: Screen) -> Self {
-        let chosen = Package { place, name: Text::default(), has_news: false, radios: None, wrong: None };
-        Self { chosen: Some(chosen), ..Self::new(screen, false) }
+    fn is_about(&mut self, place: Place) {
+        self.chosen = Some(Package { place, name: Text::default(), has_news: false, radios: None, wrong: None });
     }
 
     fn items(&self) -> impl Iterator<Item = Item> {
@@ -818,10 +822,14 @@ impl Area for Update {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-        let screen = match to {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+        self.is_whole = false;
+        self.screen = match to {
             To::Screen(At { entry, .. }) => match entry {
-                "" => return Some(Self::new(Screen::Look { for_versions: false }, true)),
+                "" => {
+                    self.is_whole = true;
+                    Screen::Look { for_versions: false }
+                }
                 "versions" => Screen::Look { for_versions: true },
                 "backup" => Screen::backups(),
                 "repair" => Screen::Repair,
@@ -830,10 +838,13 @@ impl Area for Update {
                 "help" => Screen::Help { scroll: Scroll::default() },
                 _ => return None,
             },
-            To::File(path) => return Some(Self::about(place(path)?, Screen::Describe)),
+            To::File(path) => {
+                self.is_about(place(path)?);
+                Screen::Describe
+            }
             To::Use(_) | To::Errand(_) => return None,
         };
-        Some(Self::new(screen, false))
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -979,29 +990,33 @@ impl Area for Update {
         false
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         let place = |path| place(path).ok_or(ProblemCode::Invalid);
-        let update = match request {
-            Request::UpdateList(asked) => Self {
-                newest: packages::version(asked.newest),
-                ..Self::new(Screen::Look { for_versions: false }, true)
-            },
-            Request::UpdateCheck(asked) => Self::about(place(asked.path)?, Screen::Check { percent: 0 }),
+        self.is_whole = false;
+        self.screen = match request {
+            Request::UpdateList(asked) => {
+                (self.newest, self.is_whole) = (packages::version(asked.newest), true);
+                Screen::Look { for_versions: false }
+            }
+            Request::UpdateCheck(asked) => {
+                self.is_about(place(asked.path)?);
+                Screen::Check { percent: 0 }
+            }
             Request::UpdateInstall(asked) => {
-                let may_be_unsigned = asked.may_be_unsigned;
-                Self::about(place(asked.path)?, Screen::Copy { percent: 0, may_be_unsigned })
+                self.is_about(place(asked.path)?);
+                Screen::Copy { percent: 0, may_be_unsigned: asked.may_be_unsigned }
             }
-            Request::UpdateRepair(asked) => Self::new(Screen::repairing(asked.replaces_changed), false),
-            Request::UpdateLast => Self::new(Screen::Ending { is_new: false }, false),
+            Request::UpdateRepair(asked) => Screen::repairing(asked.replaces_changed),
+            Request::UpdateLast => Screen::Ending { is_new: false },
             Request::SettingsSave(asked) => {
-                let to = if asked.path.is_empty() { None } else { Some(place(asked.path)?) };
-                Self::new(Screen::Save { to }, false)
+                Screen::Save { to: if asked.path.is_empty() { None } else { Some(place(asked.path)?) } }
             }
-            Request::SettingsRestore(asked) => Self::new(Screen::Restore { from: place(asked.path)? }, false),
-            Request::DeviceRecovery => Self::new(Screen::Computer, false),
+            Request::SettingsRestore(asked) => Screen::Restore { from: place(asked.path)? },
+            Request::DeviceRecovery => Screen::Computer,
             _ => return Err(ProblemCode::Unsupported),
         };
-        Ok(Self { asked: request.operation(), ..update })
+        self.asked = request.operation();
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {
