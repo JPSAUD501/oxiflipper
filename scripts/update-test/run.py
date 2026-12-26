@@ -9,6 +9,12 @@ What it looks at is the flash, the light, the display and the program that runs.
 and a card with a package of the new one. Both are the one of the bundle: the older one has another word on its home, and
 each has 200 KB of its own behind it, so that most pages have to be written.
 
+It also listens to what the resident part and the updater tell the two radio chips before anything else.
+
+A step that fails says what it waited for and for how long, each color of the light with the second when it came, what
+ran, what the journal and the words beside the clock had, where the chip stopped, and the last lines of the firmware's
+log. For the last two it needs the programs that `cargo bundle` left beside the package, and defmt-print in the PATH.
+
 --cuts N takes the battery out up to three times in each of N updates, at any moment (20). The seed chooses the moments.
 --momentum FOLDER is the folder of a release of Momentum, unpacked: `f7-update-mntm-012` of its .tgz. Then a device also
 goes there with our updater, and comes back with theirs. That takes some minutes.
@@ -25,15 +31,19 @@ import struct
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import zlib
 from collections import Counter
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
-from boot import EMULATOR, Failure, Line, fe_screen
+from boot import EMULATOR, RAM, RAM_SIZE, Failure, Line, fe_screen, flipperemu, in_words, logged
+from fe_cov import Elf
 
 START, PAGE, SIZE = 0x0800_0000, 4096, 1 << 20
 RESIDENT, FIRMWARE = 6 * PAGE, 8 * PAGE
@@ -42,6 +52,8 @@ WRITING, TRYING = 1, 3
 """What the journal says while the firmware is not whole, and until it said that it works."""
 ST = range(0x1FFF_0000, 0x1FFF_7000)
 OFF, BLUE, PURPLE, RED = "000000", "0000ff", "ff00ff", "ff0000"
+COLORS = {OFF: "off", BLUE: "blue", PURPLE: "purple", RED: "red", "ffffff": "white", "00ff00": "green"}
+JOURNAL = {0: "nothing to go on with", WRITING: "the firmware is not whole", 2: "files come next", TRYING: "on trial"}
 
 MODE, UPDATE = 0x10F1, 3 << 16
 """The two words beside the clock with which a firmware asks for an update."""
@@ -50,14 +62,42 @@ NOTES, IT_WORKS = 0x4000_2890, 0x0F11_0100
 SAVED, SAVED_WORDS = 4240, 4160
 """The size of what the emulator keeps while it is off, and where the words beside the clock are in it."""
 
+ORDERS = [("cc1101", "30"), ("cc1101", "022e"), ("cc1101", "39"), ("st25r3916", "c2"), ("st25r3916", "0200")]
+"""What both programs tell the radio chips. The CC1101 is reset, lets go of its data pin, and sleeps when it is let go of
+(SWRS061I). The ST25R3916 ends all that it does, and then has neither field, receiver nor oscillator (DS12484)."""
+SHORTEST = 100
+"""In ns. Neither data sheet asks for more between two edges, or between two times that a chip is selected."""
+
 TAIL = 200 << 10
 """How much each firmware has that the other one has not."""
+LINES = 12
+"""How many of the log to show."""
 PATIENCE = 300
 """How many seconds to wait for what the device does by itself. A busy computer needs that many."""
 
 
 class Wrong(Exception):
     pass
+
+
+@dataclass
+class Heard:
+    """What a radio chip heard while it was selected. The times are in ns."""
+
+    start: int
+    end: int
+    chip: str
+    lead: int
+    """From there to the first edge of the clock."""
+    shortest: int
+    """Of all the times between one thing on the wires and the next."""
+    text: str
+
+    @staticmethod
+    def read(line: str) -> "Heard":
+        start, end, chip, lead, *others, text = line.split()
+        shortest = min(int(time) for time in [lead, *others] if int(time) >= 0)
+        return Heard(int(start), int(end), chip, int(lead), shortest, text.removesuffix("+0"))
 
 
 def tool(*call: object) -> bytes:
@@ -116,13 +156,14 @@ def make_card(path: Path, megabytes: int, packages: dict[str, Path], asks_for: s
 class Flipper:
     """A device that keeps its flash and its card when it is off."""
 
-    def __init__(self, scratch: Path, flash: bytes, card: Path | None):
+    def __init__(self, scratch: Path, flash: bytes, card: Path | None, elf: Path):
         self.name = f"update-{os.getpid()}"
         self.folder = EMULATOR / "devices" / self.name
         shutil.rmtree(self.folder, ignore_errors=True)
         self.folder.mkdir(parents=True)
         self.image = self.folder / "flash.img"
         self.image.write_bytes(flash)
+        self.resident, self.elf = flash[:RESIDENT], elf
         self.saved = scratch / "saved"
         self.has_card = card is not None
         if card:
@@ -133,7 +174,11 @@ class Flipper:
     def __enter__(self) -> "Flipper":
         return self
 
-    def __exit__(self, *_: object) -> None:
+    def __exit__(self, _: object, why: BaseException | None, __: object) -> None:
+        if isinstance(why, Wrong) and self.monitor:
+            # When nothing more can be asked, what went wrong still counts.
+            with suppress(Failure, OSError):
+                why.add_note(self.tell())
         self.off()
         shutil.rmtree(self.folder, ignore_errors=True)
 
@@ -203,7 +248,7 @@ class Flipper:
                 if what():
                     return
                 time.sleep(0.02)
-        raise Wrong(f"It does not hear {key}, with the light at {self.light()}.")
+        raise Wrong(f"It was told {key} for {PATIENCE} s, and does not hear it.")
 
     def light(self) -> str:
         return self.command("qom-get /machine/led led").strip().strip('"')
@@ -219,9 +264,24 @@ class Flipper:
         line = next(line for line in self.command("info registers").splitlines() if "R15=" in line)
         return int(line.split("R15=")[1].split()[0], 16)
 
+    def is_in_recovery(self) -> bool:
+        return self.light() == BLUE and self.runs() - START < RESIDENT and self.flash()[:RESIDENT] == self.resident
+
+    def notes(self) -> int:
+        return int(self.command(f"xp /1wx {NOTES:#x}").split(":")[1].split()[0], 16)
+
     def says_that_it_works(self) -> bool:
-        said = self.command(f"xp /1wx {NOTES:#x}").split(":")[1]
-        return int(said.split()[0], 16) == IT_WORKS
+        return self.notes() == IT_WORKS
+
+    def part(self, name: str, what: str) -> str:
+        return self.command(f"qom-get /machine/{name} {what}").strip().strip('"')
+
+    def heard(self) -> list[Heard]:
+        """What the radio chips heard on pins that a program moved by hand, since the emulator started."""
+        said = self.part("radio-wires", "heard")
+        if said.startswith("Error"):
+            raise Wrong(f"The emulator has not all of scripts/emulator/patches: {said}")
+        return [Heard.read(line) for line in said.split(";") if line]
 
     def flash(self) -> bytes:
         return self.image.read_bytes()
@@ -235,25 +295,69 @@ class Flipper:
                 newest = max(newest, (struct.unpack_from("<I", slot, 504)[0], slot[4]))
         return newest[1]
 
-    def until(self, what: Callable[[], bool], seconds: float) -> list[str]:
+    def tell(self) -> str:
+        """All that can be known about what it does now."""
+        assert self.monitor
+        at, notes, journal, light = self.runs(), self.notes(), self.journal(), self.light()
+        if START <= at < START + RESIDENT:
+            runs = "the resident part"
+        elif START + FIRMWARE <= at < START + SIZE:
+            runs = "the firmware"
+        elif RAM <= at < RAM + RAM_SIZE:
+            runs = "a program in the memory, as the updater is"
+        else:
+            runs = "ST's bootloader" if at in ST else "something else"
+        works = "said" if notes & 0x100 else "did not say"
+        is_told = notes >> 16 == IT_WORKS >> 16
+        lines = [
+            f"light:   {COLORS.get(light, light)}",
+            f"runs:    {runs}, at {at:#010x}",
+            f"journal: {JOURNAL.get(journal, journal)}",
+            f"trial:   {f'started {notes & 0xFF} times, and {works} that it works' if is_told else 'nothing is counted'}",
+        ]
+        copy = self.folder / "ram"
+        self.command(f'pmemsave {RAM} {RAM_SIZE} "{copy}"')
+        kept = logged(copy.read_bytes())
+        if fault := flipperemu.cpu_fault(self.monitor):
+            if self.elf.exists():
+                # The launcher only looks for names in a program that has all of the flash, and ours shares it.
+                program = Elf(self.elf)
+                flipperemu.PLACES[self.name] = [program, program.functions(), None]
+            place = flipperemu.fault_text(flipperemu.fault_named(flipperemu.Device(self.name), fault, lines=True))
+            lines.append(f"fault:   {fault['count']}, and the last was {place}")
+        if not kept:
+            lines.append("log:     nothing")
+        elif not self.elf.exists() or (said := in_words(kept, self.elf)) is None:
+            lines.append(f"log:     there is one. To tell it takes defmt-print in the PATH, and {self.elf}")
+        else:
+            lines += ["log:", *(f"    {line}" for line in said.splitlines()[-LINES:] or ["nothing whole"])]
+        return "\n".join(lines)
+
+    def until(self, what: str, has_come: Callable[[], bool], seconds: float = PATIENCE) -> list[str]:
         """The colors of its light until then, in their order."""
-        colors, end = list[str](), time.monotonic() + seconds
-        while not what():
-            if time.monotonic() > end:
-                raise Wrong(f"It waits for something that does not come, with the light at {colors}.")
-            color = self.light()
-            if colors[-1:] != [color]:
-                colors.append(color)
+        colors, start = list[tuple[str, float]](), time.monotonic()
+        while not has_come():
+            passed, color = time.monotonic() - start, self.light()
+            if not colors or colors[-1][0] != color:
+                colors.append((color, passed))
+            # Nothing comes after the recovery until somebody presses a key.
+            is_stuck = len(colors) > 1 and self.is_in_recovery() and not has_come()
+            if passed > seconds or is_stuck:
+                seen = ", ".join(f"{COLORS.get(color, color)} at {when:.1f} s" for color, when in colors)
+                why = "it is in the recovery" if is_stuck else "it did not come"
+                raise Wrong(f"It waited {passed:.1f} s for {what}, and {why}. Its light: {seen}.")
             time.sleep(0.02)
-        return colors
+        return [color for color, _ in colors]
 
     def waits(self) -> None:
-        self.until(lambda: self.light() == BLUE, PATIENCE)
+        self.until("the blue light", lambda: self.light() == BLUE)
 
 
 class Walk:
     def __init__(self, bundle: Path, scratch: Path):
         self.bundle, self.scratch = scratch / "package", scratch
+        # The older firmware differs in the letters of one text, so this one is good for both.
+        self.elf = bundle.absolute().parent / "build/thumbv7em-none-eabihf/release/oxiflipper"
         grow(bundle, self.bundle, random.randbytes(TAIL))
         package = pieces(self.bundle)
         ((at, image),) = package
@@ -271,7 +375,7 @@ class Walk:
 
     def flipper(self, flash: bytes, card: bool = True) -> Flipper:
         shutil.copy(self.card, self.used)
-        return Flipper(self.scratch, flash, self.used if card else None)
+        return Flipper(self.scratch, flash, self.used if card else None, self.elf)
 
     def has(self, flipper: Flipper, firmware: bytes) -> bool:
         flash = flipper.flash()
@@ -281,6 +385,10 @@ class Walk:
     def is_home(self, flipper: Flipper, firmware: bytes) -> bool:
         return self.has(flipper, firmware) and FIRMWARE <= flipper.runs() - START < self.end and any(flipper.screen())
 
+    def until_home(self, flipper: Flipper, firmware: bytes, seconds: float = PATIENCE) -> list[str]:
+        which = "new" if firmware is self.new else "older"
+        return flipper.until(f"the home of the {which} firmware", lambda: self.is_home(flipper, firmware), seconds)
+
     def last(self) -> str:
         return tool("mtype", "-i", self.used, "::update/.last").decode()
 
@@ -289,17 +397,50 @@ class Walk:
         with self.flipper(self.old) as flipper:
             flipper.on(asks=True)
             start = time.monotonic()
-            colors = flipper.until(lambda: self.is_home(flipper, self.new), PATIENCE)
+            colors = self.until_home(flipper, self.new)
             self.takes = time.monotonic() - start
             if PURPLE not in colors or flipper.journal() != TRYING or "Result: done" not in self.last():
                 raise Wrong(f"{colors}, {flipper.journal()}\n{self.last()}")
             rest = -(-self.end // PAGE) * PAGE
             if flipper.flash()[rest:] != self.old[rest:]:
                 raise Wrong("Something after the firmware was written.")
+            if self.rounds(flipper) < 3:
+                raise Wrong("The resident part, the updater and the resident part again did not all stop the radios.")
             # It says that it works, and the next start writes that down.
-            flipper.until(flipper.says_that_it_works, PATIENCE)
+            flipper.until("the word that it works", flipper.says_that_it_works)
             flipper.command("system_reset")
-            flipper.until(lambda: flipper.journal() == 0, PATIENCE)
+            flipper.until("a journal with nothing to go on with", lambda: flipper.journal() == 0)
+
+    def rounds(self, flipper: Flipper) -> int:
+        """How many times both radio chips were stopped. Nobody may have told them anything else."""
+        heard = [(each.chip, each.text) for each in flipper.heard()]
+        count = len(heard) // len(ORDERS)
+        if heard != ORDERS * count:
+            raise Wrong(f"The radio chips heard something else: {heard}")
+        return count
+
+    def radios(self) -> None:
+        """The resident part stops both radio chips, whether the CC1101 says that it is ready or never does."""
+        for is_silent in (False, True):
+            with self.flipper(self.old[:FIRMWARE].ljust(SIZE, b"\xff")) as flipper:
+                # 256 ns for each instruction, which is close to one beat of the 4 MHz that it starts with.
+                flipper.on("-icount", "shift=8,sleep=off", *["-global", "flipper-wires.silent=on"][: 2 * is_silent])
+                flipper.waits()
+                if not self.rounds(flipper):
+                    raise Wrong("Nobody stopped the radios.")
+                heard = flipper.heard()[: len(ORDERS)]
+                for each in heard:
+                    # 2 ms are for a chip that never says that it is ready.
+                    if each.shortest < SHORTEST or (each.lead > 2_000_000) != (is_silent and each.chip == "cc1101"):
+                        raise Wrong(f"A chip was spoken to too early, too fast or too late: {each}")
+                if min(after.start - before.end for before, after in zip(heard, heard[1:], strict=False)) < SHORTEST:
+                    raise Wrong(f"A chip was not let go of for long enough: {heard}")
+                subghz, nfc = flipper.part("subghz", "radio"), flipper.part("nfc", "radio")
+                if not subghz.startswith("state=sleep") or nfc != "idle":
+                    raise Wrong(f"They still do something: {subghz}, {nfc}")
+                begin, end = heard[0].start / 1e6, heard[-1].end / 1e6
+                which = "never answers" if is_silent else "answers"
+                print(f"    A CC1101 that {which}: from {begin:.2f} to {end:.2f} ms, at 256 ns for an instruction")
 
     def cuts(self, count: int) -> None:
         """The battery comes out."""
@@ -320,7 +461,10 @@ class Walk:
                     half = not self.has(flipper, self.old) and not self.has(flipper, self.new)
                     ways["with half a firmware" if half else "with a whole one"] += 1
                     flipper.on()
-                flipper.until(lambda: self.is_home(flipper, self.old) or self.is_home(flipper, self.new), PATIENCE)
+                flipper.until(
+                    "the home of either firmware",
+                    lambda: self.is_home(flipper, self.old) or self.is_home(flipper, self.new),
+                )
                 ways["the older one started" if self.has(flipper, self.old) else "the new one started"] += 1
         print("   ", ", ".join(f"{what}: {times}" for what, times in sorted(ways.items())))
         if count > 10 and not ways["with half a firmware"]:
@@ -339,7 +483,7 @@ class Walk:
                 flipper.on("-M", "sd-card=off")
                 flipper.waits()
                 flipper.command("qom-set /machine sd-card on")
-                flipper.until(lambda: self.is_home(flipper, self.new), PATIENCE)
+                self.until_home(flipper, self.new)
                 return
         raise Wrong("It was never cut while it writes.")
 
@@ -349,7 +493,7 @@ class Walk:
             flipper.on()
             flipper.waits()
             flipper.press_until("ok", lambda: flipper.light() != BLUE)
-            flipper.until(lambda: self.is_home(flipper, self.new), PATIENCE)
+            self.until_home(flipper, self.new)
 
     def damaged(self) -> None:
         """A package with a wrong byte: red, and it waits again."""
@@ -358,9 +502,9 @@ class Walk:
         bad[len(bad) // 2] ^= 1
         (self.scratch / "bad").write_bytes(bad)
         tool("mcopy", "-o", "-i", self.used, self.scratch / "bad", "::update/new/firmware.dfu")
-        with Flipper(self.scratch, self.old, self.used) as flipper:
+        with Flipper(self.scratch, self.old, self.used, self.elf) as flipper:
             flipper.on(asks=True)
-            flipper.until(lambda: self.is_home(flipper, self.old), PATIENCE)
+            self.until_home(flipper, self.old)
         if "Reason: damaged" not in self.last():
             raise Wrong(self.last())
 
@@ -376,7 +520,7 @@ class Walk:
         """Left while it starts is the recovery, Left there is ST's bootloader, and Back turns it off."""
         with self.flipper(self.old) as flipper:
             flipper.on()
-            flipper.until(lambda: self.is_home(flipper, self.old), PATIENCE)
+            self.until_home(flipper, self.old)
             flipper.hold("left", 1500)
             flipper.command("system_reset")
             flipper.waits()
@@ -384,7 +528,7 @@ class Walk:
             # The key can still be down, and after a reset that would be the recovery again.
             flipper.off()
             flipper.on()
-            flipper.until(lambda: self.is_home(flipper, self.old), PATIENCE)
+            self.until_home(flipper, self.old)
         with self.flipper(self.old[:FIRMWARE].ljust(SIZE, b"\xff")) as flipper:
             flipper.on()
             flipper.waits()
@@ -398,15 +542,21 @@ class Walk:
         """The new one starts and never says that it works. It starts three times, and then it is the recovery."""
         with self.flipper(self.old) as flipper:
             flipper.on(asks=True)
-            for _ in range(3):
-                # The firmware makes it red while the cable charges.
-                flipper.until(lambda: self.is_home(flipper, self.new) and flipper.light() in (OFF, RED), PATIENCE)
+            self.until_home(flipper, self.new)
+            starts = 0
+            while not flipper.is_in_recovery():
+                starts += 1
+                if starts > 6:
+                    raise Wrong("It was started seven times.")
                 flipper.command("system_reset")
                 time.sleep(0.5)
+                flipper.until(
+                    "the new firmware or the recovery",
+                    lambda: self.is_home(flipper, self.new) or flipper.is_in_recovery(),
+                )
             # The first start of a firmware can erase the words beside the clock, and the count with them.
-            if flipper.light() != BLUE:
-                flipper.command("system_reset")
-            flipper.waits()
+            if starts < 3:
+                raise Wrong(f"It was only started {starts} times.")
 
     def momentum(self, folder: Path) -> None:
         """To Momentum with our updater, and back with theirs. It unpacks thousands of files, which can take an hour on a
@@ -414,14 +564,14 @@ class Walk:
         hour = 3600
         theirs = pieces(folder)
         make_card(self.used, 256, {"new": self.bundle, "mntm": folder}, "mntm")
-        with Flipper(self.scratch, self.old, self.used) as flipper:
+        with Flipper(self.scratch, self.old, self.used, self.elf) as flipper:
 
             def is_theirs() -> bool:
                 flash = flipper.flash()
                 return written(flash, theirs) == flash
 
             flipper.on(asks=True)
-            flipper.until(is_theirs, hour)
+            flipper.until("all of Momentum in the flash", is_theirs, hour)
             call = [sys.executable, str(EMULATOR / "flipperemu"), "--device", flipper.name, "cli"]
 
             def ask(command: str) -> str:
@@ -443,7 +593,7 @@ class Walk:
             if "File" not in ask("storage stat /ext/Manifest"):
                 raise Wrong("Its files did not get to the card.")
             ask("update install /ext/update/new/update.fuf")
-            flipper.until(lambda: self.is_home(flipper, self.new), hour)
+            self.until_home(flipper, self.new, hour)
 
 
 def main() -> int:
@@ -454,21 +604,39 @@ def main() -> int:
     parser.add_argument("--momentum", type=Path, metavar="FOLDER")
     given = parser.parse_args()
     random.seed(given.seed)
+
+    def stop(number: int, _: object) -> NoReturn:
+        signal.signal(number, signal.SIG_IGN)  # `timeout` sends it twice, and the second would leave an emulator behind.
+        sys.exit(128 + number)
+
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, stop)
     with tempfile.TemporaryDirectory(prefix="update-test-") as scratch:
         walk = Walk(given.bundle, Path(scratch))
-        steps = [walk.update, walk.card_later, walk.no_firmware, walk.damaged, walk.no_card, walk.keys, walk.never_works]
-        steps.append(lambda: walk.cuts(given.cuts))
+        steps = {
+            "radios": walk.radios,
+            "update": walk.update,
+            "card later": walk.card_later,
+            "no firmware": walk.no_firmware,
+            "damaged": walk.damaged,
+            "no card": walk.no_card,
+            "keys": walk.keys,
+            "never works": walk.never_works,
+            "cuts": lambda: walk.cuts(given.cuts),
+        }
         if given.momentum:
-            steps.append(lambda: walk.momentum(given.momentum))
-        names = ["update", "card later", "no firmware", "damaged", "no card", "keys", "never works", "cuts", "momentum"]
+            steps["momentum"] = lambda: walk.momentum(given.momentum)
         failed = 0
-        for name, step in zip(names, steps, strict=False):
+        for name, step in steps.items():
             print(f"{name}...", flush=True)
+            start = time.monotonic()
             try:
                 step()
+                print(f"    {time.monotonic() - start:.0f} s", flush=True)
             except (Wrong, Failure) as why:
                 failed += 1
-                print(f"    FAILED: {why}", flush=True)
+                told = "\n".join([f"FAILED: {why}", *getattr(why, "__notes__", [])])
+                print(textwrap.indent(told, "    "), flush=True)
     print("It went wrong." if failed else "All of it went well.")
     return min(failed, 1)
 

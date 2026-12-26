@@ -169,6 +169,22 @@ def read_screen(path: Path) -> tuple[Dots, bytes]:
         raise ValueError(f"{path} is not a picture of one screen from `cargo screens` or `shot`: {error}") from None
 
 
+def logged(ram: bytes) -> bytes:
+    """The last of what our firmware logged through RTT, as probes read it: a ring in its RAM."""
+    block = ram.find(b"SEGGER RTT\0")
+    if block < 0:
+        return b""
+    ring, size, end = struct.unpack_from("<III", ram, block + 28)
+    kept = ram[ring - RAM : ring - RAM + size]
+    return (kept[end:] + kept[:end]).lstrip(b"\0")
+
+
+def in_words(kept: bytes, elf: Path) -> str | None:
+    """What `logged` found, which only the program that logged it can tell. Nothing without defmt-print."""
+    reader = shutil.which("defmt-print")
+    return reader and subprocess.run([reader, "-e", str(elf)], input=kept, stdout=subprocess.PIPE).stdout.decode()
+
+
 class Flipper:
     def __init__(self, firmware: Path, card: Path | None, options: list[str], patience: float):
         self.patience = patience
@@ -289,19 +305,11 @@ class Flipper:
         print(fe_screen.to_text(self.screen()), end="", flush=True)
 
     def log(self) -> None:
-        """The last of what it logged through RTT, as probes read it: a ring in its RAM."""
-        ram = self.ram()
-        block = ram.find(b"SEGGER RTT\0")
-        if block < 0:
-            return
-        ring, size, end = struct.unpack_from("<III", ram, block + 28)
-        kept = ram[ring - RAM : ring - RAM + size]
-        logged = (kept[end:] + kept[:end]).lstrip(b"\0")
-        reader = shutil.which("defmt-print")
+        kept = logged(self.ram())
         elf = self.folder / "firmware.elf"  # The emulator keeps it when that is what it was given, whatever its name.
-        if logged and reader and elf.exists():
-            subprocess.run([reader, "-e", str(elf)], input=logged)
-        elif logged:
+        if kept and elf.exists() and (said := in_words(kept, elf)) is not None:
+            print(said, end="", flush=True)
+        elif kept:
             print("It logged, and a panic says why there. Showing it takes an ELF, and defmt-print in the PATH:")
             print("cargo install --locked defmt-print", flush=True)
 
