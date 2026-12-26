@@ -37,6 +37,7 @@
 mod airtime;
 mod chip;
 mod frequency;
+mod power;
 mod preset;
 mod radio;
 mod region;
@@ -47,6 +48,7 @@ pub use airtime::Airtime;
 pub use chip::{Board, Front, Wiring};
 pub use embedded_hal::spi::{ErrorKind, MODE_0 as BUS_MODE};
 pub use frequency::{Frequency, Path};
+pub use power::AMPLIFIER_ADDS;
 pub use preset::{Direct, Packets, Preset, Problem};
 pub use radio::{
     DataPin, Failed, Identity, LONGEST_PACKET, Payload, Pull, Radio, Received, Receiving, Sending, Strength, Trouble,
