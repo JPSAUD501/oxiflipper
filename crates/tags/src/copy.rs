@@ -91,7 +91,7 @@ impl Ready {
             // It listens until one comes.
             There::Silent | There::Another => Picture::Holding(sort.to_device()),
             There::One(_) | There::Same if sort == Sort::Card => Picture::Icon(Icon::Card),
-            There::One(_) | There::Same => Picture::Icon(Icon::Key),
+            There::One(_) | There::Same => Picture::Icon(Icon::Contact),
         };
         let message = Message { picture, heading, body: body.of(language), progress: None };
         let words = if self.there == There::Same { LOCK } else { COPY };
@@ -176,7 +176,7 @@ pub enum Copied {
 
 impl Copying {
     pub fn show(self, sort: Sort, title: &str, to: &mut Shown<'_>, language: Language) {
-        let icon = if sort == Sort::Card { Icon::Card } else { Icon::Key };
+        let icon = if sort == Sort::Card { Icon::Card } else { Icon::Contact };
         let Self::Over(copied) = self else {
             let message = Message {
                 picture: Picture::Emitting(icon),

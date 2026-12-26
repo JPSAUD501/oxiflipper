@@ -109,7 +109,7 @@ impl Ibutton {
         let say = |words| Line::of(sight.say(words));
         // It listens until one comes.
         let nothing = Picture::Holding(Hold::Key);
-        let something = Picture::Icon(Icon::Key);
+        let something = Picture::Icon(Icon::Contact);
         let (picture, heading, body) = match (there, part) {
             _ if was_other => (nothing, say(w::TAKE_OFF), say(w::PUT_FIRST_BACK)),
             (None, Part::Number) => (nothing, say(w::PUT_NEW), say(w::BLANKS)),
@@ -184,7 +184,7 @@ impl Door<Ibutton> for Copying {
             Screen::Copying => {
                 let message = Message {
                     progress: Some(Progress::Unknown),
-                    ..message(Picture::Emitting(Icon::Key), sight.say(w::COPYING), sight.say(w::HOLD_STILL))
+                    ..message(Picture::Emitting(Icon::Contact), sight.say(w::COPYING), sight.say(w::HOLD_STILL))
                 };
                 to.view("copy", &View { back: stop, ..View::new(title, Content::Message(message)) });
             }

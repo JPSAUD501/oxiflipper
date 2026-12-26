@@ -34,7 +34,7 @@ impl Does {
 }
 
 /// What goes with the names that are proposed.
-const PLACES: [Icon; NAMES] = [Icon::Gate, Icon::House, Icon::Badge, Icon::Door, Icon::Key];
+const PLACES: [Icon; NAMES] = [Icon::Gate, Icon::House, Icon::Badge, Icon::Door, Icon::Contact];
 
 pub(crate) const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture, heading, body, progress: None }
@@ -118,7 +118,7 @@ impl Ibutton {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(kind) = Kind::ALL.get(at).copied() else { return };
                     let family = kind.family().map(|family| w::hex(&[family])).unwrap_or_default();
-                    let row = Row::new(sight.say(kind.words()), Action::press(sight.say(w::CHOOSE))).icon(Icon::Key);
+                    let row = Row::new(sight.say(kind.words()), Action::press(sight.say(w::CHOOSE))).icon(Icon::Contact);
                     give(match family.as_str() {
                         "" => row,
                         family => row.detail(Detail::Text(family.into())),
@@ -144,7 +144,7 @@ impl Ibutton {
                     _ => sight.say(w::KEY_READ),
                 };
                 let found = oxiflipper_design::Found {
-                    icon: Icon::Key,
+                    icon: Icon::Contact,
                     thing: Name(name.as_str()),
                     actions: &actions,
                     selected: *selected,
@@ -275,7 +275,7 @@ impl Ibutton {
                 return give(Row::of(Action::press(sight.say(w::FIND))).icon(Icon::Read));
             };
             let number = w::hex(&rom.0);
-            let icon = if rom.is_right() { Icon::Key } else { Icon::Warning };
+            let icon = if rom.is_right() { Icon::Contact } else { Icon::Warning };
             let row = Row::new(Name(number.as_str()), Action::press(sight.say(common::OPEN))).icon(icon);
             give(row.detail(Detail::Chosen(is_here)));
         };

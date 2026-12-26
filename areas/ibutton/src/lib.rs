@@ -884,7 +884,7 @@ impl Area for Ibutton {
     const CARD: Card = Card {
         name: "ibutton",
         title: w::KEYS,
-        icon: Icon::Key,
+        icon: Icon::Contact,
         is_in_menu: true,
         entries: &[
             Entry { name: "read", words: w::READ_A_KEY },
