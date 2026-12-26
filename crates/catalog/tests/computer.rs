@@ -291,7 +291,7 @@ fn a_remote_sends_what_its_key_says_and_nothing_by_being_there() {
         port.press_for(key, length);
         assert_eq!(port.sent(), expected, "{remote}, {key:?} for {length}");
         port.press(&[Key::Back]);
-        assert_eq!((port.device.screen().as_str(), port.sent()), ("home.favorites", vec![]), "{remote}");
+        assert_eq!((port.device.screen().as_str(), port.sent()), ("home.read", vec![]), "{remote}");
         // The computer has its own keyboard back.
         port.wait(6000);
         assert_eq!(port.world.parts.computer.role(), None, "{remote}");
@@ -511,7 +511,7 @@ fn nothing_goes_on_by_itself_when_a_lost_computer_is_back() {
     port.wait(3000);
     assert_eq!((port.device.screen().as_str(), port.sent()), ("computer.clicker", vec![]));
     port.press(&[Key::Back]);
-    assert_eq!(port.device.screen(), "home.favorites");
+    assert_eq!(port.device.screen(), "home.read");
 }
 
 #[test]

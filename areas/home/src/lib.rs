@@ -275,12 +275,30 @@ impl Home {
             if around.settings().home.knows_arrows { Screen::Dolphin } else { Screen::Arrows { selected: 0 } };
     }
 
+    /// As far as anyone knows. Until the card says so, there may be some.
+    fn has_no_favorite(&self, around: &mut Around<'_, '_, NoOptions>) -> bool {
+        if matches!(around.card(), Some(SdCard::Missing | SdCard::Bad(_))) {
+            return !tabs::keeps_some(around);
+        }
+        let favorites = around.favorites();
+        let is_empty = self.tab == Tab::Favorites && self.rows.count == Some(0);
+        is_empty || favorites.is_there() && favorites.count() == 0
+    }
+
+    /// The tab that home opens on, and where Back goes from the others. While there is no favorite, what can be read is
+    /// of more use than a list with nothing in it.
+    fn first_tab(&self, around: &mut Around<'_, '_, NoOptions>) -> Tab {
+        if self.has_no_favorite(around) { Tab::Read } else { Tab::Favorites }
+    }
+
     /// The first screen, once it is known which one that is, and what goes by the settings on any of them.
     fn begin(&mut self, around: &mut Around<'_, '_, NoOptions>) {
         if matches!(self.screen, Screen::First) {
             if begins_with_dolphin(around.settings()) {
                 self.end_of_way(around);
-            } else {
+            } else if self.has_no_favorite(around) {
+                self.go_to(Tab::Read);
+            } else if around.favorites().is_there() {
                 self.screen = Screen::Tabs;
             }
         }
@@ -633,6 +651,8 @@ impl Area for Home {
             Screen::Removed { .. } => {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(CAN_UNDO)), ..Nature::STILL }
             }
+            // No time ends it. The quick panel over it does.
+            Screen::Start(start) if start.is_lesson() => Nature { end: Some(End::Screen(u32::MAX)), ..Nature::STILL },
             Screen::Problem { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
             _ => Nature::STILL,
         }
@@ -691,6 +711,10 @@ impl Area for Home {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         self.begin(around);
+        // A key is for what the person sees, so it stays that.
+        if matches!(self.screen, Screen::First) {
+            self.screen = Screen::Tabs;
+        }
         let is_back = touch == Touch::Press(Key::Back);
         match &mut self.screen {
             Screen::First | Screen::Tabs => self.touch_tabs(touch, is_ok, around),
@@ -769,8 +793,8 @@ impl Area for Home {
             Screen::Start(start) => match start.touch(touch, is_ok, around) {
                 start::Next::Stays(change) => change.into(),
                 start::Next::Goes(screen) => Step::Go(Route::to(screen)),
-                start::Next::IsOver => {
-                    *self = Self::default();
+                start::Next::IsOver { reads } => {
+                    *self = if reads { Self::at(Tab::Read, tabs::row_of_cards(around)) } else { Self::default() };
                     self.begin(around);
                     Change::Opened.into()
                 }
@@ -796,12 +820,20 @@ impl Area for Home {
 
     fn end(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
         self.begin(around);
-        match self.screen {
+        match &mut self.screen {
+            Screen::Start(start) => {
+                start.did_it(around);
+                Change::Opened.into()
+            }
             Screen::Level { from } => {
+                let from = *from;
                 self.screen = Screen::Passport { from };
                 Change::Returned.into()
             }
-            Screen::Removed { from, .. } => self.back_to(from),
+            Screen::Removed { from, .. } => {
+                let from = *from;
+                self.back_to(from)
+            }
             Screen::Dolphin => {
                 self.stage.end_news();
                 Change::Keys.into()
@@ -817,6 +849,7 @@ impl Area for Home {
         if let Screen::Start(start) = &mut self.screen {
             start.looks_again();
         }
+        self.begin(around);
         Change::Moved.into()
     }
 
@@ -830,10 +863,10 @@ impl Area for Home {
     }
 
     /// The work ended and nothing else says why, so it is tried again later.
-    fn stop(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
+    fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match &mut self.screen {
             Screen::Record { is_read, .. } => *is_read = true,
-            Screen::Start(start) => start.knows_nothing(true, around),
+            Screen::Start(start) => start.knows_nothing(true),
             Screen::First | Screen::Tabs if self.tab == Tab::Read => self.waits.is_read = true,
             Screen::Dolphin => self.stage.is_over(),
             _ => self.rows.is_over(Some(ProblemCode::Failed)),
@@ -890,6 +923,7 @@ impl Area for Home {
             Told::Found(Found::Count(count)) if is_of_tabs => {
                 let had = self.rows.count.replace(count);
                 self.rows.is_read(count);
+                self.begin(around);
                 if had == Some(count) { Change::Stay.into() } else { Change::Moved.into() }
             }
             Told::Found(Found::Piece(piece)) => {
@@ -930,7 +964,7 @@ impl Area for Home {
                     _ if matches!(work, Work::Play(_)) => self.stage.is_over(),
                     Screen::Record { is_read, .. } => *is_read = true,
                     Screen::Start(start) if ending != Ending::Done => {
-                        start.knows_nothing(ending != Ending::Failed(ProblemCode::NoCard), around);
+                        start.knows_nothing(ending != Ending::Failed(ProblemCode::NoCard));
                     }
                     _ => {}
                 }

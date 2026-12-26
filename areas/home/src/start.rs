@@ -1,30 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What comes the first time that the device is on: the language, how it is held, the clock, what is on the card already,
-//! and the one key that nobody would find. OK goes through all of it.
+//! What comes the first time that the device is on: the language, how it is held, the clock, the one key that nobody would
+//! find, and what is on the card already. OK goes through all of it, and the last one leads to the first thing to do.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, Turn, View, step, within,
+    Action, Content, Detail, Drawing, Icon, Key, List, Message, Picture, Row, Touch, Turn, View, drawing, step, within,
 };
 use oxiflipper_ui::{
     Around, Both, Change, Language, NoOptions, SdCard, Shown, Sight,
     options::Number,
-    words::{self, card, common},
+    words::{self, common},
 };
 
-use crate::guests::GOT_IT;
+use crate::tabs::READ;
 
 pub const INTRO: Both = Both("Intro", "Abertura");
-const THINGS_ARE_HERE: Both = Both("Your things are here", "Suas coisas estão aqui");
-const CAME_ALONG: Both = Both("Cards, remotes and shortcuts came along", "Cartões, controles e atalhos vieram junto");
+const HOW: Both = Both("How to hold it", "Como vai segurar?");
+const ALL_SET: Both = Both("All set", "Tudo pronto");
+const CAME_ALONG: Both = Both("Your things came along", "Suas coisas vieram junto");
 const SAME_PASSCODE: Both = Both("Your passcode is the same", "Seu código é o mesmo");
-const HELLO: Both = Both("Hello", "Olá");
-const FIRST_CARD: Both = Both("Let us read your first card", "Vamos ler seu primeiro cartão");
-const NEXT: Both = Both("Next", "Próximo");
+const FIRST_CARD: Both = Both("Shall we read your first card?", "Vamos ler seu primeiro cartão?");
+const PUT_ONE_IN: Both = Both("Put in an SD card to save things", "Coloque um cartão SD para guardar");
+const LATER: Both = Both("Later", "Depois");
+const START: Both = Both("Start", "Começar");
+const GO_ON: Both = Both("Go on", "Continuar");
 const OPENING_CARD: Both = Both("Opening the card", "Abrindo o cartão");
-const WHEREVER: Both = Both("Wherever you are", "Em qualquer tela");
-const HOLD_BACK: Both = Both("Hold Back", "Segure Voltar");
-const TO_LOCK: Both = Both("To lock, turn or silence", "Bloqueia, gira e silencia");
+const WHEREVER: Both = Both("On any screen", "Em toda tela");
+const HOLD_BACK: Both = Both("Hold Back now", "Segure Voltar agora");
+const FROM_THERE: Both = Both("From there you lock, silence and turn off", "Dali você bloqueia, silencia e desliga");
+const SKIP: Both = Both("Skip", "Pular");
+
+/// The device as it is held: its display, and where the keys are.
+const KEYS_RIGHT: Drawing<'static> =
+    drawing!("#########" "#.......#" "#.###...#" "#.###.#.#" "#.###...#" "#.......#" "#########");
+const KEYS_LEFT: Drawing<'static> =
+    drawing!("#########" "#.......#" "#...###.#" "#.#.###.#" "#...###.#" "#.......#" "#########");
+const KEYS_UNDER: Drawing<'static> =
+    drawing!("#######" "#.....#" "#.###.#" "#.###.#" "#.###.#" "#.....#" "#..#..#" "#.....#" "#######");
 
 const CLOCK_PAGE: &str = "settings.clock.first";
 
@@ -34,8 +46,8 @@ const CLOCK_PAGE: &str = "settings.clock.first";
 enum Stage {
     Language = 0,
     Grip = 1,
-    Things = 3,
-    Back = 4,
+    Back = 3,
+    Things = 4,
 }
 
 /// What is kept once it is over.
@@ -47,8 +59,22 @@ enum Things {
     Unknown,
     Some,
     None,
-    /// It cannot be used.
     NoCard,
+    /// There is a card, and nobody could say what is on it.
+    NotRead,
+}
+
+/// What the last screen says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    Opening,
+    /// It is on the device, so it is the same whatever the card has.
+    SamePasscode,
+    Kept,
+    /// It is all new, and there is a first thing to do.
+    Nothing,
+    NoCard,
+    Unsaid,
 }
 
 pub struct Start {
@@ -65,7 +91,10 @@ pub enum Next {
     Stays(Change),
     /// To the page of another area.
     Goes(&'static str),
-    IsOver,
+    /// Home is next, or what can be read.
+    IsOver {
+        reads: bool,
+    },
 }
 
 impl Start {
@@ -78,8 +107,8 @@ impl Start {
         let mut start = Self::at(match around.settings().home.start.get() {
             ..=0 => Stage::Language,
             1 | 2 => Stage::Grip,
-            3 => Stage::Things,
-            _ => Stage::Back,
+            3 => Stage::Back,
+            _ => Stage::Things,
         });
         start.select(around);
         start
@@ -114,11 +143,14 @@ impl Start {
         if touch == Touch::Press(Key::Back) {
             self.go_to(
                 match self.stage {
-                    Stage::Language if self.is_again => return Next::IsOver,
+                    Stage::Language if self.is_again => return Next::IsOver { reads: false },
                     Stage::Language => return Next::Stays(Change::Stay),
                     Stage::Grip => Stage::Language,
-                    Stage::Things => Stage::Grip,
-                    Stage::Back => Stage::Things,
+                    Stage::Back => Stage::Grip,
+                    Stage::Things if self.form(around.card(), around.settings().code.is_some()) == Form::Nothing => {
+                        return self.is_over(false, around);
+                    }
+                    Stage::Things => Stage::Back,
                 },
                 around,
             );
@@ -139,24 +171,40 @@ impl Start {
                     self.is_away = true;
                     return Next::Goes(CLOCK_PAGE);
                 }
-                self.go_to(Stage::Things, around);
+                self.go_to(Stage::Back, around);
             }
-            Stage::Things => self.go_to(Stage::Back, around),
-            Stage::Back => {
-                if !self.is_again {
-                    around.change_device().home.start = Number::near(OVER);
-                }
-                return Next::IsOver;
+            Stage::Back => self.go_to(Stage::Things, around),
+            Stage::Things => {
+                let form = self.form(around.card(), around.settings().code.is_some());
+                return self.is_over(form == Form::Nothing, around);
             }
         }
         Next::Stays(Change::Opened)
+    }
+
+    fn is_over(&self, reads: bool, around: &mut Around<'_, '_, NoOptions>) -> Next {
+        if !self.is_again {
+            around.change_device().home.start = Number::near(OVER);
+        }
+        Next::IsOver { reads }
+    }
+
+    /// The lesson is over once the person did what it says.
+    pub fn is_lesson(&self) -> bool {
+        self.stage == Stage::Back
+    }
+
+    pub fn did_it(&mut self, around: &mut Around<'_, '_, NoOptions>) {
+        if self.is_lesson() {
+            self.go_to(Stage::Things, around);
+        }
     }
 
     fn step(&mut self, touch: Touch, around: &mut Around<'_, '_, NoOptions>) -> Change {
         let count = match self.stage {
             Stage::Language => Language::ALL.len(),
             Stage::Grip => Turn::ALL.len(),
-            Stage::Things | Stage::Back => return Change::Stay,
+            Stage::Back | Stage::Things => return Change::Stay,
         };
         let selected = step(self.selected, count, touch);
         if selected == self.selected {
@@ -173,7 +221,7 @@ impl Start {
     /// The page of the clock is not over it any more, whatever came of that.
     pub fn goes_on(&mut self, around: &mut Around<'_, '_, NoOptions>) {
         if core::mem::take(&mut self.is_away) {
-            self.go_to(Stage::Things, around);
+            self.go_to(Stage::Back, around);
         }
     }
 
@@ -191,11 +239,23 @@ impl Start {
     }
 
     /// Nobody could say what is there. Nothing is said of it that may not be true.
-    pub fn knows_nothing(&mut self, has_card: bool, around: &mut Around<'_, '_, NoOptions>) {
+    pub fn knows_nothing(&mut self, has_card: bool) {
         if !has_card {
             self.things = Things::NoCard;
         } else if self.wants_things() {
-            self.go_to(Stage::Back, around);
+            self.things = Things::NotRead;
+        }
+    }
+
+    fn form(&self, card: Option<SdCard>, has_code: bool) -> Form {
+        match self.things {
+            _ if has_code => Form::SamePasscode,
+            _ if card == Some(SdCard::Missing) => Form::NoCard,
+            Things::NoCard => Form::NoCard,
+            Things::Some => Form::Kept,
+            Things::None => Form::Nothing,
+            Things::NotRead => Form::Unsaid,
+            Things::Unknown => Form::Opening,
         }
     }
 
@@ -212,20 +272,26 @@ impl Start {
             }
             Stage::Grip => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    show(Row::new(sight.say(words::turn(Turn::ALL[at])), use_it))
+                    let turn = Turn::ALL[at];
+                    let picture = match turn {
+                        Turn::Landscape => const { &KEYS_RIGHT },
+                        Turn::LeftHanded => const { &KEYS_LEFT },
+                        Turn::Portrait => const { &KEYS_UNDER },
+                    };
+                    show(Row::new(sight.say(words::turn(turn)), use_it).picture(picture));
                 };
                 let list = List { count: Turn::ALL.len(), selected: self.selected, row: &row, empty: None };
-                to.view("start.grip", &View::new(sight.say(words::GRIP), Content::List(list)));
+                to.view("start.grip", &View::new(sight.say(HOW), Content::List(list)));
             }
             Stage::Things => self.show_things(to, sight),
             Stage::Back => {
                 let message = Message {
                     picture: Picture::Icon(Icon::Lock),
                     heading: sight.say(HOLD_BACK),
-                    body: sight.say(TO_LOCK),
+                    body: sight.say(FROM_THERE),
                     progress: None,
                 };
-                let action = Some(Action::press(sight.say(GOT_IT)));
+                let action = Some(Action::press(sight.say(SKIP)));
                 let view = View::new(sight.say(WHEREVER), Content::Message(message));
                 to.view("start.back", &View { action, ..view });
             }
@@ -233,29 +299,30 @@ impl Start {
     }
 
     fn show_things(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let is_out = sight.card() == Some(SdCard::Missing);
-        let has_code = sight.settings.code.is_some();
-        let (name, picture, heading, body) = match self.things {
-            _ if is_out && !has_code => ("start.card", Picture::Icon(Icon::SdCard), card::MISSING, card::PUT_ONE_IN),
-            _ if has_code => ("start.kept", Picture::Dolphin, THINGS_ARE_HERE, SAME_PASSCODE),
-            Things::NoCard => ("start.card", Picture::Icon(Icon::SdCard), card::MISSING, card::PUT_ONE_IN),
-            Things::Some => ("start.kept", Picture::Dolphin, THINGS_ARE_HERE, CAME_ALONG),
-            Things::None => ("start.nothing", Picture::Dolphin, HELLO, FIRST_CARD),
-            Things::Unknown => {
-                return to.view("start.opening", &View::new("Oxiflipper", Content::Loading(sight.say(OPENING_CARD))));
+        let (dolphin, sd_card) = (Picture::Dolphin, Picture::Icon(Icon::SdCard));
+        let (name, picture, body, does) = match self.form(sight.card(), sight.settings.code.is_some()) {
+            Form::SamePasscode => ("start.kept", dolphin, SAME_PASSCODE, START),
+            Form::Kept => ("start.kept", dolphin, CAME_ALONG, START),
+            Form::Nothing => ("start.nothing", dolphin, FIRST_CARD, READ),
+            Form::NoCard => ("start.card", sd_card, PUT_ONE_IN, GO_ON),
+            Form::Unsaid => ("start.ready", dolphin, Both("", ""), START),
+            Form::Opening => {
+                let content = Content::Loading(sight.say(OPENING_CARD));
+                return to.view("start.opening", &View::new("Oxiflipper", content));
             }
         };
-        let message = Message { picture, heading: sight.say(heading), body: sight.say(body), progress: None };
-        let action = Some(Action::press(sight.say(NEXT)));
-        to.view(name, &View { action, ..View::new("Oxiflipper", Content::Message(message)) });
+        let message = Message { picture, heading: sight.say(ALL_SET), body: sight.say(body), progress: None };
+        let action = Some(Action::press(sight.say(does)));
+        let back = (name == "start.nothing").then(|| sight.say(LATER));
+        to.view(name, &View { action, back, ..View::new("Oxiflipper", Content::Message(message)) });
     }
 
     pub fn scenes(give: &mut dyn FnMut(Self)) {
         give(Self::at(Stage::Language));
         give(Self::at(Stage::Grip));
-        for things in [Things::Unknown, Things::Some, Things::None, Things::NoCard] {
+        give(Self::at(Stage::Back));
+        for things in [Things::Unknown, Things::Some, Things::None, Things::NoCard, Things::NotRead] {
             give(Self { things, ..Self::at(Stage::Things) });
         }
-        give(Self::at(Stage::Back));
     }
 }

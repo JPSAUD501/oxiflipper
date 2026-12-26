@@ -26,6 +26,7 @@ use oxiflipper_shortcuts::{List, OLD_MENU, each, edit};
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
     Edit, Ending, Favorites, Language, Order, SdCard, Target, Told,
+    options::Number,
     settings::{Menu, NextOne, OpensOn},
 };
 
@@ -170,6 +171,44 @@ fn selected(device: &mut Device, from: usize) -> String {
 }
 
 #[test]
+fn home_opens_on_what_can_be_read_until_there_is_a_favorite() {
+    let mut card = Card::with(["infrared/TV.ir"].map(String::from).into_iter());
+    for (favorites, first) in [("", "home.read"), ("/ext/infrared/TV.ir\n", "home.favorites")] {
+        card.chip.card.put("favorites.txt", favorites.as_bytes());
+        let mut device = card.device();
+        assert_eq!(device.screen(), first);
+        card.press(&mut device, &[Key::Left, Key::Back]);
+        assert_eq!(device.screen(), first, "Back leads there from another tab");
+        card.press(&mut device, &[Key::Back]);
+        assert_eq!(device.screen(), "home.arrows");
+    }
+}
+
+#[test]
+fn a_new_device_teaches_back_and_leads_to_what_there_is_to_do() {
+    for (has_things, last, then) in
+        [(false, "home.start.nothing", "home.read"), (true, "home.start.kept", "home.favorites")]
+    {
+        let mut card = Card::with(has_things.then(|| "infrared/TV.ir".to_owned()).into_iter());
+        if has_things {
+            card.chip.card.put("favorites.txt", b"/ext/infrared/TV.ir\n");
+        }
+        let mut device = card.device();
+        device.shell.settings.home.start = Number::near(0);
+        device.shell.welcome();
+        card.press(&mut device, &[Key::Ok, Key::Ok]);
+        assert_eq!(device.screen(), "home.start.back");
+        // Doing what it says is what ends it.
+        device.press_for(Key::Back, HOLD, &mut |device| card.serve(device));
+        assert_eq!(device.screen(), "quick");
+        card.press(&mut device, &[Key::Back]);
+        assert_eq!(device.screen(), last);
+        card.press(&mut device, &[Key::Ok]);
+        assert_eq!((device.screen().as_str(), device.shell.settings.home.start), (then, Number::near(i32::MAX)));
+    }
+}
+
+#[test]
 fn a_long_shelf_goes_by_whole_and_in_order() {
     // No folder has them in their order, and a capital letter gives no other place.
     let path = |number: usize| match number {
@@ -179,7 +218,7 @@ fn a_long_shelf_goes_by_whole_and_in_order() {
     let folders = ["infrared/assets/tv.ir", "infrared/Upstairs/Fan.ir"].map(String::from);
     let mut card = Card::with((0..40).map(|number| path(number * 7 % 40)).chain(folders));
     let mut device = card.device();
-    card.press(&mut device, &[Key::Right]);
+    card.press(&mut device, &[Key::Right, Key::Right]);
     assert_eq!(device.screen(), "home.remotes");
     let is_at = |device: &mut Device, number: usize| {
         let name = number.checked_sub(1).map_or("upstairs".into(), |number| format!("remote {number:02}"));

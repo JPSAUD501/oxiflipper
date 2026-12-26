@@ -3,8 +3,8 @@
 //! The five tabs: what can be read, the favorites, the remotes, the cards, and the main menu.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, Turn, View, step,
-    within,
+    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, Turn, View,
+    step, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{
@@ -203,6 +203,17 @@ enum Opener {
     Fills(Reads, &'static str),
     NoCard,
     NotRead,
+}
+
+/// Whether there is a favorite that needs no card.
+pub fn keeps_some(around: &mut Around<'_, '_, NoOptions>) -> bool {
+    let kept = Kept::of(around.favorites());
+    kept.all(&|screen| around.has(screen)).next().is_some()
+}
+
+/// Where the first tab says how to read a card.
+pub fn row_of_cards(around: &Around<'_, '_, NoOptions>) -> usize {
+    Reads::there(&|screen| around.has(screen)).position(|(one, _)| one == Reads::Card).unwrap_or(0)
 }
 
 /// What a row of a tab leads to.
@@ -450,10 +461,11 @@ impl Home {
                 if let Some(from) = self.tabs_from.take() {
                     return self.back_to(from);
                 }
-                if self.tab == Tab::Favorites {
+                let first = self.first_tab(around);
+                if self.tab == first || self.tab == Tab::Favorites {
                     self.end_of_way(around);
                 } else {
-                    self.go_to(Tab::Favorites);
+                    self.go_to(first);
                 }
                 return Change::Returned.into();
             }
@@ -557,11 +569,7 @@ fn show_opener(opener: Opener, is_selected: bool, sight: &Sight<'_, NoOptions>, 
     };
     let words = whole_or_short(words, short, is_selected, sight);
     let is_there = matches!(opener, Opener::Fills(..)) || sight.has(CARD_PAGE);
-    let row = if is_there {
-        Row::new(words, Action::press(sight.say(does)))
-    } else {
-        Row::fact(words, "")
-    };
+    let row = if is_there { Row::new(words, Action::press(sight.say(does))) } else { Row::fact(words, "") };
     let row = row.icon(icon);
     show(if is_selected { row.detail(Detail::Text(sight.say(more).into())) } else { row });
 }
