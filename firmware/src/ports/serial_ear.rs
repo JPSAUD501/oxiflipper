@@ -3,9 +3,11 @@
 use core::task::{Context, Poll, ready};
 
 use embassy_stm32::gpio::Level;
-use oxiflipper_header::{Line, Parity, Pin, Stop, Wrong};
-use oxiflipper_ports::{self as ports, Broken, HeardByte, SerialEar, SerialLine, StopBits, Taken, Uart};
+use oxiflipper_bridge::chosen;
+use oxiflipper_header::{Line, Pin, Wrong};
+use oxiflipper_ports::{Broken, HeardByte, SerialEar, SerialLine, Taken, Uart};
 
+use super::pins::wired;
 use crate::header::{
     owner::{self, Ask},
     serial::{Beside, Came, Own, Seat, Which},
@@ -47,11 +49,12 @@ impl SerialEar for Ear {
         let port = which(line.uart);
         let beside = Beside {
             turns: line.sends_high.map(|sends_high| (TURNS, level(sends_high))),
-            lines: line.lines.and_then(|[rts, dtr]| Some([wired(rts)?, wired(dtr)?])),
+            lines: line.lines.map(|pins| pins.map(wired)),
         };
         let wish = Ask::new(NAME, port.parts().and(beside.parts())).taking_over(takes_over).lend()?;
         self.inverts = line.inverts;
-        let seat = self.seat.insert(Seat::new(wish, port, format(line), NAME).with(beside));
+        let speed = line.speed.clamp(*Line::SPEEDS.start(), *Line::SPEEDS.end());
+        let seat = self.seat.insert(Seat::new(wish, port, chosen(line.uart, speed, line.format), NAME).with(beside));
         // So that it hears from here on when the port is free, and not from the first time that somebody asks.
         self.has = seat.own(None).is_some();
         Ok(())
@@ -90,44 +93,18 @@ impl SerialEar for Ear {
 }
 
 /// It says who talks on RS-485. Pin 4, as in upstream.
-const TURNS: Pin = Pin::A4;
+pub(super) const TURNS: Pin = Pin::A4;
 
-const fn level(is_high: bool) -> Level {
+pub(super) const fn level(is_high: bool) -> Level {
     if is_high { Level::High } else { Level::Low }
-}
-
-/// Both know a pin by its place on the case.
-fn wired(pin: ports::Pin) -> Option<Pin> {
-    Pin::ALL.into_iter().find(|other| other.number() == pin.number())
 }
 
 /// For whoever wants the port meanwhile. It is what the case and every tool call it, in both languages.
 const NAME: &str = "UART";
 
-const fn which(uart: Uart) -> Which {
+pub(super) const fn which(uart: Uart) -> Which {
     match uart {
         Uart::First => Which::Usart,
         Uart::Second => Which::Lpuart,
     }
-}
-
-fn format(line: &SerialLine) -> Line {
-    let ports::ByteFormat { bits, parity, stop } = line.format;
-    let parity = match parity {
-        ports::Parity::None => Parity::None,
-        ports::Parity::Even => Parity::Even,
-        ports::Parity::Odd => Parity::Odd,
-    };
-    let stop = match (stop, line.uart) {
-        (StopBits::One, _) => Stop::One,
-        (StopBits::Two, _) => Stop::Two,
-        (StopBits::Half, Uart::First) => Stop::Half,
-        (StopBits::OneAndHalf, Uart::First) => Stop::OneAndHalf,
-        // This port has no half bits. A longer rest after a byte is right for whoever expects a shorter one, and of what
-        // it hears it only looks at the first stop bit.
-        (StopBits::Half, Uart::Second) => Stop::One,
-        (StopBits::OneAndHalf, Uart::Second) => Stop::Two,
-    };
-    let speed = line.speed.clamp(*Line::SPEEDS.start(), *Line::SPEEDS.end());
-    Line { speed, bits, parity, stop }
 }

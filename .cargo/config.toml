@@ -11,6 +11,7 @@ device-lint = [
     "--package=oxiflipper-avr",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
+    "--package=oxiflipper-bridge",
     "--package=oxiflipper-calls",
     "--package=oxiflipper-card",
     "--package=oxiflipper-catalog",

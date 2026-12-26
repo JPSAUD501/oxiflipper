@@ -83,6 +83,7 @@ mod log;
 mod ports {
     pub mod gps;
     pub mod modules;
+    pub mod pins;
     pub mod serial_ear;
     pub mod wires;
 }
