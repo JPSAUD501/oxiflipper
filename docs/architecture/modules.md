@@ -66,7 +66,7 @@ At first the block takes all that is left, because nobody knows how large the fi
 
 When a script loads a file while it runs, the reader comes and the runner after it. If a half cannot be loaded, the block is as it was.
 
-Most of what a list or a text can do, and all that `Object` has, is JavaScript of ours, in [three files](../../crates/script/library) beside the engine. The runner does not know the names in them. When a script asks a list for something that it does not have, the file for lists is read like any other, and the step begins again. This is for what calls a function of the script, where our JavaScript is as fast as a loop in the script. For a search in a list or a text it is not: each item takes about 5,000 instructions, so such a method belongs in the runner as soon as it has room.
+Most of what a list, a text or a typed array can do, all that `Object` has, and what writes JSON or makes texts of bytes is JavaScript of ours, in [files](../../crates/script/library) beside the engine. The runner does not know the names in them. When a script asks a list for something that it does not have, the file for lists is read like any other, and the step begins again. What finds a key in a `Map`, reads JSON or goes over the bytes of a buffer is in the runner. This is for what calls a function of the script, where our JavaScript is as fast as a loop in the script. For a search in a list or a text it is not: each item takes about 5,000 instructions, so such a method belongs in the runner as soon as it has room.
 
 ## How it is moved to where there is room
 
