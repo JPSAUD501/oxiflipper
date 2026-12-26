@@ -65,6 +65,8 @@ const fn words(english: &'static str, portuguese: &'static str) -> Words {
     Words { english, portuguese }
 }
 
+// What a fact is called has one line on a display that is held upright, which is some eleven letters.
+
 pub const FACILITY: Words = words("Facility", "Instalação");
 pub const NUMBER: Words = words("Number", "Número");
 pub const REGION: Words = words("Region", "Região");
@@ -78,13 +80,13 @@ pub const DATA: Words = words("Data", "Dados");
 /// Ten digits, as many cards have it on them.
 pub const PRINTED: Words = words("Printed", "Impresso");
 /// Eight digits, as others have it.
-pub const PRINTED_SHORT: Words = words("Printed, short", "Impresso, curto");
+pub const PRINTED_SHORT: Words = words("Short form", "Forma curta");
 /// How long a bit takes, in waves of the field.
-pub const WAVES: Words = words("Waves per bit", "Ondas por bit");
+pub const WAVES: Words = words("Waves/bit", "Ondas/bit");
 pub const ENDING: Words = words("Ending", "Final");
 /// What is the same in every card of the kind.
 pub const MARK: Words = words("Mark", "Marca");
-pub const INTERNAL: Words = words("Internal number", "Número interno");
+pub const INTERNAL: Words = words("Internal", "Interno");
 pub const KIND: Words = words("Type", "Tipo");
 pub const MODE: Words = words("Mode", "Modo");
 pub const KEY: Words = words("Key", "Chave");
@@ -92,11 +94,12 @@ pub const PROFILE: Words = words("Profile", "Perfil");
 pub const YEAR: Words = words("Year", "Ano");
 pub const ANIMAL: Words = words("Animal", "Animal");
 pub const TEMPERATURE: Words = words("Temperature", "Temperatura");
-pub const REPLACED: Words = words("Times replaced", "Vezes trocado");
+/// How often the animal got another chip.
+pub const REPLACED: Words = words("Replaced", "Trocas");
 pub const MORE_DATA: Words = words("More data", "Mais dados");
-pub const ADVANCED: Words = words("Advanced chip", "Chip avançado");
+pub const ADVANCED: Words = words("Advanced", "Avançado");
 /// The bits that each country uses as it wants.
-pub const OF_THE_COUNTRY: Words = words("Country's own", "Próprio do país");
+pub const OF_THE_COUNTRY: Words = words("Local bits", "Bits locais");
 pub const RESERVED: Words = words("Reserved", "Reservado");
 pub const PARITY: Words = words("Parity", "Paridade");
 pub const CHECKSUM: Words = words("Checksum", "Soma");

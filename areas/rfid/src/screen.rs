@@ -265,6 +265,8 @@ pub(crate) enum Screen {
     },
     Bytes {
         keyboard: Keyboard,
+        /// The number that they are, or all that the card says.
+        of: Option<usize>,
     },
     UnlockReady {
         heard: Option<Card>,

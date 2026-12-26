@@ -137,9 +137,11 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             let content = Content::Dial(Dialing { dial, unit: "", note: note.as_str() });
             to.view("number", &View { action, ..View::new(sight.say(number.words), content) });
         }
-        Screen::Bytes { keyboard } => {
+        Screen::Bytes { keyboard, of } => {
             let words = commands(language, DONE, LOOKS_WRONG);
-            to.view("bytes", &View::new(sight.say(BYTES), Content::Keyboard { keyboard, words }));
+            let number = of.and_then(|at| numbers(&area.draft?).nth(at));
+            let (name, title) = number.map_or(("bytes", BYTES), |number| ("number", number.words));
+            to.view(name, &View::new(sight.say(title), Content::Keyboard { keyboard, words }));
         }
         Screen::UnlockReady { heard, .. } => {
             let named;
@@ -240,8 +242,7 @@ fn show_place(area: &Rfid, place: Place, name: &str, to: &mut Shown<'_>, sight: 
     match place {
         Place::Home(selected) => {
             let open = Action::press(sight.say(common::OPEN));
-            let waiting = area.hand.card().filter(|hand| hand.path.is_none());
-            let waiting_name = waiting.map(|hand| hand.name());
+            let waiting_name = area.waiting.draft().map(|draft| InHand::new(draft.card).name());
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                 let (words, icon) = match Home::ALL.get(at) {
                     Some(Home::Read) => (READ_CARD, Icon::Read),
@@ -341,11 +342,11 @@ fn show_numbers(area: &Rfid, selected: usize, to: &mut Shown<'_>, sight: &Sight<
         }
         let mut numbers = numbers(&draft);
         if let Some(number) = numbers.nth(at) {
-            let value = Text::<24>::from_format(format_args!("{}", number.value));
+            let value = number.shown();
             return show(Row::new(sight.say(number.words), change).detail(Detail::Text(Name(value.as_str()).into())));
         }
         if at + 2 + usize::from(wrong(&draft).is_some()) == count {
-            let bytes = crate::card::hex(draft.data());
+            let bytes = crate::card::bytes(&draft);
             return show(Row::new(sight.say(BYTES), change).detail(Detail::Text(Name(bytes.as_str()).into())));
         }
         let what = wrong(&draft).map_or("", |what| sight.say(what));

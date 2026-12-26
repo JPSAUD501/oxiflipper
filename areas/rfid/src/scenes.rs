@@ -10,9 +10,10 @@ use oxiflipper_rfid::{Card, Protocol};
 use oxiflipper_tags::{Broken, Copied, Copying, Doors, Hearing, Naming, Reader, Ready, There};
 
 use crate::{
-    Done, Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work, Written,
+    Done, Draft, Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work, Written,
     card::{kinds_page, with_number, wrong},
     screen::{Purpose, Recordings, Screen, Then},
+    waiting::Waiting,
 };
 
 const OFFICE: &str = "/ext/lfrfid/Trabalho.rfid";
@@ -41,7 +42,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
 
     give("", nothing(Screen::At(Place::Home(0))));
     // A card that was read and not saved waits as the last row.
-    give("waits", read(Screen::At(Place::Home(3))));
+    let waiting = Waiting::kept(Draft { card: fob, password: None });
+    give("waits", Rfid { waiting, ..nothing(Screen::At(Place::Home(3))) });
     for (words, hearing) in [("", Hearing::Nothing), ("something", Hearing::Something), ("begins", Hearing::Begins)] {
         give(words, nothing(Screen::Read { hearing }));
     }
@@ -119,6 +121,9 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("animal", Rfid { draft: Some(pet.card), ..nothing(animal) });
     let awid = card(Protocol::Awid, &[])?;
     give("", Rfid { draft: Some(awid), ..nothing(crate::bytes_of(&awid)) });
+    // Its number is in base 16 wherever a person sees it, so it is typed that way too.
+    let viking = card(Protocol::Viking, &[0x0012_ABCD])?;
+    give("hex", Rfid { draft: Some(viking), ..nothing(crate::typed_in_hex("0012ABCD", Some(0))) });
 
     for doors in [Doors::Tools, Doors::New, Doors::Unlock] {
         give("", nothing(Screen::At(Place::Doors(doors, 0))));

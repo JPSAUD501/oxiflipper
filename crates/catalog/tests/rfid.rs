@@ -304,6 +304,62 @@ fn a_card_that_was_read_waits_for_the_sd_card_and_is_saved_then() {
     assert!(port.has("lfrfid/Office.rfid"), "{}", port.screen());
 }
 
+/// The battery is empty, or the person leaves: it is offered again, until it is saved or let go.
+#[test]
+fn a_card_that_was_read_and_not_saved_waits() {
+    const DRAFT: &str = "lfrfid/.draft.rfid";
+    let read = || {
+        let mut port = Port::new();
+        port.open("rfid", None);
+        port.wait(500);
+        assert!(!port.has(DRAFT), "there is no card");
+        port.world.hold(a_card(), false);
+        port.choose("Read a card");
+        port.wait(4000);
+        port.world.card = None;
+        assert_eq!(port.screen(), "rfid.found");
+        port
+    };
+    let draft = read().file(DRAFT).expect("it is on the SD card, and nobody left yet");
+    let after_a_restart = || {
+        let mut port = Port::new();
+        port.world.put(DRAFT, &draft);
+        port.open("rfid", None);
+        port
+    };
+    let after_leaving = || {
+        let mut port = read();
+        port.press(&[Key::Back; 4]);
+        assert!(port.screen().starts_with("home."), "{}", port.screen());
+        port.open("rfid", None);
+        port
+    };
+    for mut port in [after_a_restart(), after_leaving()] {
+        port.wait(500);
+        assert_eq!(port.screen(), "rfid.home");
+        port.choose("EM4100 086/30874");
+        port.wait(500);
+        port.press(&[Key::Ok]);
+        port.wait(500);
+        port.press(&[Key::Ok]);
+        port.wait(2500);
+        let file = port.file("lfrfid/Office.rfid").expect("it is saved");
+        assert!(file.contains("Data: 12 34 56 78 9A"), "{file}");
+        assert!(!port.has(DRAFT));
+    }
+    for mut port in [after_a_restart(), after_leaving()] {
+        port.wait(500);
+        port.choose("EM4100 086/30874");
+        port.wait(500);
+        port.press(&[Key::Down, Key::Down, Key::Ok]);
+        port.choose("Forget it");
+        port.wait(500);
+        assert_eq!(port.screen(), "rfid.home");
+        assert!(!port.has(DRAFT));
+        assert!(port.device.rows().iter().all(|(row, _)| !row.starts_with("EM4100")), "{:?}", port.device.rows());
+    }
+}
+
 #[test]
 fn a_saved_card_is_copied_to_a_blank_and_read_back() {
     let mut port = Port::new();
@@ -522,6 +578,7 @@ fn a_locked_t5577_is_unlocked_by_its_password() {
     let JobFound::RfidUnlock(result) = port.ask(&request, 8000).expect("it answers") else { panic!("not an unlock") };
     assert_eq!(result.end, TagCopyResultEnd::Copied, "it opened");
     assert_eq!(result.password, &password, "it says which one opened it");
+    assert!(result.kept_number, "and it is still the card that it was");
 }
 
 #[test]

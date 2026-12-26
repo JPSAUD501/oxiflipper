@@ -2,24 +2,35 @@
 
 //! A card as a person knows it: by the numbers that are printed on it.
 
-use core::fmt::Write as _;
-
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_protocol::oxi::{RfidKindsResultKind, RfidKindsResultNumber};
 use oxiflipper_rfid::{Card, Facts, Format, HidProx, Jablotron, Keri, KeriNumbers, Protocol, RadioKey};
+use oxiflipper_rfid_words::{self as words, Style, Value, Words};
 use oxiflipper_tags::{Extra, Facts as Lines, Menu, Sort, Tag};
 use oxiflipper_ui::{Both, Choice, Language};
 
 use crate::screen::KindsPage;
 
-pub(crate) const FACILITY: Both = Both("Facility", "Instalação");
-pub(crate) const NUMBER: Both = Both("Number", "Número");
-pub(crate) const REGION: Both = Both("Region", "Região");
-pub(crate) const COUNTRY: Both = Both("Country", "País");
-pub(crate) const VERSION: Both = Both("Version", "Versão");
-pub(crate) const ISSUE: Both = Both("Issue", "Via");
+pub(crate) const FACILITY: Both = both(words::FACILITY);
+pub(crate) const NUMBER: Both = both(words::NUMBER);
+pub(crate) const REGION: Both = both(words::REGION);
+pub(crate) const COUNTRY: Both = both(words::COUNTRY);
+pub(crate) const VERSION: Both = both(words::VERSION);
+pub(crate) const ISSUE: Both = both(words::ISSUE);
 pub(crate) const BYTES: Both = Both("Bytes", "Bytes");
 pub(crate) const LOOKS_WRONG: Both = Both("Looks wrong", "Não confere");
+
+const fn both(words: Words) -> Both {
+    Both(words.english, words.portuguese)
+}
+
+fn style(language: Language) -> Style {
+    let words = match language {
+        Language::English => |words: Words| words.english,
+        Language::Portuguese => |words: Words| words.portuguese,
+    };
+    Style { words, is_metric: true }
+}
 
 /// What the device has in hand: a card that was read, typed or opened.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -39,6 +50,7 @@ pub enum Does {
     Copy,
     CopyLocked,
     Numbers,
+    LetGo,
 }
 
 const COPY: Extra<Does> = Extra { words: Both("Copy", "Copiar"), note: "", sends: false, does: Does::Copy };
@@ -46,6 +58,8 @@ const COPY: Extra<Does> = Extra { words: Both("Copy", "Copiar"), note: "", sends
 const COPY_LOCKED: Extra<Does> =
     Extra { words: Both("Copy locked", "Cópia travada"), note: "T5577", sends: false, does: Does::CopyLocked };
 const NUMBERS: Extra<Does> = Extra { words: Both("Numbers", "Números"), note: "", sends: false, does: Does::Numbers };
+/// Of one that waits to be saved.
+const FORGET: Extra<Does> = Extra { words: Both("Forget it", "Esquecer"), note: "", sends: false, does: Does::LetGo };
 
 impl InHand {
     pub fn new(card: Card) -> Self {
@@ -183,15 +197,30 @@ pub struct Number {
     pub words: Both,
     pub value: u64,
     pub most: u64,
+    /// The digits that it always has where people write it in base 16.
+    pub hex: Option<u8>,
+}
+
+impl Number {
+    pub fn shown(&self) -> Text<24> {
+        match self.hex {
+            Some(digits) => Text::from_format(format_args!("{:0digits$X}", self.value, digits = usize::from(digits))),
+            None => Text::from_format(format_args!("{}", self.value)),
+        }
+    }
 }
 
 /// A card has at most four of them.
 pub(crate) fn numbers(card: &Card) -> impl Iterator<Item = Number> {
+    let hex = words::facts(card).find(|fact| fact.words == words::NUMBER).and_then(|fact| match fact.value {
+        Value::Hex(_, digits) => Some(digits),
+        _ => None,
+    });
     let mut all = [None; 4];
     let mut count = 0;
     change(&mut card.facts(), &mut |words, value, most| {
         if let Some(place) = all.get_mut(count) {
-            *place = Some(Number { words, value, most });
+            *place = Some(Number { words, value, most, hex: hex.filter(|_| words == NUMBER) });
             count += 1;
         }
         value
@@ -253,53 +282,24 @@ pub(crate) fn with_number(card: &Card, at: usize, number: u64) -> Option<Card> {
     Card::of(&facts).filter(|_| fits)
 }
 
-/// The numbers that can only be read, because nobody knows how the card keeps a check of them.
-fn read_only(facts: &Facts) -> Option<(Option<u32>, u64)> {
-    let numbers = match facts {
-        Facts::Awid(card) => card.numbers()?,
-        Facts::GProx2(card) => card.numbers()?,
-        Facts::RadioKey(RadioKey::Door { facility, number, .. }) => {
-            return Some((Some((*facility).into()), (*number).into()));
-        }
-        _ => return None,
-    };
-    Some((numbers.facility, numbers.number))
-}
-
 /// "01 2F 7A".
-pub(crate) fn hex(bytes: &[u8]) -> Text<48> {
-    let mut text = Text::default();
-    for (at, byte) in bytes.iter().enumerate() {
-        let _ = write!(text, "{}{byte:02X}", if at == 0 { "" } else { " " });
-    }
-    text
+pub(crate) fn bytes(card: &Card) -> Text<48> {
+    Text::from_format(format_args!("{}", words::uid(card)))
 }
 
 /// What tells this card from another one, in a few letters.
 fn sign(card: &Card) -> Text<24> {
-    let facts = card.facts();
-    match facts {
-        Facts::FdxB(chip) => return Text::from_format(format_args!("{:03} {:012}", chip.country, chip.national)),
-        Facts::Noralsy(fob) => return Text::from_format(format_args!("{:07X}", fob.digits)),
-        _ => {}
-    }
-    let (mut facility, mut number) = (None, None);
-    for Number { words, value, .. } in numbers(card) {
-        if words == FACILITY {
-            facility = Some(value);
-        } else if words == NUMBER {
-            number = Some(value);
-        }
-    }
-    if let Some((site, own)) = read_only(&facts) {
-        (facility, number) = (site.map(u64::from), Some(own));
-    }
-    match (facility, number) {
-        (Some(facility), Some(number)) => Text::from_format(format_args!("{facility}/{number}")),
-        (None, Some(number)) => Text::from_format(format_args!("{number}")),
+    let main = |wanted: Words| {
+        let mut facts = words::facts(card).filter(|fact| fact.is_main);
+        facts.find(|fact| fact.words == wanted).map(|fact| fact.value.show(style(Language::English)))
+    };
+    match (main(words::COUNTRY), main(words::FACILITY), main(words::NUMBER)) {
+        (Some(country), _, Some(number)) => Text::from_format(format_args!("{country} {number}")),
+        (_, Some(facility), Some(number)) => Text::from_format(format_args!("{facility}/{number}")),
+        (_, _, Some(number)) => Text::from_format(format_args!("{number}")),
         _ => {
-            let start = card.data().get(..3).unwrap_or_default();
-            Text::from_format(format_args!("{}…", hex(start).as_str()))
+            let bytes = bytes(card);
+            Text::from_format(format_args!("{}…", bytes.as_str().get(..8).unwrap_or(bytes.as_str())))
         }
     }
 }
@@ -326,46 +326,25 @@ impl Tag for InHand {
 
     fn facts(&self, language: Language) -> Lines {
         let mut lines = Lines::default();
-        let (card, facts) = (&self.card, self.card.facts());
-        lines.push(Both("Type", "Tipo"), format_args!("{}", card.protocol().name()));
+        let card = &self.card;
+        lines.push(both(words::KIND), format_args!("{}", card.protocol().name()));
         if let Some(maker) = card.protocol().manufacturer() {
             lines.push(Both("Maker", "Fabricante"), format_args!("{maker}"));
         }
-        for Number { words, value, .. } in numbers(card) {
-            match self.country.as_str() {
-                name if words == COUNTRY && !name.is_empty() => lines.push(words, format_args!("{value} {name}")),
-                _ => lines.push(words, format_args!("{value}")),
-            }
-        }
-        if let Some((facility, number)) = read_only(&facts) {
-            if let Some(facility) = facility {
-                lines.push(FACILITY, format_args!("{facility}"));
-            }
-            lines.push(NUMBER, format_args!("{number}"));
-        }
-        let is = |yes| if yes { Both("Yes", "Sim") } else { Both("No", "Não") }.of(language);
-        match facts {
-            Facts::Em4100(_, card) | Facts::Electra(card, _) => {
-                let (long, facility, number) = (card.long(), card.facility, card.number);
-                lines.push(Both("Printed", "Impresso"), format_args!("{long:010} {facility:03},{number:05}"));
-            }
-            Facts::FdxB(chip) => {
-                lines.push(Both("Animal", "Animal"), format_args!("{}", is(chip.is_animal)));
-                if let Some(warmth) = chip.temperature() {
-                    let tenths = warmth.celsius() / 10;
-                    let point = if language == Language::English { '.' } else { ',' };
-                    let words = Both("Temperature", "Temperatura");
-                    lines.push(words, format_args!("{}{point}{} °C", tenths / 10, tenths % 10));
+        for fact in words::facts(card) {
+            let (name, value) = (both(fact.words), fact.value.show(style(language)));
+            match fact.value {
+                // Whether it adds up is only worth a line when it does not, which is below.
+                Value::Words(_) if matches!(fact.words, words::PARITY | words::CHECKSUM) => {}
+                _ if fact.words == words::COUNTRY => {
+                    let country = self.country.as_str();
+                    let between = if country.is_empty() { "" } else { " " };
+                    lines.push(name, format_args!("{value}{between}{country}"));
                 }
+                _ => lines.push(name, format_args!("{value}")),
             }
-            Facts::Noralsy(fob) => {
-                lines.push(NUMBER, format_args!("{:07X}", fob.digits));
-                let century = if fob.is_before_2000() { 19 } else { 20 };
-                lines.push(Both("Year", "Ano"), format_args!("{century}{:02X}", fob.year));
-            }
-            _ => {}
         }
-        lines.push(BYTES, format_args!("{}", hex(card.data()).as_str()));
+        lines.push(BYTES, format_args!("{}", bytes(card).as_str()));
         if let Some(password) = self.password {
             lines.push(Both("Password", "Senha"), format_args!("{password:08X}"));
         }
@@ -383,15 +362,19 @@ impl Tag for InHand {
             (_, false) => &[COPY, NUMBERS],
         }
     }
+
+    fn last_row(&self, menu: Menu) -> Option<Extra<Does>> {
+        (menu == Menu::Found).then_some(FORGET)
+    }
 }
 
 /// What does not add up, if anything.
 pub(crate) fn wrong(card: &Card) -> Option<Both> {
     let checks = card.checks();
     if checks.checksum.is_some_and(|sum| sum.found != sum.right) {
-        return Some(Both("Checksum", "Soma"));
+        return Some(both(words::CHECKSUM));
     }
-    (checks.parity == Some(false)).then_some(Both("Parity", "Paridade"))
+    (checks.parity == Some(false)).then_some(both(words::PARITY))
 }
 
 /// The type of a card that is typed in.
