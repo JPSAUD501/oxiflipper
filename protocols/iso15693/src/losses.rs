@@ -40,7 +40,7 @@ impl Losses {
         self.was_heard |= !matches!(told, Told::Silence);
     }
 
-    pub fn next(&mut self) -> Next {
+    pub fn step(&mut self) -> Next {
         if self.tries < TRIES {
             return Next::Ask;
         }

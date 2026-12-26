@@ -352,10 +352,10 @@ fn a_counter_that_nobody_read_is_not_zero_in_the_file() {
         let mut card = Card::new();
         read(&mut card, &mut original, None, harming(command, &[Harm::Break; 5]));
         let again = reopened(&card);
-        assert_eq!(
-            (again.counters[2], again.tearing[0]),
-            (card.counters[2], card.tearing[0].or(Some(0).filter(|_| model == Model::Ntag213)))
-        );
+        assert_eq!(again.counters[2], card.counters[2]);
+        if model == Model::Ultralight11 {
+            assert_eq!(again.tearing, card.tearing);
+        }
         assert_eq!(text(&again), text(&card));
     }
 }

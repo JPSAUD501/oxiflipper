@@ -120,7 +120,7 @@ impl<I: Opened> Dialog<I> for Reading<'_> {
                 other => return other,
             }
         }
-        match self.losses.next() {
+        match self.losses.step() {
             Next::Ask => {}
             Next::Wake => return Ask::Wake { turns_off: true },
             // It keeps that to itself. A tag whose bit is off says nothing to the gate.

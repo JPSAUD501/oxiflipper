@@ -222,7 +222,7 @@ impl<I: Named> Dialog<I> for Reading<'_> {
     fn ask(&mut self, question: &mut Frame) -> Ask {
         // Every tag gives its blocks, so the silence of one says nothing.
         let is_block = matches!(self.stage, Stage::Block(_));
-        match self.losses.next() {
+        match self.losses.step() {
             Next::Ask => {}
             Next::Wake => return Ask::Wake { turns_off: true },
             silent => {
