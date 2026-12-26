@@ -121,6 +121,8 @@ struct Room {
     jobs: Runner<Order<Work>, infrared::Found, 2>,
     /// What the works of the area keep, which the shell gets back when the job is over.
     kept: RefCell<Option<(Place, Held)>>,
+    /// The part whose code does the work, as whoever loads it knows.
+    part: Cell<u8>,
     desks: [Desk; 2],
     is_mounted: Cell<bool>,
     /// How the last job ended.
@@ -175,7 +177,14 @@ async fn work(room: &Room) {
         let ports = infrared::Ports { files: Files::new(&room.desks[0]), ear: &mut ear, out, pins: &mut pins, clock };
         let mut kept = room.kept.take().expect("it came with the job");
         let Held::Infrared(held) = &mut kept.1 else { panic!("it is of another area") };
-        room.ending.set(running.run(clock, || infrared::run(&work, ports, held, stop, &tell)).await);
+        let part = room.part.get();
+        let begin = async || match part {
+            0 => infrared::run(&work, ports, held, stop, &tell).await,
+            1 => infrared::run_learning(&work, ports, held, stop, &tell).await,
+            2 => infrared::run_universal(&work, ports, held, stop, &tell).await,
+            _ => infrared::run_editing(&work, ports, held, stop, &tell).await,
+        };
+        room.ending.set(running.run(clock, begin).await);
         *room.kept.borrow_mut() = Some(kept);
     }
 }
@@ -223,6 +232,7 @@ impl World {
             pretend: oxiflipper_pretend::Device::new(),
             jobs: Runner::new(),
             kept: RefCell::default(),
+            part: Cell::new(0),
             desks: [Desk::new(), Desk::new()],
             is_mounted: Cell::new(false),
             ending: Cell::new(None),
@@ -319,6 +329,7 @@ impl World {
         let needs = work.needs();
         let kept = device.shell.lend(order.place).expect("nobody else has it");
         *self.room.kept.borrow_mut() = Some((order.place, kept));
+        self.room.part.set(device.part);
         self.room.jobs.start(Job { number, effect, needs, work: order }).expect("nothing else runs");
         self.going = Some(Going { number, name, by, why, is_told: false, hangs_after });
     }
