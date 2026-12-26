@@ -117,9 +117,27 @@ pub(crate) const ONE_WRONG: Both = Both("1 wrong. Try again", "1 erro. Tente de 
 pub(crate) const LAST_TRY: Both = Both("Last try, then it deletes everything", "Última chance antes de apagar tudo");
 /// Followed by how many seconds are left.
 pub(crate) const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
+/// That it was wrong could not be written down. Followed by how many seconds are left.
+pub(crate) const NOT_COUNTED: Both = Both("Memory failed. Wait", "Memória falhou. Espere");
 pub(crate) const LOCKED: Both = Both("Locked", "Bloqueado");
 pub(crate) const ERASING: Both = Both("Deleting all", "Apagando tudo");
 pub(crate) const TEN_WRONG: Both = Both("Ten wrong passcodes", "Dez códigos errados");
+pub(crate) const NOT_ERASED: Both = Both("It did not finish", "Não terminou");
+pub(crate) const STAYS_LOCKED: Both = Both("It stays locked until all is deleted", "Fica bloqueado até apagar tudo");
+pub(crate) const ERASED: Both = Both("All deleted", "Tudo apagado");
+/// Nothing that could say which of the two it was is left.
+pub(crate) const IS_AS_NEW: Both =
+    Both("You chose this, or ten passcodes were wrong", "Você pediu, ou erraram dez códigos");
+pub(crate) const CARD_STAYED: Both = Both("Not all of it", "Não foi tudo");
+pub(crate) const CARD_IS_READABLE: Both = Both(
+    "The settings are gone. Some of the card may be readable",
+    "Os ajustes sumiram. Ainda dá para ler algo do cartão",
+);
+/// It was kept, and nothing here can read it.
+pub(crate) const CODE_LOST: Both = Both("Passcode lost", "Código perdido");
+pub(crate) const ONLY_ERASING: Both = Both("It only opens if you delete everything", "Só abre se você apagar tudo");
+pub(crate) const DELETE: Both = Both("Delete", "Apagar");
+pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 pub(crate) const IS_OFF: Both = Both("It is off", "Está desligado");
 pub(crate) const UNPLUG: Both = Both("Unplug the cable. Any key turns it on", "Tire o cabo. Uma tecla liga de novo");
 pub(crate) const REMOVE_PASSCODE: Both = Both("Remove passcode?", "Tirar o código?");

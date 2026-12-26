@@ -255,7 +255,7 @@ impl Flipper {
                 self.shell.up(key, self.now as u32);
             }
         }
-        self.link.set_locked(self.shell.is_locked());
+        self.keep_lock();
         self.work();
         let over = self.obey();
         self.answer();
@@ -266,6 +266,19 @@ impl Flipper {
             self.notices.push(Notice::Acts(self.acting.clone()));
         }
         over
+    }
+
+    /// What it keeps is gone with the program, and it has no way to erase anything.
+    fn keep_lock(&mut self) {
+        if let Some(record) = self.shell.lock_to_keep() {
+            self.shell.lock_is_kept(&record, true);
+        }
+        if self.shell.is_erasing() {
+            self.shell.did_not_erase();
+        }
+        if let Some(is_locked) = self.shell.lock_news() {
+            self.link.set_locked(is_locked);
+        }
     }
 
     fn obey(&mut self) -> Vec<SessionId> {
