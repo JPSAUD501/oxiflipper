@@ -27,6 +27,9 @@ const INDALA: Both = Both("Indala, Keri", "Indala, Keri");
 pub(crate) const WAYS: [(Both, Listen); 3] =
     [(ANYTHING, Listen::Turns), (MOST_125, Listen::Only(Demodulation::Ask)), (INDALA, Listen::Only(Demodulation::Psk))];
 
+pub(crate) const LOADING: Both = Both("Loading", "Carregando");
+pub(crate) const TO_BACK: Both = Both("Hold it to the back", "Encoste atrás");
+pub(crate) const HOLD_STILL: Both = Both("Hold it still", "Não tire");
 pub(crate) const DONE: Both = Both("Done", "Pronto");
 pub(crate) const SENDING: Both = Both("Sending", "Enviando");
 pub(crate) const TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");

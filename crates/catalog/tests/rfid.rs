@@ -53,7 +53,8 @@ async fn work(room: &Room) {
         };
         let done = match part {
             0 => running.run(clock, || rfid::work(&work, ports, stop, &tell)).await,
-            _ => running.run(clock, || rfid::work_writing(&work, ports, stop, &tell)).await,
+            1 => running.run(clock, || rfid::work_copying(&work, ports, stop, &tell)).await,
+            _ => running.run(clock, || rfid::work_tools(&work, ports, stop, &tell)).await,
         };
         room.ending.set(done);
     }
@@ -131,7 +132,10 @@ impl World {
         let number = order.number;
         let effect = order.work.effect();
         let why = if effect > Effect::Listens { Why::LetGo } else { Why::Person };
-        self.room.jobs.start(Job { number, effect, needs: Needs::RFID, work: (part, order) }).expect("nothing else runs");
+        self.room
+            .jobs
+            .start(Job { number, effect, needs: Needs::RFID, work: (part, order) })
+            .expect("nothing else runs");
         self.going = Some(Going { number, why, is_told: false });
     }
 

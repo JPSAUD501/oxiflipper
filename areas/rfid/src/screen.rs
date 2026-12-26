@@ -49,8 +49,10 @@ impl Hand {
 pub(crate) enum Part {
     /// A card is read, saved, used and shown.
     Reading,
-    /// A copy, an unlock, the tools and the recordings.
-    Writing,
+    /// A copy and an unlock.
+    Copying,
+    /// The lists of tools, the numbers that are typed and the recordings.
+    Tools,
 }
 
 /// A screen that Back can lead to again. What is on it is made anew, but for the row.
@@ -88,15 +90,13 @@ impl Place {
             | Self::Ready
             | Self::Details
             | Self::Edit(_) => Part::Reading,
-            Self::Locks
-            | Self::CopyReady
-            | Self::Numbers(_)
+            Self::Locks | Self::CopyReady | Self::UnlockReady => Part::Copying,
+            Self::Numbers(_)
             | Self::Doors(..)
             | Self::Types(_)
-            | Self::UnlockReady
             | Self::Recordings(_)
             | Self::RecordReady
-            | Self::Recording(_) => Part::Writing,
+            | Self::Recording(_) => Part::Tools,
         }
     }
 
@@ -323,15 +323,12 @@ impl Screen {
             Self::At(place) => place.part(),
             Self::Broken { part, .. } => *part,
             Self::Running { work, .. } => match work {
-                Work::Copy { .. }
-                | Work::Unlock { .. }
-                | Work::Record { .. }
-                | Work::Send { .. }
-                | Work::Analyze { .. } => Part::Writing,
+                Work::Copy { .. } | Work::Unlock { .. } => Part::Copying,
+                Work::Record { .. } | Work::Send { .. } | Work::Analyze { .. } => Part::Tools,
                 _ => Part::Reading,
             },
             Self::Opening { then: Then::Open } => match hand {
-                Hand::File(path) if Recording::of(path.as_str()).is_some() => Part::Writing,
+                Hand::File(path) if Recording::of(path.as_str()).is_some() => Part::Tools,
                 _ => Part::Reading,
             },
             Self::Read { .. }
@@ -345,19 +342,19 @@ impl Screen {
             | Self::Password { .. }
             | Self::CopyReady { .. }
             | Self::Copying { .. }
-            | Self::Numbers { .. }
-            | Self::Dial { .. }
-            | Self::Bytes { .. }
             | Self::UnlockReady { .. }
             | Self::Unlocking { .. }
-            | Self::Unlocked(_)
+            | Self::Unlocked(_) => Part::Copying,
+            Self::Numbers { .. }
+            | Self::Dial { .. }
+            | Self::Bytes { .. }
             | Self::Recordings(_)
             | Self::Record { .. }
             | Self::Recorded { .. }
             | Self::Sending { .. }
             | Self::Analyzing
             | Self::NoCard
-            | Self::Kinds { .. } => Part::Writing,
+            | Self::Kinds { .. } => Part::Tools,
         }
     }
 

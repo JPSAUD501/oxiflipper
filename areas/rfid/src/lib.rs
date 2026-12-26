@@ -3,8 +3,9 @@
 //! Badges and key fobs at 125 kHz: a card is read, saved, used in the place of the real one, and copied to a blank. Most
 //! of its screens are those that every card, tag and contact key has, and are in `oxiflipper-tags`.
 //!
-//! Its code is two parts, of which the device has one at a time. The first reads, saves, uses and shows a card. The one in
-//! `writing` copies and unlocks, and has the tools and the recordings. What the area knows is in one place for both.
+//! Its code is three parts, of which the device has one at a time. The first reads, saves, uses and shows a card,
+//! `copying` writes to one, and `tools` has the lists of tools, the numbers that are typed and the recordings. What the
+//! area knows is in one place for all of them.
 //!
 //! It is begun and not finished, so the device does not show it yet: nothing in the firmware has the antenna.
 
@@ -26,20 +27,22 @@ use oxiflipper_ui::{
 
 mod asked;
 mod card;
+mod copying;
 mod job;
 mod kinds;
+mod rest;
 mod scenes;
 mod screen;
+mod tools;
 mod view;
 mod work;
-mod writing;
 
 use card::{Does, folder, numbers};
 pub use card::{InHand, Kind};
-pub use job::{Ports, work, work_writing};
+pub use job::{Ports, work, work_copying, work_tools};
+use rest::Rest;
 use screen::{Hand, Part, Place, Recordings, Screen, Then, Way};
 pub use work::{Done, First, Found, Half, Listen, Looked, Raw, Recording, Saved, Unlocked, Ways, What, Work, Written};
-use writing::Writing;
 
 options! {
     pub struct Options {
@@ -111,6 +114,12 @@ impl Rfid {
             opened: None,
             fault: None,
         }
+    }
+
+    fn at(place: Place) -> Self {
+        let mut area = Self::new(Hand::Nothing, Screen::At(place));
+        area.enter(place);
+        area
     }
 
     fn opening(path: Line, then: Then) -> Self {
@@ -360,6 +369,11 @@ impl Rfid {
         self.hand.card().is_some_and(|hand| hand.path.is_none())
     }
 
+    /// Whether the card would be lost. What a program said itself, it still has. A card that it had read may not come again.
+    fn is_only_here(&self) -> bool {
+        self.waits() && matches!(self.asked, None | Some(Operation::TagRead))
+    }
+
     /// The rows of the first screen, with the one for a card that waits when there is one.
     fn home_rows(&self) -> usize {
         Home::ALL.len() + usize::from(self.waits())
@@ -470,23 +484,23 @@ impl Area for Rfid {
         ],
         guests: &[],
     };
-    const PARTS: u8 = 2;
+    const PARTS: u8 = 3;
     const LEADS: &'static [(Lead, u8)] = &[
         (Lead::Tag(TagReadTechnology::Rfid), Part::Reading as u8),
-        (Lead::Entry("tools"), Part::Writing as u8),
-        (Lead::Entry("new"), Part::Writing as u8),
-        (Lead::Entry("add.type"), Part::Writing as u8),
-        (Lead::Entry("unlock.list"), Part::Writing as u8),
-        (Lead::Entry("unlock.ready"), Part::Writing as u8),
-        (Lead::Entry("recordings"), Part::Writing as u8),
-        (Lead::File(".ask.raw"), Part::Writing as u8),
-        (Lead::File(".psk.raw"), Part::Writing as u8),
-        (Lead::Operation(Operation::TagCopy), Part::Writing as u8),
-        (Lead::Operation(Operation::RfidKinds), Part::Writing as u8),
-        (Lead::Operation(Operation::RfidUnlock), Part::Writing as u8),
-        (Lead::Operation(Operation::RfidRecord), Part::Writing as u8),
-        (Lead::Operation(Operation::RfidSend), Part::Writing as u8),
-        (Lead::Operation(Operation::RfidAnalyze), Part::Writing as u8),
+        (Lead::Entry("tools"), Part::Tools as u8),
+        (Lead::Entry("new"), Part::Tools as u8),
+        (Lead::Entry("add.type"), Part::Tools as u8),
+        (Lead::Entry("unlock.list"), Part::Tools as u8),
+        (Lead::Entry("unlock.ready"), Part::Copying as u8),
+        (Lead::Entry("recordings"), Part::Tools as u8),
+        (Lead::File(".ask.raw"), Part::Tools as u8),
+        (Lead::File(".psk.raw"), Part::Tools as u8),
+        (Lead::Operation(Operation::TagCopy), Part::Copying as u8),
+        (Lead::Operation(Operation::RfidKinds), Part::Tools as u8),
+        (Lead::Operation(Operation::RfidUnlock), Part::Copying as u8),
+        (Lead::Operation(Operation::RfidRecord), Part::Tools as u8),
+        (Lead::Operation(Operation::RfidSend), Part::Tools as u8),
+        (Lead::Operation(Operation::RfidAnalyze), Part::Tools as u8),
     ];
     type Options = Options;
     type Work = Work;
@@ -497,46 +511,36 @@ impl Area for Rfid {
         self.screen.part(&self.hand) as u8
     }
 
-    /// The methods below are of the first part. What does the same for every screen is short, and the other part calls it.
+    /// The methods below are of the first part. What does the same for every screen is short, and the other parts call it.
     fn code(part: u8) -> &'static dyn Door<Self> {
-        if part == Part::Reading as u8 { &Whole } else { &Writing }
+        const COPYING: u8 = Part::Copying as u8;
+        const TOOLS: u8 = Part::Tools as u8;
+        match part {
+            COPYING => &Rest(copying::Copying),
+            TOOLS => &Rest(tools::Tools),
+            _ => &Whole,
+        }
     }
 
     fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
-        let place = match to {
-            To::File(path) => return Some(Self::opening(Line::whole(path)?, Then::Open)),
-            To::Screen(At { entry: "", about, .. }) if !about.is_empty() => {
-                return Some(Self::opening(Line::whole(about)?, Then::Open));
+        match to {
+            // What folded with a file in hand is there again as the one that it is.
+            To::File(path) | To::Screen(At { entry: "", about: path, .. }) if !path.is_empty() => {
+                Some(Self::opening(Line::whole(path)?, Then::Open))
             }
+            // A recording has more than one thing to send, so none is meant. Its file does not lead here.
             To::Use(path) => {
-                // A recording has more than one thing to send, so none is meant.
-                if Recording::of(path).is_some() {
-                    return None;
-                }
                 let path = Line::whole(path)?;
                 let ends_after = around.settings().files.closes_after.get().unsigned_abs() * 1000;
                 let what = What::File(path.clone());
-                return Some(Self::new(Hand::File(path), Screen::Use { what, reader: Reader::Unknown, ends_after }));
+                Some(Self::new(Hand::File(path), Screen::Use { what, reader: Reader::Unknown, ends_after }))
             }
-            To::Screen(At { entry, row, .. }) => {
-                let row = row.unwrap_or(0);
-                match entry {
-                    "" => Place::Home(row.min(Home::ALL.len() - 1)),
-                    "read" => Place::Read,
-                    "tools" => Place::Doors(Doors::Tools, row),
-                    "new" => Place::Doors(Doors::New, row),
-                    "unlock.list" => Place::Doors(Doors::Unlock, row),
-                    "add.type" => writing::types(around.options.kind),
-                    "unlock.ready" => Place::UnlockReady,
-                    "recordings" => Place::Recordings(row),
-                    _ => return None,
-                }
+            To::Screen(At { entry: "", row, .. }) => {
+                Some(Self::at(Place::Home(row.unwrap_or(0).min(Home::ALL.len() - 1))))
             }
-            To::Errand(_) => return None,
-        };
-        let mut area = Self::new(Hand::Nothing, Screen::At(place));
-        area.enter(place);
-        Some(area)
+            To::Screen(At { entry: "read", .. }) => Some(Self::at(Place::Read)),
+            _ => None,
+        }
     }
 
     fn nature(&self) -> Nature {
@@ -865,18 +869,7 @@ impl Area for Rfid {
     }
 
     fn is_unsaved(&self) -> bool {
-        let is_new = self.hand.card().is_some_and(|hand| hand.path.is_none());
-        // What a program said itself, it still has. A card that it had read may not come again.
-        let is_only_here = is_new && matches!(self.asked, None | Some(Operation::TagRead));
-        let is_typing = match &self.screen {
-            Screen::Naming { .. } | Screen::Password { .. } | Screen::Dial { .. } | Screen::Bytes { .. } => true,
-            Screen::Numbers { .. } => self.draft.is_some_and(|draft| {
-                let before = self.hand.card().map(|hand| hand.card).or_else(|| Kind(draft.protocol()).blank());
-                before != Some(draft)
-            }),
-            _ => false,
-        };
-        is_only_here || is_typing
+        self.is_only_here() || matches!(self.screen, Screen::Naming { .. })
     }
 
     fn ask(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
