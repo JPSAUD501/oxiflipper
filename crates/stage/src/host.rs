@@ -592,7 +592,16 @@ impl<A: App> Host<A> {
                         assert!(*longest <= Ask::LONGEST, "nobody can type this");
                         Way::keyboard(Keyboard::new(Alphabet::Name, *longest).or_nothing(), text.as_str())
                     }
-                    Ask::Name { name, .. } => Way::keyboard(Keyboard::new(Alphabet::Name, LONGEST), name.as_str()),
+                    Ask::Name { name, own, .. } => {
+                        let new = Keyboard::new(Alphabet::Name, LONGEST);
+                        // What is new comes with a name to be taken as it is, and what is there with one to change.
+                        let is_new = own.as_ref().is_none_or(|own| own.as_str().ends_with('/'));
+                        if is_new {
+                            Way::Keyboard(Box::new(new.with_suggestion(name.as_str())), Refused::Taken)
+                        } else {
+                            Way::keyboard(new, name.as_str())
+                        }
+                    }
                     Ask::File { ends, .. } => {
                         let ends = if ends.is_empty() { Vec::new() } else { vec![*ends] };
                         Way::Files(Folder::open(&mut self.world, "", ends, None))

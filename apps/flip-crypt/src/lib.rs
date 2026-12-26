@@ -402,11 +402,12 @@ impl FlipCrypt {
         self.open_screen(screen)
     }
 
-    fn use_result(&mut self, chosen: Use, job: Job, words: &Words) -> Change {
+    fn use_result(&mut self, chosen: Use, job: Job, words: &Words, with: &mut With<'_>) -> Change {
         match chosen {
             Use::Save => {
                 self.asked = Asked::Name;
-                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: Line::default(), own: None })
+                let name = with.new_name(job.method.name(with.language));
+                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: None })
             }
             Use::Code => match code_of(self.made.as_slice()) {
                 Some(code) => self.open_screen(Screen::Code { job, code }),
@@ -728,7 +729,7 @@ impl App for FlipCrypt {
             Screen::Options { job, selected } => {
                 let (job, chosen) = (*job, USES.get(*selected).copied());
                 match chosen {
-                    Some(chosen) if is_ok => self.use_result(chosen, job, words),
+                    Some(chosen) if is_ok => self.use_result(chosen, job, words, with),
                     _ => {
                         *selected = step(*selected, USES.len(), touch);
                         Change::Moved

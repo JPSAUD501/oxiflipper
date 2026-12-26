@@ -6,9 +6,10 @@ use crate::{LONGEST, Line};
 /// person, for the whole device.
 #[derive(Clone, Copy, Debug)]
 pub enum NewName {
-    /// When it was made: year, month and day, and hour, minute and second. The seconds are not said, because
-    /// [`free_name`](crate::free_name) tells two of the same minute apart.
-    Date([u16; 3], [u8; 3]),
+    /// When it was made: the day, the month and the year in the order in which the person reads them, and the hour and
+    /// the minute. The seconds are not said, because [`free_name`](crate::free_name) tells two of the same minute apart.
+    /// Who does not know the time has no date to give, and gives words.
+    Date([u16; 3], [u8; 2]),
     /// Two words, for two numbers at random.
     Words(&'static NameWords, [u32; 2]),
 }
@@ -53,8 +54,8 @@ impl NewName {
     /// first. Without a word it is only the rest. The card takes it whatever the word is, and it is at most [`LONGEST`].
     pub fn of(self, word: &str, is_first: bool) -> Line {
         let rest = match self {
-            Self::Date([year, month, day], [hour, minute, _]) => {
-                Line::from_format(format_args!("{day:02}-{month:02}-{year} {hour:02}.{minute:02}"))
+            Self::Date([first, second, third], [hour, minute]) => {
+                Line::from_format(format_args!("{first:02}-{second:02}-{third:02} {hour:02}.{minute:02}"))
             }
             Self::Words(words, [one, two]) => {
                 Line::from_format(format_args!("{} {}", pick(words.firsts, one), pick(words.seconds, two)))
@@ -87,7 +88,7 @@ mod tests {
 
     use super::*;
 
-    const DATE: NewName = NewName::Date([2026, 12, 5], [4, 32, 59]);
+    const DATE: NewName = NewName::Date([5, 12, 2026], [4, 32]);
 
     #[test]
     fn a_word_comes_before_or_after_the_rest() {
