@@ -11,7 +11,7 @@ use core::fmt::{self, Display};
 use oxiflipper_files::{Data, Error, Fault, Line, Part, Value};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_nfc::blocks::{self, CardA};
-use oxiflipper_nfc::file::{Head, Load, Stored, bytes};
+use oxiflipper_nfc::file::{Head, Load, NO_ROOM, Stored, bytes};
 
 use crate::File;
 use crate::memory::{Command, Entries, Kind, Memory, Reason, Status};
@@ -130,7 +130,9 @@ impl Stored for Saved<'_> {
         let Self(talk, memory) = self;
         let own = Lines { rest: memory.entries(), now: None, step: 0, scope: None, has_settings: false, file: None };
         let title = core::iter::once(Line::Comment("Mifare DESFire specific data"));
-        talk.identity.lines().chain(talk.ats.lines()).chain(title).chain(own)
+        let is_cut = memory.gaps().any(|gap| gap.reason == Reason::NoRoom);
+        let cut = is_cut.then_some(Line::Comment(NO_ROOM));
+        talk.identity.lines().chain(talk.ats.lines()).chain(title).chain(cut).chain(own)
     }
 }
 

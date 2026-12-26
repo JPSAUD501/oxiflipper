@@ -340,9 +340,9 @@ async fn go<N: Near>(
         Work::Log { from, language } => air.say(Found::Log(held.log.window(*from, *language))).await,
         Work::SaveLog { name } => file::write_log(&mut files, name.as_str(), &held.log).await?,
         Work::Look => copy::look(&mut air, &held.dump).await?,
-        Work::Copy { to, password } => {
+        Work::Copy { to, password, prepares } => {
             permit?;
-            let copied = copy::copy(&mut air, *to, *password, held).await?;
+            let copied = copy::copy(&mut air, *to, *password, *prepares, held).await?;
             air.say(Found::Copied(copied)).await;
         }
         Work::CopyTo { of, over, password } => {

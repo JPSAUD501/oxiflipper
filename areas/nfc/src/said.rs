@@ -7,7 +7,7 @@ use core::fmt;
 
 use oxiflipper_cards::Moment;
 use oxiflipper_desfire::{
-    Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Sharing, Storage, Who,
+    Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Reason, Sharing, Storage, Who,
 };
 use oxiflipper_design::Text;
 use oxiflipper_felica::{Access, Family, Kind as FelicaKind, LiteBlock, Node, Purse, Service, Sort, System};
@@ -20,7 +20,7 @@ use oxiflipper_ui::{Both, Language, words::common};
 use oxiflipper_ultralight::{Counters, Limit, Model};
 
 use crate::{
-    card::{Felica, Has, Hex, InHand, Kind, NO, Plus, Secrets, Uid, YES},
+    card::{Felica, Has, Hex, InHand, Kind, Lacks, NO, Plus, Secrets, Uid, YES},
     facts::{Style, Value, Word},
     held::{Dump, Held, Stayed},
     known::{About, each},
@@ -41,7 +41,7 @@ const BATCH: Both = Both("Batch", "Lote");
 const MADE: Both = Both("Made", "Fabricado");
 const SIGNATURE: Both = Both("Signature", "Assinatura");
 const SIGNATURE_SAYS: Both = Both("It says", "Ela diz");
-const SIGNATURE_IS_SILENT: Both = Both("It does not say", "Ela não diz");
+const SIGNATURE_IS_SILENT: Both = Both("But not", "Mas não");
 const OTP: Both = Both("OTP", "OTP");
 const COUNTERS: [Both; 3] =
     [Both("Counter 0", "Contador 0"), Both("Counter 1", "Contador 1"), Both("Counter 2", "Contador 2")];
@@ -178,6 +178,30 @@ fn kind_of(dump: &mut Dump) -> Kind {
     }
 }
 
+/// What a card has that is not here, but for what only a password or a key opens.
+pub(crate) fn lacks(dump: &mut Dump) -> Lacks {
+    let (is_cut, is_whole) = match dump {
+        Dump::Type4 { rest, memory } if rest.container.is_some() => {
+            let tag = Tag::with(memory, rest.clone());
+            (tag.is_cut(), tag.is_whole())
+        }
+        Dump::Desfire { used, memory, .. } => {
+            let memory = Memory::kept(memory, *used);
+            let has = |reason| memory.gaps().any(|gap| gap.reason == reason);
+            (has(Reason::NoRoom), !has(Reason::Lost))
+        }
+        Dump::Felica(card) if card.kind() == FelicaKind::Standard => (card.is_cut(), card.is_whole()),
+        // The blocks that are missing for another reason are counted.
+        Dump::V { card, .. } => (card.kept() < card.blocks(), true),
+        _ => (false, true),
+    };
+    match (is_cut, is_whole) {
+        (true, _) => Lacks::Room,
+        (false, false) => Lacks::Rest,
+        (false, true) => Lacks::Nothing,
+    }
+}
+
 /// What the screens say of the card in hand, but for the facts that somebody knows of it. None is when there is none.
 pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
     if matches!(dump, Dump::Nothing) {
@@ -241,7 +265,7 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
             (total - card.missing().count() as u16, total, has)
         }
     };
-    (hand.read, hand.total, hand.has) = (read, total, has);
+    (hand.read, hand.total, hand.has, hand.lacks) = (read, total, has, lacks(dump));
     hand.memory = match dump {
         Dump::Ultralight(_) | Dump::St25tb(_) => u32::from(total) * 4,
         Dump::Type4 { rest, memory } => Tag::with(memory, rest.clone()).message().len() as u32,

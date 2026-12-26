@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_files::{Data, Error, Fault, Line, Part};
-use oxiflipper_nfc::file::{Head, Load, Stored};
+use oxiflipper_nfc::file::{Head, Load, NO_ROOM, Stored};
 use oxiflipper_nfc::{Protocol, blocks};
 
 use crate::{Container, Tag, Version};
@@ -42,6 +42,7 @@ impl Stored for Tag<'_> {
         let ours = [
             container.map(|container| Line::Field(OUR_CONTAINER, Data::Items(container))),
             version.filter(|_| !is_chip).map(|version| Line::Field(OUR_VERSION, version)),
+            (self.is_cut() && !is_chip).then_some(Line::Comment(NO_ROOM)),
             (!self.is_whole() && !is_chip).then_some(Line::Field(OUR_LENGTH, Data::Number(self.length.into()))),
         ];
         let start = [Some(Line::Comment(comment)), chip, size];

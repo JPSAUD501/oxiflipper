@@ -12,8 +12,9 @@ use oxiflipper_ultralight::{Login, Model, Secret};
 
 use super::{Air, Trouble, raw::PATIENCE, read::Losing};
 use crate::{
-    card::Uid,
+    card::{Lacks, Uid},
     held::{Dump, Held, Stayed},
+    said::lacks,
     work::{Copied, Found, There},
 };
 
@@ -75,7 +76,9 @@ pub(super) async fn copy_to<N: Near>(
     password: Option<[u8; 4]>,
     held: &mut Held,
 ) -> Result<Copied, Trouble> {
-    if !matches!(held.dump, Dump::Ultralight(_) | Dump::Type4 { .. }) {
+    // Half a message is none.
+    let is_cut = matches!(held.dump, Dump::Type4 { .. }) && lacks(&mut held.dump) != Lacks::Nothing;
+    if is_cut || !matches!(held.dump, Dump::Ultralight(_) | Dump::Type4 { .. }) {
         return Err(Trouble::Code(ProblemCode::Unsupported));
     }
     let until = air.clock.now() + PATIENCE;
@@ -92,7 +95,7 @@ pub(super) async fn copy_to<N: Near>(
     if !there.fits || over.is_some_and(|over| over != there.uid) {
         return Ok(Copied::Another);
     }
-    copy(air, there.uid, password, held).await
+    copy(air, there.uid, password, false, held).await
 }
 
 /// Says which tag is there each time that it is another one, until somebody stops it.
@@ -176,6 +179,7 @@ pub(super) async fn copy<N: Near>(
     air: &mut Air<'_, N>,
     to: Uid,
     password: Option<[u8; 4]>,
+    prepares: bool,
     held: &mut Held,
 ) -> Result<Copied, Trouble> {
     held.stayed = Stayed::default();
@@ -205,13 +209,15 @@ pub(super) async fn copy<N: Near>(
         Dump::Type4 { rest, memory } => {
             let tag = Tag::with(memory, rest.clone());
             let total = u32::from(tag.length()).max(1);
-            let mut writing = Asking::new(oxiflipper_type4::Writing::new(tag.message(), false));
+            let mut writing = Asking::new(oxiflipper_type4::Writing::new(tag.message(), prepares));
             let result = insist(air, to, &mut writing, |writing| (writing.talk().written().into(), total)).await?;
             Ok(match (result, writing.talk().stop()) {
                 (Err(Loss::OtherKind), _) => Copied::Another,
                 (Err(_), _) => Copied::NotTaken,
                 (Ok(()), None) => Copied::Done,
                 (Ok(()), Some(Stop::Locked)) => Copied::Locked,
+                (Ok(()), Some(Stop::NoApplication)) if prepares => Copied::NotTaken,
+                (Ok(()), Some(Stop::NoApplication)) if writing.talk().can_format() => Copied::NoPlace,
                 (Ok(()), Some(Stop::NoApplication)) => Copied::Another,
                 (Ok(()), Some(Stop::NoContainer | Stop::NoFile | Stop::TooLong | Stop::NotWritten)) => Copied::NotTaken,
             })

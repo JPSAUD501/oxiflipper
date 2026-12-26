@@ -291,6 +291,17 @@ pub enum Secrets {
     Passwords,
 }
 
+/// Why a part of a card is not here, when that part cannot be counted or has no room.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Lacks {
+    #[default]
+    Nothing,
+    /// The device has no room for it, and reading the card again changes nothing.
+    Room,
+    /// It was not read.
+    Rest,
+}
+
 /// What the device has in hand. The memory of the card is with the work, and this is what the screens say of it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct InHand {
@@ -301,6 +312,7 @@ pub struct InHand {
     /// How many parts were read, of how many. Both are 0 for a kind with nothing to count.
     pub read: u16,
     pub total: u16,
+    pub lacks: Lacks,
     /// Back ended the reading, so it can go on from there.
     pub was_stopped: bool,
     /// A reader wrote to it, or the person changed its number, and the old one is still there.
@@ -372,6 +384,7 @@ impl InHand {
             answers: None,
             read: 0,
             total: 0,
+            lacks: Lacks::Nothing,
             was_stopped: false,
             is_changed: false,
             is_unkept: false,
@@ -389,12 +402,12 @@ impl InHand {
     }
 
     pub const fn is_whole(&self) -> bool {
-        self.read >= self.total
+        self.read >= self.total && matches!(self.lacks, Lacks::Nothing)
     }
 
     pub fn second(&self) -> Second {
         match self.kind.acts() {
-            _ if !self.is_whole() && self.was_stopped => Second::GoOn,
+            _ if !self.is_whole() && self.was_stopped && self.lacks != Lacks::Room => Second::GoOn,
             _ if !self.is_whole() && self.has.is_locked => Second::Rest,
             // What a card says is what a person reads it for, when somebody knows it.
             Acts::Whole | Acts::Number if self.known.name.is_none() => Second::Use,

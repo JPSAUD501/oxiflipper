@@ -30,7 +30,7 @@ mod view;
 mod work;
 
 use asked::{Asked, name_of};
-use card::{Acts, Does, Felica, Second, Secrets, folder};
+use card::{Acts, Does, Felica, Lacks, Second, Secrets, folder};
 pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
@@ -566,6 +566,8 @@ impl Nfc {
             },
             Place::Undo(0) => self.back(),
             Place::Undo(_) => self.turn_screen(Screen::Undoing(Undoing::Going(0))),
+            Place::Prepare(_, 0) => self.turn(Place::CopyReady),
+            Place::Prepare(uid, _) => self.copy(There { uid, fits: true }, true),
             Place::Unlocks(row) => {
                 let Some(door) = Doors::Unlock.open(around.menu()).nth(row) else { return Change::Stay.into() };
                 match self.unlock_about(door.about) {
@@ -613,6 +615,7 @@ impl Nfc {
             Place::Edit(row) => Place::Edit(step(row, menu(Menu::Saved), touch)),
             Place::Add(row) => Place::Add(leap(row, New::ALL.len(), touch)),
             Place::Undo(row) => Place::Undo(step(row, 2, touch)),
+            Place::Prepare(uid, row) => Place::Prepare(uid, step(row, 2, touch)),
             Place::Unlocks(row) => Place::Unlocks(step(row, Doors::Unlock.open(around.menu()).count(), touch)),
             Place::Open(row) => Place::Open(step(row, self.openers().len(), touch)),
             _ => return None,
@@ -705,12 +708,18 @@ impl Nfc {
                 self.touch_numbers(selected)
             }
             Screen::CopyReady { there: Some(to @ There { fits: true, .. }), .. } => {
-                let (to, place) = (*to, Where::Here);
-                self.turn_screen(Screen::Copying { to, place, done: 0, total: 0, over: None, is_asked: false })
+                let to = *to;
+                self.copy(to, false)
             }
-            Screen::CopyReady { is_looking: false, .. } => {
+            Screen::CopyReady { is_looking: false, .. }
+                if self.hand.card().is_some_and(|hand| !hand.is_whole() && hand.lacks == Lacks::Nothing) =>
+            {
                 self.wants = Wants::Hand;
                 self.open_ways()
+            }
+            Screen::Copying { to, over: Some(Copied::NoPlace), .. } => {
+                let uid = to.uid;
+                self.turn(Place::Prepare(uid, 0))
             }
             Screen::Copying { over: Some(over), .. } if *over != Copied::Same => self.turn(Place::CopyReady),
             Screen::OpenReady { prepared: Some((secret, risk)), .. } => {
@@ -755,6 +764,11 @@ impl Nfc {
             }
             _ => return None,
         })
+    }
+
+    fn copy(&mut self, to: There, prepares: bool) -> Step {
+        let (place, done, total) = (Where::Here, 0, 0);
+        self.turn_screen(Screen::Copying { to, place, done, total, over: None, prepares, is_asked: false })
     }
 
     /// Something else is on the back now. What OK acts on is not the same any more, so no key from before counts.
@@ -1222,7 +1236,7 @@ impl Area for Nfc {
             }
             | Screen::Unlocked(Unlocked::All { .. } | Unlocked::Shown(_) | Unlocked::Already) => signal(Signal::Done),
             Screen::Copying {
-                over: Some(Copied::Partly(_) | Copied::Password | Copied::Another | Copied::Nobody),
+                over: Some(Copied::Partly(_) | Copied::Password | Copied::NoPlace | Copied::Another | Copied::Nobody),
                 ..
             }
             | Screen::NotYet
@@ -1466,7 +1480,9 @@ impl Area for Nfc {
             Screen::Copying { over: None, is_asked: true, .. } => {
                 Work::CopyTo { of: self.source(), over: self.asked.as_ref()?.over, password: self.password }
             }
-            Screen::Copying { to, over: None, .. } => Work::Copy { to: to.uid, password: self.password },
+            Screen::Copying { to, over: None, prepares, .. } => {
+                Work::Copy { to: to.uid, password: self.password, prepares: *prepares }
+            }
             Screen::Listening { seconds, .. } => Work::Listen { of: self.source(), seconds: *seconds },
             Screen::OpenReady { is_asking: true, .. } => Work::Prepare { method: self.method, of: self.wants },
             Screen::Unlocking { with: Opening::Asked { method, may_lock }, .. } => {

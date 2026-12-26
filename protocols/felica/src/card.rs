@@ -94,6 +94,12 @@ impl Card {
         }
     }
 
+    /// Whether a part of a Standard is missing because the memory is full. What did not fit was no longer than the longest
+    /// record, and nothing leaves the memory.
+    pub fn is_cut(&self) -> bool {
+        self.kind == Kind::Standard && !self.is_whole() && self.memory.len() - self.used < LONGEST
+    }
+
     /// A block of a Lite, when the card said something about it.
     pub fn block(&self, block: LiteBlock) -> Option<Block<'_>> {
         let at = block.position();
