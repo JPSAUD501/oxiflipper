@@ -1247,8 +1247,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
     fn cuts_off(&self, index: usize, request: &Request<'_>) -> Option<ProblemCode> {
         // What sends ends with the connection of who asked for it, so nobody can wait for the rest of that.
         let (way, comes_back) = match request {
-            Request::UsbSet(asked) => (ActorWay::Usb, asked.lasts_ms > 0),
-            Request::CardFollow(_) => (ActorWay::Usb, false),
+            // What a computer finds is another device meanwhile, so nobody can count on coming back.
+            Request::UsbSet(_) | Request::CardFollow(_) => (ActorWay::Usb, false),
             Request::RadioListen(asked) if asked.radio == RadioUsed::Bluetooth => {
                 (ActorWay::Bluetooth, asked.longest_ms > 0)
             }

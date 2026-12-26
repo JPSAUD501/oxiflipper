@@ -25,15 +25,16 @@ pub mod tune;
 mod usb;
 mod work;
 
-use oxiflipper_design::{Icon, Key, Signal, Touch, View};
+use oxiflipper_design::{Icon, Key, Signal, Text, Touch, View};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step,
-    To, Told, options,
+    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Language, Nature, Returned, Says, Shown, Sight,
+    Spot, Step, To, Told, options,
     options::{Choice, Number},
     words::common,
 };
 
+use oxiflipper_ports::bench::{Refused, Wrong};
 use page::{Page, Then, at_work};
 
 pub use infrared::Held;
@@ -201,8 +202,16 @@ pub struct Diagnostics {
     limit: Option<u32>,
     /// What the screen wants was done, so it is not done again.
     is_over: bool,
+    /// What a part said about why it does not do it, before that is over.
+    refused: Option<Refused>,
     /// Why something did not work, over the screen that wanted it.
-    problem: Option<ProblemCode>,
+    problem: Option<Problem>,
+}
+
+/// With what the part itself said, when it was asked.
+struct Problem {
+    code: ProblemCode,
+    refused: Option<Refused>,
 }
 
 const FAILED: Both = Both("It did not work", "Não funcionou");
@@ -210,9 +219,30 @@ const NOT_HERE: Both = Both("Not on this Flipper yet", "Este Flipper ainda não 
 const IN_USE: Both = Both("Something else uses it", "Outra coisa está usando");
 const CANNOT: Both = Both("This device cannot do it", "Este aparelho não faz isso");
 const NO_ANSWER: Both = Both("It does not answer", "Não responde");
+const NO_FIVE_VOLTS: Both = Both("The pins have no 5 V", "Os pinos estão sem 5 V");
+const STUCK: Both = Both("It answers, but does not obey", "Responde, mas não obedece");
+const WRONG: Both = Both("{} is {}, not {}", "{} é {}, e não {}");
+const USED_BY: Both = Both("{} is using it", "{} está usando");
 const GOT_IT: Both = Both("Got it", "Entendi");
 
-fn why(code: ProblemCode) -> Both {
+fn why(problem: &Problem, language: Language) -> Text<64> {
+    let words = match &problem.refused {
+        Some(Refused::Busy(who)) if !who.as_str().is_empty() => {
+            return page::fill(USED_BY.of(language), &[&who.as_str()]);
+        }
+        Some(Refused::Wrong(Wrong { what, measured, expected })) => {
+            let number = |number: &u32| Text::<12>::from_format(format_args!("{number:02X}"));
+            let (measured, expected) = (number(measured), number(expected));
+            return page::fill(WRONG.of(language), &[what, &measured.as_str(), &expected.as_str()]);
+        }
+        Some(Refused::NoFiveVolts) => NO_FIVE_VOLTS,
+        Some(Refused::Stuck) => STUCK,
+        _ => said(problem.code),
+    };
+    Text::of(words.of(language))
+}
+
+fn said(code: ProblemCode) -> Both {
     match code {
         ProblemCode::NotFound => NOT_HERE,
         ProblemCode::Busy => IN_USE,
@@ -225,7 +255,7 @@ fn why(code: ProblemCode) -> Both {
 impl Diagnostics {
     fn at(place: Place, row: Option<usize>, about: &str, around: &Around<'_, '_, Options>) -> Self {
         let screen = place.screen(row.unwrap_or(0), about, around);
-        Self { place, root: place, screen, limit: None, is_over: false, problem: None }
+        Self { place, root: place, screen, limit: None, is_over: false, refused: None, problem: None }
     }
 
     fn go(&mut self, place: Place, row: usize, around: &Around<'_, '_, Options>) {
@@ -327,8 +357,9 @@ impl Area for Diagnostics {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let Some(code) = self.problem else { return self.screen.page().show(to, sight) };
-        let said = page::icon(Icon::Warning, sight.say(FAILED), sight.say(why(code)));
+        let Some(problem) = &self.problem else { return self.screen.page().show(to, sight) };
+        let why = why(problem, sight.language());
+        let said = page::icon(Icon::Warning, sight.say(FAILED), why.as_str());
         let action = Some(oxiflipper_design::Action::press(sight.say(GOT_IT)));
         let content = oxiflipper_design::Content::Message(said);
         to.view("problem", &View { action, ..View::new(sight.say(TITLE), content) });
@@ -376,13 +407,19 @@ impl Area for Diagnostics {
         }
         let change = match told {
             Told::Progress { done, total } => self.act(|page| page.progress(done, total)),
-            Told::Found(found) => self.act(|page| page.found(found, around)),
+            Told::Found(found) => {
+                if let Found::Refused(why) = &found {
+                    self.refused = Some(why.clone());
+                }
+                self.act(|page| page.found(found, around))
+            }
             Told::Over(ending) => {
+                let refused = self.refused.take();
                 let change = self.act(|page| page.over(ending));
                 self.rest();
                 match ending {
                     Ending::Failed(code) if change == Change::Stay => {
-                        self.problem = Some(code);
+                        self.problem = Some(Problem { code, refused });
                         Change::Opened
                     }
                     _ => change,
@@ -394,7 +431,7 @@ impl Area for Diagnostics {
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
         if let Returned::NotOpened(code) = with {
-            self.problem = Some(code);
+            self.problem = Some(Problem { code, refused: None });
             // The screen under it is as it was.
             return Change::Opened.into();
         }
@@ -417,7 +454,7 @@ impl Area for Diagnostics {
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
         let (place, screen, limit) = ask::screen(request, around)?;
-        Ok(Self { place, root: place, screen, limit, is_over: false, problem: None })
+        Ok(Self { place, root: place, screen, limit, is_over: false, refused: None, problem: None })
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -426,10 +463,19 @@ impl Area for Diagnostics {
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         let mut give = |words, place, screen, problem| {
-            give(words, Self { place, root: place, screen, limit: None, is_over: false, problem });
+            give(words, Self { place, root: place, screen, limit: None, is_over: false, refused: None, problem });
         };
-        for (words, code) in [("", ProblemCode::Failed), ("not-here", ProblemCode::NotFound)] {
-            give(words, Place::Start, Screen::Start(start::Start::new(0)), Some(code));
+        let wrong = Wrong { what: "CC1101 SYNC1", measured: 0xFF, expected: 0xD3 };
+        let problems = [
+            ("", ProblemCode::Failed, None),
+            ("not-here", ProblemCode::NotFound, None),
+            ("in-use", ProblemCode::Busy, Some(Refused::Busy(Text::of("Infrared")))),
+            ("wrong", ProblemCode::Failed, Some(Refused::Wrong(wrong))),
+            ("stuck", ProblemCode::Failed, Some(Refused::Stuck)),
+        ];
+        for (words, code, refused) in problems {
+            let start = Screen::Start(start::Start::new(0));
+            give(words, Place::Start, start, Some(Problem { code, refused }));
         }
         let mut give = |words, place, screen| give(words, place, screen, None);
         start::scenes(&mut give);

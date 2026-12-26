@@ -201,6 +201,7 @@ pub enum Found {
     /// What the radio is really tuned to, in kilohertz.
     Tuned(u32),
     Sample(Sample),
+    /// A part does not do it, which ends the work.
     Refused(Refused),
     /// How long the bursts really took, in microseconds.
     Took(u32),

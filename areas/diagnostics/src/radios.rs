@@ -297,9 +297,9 @@ impl Subghz {
         Text::from_format(format_args!("{} MHz", decimal(kilohertz, 3, sight.language())))
     }
 
-    fn show_refused(&self, why: Refused, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    fn show_refused(&self, why: &Refused, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let (key, heading, body) = match why {
-            Refused::Failed => (
+            Refused::Failed | Refused::NoFiveVolts => (
                 "subghz.radio",
                 Both("No radio on the pins", "Sem rádio nos pinos"),
                 Both("Put it on them, or use the one inside", "Encaixe o rádio, ou use o interno"),
@@ -335,7 +335,7 @@ impl Page for Subghz {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        if let Some(why) = self.refused {
+        if let Some(why) = &self.refused {
             return self.show_refused(why, to, sight);
         }
         let change = Action::press(sight.say(common::CHANGE));
@@ -464,7 +464,9 @@ impl Page for Subghz {
         match found {
             Found::Refused(why @ (Refused::Region | Refused::NoRegion)) => self.refused = Some(why),
             // The one inside is always there, so when it does not answer it is broken.
-            Found::Refused(why @ Refused::Failed) if self.is_outside => self.refused = Some(why),
+            Found::Refused(why @ (Refused::Failed | Refused::NoFiveVolts)) if self.is_outside => {
+                self.refused = Some(why)
+            }
             _ => {
                 self.air.hear(&found);
                 return Change::Stay;
@@ -813,7 +815,7 @@ impl Page for Bluetooth {
 
 pub(crate) fn scenes(give: &mut Give<'_>) {
     let air = Air {
-        sample: Some(Sample { dbm: -87, packets: 212, is_over: false }),
+        sample: Some(Sample { dbm: -87, packets: 212 }),
         strongest: Some(-61),
         kilohertz: Some(433_920),
         is_sent: false,

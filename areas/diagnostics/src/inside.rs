@@ -170,7 +170,7 @@ impl Live {
             Level::Trace => 'T',
         };
         let (seconds, rest) = (line.at / 1000, line.at % 1000);
-        let text = format_args!("{seconds}.{rest:03} {level} {}: {}", line.tag, line.text.as_str());
+        let text = format_args!("{seconds}.{rest:03} {level} {}: {}", line.tag.as_str(), line.text.as_str());
         // A line end in it would look like the start of another one.
         let mut whole = Text::<LINE>::default();
         for letter in Text::<LINE>::from_format(text).as_str().chars() {
@@ -553,7 +553,7 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     let user = Some(Holder::of("GPS"));
     give("pins-in-use", Place::Log, Screen::Log(Log { selected: 1, user }));
 
-    let line = |number, at, level, tag, text| LogLine { number, at, level, tag, text: Text::of(text) };
+    let line = |number, at, level, tag, text| LogLine { number, at, level, tag: Text::of(tag), text: Text::of(text) };
     let live = |lines: &[LogLine]| {
         let mut live = Live::new();
         lines.iter().for_each(|line| live.hear(line, LOST, oxiflipper_ui::Language::English));

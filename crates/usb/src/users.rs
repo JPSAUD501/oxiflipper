@@ -10,6 +10,7 @@ use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::WakerRegistration};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_hid::Name;
+use oxiflipper_ports::bench::Holder as Known;
 
 /// The name that the person knows somebody by, such as "oxi on laptop". Empty for a program that did not say one.
 pub type Who = Name<48>;
@@ -38,6 +39,14 @@ pub enum User {
     Program(Who),
     /// Something of the device, with a role of its own.
     Job(Who),
+}
+
+impl User {
+    /// As one tells the person who has the cable.
+    pub fn name(&self) -> Known {
+        let (Self::Program(who) | Self::Job(who)) = self;
+        Known::of(who.as_str())
+    }
 }
 
 /// For whom somebody wants the cable.
