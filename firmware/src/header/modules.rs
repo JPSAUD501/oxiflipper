@@ -119,7 +119,7 @@ const fn seen(end: End) -> ModuleEnd {
     }
 }
 
-#[embassy_executor::task(pool_size = 2)]
+#[embassy_executor::task(name = "modules", pool_size = 2)]
 pub async fn run(port: Which, shared: &'static Shared) {
     let news = &NEWS[port as usize];
     let parts = port.parts().and(Parts::line(if port == Which::Usart { 7 } else { 0 }));

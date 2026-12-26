@@ -8,7 +8,7 @@ use core::{
     pin::pin,
 };
 
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either3, select, select3};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Key, Signal};
@@ -43,7 +43,7 @@ pub struct Wires {
     pub keys: keys::Wires,
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "screen")]
 pub async fn run(wires: Wires) {
     let Wires { display, panel, bus, keys } = wires;
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
@@ -70,18 +70,25 @@ pub async fn run(wires: Wires) {
         }
 
         let is_busy = wish != Wish::default() || started.is_some() || !contacts.is_at_rest();
-        if !shell.is_due() {
+        // Other voltages for the display need no new picture.
+        let is_due = |display: &Display, shell: &Shell<System>| shell.is_due() || display.is_behind();
+        if !is_due(&display, shell) {
             // A place in the line that nobody asks about any more would keep the card waiting.
             turn.set(bus.take());
         }
-        let mut next = pin!(Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into())));
+        let next = Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into()));
+        let mut next = pin!(select(next, display::changed()));
         // The bus can be the card's for a while. The keys go on then, and what is drawn after it is the newest picture.
-        while let Either3::First(mine) =
-            select3(only_if(shell.is_due(), turn.as_mut()), only_if(contacts.is_at_rest(), keys.close()), next.as_mut())
-                .await
+        while let Either3::First(mine) = select3(
+            only_if(is_due(&display, shell), turn.as_mut()),
+            only_if(contacts.is_at_rest(), keys.close()),
+            next.as_mut(),
+        )
+        .await
         {
-            if let Some(picture) = shell.picture() {
-                defmt::unwrap!(display.show(mine, picture));
+            match shell.picture() {
+                Some(picture) => defmt::unwrap!(display.show(mine, picture)),
+                None => defmt::unwrap!(display.adjust(mine)),
             }
             turn.set(bus.take());
         }

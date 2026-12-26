@@ -2,13 +2,18 @@
 
 //! The 128x64 display, an ST7565 or ST7567 depending on when the Flipper was made.
 
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
 use embassy_stm32::{
     gpio::{Level, Output},
     mode::Blocking,
     spi::{Config, Error, Spi, mode::Master},
     time::Hertz,
 };
-use embassy_sync::blocking_mutex::CriticalSectionMutex;
+use embassy_sync::{
+    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
 use embassy_time::Timer;
 use oxiflipper_design::Frame;
 use oxiflipper_parts::identity::{Panel, Voltages};
@@ -62,16 +67,31 @@ struct Wanted {
 }
 
 static WANTED: CriticalSectionMutex<Wanted> = CriticalSectionMutex::new(Wanted { contrast: 0, trial: None });
+static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// How many pictures there were since the start.
+static PICTURES: AtomicU32 = AtomicU32::new(0);
 
 /// More is darker. It counts from the next picture on, or from [`Display::adjust`].
 pub fn set_contrast(contrast: i8) {
     WANTED.lock(|wanted| wanted.contrast = contrast);
+    CHANGED.signal(());
 }
 
 /// The same for all of its voltages. None gives back what the person chose.
-#[expect(dead_code, reason = "no test of the panel yet")]
+#[expect(dead_code, reason = "no test of the panel is opened yet")]
 pub fn try_voltages(trial: Option<Voltages>) {
     WANTED.lock(|wanted| wanted.trial = trial);
+    CHANGED.signal(());
+}
+
+/// For the one that has the display: waits until its voltages may have to change.
+pub async fn changed() {
+    CHANGED.wait().await;
+}
+
+#[expect(dead_code, reason = "no test is opened yet")]
+pub fn pictures() -> u32 {
+    PICTURES.load(Relaxed)
 }
 
 fn wanted(panel: Panel) -> Voltages {
@@ -101,17 +121,16 @@ impl Display {
     }
 
     pub fn show(&mut self, mut turn: Turn<'_>, frame: &Frame) -> Result<(), Error> {
+        PICTURES.store(PICTURES.load(Relaxed).wrapping_add(1), Relaxed);
         self.catch_up(&mut turn)?.draw(frame)
     }
 
     /// Whether it does not have the contrast that is wanted, and no new picture brings it.
-    #[expect(dead_code, reason = "the interface asks once a program can change a setting")]
     pub fn is_behind(&self) -> bool {
         self.voltages != wanted(self.panel)
     }
 
     /// The contrast without a picture.
-    #[expect(dead_code, reason = "the interface asks once a program can change a setting")]
     pub fn adjust(&mut self, mut turn: Turn<'_>) -> Result<(), Error> {
         self.catch_up(&mut turn).map(drop)
     }

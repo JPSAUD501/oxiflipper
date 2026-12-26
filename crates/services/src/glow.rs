@@ -93,6 +93,8 @@ pub struct Guest {
     pub display: Option<u8>,
     /// Nobody else says anything meanwhile, and what the person chose does not count.
     pub is_alone: bool,
+    /// The part blinks the color by itself, while this is alone.
+    pub blinks: bool,
 }
 
 /// What both lights show.
@@ -101,6 +103,7 @@ pub struct Shown {
     pub color: Rgb,
     /// From 0 to 255 of what the person chose.
     pub display: u8,
+    pub blinks: bool,
     /// As bright as they get, whatever the person chose.
     pub is_forced: bool,
 }
@@ -110,11 +113,12 @@ impl Layers {
     pub fn shown(&self) -> Shown {
         const FULL: u8 = u8::MAX;
         if self.is_dark {
-            return Shown { color: Rgb::default(), display: 0, is_forced: false };
+            return Shown { color: Rgb::default(), display: 0, blinks: false, is_forced: false };
         }
-        let Guest { color: guest, display, is_alone } = self.guest;
+        let Guest { color: guest, display, is_alone, blinks } = self.guest;
         if is_alone && self.alarm.is_none() {
-            return Shown { color: guest.unwrap_or_default(), display: display.unwrap_or(FULL), is_forced: true };
+            let (color, display) = (guest.unwrap_or_default(), display.unwrap_or(FULL));
+            return Shown { color, display, blinks, is_forced: true };
         }
         let battery = match self.battery {
             Some(Use::Charging) => Some(Color::Red),
@@ -136,6 +140,7 @@ impl Layers {
         Shown {
             color: self.screen.map(says).or(guest).or(battery.map(says)).unwrap_or_default(),
             display,
+            blinks: false,
             is_forced: self.alarm.is_some(),
         }
     }

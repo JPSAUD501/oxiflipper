@@ -13,11 +13,14 @@ pub struct Shelf<const MOST: usize> {
     /// By their place, the lowest first.
     taken: [Range<usize>; MOST],
     count: usize,
+    /// The least that was ever free.
+    least: usize,
 }
 
 impl<const MOST: usize> Shelf<MOST> {
     pub const fn new(whole: Range<usize>) -> Self {
-        Self { whole, taken: [const { 0..0 }; MOST], count: 0 }
+        let least = whole.end - whole.start;
+        Self { whole, taken: [const { 0..0 }; MOST], count: 0, least }
     }
 
     /// None when no gap is wide enough, or when it already holds `MOST` things. `align` is a power of two.
@@ -25,9 +28,7 @@ impl<const MOST: usize> Shelf<MOST> {
         if self.count == MOST {
             return None;
         }
-        let starts = core::iter::once(self.whole.start).chain(self.taken().iter().map(|range| range.end));
-        let ends = self.taken().iter().map(|range| range.start).chain([self.whole.end]);
-        let (at, range) = starts.zip(ends).enumerate().find_map(|(at, (start, end))| {
+        let (at, range) = self.between().enumerate().find_map(|(at, Range { start, end })| {
             let start = start.checked_next_multiple_of(align)?;
             let range = start..start.checked_add(size)?;
             (range.end <= end).then_some((at, range))
@@ -35,6 +36,7 @@ impl<const MOST: usize> Shelf<MOST> {
         self.taken[at..=self.count].rotate_right(1);
         self.taken[at] = range.clone();
         self.count += 1;
+        self.least = self.least.min(self.free());
         Some(range)
     }
 
@@ -49,6 +51,26 @@ impl<const MOST: usize> Shelf<MOST> {
     /// How much is free, all together.
     pub fn free(&self) -> usize {
         self.whole.len() - self.taken().iter().map(Range::len).sum::<usize>()
+    }
+
+    pub const fn least(&self) -> usize {
+        self.least
+    }
+
+    pub fn whole(&self) -> Range<usize> {
+        self.whole.clone()
+    }
+
+    /// What is free, by its place.
+    pub fn gaps(&self) -> impl Iterator<Item = Range<usize>> {
+        self.between().filter(|gap| !gap.is_empty())
+    }
+
+    /// Before, between and after what is taken, also where nothing is left.
+    fn between(&self) -> impl Iterator<Item = Range<usize>> {
+        let starts = core::iter::once(self.whole.start).chain(self.taken().iter().map(|range| range.end));
+        let ends = self.taken().iter().map(|range| range.start).chain([self.whole.end]);
+        starts.zip(ends).map(|(start, end)| start..end)
     }
 
     fn taken(&self) -> &[Range<usize>] {

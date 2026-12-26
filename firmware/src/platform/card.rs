@@ -20,7 +20,7 @@ pub fn start(tasks: Spawner, keeper: &'static Keeper, clock: &'static dyn Clock)
     desks
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "files")]
 async fn answer(keeper: &'static Keeper, desks: All, clock: &'static dyn Clock) {
     join(
         serve(async || keeper.files().await, &desks, clock),

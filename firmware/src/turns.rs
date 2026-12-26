@@ -14,33 +14,48 @@ use embassy_stm32::{
     },
     rcc::{self, RccPeripheral},
 };
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex};
 
 pub use oxiflipper_turns::Rest;
 
 use crate::{held::Held, sleep};
 
-pub struct Turns<T: Rest>(oxiflipper_turns::Turns<CriticalSectionRawMutex, T>);
+pub struct Turns<T: Rest> {
+    turns: oxiflipper_turns::Turns<CriticalSectionRawMutex, T>,
+    /// What a person calls whoever has it. Empty when that one did not say.
+    who: CriticalSectionMutex<&'static str>,
+}
 
 impl<T: Rest> Turns<T> {
     pub fn new(part: T) -> Self {
-        Self(oxiflipper_turns::Turns::new(part))
+        Self { turns: oxiflipper_turns::Turns::new(part), who: CriticalSectionMutex::new("") }
     }
 
     /// Waits until it is free.
     pub async fn take(&self) -> Turn<'_, T> {
-        Turn { part: self.0.take().await, _awake: sleep::stay_awake() }
+        self.turn(self.turns.take().await)
     }
 
     /// The same for who only waits for something with it. Whoever turns it on then holds [`sleep::stay_awake`] too.
     #[allow(dead_code, reason = "only the cable waits like that, and an example may be without it")]
     pub async fn take_asleep(&self) -> oxiflipper_turns::Turn<'_, CriticalSectionRawMutex, T> {
-        self.0.take().await
+        self.turns.take().await
     }
 
     /// There is none while somebody else has it.
     pub fn try_take(&self) -> Option<Turn<'_, T>> {
-        self.0.try_take().map(|part| Turn { part, _awake: sleep::stay_awake() })
+        self.turns.try_take().map(|part| self.turn(part))
+    }
+
+    /// The name that whoever has it [gave](Turn::is_for).
+    #[allow(dead_code, reason = "an example may ask nobody")]
+    pub fn who(&self) -> &'static str {
+        self.who.lock(|who| *who)
+    }
+
+    fn turn<'t>(&'t self, part: oxiflipper_turns::Turn<'t, CriticalSectionRawMutex, T>) -> Turn<'t, T> {
+        self.who.lock(|who| *who = "");
+        Turn { part, who: &self.who, _awake: sleep::stay_awake() }
     }
 }
 
@@ -48,7 +63,16 @@ impl<T: Rest> Turns<T> {
 pub struct Turn<'t, T: Rest> {
     /// First, because it takes the clocks to leave the part at rest.
     part: oxiflipper_turns::Turn<'t, CriticalSectionRawMutex, T>,
+    who: &'t CriticalSectionMutex<&'static str>,
     _awake: Held,
+}
+
+impl<T: Rest> Turn<'_, T> {
+    /// Says what a person calls whoever has it, for who finds it in use.
+    #[allow(dead_code, reason = "an example may have no job")]
+    pub fn is_for(&self, who: &'static str) {
+        self.who.lock(|name| *name = who);
+    }
 }
 
 impl<T: Rest> Deref for Turn<'_, T> {

@@ -299,7 +299,7 @@ fn millis() -> u64 {
     Instant::now().as_millis()
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "date")]
 pub async fn run() {
     let mut was_ringing = false;
     loop {

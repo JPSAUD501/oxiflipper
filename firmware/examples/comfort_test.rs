@@ -203,7 +203,7 @@ async fn see(shared: &Shared, found: &mut Findings) {
     found.is("and all is quiet when it is gone", !is_vibrating());
     found.check("with the light of the screen", number(lights(shared).await), number([0, 102, 0, 127]));
 
-    light::lend(glow::Guest { color: Some([9, 8, 7].into()), display: Some(10), is_alone: true });
+    light::lend(glow::Guest { color: Some([9, 8, 7].into()), display: Some(10), is_alone: true, blinks: false });
     Timer::after(SETTLED).await;
     found.check("a test has both lights to itself", number(lights(shared).await), number([9, 8, 7, 10]));
     light::lend(light::NO_GUEST);

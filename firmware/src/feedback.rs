@@ -90,7 +90,7 @@ pub fn say_goodbye() {
     NEXT.signal(Part { vibration: &[50], ..NOTHING });
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "feedback")]
 pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>) {
     let mut part = NOTHING;
     loop {

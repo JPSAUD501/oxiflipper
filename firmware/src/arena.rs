@@ -14,7 +14,7 @@ use core::{
 use oxiflipper_modules::Shelf;
 
 /// How many things can be there at once. A script has the most: Momentum's own examples load up to 14 modules.
-const MOST: usize = 32;
+pub const MOST: usize = 32;
 
 unsafe extern "C" {
     // memory.x says where they are. Only their addresses mean something.
@@ -48,6 +48,12 @@ impl Arena {
     pub fn block(&self, layout: Layout) -> Option<Block<'_>> {
         let range = self.shelf.borrow_mut().take(layout.size(), layout.align())?;
         Some(Block { arena: self, range })
+    }
+
+    /// Who has what, as it is now.
+    #[expect(dead_code, reason = "no test is opened yet")]
+    pub fn look<T>(&self, look: impl FnOnce(&Shelf<MOST>) -> T) -> T {
+        look(&self.shelf.borrow())
     }
 
     /// In bytes, all together.

@@ -66,6 +66,12 @@ pub fn reader() -> Reader {
     LOG.lock(|log| log.lines.reader())
 }
 
+/// Where one reads from that knows the line with this number and all before it.
+#[expect(dead_code, reason = "no test is opened yet")]
+pub fn reader_after(number: u32) -> Reader {
+    LOG.lock(|log| log.lines.reader_after(number))
+}
+
 /// The next line for whoever shows or sends them, in `room`.
 pub fn read<'l>(reader: &mut Reader, room: &'l mut [u8; LONGEST]) -> Option<Read<'l>> {
     LOG.lock(|log| log.lines.read(reader, room))

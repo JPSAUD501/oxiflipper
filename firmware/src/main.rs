@@ -54,6 +54,8 @@ mod signals;
 mod sleep;
 mod speaker;
 mod strip;
+#[expect(dead_code, reason = "no test is opened yet")]
+mod tasks;
 mod time;
 mod trial;
 mod turns;
@@ -129,7 +131,7 @@ fn take_apart() -> (Parts, SCB) {
 
 /// The first task, which starts the others. They run once it is done. What only tasks share is made here: they take turns
 /// in one interrupt, so it does not have to be `Sync`.
-#[embassy_executor::task]
+#[embassy_executor::task(name = "start")]
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;

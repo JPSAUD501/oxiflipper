@@ -88,6 +88,13 @@ pub struct Reader {
     number: u32,
 }
 
+impl Reader {
+    /// How many lines it is past, which is also the number of the last one that it read, when the first is 1.
+    pub const fn number(&self) -> u32 {
+        self.number
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Read<'l> {
     Line(Line<'l>),
@@ -105,6 +112,15 @@ impl<const SIZE: usize> Log<SIZE> {
     /// For one that reads from the oldest line on.
     pub const fn reader(&self) -> Reader {
         self.oldest
+    }
+
+    /// For one that knows the line with this number and all before it.
+    pub fn reader_after(&self, number: u32) -> Reader {
+        let kept = self.next.number.wrapping_sub(self.oldest.number);
+        let known = number.wrapping_sub(self.oldest.number);
+        // One from before the oldest, or from after the next, which is of another start.
+        let known = if known > kept { 0 } else { known };
+        (0..known).fold(self.oldest, |reader, _| self.after(reader))
     }
 
     pub fn push(&mut self, line: Line<'_>) {

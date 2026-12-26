@@ -35,6 +35,20 @@ _store_end = ORIGIN(STORE) + LENGTH(STORE);
 _arena_start = ORIGIN(ARENA);
 _arena_end = ORIGIN(ARENA) + LENGTH(ARENA);
 
+/* What the executor calls at each turn of a task is in tasks.rs. A program without that file, such as an example, gets the
+   function of cortex-m-rt that does nothing. */
+PROVIDE(_embassy_trace_v2_poll_start = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_task_new = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_task_end = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_task_exec_begin = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_task_exec_end = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_task_ready_begin = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_executor_idle = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_idle = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_task_name_set = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_task_priority_set = DefaultPreInit);
+PROVIDE(_embassy_trace_v2_task_deadline_set = DefaultPreInit);
+
 ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) <= _theme_start, "the firmware ends before the pages that it keeps things in");
 ASSERT(_theme_end == _store_start && _store_end == 0x080D7000, "and these end where the radio stack starts");
 ASSERT(ORIGIN(RAM) + LENGTH(RAM) == _arena_start, "what is always there ends where the arena starts");
