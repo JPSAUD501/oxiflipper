@@ -5,10 +5,11 @@
 //! Back, and a permission is given by the firmware itself.
 
 use crate::{
-    Icon,
+    Drawing, Icon, Key,
     action::{Action, Foot, ROW, filled},
     brand::MARK,
     canvas::{Area, Canvas},
+    drawing,
     frame::{Fit, Ink},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
     motion::{self, STEP},
@@ -240,11 +241,15 @@ impl Lock<'_> {
     }
 }
 
-/// How many of the steps of the passcode were given. Which ones is never shown.
+/// How many of the steps of the passcode were given. Which ones is not shown, but for `last`.
+#[derive(Clone, Copy)]
 pub struct Passcode<'a> {
     pub heading: &'a str,
     pub length: usize,
     pub given: usize,
+    /// The last step and when it was given, as [`Moment::now`](crate::Moment) counts, where a person makes up a new one
+    /// and has to know that the key was the right one. It is there for a second. Never where a passcode is asked for.
+    pub last: Option<(Key, u32)>,
     /// How long ago a wrong one was given, in milliseconds. It shakes for a moment.
     pub refused_for: Option<u32>,
     pub hint: &'a str,
@@ -254,21 +259,32 @@ impl Passcode<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let whole = canvas.area();
         let x = whole.width / 2;
-        const SLOT: i32 = 10;
+        /// From one place to the next, with 2 dots between them.
+        const LEAST: i32 = 10;
+        const MOST: i32 = 15;
         let length = self.length as i32;
         // A long one takes two rows.
-        let in_row = if length * SLOT > whole.width { (length + 1) / 2 } else { length };
-        let slots = whole.center(in_row * SLOT - 2, if in_row < length { 2 * SLOT - 2 } else { SLOT - 2 });
+        let in_row = if length * LEAST > whole.width { (length + 1) / 2 } else { length };
+        let slot = ((whole.width - 2) / in_row.max(1)).clamp(LEAST, MOST);
+        let slots = whole.center(in_row * slot - 2, if in_row < length { 2 * slot - 2 } else { slot - 2 });
+        let last = self.last.filter(|(_, at)| canvas.moment().now.wrapping_sub(*at) < SEEN_FOR);
         let step = self.refused_for.map_or(usize::MAX, |age| (age / STEP) as usize);
         let aside = [3, -3, 2, -1].get(step).copied().unwrap_or(0);
         canvas.draw(Icon::Lock.drawing(), x - Icon::SIZE / 2 + aside, slots.y - 24);
         canvas.write(self.heading, x, slots.y - 11, Align::Center, Weight::Bold);
-        for slot in 0..length {
-            let place =
-                Area::new(slots.x + aside + slot % in_row * SLOT, slots.y + slot / in_row * SLOT, SLOT - 2, SLOT - 2);
+        let given = self.given as i32;
+        for at in 0..length {
+            let (left, top) = (slots.x + aside + at % in_row * slot, slots.y + at / in_row * slot);
+            let place = Area::new(left, top, slot - 2, slot - 2);
             canvas.outline(place);
-            if slot < self.given as i32 {
-                canvas.fill(place.inset(2, 2), Ink::Dark);
+            match last {
+                Some((key, _)) if at + 1 == given => {
+                    let step = step_of(key);
+                    let middle = place.center(step.width(), step.height());
+                    canvas.draw(&step, middle.x, middle.y);
+                }
+                _ if at < given => canvas.fill(place.inset(place.width / 4, place.width / 4), Ink::Dark),
+                _ => {}
             }
         }
         let mut below = whole.inset(2, 0);
@@ -277,10 +293,24 @@ impl Passcode<'_> {
     }
 }
 
+/// For how long the last step of a new passcode is there to be read, in milliseconds.
+const SEEN_FOR: u32 = 1000;
+
+/// A key as a step of a passcode.
+const fn step_of(key: Key) -> Drawing<'static> {
+    match key {
+        Key::Up => drawing!("..#.." ".###." "#####" "..#.." "..#.."),
+        Key::Down => drawing!("..#.." "..#.." "#####" ".###." "..#.."),
+        Key::Left => drawing!("..#.." ".##.." "#####" ".##.." "..#.."),
+        Key::Right => drawing!("..#.." "..##." "#####" "..##." "..#.."),
+        Key::Ok | Key::Back => drawing!(".###." "#...#" "#.#.#" "#...#" ".###."),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Who::*, *};
-    use crate::{Frame, Key, Moment, Touch, Turn};
+    use crate::{Frame, Moment, Touch, Turn};
 
     #[test]
     fn a_question_that_cannot_be_read_whole_has_no_yes() {

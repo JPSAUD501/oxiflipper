@@ -458,7 +458,7 @@ impl Locked {
                 };
                 let refused_for = tries.refused_for().filter(|_| given.count() == 0);
                 let (heading, given, hint) = (say(words::PASSCODE), given.count(), hint.as_str());
-                let passcode = Passcode { heading, length: code.count(), given, refused_for, hint };
+                let passcode = Passcode { heading, length: code.count(), given, last: None, refused_for, hint };
                 to.see("", "lock.passcode", Seen::Passcode(&passcode));
             }
             (Screen::Panel(selected), _) => {

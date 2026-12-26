@@ -50,7 +50,7 @@ pub(crate) enum Page {
     Lock,
     LockShows,
     Passcode,
-    /// How many steps a new one gets.
+    /// How many keys a new one has.
     Length,
     Home,
     Card,
@@ -221,7 +221,7 @@ impl Page {
             Self::Lock => Both("Lock", "Bloqueio"),
             Self::LockShows => Both("What it shows", "O que mostra"),
             Self::Passcode => PASSCODE,
-            Self::Length => Both("How many steps?", "Quantos passos?"),
+            Self::Length => Both("How many keys?", "Quantas teclas?"),
             Self::Home => HOME,
             Self::Card => card::TITLE,
             Self::Clock => Both("Clock", "Relógio"),

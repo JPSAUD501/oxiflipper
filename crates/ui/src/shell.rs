@@ -1807,7 +1807,7 @@ impl<A: App> Shell<A> {
         match self.scene {
             Some((Scene::Start, since)) => system::draw_start(canvas, self.now.wrapping_sub(since)),
             scene => {
-                self.see(&mut Painter { canvas, marks });
+                self.see(&mut Painter { canvas, marks, is_seen_by_others: self.is_linked });
                 if self.is_kept_on() {
                     return;
                 }

@@ -554,10 +554,16 @@ impl Settings {
                 let page = Content::Page(Text::new(say(keys::in_the_recovery(sight.settings.turn)), scroll));
                 to.view("recovery", &View { action, ..View::new(say(RECOVERY), page) });
             }
-            Screen::Guide(scroll) => {
+            Screen::Guide => {
+                let heading = Both("Arrows and OK", "Setas e OK");
+                let body = Both("Forgot it? Hold Up while it starts", "Esqueceu? Segure Cima ao ligar");
+                let notice = Notice::new("lock.passcode.about", PASSCODE, heading, body).ok(NEXT, false);
+                notice.more(Both("More", "Saber mais")).show(Icon::Lock, None, to, language);
+            }
+            Screen::Rules(scroll) => {
                 let action = Some(Action::press(say(NEXT)));
                 let page = Content::Page(Text::new(say(GUIDE), scroll));
-                to.view("lock.passcode.about", &View { action, ..View::new(say(PASSCODE), page) });
+                to.view("lock.passcode.more", &View { action, ..View::new(say(PASSCODE), page) });
             }
             Screen::Code(asking) => asking.show(to, sight),
             Screen::Saved => {
