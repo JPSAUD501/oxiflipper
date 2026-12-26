@@ -32,7 +32,7 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 **One task has the card, and jobs leave questions on a desk.** The calls of `crates/storage` borrow the storage and the buffer until they end, which cannot cross a `dyn` without a heap. So `serve` borrows the storage from whoever has it, for one question at a time, and each one who asks has a `Desk`, with room for one question and one block of 512 bytes. It costs a copy of each block. For that, a job, a program on the link and a script can have files at the same time, and they take turns by the question. Who saves has the card until the file is whole or given up, as `crates/storage` can only save one at a time. Nothing limits how long that is. So only what is at hand is saved like this. What comes slowly, such as an upload or what a script writes, goes to a file of its own, and `Files::replace` puts it in its place at the end.
 
-**Nobody waits for the card without an answer.** Beside `serve`, `refuse_late` tells whoever waited three seconds, a starting point, that the card is in use. The one who saves goes on and hears nothing of it. The device does not ask the person what to close: the job ends with a reason that can be tried again. Two things are not late. A job that has the card itself is only slow. A card that is being prepared, with its free space counted, is waited for, since the screen says that it is being read. When the device starts, a question waits until the slot was looked at, or it would hear that there is no card.
+**Nobody waits for the card without an answer.** Beside `serve`, `refuse_late` tells whoever waited three seconds, a starting point, that the card is in use. The one who saves goes on and hears nothing of it. The device does not ask the person what to close: the job ends with a reason that can be tried again. Two things are not late. A job that has the card itself is only slow. A card that is being prepared, with its free space counted, is waited for, since the screen says that it is being read. When the device starts, a question waits until the slot was looked at, or it would hear that there is no card. The desk of the device itself is never refused in the firmware: nobody looks at what it keeps meanwhile, and it has nothing better to do than to wait.
 
 **A desk is of one user, not of one job.** There are six: for the screen that is on, for what listens beside it, for an operation without a screen, for the beacon, for the app or script that is open, and for what the device keeps for itself. The firmware lends the way to the files from a desk to one job at a time, by a `&mut`, because a desk with two questions would mix them up.
 
@@ -55,6 +55,7 @@ Measured with the compiler for the chip, `-Zprint-type-sizes`, on the three jobs
 | The runner, with room for four facts | 160 |
 | A desk of the card, of which the firmware has six | 752 |
 | The storage, and beside it the task that answers the desks | 3,320 and 4,064 |
+| The task that keeps what the person has at home, and the table between it and the screens | 3,448 and 2,176 |
 
 The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are not of the job. They stay with the area, because the next job saves or sends them.
 

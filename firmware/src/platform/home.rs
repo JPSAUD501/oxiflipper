@@ -60,6 +60,7 @@ pub struct Home {
 }
 
 /// `desk` is the one of the device, which nobody else has. [`crash::tell`] comes before this.
+#[inline(never)] // Or whoever starts everything needs the room for this too, all the while.
 pub fn start(
     tasks: Spawner,
     keeper: &'static Keeper,

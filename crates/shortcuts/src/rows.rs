@@ -18,13 +18,44 @@ pub enum At {
     New,
 }
 
+/// Two lists of a hundred of these are in memory while a file is read, so all but the id is in one number: where the line
+/// is in the lowest 29 bits, in which file in the next two, and whether it is shared in the last one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Row {
     /// See [`Target::id`](oxiflipper_ui::Target::id).
     pub id: u32,
-    pub at: At,
-    /// The other firmware has words for it, so its file has it too.
-    pub is_shared: bool,
+    place: u32,
+}
+
+impl Row {
+    /// No list is that long.
+    const LAST: u32 = (1 << 29) - 1;
+    const SHARED: u32 = 1 << 31;
+
+    /// It is shared when the other firmware has words for it, so its file has it too.
+    pub fn new(id: u32, at: At, is_shared: bool) -> Self {
+        let (file, offset) = match at {
+            At::Ours(offset) => (0, offset),
+            At::Theirs(offset) => (1, offset),
+            At::First(at) => (2, at.into()),
+            At::New => (3, 0),
+        };
+        Self { id, place: offset.min(Self::LAST) | file << 29 | if is_shared { Self::SHARED } else { 0 } }
+    }
+
+    pub fn at(self) -> At {
+        let offset = self.place & Self::LAST;
+        match self.place >> 29 & 3 {
+            0 => At::Ours(offset),
+            1 => At::Theirs(offset),
+            2 => At::First(offset as u8),
+            _ => At::New,
+        }
+    }
+
+    const fn is_shared(self) -> bool {
+        self.place & Self::SHARED != 0
+    }
 }
 
 pub const MOST: usize = Favorites::MOST;
@@ -37,7 +68,7 @@ pub struct Rows {
 
 impl Default for Rows {
     fn default() -> Self {
-        Self { rows: [Row { id: 0, at: At::New, is_shared: false }; MOST], count: 0 }
+        Self { rows: [Row { id: 0, place: 0 }; MOST], count: 0 }
     }
 }
 
@@ -73,7 +104,7 @@ impl Rows {
     }
 
     fn shared(&self) -> impl Iterator<Item = u32> {
-        self.all().iter().filter(|row| row.is_shared).map(|row| row.id)
+        self.all().iter().filter(|row| row.is_shared()).map(|row| row.id)
     }
 
     /// What is in the list now that the other firmware changed its file. Its order counts for what it knows, and what it
@@ -95,7 +126,7 @@ impl Rows {
     fn follow(&self, id: Option<u32>, theirs: &Self, all: &mut Self) {
         let mut before = None;
         for row in self.all() {
-            if row.is_shared {
+            if row.is_shared() {
                 before = if theirs.has(row.id) { Some(row.id) } else { before };
             } else if before == id {
                 all.push(*row);
@@ -137,7 +168,7 @@ mod tests {
 
     fn rows(all: &[(u32, bool)]) -> Rows {
         let mut rows = Rows::default();
-        all.iter().for_each(|(id, is_shared)| rows.push(Row { id: *id, at: At::New, is_shared: *is_shared }));
+        all.iter().for_each(|(id, is_shared)| rows.push(Row::new(*id, At::New, *is_shared)));
         rows
     }
 

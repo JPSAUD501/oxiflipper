@@ -291,12 +291,14 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and writes only how to start. So the person finds these settings in either firmware. We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
 
-**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
+**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start puts it in the log and gives it its date. [`home.rs`](../../firmware/src/platform/home.rs) writes it to `oxiflipper/crashes` on the card, tells the person once, and only then is it gone from memory. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
 - **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
 - **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.
-- **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
+- **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and the record says no more than that.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.
+- **Without a card the record waits for one,** also over more restarts. Turning the device off loses it, and a crash after it takes its place.
+- **A loss of power is not told.** After it the chip starts as after being turned off, and nothing on the device knows which of the two it was.
 - **With a probe attached the chip stops instead,** so that somebody can look, and the watchdog stands still.
 
 ## Secrets

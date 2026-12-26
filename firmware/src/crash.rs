@@ -162,7 +162,7 @@ fn radio_core() -> RadioCore {
 }
 
 /// How much of the stack was never used, in bytes.
-fn stack_left() -> u32 {
+pub fn stack_left() -> u32 {
     /// What cortex-m-rt fills it with at the start.
     const PAINT: u32 = 0xcccc_cccc;
     let end = addr_of!(_stack_start) as u32;
