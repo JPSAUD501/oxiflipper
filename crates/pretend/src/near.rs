@@ -28,6 +28,22 @@ struct Inside {
     is_field_on: bool,
 }
 
+impl Inside {
+    /// Until the reader is done, or for how long it has nothing to say.
+    fn hear(&mut self, reader: &mut dyn Reader) -> Result<Option<Cycles>, NearFault> {
+        if let Some(fault) = self.fault {
+            return Err(fault);
+        }
+        let mut reader = Lent::new(reader);
+        let is_over = match &mut self.card {
+            Some((technology, card)) => meet(&mut reader, &mut [(*technology, card.as_mut())], |_| Harm::None, STEPS),
+            None => meet(&mut reader, &mut [], |_| Harm::None, STEPS),
+        };
+        assert!(is_over, "it never ends");
+        Ok(reader.waits)
+    }
+}
+
 impl Near {
     pub(crate) fn new(clock: Clock) -> Self {
         Self { clock, inside: Rc::default() }
@@ -112,20 +128,8 @@ impl oxiflipper_ports::Near for Near {
             card.field_lost();
         }
         loop {
-            let mut reader = Lent::new(reader);
-            let mut inside = self.inside.borrow_mut();
-            if let Some(fault) = inside.fault {
-                return Err(fault);
-            }
-            let is_over = match &mut inside.card {
-                Some((technology, card)) => {
-                    meet(&mut reader, &mut [(*technology, card.as_mut())], |_| Harm::None, STEPS)
-                }
-                None => meet(&mut reader, &mut [], |_| Harm::None, STEPS),
-            };
-            assert!(is_over, "it never ends");
-            let Some(time) = reader.waits else { return Ok(()) };
-            drop(inside);
+            let heard = self.inside.borrow_mut().hear(reader)?;
+            let Some(time) = heard else { return Ok(()) };
             clock.sleep(u64::from(time.0 / Cycles::millis(1).0).max(1)).await;
         }
     }

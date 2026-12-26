@@ -16,6 +16,9 @@
 //! screens. So whoever comes second hears who has the radio, on both sides. While a command has something, the display
 //! shows that a program acts, and the Back that stops a paired program stops the command.
 //!
+//! An NFC field that a command keeps on is the exception to its end: the job stays for the next command of its kind, and
+//! any other one ends it first.
+//!
 //! What a job finds goes to the command piece by piece. When the cable is slow the job waits for it, and nothing is
 //! gathered here.
 
