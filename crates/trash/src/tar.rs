@@ -2,9 +2,9 @@
 
 //! A .tar archive, block by block, as POSIX.1-2017 describes it under "pax", with the long names of GNU tar.
 
+use oxiflipper_archive::header;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_storage::Error;
-use oxiflipper_update::header;
 
 use crate::archive::{Archive, Reads};
 
@@ -12,7 +12,7 @@ const BLOCK: u64 = 512;
 
 pub(crate) type Block = [u8; BLOCK as usize];
 
-/// How many bytes of a name there is room for in the block of its file.
+/// How many bytes of a name there is room for in the block of its file. We never write that many: see [`header`].
 const SHORT: usize = 100;
 
 /// One thing in the archive.
@@ -80,7 +80,7 @@ pub(crate) async fn next(
 /// blocks of its own first.
 pub(crate) fn heads(name: &str, size: Option<u64>) -> Result<(Option<[Block; 2]>, Block), Error> {
     let head = |name| header(name, size).ok_or(Error::TooLarge);
-    if name.len() <= SHORT {
+    if name.len() < SHORT {
         return Ok((None, head(name)?));
     }
     let mut first = header("././@LongLink", Some(name.len() as u64 + 1)).ok_or(Error::BadName)?;
@@ -92,7 +92,7 @@ pub(crate) fn heads(name: &str, size: Option<u64>) -> Result<(Option<[Block; 2]>
     }
     let mut whole = [0; BLOCK as usize];
     whole.get_mut(..name.len()).ok_or(Error::BadName)?.copy_from_slice(name.as_bytes());
-    Ok((Some([first, whole]), head(&name[..name.floor_char_boundary(SHORT)])?))
+    Ok((Some([first, whole]), head(&name[..name.floor_char_boundary(SHORT - 1)])?))
 }
 
 /// Of all bytes, with spaces where the sum itself is.

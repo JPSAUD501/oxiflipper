@@ -1,28 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What takes a tar archive apart, packed or not. It is a part of its own, because a packed one needs 50 KB of memory
-//! beside its code.
+//! What takes a tar archive apart, packed or not. It is a part of its own, because a packed one needs a
+//! window of 32 KB beside its code.
 
+use oxiflipper_archive::WINDOW;
 use oxiflipper_ports::Path;
 use oxiflipper_trash::{self as trash, Between, Watch};
 use oxiflipper_ui::{Ending, Permit};
-use oxiflipper_update::Workspace;
 
 use super::{Cut, Done, NOT_OURS, On, Worker, ending, inside, jobs::ImagesOf};
 use crate::work::{Found, Work};
 
 impl Worker<'_> {
-    /// The work of the last part. There is one [`Workspace`] on the device, and it is lent for as long as this takes.
-    pub async fn run_unpacking(&self, work: &Work, permit: Option<&Permit>, space: &mut Workspace) -> Ending {
+    /// The work of the last part. The window is where a packed archive comes out, and it is lent for as long as this takes.
+    pub async fn run_unpacking(&self, work: &Work, permit: Option<&Permit>, window: &mut [u8; WINDOW]) -> Ending {
         let (Work::Unpack { from, to }, Some(_)) = (work, permit) else { return ending(Err(NOT_OURS)) };
         let images = match self.images_of(from, to).await {
             Ok(images) => images,
             Err(cut) => return ending(Err(cut)),
         };
-        ending(images.blame(self.unpack(images, from.as_str(), to.as_str(), space).await))
+        ending(images.blame(self.unpack(images, from.as_str(), to.as_str(), window).await))
     }
 
-    async fn unpack(&self, images: ImagesOf<'_>, from: &str, to: &str, space: &mut Workspace) -> Done {
+    async fn unpack(&self, images: ImagesOf<'_>, from: &str, to: &str, window: &mut [u8; WINDOW]) -> Done {
         let (from, to) = (inside(images.from, from), inside(images.to, to));
         let (from, to) = (from.as_str(), to.as_str());
         let prepare = async |on: On<'_>, there: On<'_>| {
@@ -34,7 +34,7 @@ impl Worker<'_> {
         let mut count = 0;
         let unpack = async |between: Between<'_, '_>, watch: Watch<'_>| {
             let end;
-            (end, count) = trash::unpack(between, from, to, space, watch).await?;
+            (end, count) = trash::unpack(between, from, to, window, watch).await?;
             Ok(end)
         };
         self.through(images, size, unpack).await?;

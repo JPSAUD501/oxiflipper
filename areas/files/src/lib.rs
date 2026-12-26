@@ -62,7 +62,7 @@ const CARD: &str = "/ext";
 const BROWSER: u8 = 0;
 const ERRANDS: u8 = 1;
 const JOBS: u8 = 2;
-/// Apart from the other long jobs, because a packed archive needs 50 KB of memory beside the code.
+/// Apart from the other long jobs, because a packed archive needs 32 KB of memory beside the code.
 const UNPACKING: u8 = 3;
 
 type Us<'a, 'b> = Around<'a, 'b, NoOptions>;

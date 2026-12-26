@@ -10,6 +10,7 @@ use std::{
 };
 
 use oxiflipper_app::{Job, Needs, News, Runner};
+use oxiflipper_archive::WINDOW;
 use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
@@ -22,7 +23,6 @@ use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{
     App as _, Area, Door, Ending, Language, Loads, Memory, Order, PartId, Permit, SdCard, Stays, Told,
 };
-use oxiflipper_update::Workspace;
 
 mod device;
 
@@ -112,7 +112,7 @@ async fn does(
         0 => worker.look(work, held).await,
         1 => worker.run_errand(work, held, permit).await,
         2 => worker.run_job(work, permit).await,
-        _ => worker.run_unpacking(work, permit, &mut Box::new(Workspace::new())).await,
+        _ => worker.run_unpacking(work, permit, &mut Box::new([0; WINDOW])).await,
     }
 }
 

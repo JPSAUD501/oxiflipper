@@ -42,6 +42,7 @@ aes = "0.9"
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
+oxiflipper-archive.workspace = true
 # The tests go over what is only begun, too.
 oxiflipper-catalog = { path = ".", features = ["begun"] }
 oxiflipper-design.workspace = true

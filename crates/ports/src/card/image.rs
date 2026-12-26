@@ -39,6 +39,9 @@ pub async fn with_image<T, E: From<Error>>(
 pub struct ImageSlot {
     desk: Desk,
     path: Cell<Name>,
+    /// Why the card did not do what the image needed. The file system of the image only knows that a block did not come,
+    /// and whoever asked has to hear when the card is in use and the image is fine.
+    refusal: Cell<Option<Error>>,
 }
 
 #[derive(Clone, Copy)]
@@ -55,7 +58,8 @@ impl Default for Name {
 
 impl ImageSlot {
     pub const fn new() -> Self {
-        Self { desk: Desk::new(), path: Cell::new(Name { bytes: [0; Path::LONGEST], length: 0 }) }
+        let path = Cell::new(Name { bytes: [0; Path::LONGEST], length: 0 });
+        Self { desk: Desk::new(), path, refusal: Cell::new(None) }
     }
 
     pub const fn desk(&self) -> &Desk {
@@ -71,7 +75,10 @@ impl ImageSlot {
 
 impl Card for ImageSlot {
     fn poll_ask(&self, cx: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
-        self.desk.poll_ask(cx, ask)
+        self.desk.poll_ask(cx, ask).map(|answer| {
+            let refusal = self.refusal.take();
+            answer.map_err(|error| refusal.unwrap_or(error))
+        })
     }
 
     fn give_up(&self) {
@@ -96,10 +103,15 @@ pub struct Image<'a> {
 
 const SIZE: u64 = BLOCK as u64;
 
-fn fault(error: Error) -> Fault {
-    match error {
-        Error::Gone | Error::Changed => Fault::Gone,
-        _ => Fault::Damaged,
+impl ImageSlot {
+    fn fault(&self, error: Error) -> Fault {
+        match error {
+            Error::Gone | Error::Changed => Fault::Gone,
+            error => {
+                self.refusal.set(Some(error));
+                Fault::Damaged
+            }
+        }
     }
 }
 
@@ -108,8 +120,8 @@ impl Blocks for Image<'_> {
         self.file = None;
         let Name { bytes, length } = self.slot.path.get();
         let path = str::from_utf8(&bytes[..length]).map_err(|_| Fault::Damaged)?;
-        let path = Folder::CARD.path(path).map_err(fault)?;
-        self.file = Some(self.files.open(path).await.map_err(fault)?);
+        let path = Folder::CARD.path(path).map_err(|error| self.slot.fault(error))?;
+        self.file = Some(self.files.open(path).await.map_err(|error| self.slot.fault(error))?);
         Ok(())
     }
 
@@ -120,7 +132,8 @@ impl Blocks for Image<'_> {
     async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         let file = self.file.as_mut().ok_or(Fault::Gone)?;
         let into = into.as_flattened_mut();
-        let count = self.files.read(file, u64::from(first) * SIZE, into).await.map_err(fault)?;
+        let count =
+            self.files.read(file, u64::from(first) * SIZE, into).await.map_err(|error| self.slot.fault(error))?;
         if count < into.len() { Err(Fault::Damaged) } else { Ok(()) }
     }
 
@@ -130,7 +143,10 @@ impl Blocks for Image<'_> {
         if u64::from(first) + from.len() as u64 > count.into() {
             return Err(Fault::Damaged);
         }
-        self.files.write(file, u64::from(first) * SIZE, from.as_flattened()).await.map_err(fault)
+        self.files
+            .write(file, u64::from(first) * SIZE, from.as_flattened())
+            .await
+            .map_err(|error| self.slot.fault(error))
     }
 
     async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
@@ -146,6 +162,15 @@ impl Blocks for Image<'_> {
 pub enum Disk<'a, B> {
     Card(B),
     Image(Image<'a>),
+}
+
+impl<B> Disk<'_, B> {
+    pub const fn card(&self) -> Option<&B> {
+        match self {
+            Self::Card(card) => Some(card),
+            Self::Image(_) => None,
+        }
+    }
 }
 
 impl<B: Blocks> Blocks for Disk<'_, B> {
