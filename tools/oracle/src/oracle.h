@@ -104,3 +104,4 @@ void answer_cc1101(Words* words);
 void answer_u2f(Words* words);
 void answer_packs(Words* words);
 void answer_old_settings(Words* words);
+void answer_toolbox(Words* words);

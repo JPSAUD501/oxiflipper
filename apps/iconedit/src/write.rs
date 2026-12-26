@@ -5,12 +5,11 @@
 
 use core::{fmt, iter::once, ops::Range};
 
+use oxiflipper_archive::squeeze;
 use oxiflipper_design::Line;
+use oxiflipper_hash::Crc32;
 
-use crate::{
-    album::{Album, Bitmap},
-    packed::icon,
-};
+use crate::album::{Album, Bitmap};
 
 /// How many bytes of a file go on a line, as it is typed.
 const ACROSS: usize = 64;
@@ -61,7 +60,7 @@ pub fn png(frame: Bitmap<'_>) -> impl Iterator<Item = u8> {
 }
 
 fn chunk(kind: [u8; 4], length: u32, body: impl Iterator<Item = u8>) -> impl Iterator<Item = u8> {
-    length.to_be_bytes().into_iter().chain(Summed::new(kind.into_iter().chain(body), Crc(!0)))
+    length.to_be_bytes().into_iter().chain(Summed::new(kind.into_iter().chain(body), Crc32::new()))
 }
 
 pub trait Sum {
@@ -88,18 +87,13 @@ impl Sum for Adler {
     }
 }
 
-struct Crc(u32);
-
-impl Sum for Crc {
+impl Sum for Crc32 {
     fn add(&mut self, byte: u8) {
-        self.0 ^= u32::from(byte);
-        for _ in 0..8 {
-            self.0 = self.0 >> 1 ^ if self.0 & 1 == 1 { 0xedb8_8320 } else { 0 };
-        }
+        self.add(&[byte]);
     }
 
     fn end(&self) -> u32 {
-        !self.0
+        self.sum()
     }
 }
 
@@ -134,7 +128,7 @@ impl<I: Iterator<Item = u8>, S: Sum> Iterator for Summed<I, S> {
 /// The size, and then the frame as an icon.
 pub fn bmx(frame: Bitmap<'_>) -> impl Iterator<Item = u8> {
     let [width, height] = [frame.size.width, frame.size.height].map(|side| u32::from(side).to_le_bytes());
-    width.into_iter().chain(height).chain(icon(frame.bytes))
+    width.into_iter().chain(height).chain(squeeze(frame.bytes))
 }
 
 pub fn xbm(frame: Bitmap<'_>, name: &str) -> impl Iterator<Item = u8> {
@@ -161,7 +155,7 @@ pub fn code<'a>(album: &'a Album, frames: Range<u16>, name: &str) -> impl Iterat
     let name = name.as_str();
     text(format_args!("#include <gui/icon_i.h>\n"))
         .chain((0..count).flat_map(move |at| {
-            let bytes = icon(album.frame(frames.start + at).bytes).enumerate().flat_map(|(at, byte)| {
+            let bytes = squeeze(album.frame(frames.start + at).bytes).enumerate().flat_map(|(at, byte)| {
                 let before = if at == 0 { "" } else { "," };
                 text(format_args!("{before} 0x{byte:02x}"))
             });

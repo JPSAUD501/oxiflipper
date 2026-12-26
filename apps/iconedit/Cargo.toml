@@ -8,7 +8,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-archive.workspace = true
 oxiflipper-design.workspace = true
+oxiflipper-hash.workspace = true
 oxiflipper-kit.workspace = true
 
 [dev-dependencies]

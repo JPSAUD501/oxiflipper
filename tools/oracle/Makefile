@@ -16,7 +16,7 @@ INCLUDES := -Ishim/furi -Ishim \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
 	targets/f7/furi_hal applications/services applications applications/main/nfc lib/bit_lib lib/datetime \
 	lib/flipper_application lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue applications/system/findmy \
-	lib/stm32wb_copro/wpan lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2)
+	lib/stm32wb_copro/wpan lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2 lib/microtar/src)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -78,6 +78,9 @@ MOMENTUM_SOURCES := \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/lfrfid/lfrfid_raw_file.c lib/lfrfid/tools/em4305.c lib/lfrfid/tools/t5577.c lib/lfrfid/tools/varint_pair.c \
 	lib/toolbox/varint.c \
+	lib/microtar/src/microtar.c lib/toolbox/tar/tar_archive.c lib/toolbox/colors.c lib/toolbox/crc32_calc.c \
+	lib/toolbox/md5_calc.c lib/toolbox/name_generator.c \
+	applications/services/notification/notification_messages_notes.c \
 	lib/ibutton/ibutton_key.c lib/ibutton/ibutton_protocols.c lib/toolbox/pretty_format.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
@@ -268,6 +271,7 @@ $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...
 
 # On the Flipper, a header of the radio brings furi.h before it is needed.
 $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include furi.h
+$(OBJECTS)/theirs/applications/services/notification/notification_messages_notes.o: THEIRS += -include furi.h
 
 # One uses a variable that never changes where C wants a constant, and the other has functions that nobody calls for the card
 # that it is compiled for. gcc takes the first and leaves the second out only when it optimizes.

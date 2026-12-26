@@ -405,6 +405,7 @@ static _Noreturn void serve(char* line) {
         {"u2f", answer_u2f},
         {"packs", answer_packs},
         {"old-settings", answer_old_settings},
+        {"toolbox", answer_toolbox},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);
