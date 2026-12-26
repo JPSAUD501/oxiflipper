@@ -7,7 +7,7 @@ use crate::kept::Name;
 /// How often it looks for news that nobody can wake it for.
 const LOOK_EVERY: u64 = 50;
 /// What the diode and its driver can do, in hertz.
-const FREQUENCIES: core::ops::RangeInclusive<u32> = 10_000..=56_000;
+const FREQUENCIES: core::ops::RangeInclusive<u32> = 10_000..=1_000_000;
 
 /// The eye and the diode, and the files with remotes.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
@@ -119,7 +119,7 @@ const USAGE: &str = "Usage:\r\n\
 const MORE_USAGE: &str = "\r\n\
     \tRaw format:\r\n\
     \tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\
-    \tFrequency (10000 - 56000), Duty cycle (0 - 100), max 512 samples\r\n\
+    \tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\
     \tir decode <input_file> [<output_file>]\r\n\
     \tir universal <remote_name> <signal_name>\r\n\
     \tir universal list <remote_name>\r\n\
