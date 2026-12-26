@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Area, Canvas, Drawing, drawing};
-use oxiflipper_kit::{About, Both, Card, Group, License, Note, Origin, Pitch, Scene};
+use oxiflipper_kit::{About, Both, Card, Group, License, Note, Origin, Pitch, Rgb, Scene};
 use oxiflipper_sketch::{Kind, Sketch, keys};
 
 pub type App = Sketch<Etch>;
@@ -63,6 +63,7 @@ impl Kind for Etch {
     const CELL: i32 = 2;
     const LOWERED: &'static [Note] = &[Note::new(G5, 50), Note::new(C6, 50)];
     const LIFTED: &'static [Note] = &[Note::new(G5, 50), Note::new(E5, 50)];
+    const LIGHT: Option<Rgb> = Some(Rgb::RED);
     const SHAKES: bool = true;
 
     /// The toy, with the words behind its glass and a knob in each corner under it.

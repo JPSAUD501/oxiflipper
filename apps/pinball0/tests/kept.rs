@@ -3,13 +3,15 @@
 //! What a person could lose: their best, their game and their settings.
 
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_kit::{App, Card, Language, Trouble};
+use oxiflipper_kit::{App, Card, Language, Rgb, Trouble};
 use oxiflipper_pinball0::Pinball0;
 use oxiflipper_stage::{Slot, Stage};
 
 const BEST: &str = ".best/ours/whirlpool.txt";
 const TABLE: &str =
     "{\"lives\": {\"value\": 1}, \"balls\": [{\"position\": [300, 100]}], \"bumpers\": [{\"position\": [310, 400]}]}";
+/// The ball stays on it.
+const FLOOR: &str = "{\"balls\": [{\"position\": [300, 100]}], \"rails\": [{\"start\": [0, 600], \"end\": [640, 600], \"bounce\": 0.0}]}";
 
 fn best(points: u32) -> String {
     format!("Filetype: Oxiflipper Pinball0 Best\nVersion: 1\nPoints: {points}\n")
@@ -139,7 +141,7 @@ fn a_game_goes_on_where_it_was_paused() {
 }
 
 #[test]
-fn the_settings_keep_what_this_app_does_not_show() {
+fn the_settings_go_to_the_card_that_is_there() {
     const FILE: &str = ".pinball0.conf";
     let file = |values: [u8; 4]| {
         let [sound, light, vibration, tests] = values;
@@ -154,9 +156,9 @@ fn the_settings_keep_what_this_app_does_not_show() {
         slot.put(FILE, file([0, 1, 1, 0]).as_bytes());
     });
     press(&mut stage, &[Key::Up, Key::Up, Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!(stage.slot().text(FILE), Some(&*file([0, 1, 0, 0])));
-    press(&mut stage, &[Key::Down, Key::Ok]);
-    assert_eq!(stage.slot().text(FILE), Some(&*file([0, 1, 0, 1])));
+    assert_eq!(stage.slot().text(FILE), Some(&*file([0, 0, 1, 0])));
+    press(&mut stage, &[Key::Down, Key::Down, Key::Ok]);
+    assert_eq!(stage.slot().text(FILE), Some(&*file([0, 0, 1, 1])));
 }
 
 #[test]
@@ -165,10 +167,34 @@ fn it_vibrates_only_when_the_person_wants_it() {
     play(&mut stage);
     assert_eq!(stage.felt(), 1);
     // The setting is under the tables, and then another ball is set free, in another game.
-    press(&mut stage, &[Key::Back, Key::Back, Key::Up, Key::Up, Key::Ok, Key::Down, Key::Ok, Key::Back]);
+    press(&mut stage, &[Key::Back, Key::Back, Key::Up, Key::Up, Key::Ok, Key::Down, Key::Down, Key::Ok, Key::Back]);
     press(&mut stage, &[Key::Down, Key::Down, Key::Down, Key::Ok, Key::Down, Key::Ok, Key::Ok]);
     assert_eq!(stage.felt(), 1);
     assert!(stage.app().is_playing());
+}
+
+/// The lights go out twice with a tilt, and all is as before when the ball is lost, or the person pauses.
+#[test]
+fn a_tilt_is_seen_in_the_dark_and_felt() {
+    let mut stage = stage(Card::In(&[("Floor.json", FLOOR)]));
+    press(&mut stage, &[Key::Up, Key::Up, Key::Up, Key::Ok, Key::Ok, Key::Ok]);
+    for _ in 0..3 {
+        assert_eq!(stage.backlight(), None);
+        stage.wait(1_200);
+        stage.tap(Key::Up);
+    }
+    let seen: Vec<_> = (0..4)
+        .map(|_| {
+            stage.wait(100);
+            let seen = (stage.backlight(), stage.light());
+            stage.wait(400);
+            seen
+        })
+        .collect();
+    let (dark, lit) = ((Some(0), Some(Rgb::RED)), (None, None));
+    assert_eq!(seen, [dark, lit, dark, lit]);
+    let felt: Vec<_> = stage.shaken().iter().map(|shaken| shaken.until - shaken.from).collect();
+    assert_eq!(felt, [500, 500]);
 }
 
 /// The whole melody of a ball that is lost, also when somebody plays with the flippers meanwhile, and nothing with the
