@@ -336,7 +336,11 @@ impl<A: App> Host<A> {
             let _ = world.slot.rename(&format!("/ext/{from}"), to);
         }
         world.chosen = file.map(|file| file_named(file, "", None).expect("its name is too long"));
-        let app = world.lend(true, |with| A::open(file, with));
+        let app = world.lend(true, |with| {
+            let mut app = A::open(file, with);
+            app.opened(file, with);
+            app
+        });
         let (is_covered, unheard) = (Cell::new(false), Cell::new(None));
         Self { app, world, asking: None, is_refused: false, has_left: false, is_covered, unheard, felt: 0, next: None }
     }

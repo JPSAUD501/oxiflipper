@@ -940,7 +940,7 @@ impl App for Authenticator {
     const SCENES: &'static [Scene] = scenes::SCENES;
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
+        Self {
             id: [0; 8],
             book: None,
             lock: None,
@@ -961,10 +961,12 @@ impl App for Authenticator {
             session: None,
             last_key: with.now,
             wakes: None,
-        };
-        app.begin(with);
-        app.plan(with);
-        app
+        }
+    }
+
+    fn opened(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.begin(with);
+        self.plan(with);
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
