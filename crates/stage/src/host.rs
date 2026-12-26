@@ -19,13 +19,14 @@ use oxiflipper_ui::{
 use crate::{
     body::{Body, Hands},
     computer::{Computer, Tick, Work},
+    opened::Opened,
     slot::{Reach, Slot, is_name},
     speaker::{Mouth, Speaker},
 };
 
 /// Between the shell and an app: it gives the app what it may have, and asks the person what the app wants to know.
-pub struct Host<A> {
-    pub app: A,
+pub struct Host {
+    pub app: Box<dyn Opened>,
     pub world: World,
     asking: Option<Asking>,
     /// The app may not type, and hears it in the next tick. At once it could ask again without an end.
@@ -269,8 +270,8 @@ impl World {
     }
 }
 
-impl<A: App> Host<A> {
-    pub fn new(mut world: World, file: Option<&str>) -> Self {
+impl Host {
+    pub fn new<A: App + 'static>(mut world: World, file: Option<&str>) -> Self {
         world.rights = A::RIGHTS;
         world.slot.give_to(A::ABOUT.folder);
         if let Some(OldFile { from, to }) = A::OLD_FILE {
@@ -278,7 +279,7 @@ impl<A: App> Host<A> {
             let _ = world.slot.rename(&format!("/ext/{from}"), to);
         }
         world.chosen = file.map(|file| file_named(file, "", None).expect("its name is too long"));
-        let app = world.lend(true, |with| A::open(file, with));
+        let app = world.lend(true, |with| Box::new(A::open(file, with)));
         let (is_covered, unheard) = (Cell::new(false), Cell::new(None));
         Self { app, world, asking: None, is_refused: false, has_left: false, is_covered, unheard, felt: 0 }
     }
@@ -288,13 +289,13 @@ impl<A: App> Host<A> {
         self.asking.is_none() && !self.is_covered.get() && !self.has_left
     }
 
-    fn call<T>(&mut self, act: impl FnOnce(&mut A, &mut With<'_>) -> T) -> T {
+    fn call<T>(&mut self, act: impl FnOnce(&mut dyn Opened, &mut With<'_>) -> T) -> T {
         let is_on = self.is_on();
-        self.world.lend(is_on, |with| act(&mut self.app, with))
+        self.world.lend(is_on, |with| act(&mut *self.app, with))
     }
 
     pub fn wake(&mut self) -> Shown {
-        let change = self.call(A::wake);
+        let change = self.call(|app, with| app.wake(with));
         self.follow_unseen(change)
     }
 
@@ -326,7 +327,7 @@ impl<A: App> Host<A> {
         let mut clock = self.world.clock();
         change(&mut clock);
         (self.world.clock, self.world.set) = (clock, self.world.now);
-        let change = self.call(A::clock_set);
+        let change = self.call(|app, with| app.clock_set(with));
         self.follow_unseen(change)
     }
 
@@ -391,7 +392,7 @@ impl<A: App> Host<A> {
         if !self.has_left {
             self.has_left = true;
             (self.asking, self.is_refused) = (None, false);
-            self.call(A::leave);
+            self.call(|app, with| app.leave(with));
             self.world.cover();
             self.world.body.give_back();
         }
@@ -842,7 +843,7 @@ impl Asking {
     }
 }
 
-impl<A: App> Screen for Host<A> {
+impl Screen for Host {
     type Work = NoWork;
     type Found = NoWork;
 
@@ -887,12 +888,12 @@ impl<A: App> Screen for Host<A> {
             return Shown::Stay;
         }
         let change = if touch == Touch::Press(Key::Back) {
-            match self.call(A::back) {
+            match self.call(|app, with| app.back(with)) {
                 Some(change) => change,
                 None => return self.leave(),
             }
         } else {
-            let sends = A::RIGHTS.has(Right::Keyboard) && self.sends(touch, is_ok);
+            let sends = self.app.rights().has(Right::Keyboard) && self.sends(touch, is_ok);
             match self.call(|app, with| app.touch(touch, is_ok, with)) {
                 Change::Ask(ask @ Ask::Type { through, count, .. })
                     if sends && self.world.rights.has(Right::Keyboard) =>
@@ -910,7 +911,7 @@ impl<A: App> Screen for Host<A> {
     fn end(&mut self, _: &mut Device<'_>) -> Shown {
         self.is_covered.set(true);
         self.world.cover();
-        self.call(A::pause);
+        self.call(|app, with| app.pause(with));
         assert!(!self.app.is_playing(), "nobody sees the game that goes on");
         Shown::Stay
     }

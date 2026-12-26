@@ -324,7 +324,7 @@ impl<A: App> App for Crossed<A> {
 fn every_screen_of_every_app_crosses_as_it_is() {
     struct Compare(usize);
     impl oxiflipper_apps::Visit for Compare {
-        fn visit<A: App>(&mut self) {
+        fn visit<A: App + 'static>(&mut self) {
             for scene in A::SCENES {
                 for language in [Language::English, Language::Portuguese] {
                     for turn in [Turn::Landscape, Turn::LeftHanded, Turn::Portrait] {
