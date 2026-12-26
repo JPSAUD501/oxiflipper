@@ -1,0 +1,21 @@
+[package]
+name = "oxiflipper-asteroids"
+description = "Asteroids, in both ways to hold the device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+heapless = "0.9.4"
+libm = { version = "0.2.16", default-features = false }
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

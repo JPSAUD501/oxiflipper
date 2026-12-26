@@ -1,0 +1,620 @@
+# What hands of Video Poker are, and how many times the bet they pay.
+# Made by tools/codes/cards.py, from Momentum-Apps 85b0cdb. tools/codes/videopoker.c says how.
+
+[Jacks or Better]
+Straight Flush 50: 5S 2S 4S AS 3S
+Straight 4: AS 2H 3C 4D 5S
+Straight Flush 50: 4H 3H 5H 6H 2H
+Straight 4: 4C 3H 6S 5D 2S
+Straight Flush 50: 3C 5C 7C 6C 4C
+Straight 4: 4H 3S 7S 6D 5C
+Straight Flush 50: 8C 7C 5C 6C 4C
+Straight 4: 7D 8S 4S 6C 5H
+Straight Flush 50: 7C 6C 5C 9C 8C
+Straight 4: 7C 6H 5S 8D 9S
+Straight Flush 50: 6D 10D 7D 8D 9D
+Straight 4: 7H 9D 8C 6S 10S
+Straight Flush 50: 10H 8H 9H JH 7H
+Straight 4: 9C 7S JS 8H 10D
+Straight Flush 50: 8S 9S 10S QS JS
+Straight 4: 8S 9H 10C JD QS
+Straight Flush 50: JD 10D 9D KD QD
+Straight 4: 10H KS QD 9S JC
+Royal Flush 800: QD 10D JD KD AD
+Straight 4: 10S AS JH KD QC
+Four of a Kind 25: 7S KC KH KD KS
+Full House 9: 7H KH KS KC 7S
+Two Pair 2: 9D 7C KS KH 7S
+Four of a Kind 25: AS JS JH JC JD
+Full House 9: JH JC AH AS JS
+Two Pair 2: 5D AS AC JS JH
+Four of a Kind 25: 6C 6S 8S 6H 6D
+Full House 9: 8S 6S 6C 8H 6H
+Two Pair 2: 6S 8C 8S 2D 6H
+Four of a Kind 25: 8C 8H 8S QS 8D
+Full House 9: QH 8S QS 8H 8C
+Two Pair 2: 8S 9D 8H QS QC
+Four of a Kind 25: 8S 5H 5S 5D 5C
+Full House 9: 5C 5S 5H 8S 8H
+Two Pair 2: 5H 8S 5S 8C 3D
+Four of a Kind 25: 7C QS 7D 7S 7H
+Full House 9: 7H 7S QH QS 7C
+Two Pair 2: QS 7H 8D QC 7S
+Four of a Kind 25: 2C 2D 2S 2H JS
+Full House 9: 2S JS 2C 2H JH
+Two Pair 2: 2H 2S JS JC 5D
+Four of a Kind 25: 8D 8H 6S 8C 8S
+Full House 9: 6H 6S 8C 8S 8H
+Two Pair 2: 6S 8S 2D 8H 6C
+Four of a Kind 25: 4D 4S 4H 4C QS
+Full House 9: QS 4H 4S QH 4C
+Two Pair 2: 7D 4H QS 4S QC
+Four of a Kind 25: 3H 8S 3S 3D 3C
+Full House 9: 3C 8S 8H 3H 3S
+Two Pair 2: 8S 3H 8C AD 3S
+Four of a Kind 25: 2H 2S AS 2D 2C
+Full House 9: 2H 2S AH 2C AS
+Two Pair 2: AC 2S 2H AS 8D
+Four of a Kind 25: 10S 10D 10H 9S 10C
+Full House 9: 9S 10H 9H 10S 10C
+Two Pair 2: 2D 10H 9S 9C 10S
+Four of a Kind 25: 10D 4S 10H 10S 10C
+Full House 9: 4S 10H 4H 10S 10C
+Two Pair 2: QD 4S 4C 10S 10H
+Four of a Kind 25: 10S 2C 2D 2S 2H
+Full House 9: 2S 10H 10S 2C 2H
+Two Pair 2: 2H AD 10C 10S 2S
+Four of a Kind 25: KS 9S KH KD KC
+Full House 9: 9H KS KC 9S KH
+Two Pair 2: 9S KS 9C 5D KH
+Four of a Kind 25: JC JS JH JD KS
+Full House 9: JC KH KS JS JH
+Two Pair 2: JS KC JH KS 6D
+Four of a Kind 25: 3D 3S AS 3H 3C
+Full House 9: AS AH 3C 3S 3H
+Two Pair 2: 3H AS 3S 6D AC
+Four of a Kind 25: 10S JC JS JD JH
+Full House 9: JS 10S JC JH 10H
+Two Pair 2: JS 10S QD JH 10C
+Four of a Kind 25: KS 8S KD KH KC
+Full House 9: KS KH KC 8H 8S
+Two Pair 2: KH 8S KS 8C 3D
+Four of a Kind 25: 9C 9S 4S 9H 9D
+Full House 9: 9H 4H 9S 4S 9C
+Two Pair 2: 8D 4S 9H 4C 9S
+Four of a Kind 25: 3S 10C 10D 10S 10H
+Full House 9: 10H 10S 3S 10C 3H
+Two Pair 2: 10H 10S 3C KD 3S
+Four of a Kind 25: QH QC QD QS 9S
+Full House 9: QS QH 9H QC 9S
+Two Pair 2: QH 9S 5D QS 9C
+Four of a Kind 25: 2S 2D 7S 2C 2H
+Full House 9: 7H 2S 7S 2H 2C
+Two Pair 2: JD 7C 2H 7S 2S
+Four of a Kind 25: 3D 3S 3C 3H KS
+Full House 9: KH 3S KS 3C 3H
+Two Pair 2: 10D KC KS 3S 3H
+Four of a Kind 25: 5D 9S 5H 5S 5C
+Full House 9: 9S 5S 5C 9H 5H
+Two Pair 2: 9S 9C 7D 5S 5H
+Four of a Kind 25: 7D 7C 7H 3S 7S
+Full House 9: 7H 7S 3S 7C 3H
+Two Pair 2: 9D 7S 7H 3S 3C
+Four of a Kind 25: KS KC KD KH 4S
+Full House 9: KH 4S KS KC 4H
+Two Pair 2: 7D 4C KH 4S KS
+Four of a Kind 25: AS AC AD 2S AH
+Full House 9: AS 2S AH AC 2H
+Two Pair 2: AH 7D AS 2C 2S
+Four of a Kind 25: 2S AS 2C 2H 2D
+Full House 9: 2S 2H AH AS 2C
+Two Pair 2: AC 2S AS 6D 2H
+Four of a Kind 25: 6S JS JH JC JD
+Full House 9: JS 6S JH 6H JC
+Two Pair 2: 6S AD JS 6C JH
+Nothing 0: 2D AC 3S QS KH
+Flush 6: KS AS 2S 3S 4S
+Flush 6: AC KC 9C 6C 7C
+Flush 6: QD JD AD 7D 6D
+Flush 6: 6D 7D 3D 10D JD
+Flush 6: 5C JC 2C 4C KC
+Flush 6: JH 6H 2H 10H 9H
+Flush 6: 4C 3C 8C QC 6C
+Flush 6: 2H 5H 7H AH QH
+Flush 6: 8C 6C KC QC 10C
+Flush 6: QC 8C JC AC 3C
+Flush 6: 4S 9S 7S 5S KS
+Flush 6: 8C 10C QC 2C 9C
+Flush 6: 3C 6C 2C 9C QC
+Flush 6: QH 10H AH 4H 8H
+Flush 6: 5C KC 9C 3C 8C
+Flush 6: 10H KH 9H 3H QH
+Flush 6: QC 3C 5C JC KC
+Flush 6: 3D JD AD QD 7D
+Flush 6: 8D 2D 9D KD 6D
+Flush 6: AC 6C 2C 8C QC
+Flush 6: 2H QH JH 4H 7H
+Pair 1: AS AH 5C 7D 4S
+Nothing 0: 2S 2H 5S 7D 9C
+Nothing 0: 2C 5D 3H QS 3S
+Nothing 0: 2C 4S 5S 4H 3D
+Nothing 0: 3D 5S 5H 6S 10C
+Nothing 0: 10D 6S 6H KS 9C
+Nothing 0: 7S 3D 10S 2C 7H
+Nothing 0: QD KS 8H JC 8S
+Nothing 0: KD 8C 9H 9S 6S
+Nothing 0: 2D 10H AC JS 10S
+Pair 1: JS JH 10C 2D 7S
+Pair 1: AD 3S QS QH 9C
+Pair 1: KH 2D KS 7C 3S
+Nothing 0: 9D 5S 10D KC 8C
+Nothing 0: 8S 8D 9H 7D 10S
+Nothing 0: 7H 5C 3H 8H 7D
+Nothing 0: 4C 6D 3H KH 7C
+Nothing 0: 8H AC 3S 6C 3H
+Pair 1: KC QS 3C KS JD
+Two Pair 2: 8S QC 5C QH 8C
+Nothing 0: 2S 6C AH QH 8D
+Nothing 0: 3S 8C 4C QD 9S
+Nothing 0: 6H 3H 8C 8H 5H
+Nothing 0: JD 2C 9D QC 2S
+Nothing 0: 10H KC 8C JS 8S
+Pair 1: JC JH KD AH QC
+Nothing 0: 5S 10C JS 4C KH
+Pair 1: KD 8S 7S AC KH
+Nothing 0: AS 3H KS 4S 4H
+Nothing 0: 10D KD JS 8C 5H
+Pair 1: JH 6S 4H JS 3S
+Nothing 0: AH 7D 2D KD 10C
+Nothing 0: 8S 3C 10C 4D 3S
+Nothing 0: 10H 6D 4C 7C 2D
+Nothing 0: 3S KS 3D 5C 4S
+Nothing 0: 6H 6S JS 3D 5S
+Three of a Kind 3: 5H AH AS 6H AD
+Two Pair 2: 3D 3S 5C 4H 5S
+Nothing 0: 6D 8D 9C JS 10C
+Nothing 0: 2D 8C QC 9C 3H
+Nothing 0: 6C 4S 9C 10H 2H
+Nothing 0: 9C KH 4C 6S 3H
+Pair 1: 3S AS AC QH 10C
+Nothing 0: 6S 3C 5D AD QS
+Nothing 0: JS 3H 10C KS 7C
+Nothing 0: 10D 9H KH 5H 3D
+Nothing 0: 3D JS 4C 6S 2S
+Two Pair 2: 10H 5S 9D 10D 9S
+Pair 1: JC 8C JD 3H 5C
+Nothing 0: 6D 10S 5D KD 8H
+Nothing 0: QS 6C 10C 8S 9S
+Three of a Kind 3: AS QH 6S 6D 6C
+Nothing 0: 2D AC 4D JC 9H
+Nothing 0: 7C 10H 6S 9D 5D
+Nothing 0: QC 2S 3D 4H 3H
+Nothing 0: 8S QH 3H 7H KC
+Nothing 0: 5D JC QS 7H 9D
+Three of a Kind 3: 9C AS 2S 9H 9D
+Two Pair 2: QS 7D 4C QC 7S
+Nothing 0: 3H 4D 5C 10D JS
+Nothing 0: KC 7C 4D 5C 8S
+Pair 1: 5S 9S AS AD 8C
+Nothing 0: 7H 10S AC 4H 2S
+Nothing 0: 3C KC 6H 10S QH
+Nothing 0: 2D AS 3C QC 8S
+Nothing 0: 7S 2H 8H 3C KD
+Nothing 0: 5S QH 5H 3C JD
+Nothing 0: 3C 8D 7H 4H 9D
+Pair 1: AD AC 5C 6H 8H
+Nothing 0: JS 7S AD 10C 2S
+Nothing 0: AH 6D 6H 7D 10D
+Nothing 0: KH 2H 6D 4D 8H
+Nothing 0: JS KD 7S 2H QH
+Three of a Kind 3: 9S KC 9H 3D 9C
+Pair 1: KH AH AD 10C 7H
+Nothing 0: 9C QH 6D 4H 10H
+Two Pair 2: 3C 3H QS 7C 7H
+Nothing 0: 3S 9D AD KS 7H
+Nothing 0: JS 2C 4D QC 9S
+Nothing 0: 3C QH 2D 6C 5D
+Nothing 0: 4S AD 7H 9D 3S
+Pair 1: KD KC 7C 9H 10C
+Nothing 0: 7H AC 2H 6D 2D
+Nothing 0: 9C 7C 6H KD 4D
+Nothing 0: AD 7C 10H 10D QH
+Two Pair 2: 8C 2H AS AC 2C
+Nothing 0: QH AD JH KD 3H
+Two Pair 2: 10C QC QH 10H 9D
+Nothing 0: 2S 7S 3H AH QS
+Nothing 0: 6C AD KH 5C JS
+Nothing 0: 2C 7C KS JH 2S
+Nothing 0: 9C 6S 7S 8S AH
+Pair 1: KH 8S 4C KC 10H
+Nothing 0: 2D 8C 7S AC 3H
+Nothing 0: 8H 7H AS 7S 5S
+Two Pair 2: 10D 9H 4D 10S 4C
+Nothing 0: 2D AC 7S 3D KS
+Pair 1: KD 10C 6C 9H KC
+Nothing 0: QS 8S 6S 10H 3H
+Nothing 0: 10S 3C 4C 7S 10C
+Nothing 0: QD 2C 10D 9S 6S
+Two Pair 2: 2S 5D 4C 2C 5S
+Nothing 0: 3C 6C 4S 5C 10H
+Nothing 0: 9D 7S 4S AC QS
+Nothing 0: 2C 2D 5S 4H 7D
+Nothing 0: 9C 8C 3H 2C 7S
+Nothing 0: 10H JS AS 10S KC
+Nothing 0: KC QD 7H 4H JD
+Nothing 0: KD 2C QD 7S 6D
+Nothing 0: 2H JH 10D 5S AC
+Pair 1: 2D 6S JC JD AD
+Nothing 0: 4H 8H 2C AD QC
+Nothing 0: 7H 2H 9D KC 8C
+Nothing 0: QS 8C AC 4H 3S
+Nothing 0: 10C AD 4H 8C 4C
+Pair 1: 6H AC 9D 4H AH
+Nothing 0: 7D JD 8D QC 3C
+Nothing 0: JS 10H 8C 7H 4H
+Nothing 0: 7H 8S KC 3H AS
+Pair 1: KS KC 9H 6D 8H
+Nothing 0: 8D 2D 8S 4D 9H
+Nothing 0: KH 3D 2C AD 4C
+Nothing 0: KC QH 5D 7S JH
+Nothing 0: 2C 10D 5D 3C QC
+Nothing 0: 8H JC QH 10H AS
+Two Pair 2: 10D 10H QH 9D QD
+Nothing 0: 4H QD 5C AS JH
+Nothing 0: AC 4C 3S KC 2S
+Nothing 0: 7D 6H 9C QD 4S
+Nothing 0: 8S JD 9H 2C 4H
+Nothing 0: QH 7H 7D 4H AS
+Nothing 0: AH 4S 5S 2H QS
+Nothing 0: 4S 7D JH AD 9C
+Nothing 0: 4C 7S 5D AD 9C
+Nothing 0: 8C 2D AD 4S 6H
+Nothing 0: 9S 7S AC 2H 8S
+Pair 1: 6D 5S 7S QD QC
+Nothing 0: 9D 8D QH 3S 9S
+Nothing 0: 3C 10C 9D 2S 10D
+Pair 1: JD 6H AC JH 10C
+Nothing 0: 5D QD 3C KS 4S
+Nothing 0: AC 7H 10S 5H 2D
+Pair 1: 9C JS KC KH 7D
+Nothing 0: 4S 5S 4C JC AC
+Nothing 0: 5C 3C 2D 10S QD
+Nothing 0: AS 6H JD 7S QD
+Nothing 0: 9S 2C KS 5H 9D
+Pair 1: 4C 8C AD 10S AH
+Nothing 0: 8H JS 10D KD 6D
+Nothing 0: 6H 2S 7S KS 4C
+Nothing 0: QH 5S JH KH AS
+Pair 1: JH JC 4D 6S 5H
+Nothing 0: 10C 2H KS 9H 4H
+Straight 4: 6S 7H 9C 10C 8S
+Nothing 0: 9C 5S 6D 2H 4C
+Nothing 0: 10C 10H QD 9S JS
+Nothing 0: 10S KS 10C 4H 5D
+Pair 1: 8S QH 4H QC 3D
+Nothing 0: 5C JH KS 10D QS
+Nothing 0: JH 5C 5S 2D KC
+Nothing 0: 9S AD 6H KD 9C
+Nothing 0: 4S 10C 10H 2H 8D
+Nothing 0: 5H 5C 2D 3S 7H
+
+[how many of each, Jacks or Better]
+Royal Flush: 4
+Straight Flush: 36
+Four of a Kind: 624
+Full House: 3744
+Flush: 5108
+Straight: 10200
+Three of a Kind: 54912
+Two Pair: 123552
+Pair: 337920
+Nothing: 2062860
+
+[Tens or Better]
+Straight Flush 50: 5S 2S 4S AS 3S
+Straight 4: AS 2H 3C 4D 5S
+Straight Flush 50: 4H 3H 5H 6H 2H
+Straight 4: 4C 3H 6S 5D 2S
+Straight Flush 50: 3C 5C 7C 6C 4C
+Straight 4: 4H 3S 7S 6D 5C
+Straight Flush 50: 8C 7C 5C 6C 4C
+Straight 4: 7D 8S 4S 6C 5H
+Straight Flush 50: 7C 6C 5C 9C 8C
+Straight 4: 7C 6H 5S 8D 9S
+Straight Flush 50: 6D 10D 7D 8D 9D
+Straight 4: 7H 9D 8C 6S 10S
+Straight Flush 50: 10H 8H 9H JH 7H
+Straight 4: 9C 7S JS 8H 10D
+Straight Flush 50: 8S 9S 10S QS JS
+Straight 4: 8S 9H 10C JD QS
+Straight Flush 50: JD 10D 9D KD QD
+Straight 4: 10H KS QD 9S JC
+Royal Flush 800: QD 10D JD KD AD
+Straight 4: 10S AS JH KD QC
+Four of a Kind 25: 7S KC KH KD KS
+Full House 9: 7H KH KS KC 7S
+Two Pair 2: 9D 7C KS KH 7S
+Four of a Kind 25: AS JS JH JC JD
+Full House 9: JH JC AH AS JS
+Two Pair 2: 5D AS AC JS JH
+Four of a Kind 25: 6C 6S 8S 6H 6D
+Full House 9: 8S 6S 6C 8H 6H
+Two Pair 2: 6S 8C 8S 2D 6H
+Four of a Kind 25: 8C 8H 8S QS 8D
+Full House 9: QH 8S QS 8H 8C
+Two Pair 2: 8S 9D 8H QS QC
+Four of a Kind 25: 8S 5H 5S 5D 5C
+Full House 9: 5C 5S 5H 8S 8H
+Two Pair 2: 5H 8S 5S 8C 3D
+Four of a Kind 25: 7C QS 7D 7S 7H
+Full House 9: 7H 7S QH QS 7C
+Two Pair 2: QS 7H 8D QC 7S
+Four of a Kind 25: 2C 2D 2S 2H JS
+Full House 9: 2S JS 2C 2H JH
+Two Pair 2: 2H 2S JS JC 5D
+Four of a Kind 25: 8D 8H 6S 8C 8S
+Full House 9: 6H 6S 8C 8S 8H
+Two Pair 2: 6S 8S 2D 8H 6C
+Four of a Kind 25: 4D 4S 4H 4C QS
+Full House 9: QS 4H 4S QH 4C
+Two Pair 2: 7D 4H QS 4S QC
+Four of a Kind 25: 3H 8S 3S 3D 3C
+Full House 9: 3C 8S 8H 3H 3S
+Two Pair 2: 8S 3H 8C AD 3S
+Four of a Kind 25: 2H 2S AS 2D 2C
+Full House 9: 2H 2S AH 2C AS
+Two Pair 2: AC 2S 2H AS 8D
+Four of a Kind 25: 10S 10D 10H 9S 10C
+Full House 9: 9S 10H 9H 10S 10C
+Two Pair 2: 2D 10H 9S 9C 10S
+Four of a Kind 25: 10D 4S 10H 10S 10C
+Full House 9: 4S 10H 4H 10S 10C
+Two Pair 2: QD 4S 4C 10S 10H
+Four of a Kind 25: 10S 2C 2D 2S 2H
+Full House 9: 2S 10H 10S 2C 2H
+Two Pair 2: 2H AD 10C 10S 2S
+Four of a Kind 25: KS 9S KH KD KC
+Full House 9: 9H KS KC 9S KH
+Two Pair 2: 9S KS 9C 5D KH
+Four of a Kind 25: JC JS JH JD KS
+Full House 9: JC KH KS JS JH
+Two Pair 2: JS KC JH KS 6D
+Four of a Kind 25: 3D 3S AS 3H 3C
+Full House 9: AS AH 3C 3S 3H
+Two Pair 2: 3H AS 3S 6D AC
+Four of a Kind 25: 10S JC JS JD JH
+Full House 9: JS 10S JC JH 10H
+Two Pair 2: JS 10S QD JH 10C
+Four of a Kind 25: KS 8S KD KH KC
+Full House 9: KS KH KC 8H 8S
+Two Pair 2: KH 8S KS 8C 3D
+Four of a Kind 25: 9C 9S 4S 9H 9D
+Full House 9: 9H 4H 9S 4S 9C
+Two Pair 2: 8D 4S 9H 4C 9S
+Four of a Kind 25: 3S 10C 10D 10S 10H
+Full House 9: 10H 10S 3S 10C 3H
+Two Pair 2: 10H 10S 3C KD 3S
+Four of a Kind 25: QH QC QD QS 9S
+Full House 9: QS QH 9H QC 9S
+Two Pair 2: QH 9S 5D QS 9C
+Four of a Kind 25: 2S 2D 7S 2C 2H
+Full House 9: 7H 2S 7S 2H 2C
+Two Pair 2: JD 7C 2H 7S 2S
+Four of a Kind 25: 3D 3S 3C 3H KS
+Full House 9: KH 3S KS 3C 3H
+Two Pair 2: 10D KC KS 3S 3H
+Four of a Kind 25: 5D 9S 5H 5S 5C
+Full House 9: 9S 5S 5C 9H 5H
+Two Pair 2: 9S 9C 7D 5S 5H
+Four of a Kind 25: 7D 7C 7H 3S 7S
+Full House 9: 7H 7S 3S 7C 3H
+Two Pair 2: 9D 7S 7H 3S 3C
+Four of a Kind 25: KS KC KD KH 4S
+Full House 9: KH 4S KS KC 4H
+Two Pair 2: 7D 4C KH 4S KS
+Four of a Kind 25: AS AC AD 2S AH
+Full House 9: AS 2S AH AC 2H
+Two Pair 2: AH 7D AS 2C 2S
+Four of a Kind 25: 2S AS 2C 2H 2D
+Full House 9: 2S 2H AH AS 2C
+Two Pair 2: AC 2S AS 6D 2H
+Four of a Kind 25: 6S JS JH JC JD
+Full House 9: JS 6S JH 6H JC
+Two Pair 2: 6S AD JS 6C JH
+Nothing 0: 2D AC 3S QS KH
+Flush 6: KS AS 2S 3S 4S
+Flush 6: AC KC 9C 6C 7C
+Flush 6: QD JD AD 7D 6D
+Flush 6: 6D 7D 3D 10D JD
+Flush 6: 5C JC 2C 4C KC
+Flush 6: JH 6H 2H 10H 9H
+Flush 6: 4C 3C 8C QC 6C
+Flush 6: 2H 5H 7H AH QH
+Flush 6: 8C 6C KC QC 10C
+Flush 6: QC 8C JC AC 3C
+Flush 6: 4S 9S 7S 5S KS
+Flush 6: 8C 10C QC 2C 9C
+Flush 6: 3C 6C 2C 9C QC
+Flush 6: QH 10H AH 4H 8H
+Flush 6: 5C KC 9C 3C 8C
+Flush 6: 10H KH 9H 3H QH
+Flush 6: QC 3C 5C JC KC
+Flush 6: 3D JD AD QD 7D
+Flush 6: 8D 2D 9D KD 6D
+Flush 6: AC 6C 2C 8C QC
+Flush 6: 2H QH JH 4H 7H
+Pair 1: AS AH 5C 7D 4S
+Nothing 0: 2S 2H 5S 7D 9C
+Nothing 0: 2C 5D 3H QS 3S
+Nothing 0: 2C 4S 5S 4H 3D
+Nothing 0: 3D 5S 5H 6S 10C
+Nothing 0: 10D 6S 6H KS 9C
+Nothing 0: 7S 3D 10S 2C 7H
+Nothing 0: QD KS 8H JC 8S
+Nothing 0: KD 8C 9H 9S 6S
+Pair 1: 2D 10H AC JS 10S
+Pair 1: JS JH 10C 2D 7S
+Pair 1: AD 3S QS QH 9C
+Pair 1: KH 2D KS 7C 3S
+Nothing 0: 9D 5S 10D KC 8C
+Nothing 0: 8S 8D 9H 7D 10S
+Nothing 0: 7H 5C 3H 8H 7D
+Nothing 0: 4C 6D 3H KH 7C
+Nothing 0: 8H AC 3S 6C 3H
+Pair 1: KC QS 3C KS JD
+Two Pair 2: 8S QC 5C QH 8C
+Nothing 0: 2S 6C AH QH 8D
+Nothing 0: 3S 8C 4C QD 9S
+Nothing 0: 6H 3H 8C 8H 5H
+Nothing 0: JD 2C 9D QC 2S
+Nothing 0: 10H KC 8C JS 8S
+Pair 1: JC JH KD AH QC
+Nothing 0: 5S 10C JS 4C KH
+Pair 1: KD 8S 7S AC KH
+Nothing 0: AS 3H KS 4S 4H
+Nothing 0: 10D KD JS 8C 5H
+Pair 1: JH 6S 4H JS 3S
+Nothing 0: AH 7D 2D KD 10C
+Nothing 0: 8S 3C 10C 4D 3S
+Nothing 0: 10H 6D 4C 7C 2D
+Nothing 0: 3S KS 3D 5C 4S
+Nothing 0: 6H 6S JS 3D 5S
+Three of a Kind 3: 5H AH AS 6H AD
+Two Pair 2: 3D 3S 5C 4H 5S
+Nothing 0: 6D 8D 9C JS 10C
+Nothing 0: 2D 8C QC 9C 3H
+Nothing 0: 6C 4S 9C 10H 2H
+Nothing 0: 9C KH 4C 6S 3H
+Pair 1: 3S AS AC QH 10C
+Nothing 0: 6S 3C 5D AD QS
+Nothing 0: JS 3H 10C KS 7C
+Nothing 0: 10D 9H KH 5H 3D
+Nothing 0: 3D JS 4C 6S 2S
+Two Pair 2: 10H 5S 9D 10D 9S
+Pair 1: JC 8C JD 3H 5C
+Nothing 0: 6D 10S 5D KD 8H
+Nothing 0: QS 6C 10C 8S 9S
+Three of a Kind 3: AS QH 6S 6D 6C
+Nothing 0: 2D AC 4D JC 9H
+Nothing 0: 7C 10H 6S 9D 5D
+Nothing 0: QC 2S 3D 4H 3H
+Nothing 0: 8S QH 3H 7H KC
+Nothing 0: 5D JC QS 7H 9D
+Three of a Kind 3: 9C AS 2S 9H 9D
+Two Pair 2: QS 7D 4C QC 7S
+Nothing 0: 3H 4D 5C 10D JS
+Nothing 0: KC 7C 4D 5C 8S
+Pair 1: 5S 9S AS AD 8C
+Nothing 0: 7H 10S AC 4H 2S
+Nothing 0: 3C KC 6H 10S QH
+Nothing 0: 2D AS 3C QC 8S
+Nothing 0: 7S 2H 8H 3C KD
+Nothing 0: 5S QH 5H 3C JD
+Nothing 0: 3C 8D 7H 4H 9D
+Pair 1: AD AC 5C 6H 8H
+Nothing 0: JS 7S AD 10C 2S
+Nothing 0: AH 6D 6H 7D 10D
+Nothing 0: KH 2H 6D 4D 8H
+Nothing 0: JS KD 7S 2H QH
+Three of a Kind 3: 9S KC 9H 3D 9C
+Pair 1: KH AH AD 10C 7H
+Nothing 0: 9C QH 6D 4H 10H
+Two Pair 2: 3C 3H QS 7C 7H
+Nothing 0: 3S 9D AD KS 7H
+Nothing 0: JS 2C 4D QC 9S
+Nothing 0: 3C QH 2D 6C 5D
+Nothing 0: 4S AD 7H 9D 3S
+Pair 1: KD KC 7C 9H 10C
+Nothing 0: 7H AC 2H 6D 2D
+Nothing 0: 9C 7C 6H KD 4D
+Pair 1: AD 7C 10H 10D QH
+Two Pair 2: 8C 2H AS AC 2C
+Nothing 0: QH AD JH KD 3H
+Two Pair 2: 10C QC QH 10H 9D
+Nothing 0: 2S 7S 3H AH QS
+Nothing 0: 6C AD KH 5C JS
+Nothing 0: 2C 7C KS JH 2S
+Nothing 0: 9C 6S 7S 8S AH
+Pair 1: KH 8S 4C KC 10H
+Nothing 0: 2D 8C 7S AC 3H
+Nothing 0: 8H 7H AS 7S 5S
+Two Pair 2: 10D 9H 4D 10S 4C
+Nothing 0: 2D AC 7S 3D KS
+Pair 1: KD 10C 6C 9H KC
+Nothing 0: QS 8S 6S 10H 3H
+Pair 1: 10S 3C 4C 7S 10C
+Nothing 0: QD 2C 10D 9S 6S
+Two Pair 2: 2S 5D 4C 2C 5S
+Nothing 0: 3C 6C 4S 5C 10H
+Nothing 0: 9D 7S 4S AC QS
+Nothing 0: 2C 2D 5S 4H 7D
+Nothing 0: 9C 8C 3H 2C 7S
+Pair 1: 10H JS AS 10S KC
+Nothing 0: KC QD 7H 4H JD
+Nothing 0: KD 2C QD 7S 6D
+Nothing 0: 2H JH 10D 5S AC
+Pair 1: 2D 6S JC JD AD
+Nothing 0: 4H 8H 2C AD QC
+Nothing 0: 7H 2H 9D KC 8C
+Nothing 0: QS 8C AC 4H 3S
+Nothing 0: 10C AD 4H 8C 4C
+Pair 1: 6H AC 9D 4H AH
+Nothing 0: 7D JD 8D QC 3C
+Nothing 0: JS 10H 8C 7H 4H
+Nothing 0: 7H 8S KC 3H AS
+Pair 1: KS KC 9H 6D 8H
+Nothing 0: 8D 2D 8S 4D 9H
+Nothing 0: KH 3D 2C AD 4C
+Nothing 0: KC QH 5D 7S JH
+Nothing 0: 2C 10D 5D 3C QC
+Nothing 0: 8H JC QH 10H AS
+Two Pair 2: 10D 10H QH 9D QD
+Nothing 0: 4H QD 5C AS JH
+Nothing 0: AC 4C 3S KC 2S
+Nothing 0: 7D 6H 9C QD 4S
+Nothing 0: 8S JD 9H 2C 4H
+Nothing 0: QH 7H 7D 4H AS
+Nothing 0: AH 4S 5S 2H QS
+Nothing 0: 4S 7D JH AD 9C
+Nothing 0: 4C 7S 5D AD 9C
+Nothing 0: 8C 2D AD 4S 6H
+Nothing 0: 9S 7S AC 2H 8S
+Pair 1: 6D 5S 7S QD QC
+Nothing 0: 9D 8D QH 3S 9S
+Pair 1: 3C 10C 9D 2S 10D
+Pair 1: JD 6H AC JH 10C
+Nothing 0: 5D QD 3C KS 4S
+Nothing 0: AC 7H 10S 5H 2D
+Pair 1: 9C JS KC KH 7D
+Nothing 0: 4S 5S 4C JC AC
+Nothing 0: 5C 3C 2D 10S QD
+Nothing 0: AS 6H JD 7S QD
+Nothing 0: 9S 2C KS 5H 9D
+Pair 1: 4C 8C AD 10S AH
+Nothing 0: 8H JS 10D KD 6D
+Nothing 0: 6H 2S 7S KS 4C
+Nothing 0: QH 5S JH KH AS
+Pair 1: JH JC 4D 6S 5H
+Nothing 0: 10C 2H KS 9H 4H
+Straight 4: 6S 7H 9C 10C 8S
+Nothing 0: 9C 5S 6D 2H 4C
+Pair 1: 10C 10H QD 9S JS
+Pair 1: 10S KS 10C 4H 5D
+Pair 1: 8S QH 4H QC 3D
+Nothing 0: 5C JH KS 10D QS
+Nothing 0: JH 5C 5S 2D KC
+Nothing 0: 9S AD 6H KD 9C
+Pair 1: 4S 10C 10H 2H 8D
+Nothing 0: 5H 5C 2D 3S 7H
+
+[how many of each, Tens or Better]
+Royal Flush: 4
+Straight Flush: 36
+Four of a Kind: 624
+Full House: 3744
+Flush: 5108
+Straight: 10200
+Three of a Kind: 54912
+Two Pair: 123552
+Pair: 422400
+Nothing: 1978380

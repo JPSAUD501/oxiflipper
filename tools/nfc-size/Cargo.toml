@@ -7,7 +7,10 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+oxiflipper-desfire = { path = "../../protocols/desfire", optional = true }
+oxiflipper-emv = { path = "../../protocols/emv", optional = true }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-st25tb = { path = "../../protocols/st25tb", optional = true }
 
 # Each leaves something out, to see what it takes.
 [features]
@@ -21,6 +24,15 @@ files = []
 # What each family more takes, before it has anything of its own.
 reader-again = []
 card-again = []
+# The families, and the parts of each: what reads, what a person is told, what writes, the emulated card and the file.
+desfire = ["dep:oxiflipper-desfire"]
+emv = ["dep:oxiflipper-emv"]
+st25tb = ["dep:oxiflipper-st25tb"]
+readers = []
+facts = ["readers"]
+writers = []
+family-cards = []
+family-files = []
 
 # As the firmware is built.
 [profile.release]

@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Line, Signal, Touch, Turn, View};
+use oxiflipper_design::{Drawing, LONGEST, Line, Signal, Touch, Turn, View};
 
-use crate::{About, Files, Language, Random, Scene};
+use crate::{About, Battery, Clock, Device, Files, Language, Random, Rights, Scene, Sound, Stroke, Through, Typed};
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
 ///
 /// A held Back never gets here: it opens the panel of the firmware. A short one goes to [`App::back`].
 pub trait App: Sized {
     const ABOUT: About;
+    /// What it asks the person for. An app that only has screens and files of its own asks for nothing.
+    const RIGHTS: Rights = Rights::NONE;
+    /// Its picture in the list of apps, 9 by 9 dots. Without one it has that of its [`Group`](crate::Group).
+    const ICON: Option<Drawing<'static>> = None;
+    /// A file of Momentum's app from before it had a folder.
+    const OLD_FILE: Option<OldFile> = None;
     /// Every screen it has, and each one again when it is empty, too full or went wrong.
     const SCENES: &'static [Scene];
 
@@ -42,18 +48,48 @@ pub trait App: Sized {
     }
 
     /// When [`App::wake`] is next, by the clock of [`With::now`]. One that is over is now.
+    ///
+    /// Work that takes longer than a moment is done like this, a piece in each `wake`, with "now" here until it is done.
+    /// Between two pieces the keys and the display have their turn, which is 10 ms. So a piece takes about 30 ms, or one
+    /// call of [`Files`]: a shorter one waits more than it works, and with a longer one a key feels late.
+    /// [`Change::Progress`] shows how far it is, and [`App::back`] stops it.
     fn wakes(&self) -> Option<u32> {
         None
     }
 
     /// The time that [`App::wakes`] said is there, or it is a little late. With `now` the app knows how much.
+    ///
+    /// It comes also while something of the firmware covers the screen, a question of the app too, so a timer rings and
+    /// long work is done. Under a question of the app [`Change::Says`] gets to the person at once, and so it does behind the
+    /// lock. Under the panel they hear it as they close it. The rest is there when they are back, a [`Change::Ask`] too.
     fn wake(&mut self, _with: &mut With<'_>) -> Change {
+        Change::Stay
+    }
+
+    /// Gives the next samples of the stream that [`Sound::stream`] began, and says how many: as many as `into` has room
+    /// for, which is [`SAMPLES`](crate::SAMPLES), or fewer when this is the end. An app that is late is silence for that
+    /// long, and not the end. It is asked a little before they are heard, so it changes nothing on the screen.
+    fn samples(&mut self, _into: &mut [i16], _with: &mut With<'_>) -> usize {
+        0
+    }
+
+    /// Gives what is typed for an [`Ask::Type`], from this stroke on, and says how many: as many as `into` has room for,
+    /// which is at most [`STROKES`](crate::STROKES), or fewer when this is the end. It is asked while the ones before
+    /// are typed, and may be asked for the same again.
+    fn strokes(&mut self, _from: u32, _into: &mut [Stroke], _with: &mut With<'_>) -> usize {
+        0
+    }
+
+    /// Somebody set the clock, or the person writes the time in another way now: [`With::clock`] is not what it was.
+    /// [`With::now`] goes on as before, so an app that waits for a time of the day works out anew when it wakes.
+    fn clock_set(&mut self, _with: &mut With<'_>) -> Change {
         Change::Stay
     }
 
     /// Something of the firmware covers the screen, such as the panel or the lock. A game stops until the person is
     /// back, so it is not [`App::is_playing`] after this. A stopwatch goes on, so it does nothing here. It may come more
-    /// than once.
+    /// than once. A [`Change::Ask`] is no surprise to the app, so it does not come for that. Nothing says that the
+    /// person is back: their next key does.
     fn pause(&mut self, _with: &mut With<'_>) {}
 
     /// The app closes, whatever the way: the last moment to save. It is not called when the power goes away, so what
@@ -73,8 +109,22 @@ pub struct With<'a> {
     pub language: Language,
     /// How the person holds the device.
     pub turn: Turn,
+    pub clock: Clock,
+    pub battery: Battery,
     pub random: &'a mut Random,
     pub files: &'a mut dyn Files,
+    pub sound: &'a mut dyn Sound,
+    pub device: &'a mut dyn Device,
+}
+
+/// One file that an older version of Momentum's app kept somewhere else on the card. When it is there and the app does
+/// not have the new one, the platform moves it before the app opens. When both are there, nothing happens to either.
+#[derive(Clone, Copy, Debug)]
+pub struct OldFile {
+    /// From the root of the card: `apps/Games/game15.save`.
+    pub from: &'static str,
+    /// As the app calls it now, in its own folder.
+    pub to: &'static str,
 }
 
 /// What a touch or the time did. It is what the shell knows, without what only the firmware may say.
@@ -98,7 +148,8 @@ pub enum Change {
     Opened,
     /// A screen from before.
     Returned,
-    /// The firmware asks the person for this, on a screen of its own, and then calls [`App::answered`].
+    /// The firmware asks the person for this, on a screen of its own, and then calls [`App::answered`]. There is one
+    /// question at a time: another one takes the place of the one that is there, and only the last is answered.
     Ask(Ask),
 }
 
@@ -107,26 +158,111 @@ pub enum Change {
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[expect(clippy::large_enum_variant, reason = "there is no heap, and it only goes from the app to the firmware")]
 pub enum Ask {
-    /// Any text but an empty one, with at most this many letters. `text` is there to be changed.
+    /// Any text but an empty one, with at most this many letters, which is up to [`Ask::LONGEST`]. `text` is there to
+    /// be changed. Spaces at its ends, and more than one between two words, are not a part of it.
     Text { title: &'static str, longest: usize, text: Line },
+    /// The same with every space that the person typed, answered with [`Answer::Text`]: for a text that is written into
+    /// something else, and not for a name.
+    Exact { title: &'static str, longest: usize, text: Line },
+    /// A password or a key. Nobody reads it on the display, and the firmware keeps nothing of it: its copy is gone as
+    /// soon as [`App::answered`] is over. So the app takes what it needs there.
+    Secret { title: &'static str, longest: usize },
     /// A name for a file, without `ends`, which every file of the app has: ".txt". The person is offered another when
     /// it is taken, so a file is never lost to one with the same name. `name` is there to be changed. `own` is the file
     /// on the card that has it now, as [`Answer::File`] gave it, when there is one. The new name is looked for in the
-    /// folder of that file, and not taken by it. [`file_named`](crate::file_named) puts the file together.
+    /// folder of that file, and not taken by it. For a new file outside of the folder of the app `own` is only the
+    /// folder there, with a `/` at its end: `/ext/lfrfid/`. [`file_named`](crate::file_named) puts the file together.
     Name { title: &'static str, ends: &'static str, name: Line, own: Option<Line> },
     /// One of the files that end with this, in the folder of the app or in one of the folders in it. `empty` says how to
     /// get one when there is none.
     File { title: &'static str, ends: &'static str, empty: &'static str },
+    /// The same for the files of the whole card. Of `ends` there are at most [`Ask::ENDS`], and none
+    /// is for every file. With one of them the person sees the names without it. `top` is the folder that they cannot
+    /// leave upwards: `/ext/subghz`, or `/ext` for all of them. `at` is a file from before, and the list opens in its
+    /// folder and on it, when both are still there. What the person chooses may be read, whatever the rights of the app
+    /// are.
+    Browse {
+        title: &'static str,
+        ends: &'static [&'static str],
+        empty: &'static str,
+        top: &'static str,
+        at: Option<Line>,
+    },
+    /// Up to `most` files at once, which is at most [`Ask::FILES`], from the folders under `top`. The rest is as in
+    /// [`Ask::Browse`]. The app hears of each with an [`Answer::OneOf`], in the order in which the person chose them.
+    Several { title: &'static str, ends: &'static [&'static str], empty: &'static str, top: &'static str, most: usize },
+    /// Bytes in hex, from `least` to `most` of them, which is from 1 to [`Bytes::MOST`]. When both are the same it is
+    /// that many. `bytes` are there to be changed.
+    Hex { title: &'static str, least: usize, most: usize, bytes: Bytes },
+    /// A whole number, from `least` to `most`. When `least` is under 0 the number has a sign, which is changed as its
+    /// digits are. `number` is there to be changed, and `unit` is what comes after it: "Hz", or nothing.
+    Number { title: &'static str, least: i32, most: i32, number: i32, unit: &'static str },
+    /// Types on a computer or a phone what [`App::strokes`] gives, which is `count` strokes. The screen says that it
+    /// waits for one, and then how far it is. Back stops it, and so does the panel or the lock, and nothing makes it go on
+    /// by itself: [`Answer::Typed`] says how far it got. The firmware wipes each stroke once it is typed.
+    ///
+    /// It takes [`Right::Keyboard`](crate::Right::Keyboard), and the person has to begin it: it is what
+    /// [`App::touch`] gives for a key whose [`Action`](oxiflipper_design::Action) `sends` on the picture. From anywhere
+    /// else nothing is typed, and the answer is [`End::NotAllowed`](crate::End::NotAllowed).
+    Type { title: &'static str, through: Through, count: u32 },
 }
 
+impl Ask {
+    /// How many endings a list can be for.
+    pub const ENDS: usize = 4;
+
+    /// How many letters a text can have. A letter with an accent takes the place of two.
+    pub const LONGEST: usize = 255;
+
+    /// How many files can be chosen at once.
+    pub const FILES: usize = 32;
+}
+
+/// As many bytes as a person can type at once, or fewer.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Bytes {
+    bytes: [u8; Self::MOST],
+    count: usize,
+}
+
+impl Bytes {
+    pub const MOST: usize = LONGEST / 2;
+
+    /// None is that there are more than [`Bytes::MOST`].
+    pub fn new(bytes: &[u8]) -> Option<Self> {
+        let mut new = Self { count: bytes.len(), ..Self::default() };
+        new.bytes.get_mut(..bytes.len())?.copy_from_slice(bytes);
+        Some(new)
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.bytes[..self.count]
+    }
+}
+
+/// The answer to an [`Ask`] is of its kind, or it is [`Answer::Nothing`]. An app takes those of its own questions, and
+/// all others are nothing to it, so there can be more of them later.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
 pub enum Answer<'a> {
     Text(&'a str),
     /// Without its ending.
     Name(&'a str),
-    /// With its folders and its ending, as [`Files`] takes it: `shop/Book.txt`. What acts on the file needs all of it,
-    /// because a file with the same name may be in another folder. [`name_of`](crate::name_of) is what to show.
+    /// With its folders and its ending, as [`Files`] takes it: `shop/Book.txt`, or `/ext/subghz/Gate.sub` from
+    /// [`Ask::Browse`]. What acts on the file needs all of it, because a file with the same name may be in another
+    /// folder. [`name_of`](crate::name_of) is what to show.
     File(&'a Line),
+    /// One of those from [`Ask::Several`], as in [`Answer::File`], and how many come after it. Each may be read while the
+    /// app hears of it, and not later. Only the last one, with none left, does to the screen what the app gives back.
+    OneOf {
+        file: &'a Line,
+        left: usize,
+    },
+    Hex(&'a [u8]),
+    Number(i32),
+    /// From [`Ask::Secret`].
+    Secret(&'a str),
+    Typed(Typed),
     /// The person went back.
     Nothing,
 }
