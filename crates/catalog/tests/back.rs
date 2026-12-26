@@ -445,7 +445,8 @@ impl Play {
 
     /// The link takes this, and has one number at a time.
     fn send(&mut self) -> Result<(), ProblemCode> {
-        let request = Request::SignalSend(SignalSend { path: "/ext/infrared/TV.ir", button: "Power", times: 1 });
+        let request =
+            Request::SignalSend(SignalSend { path: "/ext/infrared/TV.ir", button: "Power", ..SignalSend::default() });
         if self.going.is_some() {
             return self.shell.press_key(0, Key::Down, false);
         }

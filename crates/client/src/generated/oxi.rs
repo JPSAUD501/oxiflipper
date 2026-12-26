@@ -4921,12 +4921,17 @@ pub mod screen_press {
 pub struct SignalSend {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// Which button, when the file has more than one.
+    /// Which button, when the file has more than one. Of a remote for infrared it is its name, or its position, such as
+    /// "#12".
     #[prost(string, tag = "2")]
     pub button: ::prost::alloc::string::String,
     /// 0 is once.
     #[prost(uint32, tag = "3")]
     pub times: u32,
+    /// It goes on until the job is stopped, as for a key that stays down, and is sent whole at least once. How many times
+    /// says nothing then.
+    #[prost(bool, tag = "4")]
+    pub is_held: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SignalSendResult {

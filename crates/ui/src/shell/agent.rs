@@ -14,7 +14,7 @@ use crate::{
     app::{App, Change, Device, Says},
     guests::Yes,
     look::{Finder, Look, Reader, Way},
-    work::{By, Order, Work as _},
+    work::{By, Order, Place, Work as _},
 };
 
 /// How a program presses OK.
@@ -135,6 +135,28 @@ impl<A: App> Shell<A> {
         self.begin_for_program(Effect::Listens, |app, device| app.open(name, file, device))
     }
 
+    /// Whether a program may open something now, or do something that opens a screen.
+    pub fn may_begin(&mut self) -> Result<(), ProblemCode> {
+        self.admit(0)?;
+        if self.is_covered() || self.nature().goes_on() { Err(ProblemCode::Busy) } else { Ok(()) }
+    }
+
+    /// What a program opened last stays for as long as it wants, and what it opens next comes over it. This is where.
+    pub fn keep(&mut self) -> Place {
+        self.app.keep();
+        self.app.place()
+    }
+
+    /// Whether that is still there. The person may have left it.
+    pub fn is_open(&self, place: Place) -> bool {
+        self.app.is_open(place)
+    }
+
+    /// The program is done with what it opened there, with [`Shell::open`] or [`Shell::ask`].
+    pub fn close(&mut self, place: Place) {
+        self.go_on_with(|app, device| app.close_for_program(place, device));
+    }
+
     /// What the last work gave.
     pub fn found(&self) -> JobFound<'_> {
         self.app.found()
@@ -151,10 +173,7 @@ impl<A: App> Shell<A> {
         effect: Effect,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
-        self.admit(0)?;
-        if self.is_covered() || self.nature().goes_on() {
-            return Err(ProblemCode::Busy);
-        }
+        self.may_begin()?;
         let before = self.before();
         self.turns = None;
         let change = self.with(begin)?;
@@ -285,7 +304,8 @@ impl<A: App> Shell<A> {
         digest.sum()
     }
 
-    pub(super) fn acts(&mut self) {
+    /// A program does something for the person. The picture says so for a moment, with the light on, and Back stops it.
+    pub fn acts(&mut self) {
         (self.acted, self.lit, self.is_stale) = (Some(self.now), Some(self.now), true);
     }
 }
