@@ -3494,7 +3494,6 @@ dependencies = [
  "embassy-time",
  "embassy-usb",
  "oxiflipper-hid",
- "oxiflipper-turns",
  "oxiflipper-u2f",
 ]
 
