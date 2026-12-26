@@ -2,14 +2,14 @@
 
 use core::{ops::ControlFlow, pin::pin, str};
 
-use oxiflipper_files::{Data, Line, Writer, header};
 use oxiflipper_rescue::{
-    DESCRIPTION, Flash, Journal, PACKAGES, POINTER, Page, Path, Program, SPARE, State, finish, on_card,
+    DESCRIPTION, Digits, Flash, Journal, PACKAGES, POINTER, Page, Path, Program, SPARE, State, Text, finish, on_card,
 };
 use oxiflipper_storage::{Blocks, Error, Place, Storage};
 
 use crate::{
-    BACKUP, Checked, Device, Install, Part, Problem, Reason, Step, Way, Workspace, check, put_files, save_settings,
+    BACKUP, Checked, Device, Install, Part, Problem, Reason, Step, Way, Workspace, check, check_files, put_files,
+    save_settings,
     settings::{append, remove},
     write,
 };
@@ -44,23 +44,30 @@ pub fn run<B: Blocks, F: Flash>(
     tell: &mut dyn FnMut(Step, u8),
 ) -> Result<End, Problem> {
     let mut journal = Journal::read(flash);
-    let mut package = None;
+    let (mut package, mut thrown) = (None, 0);
     let mut end = finish(files.mount())
         .map_err(|error| Step::Package.problem(Reason::reading(error)))
-        .and_then(|_| install(files, flash, &mut journal, device, myself, work, &mut package, tell));
+        .and_then(|_| install(files, flash, &mut journal, device, myself, work, &mut package, &mut thrown, tell));
+    let mut without_files = None;
     if let (Err(problem), State::Files(path)) = (end, *journal.state()) {
         // Only the files are missing. A card that is gone can come back, and then this goes on. One that is there would
         // fail at every start.
-        if finish(files.mount()).is_ok() {
-            _ = finish(remove(files, POINTER));
-            _ = journal.note(flash, State::Trying(path));
-        }
+        without_files = finish(files.mount()).is_ok().then_some(path);
         end = Ok(End::Ours(Some(problem)));
     }
     // The update does not fail because nobody can be told how it went.
+    // One that cannot be read has no name, and is still the one that was asked for.
+    let asked = if package.is_none() { pointer(files) } else { None };
+    let asked = asked.as_ref().and_then(|path| path.rfind('/').map(|end| &path[..=end])).unwrap_or_default();
     let (name, folder) =
-        package.as_ref().map_or(("", ""), |checked: &Checked| (&*checked.package.info, &*checked.folder));
-    _ = remember(files, name, folder, &end, &mut work.input);
+        package.as_ref().map_or(("", asked), |checked: &Checked| (&*checked.package.info, &*checked.folder));
+    if end != Ok(End::Ours(None)) {
+        _ = remember(files, name, folder, &end, thrown);
+    }
+    if let Some(path) = without_files {
+        _ = finish(remove(files, POINTER));
+        _ = journal.note(flash, State::Trying(path));
+    }
     _ = finish(files.unmount());
     end
 }
@@ -74,6 +81,7 @@ fn install<B: Blocks, F: Flash>(
     myself: &[u8],
     work: &mut Workspace,
     package: &mut Option<Checked>,
+    thrown: &mut u32,
     tell: &mut dyn FnMut(Step, u8),
 ) -> Result<End, Problem> {
     tell(Step::Package, 0);
@@ -100,15 +108,15 @@ fn install<B: Blocks, F: Flash>(
                 return Err(saving(Reason::NoRoom(missing.div_ceil(1024) as u32)));
             }
         }
-        leave_a_copy(files, myself, work).map_err(saving)?;
-        save(files, &checked.path(BACKUP).map_err(saving)?, work).map_err(saving)?;
+        leave_a_copy(files, myself, work.desk().input).map_err(saving)?;
+        save(files, &checked.path(BACKUP).map_err(saving)?, work.desk().input).map_err(saving)?;
         if !checked.is_ours {
             let pointer = Path::of(&["/ext/", &path]).ok_or(saving(Reason::CardWrite))?;
             store(files, POINTER, pointer.as_bytes()).map_err(saving)?;
         }
         if let Some(image) = &checked.image {
             let order = Install::new(way, path, image.end());
-            write(files, checked, flash, journal, order, work, tell)?;
+            write(files, checked, flash, journal, order, work.desk().page, tell)?;
         }
     }
     if !checked.is_ours {
@@ -120,8 +128,11 @@ fn install<B: Blocks, F: Flash>(
             note(journal, flash, State::Files(path))?;
         }
         let archive = checked.path(&checked.package.resources).map_err(|reason| Step::Files.problem(reason))?;
-        put(files, &archive, work, tell)?;
+        *thrown = put(files, &archive, work, tell)?;
     }
+    // All that is written on the card comes before the last note. After that the new firmware starts, also when the power
+    // goes now, and it has to find how it came.
+    _ = remember(files, &checked.package.info, &checked.folder, &Ok(End::Ours(None)), *thrown);
     _ = finish(remove(files, POINTER));
     // A package with files alone leaves the firmware as it was, which said long ago that it works.
     note(journal, flash, if checked.image.is_some() { State::Trying(path) } else { State::Settled })?;
@@ -211,8 +222,8 @@ fn put<B: Blocks>(
 }
 
 #[inline(never)]
-fn save<B: Blocks>(files: &mut Storage<B>, to: &str, work: &mut Workspace) -> Result<u64, Reason> {
-    finish(pin!(save_settings(files, to, |_| false, work)))
+fn save<B: Blocks>(files: &mut Storage<B>, to: &str, room: &mut [u8]) -> Result<u64, Reason> {
+    finish(pin!(save_settings(files, to, |_| false, room)))
 }
 
 /// Whether the package has a firmware of ours.
@@ -225,7 +236,8 @@ fn look<B: Blocks>(
     package: &mut Option<Checked>,
 ) -> Result<bool, Problem> {
     *package = None;
-    let checked = package.insert(finish(pin!(check(files, path, device, work)))?);
+    let checked = package.insert(finish(pin!(check(files, path, device, &mut work.desk())))?);
+    finish(pin!(check_files(files, checked, work)))?;
     Ok(checked.is_ours && checked.image.is_some())
 }
 
@@ -237,15 +249,15 @@ fn pointer<B: Blocks>(files: &mut Storage<B>) -> Option<Path> {
     Path::of(&[on_card(str::from_utf8(&text[..count]).ok()?.trim_end())?])
 }
 
-fn leave_a_copy<B: Blocks>(files: &mut Storage<B>, myself: &[u8], work: &mut Workspace) -> Result<(), Reason> {
+fn leave_a_copy<B: Blocks>(files: &mut Storage<B>, myself: &[u8], room: &mut [u8]) -> Result<(), Reason> {
     if let Ok(mut file) = finish(files.open(SPARE))
         && file.size() == myself.len() as u64
     {
         let mut is_same = true;
-        for (at, part) in myself.chunks(work.input.len()).enumerate() {
-            let from = (at * work.input.len()) as u64;
-            let count = finish(files.read(&mut file, from, &mut work.input)).map_err(Reason::reading)?;
-            is_same &= work.input[..count] == *part;
+        for (at, part) in myself.chunks(room.len()).enumerate() {
+            let from = (at * room.len()) as u64;
+            let count = finish(files.read(&mut file, from, room)).map_err(Reason::reading)?;
+            is_same &= room[..count] == *part;
         }
         if is_same {
             return Ok(());
@@ -267,12 +279,13 @@ fn store<B: Blocks>(files: &mut Storage<B>, path: &str, bytes: &[u8]) -> Result<
     finish(files.replace(&new, path)).map_err(Reason::writing)
 }
 
+#[inline(never)]
 fn remember<B: Blocks>(
     files: &mut Storage<B>,
     name: &str,
     folder: &str,
     end: &Result<End, Problem>,
-    text: &mut [u8],
+    thrown: u32,
 ) -> Result<(), Reason> {
     let (result, problem) = match end {
         Ok(End::Ours(None)) => ("done", None),
@@ -281,26 +294,21 @@ fn remember<B: Blocks>(
         Err(problem) => ("failed", Some(problem)),
     };
     let (step, percent) = problem.map_or((0, 0), Problem::code);
-    let [kind, version] = header("Oxiflipper last update", 1);
-    let lines = [
-        kind,
-        version,
-        Line::Field("Package", Data::Text(name)),
-        Line::Field("Folder", Data::Text(folder)),
-        Line::Field("Result", Data::Text(result)),
-        Line::Field("Step", Data::Text(problem.map_or("", |problem| problem.step.name()))),
-        Line::Field("Reason", Data::Text(problem.map_or("", |problem| problem.reason.name()))),
-        Line::Field("Stage", Data::Number(step.into())),
-        Line::Field("Percent", Data::Number(percent.into())),
-    ];
-    let mut writer = Writer::new(lines);
-    let mut length = 0;
-    loop {
-        let count = writer.fill(&mut text[length..]);
-        if count == 0 {
-            break;
-        }
-        length += count;
-    }
-    store(files, LAST, &text[..length])
+    let mut text = Text::<1024>::EMPTY;
+    let mut write = || {
+        text.field("Filetype", &["Oxiflipper last update"])?;
+        text.field("Version", &["1"])?;
+        text.field("Package", &[name])?;
+        text.field("Folder", &[folder])?;
+        text.field("Result", &[result])?;
+        text.field("Step", &[problem.map_or("", |problem| problem.step.name())])?;
+        text.field("Reason", &[problem.map_or("", |problem| problem.reason.name())])?;
+        text.field("File", &[problem.and_then(|problem| problem.part).map_or("", Part::name)])?;
+        text.field("Stage", &[&Digits::of(step.into())])?;
+        text.field("Percent", &[&Digits::of(percent.into())])?;
+        // How many files that the person had changed are in the trash now.
+        text.field("In the trash", &[&Digits::of(thrown)])
+    };
+    write().ok_or(Reason::CardWrite)?;
+    store(files, LAST, text.as_bytes())
 }

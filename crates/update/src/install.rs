@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_rescue::{Flash, Journal, NotWritten, PAGE, Page, Path, Piece, State, finish};
-use oxiflipper_storage::{Blocks, Storage};
 
-use crate::{Checked, Part, Problem, Reason, Step, Workspace};
+use crate::{Checked, Files, Part, Problem, Reason, Step};
 
 /// From which firmware to which, as far as the part that always stays is concerned.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -134,13 +133,13 @@ impl Iterator for Install {
 }
 
 /// Does all that an [`Install`] says.
-pub fn write<B: Blocks, F: Flash>(
-    files: &mut Storage<B>,
+pub fn write<C: Files, F: Flash>(
+    files: &mut C,
     package: &Checked,
     flash: &mut F,
     journal: &mut Journal,
     mut install: Install,
-    work: &mut Workspace,
+    bytes: &mut [u8; PAGE],
     tell: &mut dyn FnMut(Step, u8),
 ) -> Result<(), Problem> {
     // The page that the power cut last time can read as if it was right, and lose that later. It is the one before the
@@ -162,30 +161,30 @@ pub fn write<B: Blocks, F: Flash>(
             Act::NoteFiles => note(flash, State::Files(install.path)).map_err(failed)?,
             Act::Clear(page) => flash.erase(page).map_err(|NotWritten| failed(Reason::NotWritten))?,
             Act::Put(page) => {
-                if !finish(image.page(files, file, page, &mut work.page)).map_err(no_firmware)? {
+                if !finish(image.page(files, file, page, bytes)).map_err(no_firmware)? {
                     continue;
                 }
-                if is(flash, page, &work.page) {
+                if is(flash, page, bytes) {
                     before = Some(page);
                     continue;
                 }
                 if is_suspect && let Some(before) = before.take().filter(|before| before.number() >= Page::FIRMWARE) {
-                    finish(image.page(files, file, before, &mut work.page)).map_err(no_firmware)?;
-                    put(flash, before, &work.page).map_err(failed)?;
-                    finish(image.page(files, file, page, &mut work.page)).map_err(no_firmware)?;
+                    finish(image.page(files, file, before, bytes)).map_err(no_firmware)?;
+                    put(flash, before, bytes).map_err(failed)?;
+                    finish(image.page(files, file, page, bytes)).map_err(no_firmware)?;
                 }
                 is_suspect = false;
-                put(flash, page, &work.page).map_err(failed)?;
+                put(flash, page, bytes).map_err(failed)?;
             }
             Act::Compare(page) => {
                 // Nothing was wrong, so it was the last one.
                 if let Some(before) = before.take().filter(|before| is_suspect && before.number() >= Page::FIRMWARE) {
-                    finish(image.page(files, file, before, &mut work.page)).map_err(no_firmware)?;
-                    put(flash, before, &work.page).map_err(failed)?;
+                    finish(image.page(files, file, before, bytes)).map_err(no_firmware)?;
+                    put(flash, before, bytes).map_err(failed)?;
                 }
                 is_suspect = false;
-                let has_page = finish(image.page(files, file, page, &mut work.page)).map_err(no_firmware)?;
-                if has_page && !is(flash, page, &work.page) {
+                let has_page = finish(image.page(files, file, page, bytes)).map_err(no_firmware)?;
+                if has_page && !is(flash, page, bytes) {
                     return Err(failed(Reason::NotEqual));
                 }
             }

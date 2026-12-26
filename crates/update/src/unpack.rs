@@ -1,34 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use miniz_oxide::inflate::{
-    TINFLStatus,
-    core::{DecompressorOxide, decompress, inflate_flags::TINFL_FLAG_HAS_MORE_INPUT},
-};
 use oxiflipper_rescue::{Crc, PAGE};
+
+use crate::inflate::Inflate;
 
 /// The archive is not what someone packed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Damaged;
 
-/// The memory that an update needs, about 50 KB. There is one, and it is made to live in a `static`.
+/// The memory to unpack an archive, about 37 KB. It is zeros before it is used, so no program has to bring it along.
+/// There is one, and it is made to live in a `static`.
 pub struct Workspace {
-    /// What was unpacked last. Both formats copy from it, and gzip up to 32 KB back.
-    pub(crate) window: [u8; WINDOW],
+    /// What was unpacked last. Both formats copy from it, and gzip up to 32 KB back. Between two archives it is a
+    /// [`Desk`].
+    window: [[u8; PAGE]; WINDOW / PAGE],
     inflate: Inflate,
-    pub(crate) input: [u8; INPUT],
-    pub(crate) page: [u8; PAGE],
+    input: [u8; INPUT],
 }
 
-/// All of a [`Workspace`] is zeros before it is used, so the updater does not have to bring it along.
-#[repr(u8)]
-#[allow(clippy::large_enum_variant, reason = "there is one, and it has its place from the start")]
-enum Inflate {
-    Later = 0,
-    Now(DecompressorOxide),
+/// The memory to read, check and copy whatever is not packed.
+pub struct Desk<'r> {
+    pub(crate) input: &'r mut [u8; PAGE],
+    pub(crate) page: &'r mut [u8; PAGE],
+}
+
+impl<'r> Desk<'r> {
+    pub const ROOM: [[u8; PAGE]; 2] = [[0; PAGE]; 2];
+
+    pub const fn new([input, page]: &'r mut [[u8; PAGE]; 2]) -> Self {
+        Self { input, page }
+    }
 }
 
 pub(crate) const WINDOW: usize = 32 * 1024;
-const INPUT: usize = 4096;
+const INPUT: usize = 2048;
 /// The most that comes out at once, so that a file is written while the next bytes come.
 const AT_ONCE: usize = 8 * 1024;
 
@@ -40,7 +45,7 @@ impl Default for Workspace {
 
 impl Workspace {
     pub const fn new() -> Self {
-        Self { window: [0; WINDOW], inflate: Inflate::Later, input: [0; INPUT], page: [0; PAGE] }
+        Self { window: [[0; PAGE]; WINDOW / PAGE], inflate: Inflate::new(), input: [0; INPUT] }
     }
 }
 
@@ -124,8 +129,8 @@ impl Unpacker {
     pub(crate) fn next<'w>(
         &mut self,
         input: &mut &[u8],
-        window: &'w mut [u8; WINDOW],
-        inflate: &mut DecompressorOxide,
+        window: &'w mut [u8],
+        inflate: &mut Inflate,
     ) -> Result<&'w [u8], Damaged> {
         let at = self.at;
         let count = match &mut self.packing {
@@ -157,30 +162,17 @@ impl Unpacker {
 impl Workspace {
     /// The next bytes that an archive has for these.
     pub fn unpack<'w>(&'w mut self, unpacker: &mut Unpacker, input: &mut &[u8]) -> Result<&'w [u8], Damaged> {
-        unpacker.next(input, &mut self.window, self.inflate.get())
+        unpacker.next(input, self.window.as_flattened_mut(), &mut self.inflate)
     }
 
-    pub(crate) fn parts(&mut self) -> (&mut [u8; INPUT], &mut [u8; WINDOW], &mut DecompressorOxide) {
-        (&mut self.input, &mut self.window, self.inflate.get())
+    pub(crate) fn parts(&mut self) -> (&mut [u8; INPUT], &mut [u8], &mut Inflate) {
+        (&mut self.input, self.window.as_flattened_mut(), &mut self.inflate)
     }
 
-    /// Without this it is done when the first archive comes, and takes 10 KB of the stack while there is less left.
-    pub fn prepare(&mut self) {
-        self.inflate.get();
-    }
-}
-
-impl Inflate {
-    /// Not a part of who calls it, because 10 KB are on the stack while this runs.
-    #[inline(never)]
-    fn get(&mut self) -> &mut DecompressorOxide {
-        if let Self::Later = self {
-            *self = Self::Now(DecompressorOxide::new());
-        }
-        match self {
-            Self::Now(inflate) => inflate,
-            Self::Later => unreachable!("it was just made"),
-        }
+    /// For what comes before an archive is unpacked, or after it.
+    pub const fn desk(&mut self) -> Desk<'_> {
+        let [input, page, ..] = &mut self.window;
+        Desk { input, page }
     }
 }
 
@@ -188,9 +180,9 @@ impl Gzip {
     fn next(
         &mut self,
         input: &mut &[u8],
-        window: &mut [u8; WINDOW],
+        window: &mut [u8],
         at: usize,
-        inflate: &mut DecompressorOxide,
+        inflate: &mut Inflate,
     ) -> Result<usize, Damaged> {
         const HAS_HEAD_SUM: u8 = 2;
         const HAS_EXTRA: u8 = 4;
@@ -198,30 +190,34 @@ impl Gzip {
         const HAS_COMMENT: u8 = 16;
         while !input.is_empty() {
             if self.part == GzipPart::Body {
-                let (status, taken, count) = decompress(inflate, input, window, at, TINFL_FLAG_HAS_MORE_INPUT);
-                *input = &input[taken..];
+                let count = inflate.next(input, window, at, AT_ONCE.min(WINDOW - at))?;
                 self.sum.add(&window[at..at + count]);
                 self.length = self.length.wrapping_add(count as u32);
-                match status {
-                    TINFLStatus::Done => (self.part, self.count) = (GzipPart::Tail, 0),
-                    TINFLStatus::NeedsMoreInput | TINFLStatus::HasMoreOutput => {}
-                    _ => return Err(Damaged),
+                if inflate.is_over() {
+                    (self.part, self.count) = (GzipPart::Tail, 0);
                 }
                 if count > 0 || input.is_empty() {
                     return Ok(count);
                 }
                 continue;
             }
-            let (byte, rest) = input.split_first().ok_or(Damaged)?;
-            *input = rest;
+            let after_body = if self.part == GzipPart::Tail { inflate.left() } else { None };
+            let byte = match after_body {
+                Some(byte) => byte,
+                None => {
+                    let (byte, rest) = input.split_first().ok_or(Damaged)?;
+                    *input = rest;
+                    *byte
+                }
+            };
             let place = self.count.min(self.seen.len() - 1);
-            self.seen[place] = *byte;
+            self.seen[place] = byte;
             self.count += 1;
             let is_done = match self.part {
                 GzipPart::Head => self.count == 10,
                 GzipPart::ExtraLength | GzipPart::HeadSum => self.count == 2,
                 GzipPart::Extra(length) => self.count == length.into(),
-                GzipPart::Name | GzipPart::Comment => *byte == 0,
+                GzipPart::Name | GzipPart::Comment => byte == 0,
                 GzipPart::Tail => self.count == 8,
                 GzipPart::Body | GzipPart::Over => return Err(Damaged),
             };
@@ -253,7 +249,7 @@ impl Gzip {
                 _ => GzipPart::Body,
             };
             if self.part == GzipPart::Body {
-                inflate.init();
+                inflate.restart();
             }
         }
         Ok(0)
@@ -261,7 +257,7 @@ impl Gzip {
 }
 
 impl Heatshrink {
-    fn next(&mut self, input: &mut &[u8], window: &mut [u8; WINDOW], at: usize) -> Result<usize, Damaged> {
+    fn next(&mut self, input: &mut &[u8], window: &mut [u8], at: usize) -> Result<usize, Damaged> {
         while self.count < self.head.len() {
             let Some((byte, rest)) = input.split_first() else { return Ok(0) };
             *input = rest;

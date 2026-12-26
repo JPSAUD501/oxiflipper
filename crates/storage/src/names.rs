@@ -42,9 +42,14 @@ impl fmt::Display for Name<'_> {
     }
 }
 
+fn is_one_of(these: &[u8], letter: char) -> bool {
+    u8::try_from(letter).is_ok_and(|letter| these.contains(&letter))
+}
+
 /// Whether a file may get this name.
 pub(crate) fn check(name: &str) -> Result<(), Error> {
-    let refused = |letter: char| letter < ' ' || letter == '\u{7f}' || "\\/:*?\"<>|".contains(letter);
+    // Searched as bytes: to look for a letter in a text brings a kilobyte more, and the updater has no room for it.
+    let refused = |letter: char| letter < ' ' || letter == '\u{7f}' || is_one_of(b"\\/:*?\"<>|", letter);
     let length = name.encode_utf16().count();
     // A computer with Windows cannot open a name that ends like this. It also covers "." and "..".
     let ends_badly = name.ends_with(['.', ' ']);
@@ -282,7 +287,7 @@ impl Short {
             let mut at = 0;
             let (mut large, mut small) = (false, false);
             for letter in part.chars() {
-                let fits = letter.is_ascii_alphanumeric() || "!#$%&'()-@^_`{}~".contains(letter);
+                let fits = letter.is_ascii_alphanumeric() || is_one_of(b"!#$%&'()-@^_`{}~", letter);
                 short.whole &= fits && at < letters.len();
                 if letter == '.' || letter == ' ' || at >= letters.len() {
                     continue;

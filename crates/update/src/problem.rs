@@ -77,6 +77,14 @@ impl Step {
         Problem { step: self, reason, part: None, percent: 0 }
     }
 
+    /// The one with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        use Step::*;
+        [Package, Check, Save, Bluetooth, Options, Write, Compare, Restore, Clean, Files]
+            .into_iter()
+            .find(|step| step.name() == name)
+    }
+
     /// The name that an agent gets.
     pub const fn name(self) -> &'static str {
         match self {
@@ -94,7 +102,47 @@ impl Step {
     }
 }
 
+impl Part {
+    pub fn named(name: &str) -> Option<Self> {
+        use Part::*;
+        [Description, Loader, Firmware, Radio, Resources, Backup].into_iter().find(|part| part.name() == name)
+    }
+
+    /// The name that the file has in most packages.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Description => "update.fuf",
+            Self::Loader => "updater.bin",
+            Self::Firmware => "firmware.dfu",
+            Self::Radio => "radio.bin",
+            Self::Resources => "resources.tar.gz",
+            Self::Backup => "backup.tar",
+        }
+    }
+}
+
 impl Reason {
+    /// The one with this name. A name does not say a number, so that is 0.
+    pub fn named(name: &str) -> Option<Self> {
+        use Reason::*;
+        [
+            NotWhole,
+            Damaged,
+            OtherModel(0),
+            TooOld(0),
+            Outside,
+            CardRead,
+            CardWrite,
+            NoRoom(0),
+            NotWritten,
+            NotEqual,
+            ChipOptions,
+            Unknown,
+        ]
+        .into_iter()
+        .find(|reason| reason.name() == name)
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::NotWhole => "not-whole",
