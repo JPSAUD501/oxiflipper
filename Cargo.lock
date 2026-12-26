@@ -2360,6 +2360,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+ "oxiflipper-protocol",
 ]
 
 [[package]]
@@ -2626,6 +2627,7 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "heapless",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
@@ -2645,6 +2647,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
+ "oxiflipper-kept",
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-nfc",
@@ -2657,6 +2660,7 @@ dependencies = [
  "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-slix",
+ "oxiflipper-speaker",
  "oxiflipper-st25r3916",
  "oxiflipper-st25tb",
  "oxiflipper-storage",
@@ -3604,9 +3608,14 @@ name = "oxiflipper-second-core"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-parts",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
 ]
 
 [[package]]
@@ -3728,6 +3737,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-speaker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-kit",
+ "oxiflipper-signal",
+ "proptest",
 ]
 
 [[package]]

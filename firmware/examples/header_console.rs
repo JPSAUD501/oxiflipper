@@ -191,7 +191,7 @@ async fn console(shared: &'static Shared) {
     loop {
         let away = {
             let mut lent = modules::serial(shared).await;
-            let header = Header::new(None, Some(&mut lent), None, None);
+            let header = Header::new(None, None, Some(&mut lent), None, None);
             let away = {
                 let mut port = defmt::unwrap!(Port::new(&header, Which::Usart, Line::at(115_200)).ok());
                 say!(port.speaks, "ready");
@@ -270,9 +270,11 @@ async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -
         let next = {
             let job = async {
                 let mut bench = shared.bench.take().await;
+                let mut pins = shared.header.take().await;
                 let mut low_power = modules::low_power_serial(shared).await;
                 let mut probe = shared.probe.take().await;
-                let header = Header::new(Some(&mut bench), None, Some(&mut low_power), Some(&mut probe));
+                let header =
+                    Header::new(Some(&mut bench), Some(&mut pins), None, Some(&mut low_power), Some(&mut probe));
                 if let Err(why) = act(&header, &line, &mut port.speaks).await {
                     say!(port.speaks, "no: {why}");
                 }

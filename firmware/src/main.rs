@@ -38,7 +38,6 @@ mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
 mod ports;
 mod power;
-#[expect(dead_code, reason = "no job runs yet")]
 mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
@@ -59,6 +58,7 @@ mod trial;
 mod turns;
 #[expect(dead_code, reason = "no command line, script, security key or disk yet")]
 mod usb;
+mod voice;
 mod watch;
 
 use board::Board;
@@ -115,6 +115,7 @@ fn start() -> SCB {
 #[inline(never)]
 fn take_apart() -> (Parts, SCB) {
     let Board { shared, identity, display, keys, card, mailbox, services, mut memory_protection, .. } = Board::take();
+    radios::rest(&mut *defmt::unwrap!(shared.bench.try_take()));
     let mut core = services.core;
     crash::protect(&mut memory_protection);
     crash::look_back();

@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the device does as a whole, between the drivers and the screens. Each file is the owner of one thing.
+//! What the device does as a whole, between the drivers and the screens. Each file is the one owner of something, and says
+//! who may have it, and when.
 
 #[expect(dead_code, reason = "nothing opens an area yet")]
+pub mod beacon;
+#[expect(dead_code, reason = "nothing opens an area yet")]
 pub mod card;
+#[expect(dead_code, reason = "the shell does not apply the settings yet")]
+pub mod comfort;
 pub mod condition;
 #[expect(dead_code, reason = "nobody lets their screens come yet")]
 pub mod notices;
+#[expect(dead_code, reason = "nobody gives them their work yet")]
+pub mod roles;

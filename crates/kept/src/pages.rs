@@ -17,7 +17,11 @@ pub trait Pages {
 
 /// The right to change them. An error is for what the chip did not do, and the store takes another place then.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
-pub trait Writer: Pages {
+pub trait Writer {
+    type Pages: Pages;
+
+    fn pages(&self) -> &Self::Pages;
+
     /// Counted from the first page.
     async fn erase(&mut self, page: usize) -> Result<(), NotWritten>;
 
@@ -40,12 +44,12 @@ pub async fn set(pages: &mut impl Writer, at: usize, bytes: &Piece) -> Result<()
     if *bytes != BLANK {
         pages.write(at / PIECE, bytes).await?;
     }
-    if piece(pages, at) == Ok(*bytes) { Ok(()) } else { Err(NotWritten) }
+    if piece(pages.pages(), at) == Ok(*bytes) { Ok(()) } else { Err(NotWritten) }
 }
 
 /// Erases a page, also one that seems to be erased: an erase that lost its power can look as if it was done.
 pub async fn wipe(pages: &mut impl Writer, page: usize) -> Result<(), NotWritten> {
     pages.erase(page).await?;
     let mut pieces = (page * PAGE..(page + 1) * PAGE).step_by(PIECE);
-    if pieces.all(|at| is_blank(pages, at)) { Ok(()) } else { Err(NotWritten) }
+    if pieces.all(|at| is_blank(pages.pages(), at)) { Ok(()) } else { Err(NotWritten) }
 }
