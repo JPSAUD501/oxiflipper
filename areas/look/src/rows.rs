@@ -8,10 +8,11 @@ use oxiflipper_ui::{
     options::{Number, Rgb},
     settings,
     settings::Rainbow,
+    words::common,
 };
 
 use crate::words::{
-    ALL_THREE, ANIMATIONS, COLORS, EACH, EVERY, FAVORITE, INSTALLED, LIGHT, LOOK, MENU, NEXT, RAINBOW, REVERSED,
+    ALL_THREE, ANIMATIONS, COLORS, EACH, EVERY, INSTALLED, LIGHT, LOOK, MENU, NEXT, RAINBOW, REVERSED,
     SHOW_ALL, SPEED, STEP, STRENGTH, THEME,
 };
 
@@ -118,7 +119,15 @@ impl Item {
             Self::Reversed => REVERSED,
             Self::Every => EVERY,
             Self::Strength => STRENGTH,
-            Self::Favorite => FAVORITE,
+            Self::Favorite => common::IN_FAVORITES,
+        }
+    }
+
+    /// The same where a row held upright has no room for more than one word beside its value.
+    pub const fn short(self) -> Both {
+        match self {
+            Self::Favorite => common::FAVORITE,
+            _ => self.words(),
         }
     }
 

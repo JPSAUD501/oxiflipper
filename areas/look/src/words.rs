@@ -13,7 +13,6 @@ pub(crate) const ORIGINAL: Both = Both("Original", "Original");
 pub(crate) const MENU: Both = Both("Menu", "Menu");
 pub(crate) const ANIMATIONS: Both = Both("Animations", "Animações");
 pub(crate) const LIGHT: Both = Both("Color light", "Cor da luz");
-pub(crate) const FAVORITE: Both = Both("Favorite", "Favorito");
 pub(crate) const NO_ROOM: Both = Both("No room for more", "Não cabem mais");
 pub(crate) const HUNDRED: Both = Both("100 favorites are the most", "O máximo são 100 favoritos");
 

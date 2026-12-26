@@ -343,7 +343,6 @@ const SERIAL: Both = Both("Serial", "Série");
 fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let say = |words| sight.say(words);
     let settings = sight.settings;
-    let written = Written::new(known.power.flatten(), sight);
     let facts = known.facts.as_ref();
     let text = |of: fn(&oxiflipper_ports::machine::Facts) -> &str| facts.map_or(NOTHING, of);
     let made = facts.map_or(Short::of(NOTHING), |facts| say::date(facts.made, settings.clock.date));
@@ -360,28 +359,24 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
         Case::White => say(Both("White", "Branca")),
         Case::Clear => say(Both("Clear", "Incolor")),
     });
-    let (flow, flows) = &written.flow;
-    // The marks are those that the hardware was sold with, as Momentum shows them. One that is only a picture there is
-    // its name here, and one with an empty number there has none here either.
+    // First what somebody asks for who wants to help, and last the marks that the hardware was sold with, as Momentum
+    // shows them. One that is only a picture there is its name here, and one with an empty number there has none here
+    // either.
     let facts = [
         Fact::new(say(Both("Debug mode", "Depuração")), say(Both("On", "Ligada"))),
         Fact::new(say(NAME), name(settings, known)),
         Fact::new(say(Both("Version", "Versão")), VERSION),
-        Fact::new(say(BATTERY), written.charge.as_str()),
-        Fact::new(say(HEALTH), written.health.as_str()),
-        Fact::new(say(VOLTAGE), written.voltage.as_str()),
-        Fact::new(say(*flow), flows.as_str()),
-        Fact::new("Oxiflipper", say(Both("Unofficial and free, under GPL 3.0", "Não oficial e livre, sob GPL 3.0"))),
         Fact::new(say(Both("Made on", "Feita em")), made.as_str()),
-        Fact::new("Commit", text(|facts| facts.commit.as_str())),
-        Fact::new(say(Both("For agents", "Para agentes")), agents.as_str()),
-        Fact::new(say(Both("Radio stack", "Rádio BT")), text(|facts| facts.radio.as_str())),
+        Fact::new("Oxiflipper", say(Both("Unofficial and free, under GPL 3.0", "Não oficial e livre, sob GPL 3.0"))),
         Fact::new("Hardware", text(|facts| facts.hardware.as_str())),
         Fact::new(say(Both("Region", "Região")), text(|facts| facts.region.as_str())),
         Fact::new(say(Both("Case", "Caixa")), case),
         Fact::new(say(SERIAL), text(|facts| facts.serial.as_str())),
         Fact::new(say(Both("Own memory", "Memória")), own.as_str()),
         Fact::new(say(Both("For apps", "Para apps")), apps.as_str()),
+        Fact::new("Commit", text(|facts| facts.commit.as_str())),
+        Fact::new(say(Both("For agents", "Para agentes")), agents.as_str()),
+        Fact::new(say(Both("Radio stack", "Rádio BT")), text(|facts| facts.radio.as_str())),
         Fact::new(say(Both("Model", "Modelo")), "Flipper Zero FZ.1"),
         Fact::new("FCC ID", "2A2V6-FZ"),
         Fact::new("IC", "27624-FZ"),
@@ -400,7 +395,7 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
     ];
     // Debug mode is told only while it is on, and before all else: it is what makes this device other than it should be.
     let facts = &facts[usize::from(!settings.system.debug)..];
-    let action = sight.has(INTRO).then(|| Action::press(say(Both("Intro", "Abertura"))));
+    let action = sight.has(INTRO).then(|| Action::press(say(Both("See the start", "Rever o início"))));
     let content = Content::Details(Details { facts, scroll });
     to.view("about", &View { action, ..View::new(say(ABOUT), content) });
 }

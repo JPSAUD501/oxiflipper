@@ -13,7 +13,7 @@ use core::mem;
 
 use oxiflipper_design::{
     Action, Alphabet, Content, Detail, Details, Dial, Dialing, Fact, Icon, Key, Keyboard, Label, List, Message, Name,
-    Picture, Progress, Row, Scroll, Signal, Text, Touch, Typing, View, leap, step,
+    Picture, Progress, Row, Scroll, Signal, Text, Touch, Turn, Typing, View, leap, step,
 };
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
@@ -349,7 +349,8 @@ impl Look {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(item) = items.get(at) else { return };
             let [open, change] = [common::OPEN, common::CHANGE].map(|words| Action::press(sight.say(words)));
-            let name = sight.say(item.words());
+            let is_short = at != selected && sight.settings.turn == Turn::Portrait;
+            let name = sight.say(if is_short { item.short() } else { item.words() });
             let choice = |value| Row::new(name, change).detail(Detail::Choice(Label::from(value)));
             let text: Text<24>;
             show(match item {

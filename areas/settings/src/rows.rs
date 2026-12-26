@@ -534,6 +534,7 @@ pub(crate) fn change_new_names(settings: &mut Device, steps: i32) {
 fn short_name(item: Item) -> Option<Both> {
     Some(match item {
         Item::Area("files.options", _) => Both("File list", "Arquivos"),
+        Item::Favorite => common::FAVORITE,
         Item::Set("lock.asks") => Both("Ask for it", "Pedir"),
         Item::Set("lock.waits_for_link") => Both("Stay open", "Aberto"),
         Item::Person("lock.at_start") => Both("At start", "Ao ligar"),
@@ -612,7 +613,7 @@ impl Rows<'_> {
             Item::Set(name) | Item::Person(name) => {
                 return self.show_setting(name, &mut |row| self.finish(item, row, show));
             }
-            Item::Favorite => change(Both("Favorite", "Favorito")).detail(Detail::Switch(self.is_favorite())),
+            Item::Favorite => change(common::IN_FAVORITES).detail(Detail::Switch(self.is_favorite())),
             Item::Language(one) => Row::new(one.name(), press(common::USE)).detail(Detail::Chosen(one == language)),
             Item::Time => {
                 text = now.map_or(Short::of(NOTHING), |now| say::time(now.hour, now.minute, &settings.clock));
@@ -705,7 +706,7 @@ impl Rows<'_> {
                 Row::new(Name(real), press(common::USE)).detail(Detail::Chosen(is_used))
             }
             Item::TypeName => {
-                let row = open(Both("Type it", "Digitar"));
+                let row = open(Both("Another name", "Outro nome"));
                 match settings.identity.name.get() {
                     Some(name) => row.detail(Detail::Text(Name(name).into())),
                     None => row,
@@ -750,9 +751,10 @@ impl Rows<'_> {
                     Mood::Calm => Both("calm", "calmo"),
                     Mood::Angry => Both("angry", "bravo"),
                 };
-                text = short!("{}, {}", dolphin.anger(), say(mood));
+                // The number too, because not every step is another mood.
+                text = short!("{}, {}", say(mood), dolphin.anger());
                 let is_idle = settings.dolphin.always_happy;
-                let row = Row::fact(say(Both("Anger", "Raiva")), if is_idle { text.as_str() } else { "" });
+                let row = Row::fact(say(Both("Mood", "Humor")), if is_idle { text.as_str() } else { "" });
                 if is_idle { row } else { row.detail(Detail::Choice(text.as_str().into())) }
             }
         };

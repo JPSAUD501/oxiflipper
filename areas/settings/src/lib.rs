@@ -721,9 +721,10 @@ impl Settings {
             | Screen::Out
             | Screen::Speed(None)
             | Screen::Asks(Asks::Format, _) => Work::Watch(&[Topic::Card]),
-            Screen::List(Page::Name | Page::Advanced, _) | Screen::Asks(Asks::Reset, _) => Work::Read(Topic::Facts),
+            Screen::List(Page::Name | Page::Advanced, _) | Screen::Asks(Asks::Reset, _) | Screen::About(_) => {
+                Work::Read(Topic::Facts)
+            }
             Screen::Asks(Asks::Wipe, _) => Work::Watch(&[Topic::Facts, Topic::Card]),
-            Screen::About(_) => Work::Watch(&[Topic::Facts, Topic::Power]),
             _ => return None,
         })
     }
