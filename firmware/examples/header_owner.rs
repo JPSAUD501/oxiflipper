@@ -7,7 +7,7 @@
 #![no_std]
 #![no_main]
 
-use core::{cell::RefCell, fmt::Write, future::poll_fn};
+use core::{cell::RefCell, fmt::Write, future::poll_fn, sync::atomic::AtomicU32};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -114,7 +114,7 @@ use header::{
 };
 use ports::{pins, power::Given};
 use shared::Shared;
-use signals::{Dma, infrared};
+use signals::{Dma, Rings, infrared};
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -364,8 +364,16 @@ async fn answer(
         "radio" => {
             let mut bench = shared.bench.take().await;
             let bench = &mut *bench;
-            let dma = Dma { first: bench.dma2_channel_1.reborrow(), second: bench.dma2_channel_2.reborrow() };
-            let recorder = infrared::hear(bench.timer_2.reborrow(), dma, bench.infrared_in.reborrow());
+            // There once, and so is this trial.
+            let memory: Option<&'static mut _> = cortex_m::singleton!(
+                : [[AtomicU32; 64]; 2] = [const { [const { AtomicU32::new(0) }; 64] }; 2]
+            );
+            let dma = Dma {
+                first: bench.dma2_channel_1.reborrow(),
+                second: bench.dma2_channel_2.reborrow(),
+                rings: Rings::new(defmt::unwrap!(memory)),
+            };
+            let recorder = infrared::hear(bench.timer_2.reborrow(), dma, bench.infrared_in.reborrow(), 100_000);
             Timer::after_millis(100).await;
             drop(recorder);
             write!(text, "ok")

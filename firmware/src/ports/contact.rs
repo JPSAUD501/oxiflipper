@@ -12,12 +12,11 @@ use core::{
 
 use embassy_time::{Duration, with_timeout};
 use oxiflipper_edges::{Hold, Key, Slot};
-use oxiflipper_header::State;
 use oxiflipper_ports::{Answering, Contact, Ear, Heard, Late, Permit, contact::Pull};
 use oxiflipper_signal::Pulse;
 
 use crate::{
-    header::five_volts::{self, Feed},
+    header::five_volts::Feed,
     signals::{
         self,
         ibutton::{self, Host, Talker, Wire},
@@ -51,9 +50,11 @@ impl<'b> IButton<'b> {
         if self.feed.is_some() {
             return;
         }
-        self.feed = Some(Feed::new());
-        let are_there = |state| matches!(state, State::FromBattery | State::FromCable);
-        let _ = with_timeout(FED_WITHIN, poll_fn(|cx| five_volts::poll_state(cx, are_there))).await;
+        let feed = self.feed.insert(Feed::new());
+        let is_there = |cx: &mut Context<'_>| {
+            if feed.is_there(Some(cx.waker())) { Poll::Ready(()) } else { Poll::Pending }
+        };
+        let _ = with_timeout(FED_WITHIN, poll_fn(is_there)).await;
     }
 
     fn end(&mut self) {
