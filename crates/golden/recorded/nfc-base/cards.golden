@@ -1,0 +1,321 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[a number]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-3A\nUID: DE AD BE EF\nATQA: 00 04\nSAK: 08\n"
+uid: DEADBEEF
+atqa: 0400
+sak: 08
+reader: 307D60
+reader: 6000F57B
+reader: E0803173
+
+[a number that is sent to sleep]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-3A\nUID: DE AD BE EF\nATQA: 00 04\nSAK: 08\n"
+uid: DEADBEEF
+atqa: 0400
+sak: 08
+reader: 500057CD
+then: asleep
+
+[a goodbye with a wrong checksum]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-3A\nUID: DE AD BE EF\nATQA: 00 04\nSAK: 08\n"
+uid: DEADBEEF
+atqa: 0400
+sak: 08
+reader: 50000000
+reader: 500057CD
+then: asleep
+
+[commands]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: 0200A482F3
+card: 0200A490003563
+reader: 03014125
+card: 030190004C30
+reader: 0202020E
+card: 0202900093C3
+
+[commands without an introduction]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: 0200A482F3
+
+[two introductions]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: E0803173
+reader: 0200A482F3
+card: 0200A490003563
+
+[a card without an ATS]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 017740
+reader: 0200A482F3
+card: 0200A490003563
+
+[a goodbye]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: 0200A482F3
+card: 0200A490003563
+reader: C2E0B4
+card: C2E0B4
+then: asleep
+
+[sleep in the middle]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: 0200A482F3
+card: 0200A490003563
+reader: 500057CD
+then: asleep
+
+[numbers]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E081B862
+card: 06757781028002F0
+reader: 0A0100A45C33
+card: 0A0100A490001260
+reader: 0B0101E384
+card: 0B010190008018
+reader: 0A0202CCC6
+reader: 02038B1F
+reader: CA01F338
+card: CA01F338
+then: asleep
+
+[number 0]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 06757781028002F0
+reader: 0200A482F3
+card: 0200A490003563
+reader: 0B00013B9D
+card: 0B000190003B04
+
+[a card without numbers]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E081B862
+card: 05788071006F7C
+reader: 0200A482F3
+card: 0200A490003563
+reader: 0B0101E384
+
+[the usual bit rate]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 06757781028002F0
+reader: D0110052A6
+card: D07387
+reader: 0200A482F3
+card: 0200A490003563
+
+[a faster bit rate]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 06757781028002F0
+reader: D01105FFF1
+card: D07387
+
+[a bit rate for another card]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 06757781028002F0
+reader: D111008EFC
+reader: 0200A482F3
+card: 0200A490003563
+
+[a bit rate for a card without numbers]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E081B862
+card: 05788071006F7C
+reader: D111008EFC
+card: D1FA96
+reader: 0200A482F3
+card: 0200A490003563
+
+[a bit rate too late]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 06757781028002F0
+reader: 0200A482F3
+card: 0200A490003563
+reader: D0110052A6
+
+[a question if it is there]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: 0200A482F3
+card: 0200A490003563
+reader: B3EED6
+card: B267C7
+reader: B3EED6
+card: B267C7
+
+[an answer that was lost]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: 0200A482F3
+card: 0200A490003563
+reader: B267C7
+card: B3EED6
+
+[a command in two parts]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: 1200A41776
+card: 0200A490003563
+reader: 030400102D
+card: 03040090002B76
+
+[a wrong checksum]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: 0200A40000
+reader: 0200A482F3
+card: 0200A490003563
+
+[an address]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: 060000A4B4FE
+
+[an address that the card takes]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 45\nTC(1): 03\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 0345033540
+reader: 062100A453A7
+card: 062100A490007731
+reader: 03014125
+card: 030190004C30
+reader: E0803173
+
+[a number and an address]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 45\nTC(1): 03\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E081B862
+card: 0345033540
+reader: 0E012100A49CC7
+card: 0E012100A49000131B
+reader: 0F013201BE2A
+card: 0F01320190007B37
+reader: 0A0102A4EC
+card: 0A01029000A0FC
+
+[nothing to say again]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: B3EED6
+card: B267C7
+
+[a block for another card]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E081B862
+card: 06757781028002F0
+reader: 0A0100A45C33
+card: 0A0100A490001260
+reader: B3EED6
+card: B267C7
+
+[a goodbye and more]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: C20102FC20
+card: C20102FC20
+then: asleep
+
+[what is no block]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: E36B84
+reader: C301EBEF
+card: C301EBEF
+then: asleep

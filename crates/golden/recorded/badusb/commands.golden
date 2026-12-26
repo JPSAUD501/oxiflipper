@@ -968,6 +968,14 @@ typed: 01000004 01 +700 01000005 01
 state: done
 line: 3 of 3
 
+[a button and then the default delay]
+link: usb
+event: 700 ok
+script: "DEFAULT_DELAY 100\nWAIT_FOR_BUTTON_PRESS\nENTER"
+typed: +700 01000028 01
+state: done
+line: 3 of 3
+
 [stopped]
 link: usb
 event: 300 ok

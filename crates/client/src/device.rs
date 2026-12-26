@@ -91,6 +91,7 @@ impl<'a> Wait<'a> {
 
 /// What came of an operation.
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant, reason = "a computer has room for a job, whatever it found")]
 pub enum Done {
     /// As the `outputSchema` of the operation has it.
     Said(Value),

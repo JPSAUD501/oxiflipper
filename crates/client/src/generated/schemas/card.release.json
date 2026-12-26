@@ -1,0 +1,31 @@
+{
+  "name": "card.release",
+  "description": "Lets go of the SD card, so that the person can take it out. Nothing is read or saved until \"card.use\".",
+  "effect": "CHANGES",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "settings_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": [
+          "IN_USE",
+          "RELEASED",
+          "NOT_READ",
+          "STARTING"
+        ],
+        "description": "RELEASED: The person may take it out. \"card.use\" takes it back. NOT_READ: It is there, and the device cannot read it. Nothing else is known of it. STARTING: It just came."
+      }
+    },
+    "required": [
+      "state"
+    ]
+  }
+}

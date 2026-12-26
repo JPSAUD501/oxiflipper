@@ -8,6 +8,7 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [Hardware](architecture/hardware.md): pins, buses, memory, traps and recovery.
 - [Jobs](architecture/jobs.md): how what takes time is started, stopped and given the hardware, and what it costs in RAM.
 - [Modules](architecture/modules.md): the parts of our own code that are loaded from the card, and what may cross to them.
+- [Asset packs](architecture/packs.md): the files that change how the device looks, which animation plays, and what a pack replaces.
 - [Emulator](architecture/emulator.md): running the firmware without a device, and what that proves.
 - [Agents](architecture/agents.md): how agents, phones and computers talk to the device, and what they may do.
 - [External apps](architecture/apps.md): how one is built, tested and licensed, and how to begin another.

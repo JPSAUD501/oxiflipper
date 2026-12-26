@@ -209,6 +209,20 @@ impl Switches {
         Self { count, on: on & all, middle: 0, off: !on & all }
     }
 
+    /// Up to 16 switches with three positions, of two bits each. The first one is the highest.
+    pub(crate) fn three(count: u8, pairs: u32) -> Self {
+        (0..count).fold(Self { count, on: 0, middle: 0, off: 0 }, |mut switches, switch| {
+            let bit = 1 << switch;
+            match pairs >> ((count - 1 - switch) * 2) & 3 {
+                0b11 => switches.on |= bit,
+                0b10 => switches.middle |= bit,
+                0b00 => switches.off |= bit,
+                _ => {}
+            }
+            switches
+        })
+    }
+
     /// The first switch is 0. None when it is where no switch can be.
     pub fn position(&self, switch: u8) -> Option<Switch> {
         let rows = [(self.on, Switch::On), (self.middle, Switch::Middle), (self.off, Switch::Off)];

@@ -85,7 +85,7 @@ impl Infrared {
             }
             Screen::Opening { .. } => {
                 let title = self.title(sight.language());
-                let content = Content::Loading(sight.say(words::OPENING));
+                let content = Content::Loading(sight.say(common::OPENING));
                 // What waits to be saved is known by the screen that it opens.
                 let name = if let Keys::Learned(_) = self.keys { "learned" } else { "opening" };
                 to.view(name, &View::new(Name(title.as_str()), content));
@@ -169,7 +169,7 @@ impl Infrared {
                 let facts = texts.as_ref().map(|texts| texts.all(sight));
                 let content = match &facts {
                     Some((facts, count)) => Content::Details(Details { facts: &facts[..*count], scroll }),
-                    None => Content::Loading(sight.say(words::OPENING)),
+                    None => Content::Loading(sight.say(common::OPENING)),
                 };
                 to.view("key.details", &View::new(Name(title.as_str()), content));
             }
@@ -183,7 +183,7 @@ impl Infrared {
                     Some(Looks::Broken(_)) | None => Line::default(),
                 };
                 let thing = Line::from_format(format_args!("{}{}", name.as_str(), code.as_str()));
-                let answers = [words::KEEP, words::DELETE].map(|words| Action::press(sight.say(words)));
+                let answers = [common::KEEP, words::DELETE].map(|words| Action::press(sight.say(words)));
                 let question = Question {
                     icon: Icon::Trash,
                     thing: Name(thing.as_str()),
@@ -295,9 +295,15 @@ impl Infrared {
                 };
                 to.view(name, &View::new(Name(title.as_str()), Content::Loading(sight.say(words))));
             }
-            Screen::Sent => {
+            Screen::Sent { is_stopped } => {
                 let title = self.title(sight.language());
-                to.view("sent", &View::new(Name(title.as_str()), message(Icon::Check, sight.say(words::SENT), "")));
+                let times = words::times_sent(self.gave.number, sight.language());
+                let content = match (is_stopped, self.gave.number) {
+                    (false, _) => message(Icon::Check, sight.say(words::SENT), ""),
+                    (true, 0) => message(Icon::Remote, sight.say(words::STOPPED), sight.say(words::NOTHING_SENT)),
+                    (true, _) => message(Icon::Remote, sight.say(words::STOPPED), times.as_str()),
+                };
+                to.view("sent", &View::new(Name(title.as_str()), content));
             }
             Screen::Problem { heading, trouble, again, .. } => {
                 self.see_problem(*heading, *trouble, again.is_some(), to, sight);
@@ -399,7 +405,7 @@ impl Infrared {
         let free = offers.len() - taken.count_ones() as usize;
         let content = match is_ready {
             true => Content::List(list(free + 1, selected, &row)),
-            false => Content::Loading(sight.say(words::OPENING)),
+            false => Content::Loading(sight.say(common::OPENING)),
         };
         to.view("name", &View::new(sight.say(words::SAVE_AS), content));
     }
@@ -462,15 +468,15 @@ impl Infrared {
                 show(Row::new(Name(name.as_str()), send).detail(Detail::Chosen(is_sent)));
             }
             Some(KeysRow::Add) => show(Row::new(sight.say(words::ADD_BUTTONS), open)),
-            Some(KeysRow::Details) => show(Row::new(sight.say(words::DETAILS), open)),
-            Some(KeysRow::NotAll) | None => show(Row::fact(sight.say(words::NOT_ALL), "")),
+            Some(KeysRow::Details) => show(Row::new(sight.say(common::DETAILS), open)),
+            Some(KeysRow::NotAll) | None => show(Row::fact(sight.say(common::NOT_ALL), "")),
         };
         let title = self.title(sight.language());
         let title = Name(title.as_str());
         if self.keys.count() == 0 {
             let content = message(Icon::Remote, sight.say(words::NONE_YET), sight.say(words::LEARN_FIRST));
             let action = Some(Action::press(sight.say(words::LEARN)));
-            let more = Some(sight.say(words::DETAILS));
+            let more = Some(sight.say(common::DETAILS));
             return to.view("remote.keys", &View { action, more, ..View::new(title, content) });
         }
         to.view("remote.keys", &View::new(title, Content::Menu(list(self.keys_rows(), selected, &row))));
@@ -524,7 +530,7 @@ impl Infrared {
                     Row::new(sight.say(words::CARRIER), open).detail(Detail::Text(carrier.as_str().into()))
                 }
                 Some(KeyRow::Rename) => Row::new(sight.say(words::RENAME), open),
-                Some(KeyRow::Details) => Row::new(sight.say(words::DETAILS), open),
+                Some(KeyRow::Details) => Row::new(sight.say(common::DETAILS), open),
                 Some(KeyRow::Delete) | None => Row::new(sight.say(words::DELETE), open),
             });
         };
@@ -553,10 +559,10 @@ impl Infrared {
             reason => reason.words(),
         };
         let action = match () {
-            () if is_again => Some(Action::press(sight.say(words::TRY_AGAIN)).commits()),
-            () if is_missing => Some(Action::press(sight.say(words::CLOSE))),
+            () if is_again => Some(Action::press(sight.say(common::TRY_AGAIN)).commits()),
+            () if is_missing => Some(Action::press(sight.say(common::CLOSE))),
             () if trouble.reason == Reason::PinInUse => Some(Action::press(sight.say(words::USE_HERE))),
-            () if trouble.line.is_some() => Some(Action::press(sight.say(words::DETAILS))),
+            () if trouble.line.is_some() => Some(Action::press(sight.say(common::DETAILS))),
             () => None,
         };
         let content = message(Icon::Warning, heading.as_str(), sight.say(body));

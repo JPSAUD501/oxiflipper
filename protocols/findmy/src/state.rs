@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_bluetooth::{Address, Beacon, LONGEST, Pace, Power};
+use core::{array, iter::Chain, option};
+
+use oxiflipper_bluetooth::{Address, Beacon, LONGEST, Name, Pace, Power};
 use oxiflipper_files::{Data, Error, Fault, Header, Kind, Line, Value, header, parts};
 
 use crate::{Battery, Network, Tag};
@@ -29,8 +31,18 @@ pub struct State {
     pub every: Seconds,
     pub strength: Strength,
     pub shows_address: bool,
+    /// The one that is sent.
     pub tag: Option<Tag>,
+    /// The file with the keys that it goes through, when it has several: the tag is one of them. Upstream does not know it,
+    /// and goes on with the tag.
+    pub keys: Option<Name<LONGEST_PATH>>,
 }
+
+/// In bytes.
+pub const LONGEST_PATH: usize = 255;
+
+/// The lines of the file. The last one is only there when there is a file with several keys.
+pub type Lines<'a> = Chain<array::IntoIter<Line<'a>, 9>, option::IntoIter<Line<'a>>>;
 
 impl<const LEAST: u8, const MOST: u8, const USUAL: u8> Choice<LEAST, MOST, USUAL> {
     pub fn new(number: u32) -> Option<Self> {
@@ -74,6 +86,10 @@ impl State {
                 "tag_type" => network = number().and_then(Network::of_number),
                 "show_mac" => state.shows_address = switch(),
                 "mac" => address = field.value.bytes().all().ok().map(|bytes| Address(Address(bytes).reversed())),
+                "Keys file" => {
+                    let path = field.value.text().ok().filter(|path| (1..=LONGEST_PATH).contains(&path.len()));
+                    state.keys = path.map(Name::new);
+                }
                 "data" => data = bytes(field.value).unwrap_or_default(),
                 _ => {}
             }
@@ -87,16 +103,18 @@ impl State {
             let tag = Tag::kept(network, address, bytes.get(..length).unwrap_or(&[])).ok();
             state.tag = tag.filter(|tag| !tag.is_placeholder());
         }
+        state.keys = state.keys.filter(|_| state.tag.is_some_and(|tag| tag.network() == Network::Apple));
         Ok(state)
     }
 
     /// Calls `write` with the lines of the file. Upstream reads them only in this order.
-    pub fn lines<R>(&self, write: impl FnOnce([Line<'_>; 9]) -> R) -> R {
+    pub fn lines<R>(&self, write: impl FnOnce(Lines<'_>) -> R) -> R {
         let placeholder = Tag::placeholder();
         let tag = self.tag.as_ref().unwrap_or(&placeholder);
         let address = tag.address().reversed();
         let [kind, version] = header(NAME, 1);
-        write([
+        let keys = self.keys.as_ref().map(|path| Line::Field("Keys file", Data::Text(path.as_str())));
+        let lines = [
             kind,
             version,
             Line::Field("beacon_active", Data::Switch(self.is_on && self.tag.is_some())),
@@ -106,7 +124,8 @@ impl State {
             Line::Field("show_mac", Data::Switch(self.shows_address)),
             Line::Field("mac", Data::Bytes(&address)),
             Line::Field("data", Data::Bytes(tag.data())),
-        ])
+        ];
+        write(lines.into_iter().chain(keys))
     }
 
     /// What to send, or None when it is off or there is no tag. It has the level of the battery in it, so whoever sends it

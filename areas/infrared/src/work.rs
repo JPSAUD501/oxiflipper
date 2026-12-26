@@ -372,10 +372,6 @@ pub struct Trouble {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reason {
-    NoCard,
-    /// The card is there, and does not answer as it should.
-    NotRead,
-    Full,
     NotInfrared,
     Newer,
     Damaged,
@@ -400,11 +396,9 @@ pub enum Reason {
 impl Reason {
     pub const fn code(self) -> ProblemCode {
         match self {
-            Self::NoCard => ProblemCode::NoCard,
-            Self::NotRead | Self::Late | Self::NoPower(_) | Self::Unsaid => ProblemCode::Failed,
-            Self::Full => ProblemCode::Full,
+            Self::Late | Self::NoPower(_) | Self::Unsaid => ProblemCode::Failed,
             Self::NotInfrared | Self::Newer => ProblemCode::Unsupported,
-            Self::Damaged | Self::NotSendable | Self::TooLong => ProblemCode::Invalid,
+            Self::Damaged | Self::NotSendable | Self::TooLong => ProblemCode::Damaged,
             Self::Gone => ProblemCode::NotFound,
             Self::Taken => ProblemCode::Exists,
             Self::Changed => ProblemCode::Changed,
@@ -412,13 +406,11 @@ impl Reason {
         }
     }
 
-    /// For a work that ended and did not say why.
+    /// For a work that ended and did not say why. What is about the card has a screen that all areas share.
     pub const fn of(code: ProblemCode) -> Self {
         match code {
-            ProblemCode::NoCard => Self::NoCard,
-            ProblemCode::Full => Self::Full,
             ProblemCode::Unsupported => Self::NotInfrared,
-            ProblemCode::Invalid => Self::Damaged,
+            ProblemCode::Damaged => Self::Damaged,
             ProblemCode::NotFound => Self::Gone,
             ProblemCode::Exists => Self::Taken,
             ProblemCode::Changed => Self::Changed,

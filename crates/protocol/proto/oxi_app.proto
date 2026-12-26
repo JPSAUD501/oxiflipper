@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The apps on the card, which the display calls mods. No operation gives or takes what one of them may do: only a key of
+// the device says that.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Why an app does not open here, or closed by itself.
+enum AppRefusal {
+  RUNS = 0;
+  GONE = 1;
+  BROKEN = 2;
+  // Its file does not say what it is.
+  NO_MANIFEST = 3;
+  TOO_OLD = 4;
+  TOO_NEW = 5;
+  OTHER_FIRMWARE = 6;
+  // It needs something that this version of the firmware does not have.
+  MISSING = 7;
+  // It needs files that are not on the card.
+  NEEDS_FILES = 8;
+  OTHER_DEVICE = 9;
+  // It is a part of another app.
+  NOT_ALONE = 10;
+  TOO_BIG = 11;
+  // It broke, or did not answer.
+  STOPPED = 12;
+}
+
+// Says all that is known about an app.
+message AppGet {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: LOOK, is_planned: true};
+  // The one that its file has: "snake".
+  string id = 1 [(size) = {bytes: 32}];
+}
+
+message AppGetResult {
+  // What the person said when the app asked for something. One that it never asked for is not here.
+  message Right {
+    enum Name {
+      UNKNOWN = 0;
+      // Types on a computer or a phone.
+      KEYBOARD = 1;
+      // Sees the files that are not its own.
+      ALL_FILES = 2;
+      // Changes files that are not its own.
+      WRITE = 3;
+      PINS = 4;
+      // Listens. Sending is asked for each time.
+      RADIO = 5;
+      // Reads cards.
+      CARD = 6;
+      INTERNET = 7;
+    }
+    Name name = 1;
+    bool is_allowed = 2;
+  }
+  enum Trust {
+    // Nobody we know signed it, and the person was not asked yet.
+    UNSIGNED = 0;
+    // Nobody we know signed it, and it opens because somebody said so.
+    ACCEPTED = 1;
+    SIGNED = 2;
+  }
+
+  string id = 1 [(size) = {bytes: 32}];
+  string name = 2 [(size) = {bytes: 40}];
+  // What it is for, in the language of the device when the app has it.
+  string purpose = 3 [(size) = {bytes: 96}];
+  string version = 4 [(size) = {bytes: 16}];
+  string maker = 5 [(size) = {bytes: 32}];
+  Trust trust = 6;
+  string license = 7 [(size) = {bytes: 24}];
+  // The version of the firmware that it was made for.
+  string made_for = 8 [(size) = {bytes: 16}];
+  string path = 9 [(size) = {bytes: 128}];
+  uint32 bytes = 10;
+  // Of the files that it keeps.
+  uint32 file_bytes = 11;
+  repeated Right rights = 12 [(size) = {items: 7}];
+  // The numbers beside the pins that it uses, as they are set for all apps: "13 14".
+  string pins = 13 [(size) = {bytes: 24}];
+  AppRefusal refusal = 14;
+}
+
+// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version
+// that was there goes to the trash.
+message AppInstall {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 600000, tool: FILES_WRITE, is_planned: true};
+  string path = 1 [(size) = {bytes: 255}];
+  // The folder of the apps that it goes to: "Games".
+  string group = 2 [(size) = {bytes: 32}];
+  // It may be one that nobody we know signed. Without this such an app is UNSUPPORTED.
+  bool may_be_unsigned = 3;
+}
+
+message AppInstallResult {
+  string id = 1 [(size) = {bytes: 32}];
+  string version = 2 [(size) = {bytes: 16}];
+  // The one whose place it took. Empty when there was none.
+  string replaced_version = 3 [(size) = {bytes: 16}];
+}
+
+// Deletes an app with the files that it keeps. All of it goes to the trash, as one thing, unless the call says more.
+message AppDelete {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 600000, tool: FILES_REPLACE, is_planned: true};
+  string id = 1 [(size) = {bytes: 32}];
+  bool for_good = 2;
+  // Only the app goes, and the files that it keeps stay.
+  bool keep_files = 3;
+}
+
+message AppDeleteResult {
+  // Its number in the trash. 0 when it cannot come back.
+  uint32 trash = 1;
+}

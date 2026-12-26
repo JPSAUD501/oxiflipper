@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Writing to a T5577, the blank that takes every protocol.
+//!
+//! The chip hears nothing but gaps in the field. The time between two of them is a bit. The lengths and the numbers of
+//! the first block are those of upstream (`lib/lfrfid/tools/t5577.c`), which has the latter from Proxmark3.
+
+use oxiflipper_signal::{Level, Pulse};
+
+use crate::code::Line;
+use crate::{CYCLE, Card, Protocol};
+
+const BLOCKS: usize = 8;
+/// The block with the password. It is one like the others when the card has none.
+const PASSWORD: usize = 7;
+
+/// Each block once, and that one twice.
+const STEPS: usize = BLOCKS + 1;
+
+const HAS_PASSWORD: u32 = 1 << 4;
+
+/// How a chip sends, which is what its first block says. The password is not here, because it has to come together with
+/// the block that holds it: see [`Image::write`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Config {
+    pub modulation: Modulation,
+    pub rate: Rate,
+    pub carrier: PskCarrier,
+    /// Sends nothing until it is given its password.
+    pub waits_for_password: bool,
+    /// Marks where the code starts with pulses that are no bits.
+    pub has_terminator: bool,
+    /// Waits a little after the field is there.
+    pub starts_late: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Modulation {
+    Direct,
+    Psk1,
+    Psk2,
+    Psk3,
+    Fsk1,
+    Fsk2,
+    Fsk1a,
+    Fsk2a,
+    Manchester,
+    Biphase = 0x10,
+    /// Biphase with all bits turned around.
+    Diphase = 0x18,
+}
+
+/// How many cycles a bit takes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rate {
+    Rf8,
+    Rf16,
+    Rf32,
+    Rf40,
+    Rf50,
+    Rf64,
+    Rf100,
+    Rf128,
+    /// Any even number from 2 to 128. The chip has a mode of its own for it, which Keri uses.
+    Extended(u8),
+}
+
+/// How many cycles a wave takes whose phase tells the bits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum PskCarrier {
+    Rf2,
+    Rf4,
+    Rf8,
+}
+
+impl Config {
+    pub const fn new(modulation: Modulation, rate: Rate) -> Self {
+        let carrier = PskCarrier::Rf2;
+        Self { modulation, rate, carrier, waits_for_password: false, has_terminator: false, starts_late: false }
+    }
+
+    const fn block(self, count: u8) -> Option<u32> {
+        /// The mode, and the key in the highest bits without which the chip does not take it.
+        const EXTENDED: u32 = 0x6002_0000;
+
+        let rate = match self.rate {
+            Rate::Rf8 => 0,
+            Rate::Rf16 => 1,
+            Rate::Rf32 => 2,
+            Rate::Rf40 => 3,
+            Rate::Rf50 => 4,
+            Rate::Rf64 => 5,
+            Rate::Rf100 => 6,
+            Rate::Rf128 => 7,
+            Rate::Extended(cycles) if cycles >= 2 && cycles <= 128 && cycles % 2 == 0 => cycles as u32 / 2 - 1,
+            Rate::Extended(_) => return None,
+        };
+        let mode = if matches!(self.rate, Rate::Extended(_)) { EXTENDED } else { 0 };
+        Some(
+            mode | rate << 18
+                | (self.modulation as u32) << 12
+                | (self.carrier as u32) << 10
+                | (self.waits_for_password as u32) << 9
+                | (count as u32) << 5
+                | (self.has_terminator as u32) << 3
+                | self.starts_late as u32,
+        )
+    }
+}
+
+/// What a blank keeps to be a card: how it sends, and then the bits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Image {
+    blocks: [u32; BLOCKS],
+    count: u8,
+}
+
+/// The password that a card has, or None for one that anybody can write. The card never shows it, and ignores a write
+/// with the wrong one.
+pub type Password = Option<u32>;
+
+impl Card {
+    /// None for a card that no reader would hear.
+    pub fn t5577(&self) -> Option<Image> {
+        self.as_written()?;
+        let code = self.corrected().code();
+        let data: [u32; PASSWORD] = core::array::from_fn(|index| code.word(index));
+        Image::new(self.config(), &data[..usize::from(self.round() / 32)])
+    }
+
+    fn config(&self) -> Config {
+        let line = self.protocol().shape().line;
+        let modulation = match line {
+            Line::Manchester { .. } => Modulation::Manchester,
+            Line::Biphase { split: true, .. } => Modulation::Biphase,
+            Line::Biphase { split: false, .. } => Modulation::Diphase,
+            Line::Fsk { .. } => Modulation::Fsk2a,
+            Line::Psk => Modulation::Psk1,
+            Line::Direct { .. } => Modulation::Direct,
+        };
+        let rate = match (self.protocol(), line.cycles()) {
+            (Protocol::Keri, cycles) => Rate::Extended(cycles as u8),
+            (_, 16) => Rate::Rf16,
+            (_, 32) => Rate::Rf32,
+            (_, 40) => Rate::Rf40,
+            (_, 50) => Rate::Rf50,
+            _ => Rate::Rf64,
+        };
+        let has_terminator = matches!(self.protocol(), Protocol::Noralsy | Protocol::InstaFob);
+        Config { has_terminator, ..Config::new(modulation, rate) }
+    }
+}
+
+impl Image {
+    /// A chip that sends these blocks, whoever understands them. None for more than seven of them, for none, and for a
+    /// rate that the chip does not have.
+    pub fn new(config: Config, data: &[u32]) -> Option<Self> {
+        let mut blocks = [0; BLOCKS];
+        blocks.get_mut(1..=data.len())?.copy_from_slice(data);
+        let count = data.len() as u8;
+        blocks[0] = config.block(count)?;
+        (count > 0).then_some(Self { blocks, count: count + 1 })
+    }
+
+    /// The blocks from the first one, which says how the card sends.
+    pub fn blocks(&self) -> &[u32] {
+        &self.blocks[..self.count.into()]
+    }
+
+    /// Writes all of it. `old` is the password that the card has now, and `new` the one that it gets.
+    ///
+    /// The chip does not say whether it took a block, so some may be lost. Then the same write is done again, with the same
+    /// `old`. First the card gets the password that it should have, and then all the rest is written with that one, so
+    /// each command is either right for the card as the last try left it or ignored. It rests on the data sheet of the
+    /// ATA5577C (table 5-1): a write is 38 bits for a chip without a password and 70 for one with it, and the 38 bits are
+    /// a read for the latter.
+    ///
+    /// Two things nobody can make good. A first password that is lost while block 0 is not leaves a card that asks for
+    /// what block 7 had before. So it is sent twice, and a new blank most likely has zero there, which [`unlock`] takes
+    /// away. And a card that leaves the field while its chip changes block 7 may keep neither password.
+    ///
+    /// A new block 0 is taken to count from the next command on, because the chip starts again after each block. No chip
+    /// was asked. If one waits until the field was off, a try that sets or takes away a password does only half of it, and
+    /// one that also loses a block needs a third.
+    ///
+    /// None when the card needs all of its blocks and so has no place for a password: it would send it to everybody.
+    pub fn write(&self, old: Password, new: Password) -> Option<Write> {
+        let is_full = self.blocks().len() > PASSWORD;
+        if is_full && new.is_some() {
+            return None;
+        }
+        let mut write = Write::EMPTY;
+        let config = self.blocks[0] | if new.is_some() { HAS_PASSWORD } else { 0 };
+        match (old, new) {
+            (None, Some(password)) => {
+                write.push(PASSWORD, password, None);
+                write.push(PASSWORD, password, None);
+                write.push(0, config, None);
+            }
+            (Some(old), Some(password)) if old != password => {
+                write.push(PASSWORD, password, Some(old));
+                write.push(0, config, new);
+            }
+            _ => write.push(0, config, old),
+        }
+        for (at, data) in (1..).zip(self.blocks().iter().skip(1)) {
+            write.push(at, *data, new);
+        }
+        if old.is_some() && new.is_none() && !is_full {
+            write.push(PASSWORD, 0, None);
+        }
+        Some(write)
+    }
+}
+
+/// Takes the password from a card and leaves it as an EM4100 with whatever bits it has, as upstream does.
+///
+/// Block 7 becomes zero first, and that is the password for the rest. So a card that is taken away in between has the
+/// first of the [`PASSWORDS`].
+pub fn unlock(password: u32) -> Write {
+    const EM4100: u32 = 0x0014_8040;
+
+    let mut write = Write::EMPTY;
+    write.push(PASSWORD, 0, Some(password));
+    write.push(0, EM4100, Some(0));
+    write
+}
+
+/// The chip has two pages. The first one has what it sends, and the second one who made it and how strong it sends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    First,
+    Second,
+}
+
+/// Writes one block. None when the page does not have it.
+///
+/// One that is locked can never be written again, by anybody. Upstream can not lock, and says so with a zero where the
+/// lock goes.
+pub fn write_block(page: Page, at: u8, data: u32, is_locked: bool, password: Password) -> Option<Write> {
+    let count = match page {
+        Page::First => 8,
+        Page::Second => 4,
+    };
+    let mut write = Write::EMPTY;
+    write.steps[0] = Step { page, at, data, is_locked, password };
+    write.count = 1;
+    (at < count).then_some(write)
+}
+
+/// How long the field is off before the next password is tried, in milliseconds.
+pub const BETWEEN: u32 = 8;
+
+/// A write, as the times for which the field is on (high) and off (low). The field is on after it too.
+#[derive(Clone, Debug)]
+pub struct Write {
+    steps: [Step; STEPS],
+    count: u8,
+    step: u8,
+    /// Each is a time with the field on and the gap that ends it.
+    pair: u8,
+    is_gap: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Step {
+    page: Page,
+    at: u8,
+    data: u32,
+    is_locked: bool,
+    password: Password,
+}
+
+// All in cycles.
+const WAIT: u32 = 400;
+/// The chip needs 700 to keep a block.
+const KEEP: u32 = 700 + WAIT;
+const START: u32 = 30;
+const GAP: u32 = 18;
+const ZERO: u32 = 24;
+const ONE: u32 = 56;
+
+impl Write {
+    const EMPTY: Self = Self {
+        steps: [Step { page: Page::First, at: 0, data: 0, is_locked: false, password: None }; STEPS],
+        count: 0,
+        step: 0,
+        pair: 0,
+        is_gap: false,
+    };
+
+    fn push(&mut self, at: usize, data: u32, password: Password) {
+        if let Some(step) = self.steps.get_mut(usize::from(self.count)) {
+            *step = Step { page: Page::First, at: at as u8, data, is_locked: false, password };
+            self.count += 1;
+        }
+    }
+
+    fn step(&self) -> Option<&Step> {
+        self.steps[..self.count.into()].get(usize::from(self.step))
+    }
+
+    /// After each block and once more at the end the chip is told to start again, which is a command of two bits.
+    fn pair(&self) -> Option<(u32, u32)> {
+        const RESET: [(u32, u32); 2] = [(ONE, GAP), (ZERO, GAP)];
+
+        let Some(step) = self.step() else { return RESET.get(usize::from(self.pair)).copied() };
+        let (bits, count) = step.command();
+        let is_last = self.step + 1 == self.count;
+        Some(match self.pair {
+            0 => (WAIT, START),
+            at if at <= count => (if bits >> (count - at) & 1 == 1 { ONE } else { ZERO }, GAP),
+            at if at == count + 1 => (KEEP, START),
+            at if at == count + 2 => RESET[0],
+            _ if is_last => (ZERO, GAP + START),
+            _ => RESET[1],
+        })
+    }
+
+    fn advance(&mut self) {
+        self.pair += 1;
+        if self.step().is_some_and(|step| self.pair > step.command().1 + 3) {
+            self.pair = 0;
+            self.step += 1;
+        }
+    }
+}
+
+impl Step {
+    /// The bits of the command, and how many they are.
+    fn command(&self) -> (u128, u8) {
+        let page = match self.page {
+            Page::First => 0b10,
+            Page::Second => 0b11,
+        };
+        let tail = u128::from(self.is_locked) << 35 | u128::from(self.data) << 3 | u128::from(self.at);
+        match self.password {
+            None => (page << 36 | tail, 38),
+            Some(password) => (page << 68 | u128::from(password) << 36 | tail, 70),
+        }
+    }
+}
+
+impl Iterator for Write {
+    type Item = Pulse;
+
+    fn next(&mut self) -> Option<Pulse> {
+        let (on, off) = self.pair()?;
+        let pulse = if self.is_gap {
+            self.advance();
+            Pulse::low(off * CYCLE)
+        } else {
+            Pulse::high(on * CYCLE)
+        };
+        self.is_gap = pulse.level() == Level::High;
+        Some(pulse)
+    }
+}
+
+/// Passwords that card copiers and readers are known to use, to try on a card whose password nobody knows. They are those
+/// of Momentum (`applications/main/lfrfid/lfrfid.c`).
+#[rustfmt::skip]
+pub const PASSWORDS: [u32; 127] = [
+    0x0000_0000, 0x0000_0001, 0x0000_0002, 0x0000_000A, 0x0000_000B, 0x0001_2323, 0x000D_8787, 0x0043_4343,
+    0x0101_0101, 0x0102_0304, 0x0123_4567, 0x0203_0405, 0x0304_0506, 0x0405_0607, 0x0506_0708, 0x05D7_3B9F,
+    0x0607_0809, 0x0708_090A, 0x07CE_E75D, 0x07D7_BB0B, 0x0809_0A0B, 0x090A_0B0C, 0x0A0B_0C0D, 0x0B0C_0D0E,
+    0x0C0D_0E0F, 0x0CB7_E7FC, 0x1000_0000, 0x1004_1004, 0x1010_1010, 0x1111_1111, 0x1111_2222, 0x1122_3344,
+    0x1212_1212, 0x121A_D038, 0x1234_1234, 0x1234_4321, 0x1234_5678, 0x1234_ABCD, 0x126C_248A, 0x1313_1313,
+    0x1972_1972, 0x1992_0427, 0x1C0B_5848, 0x2000_0000, 0x2000_2000, 0x2020_6666, 0x2222_2222, 0x2233_4455,
+    0x2718_2818, 0x3000_0000, 0x3141_5926, 0x3141_59E0, 0x3333_3333, 0x3344_5566, 0x4000_0000, 0x4444_4444,
+    0x444E_4752, 0x4455_6677, 0x44B4_4CAE, 0x4E45_7854, 0x4F27_1149, 0x5000_0000, 0x5041_5353, 0x5052_0901,
+    0x5052_4F58, 0x5124_3648, 0x5469_616E, 0x5555_5555, 0x5566_7788, 0x55AA_55AA, 0x575F_4F4B, 0x5772_1566,
+    0x6000_0000, 0x6585_7569, 0x6666_6666, 0x6677_8899, 0x6931_4718, 0x6969_6969, 0x7000_0000, 0x7686_962A,
+    0x7777_7777, 0x7788_99AA, 0x7854_794A, 0x8000_0000, 0x8765_4321, 0x8866_1858, 0x8888_8888, 0x8899_AABB,
+    0x89A6_9E60, 0x9000_0000, 0x932D_9963, 0x93C4_67E3, 0x9636_EF8F, 0x9999_9999, 0x99AA_BBCC, 0x9E37_79B9,
+    0xA000_0000, 0xA0A1_A2A3, 0xA5B4_C3D2, 0xAA55_AA55, 0xAA55_BBBB, 0xAAAA_AAAA, 0xAABB_CCDD, 0xABCD_1234,
+    0xB000_0000, 0xB0B1_B2B3, 0xB5F4_4686, 0xBBBB_BBBB, 0xBBCC_DDEE, 0xC000_0000, 0xC0F5_009A, 0xC6EF_3720,
+    0xCCCC_CCCC, 0xCCDD_EEFF, 0xD000_0000, 0xDDDD_DDDD, 0xDEAD_C0DE, 0xE000_0000, 0xE420_4998, 0xE992_0427,
+    0xEEEE_EEEE, 0xF000_0000, 0xF1EA_5EED, 0xF9DC_EBA0, 0xFABA_DA11, 0xFEED_BEEF, 0xFFFF_FFFF,
+];

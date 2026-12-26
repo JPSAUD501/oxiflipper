@@ -23,6 +23,8 @@ pub enum Area {
     Update,
     FactoryReset,
     Storage,
+    /// What goes on by itself over many files, as a job: finding, copying, unpacking and the trash.
+    Files,
     /// Deleting all of the card at once.
     Format,
     /// The copy of what is in the internal memory.
@@ -35,10 +37,29 @@ pub enum Area {
     Display,
     Lock,
     Pins,
+    /// The beacon that makes the device easy to find.
+    Find,
     /// The screen, as data.
     Screen,
     Tags,
     Signals,
+    /// Who is let in.
+    Connection,
+    /// The key to log in on a computer.
+    Login,
+    /// How the device works: its settings, its alarms, its battery.
+    Settings,
+    /// The SD card as a whole, but for deleting it.
+    Card,
+    /// Being the keyboard of a computer.
+    Typing,
+    /// What is inside, and a test for each part of the device.
+    Diagnostics,
+    Look,
+    /// What the person has at hand: favorites, the menu, the arrows, the dolphin and the notices.
+    Home,
+    /// The device as the keyboard and the mouse of a computer.
+    Computer,
     Infrared,
 }
 
@@ -158,9 +179,112 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::ScreenLook(_) | Request::ScreenImage | Request::ScreenChoose(_) | Request::ScreenPress(_) => {
             Area::Screen
         }
-        Request::TagRead(_) => Area::Tags,
-        Request::SignalSend(_) => Area::Signals,
+        Request::TagRead(_)
+        | Request::TagFacts(_)
+        | Request::TagSave(_)
+        | Request::TagEdit(_)
+        | Request::TagContents(_)
+        | Request::TagUse(_)
+        | Request::TagCopy(_)
+        | Request::IbuttonKinds
+        | Request::IbuttonSearch(_) => Area::Tags,
+        Request::SignalSend(_)
+        | Request::SubghzListen(_)
+        | Request::SubghzFacts(_)
+        | Request::SubghzSave(_)
+        | Request::SubghzEdit(_)
+        | Request::SubghzRecord(_)
+        | Request::SubghzDecode(_)
+        | Request::SubghzFrequencies(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
+        Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
+        Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,
+        Request::LoginRead | Request::LoginOpen => Area::Login,
+        Request::SettingsList(_) | Request::SettingsGet(_) | Request::SettingsSet(_) => Area::Settings,
+        Request::AlarmList | Request::AlarmSave(_) | Request::AlarmDelete(_) | Request::AlarmAnswer(_) => {
+            Area::Settings
+        }
+        Request::BatteryRead => Area::Settings,
+        Request::CardRead | Request::CardRelease | Request::CardUse | Request::CardMeasure => Area::Card,
+        Request::DeviceOff => Area::Power,
+        Request::DeviceReset | Request::DeviceWipe => Area::FactoryReset,
+        Request::UpdateList(_) | Request::UpdateCheck(_) | Request::UpdateInstall(_) => Area::Update,
+        Request::UpdateRepair(_) | Request::UpdateLast => Area::Update,
+        Request::SettingsSave(_) | Request::SettingsRestore(_) => Area::Backup,
+        Request::DeviceRecovery => Area::Power,
+        Request::FindRead | Request::FindStart | Request::FindStop | Request::FindSave(_) => Area::Find,
+        Request::PinsLook
+        | Request::PinsSet(_)
+        | Request::PinsPower(_)
+        | Request::PinsWatch(_)
+        | Request::SerialOpen(_)
+        | Request::ChipsFind
+        | Request::ChipsRead(_)
+        | Request::ChipsWrite(_)
+        | Request::SfpRead
+        | Request::DoorRead
+        | Request::ModulesLook => Area::Pins,
+        Request::BadusbCheck(_) | Request::BadusbType(_) | Request::BadusbLayouts => Area::Typing,
+        Request::RegistersRead(_)
+        | Request::MemoryRead
+        | Request::TasksRead(_)
+        | Request::LogRead(_)
+        | Request::LightSet(_)
+        | Request::VibrationSet(_)
+        | Request::SoundPlay(_)
+        | Request::KeysFollow(_)
+        | Request::DisplayTest(_)
+        | Request::RadioListen(_)
+        | Request::RadioSend(_)
+        | Request::InfraredTest
+        | Request::FieldSet(_)
+        | Request::UsbLook
+        | Request::UsbSet(_)
+        | Request::CardFollow(_) => Area::Diagnostics,
+        Request::FileFind(_)
+        | Request::FileTree(_)
+        | Request::FileCopy(_)
+        | Request::FileMove(_)
+        | Request::FileUnpack(_)
+        | Request::FileDelete(_)
+        | Request::TrashList(_)
+        | Request::TrashRestore(_)
+        | Request::TrashEmpty(_) => Area::Files,
+        Request::LookThemes(_) | Request::LookCheck(_) | Request::LookUse(_) => Area::Look,
+        Request::FavoritesList(_)
+        | Request::FavoritesAdd(_)
+        | Request::FavoritesMove(_)
+        | Request::FavoritesRemove(_)
+        | Request::MenuList(_)
+        | Request::MenuAdd(_)
+        | Request::MenuMove(_)
+        | Request::MenuRemove(_)
+        | Request::MenuReset(_)
+        | Request::ArrowsList
+        | Request::ArrowsSet(_)
+        | Request::ArrowsReset
+        | Request::HomeOpen(_)
+        | Request::DolphinRead
+        | Request::DolphinSet(_)
+        | Request::DolphinGoUp
+        | Request::NoticeList
+        | Request::CrashList(_)
+        | Request::CrashRead(_)
+        | Request::CrashDelete(_) => Area::Home,
+        Request::AppList(_)
+        | Request::AppFind(_)
+        | Request::AppStart(_)
+        | Request::AppStatus
+        | Request::AppExit
+        | Request::AppSignal(_) => Area::Apps,
+        Request::LockRead | Request::LockNow(_) | Request::LockOpen => Area::Lock,
+        Request::ComputerConnect(_)
+        | Request::ComputerPress(_)
+        | Request::ComputerType(_)
+        | Request::ComputerPoint(_)
+        | Request::ComputerClick(_)
+        | Request::ComputerKeepAwake(_)
+        | Request::MeetingPress(_) => Area::Computer,
         Request::InfraredFacts(_)
         | Request::InfraredSend(_)
         | Request::InfraredTry(_)

@@ -14,7 +14,7 @@ use oxiflipper_infrared::{
 use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Pins, Saving, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Pulse, Repeat};
 use oxiflipper_storage::{Error, File, Place as Entries, Stamp};
-use oxiflipper_ui::{Choice, Ending};
+use oxiflipper_ui::{Choice, Ending, card_code};
 
 use crate::{
     ASSETS, FOLDER, Found, HearAs, Hearing, Held, Looks, REMOTE, Reason, Trouble,
@@ -50,6 +50,8 @@ pub struct Ports<'p> {
 pub(crate) enum Failure {
     Stopped,
     Trouble(Trouble),
+    /// The card did not do it.
+    Card(Error),
 }
 
 pub(crate) type Result<T> = core::result::Result<T, Failure>;
@@ -68,12 +70,7 @@ impl From<oxiflipper_files::Error> for Failure {
 
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
-        Self::from(match error {
-            Error::Gone => Reason::NoCard,
-            Error::Full | Error::FolderFull => Reason::Full,
-            Error::NotFound => Reason::Gone,
-            _ => Reason::NotRead,
-        })
+        Self::Card(error)
     }
 }
 
@@ -160,6 +157,7 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
             }
             Ending::Failed(code)
         }
+        Ok(Err(Failure::Card(error))) => Ending::Failed(card_code(error)),
     }
 }
 
@@ -1123,7 +1121,7 @@ async fn is_free(files: &mut Files<'_>, path: &str, tell: &Tell<'_, Found>) -> R
     for tried in 1_u32.. {
         // The names before this one are taken.
         let left = Cell::new(tried);
-        let free = free_name(stem, |_| left.replace(left.get().saturating_sub(1)) > 0).ok_or(Reason::Full)?;
+        let free = free_name(stem, |_| left.replace(left.get().saturating_sub(1)) > 0).ok_or(Reason::Taken)?;
         let path = Line::from_format(format_args!("{FOLDER}/{}{REMOTE}", free.as_str()));
         if !is_there(files, path.as_str()).await? {
             tell.fact(Found::Free(free)).await;

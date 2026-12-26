@@ -7,7 +7,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_infrared::Message;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Around, Change, Choice, Errand, Language, Route, Step, Target, Thing};
+use oxiflipper_ui::{
+    Around, CardTrouble, Change, Choice, Errand, Language, Route, Step, Target, Thing, Title, words::common,
+};
 
 use crate::{
     ASSETS, FOLDER, Infrared, Looks, Options, REMOTE, Reason, SendFrom, Trouble,
@@ -227,7 +229,7 @@ impl Infrared {
     pub fn back(&mut self) -> Step {
         let is_learned = matches!(self.keys, Keys::Learned(_));
         let goal = match &self.screen {
-            Screen::Root { .. } | Screen::Sending { .. } | Screen::Sent | Screen::Asked(_) => Goal::Leave,
+            Screen::Root { .. } | Screen::Sending { .. } | Screen::Sent { .. } | Screen::Asked(_) => Goal::Leave,
             Screen::Kinds { .. } => self.out(1),
             Screen::Universal { .. } => self.out(2),
             Screen::Options { .. } => self.out(3),
@@ -291,7 +293,7 @@ impl Infrared {
     }
 
     /// Out of what went on, to where nothing begins by itself.
-    pub fn stopped(&mut self) -> Step {
+    pub fn cut_short(&mut self) -> Step {
         if let (Screen::Learn { .. }, Keys::Learned(learned)) = (&self.screen, &self.keys)
             && learned.purpose() != Purpose::New
         {
@@ -591,7 +593,7 @@ impl Infrared {
             | Screen::Trying { .. }
             | Screen::NoneWorked { .. }
             | Screen::Sending { .. }
-            | Screen::Sent
+            | Screen::Sent { .. }
             | Screen::Asked(_)
             | Screen::Problem { .. } => return Change::Stay.into(),
         }
@@ -831,7 +833,7 @@ impl Infrared {
             | Screen::Opening { .. }
             | Screen::KeyDetails { .. }
             | Screen::Sending { .. }
-            | Screen::Sent
+            | Screen::Sent { .. }
             | Screen::Asked(_)
             | Screen::Why { .. } => Change::Stay.into(),
         }
@@ -864,6 +866,12 @@ impl Infrared {
                     Screen::Library { selected } => Goal::Library(*selected),
                     _ => Goal::Edit(4),
                 };
+                // Here it is the list that is full.
+                if code != ProblemCode::Full
+                    && let Some(step) = self.card(code)
+                {
+                    return step;
+                }
                 let (heading, trouble) = match code {
                     ProblemCode::Full => (words::TOO_MANY_FAVORITES, Reason::Unsaid),
                     code => (words::NOTHING_CHANGED, Reason::of(code)),
@@ -963,7 +971,7 @@ impl Infrared {
                 let called = learned.typed(wanted);
                 learned.call(at, called.unwrap_or(Called::Own));
                 let next = learned.next();
-                let wrong = called.is_none().then_some(words::NOT_ALL);
+                let wrong = called.is_none().then_some(common::NOT_ALL);
                 self.opened(Screen::Learn { selected: next, sent: Sent::Nothing, wrong })
             }
             (Naming::Key(at), _) => self.opened(Screen::Writing(Write::Rename { at }, name.clone())),
@@ -1114,7 +1122,7 @@ impl Infrared {
             Screen::Learn { sent: Sent::Nothing, .. } if self.most.is_some() => {
                 self.opened(Screen::Learned { selected: 0 })
             }
-            Screen::Sending { .. } => self.opened(Screen::Sent),
+            Screen::Sending { .. } => self.opened(Screen::Sent { is_stopped: false }),
             Screen::Options { selected, is_looking: true } if self.has_module == Some(true) => {
                 let (heading, body) = (words::MODULE_THERE, oxiflipper_ui::Both("", ""));
                 let then = Goal::Options(*selected);
@@ -1167,8 +1175,19 @@ impl Infrared {
         self.opened(Screen::Done { heading, body, then })
     }
 
+    /// The screen that all areas share, when the card is why something failed. What is open stays under it.
+    fn card(&self, code: ProblemCode) -> Option<Step> {
+        let trouble = CardTrouble::of(code)?;
+        Some(Step::Card(match self.library() {
+            Some(library) => trouble.titled(Title::Ours(library.words)),
+            None if self.path.as_str().is_empty() => trouble,
+            None => trouble.titled(Title::Theirs(Line::of(self.stem()))),
+        }))
+    }
+
     /// A work did not come to its end. The person goes back to where nothing is lost.
-    pub fn fail(&mut self, work: &Work, trouble: Trouble) -> Step {
+    pub fn fail(&mut self, work: &Work, code: ProblemCode) -> Step {
+        let trouble = self.trouble.take().unwrap_or(Reason::of(code).into());
         if let Screen::Root { waits: waits @ None, .. } = &mut self.screen {
             *waits = Some(false);
             return Change::Moved.into();
@@ -1176,6 +1195,13 @@ impl Infrared {
         if let Screen::Naming { is_looked_up, .. } = &mut self.screen {
             *is_looked_up = true;
             return Change::Stay.into();
+        }
+        if let Screen::Pad { .. } | Screen::Climate { .. } | Screen::Keys { .. } = &self.screen {
+            // Nothing says that it was sent.
+            self.used.button = None;
+        }
+        if let Some(step) = self.card(code) {
+            return step;
         }
         let (words, before) = match &self.screen {
             Screen::Opening { .. } if self.library().is_some() && trouble.reason == Reason::Gone => {
@@ -1191,14 +1217,14 @@ impl Infrared {
                     Write::Delete { .. } => words::NOT_DELETED,
                     Write::Rename { .. } | Write::Move { .. } | Write::Carrier { .. } => words::NOTHING_CHANGED,
                 };
-                let (before, again) = (self.before(*write), Some((*write, name.clone())));
+                // Of what is known now it would go wrong again.
+                let is_unsaid = trouble.reason == Reason::Unsaid;
+                let (before, again) = (self.before(*write), is_unsaid.then(|| (*write, name.clone())));
                 return self.opened(Screen::Problem { heading: Heading::Words(heading), trouble, before, again });
             }
             Screen::Pad { .. } | Screen::Climate { .. } | Screen::Keys { .. } => {
                 let before =
                     if let Screen::Keys { selected, .. } = &self.screen { Goal::Keys(*selected) } else { Goal::Remote };
-                // Nothing says that it was sent.
-                self.used.button = None;
                 (words::NOT_SENT, before)
             }
             Screen::Key { at, .. } => (words::NOT_SENT, Goal::Key(*at)),
@@ -1207,7 +1233,11 @@ impl Infrared {
             Screen::Tried { at, number, .. } => (words::NOT_SENT, Goal::Tried { at: *at, number: *number }),
             Screen::Sending { .. } => (words::NOT_SENT, Goal::Leave),
             Screen::Asked(Asked::List { .. } | Asked::Libraries { .. }) => (words::NOT_READ, Goal::Leave),
-            Screen::Asked(Asked::Add) => (words::NOT_SAVED, Goal::Leave),
+            Screen::Asked(Asked::Add) => {
+                // The program still has it.
+                self.keys = Keys::Learned(Learned::new(Kind::Any));
+                (words::NOT_SAVED, Goal::Leave)
+            }
             Screen::Asked(Asked::Edit(..)) => (words::NOTHING_CHANGED, Goal::Leave),
             _ => return Change::Stay.into(),
         };

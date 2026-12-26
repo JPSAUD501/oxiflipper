@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
     Ticket,
@@ -376,6 +376,8 @@ impl Flipper {
                 read: job.told,
                 total: job.parts,
                 missing: &[],
+                is_wrong: false,
+                count: 1,
             }),
             Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
         };
@@ -404,7 +406,7 @@ fn shell() -> Shell<System> {
     let mut settings = Settings { sound: Some(false), ..Settings::default() };
     settings.lock.after = LockAfter::Never;
     let mut shell = Shell::new(System::default(), settings);
-    shell.condition = Some(Condition { time: Line::from_format(format_args!("12:00")), battery: 87, charging: false });
+    shell.condition = Some(Condition { time: Text::of("12:00"), battery: Some(87), ..Condition::default() });
     shell
 }
 
@@ -501,7 +503,7 @@ impl Answer {
             }
             Content::Unsupported => {
                 let (code, retry) = (ProblemCode::Unsupported, ProblemRetry::Never);
-                return link.reply(ticket, Reply::Problem(Problem { code, retry, job: 0 }));
+                return link.reply(ticket, Reply::Problem(Problem { code, retry, ..Problem::default() }));
             }
         };
         link.say(ticket, self.status, content, self.has_more)

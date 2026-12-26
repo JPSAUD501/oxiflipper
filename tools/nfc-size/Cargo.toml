@@ -1,0 +1,32 @@
+[package]
+name = "nfc-size"
+description = "Calls all of the base of NFC, to measure the flash and the memory that it takes on the chip"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+oxiflipper-nfc = { path = "../../protocols/nfc" }
+
+# Each leaves something out, to see what it takes.
+[features]
+default = ["a", "blocks-a", "b", "blocks-b", "cards", "files"]
+a = []
+blocks-a = ["a"]
+b = []
+blocks-b = ["b"]
+cards = []
+files = []
+# What each family more takes, before it has anything of its own.
+reader-again = []
+card-again = []
+
+# As the firmware is built.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]

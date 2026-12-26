@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_golden::Case;
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
 use crate::Book;
-use crate::oracle::Oracle;
 
 /// What Momentum asks of the radio stack, one line each.
 #[derive(Deserialize)]

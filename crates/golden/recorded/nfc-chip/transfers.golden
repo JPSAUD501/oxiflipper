@@ -1,0 +1,1877 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[start]
+supply: 200
+do: init
+spi: C1
+spi: 0104
+spi: 7F gives 2A
+spi: 56 gives 00000000
+spi: 5A gives 00000000
+spi: 16FFFFFFFF
+spi: FC44 gives 00
+spi: FC0410
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 6C gives 00
+spi: 16FF7FFFFF
+spi: DF
+spi: 56 gives FF7FFFFF
+spi: 5A gives 00800000
+spi: 16FFFFFFFF
+spi: 65 gives C8
+spi: 41 gives 04
+spi: 40 gives 00
+spi: 0007
+spi: 41 gives 04
+spi: 68 gives 70
+spi: FB6A gives 00
+spi: FB2A80
+spi: 6A gives 33
+spi: 2A13
+spi: 6A gives 13
+spi: 2A11
+spi: 6B gives 33
+spi: 2B03
+spi: 6B gives 03
+spi: 2B00
+spi: FB68 gives 10
+spi: FB2830
+spi: FB68 gives 30
+spi: 48 gives 00
+spi: 0850
+spi: 69 gives 70
+spi: 290F
+spi: FB45 gives 00
+spi: FB0540
+spi: 66 gives 00
+spi: 2682
+spi: 67 gives 00
+spi: 2782
+spi: 42 gives 80
+spi: 0283
+spi: 6C gives 00
+spi: 6C gives 00
+spi: 2C80
+spi: 6C gives 80
+spi: 2C00
+spi: D6
+spi: C2
+spi: 42 gives 83
+spi: 0200
+
+[start on a low battery]
+supply: 153
+do: init
+spi: C1
+spi: 0104
+spi: 7F gives 2A
+spi: 56 gives 00000000
+spi: 5A gives 00000000
+spi: 16FFFFFFFF
+spi: FC44 gives 00
+spi: FC0410
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 6C gives 00
+spi: 16FF7FFFFF
+spi: DF
+spi: 56 gives FF7FFFFF
+spi: 5A gives 00800000
+spi: 16FFFFFFFF
+spi: 65 gives 99
+spi: 41 gives 04
+spi: 0184
+spi: 40 gives 00
+spi: 0007
+spi: 41 gives 84
+spi: 68 gives 70
+spi: FB6A gives 00
+spi: FB2A80
+spi: 6A gives 33
+spi: 2A13
+spi: 6A gives 13
+spi: 2A11
+spi: 6B gives 33
+spi: 2B03
+spi: 6B gives 03
+spi: 2B00
+spi: FB68 gives 10
+spi: FB2830
+spi: FB68 gives 30
+spi: 48 gives 00
+spi: 0850
+spi: 69 gives 70
+spi: 290F
+spi: FB45 gives 00
+spi: FB0540
+spi: 66 gives 00
+spi: 2682
+spi: 67 gives 00
+spi: 2782
+spi: 42 gives 80
+spi: 0283
+spi: 6C gives 00
+spi: 6C gives 00
+spi: 2C80
+spi: 6C gives 80
+spi: 2C00
+spi: D6
+spi: C2
+spi: 42 gives 83
+spi: 0200
+
+[start on 3.6 V]
+supply: 154
+do: init
+spi: C1
+spi: 0104
+spi: 7F gives 2A
+spi: 56 gives 00000000
+spi: 5A gives 00000000
+spi: 16FFFFFFFF
+spi: FC44 gives 00
+spi: FC0410
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 6C gives 00
+spi: 16FF7FFFFF
+spi: DF
+spi: 56 gives FF7FFFFF
+spi: 5A gives 00800000
+spi: 16FFFFFFFF
+spi: 65 gives 9A
+spi: 41 gives 04
+spi: 40 gives 00
+spi: 0007
+spi: 41 gives 04
+spi: 68 gives 70
+spi: FB6A gives 00
+spi: FB2A80
+spi: 6A gives 33
+spi: 2A13
+spi: 6A gives 13
+spi: 2A11
+spi: 6B gives 33
+spi: 2B03
+spi: 6B gives 03
+spi: 2B00
+spi: FB68 gives 10
+spi: FB2830
+spi: FB68 gives 30
+spi: 48 gives 00
+spi: 0850
+spi: 69 gives 70
+spi: 290F
+spi: FB45 gives 00
+spi: FB0540
+spi: 66 gives 00
+spi: 2682
+spi: 67 gives 00
+spi: 2782
+spi: 42 gives 80
+spi: 0283
+spi: 6C gives 00
+spi: 6C gives 00
+spi: 2C80
+spi: 6C gives 80
+spi: 2C00
+spi: D6
+spi: C2
+spi: 42 gives 83
+spi: 0200
+
+[a reader of type A wakes a card]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: wupa
+spi: 4A gives 00
+spi: 0A80
+spi: 45 gives 00
+spi: 2300
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: C7
+do: hear=0400
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 0400
+heard: 0400/16
+
+[a reader of type A wakes a new card]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: reqa
+spi: 4A gives 00
+spi: 0A80
+spi: 45 gives 00
+spi: 2300
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: C6
+do: hear=0400
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 0400
+heard: 0400/16
+
+[a reader of type A asks for a number]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask-number=9320
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2310
+spi: 2200
+spi: 809320
+spi: C5
+do: hear=DEADBEEF22
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0500
+spi: 9F gives DEADBEEF22
+heard: DEADBEEF22/40
+
+[a reader of type A asks]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=3000
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2310
+spi: 2200
+spi: 803000
+spi: C5
+do: hear=04112233
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0400
+spi: 9F gives 04112233
+heard: 04112233/32
+
+[a reader of type A hears a few bits]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=3000
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2310
+spi: 2200
+spi: 803000
+spi: C5
+do: hear=0A/4
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0108
+spi: 9F gives 0A
+heard: 0A/4
+
+[a reader of type A asks a lot]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2300
+spi: 2208
+spi: 805A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
+spi: C5
+do: hear=5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0040
+spi: 9F gives 5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
+heard: 5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A/2048
+
+[a reader of type A with a parity of its own]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask-own=C000014702/36
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 05C0
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2324
+spi: 2200
+spi: 80C000014702
+spi: C5
+do: hear=0B1613/18
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0304
+spi: 9F gives 0B1613
+heard: 0B1613/18
+
+[a reader of type B asks]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=b
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 0314
+spi: 68 gives 70
+spi: 2850
+spi: FB68 gives 30
+spi: 46 gives 00
+spi: 47 gives 00
+spi: 0B04
+spi: 0C3F
+spi: 0D00
+spi: 0E00
+spi: FB0C1B
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=050008
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2318
+spi: 2200
+spi: 80050008
+spi: C5
+do: hear=5011223344
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0500
+spi: 9F gives 5011223344
+heard: 5011223344/40
+
+[a reader of FeliCa asks]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=f
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 031C
+spi: 68 gives 70
+spi: 2850
+spi: FB68 gives 30
+spi: 44 gives 00
+spi: 0411
+spi: 0B13
+spi: FB0C58
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=0600FFFF0000
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2330
+spi: 2200
+spi: 800600FFFF0000
+spi: C5
+do: hear=1201
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 1201
+heard: 1201/16
+
+[a reader of ISO15693 asks]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=v
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 0370
+spi: 0938
+spi: FB68 gives 30
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=260100F60A
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 23B0
+spi: 2200
+spi: 8021200820020802020202020202200880802020020204
+spi: C5
+
+[a reader of ISO15693 asks 31 bytes]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=v
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 0370
+spi: 0938
+spi: FB68 gives 30
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B1B
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 23F0
+spi: 2203
+spi: 80218020080280200802802008028020080280200802802008028020080280200802802008028020080280200802802008028020080280200802802008028020080280200802802008028020080280200802802008028020080280200802802008028020080280200802802008028020080280200802802008028020080204
+spi: C5
+
+[a reader of ISO15693 hears an answer]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=v
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 0370
+spi: 0938
+spi: FB68 gives 30
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=2601
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2350
+spi: 2200
+spi: 8021200820020802020204
+spi: C5
+do: hear=B7AACAAAAA2CB50300
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0900
+spi: 9F gives B7AACAAAAA2CB50300
+heard: 0001E4/24
+
+[a reader of ISO15693 hears an answer that ends with the last byte]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=v
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 0370
+spi: 0938
+spi: FB68 gives 30
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=2601
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2350
+spi: 2200
+spi: 8021200820020802020204
+spi: C5
+do: hear=B7AACAAAAA2CB503
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0800
+spi: 9F gives B7AACAAAAA2CB503
+heard: 0001E4/24
+
+[a reader of ISO15693 hears only the start of one]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=v
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 0370
+spi: 0938
+spi: FB68 gives 30
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=2601
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2350
+spi: 2200
+spi: 8021200820020802020204
+spi: C5
+do: hear=17
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0100
+spi: 9F gives 17
+error: 6
+
+[a reader of ISO15693 hears nothing of sense]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=v
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 0370
+spi: 0938
+spi: FB68 gives 30
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=2601
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2350
+spi: 2200
+spi: 8021200820020802020204
+spi: C5
+do: hear=00FF
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 00FF
+error: 7
+
+[a reader of ISO15693 hears cards that answer together]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=v
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 0370
+spi: 0938
+spi: FB68 gives 30
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=2601
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2350
+spi: 2200
+spi: 8021200820020802020204
+spi: C5
+do: hear=B7FF0F
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0300
+spi: 9F gives B7FF0F
+error: 7
+
+[a reader goes on with another technology]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=3000
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2310
+spi: 2200
+spi: 803000
+spi: C5
+do: reset
+spi: C2
+spi: 45 gives 00
+spi: 0308
+spi: 0900
+spi: 4A gives 00
+spi: 44 gives 00
+spi: 0B00
+spi: 0C2C
+spi: FB0C93
+spi: FB0D00
+do: reader=b
+spi: 42 gives CB
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: 0314
+spi: 68 gives 70
+spi: 2850
+spi: FB68 gives 30
+spi: 46 gives 00
+spi: 47 gives 00
+spi: 0B04
+spi: 0C3F
+spi: 0D00
+spi: 0E00
+spi: FB0C1B
+spi: FB0D00
+do: field
+spi: 42 gives CB
+do: ask=050008
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives 87BF0FFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2318
+spi: 2200
+spi: 80050008
+spi: C5
+
+[a reader is done]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask=3000
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2310
+spi: 2200
+spi: 803000
+spi: C5
+do: reset
+spi: C2
+spi: 45 gives 00
+spi: 0308
+spi: 0900
+spi: 4A gives 00
+spi: 44 gives 00
+spi: 0B00
+spi: 0C2C
+spi: FB0C93
+spi: FB0D00
+do: rest
+spi: C2
+spi: 42 gives CB
+spi: 0200
+
+[a card of type A with 4 bytes]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=a
+spi: 02C3
+spi: 0388
+spi: 085C
+spi: 0F02
+spi: C2
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687A70FFC
+spi: 48 gives 5C
+spi: CD
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: be-a=DEADBEEF:0400:08
+spi: 4A gives 00
+spi: A0DEADBEEF0000000000000400080808
+do: chosen
+spi: 56 gives 87A70FFC
+spi: 5A gives 00000001
+spi: 48 gives 5C
+spi: 085D
+do: hear=3000
+spi: 56 gives 87A70FFC
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 3000
+heard: 3000/16
+do: answer=0102
+spi: DB
+spi: 2310
+spi: 2200
+spi: 800102
+spi: C5
+spi: 56 gives 87A70FFC
+spi: 5A gives 08000000
+
+[a card of type A with 7 bytes]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=a
+spi: 02C3
+spi: 0388
+spi: 085C
+spi: 0F02
+spi: C2
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687A70FFC
+spi: 48 gives 5C
+spi: CD
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: be-a=04112233445580:4400:20
+spi: 4A gives 00
+spi: 0A10
+spi: A0041122334455800000004400042020
+do: chosen
+spi: 56 gives 87A70FFC
+spi: 5A gives 00000001
+spi: 48 gives 5C
+spi: 085D
+do: hear=E080
+spi: 56 gives 87A70FFC
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives E080
+heard: E080/16
+do: answer=0578
+spi: DB
+spi: 2310
+spi: 2200
+spi: 800578
+spi: C5
+spi: 56 gives 87A70FFC
+spi: 5A gives 08000000
+
+[a card of type A answers a few bits]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=a
+spi: 02C3
+spi: 0388
+spi: 085C
+spi: 0F02
+spi: C2
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687A70FFC
+spi: 48 gives 5C
+spi: CD
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: be-a=DEADBEEF:0400:08
+spi: 4A gives 00
+spi: A0DEADBEEF0000000000000400080808
+do: chosen
+spi: 56 gives 87A70FFC
+spi: 5A gives 00000001
+spi: 48 gives 5C
+spi: 085D
+do: hear=3000
+spi: 56 gives 87A70FFC
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 3000
+heard: 3000/16
+do: answer=0A/4
+spi: DB
+spi: 2304
+spi: 2200
+spi: 800A
+spi: C5
+spi: 56 gives 87A70FFC
+spi: 5A gives 08000000
+
+[a card of type A with a parity of its own]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=a
+spi: 02C3
+spi: 0388
+spi: 085C
+spi: 0F02
+spi: C2
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687A70FFC
+spi: 48 gives 5C
+spi: CD
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: chosen
+spi: 56 gives 87A70FFC
+spi: 5A gives 00000001
+spi: 48 gives 5C
+spi: 085D
+do: hear=3000
+spi: 56 gives 87A70FFC
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 3000
+heard: 3000/16
+do: answer-own=0123456789:15
+spi: DC
+ticks: 38 -38 37 -340 -642 -339 -37 / 01210123012101240121010501210105012101050121010501210105012101050121010601210123012101230121012401210105012101050121010601210124012101050121010501210106012101240121010601210124012101050121010501210106012101240121010601210123012101230121012301210124012101050121010601210123012101240121010501210106012101240121010501210106012101240121010501210105012101060121012301210123
+spi: D1
+
+[a card of type A answers a few bits by itself]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=a
+spi: 02C3
+spi: 0388
+spi: 085C
+spi: 0F02
+spi: C2
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687A70FFC
+spi: 48 gives 5C
+spi: CD
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: chosen
+spi: 56 gives 87A70FFC
+spi: 5A gives 00000001
+spi: 48 gives 5C
+spi: 085D
+do: hear=3000
+spi: 56 gives 87A70FFC
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 3000
+heard: 3000/16
+do: answer-own=0A/4:00
+spi: DC
+ticks: 38 -38 37 -642 -37 -340 / 0121012301210104012101230121010401210125
+spi: D1
+
+[a card of type A sleeps]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=a
+spi: 02C3
+spi: 0388
+spi: 085C
+spi: 0F02
+spi: C2
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687A70FFC
+spi: 48 gives 5C
+spi: CD
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: be-a=DEADBEEF:0400:08
+spi: 4A gives 00
+spi: A0DEADBEEF0000000000000400080808
+do: chosen
+spi: 56 gives 87A70FFC
+spi: 5A gives 00000001
+spi: 48 gives 5C
+spi: 085D
+do: hear=5000
+spi: 56 gives 87A70FFC
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 5000
+heard: 5000/16
+do: sleep
+spi: 48 gives 5D
+spi: 085C
+spi: C2
+spi: CE
+
+[a card of type A is idle]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=a
+spi: 02C3
+spi: 0388
+spi: 085C
+spi: 0F02
+spi: C2
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687A70FFC
+spi: 48 gives 5C
+spi: CD
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: be-a=DEADBEEF:0400:08
+spi: 4A gives 00
+spi: A0DEADBEEF0000000000000400080808
+do: chosen
+spi: 56 gives 87A70FFC
+spi: 5A gives 00000001
+spi: 48 gives 5C
+spi: 085D
+do: hear=52/7
+spi: 56 gives 87A70FFC
+spi: 5A gives 30000000
+spi: 5E gives 010E
+spi: 9F gives 52
+heard: 52/7
+do: idle
+spi: 48 gives 5D
+spi: 085C
+spi: C2
+spi: CD
+
+[a card of FeliCa]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=f
+spi: C1
+spi: 02C3
+spi: 03A4
+spi: 44 gives 00
+spi: 0411
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: 28F0
+spi: FB0C54
+spi: FB0D00
+spi: 0F02
+spi: C2
+spi: 56 gives 00000000
+spi: 5A gives 00000000
+spi: 0829
+spi: 1687A70FFC
+spi: CD
+do: be-f=12FC01020304050607081112131415161718
+spi: A812FC01010203040506070811121314151617180083
+do: hear=1006
+spi: 56 gives 87A70FFC
+spi: 5A gives 30000000
+spi: 5E gives 0200
+spi: 9F gives 1006
+heard: 1006/16
+do: answer=0C07
+spi: DB
+spi: 2310
+spi: 2200
+spi: 800C07
+spi: C5
+
+[a card of ISO15693]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=v
+spi: 43 gives 08
+spi: 42 gives 83
+spi: 02C3
+spi: 43 gives 08
+spi: 0388
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+spi: DC
+do: hear=2120082002080202028020080204
+heard: 26011B/24
+do: answer=0001E4
+ticks: 76 -75 -76 75 -1285 -1284 -2493 / (01)6 0(23)5 2(01)6 0(23)5 4(32)5 (01)9 0235(01)6 0235(01)6 0235(01)6 0235(01)6 0235(01)6 0235(01)6 0235(01)6 0236(32)4 (01)10 0235(01)6 0235(01)6 0235(01)6 0235(01)6 0235(01)6 0235(01)6 0235(01)6 0235(01)6 0236(32)4 (01)10 0235(01)6 0236(32)4 01010105(32)4 01010105(32)4 (01)10 023501010(23)6 2(01)5 0(23)6 2010101
+
+[a card of ISO15693 answers with a start]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=v
+spi: 43 gives 08
+spi: 42 gives 83
+spi: 02C3
+spi: 43 gives 08
+spi: 0388
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+spi: DC
+do: hear=01
+heard: /0
+do: start-only
+ticks: 76 -75 -76 75 -1285 / (01)6 0(23)5 2(01)6 0(23)5 4(32)5 010101
+
+[a card of ISO15693 hears 1 and 1, one of 256]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=v
+spi: 43 gives 08
+spi: 42 gives 83
+spi: 02C3
+spi: 43 gives 08
+spi: 0388
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+spi: DC
+do: hear=81080000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004
+heard: nothing
+
+[a card of ISO15693 hears 38 and 1, one of 256]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=v
+spi: 43 gives 08
+spi: 42 gives 83
+spi: 02C3
+spi: 43 gives 08
+spi: 0388
+spi: 0B13
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C13
+spi: FB0D01
+spi: DC
+do: hear=81000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004
+heard: nothing
+
+[a card is done]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: card=a
+spi: 02C3
+spi: 0388
+spi: 085C
+spi: 0F02
+spi: C2
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687A70FFC
+spi: 48 gives 5C
+spi: CD
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: be-a=DEADBEEF:0400:08
+spi: 4A gives 00
+spi: A0DEADBEEF0000000000000400080808
+do: reset
+spi: C2
+spi: 0308
+spi: 0900
+spi: 4A gives 00
+spi: 44 gives 00
+spi: 0B00
+spi: 0C2C
+spi: FB0C93
+spi: FB0D00
+do: rest
+spi: C2
+spi: 42 gives C3
+spi: 0200
+
+[a field of somebody else]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: watch
+spi: 0283
+spi: 0388
+
+[a field of somebody else, and done]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: watch
+spi: 0283
+spi: 0388
+do: unwatch
+spi: 42 gives 83
+spi: 0200

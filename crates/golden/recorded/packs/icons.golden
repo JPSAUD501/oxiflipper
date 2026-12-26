@@ -1,0 +1,14 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[both]
+file: still.bmx 0A0000000A00000000FE03FC03F803F003E003C0038003000300020000
+file: moving/meta 0A0000000A0000000400000002000000
+file: moving/frame_00.bm 00FE03FC03F803F003E003C0038003000300020000
+file: moving/frame_01.bm 00FE03FC03F803F003E003C0038003000300020000
+still: 10 10 0 1
+moving: 10 10 4 2
+
+[one picture is missing]
+file: moving/meta 0A0000000A0000000400000002000000
+file: moving/frame_00.bm 00FE03FC03F803F003E003C0038003000300020000

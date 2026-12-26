@@ -14,7 +14,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Language, Nature, Pick,
-    Returned, Route, Says, Shown, Sight, Spot, Step, Title, To as Opens, Told, options,
+    Returned, Route, Says, Shown, Sight, Spot, Step, Title, To as Opens, Told, options, words::common,
 };
 
 mod act;
@@ -236,7 +236,9 @@ impl Area for Infrared {
             | Screen::Tried { is_sending: true, .. }
             | Screen::Pad { pressed: Some(Pressed { is_held: true, .. }), .. } => Says::SendingWhileHeld,
             Screen::Learn { .. } => Says::Signal(Signal::Working),
-            Screen::Learned { .. } | Screen::Sent | Screen::Done { .. } => Says::Signal(Signal::Done),
+            Screen::Learned { .. } | Screen::Sent { is_stopped: false } | Screen::Done { .. } => {
+                Says::Signal(Signal::Done)
+            }
             Screen::Sending { .. } | Screen::Trying { .. } => Says::Signal(Signal::Sending),
             Screen::NoneWorked { .. } => Says::Signal(Signal::Attention),
             Screen::Problem { .. } if self.is_library_missing() => Says::Signal(Signal::Attention),
@@ -248,7 +250,9 @@ impl Area for Infrared {
             | Screen::Climate { pressed: Some(_), .. } => Some(End::Mark(200)),
             Screen::Keys { sent: Sent::Done, .. } => Some(End::Mark(600)),
             Screen::Learn { wrong: Some(_), .. } => Some(End::Mark(2000)),
-            Screen::Sent | Screen::Done { .. } => Some(End::Screen(1000)),
+            Screen::Sent { is_stopped: false } | Screen::Done { .. } => Some(End::Screen(1000)),
+            // It has a number to read.
+            Screen::Sent { is_stopped: true } => Some(End::Screen(3000)),
             _ => None,
         };
         let is_awaited = matches!(
@@ -275,7 +279,7 @@ impl Area for Infrared {
             Screen::Climate { pressed, .. } => *pressed = None,
             Screen::Learn { wrong, .. } => *wrong = None,
             Screen::Keys { sent, .. } => *sent = Sent::Nothing,
-            Screen::Sent | Screen::Done { then: Goal::Leave, .. } => return Step::Leave,
+            Screen::Sent { .. } | Screen::Done { then: Goal::Leave, .. } => return Step::Leave,
             Screen::Done { then, .. } => {
                 let then = *then;
                 return self.reopen(then);
@@ -301,9 +305,22 @@ impl Area for Infrared {
                 self.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
             }
-            _ => return self.stopped(),
+            Screen::Sending { .. } => {
+                self.screen = Screen::Sent { is_stopped: true };
+                return Change::Opened.into();
+            }
+            _ => return self.cut_short(),
         }
         Change::Returned.into()
+    }
+
+    /// What was on its way when it was stopped still went out.
+    fn stopped(&mut self, work: &Work, done: u32, _: &mut Around<'_, '_, Options>) -> Step {
+        if !matches!(work, Work::Send { .. } | Work::Try { .. }) || self.gave.number == done {
+            return Change::Stay.into();
+        }
+        self.gave.number = done;
+        if let Screen::Sent { is_stopped: true } = self.screen { Change::Progress } else { Change::Stay }.into()
     }
 
     fn work(&self) -> Option<Work> {
@@ -337,10 +354,7 @@ impl Area for Infrared {
                 Change::Stay.into()
             }
             Told::Over(Ending::Done) => self.over(),
-            Told::Over(Ending::Failed(code)) => {
-                let trouble = self.trouble.take().unwrap_or(Reason::of(code).into());
-                self.fail(work, trouble)
-            }
+            Told::Over(Ending::Failed(code)) => self.fail(work, code),
             Told::Over(Ending::Stopped) => Change::Stay.into(),
         }
     }
@@ -352,7 +366,7 @@ impl Area for Infrared {
             (
                 Returned::Left,
                 Screen::Writing(..) | Screen::Trying { .. } | Screen::Sending { .. } | Screen::Asked(_),
-            ) => self.stopped(),
+            ) => self.cut_short(),
             (Returned::Left, _) => Change::Returned.into(),
             // It was renamed, or is in another folder.
             (Returned::Answer(Answer::Path(path)), Screen::Edit { selected }) => {
@@ -379,7 +393,7 @@ impl Area for Infrared {
                 self.goes_by(around.options);
                 self.go(before)
             }
-            (Returned::Answer(Answer::Yes | Answer::NotDone(_)), _) => Change::Returned.into(),
+            (Returned::Answer(Answer::Yes | Answer::Picked(_) | Answer::NotDone(_)), _) => Change::Returned.into(),
             (Returned::NotOpened(code), screen) => {
                 let (heading, before) = match screen {
                     Screen::Edit { selected } => (words::NOTHING_CHANGED, Goal::Edit(*selected)),
@@ -388,7 +402,7 @@ impl Area for Infrared {
                     Screen::Problem { before, .. } => (words::DOES_NOT_OPEN, *before),
                     _ => (words::DOES_NOT_OPEN, Goal::Root(0)),
                 };
-                let heading = if code == ProblemCode::Busy { oxiflipper_ui::words::common::TOO_MANY } else { heading };
+                let heading = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { heading };
                 let trouble = Reason::Unsaid.into();
                 self.screen = Screen::Problem { heading: Heading::Words(heading), trouble, before, again: None };
                 Change::Opened.into()
@@ -410,6 +424,22 @@ impl Area for Infrared {
                 Keys::Saved(_),
             ) if self.from == Goal::Leave => Some(spot.about(self.path.clone())),
             _ => None,
+        }
+    }
+
+    fn is_unsaved(&self) -> bool {
+        match &self.screen {
+            Screen::Typing { .. } => true,
+            // It is saved, it waits on the card, or it is of a program that still has it.
+            Screen::Root { .. }
+            | Screen::Kinds { .. }
+            | Screen::SetIt
+            | Screen::Universal { .. }
+            | Screen::Options { .. }
+            | Screen::Opening { .. }
+            | Screen::Done { .. }
+            | Screen::Asked(_) => false,
+            _ => matches!(self.keys, Keys::Learned(_)) && self.keys.count() > 0,
         }
     }
 

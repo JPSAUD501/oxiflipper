@@ -8,11 +8,12 @@ use oxiflipper_infrared::{Message, Protocol};
 use oxiflipper_ports::Fault;
 
 use crate::{
-    ASSETS, Infrared, Looks, Reason, Trouble,
+    ASSETS, Gave, Infrared, Looks, Reason, Trouble,
     button::{Button, Kind},
     keys::{Called, Heard, Keys, Learned, Mark, Names, Slot, State},
-    screen::{Asked, Goal, Heading, Layer, Naming, Screen, Sent, Source, Used, Write},
+    screen::{Asked, Goal, Heading, Layer, Naming, Screen, Sent, Source, Used, Wanted, Write},
     words,
+    work::How,
 };
 
 const TV: &str = "/ext/infrared/TV da sala.ir";
@@ -192,7 +193,7 @@ fn remote(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("sent", saved(Screen::Keys { selected: 1, sent: Sent::Done }, of_tv));
     give("last", saved(keys(4), &of_tv[..3]));
     give("empty", saved(keys(0), &[]));
-    give("too-many", saved(keys(100), &["Key"; 101]));
+    give("too-many", saved(keys(99), &["Key"; 101]));
 
     let air = |at, pressed, button| Infrared {
         path: Line::of(AIR),
@@ -202,8 +203,17 @@ fn remote(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("", air(2, None, None));
     give("sent", air(5, Some(Key::Up), Some(5)));
     give("off", air(3, None, Some(0)));
-    // The one that sends is not here, because it only comes from a program that asks for it.
-    give("", saved(Screen::Sent, &[]));
+    let sending = Screen::Sending { what: Wanted::Named(Text::of("Power")), how: How::Times(3) };
+    give("", saved(sending, &[]));
+    let code = Message::new(Protocol::Nec, 4, 8).map(Wanted::Message);
+    code.into_iter().for_each(|what| give("code", saved(Screen::Sending { what, how: How::Times(1) }, &[])));
+    let sent = |is_stopped, number| Infrared {
+        gave: Gave { number, ..Gave::default() },
+        ..saved(Screen::Sent { is_stopped }, &[])
+    };
+    give("", sent(false, 3));
+    give("stopped", sent(true, 3));
+    give("stopped-early", sent(true, 0));
     give("", saved(Screen::Asked(Asked::List { name: Text::default(), from: 1 }), &[]));
 }
 
@@ -269,7 +279,9 @@ fn universal(give: Give<'_>) {
     give("", tv(Screen::Universal { selected: 0 }));
     give("", tv(Screen::Library { selected: 0 }));
     give("favorite", library(Screen::Library { selected: 4 }, "digital_sign.ir"));
-    // The one that tries them is not here, for the same reason.
+    let trying = |model: &str| Screen::Trying { at: 0, from: 1, sent: 86, to: None, model: Line::of(model) };
+    give("", tv(trying("LG 32LB5600")));
+    give("no-model", tv(trying("")));
     give("", tv(Screen::NoneWorked { at: 0 }));
     give("", tv(Screen::Tried { at: 0, number: 86, is_sending: false }));
     give("projector", library(Screen::Tried { at: 1, number: 7, is_sending: false }, "projectors.ir"));
@@ -289,9 +301,7 @@ fn problems(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("", saved(problem(does_not_open, Reason::NotInfrared, Some(1), None), &[]));
     for (words, heading, reason, line) in [
         ("newer", does_not_open, Reason::Newer, Some(2)),
-        ("not-read", does_not_open, Reason::NotRead, None),
         ("gone", not_sent, Reason::Gone, None),
-        ("no-card", not_sent, Reason::NoCard, None),
         ("late", not_sent, Reason::Late, None),
         ("pin", not_sent, Reason::PinInUse, None),
         ("power", Heading::Words(words::NO_POWER), Reason::NoPower(Fault::Charging), None),
@@ -304,16 +314,8 @@ fn problems(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     ] {
         give(words, saved(problem(heading, reason, line, None), of_tv));
     }
-    let name = Line::of("TV");
-    for (words, heading, reason, write) in [
-        ("not-saved", words::NOT_SAVED, Reason::NoCard, Write::New(Source::Learned)),
-        ("full", words::NOT_SAVED, Reason::Full, Write::Learned),
-        ("not-changed", words::NOTHING_CHANGED, Reason::NotRead, Write::Rename { at: 0 }),
-        ("not-deleted", words::NOT_DELETED, Reason::NotRead, Write::Delete { at: 0 }),
-    ] {
-        let again = Some((write, name.clone()));
-        give(words, saved(problem(Heading::Words(heading), reason, None, again), of_tv));
-    }
+    let again = Some((Write::New(Source::Learned), Line::of("TV")));
+    give("not-saved", saved(problem(Heading::Words(words::NOT_SAVED), Reason::Unsaid, None, again), of_tv));
     let missing = problem(Heading::Words(words::LIBRARY_MISSING), Reason::Gone, None, None);
     let path = Line::from_format(format_args!("{ASSETS}tv.ir"));
     give("library", Infrared { path, ..saved(missing, &[]) });

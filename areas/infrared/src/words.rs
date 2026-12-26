@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_design::Line;
 use oxiflipper_ports::Fault;
-use oxiflipper_ui::Both;
+use oxiflipper_ui::{Both, Language};
 
 use crate::Reason;
 
@@ -28,7 +29,6 @@ pub const QUICK_TAP: Both = Both("Just a quick tap", "Só um toque");
 pub const MISSED: Both = Both("Missed it. Again", "Perdi esse. Repita");
 pub const UNKNOWN_SIGNAL: Both = Both("Unknown. Try again", "Não reconheci");
 pub const NEEDS_CARD: Both = Both("Needs the SD card", "Falta o cartão SD");
-pub const NOT_ALL: Both = Both("Not all fit", "Sem espaço");
 pub const ONE_MORE: Both = Both("One more", "Mais um");
 pub const HEAR_AS: Both = Both("Hear as", "Ouvir como");
 
@@ -54,9 +54,7 @@ pub const SAVING: Both = Both("Saving", "Salvando");
 pub const SAVED: Both = Both("Saved", "Salvo");
 pub const IN_REMOTES: Both = Both("It is in Remotes", "Está em Controles");
 pub const NOT_SAVED: Both = Both("Not saved", "Não salvou");
-pub const TRY_AGAIN: Both = Both("Try again", "Repetir");
 
-pub const OPENING: Both = Both("Opening", "Abrindo");
 pub const VOLUME: Both = Both("Volume", "Volume");
 pub const LIGHT: Both = Both("Light", "Luz");
 pub const SPEED: Both = Both("Speed", "Veloc.");
@@ -68,7 +66,6 @@ pub const LEFT: Both = Both("Left", "Esq.");
 pub const RIGHT: Both = Both("Right", "Dir.");
 
 pub const ADD_BUTTONS: Both = Both("Add buttons", "Mais botões");
-pub const DETAILS: Both = Both("Details", "Detalhes");
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 pub const LEARN_FIRST: Both = Both("Learn the first one", "Aprenda o primeiro");
 pub const LEARN: Both = Both("Learn", "Aprender");
@@ -111,7 +108,6 @@ pub const SOME_TIMINGS: Both = Both("timings", "tempos");
 pub const LINE: Both = Both("Line", "Linha");
 
 pub const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");
-pub const KEEP: Both = Both("Keep", "Manter");
 pub const DELETED: Both = Both("Deleted", "Apagado");
 pub const NOT_DELETED: Both = Both("Not deleted", "Não apagou");
 
@@ -121,7 +117,6 @@ pub const NONE_WORKED: Both = Both("None worked?", "Nenhum serviu?");
 pub const LEARN_INSTEAD: Both = Both("Learn its remote instead", "Aprenda o controle dele");
 pub const LIBRARY_MISSING: Both = Both("Library missing", "Falta a lista");
 pub const UPDATE_BRINGS_IT: Both = Both("Update puts it back on the SD card", "Atualize para repor no cartão SD");
-pub const CLOSE: Both = Both("Close", "Fechar");
 pub const PREVIOUS: Both = Both("Prev.", "Ant.");
 pub const NEXT: Both = Both("Next", "Próx.");
 pub const NEW_REMOTE: Both = Both("New remote", "Novo controle");
@@ -141,16 +136,24 @@ pub const READ: Both = Both("Read", "Lido");
 
 pub const SENDING: Both = Both("Sending", "Enviando");
 pub const SENT: Both = Both("Sent", "Enviado");
+pub const STOPPED: Both = Both("Stopped", "Parou");
+pub const NOTHING_SENT: Both = Both("Nothing was sent", "Nada foi enviado");
 pub const NOT_SENT: Both = Both("Not sent", "Não enviou");
 pub const NOT_READ: Both = Both("Not read", "Não leu");
 pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 
+pub fn times_sent(count: u32, language: Language) -> Line {
+    match (language, count) {
+        (Language::English, 1) => Line::of("Sent once"),
+        (Language::English, _) => Line::from_format(format_args!("Sent {count} times")),
+        (Language::Portuguese, 1) => Line::of("Enviado 1 vez"),
+        (Language::Portuguese, _) => Line::from_format(format_args!("Enviado {count} vezes")),
+    }
+}
+
 impl Reason {
     pub const fn words(self) -> Both {
         match self {
-            Self::NoCard => Both("No SD card", "Sem cartão SD"),
-            Self::NotRead => Both("SD card not read", "Cartão SD não lido"),
-            Self::Full => Both("SD card is full", "Cartão SD cheio"),
             Self::NotInfrared => Both("Not an infrared file", "Não é infravermelho"),
             Self::Newer => Both("Made by a newer version", "De uma versão mais nova"),
             Self::Damaged => DAMAGED,

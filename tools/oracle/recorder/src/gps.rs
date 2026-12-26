@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::Book;
 use crate::chance::{Chance, how_many};
-use crate::oracle::Oracle;
+use oxiflipper_oracle::Oracle;
 
 #[derive(Deserialize)]
 struct Heard {

@@ -16,6 +16,7 @@ use crate::{
     pad::Pad,
     page::Page,
     status::Status,
+    typewriter::{Typewriter, TypewriterWords},
     value::{Details, Dialing, Graph, Value},
 };
 
@@ -73,6 +74,11 @@ pub enum Content<'a> {
     Keyboard {
         keyboard: &'a Keyboard,
         words: Commands<'a>,
+    },
+    /// The keys of a computer. All of them go to the thing in the title.
+    Typewriter {
+        typewriter: &'a Typewriter,
+        words: TypewriterWords<'a>,
     },
     /// Anything else, such as a game. It gets the whole display, and the way it is held.
     Drawing(&'a dyn Fn(&mut Canvas<'_>)),
@@ -173,6 +179,7 @@ impl<'a> View<'a> {
             Content::Keyboard { keyboard, words } => {
                 keyboard.draw(part, self.title.text, words);
             }
+            Content::Typewriter { typewriter, words } => typewriter.draw(part, words),
             Content::Drawing(_) => {}
         }
         // After the words, because what they look like decides what OK may do.
@@ -298,7 +305,8 @@ impl<'a> View<'a> {
         let align = if portrait && self.tabs.is_some() { Align::Center } else { Align::Left };
         // The next screens may have less room for it than the row that opened them. Who read it there does not wait
         // here.
-        let is_remote = matches!(content, Content::Pad(_) | Content::Value(Value { sends: true, .. }));
+        let is_remote =
+            matches!(content, Content::Pad(_) | Content::Typewriter { .. } | Content::Value(Value { sends: true, .. }));
         if is_about_title || is_remote || (is_target && list.is_none()) {
             canvas.write_target(self.title, room, align, weight);
         } else {

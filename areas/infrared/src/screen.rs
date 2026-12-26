@@ -148,7 +148,11 @@ pub enum Screen {
         what: Wanted,
         how: How,
     },
-    Sent,
+    /// How often is in what the program gets.
+    Sent {
+        /// Before it was all of them.
+        is_stopped: bool,
+    },
     Asked(Asked),
     Problem {
         heading: Heading,

@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-st25r3916"
+description = "The NFC chip: readers and cards that talk through it, and the field of somebody else"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embedded-hal = "1.0.0"
+oxiflipper-nfc = { path = "../../protocols/nfc" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true
