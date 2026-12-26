@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
 
-use std::{cell::Cell, collections::BTreeMap, fs, path::Path, pin::pin};
+use std::{cell::Cell, collections::BTreeMap, fs, future::poll_fn, path::Path, pin::pin};
 
 use embassy_futures::{
     join::join,
@@ -12,8 +12,8 @@ use embassy_futures::{
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_hid::{Buttons, Key, Keyboard as Keys, Lamps, Mouse, Name, Report, UsbIdentity, usb};
 use oxiflipper_usb::{
-    AsyncBlockDevice, CardReader, Device, Disk, Ended, GAP, Gone, Keyboard, LineCoding, ParityType, READER, Room,
-    SecurityKey, Serial, SmartCard, StopBits, Unsent,
+    AsyncBlockDevice, CardReader, Device, Disk, Ended, GAP, Gone, Keyboard, LineCoding, LoginDesk, ParityType, READER,
+    Room, SecurityKey, Serial, SmartCard, StopBits, Unsent,
 };
 
 mod computer;
@@ -396,6 +396,96 @@ fn a_security_key_moves_whole_packets() {
             assert_eq!(read, Err(Gone));
         })
         .await;
+    });
+}
+
+/// A security key whose answers come from somebody else, for as long as the rest takes.
+async fn with_desk<R>(cable: &Cable, desk: &LoginDesk, work: impl Future<Output = R>) -> R {
+    let mut room = Room::default();
+    let (mut device, key) = SecurityKey::start(Driver(cable.clone()), &mut room);
+    let role = async {
+        desk.play(key, |endpoint| cable.has_all(endpoint.into())).await;
+        unreachable!("it plays until it is dropped")
+    };
+    match with(&mut device, select(role, work)).await {
+        Either::First(never) => never,
+        Either::Second(result) => result,
+    }
+}
+
+async fn changes(desk: &LoginDesk, is_here: bool) {
+    poll_fn(|context| desk.poll_change(context, is_here)).await;
+}
+
+async fn write(desk: &LoginDesk, packet: [u8; 64]) -> Result<(), Gone> {
+    poll_fn(|context| desk.poll_write(context, &packet)).await
+}
+
+#[test]
+fn an_answer_of_a_security_key_counts_when_the_computer_has_it() {
+    run(async {
+        let (cable, desk) = (Cable::default(), LoginDesk::new());
+        with_desk(&cable, &desk, async {
+            cable.set_up().await;
+            changes(&desk, false).await;
+            for number in 1..3 {
+                cable.write(0x01, &[number; 64]).await;
+            }
+            for number in 1..3 {
+                assert_eq!(poll_fn(|context| desk.poll_read(context)).await, [number; 64]);
+            }
+            let sent = async {
+                write(&desk, [7; 64]).await?;
+                write(&desk, [8; 64]).await?;
+                poll_fn(|context| desk.poll_sent(context)).await
+            };
+            let mut sent = pin!(sent);
+            assert!(
+                matches!(select(sent.as_mut(), cable.read(0x81)).await, Either::Second(packet) if packet == [7; 64])
+            );
+            Timer::after_millis(100).await;
+            assert!(poll_once(sent.as_mut()).is_pending(), "the computer does not have the last one");
+            assert_eq!(join(sent, cable.read(0x81)).await, (Ok(()), vec![8; 64]));
+
+            // The program that asked is gone, and the next one does not wait for it.
+            write(&desk, [9; 64]).await.unwrap();
+            assert_eq!(write(&desk, [10; 64]).await, Err(Gone));
+            assert_eq!(cable.read(0x81).await, [9; 64]);
+            write(&desk, [11; 64]).await.unwrap();
+            assert_eq!(cable.read(0x81).await, [11; 64]);
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_security_key_never_mixes_two_computers() {
+    run(async {
+        let (cable, desk) = (Cable::default(), LoginDesk::new());
+        with_desk(&cable, &desk, async {
+            cable.set_up().await;
+            changes(&desk, false).await;
+            cable.write(0x01, &[1; 64]).await;
+            // One leaves and another one is there before anybody looks.
+            Timer::after_millis(10).await;
+            cable.sleep();
+            Timer::after_millis(10).await;
+            cable.set_up().await;
+            cable.write(0x01, &[2; 64]).await;
+            Timer::after_millis(10).await;
+
+            assert_eq!(write(&desk, [3; 64]).await, Err(Gone), "it would answer the one before");
+            assert!(poll_once(pin!(poll_fn(|context| desk.poll_read(context)))).is_pending());
+            changes(&desk, true).await;
+            changes(&desk, false).await;
+            assert_eq!(poll_fn(|context| desk.poll_read(context)).await, [2; 64]);
+            assert!(poll_once(pin!(changes(&desk, true))).is_pending());
+            write(&desk, [4; 64]).await.unwrap();
+            assert_eq!(cable.read(0x81).await, [4; 64]);
+        })
+        .await;
+        // The role is gone, and with it the computer.
+        changes(&desk, true).await;
     });
 }
 

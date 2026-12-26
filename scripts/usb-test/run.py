@@ -80,6 +80,13 @@ class Flipper(Trial):
             assert not (other := differing(computer.describe(), "serial")), other
             echo(computer, 1, 2, b"and it works")
 
+    def tells(self, letter: bytes) -> str:
+        """What the command line answers to a letter that asks about something."""
+        with self.computer() as computer:
+            open_port(computer)
+            computer.write(1, letter)
+            return computer.read(2).decode()
+
 
 def open_port(computer: Computer, port: int = 0) -> None:
     if port == 0:
@@ -260,6 +267,35 @@ def card_reader(flipper: Flipper) -> None:
     flipper.is_command_line()
 
 
+def crowded(flipper: Flipper) -> None:
+    """There is no memory for the keyboard, so it comes 2 s later."""
+    with flipper.computer() as computer:
+        open_port(computer)
+        seen = last_answer(computer, 2, b"f", b"yes")
+    with flipper.computer() as computer:
+        assert time.monotonic() - seen > 2, "it came with no memory"
+        computer.configure()
+        computer.tell(0x21, 9, 0x0201, 0, b"\1\2")
+        assert [computer.read(1)[3] for _ in range(2)] == [4, 0]
+        wait_until_gone(computer)
+    flipper.is_command_line()
+
+
+def another_plug(flipper: Flipper) -> None:
+    """Without a cable nothing is left of a role, and the next cable is known as another one."""
+    assert flipper.tells(b"u") == 'Some(Program("computer.py"))'
+    assert flipper.tells(b"p") == "a new one"
+    assert flipper.tells(b"p") == "the same"
+    # Another role in between is no other cable.
+    keyboard(flipper, b"k", "keyboard")
+    assert flipper.tells(b"p") == "the same"
+    flipper.cable("unplug")
+    time.sleep(5)
+    flipper.cable("plug")
+    assert flipper.tells(b"z") == "rested"
+    assert flipper.tells(b"p") == "a new one"
+
+
 def pulled_cable(flipper: Flipper) -> None:
     """In the middle of a write that nobody takes, and of a read of the disk."""
     with flipper.computer() as computer:
@@ -323,22 +359,24 @@ STEPS: dict[str, Callable[[Flipper], None]] = {
     "a security key": security_key,
     "a disk": disk,
     "a card reader": card_reader,
+    "a role without memory": crowded,
+    "a cable that is another one": another_plug,
     "a cable that is pulled": pulled_cable,
     "jobs that are dropped": dropped_jobs,
     "a lock": lock,
 }
 
 
-def main() -> int:
+def trials(steps: dict[str, Callable[[Flipper], None]], help: str | None) -> int:
     if len(sys.argv) != 2:
-        print(__doc__, file=sys.stderr)
+        print(help, file=sys.stderr)
         return 2
     held = True
-    for name, step in STEPS.items():
+    for name, step in steps.items():
         with Flipper(Path(sys.argv[1])) as flipper:
             try:
                 step(flipper)
-                print(f"  ok  {name}", flush=True)
+                print(f"  ok  {name}, and the last job took {flipper.tells(b'm')} bytes", flush=True)
             except Exception:
                 held = False
                 print(f"  BAD {name} {flipper.fault()}\n{traceback.format_exc()}", flush=True)
@@ -346,4 +384,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(trials(STEPS, __doc__))
