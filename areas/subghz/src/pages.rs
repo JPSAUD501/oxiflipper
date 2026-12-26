@@ -11,7 +11,7 @@ use oxiflipper_design::{
 use oxiflipper_ports::{Band, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_subghz::Settings;
-use oxiflipper_ui::{Around, Both, Change, Choice, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Around, Both, Change, Choice, Shown, Sight, Step, Wish, words::common};
 
 use crate::{
     For, Hertz, List, ListEdit, Lists, Options, Problem, Screen, Subghz, Typing, facts::yes, listen::long, words,
@@ -19,6 +19,7 @@ use crate::{
 
 const SEVERAL: Both = Both("Several", "Várias");
 const RESET: Both = Both("Reset", "Restaurar");
+const LOCK: Both = Both("Lock", "Bloquear");
 const NOTHING_IGNORED: Both = Both("None", "Nada");
 const ALL: Both = Both("All", "Todas");
 const TYPE_IT: Both = Both("Type it", "Digitar");
@@ -53,12 +54,14 @@ pub(crate) enum ListenOption {
     WhenFull,
     SaveAll,
     Sound,
+    /// It goes on listening behind that.
+    Lock,
     Reset,
     Radio,
 }
 
 impl ListenOption {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Frequency,
         Self::Modulation,
         Self::Hop,
@@ -68,6 +71,7 @@ impl ListenOption {
         Self::WhenFull,
         Self::SaveAll,
         Self::Sound,
+        Self::Lock,
         Self::Reset,
         Self::Radio,
     ];
@@ -240,6 +244,10 @@ impl Subghz {
                 Some(ListenOption::Unknown) => options.unknown = !options.unknown,
                 Some(ListenOption::Ignore) => return self.go(Screen::Ignore),
                 Some(ListenOption::Sound) => options.sound = !options.sound,
+                Some(ListenOption::Lock) => {
+                    around.asks(Wish::Lock);
+                    return self.leave();
+                }
                 Some(ListenOption::Reset) => return self.go(Screen::Reset),
                 Some(ListenOption::Radio) => return self.go(Screen::Radio),
                 _ => return Change::Stay.into(),
@@ -467,6 +475,7 @@ impl Subghz {
                 ListenOption::WhenFull => choice(words::LIST_FULL, options.when_full.words()),
                 ListenOption::SaveAll => choice(SAVE_BY, if options.save_all { words::ALL_OF_IT } else { BY_HAND }),
                 ListenOption::Sound => switch(words::SOUND, options.sound),
+                ListenOption::Lock => Row::of(Action::press(sight.say(LOCK))),
                 ListenOption::Reset => Row::of(Action::press(sight.say(RESET))),
                 ListenOption::Radio => Row::new(sight.say(words::RADIO), open).detail(Detail::More),
             });

@@ -235,6 +235,24 @@ fn what_the_card_refuses_waits_for_the_person() {
     }
 }
 
+/// Sending ends with the lock, and so does what listens where no screen says that it goes on.
+#[test]
+fn what_was_left_listening_is_heard_behind_the_lock() {
+    let mut desk = Desk::radio("Sweep");
+    let jobs = desk.begins();
+    let (sweep, _) = *jobs.iter().find(|(_, work)| matches!(work, Does::Sweep { .. })).expect("it began");
+    desk.device.shell.lock();
+    desk.device.wait(1000);
+    assert!(desk.device.shell.is_locked() && desk.device.shell.wants(sweep));
+    desk.device.shell.started();
+    desk.tell(sweep, Told::Found(7));
+    assert_eq!(desk.device.shell.started(), Some(Signal::Done.pattern()));
+
+    desk.device.hold(Key::Back);
+    assert!(!desk.device.shell.is_locked() && desk.device.shell.wants(sweep));
+    assert_eq!(desk.screen(), "radio.sweep");
+}
+
 /// Nobody has to look at the display for it. A screen that says it has its own signal, which is the same one.
 #[test]
 fn a_card_that_comes_out_calls_the_person_once() {

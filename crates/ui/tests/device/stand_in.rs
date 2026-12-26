@@ -913,7 +913,7 @@ pub mod radio {
                 Page::Saved => Says::Signal(Signal::Done),
                 Page::Send => Says::Signal(Signal::Sending),
             };
-            Nature { says, ..Nature::STILL }
+            Nature { says, listens_locked: matches!(self.page, Page::Sweep { .. }), ..Nature::STILL }
         }
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, Options>) {
@@ -1013,6 +1013,10 @@ pub mod radio {
                 (Work::Listen, Told::Found(count)) => {
                     self.heard += count;
                     Change::Stay.into()
+                }
+                (Work::Sweep { .. }, Told::Found(count)) => {
+                    self.heard += count;
+                    Change::Heard(Signal::Done).into()
                 }
                 (Work::Save, Told::Over(Ending::Done)) => {
                     self.page = Page::Saved;

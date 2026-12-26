@@ -240,6 +240,9 @@ pub struct Nature {
     /// It waits for a computer or a phone, and sends nothing before that is there. So the code that pairs one comes over it,
     /// also while it says that it sends, and it goes on waiting behind that: see [`Guest::pairs`](crate::Guest::pairs).
     pub is_meeting: bool,
+    /// What it hears comes when nobody looks, so it goes on behind the lock when the person locks the device from here. It
+    /// only listens: what sends, reads a card or saves stops there all the same.
+    pub listens_locked: bool,
 }
 
 impl Nature {
@@ -251,6 +254,7 @@ impl Nature {
         is_only_for_person: false,
         stays_open: false,
         is_meeting: false,
+        listens_locked: false,
     };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {

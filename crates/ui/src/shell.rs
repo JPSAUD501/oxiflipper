@@ -723,7 +723,8 @@ impl<A: App> Shell<A> {
         let [is_at_work, is_awaited, stays_open] =
             [nature.is_at_work(), nature.is_awaited, nature.stays_open].map(|is| is && !self.is_covered());
         // What goes on keeps the device open. The light is for a person who looks at it.
-        if is_used || is_at_work || is_awaited || stays_open {
+        let listens_locked = self.works_locked() && self.listens_for_person();
+        if is_used || is_at_work || is_awaited || stays_open || listens_locked {
             self.used = now;
         }
         if (is_used || is_awaited) && self.locked.is_none() {

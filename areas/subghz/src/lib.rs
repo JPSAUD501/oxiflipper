@@ -526,7 +526,8 @@ impl Area for Subghz {
         };
         let is_awaited =
             matches!(place.screen, Screen::Asked(_) | Screen::Decode { is_on: true }) || self.is_sending_recording();
-        Nature { says, end, is_awaited, ..Nature::STILL }
+        let listens_locked = matches!(place.screen, Screen::Listen { is_on: true });
+        Nature { says, end, is_awaited, listens_locked, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

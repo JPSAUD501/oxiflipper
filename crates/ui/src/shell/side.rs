@@ -203,7 +203,8 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn goes(&self) -> Goes {
-        Goes::of(|beside| self.goes_on(beside))
+        let listens_locked = self.works_locked() && self.listens_for_person();
+        Goes::of(|beside| self.goes_on(beside) || beside == Beside::Listening && listens_locked)
     }
 
     /// Turns on again what was on before the restart. Whoever has the files keeps it, from [`Shell::goes_on`]. One that does
