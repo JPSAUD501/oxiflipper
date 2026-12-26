@@ -48,6 +48,7 @@ pub async fn copy<P: Permit>(
     old: Password,
     new: Password,
     path: Option<&Line>,
+    from: Option<&Line>,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     files: &mut Files<'_>,
@@ -56,6 +57,15 @@ pub async fn copy<P: Permit>(
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let permit = permit.ok_or(Trouble::Unasked)?;
+    // A program copies a saved card by its file: the card and the password it had come from there.
+    let (card, old) = match from {
+        Some(path) => {
+            let (card, saved) = super::read_card(files, place(path.as_str())?).await?;
+            (card, old.or(saved))
+        }
+        None => (*card, old),
+    };
+    let card = &card;
     let demod = card.protocol().demodulation();
     // None when no reader would hear this card, so nobody could tell whether it was written.
     let (Some(mut writing), Some(wanted)) = (Writing::new(card), card.as_written()) else {
@@ -70,7 +80,9 @@ pub async fn copy<P: Permit>(
         return Ok(());
     }
     // What is on the back has to be the one that was approved, or silent as it was.
-    match look(coil, clock, demod).await? {
+    let had = look(coil, clock, demod).await?;
+    tell.fact(Found::Had(had)).await;
+    match had {
         Some(found) if found.as_written() == Some(wanted) && new.is_none() => {
             tell.fact(Found::Copied(Copied::Same)).await;
             return Ok(());
@@ -180,14 +192,20 @@ async fn keep_password(path: &str, password: u32, files: &mut Files<'_>) -> Resu
     Ok(())
 }
 
-/// Tries one password after another on a locked T5577, and says which one opened it.
-#[allow(clippy::too_many_arguments, reason = "an unlock reads the coil, the clock and the person's answer")]
+/// How many passwords from the person's list are read before the rest are left out. It is far more than any list a
+/// person would keep by hand.
+const FROM_FILE: usize = 256;
+
+/// Tries one password after another on a locked T5577, and says which one opened it. The given ones come first, then,
+/// when `and_known`, the ones that copiers are known to use and the lines of the person's `passwords.txt`.
+#[allow(clippy::too_many_arguments, reason = "an unlock reads the coil, the clock, the files and the person's answer")]
 pub async fn unlock<P: Permit>(
     there: Option<Card>,
-    typed: Password,
-    last: Password,
+    first: crate::First,
+    and_known: bool,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
+    files: &mut Files<'_>,
     permit: Option<&P>,
     stop: &Stop,
     tell: &Tell<'_, Found>,
@@ -199,9 +217,14 @@ pub async fn unlock<P: Permit>(
         tell.fact(Found::Unlocked(Unlocked::NoneThere)).await;
         return Ok(());
     }
-    // The one the person typed, the last one they used, then the ones that copiers and readers are known to use.
-    let order = [typed, last].into_iter().flatten().chain(t5577::PASSWORDS);
-    let total = order.clone().count() as u32;
+    let mut from_file = [0; FROM_FILE];
+    let (count, skipped) = if and_known { read_passwords(&mut from_file, files).await? } else { (0, 0) };
+    let from_file = from_file.get(..count).unwrap_or_default();
+    tell.fact(Found::Passed(skipped)).await;
+    let known = and_known.then_some(t5577::PASSWORDS).into_iter().flatten();
+    let order = first.iter().chain(known).chain(from_file.iter().copied());
+    let known_count = if and_known { t5577::PASSWORDS.len() as u32 } else { 0 };
+    let total = first.iter().count() as u32 + known_count + from_file.len() as u32;
     let mut tried = 0;
     for password in order {
         if stop.is_stopped() {
@@ -225,6 +248,39 @@ pub async fn unlock<P: Permit>(
     }
     tell.fact(Found::Unlocked(Unlocked::NoneOpened)).await;
     Ok(())
+}
+
+/// Reads the passwords of `/ext/lfrfid/passwords.txt` into `all`, as many as there is room for. Gives how many were
+/// read and how many lines were no password and were passed over. No file is no passwords, not a failure.
+async fn read_passwords(all: &mut [u32; FROM_FILE], files: &mut Files<'_>) -> Result<(usize, u32), Trouble> {
+    use core::ops::ControlFlow;
+
+    let mut file = match files.open(place("/ext/lfrfid/passwords.txt")?).await {
+        Ok(file) => file,
+        Err(oxiflipper_storage::Error::NotFound) => return Ok((0, 0)),
+        Err(error) => return Err(error.into()),
+    };
+    let mut count = 0;
+    let mut skipped = 0;
+    let flow = files.read_text(&mut file, Place::START, |part| {
+        let Ok(line) = core::str::from_utf8(part.raw) else {
+            skipped += 1;
+            return ControlFlow::Continue(());
+        };
+        match t5577::password_in(line) {
+            Ok(Some(password)) => {
+                if let Some(slot) = all.get_mut(count) {
+                    *slot = password;
+                    count += 1;
+                }
+            }
+            Ok(None) => {}
+            Err(_) => skipped += 1,
+        }
+        ControlFlow::Continue(())
+    });
+    let _: ControlFlow<()> = flow.await?;
+    Ok((count, skipped))
 }
 
 /// Reads what is on the back once, long enough to believe a card, or nothing.

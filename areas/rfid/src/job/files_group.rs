@@ -13,9 +13,10 @@ use oxiflipper_rfid::{COUNTRY_KINDS, Card, CountryReader, t5577::Password};
 use oxiflipper_storage::{Error, Place as From};
 use oxiflipper_tags::Wanted;
 
-use super::{ASSETS, CARDS, PASSWORD_FIELD, Trouble, place, read_card};
+use super::{ASSETS, CARDS, PASSWORD_FIELD, Trouble, place, read_card, revision};
+use crate::card::wrong;
 use crate::screen::Recordings;
-use crate::{Found, Half, Recording};
+use crate::{Found, Half, Raw, Recording, Saved};
 
 /// Gives the card of a `.rfid` file, or which halves a recording has.
 pub async fn open(path: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
@@ -92,17 +93,55 @@ pub async fn save<'f>(
     name: &str,
     card: &Card,
     password: Password,
+    by: Saved,
     files: &'f mut Files<'_>,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<(Saving<'f>, Line)>, Trouble> {
-    let file = file_of(name);
-    if exists(files, file.as_str()).await? {
-        tell.fact(Found::Taken(free_number(name, files).await?)).await;
-        return Ok(None);
+    let mut name = Line::of(name);
+    if exists(files, file_of(name.as_str()).as_str()).await? {
+        match by {
+            Saved::Person => {
+                tell.fact(Found::Taken(free_number(name.as_str(), files).await?)).await;
+                return Ok(None);
+            }
+            Saved::Program { numbered: false } => return Err(Error::Exists.into()),
+            Saved::Program { numbered: true } => {
+                let number = free_number(name.as_str(), files).await?;
+                name = Line::from_format(format_args!("{} {number}", name.as_str()));
+            }
+        }
     }
+    let file = file_of(name.as_str());
     let mut saving = files.save(CARDS.path(file.as_str())?).await?;
     write_card(&mut saving, card, password).await?;
     Ok(Some((saving, Line::from_format(format_args!("/ext/lfrfid/{}", file.as_str())))))
+}
+
+/// A program changes the number of a saved card. It opens the file to learn the kind and its revision, builds the new
+/// card and keeps the file's other lines, such as the password. CHANGED when the file is no longer what was read, and
+/// INVALID when the new bytes are not a card of that kind, or its check is wrong and `as_typed` is off.
+pub async fn edit(
+    path: &str,
+    want: u32,
+    number: &Raw,
+    as_typed: bool,
+    files: &mut Files<'_>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let (old, password) = read_card(files, place(path)?).await?;
+    if want != 0 && want != revision(&old) {
+        return Err(Trouble::Stale);
+    }
+    let card = Card::new(old.protocol(), number.bytes()).ok_or(Trouble::Bad)?;
+    if !as_typed && wrong(&card).is_some() {
+        return Err(Trouble::Bad);
+    }
+    if let Some(saving) = keep(path, &card, password, files).await? {
+        saving.finish().await.map_err(Trouble::Card)?;
+    }
+    // The file is whole, so the program is told the card it now holds.
+    tell.fact(Found::Card { card, password }).await;
+    Ok(())
 }
 
 /// The number that makes this name free, for [`save`] to say when it is taken.

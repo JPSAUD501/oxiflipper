@@ -4,9 +4,82 @@
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Error;
-use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_protocol::oxi::{Effect, TagCopyResultEnd};
 use oxiflipper_rfid::{Card, Demodulation, t5577::Password};
 use oxiflipper_tags::{Copied, Free, Hearing, Wanted};
+
+/// A short run of bytes with no heap, for a number that a program gives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Raw {
+    bytes: [u8; 16],
+    len: u8,
+}
+
+impl Raw {
+    /// None for more bytes than any card has.
+    pub fn new(bytes: &[u8]) -> Option<Self> {
+        let mut raw = Self::default();
+        raw.bytes.get_mut(..bytes.len())?.copy_from_slice(bytes);
+        raw.len = bytes.len() as u8;
+        Some(raw)
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.get(..self.len.into()).unwrap_or_default()
+    }
+}
+
+/// How a save answers a name that is taken.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Saved {
+    /// The person picks another name on the screen.
+    Person,
+    /// A program: it gets the next free number, or the save refuses with EXISTS.
+    Program { numbered: bool },
+}
+
+/// The passwords that an unlock tries before the ones that copiers are known to use.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct First {
+    all: [u32; Self::MOST],
+    len: u8,
+}
+
+impl First {
+    const MOST: usize = 8;
+
+    pub fn of(passwords: impl IntoIterator<Item = u32>) -> Self {
+        let mut first = Self::default();
+        for password in passwords {
+            if let Some(slot) = first.all.get_mut(usize::from(first.len)) {
+                *slot = password;
+                first.len += 1;
+            }
+        }
+        first
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = u32> + '_ {
+        self.all.get(..self.len.into()).unwrap_or_default().iter().copied()
+    }
+}
+
+/// Which halves of a recording to make.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ways {
+    Both,
+    One(Half),
+}
+
+impl Ways {
+    pub fn halves(self) -> &'static [Half] {
+        match self {
+            Self::Both => &Half::ALL,
+            Self::One(Half::First) => &[Half::First],
+            Self::One(Half::Second) => &[Half::Second],
+        }
+    }
+}
 
 /// How to listen for a card.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -88,8 +161,8 @@ pub enum Work {
     Listen { way: Listen },
     /// Says which card is on the back, again and again, and writes nothing.
     Look,
-    /// The device is this card, until somebody stops it.
-    Use { what: What },
+    /// The device is this card, until `seconds` pass or somebody stops it. 0 seconds is until it is stopped.
+    Use { what: What, seconds: u64 },
     /// Writes one blank, and reads it back.
     Copy {
         card: Card,
@@ -100,25 +173,33 @@ pub enum Work {
         new: Password,
         /// The file that keeps the password, when the card has one.
         path: Option<Line>,
+        /// A program copies a saved card by its file: it is read before the blank is written, and its password is the
+        /// one the blank has. None when the card is in hand already.
+        from: Option<Line>,
     },
     /// Looks for names that nothing has.
     Names { wanted: Wanted },
     /// Makes a file, and never in the place of another one.
-    Save { name: Line, card: Card, password: Password },
+    Save { name: Line, card: Card, password: Password, by: Saved },
     /// Changes the card of a file.
     Keep { path: Line, card: Card, password: Password },
+    /// A program changes the number of a saved card: it opens the file to learn the kind, builds the new card, and keeps
+    /// the other lines. CHANGED when the file is not what was read.
+    Edit { path: Line, revision: u32, number: Raw, as_typed: bool },
     /// Makes a password that no copier knows.
     Suggest,
-    /// Tries one password after the other on a card.
-    Unlock { there: Option<Card>, typed: Password, last: Password },
+    /// Tries one password after the other on a card: the given ones first, then the known ones when `and_known`.
+    Unlock { there: Option<Card>, first: First, and_known: bool },
     /// Gives the recordings from this one on, as many as a screen has room for.
     Recordings { first: u16 },
-    /// Makes both halves of a new recording.
-    Record,
-    /// Plays a file again and again.
-    Send { path: Line },
+    /// Makes the halves of a new recording, each of `seconds`. A free "Record N" when the stem is none.
+    Record { stem: Option<Line>, seconds: u64, ways: Ways },
+    /// Plays a file again and again, until `seconds` pass or it is stopped. 0 seconds is until it is stopped.
+    Send { path: Line, seconds: u64 },
     /// Looks for a card in both halves of a recording.
     Analyze { recording: Recording },
+    /// A program asks for the table of card kinds. The page is worked out as the area opens, so this does nothing.
+    Kinds,
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -129,10 +210,11 @@ impl oxiflipper_ui::Work for Work {
             | Self::Names { .. }
             | Self::Suggest
             | Self::Recordings { .. }
-            | Self::Analyze { .. } => Effect::Reads,
+            | Self::Analyze { .. }
+            | Self::Kinds => Effect::Reads,
             Self::Listen { .. } | Self::Look => Effect::Listens,
-            Self::Save { .. } | Self::Record => Effect::Changes,
-            Self::Keep { .. } => Effect::Replaces,
+            Self::Save { .. } | Self::Record { .. } => Effect::Changes,
+            Self::Keep { .. } | Self::Edit { .. } => Effect::Replaces,
             Self::Use { .. } | Self::Send { .. } => Effect::Sends,
             Self::Copy { .. } | Self::Unlock { .. } => Effect::WritesTag,
         }
@@ -148,13 +230,14 @@ impl oxiflipper_ui::Work for Work {
             Self::Copy { .. } => "rfid.copy",
             Self::Names { .. } => "rfid.names",
             Self::Save { .. } => "rfid.save",
-            Self::Keep { .. } => "rfid.edit",
+            Self::Keep { .. } | Self::Edit { .. } => "rfid.edit",
             Self::Suggest => "rfid.suggest",
             Self::Unlock { .. } => "rfid.unlock",
             Self::Recordings { .. } => "rfid.recordings",
-            Self::Record => "rfid.record",
+            Self::Record { .. } => "rfid.record",
             Self::Send { .. } => "rfid.send",
             Self::Analyze { .. } => "rfid.analyze",
+            Self::Kinds => "rfid.kinds",
         }
     }
 }
@@ -209,4 +292,63 @@ pub enum Found {
     },
     /// Parts of what is sent were lost, as the SD card is slow.
     Skips,
+    /// What a blank said before a write, for the program that asked for a copy or an unlock.
+    Had(Option<Card>),
+    /// How many lines of the password list were no password, and were passed over.
+    Passed(u32),
+    /// How many waves a recording kept.
+    Pulses(u32),
+    /// How long a send played, in milliseconds, and how many holes it had.
+    Played { ms: u32, holes: u32 },
+    /// What an analysis measured.
+    Looked(Looked),
+}
+
+/// What an analysis of a recording measured, for the program that asked for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Looked {
+    pub frequency: u32,
+    pub duty: u32,
+    pub warnings: u32,
+    pub high_sum: u32,
+    pub period_sum: u32,
+    pub waves: u32,
+    /// The card that was found, and how many waves came before it was known.
+    pub card: Option<Card>,
+    pub at: u32,
+    /// The file ends in the middle of something, or makes no sense from there on.
+    pub is_cut: bool,
+}
+
+/// How a write ended, for the program that asked for a copy or an unlock.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Written {
+    pub end: TagCopyResultEnd,
+    pub had: Option<Card>,
+    /// For a copy: which chip the blank turned out to be, such as "T5577".
+    pub blank: &'static str,
+    /// The password the copy was locked with, or the one that opened an unlock.
+    pub password: Password,
+    /// For an unlock: whether the card still says the number it had.
+    pub kept_number: bool,
+    /// For an unlock: how many password lines were passed over.
+    pub skipped: u32,
+}
+
+/// What an asked operation measured, kept until the program reads it once the work is over. Each operation fills only
+/// its own, from the facts it is told along the way, so a stopped job still has what it got until then.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Done {
+    #[default]
+    Nothing,
+    /// `tag.use`: how often a reader's field came near.
+    Used { felt: u32 },
+    /// `tag.copy` and `rfid.unlock`.
+    Written(Written),
+    /// `rfid.record`: the waves that were kept.
+    Recorded { pulses: u32 },
+    /// `rfid.send`.
+    Sent { played: u32, holes: u32 },
+    /// `rfid.analyze`.
+    Looked(Looked),
 }

@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Alphabet, Dial, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagCopyResultEnd};
 use oxiflipper_rfid::{Card as Badge, t5577};
 use oxiflipper_tags::{
     Broken, Chosen, Copied, Copying, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Ready, Tag, There, Wanted,
@@ -31,7 +31,7 @@ use card::{Does, folder, numbers, with_number};
 pub use card::{InHand, Kind};
 pub use job::{Ports, work};
 use screen::{Hand, Place, Purpose, Recordings, Screen, Then, Way};
-pub use work::{Found, Half, Listen, Recording, Unlocked, What, Work};
+pub use work::{Done, First, Found, Half, Listen, Looked, Raw, Recording, Saved, Unlocked, Ways, What, Work, Written};
 
 options! {
     pub struct Options {
@@ -83,12 +83,29 @@ pub struct Rfid {
     asked: Option<Operation>,
     /// The number of a card that was read, as a program gets it: "04A1B2C3".
     id: Text<24>,
+    /// What the asked operation measured, read once it is over.
+    done: Done,
+    /// The four bytes of the password that an `rfid.unlock` opened a card with, to lend in its result.
+    opened: Option<[u8; 4]>,
 }
 
 impl Rfid {
     const fn new(hand: Hand, screen: Screen) -> Self {
         let (way, listen, language) = (Way::START, Listen::Turns, Language::English);
-        Self { hand, screen, way, listen, old: None, new: None, draft: None, language, asked: None, id: Text::new() }
+        Self {
+            hand,
+            screen,
+            way,
+            listen,
+            old: None,
+            new: None,
+            draft: None,
+            language,
+            asked: None,
+            id: Text::new(),
+            done: Done::Nothing,
+            opened: None,
+        }
     }
 
     fn opening(path: Line, then: Then) -> Self {
@@ -424,6 +441,84 @@ impl Rfid {
         }
         Change::Corrected.into()
     }
+
+    /// A program's write, send or read runs on [`Screen::Running`] (or [`Screen::Kinds`]), and each fact it is told
+    /// becomes part of the result. A stopped job keeps what it got until then.
+    fn measured(&mut self, work: &Work, told: Told<Found>) -> Step {
+        match (work, &told) {
+            (Work::Save { .. }, Told::Found(Found::Saved(path))) => {
+                if let Hand::Card(hand) = &mut self.hand {
+                    hand.path = Some(path.clone());
+                }
+            }
+            (Work::Edit { path, .. }, Told::Found(Found::Card { card, password })) => {
+                self.hand = Hand::Card(InHand { password: *password, path: Some(path.clone()), ..InHand::new(*card) });
+            }
+            (Work::Copy { .. }, Told::Found(found)) => self.copied_fact(found),
+            (Work::Unlock { .. }, Told::Found(found)) => self.unlocked_fact(found),
+            (Work::Record { .. }, Told::Found(Found::Pulses(pulses))) => self.done = Done::Recorded { pulses: *pulses },
+            (Work::Record { .. }, Told::Found(Found::Recording(recording))) => {
+                self.hand = Hand::Recording(recording.clone());
+            }
+            (Work::Send { .. }, Told::Found(Found::Played { ms, holes })) => {
+                self.done = Done::Sent { played: *ms, holes: *holes };
+            }
+            (Work::Analyze { .. }, Told::Found(Found::Looked(looked))) => self.done = Done::Looked(*looked),
+            (Work::Use { .. }, Told::Found(Found::Reader(true))) => {
+                let felt = if let Done::Used { felt } = self.done { felt } else { 0 };
+                self.done = Done::Used { felt: felt + 1 };
+            }
+            _ => {}
+        }
+        if matches!(told, Told::Over(_)) {
+            match &mut self.screen {
+                Screen::Running { done, .. } => *done = true,
+                Screen::Kinds(page) => page.done = true,
+                _ => {}
+            }
+            return Change::Opened.into();
+        }
+        Change::Progress.into()
+    }
+
+    fn written(&self) -> Written {
+        if let Done::Written(written) = self.done { written } else { Written::default() }
+    }
+
+    fn copied_fact(&mut self, found: &Found) {
+        let mut written = self.written();
+        match *found {
+            Found::Had(card) => written.had = card,
+            Found::Another => written.end = TagCopyResultEnd::OtherCard,
+            Found::Copied(Copied::Done { chip, password }) => {
+                (written.end, written.blank, written.password) = (TagCopyResultEnd::Copied, chip, password);
+            }
+            Found::Copied(Copied::Same) => written.end = TagCopyResultEnd::Same,
+            Found::Copied(Copied::NoChange) => written.end = TagCopyResultEnd::NoChange,
+            Found::Copied(Copied::NoneThere) => written.end = TagCopyResultEnd::NoCardThere,
+            Found::Copied(Copied::Never) => written.end = TagCopyResultEnd::OtherKind,
+            _ => return,
+        }
+        self.done = Done::Written(written);
+    }
+
+    fn unlocked_fact(&mut self, found: &Found) {
+        let mut written = self.written();
+        match *found {
+            Found::Passed(skipped) => written.skipped = skipped,
+            Found::Unlocked(Unlocked::Opened { password, is_empty }) => {
+                written.end = TagCopyResultEnd::Copied;
+                written.kept_number = !is_empty;
+                written.password = Some(password);
+                self.opened = Some(password.to_be_bytes());
+            }
+            Found::Unlocked(Unlocked::NoneThere) => written.end = TagCopyResultEnd::NoCardThere,
+            Found::Unlocked(Unlocked::Another) => written.end = TagCopyResultEnd::OtherCard,
+            Found::Unlocked(Unlocked::NoneOpened) => written.end = TagCopyResultEnd::NoChange,
+            _ => return,
+        }
+        self.done = Done::Written(written);
+    }
 }
 
 /// The person picks a card that is saved.
@@ -507,7 +602,19 @@ impl Area for Rfid {
             Entry { name: "recordings", words: Both("Recordings", "Gravações") },
         ],
         files: &[".rfid", ".ask.raw", ".psk.raw"],
-        operations: &[Operation::TagRead, Operation::TagFacts, Operation::TagUse],
+        operations: &[
+            Operation::TagRead,
+            Operation::TagFacts,
+            Operation::TagSave,
+            Operation::TagEdit,
+            Operation::TagUse,
+            Operation::TagCopy,
+            Operation::RfidKinds,
+            Operation::RfidUnlock,
+            Operation::RfidRecord,
+            Operation::RfidSend,
+            Operation::RfidAnalyze,
+        ],
         guests: &[],
     };
     type Options = Options;
@@ -575,11 +682,17 @@ impl Area for Rfid {
             | Screen::Broken { details: None, .. }
             | Screen::Copying { copying: Copying::Over(Copied::Never), .. }
             | Screen::Unlocked(Unlocked::NoneOpened) => signal(Signal::Failed),
+            Screen::Running { work: Work::Use { .. } | Work::Send { .. }, done: false } => signal(Signal::Sending),
+            Screen::Running { done: false, .. } => signal(Signal::Working),
+            Screen::Running { done: true, .. } => signal(Signal::Done),
             _ => Says::Nothing,
         };
         let end = match self.screen {
             Screen::Saved { problem: None, .. } | Screen::Recorded { problem: None } => Some(End::Screen(1500)),
             Screen::Use { ends_after, .. } if ends_after > 0 => Some(End::Screen(ends_after)),
+            // The result of a program's work stays for a moment, so the program can read it before the screen goes.
+            Screen::Running { done: true, .. } => Some(End::Screen(1000)),
+            Screen::Kinds(ref page) if page.done => Some(End::Screen(1000)),
             _ => None,
         };
         let is_awaited = matches!(
@@ -589,6 +702,7 @@ impl Area for Rfid {
                 | Screen::Unlocking { .. }
                 | Screen::Record { .. }
                 | Screen::Analyzing
+                | Screen::Running { done: false, .. }
         );
         Nature { says, end, is_awaited, ..Nature::STILL }
     }
@@ -794,6 +908,8 @@ impl Area for Rfid {
                 self.turn(Place::Recording(0))
             }
             Screen::Use { .. } => self.back(),
+            // A program's work is over and its result has been read, so the screen it opened over goes.
+            Screen::Running { .. } | Screen::Kinds(_) => self.back(),
             _ => Change::Stay.into(),
         }
     }
@@ -823,9 +939,9 @@ impl Area for Rfid {
                 Work::Open { path: path.clone() }
             }
             Screen::Read { .. } => Work::Listen { way: self.listen },
-            Screen::Use { what, .. } => Work::Use { what: what.clone() },
+            Screen::Use { what, .. } => Work::Use { what: what.clone(), seconds: 0 },
             Screen::Naming { saving: Some(name), .. } => {
-                Work::Save { name: name.clone(), card: hand?.card, password: hand?.password }
+                Work::Save { name: name.clone(), card: hand?.card, password: hand?.password, by: Saved::Person }
             }
             Screen::Naming { is_known: false, .. } => Work::Names { wanted: self.wanted(self.language) },
             Screen::Details { is_asking: true, .. } => {
@@ -836,28 +952,37 @@ impl Area for Rfid {
             Screen::CopyReady { is_looking: true, .. } | Screen::UnlockReady { is_looking: true, .. } => Work::Look,
             Screen::Copying { copying: Copying::Going, there } => {
                 let InHand { card, path, .. } = hand?.clone();
-                Work::Copy { card, there: *there, old: self.old, new: self.new, path }
+                Work::Copy { card, there: *there, old: self.old, new: self.new, path, from: None }
             }
             Screen::Numbers { is_saving: true, .. } => {
                 let InHand { path, password, .. } = hand?.clone();
                 Work::Keep { path: path?, card: self.draft?, password }
             }
-            Screen::Unlocking { there, last, .. } => Work::Unlock { there: *there, typed: self.old, last: *last },
+            Screen::Unlocking { there, last, .. } => {
+                let first = First::of([self.old, *last].into_iter().flatten());
+                Work::Unlock { there: *there, first, and_known: true }
+            }
             Screen::Recordings(recordings) if recordings.is_asking => {
                 Work::Recordings { first: recordings.first() as u16 }
             }
-            Screen::Record { .. } => Work::Record,
-            Screen::Sending { half, .. } => Work::Send { path: self.hand.recording()?.file(*half) },
+            Screen::Record { .. } => Work::Record { stem: None, seconds: 0, ways: Ways::Both },
+            Screen::Sending { half, .. } => Work::Send { path: self.hand.recording()?.file(*half), seconds: 0 },
             Screen::Analyzing => Work::Analyze { recording: self.hand.recording()?.clone() },
+            Screen::Running { work, done: false } => work.clone(),
+            Screen::Kinds(page) if !page.done => Work::Kinds,
             _ => return None,
         })
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+        // A write, send or read that a program asked for runs on its own screen, and its facts become the result.
+        if matches!(self.screen, Screen::Running { .. } | Screen::Kinds(_)) {
+            return self.measured(work, told);
+        }
         match (work, told) {
             (_, Told::Found(Found::Broken(error))) => self.fail(Broken::Inside(error)),
             (
-                Work::Open { path } | Work::Use { what: What::File(path) },
+                Work::Open { path } | Work::Use { what: What::File(path), .. },
                 Told::Found(Found::Card { card, password }),
             ) => {
                 self.hand = Hand::Card(InHand { password, path: Some(path.clone()), ..InHand::new(card) });
@@ -980,18 +1105,18 @@ impl Area for Rfid {
             (Work::Recordings { .. }, Told::Over(Ending::Failed(code))) if code != ProblemCode::NotFound => {
                 self.fail(Broken::Outside(code))
             }
-            (Work::Record, Told::Progress { done, total }) => {
+            (Work::Record { .. }, Told::Progress { done, total }) => {
                 if let Screen::Record { percent } = &mut self.screen {
                     *percent = (u64::from(done) * 100 / u64::from(total.max(1))).min(100) as u8;
                 }
                 Change::Progress.into()
             }
-            (Work::Record, Told::Found(Found::Recording(recording))) => {
+            (Work::Record { .. }, Told::Found(Found::Recording(recording))) => {
                 self.hand = Hand::Recording(recording);
                 self.screen = Screen::Recorded { problem: None };
                 Change::Opened.into()
             }
-            (Work::Record, Told::Over(Ending::Failed(code))) => {
+            (Work::Record { .. }, Told::Over(Ending::Failed(code))) => {
                 self.screen = Screen::Recorded { problem: Some(code) };
                 Change::Opened.into()
             }

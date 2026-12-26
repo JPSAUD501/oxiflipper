@@ -3,14 +3,41 @@
 //! What each screen needs, and the way back from it.
 
 use oxiflipper_design::{Dial, Keyboard, Line, Scroll};
-use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_protocol::oxi::{ProblemCode, RfidKindsResultKind, RfidKindsResultNumber};
 use oxiflipper_rfid::Card;
 use oxiflipper_tags::{Broken, Copying, Doors, Hearing, Naming, Reader, Ready};
 
 use crate::{
     card::{InHand, stem},
-    work::{Half, Recording, Unlocked, What},
+    work::{Half, Recording, Unlocked, What, Work},
 };
+
+/// One page of the table of card kinds, for a program that asked for `rfid.kinds`. The numbers of the kinds on the page
+/// come one after the other, and each kind says how many are its own.
+#[derive(Clone)]
+pub(crate) struct KindsPage {
+    pub from: u32,
+    pub total: u32,
+    pub kinds: [RfidKindsResultKind<'static>; Self::KINDS],
+    pub kinds_len: usize,
+    pub numbers: [RfidKindsResultNumber<'static>; Self::NUMBERS],
+    pub numbers_len: usize,
+    /// The work is over, so the result is there to read.
+    pub done: bool,
+}
+
+impl KindsPage {
+    pub const KINDS: usize = 4;
+    pub const NUMBERS: usize = 16;
+
+    pub fn kinds(&self) -> &[RfidKindsResultKind<'static>] {
+        self.kinds.get(..self.kinds_len).unwrap_or_default()
+    }
+
+    pub fn numbers(&self) -> &[RfidKindsResultNumber<'static>] {
+        self.numbers.get(..self.numbers_len).unwrap_or_default()
+    }
+}
 
 /// What the screens are about.
 #[derive(Clone)]
@@ -282,6 +309,14 @@ pub(crate) enum Screen {
         broken: Broken,
         details: Option<Scroll>,
     },
+    /// A paired program does one of the writes, sends or reads that have no screen of the person's own. It shows that it
+    /// is acting, and Back stops it. `done` is once the work is over, while the program reads the result.
+    Running {
+        work: Work,
+        done: bool,
+    },
+    /// The table of card kinds, for a program. It is ready at once.
+    Kinds(KindsPage),
 }
 
 impl Screen {
@@ -312,7 +347,9 @@ impl Screen {
             | Self::Sending { .. }
             | Self::Analyzing
             | Self::NoCard
-            | Self::Broken { .. } => return None,
+            | Self::Broken { .. }
+            | Self::Running { .. }
+            | Self::Kinds(_) => return None,
         })
     }
 }

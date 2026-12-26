@@ -10,8 +10,8 @@ use oxiflipper_rfid::{Card, Protocol};
 use oxiflipper_tags::{Broken, Copied, Copying, Doors, Hearing, Naming, Reader, Ready, There};
 
 use crate::{
-    Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What,
-    card::{with_number, wrong},
+    Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work,
+    card::{kinds_page, with_number, wrong},
     screen::{Purpose, Recordings, Screen, Then},
 };
 
@@ -166,6 +166,12 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     for (words, skips) in [("", false), ("skips", true)] {
         give(words, one(both, Screen::Sending { half: Half::First, skips }));
     }
+
+    // What a paired program does on a screen of its own: it is acting, and when it is over the result is read.
+    give("sending", read(Screen::Running { work: Work::Use { what: What::Card(fob), seconds: 0 }, done: false }));
+    give("working", nothing(Screen::Running { work: Work::Suggest, done: false }));
+    give("done", nothing(Screen::Running { work: Work::Suggest, done: true }));
+    give("", nothing(Screen::Kinds(kinds_page(0))));
 
     let file = |screen| Rfid::new(Hand::File(Line::of(OFFICE)), screen);
     give("", file(Screen::Opening { then: Then::Open }));

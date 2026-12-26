@@ -48,25 +48,36 @@ pub async fn work<P: Permit>(
         Work::Open { path } => stop.race(|| files_group::open(path.as_str(), files, tell)).await,
         Work::Country { code } => stop.race(|| files_group::country(*code, files, tell)).await,
         Work::Names { wanted } => stop.race(|| files_group::names(wanted, files, tell)).await,
-        Work::Save { name, card, password } => {
-            saved(stop.race(|| files_group::save(name.as_str(), card, *password, files, tell)).await, tell).await
+        Work::Save { name, card, password, by } => {
+            saved(stop.race(|| files_group::save(name.as_str(), card, *password, *by, files, tell)).await, tell).await
         }
         Work::Keep { path, card, password } => {
             finish(stop.race(|| files_group::keep(path.as_str(), card, *password, files)).await).await
         }
+        Work::Edit { path, revision, number, as_typed } => {
+            stop.race(|| files_group::edit(path.as_str(), *revision, number, *as_typed, files, tell)).await
+        }
+        Work::Kinds => Ok(Ok(())),
         Work::Recordings { first } => stop.race(|| files_group::recordings(*first, files, tell)).await,
         Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
         Work::Look => stop.race(|| hearing::look(coil, clock, tell)).await,
-        Work::Record => Ok(hearing::record(coil, clock, files, stop, tell).await),
-        Work::Analyze { recording } => stop.race(|| hearing::analyze(recording, files, tell)).await,
-        Work::Use { what } => stop.race(|| sending::use_card(what, coil, files, permit, tell)).await,
-        Work::Send { path } => stop.race(|| sending::send(path.as_str(), coil, files, permit, tell)).await,
-        Work::Suggest => stop.race(|| blank::suggest(random, tell)).await,
-        Work::Copy { card, there, old, new, path } => {
-            Ok(blank::copy(card, *there, *old, *new, path.as_ref(), coil, clock, files, permit, stop, tell).await)
+        Work::Record { stem, seconds, ways } => {
+            Ok(hearing::record(stem.as_ref(), *seconds, *ways, coil, clock, files, stop, tell).await)
         }
-        Work::Unlock { there, typed, last } => {
-            Ok(blank::unlock(*there, *typed, *last, coil, clock, permit, stop, tell).await)
+        Work::Analyze { recording } => stop.race(|| hearing::analyze(recording, files, tell)).await,
+        Work::Use { what, seconds } => {
+            stop.race(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
+        }
+        Work::Send { path, seconds } => {
+            Ok(sending::send(path.as_str(), *seconds, coil, clock, files, permit, stop, tell).await)
+        }
+        Work::Suggest => stop.race(|| blank::suggest(random, tell)).await,
+        Work::Copy { card, there, old, new, path, from } => {
+            let from = from.as_ref();
+            Ok(blank::copy(card, *there, *old, *new, path.as_ref(), from, coil, clock, files, permit, stop, tell).await)
+        }
+        Work::Unlock { there, first, and_known } => {
+            Ok(blank::unlock(*there, *first, *and_known, coil, clock, files, permit, stop, tell).await)
         }
     };
     match done {
@@ -112,6 +123,10 @@ pub(crate) enum Trouble {
     File(files::Error),
     /// Nobody who may write asked for it.
     Unasked,
+    /// The file is not what a program read before it asked to change it.
+    Stale,
+    /// What a program gave is not a card that its kind can have.
+    Bad,
     /// The card was slower than the field.
     Late,
     /// The SD card could not keep up with a recording.
@@ -140,6 +155,8 @@ impl Trouble {
                 ProblemCode::Invalid
             }
             Self::Unasked => ProblemCode::Refused,
+            Self::Stale => ProblemCode::Changed,
+            Self::Bad => ProblemCode::Invalid,
             Self::Late => ProblemCode::Failed,
             Self::Slow => ProblemCode::TooLong,
         }
@@ -171,6 +188,13 @@ pub(crate) fn place(path: &str) -> Result<Path<'_>, Error> {
         }
     }
     Folder::CARD.path(rest)
+}
+
+/// Another number for whatever a saved card says: its kind and its bytes. Never 0, which is any of them. A program reads
+/// it with the card and gives it back to change the card only while nothing else has.
+pub(crate) fn revision(card: &Card) -> u32 {
+    let all = card.protocol().name().bytes().chain(card.data().iter().copied());
+    all.fold(0x811C_9DC5u32, |sum, byte| (sum ^ u32::from(byte)).wrapping_mul(0x0100_0193)).max(1)
 }
 
 /// Eight hex digits, or none.

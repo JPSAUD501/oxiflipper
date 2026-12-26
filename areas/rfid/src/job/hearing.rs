@@ -12,10 +12,11 @@ use oxiflipper_storage::Error;
 use oxiflipper_tags::Hearing;
 
 use super::{Trouble, files_group::exists, place};
-use crate::{Found, Half, Listen, Recording};
+use crate::{Found, Half, Listen, Looked, Recording, Ways};
 
-/// How long each half of a recording is, in milliseconds.
-const SECONDS: u64 = 5000;
+/// How long each half of a recording is by default, in seconds, and the most it can be.
+const DEFAULT: u64 = 5;
+const LONGEST: u64 = 55;
 /// How many pulses a driver gives at a time.
 const ROOM: usize = 64;
 
@@ -136,22 +137,44 @@ pub async fn look(coil: &mut dyn Coil, clock: &dyn Clock, tell: &Tell<'_, Found>
     }
 }
 
-/// Makes both halves of a new recording, each of 5 seconds after the field is steady. An old recording is never
-/// replaced, and nothing half made is kept when it is stopped.
+/// Makes the halves of a new recording, each of `seconds` after the field is steady. An old recording is never
+/// replaced, and nothing half made is kept when it is stopped. With no stem, the next free "Record N".
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a recording touches the coil, the clock, the files, the stop and the program's answer"
+)]
 pub async fn record(
+    stem: Option<&Line>,
+    seconds: u64,
+    ways: Ways,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     files: &mut Files<'_>,
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let stem = free_stem(files).await?;
-    match record_halves(stem.as_str(), coil, clock, files, stop, tell).await {
-        Ok(true) => {
-            tell.fact(Found::Recording(Recording { path: stem, has: [true, true] })).await;
+    let millis = if seconds == 0 { DEFAULT } else { seconds.min(LONGEST) } * 1000;
+    let halves = ways.halves();
+    let stem = match stem {
+        // A program names it: nothing it would make may be there already.
+        Some(given) => {
+            for half in halves {
+                if exists(files, Line::from_format(format_args!("{}{}", given.as_str(), half.end())).as_str()).await? {
+                    return Err(Error::Exists.into());
+                }
+            }
+            given.clone()
+        }
+        None => free_stem(files).await?,
+    };
+    match record_halves(stem.as_str(), millis, halves, coil, clock, files, stop, tell).await {
+        Ok(Some(pulses)) => {
+            let has = [halves.contains(&Half::First), halves.contains(&Half::Second)];
+            tell.fact(Found::Pulses(pulses)).await;
+            tell.fact(Found::Recording(Recording { path: stem, has })).await;
             Ok(())
         }
-        // Stopped or failed before both halves were whole, so nothing of it is kept.
+        // Stopped or failed before every half was whole, so nothing of it is kept.
         done => {
             discard(stem.as_str(), files).await;
             done.map(drop)
@@ -159,24 +182,31 @@ pub async fn record(
     }
 }
 
-/// Captures both halves, and says whether both are whole. `false` when it was stopped in the middle.
+/// Captures the halves, and gives how many waves they kept. `None` when it was stopped in the middle.
+#[allow(clippy::too_many_arguments, reason = "a recording touches the coil, the clock, the files, the stop and answer")]
 async fn record_halves(
     stem: &str,
+    millis: u64,
+    halves: &[Half],
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     files: &mut Files<'_>,
     stop: &Stop,
     tell: &Tell<'_, Found>,
-) -> Result<bool, Trouble> {
-    for (index, half) in Half::ALL.into_iter().enumerate() {
+) -> Result<Option<u32>, Trouble> {
+    let whole = millis * halves.len() as u64;
+    let mut pulses = 0;
+    for (index, half) in halves.iter().enumerate() {
         if stop.is_stopped() {
-            return Ok(false);
+            return Ok(None);
         }
-        if !capture(half, index as u64, stem, coil, clock, files, stop, tell).await? {
-            return Ok(false);
+        let before = index as u64 * millis;
+        match capture(*half, before, whole, millis, stem, coil, clock, files, stop, tell).await? {
+            Some(kept) => pulses += kept,
+            None => return Ok(None),
         }
     }
-    Ok(true)
+    Ok(Some(pulses))
 }
 
 /// Takes away both halves of a recording that was not finished. The names were free, so these files are ours; one that
@@ -190,21 +220,24 @@ async fn discard(stem: &str, files: &mut Files<'_>) {
     }
 }
 
-/// Captures one half. Gives `false` when it was stopped before the half was whole, so that nothing is kept.
+/// Captures one half, and gives how many waves it kept. `None` when it was stopped before the half was whole, so that
+/// nothing is kept. `before` and `whole` are where this half starts in the progress and how long all of them are.
 #[allow(
     clippy::too_many_arguments,
     reason = "a capture touches the coil, the clock, the files and the person's answer"
 )]
 async fn capture(
     half: Half,
-    index: u64,
+    before: u64,
+    whole: u64,
+    millis: u64,
     stem: &str,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     files: &mut Files<'_>,
     stop: &Stop,
     tell: &Tell<'_, Found>,
-) -> Result<bool, Trouble> {
+) -> Result<Option<u32>, Trouble> {
     let demod = half.demodulation();
     let mut reading = Reading::new(coil, demod.field());
     let mut buffer = [Pulse::low(0); ROOM];
@@ -221,23 +254,24 @@ async fn capture(
     saving.write(&RawHeader::new(demod).bytes()).await.map_err(Trouble::Card)?;
     let mut chunk = Chunk::new();
     let mut high = None;
+    let mut pulses = 0;
     let start = clock.now();
     loop {
         let elapsed = clock.now().saturating_sub(start);
-        if elapsed >= SECONDS {
+        if elapsed >= millis {
             break;
         }
         if stop.is_stopped() {
-            return Ok(false);
+            return Ok(None);
         }
-        tell.progress((index * SECONDS + elapsed) as u32, (2 * SECONDS) as u32);
-        let Some(heard) = clock.within(SECONDS - elapsed, || reading.hear(&mut buffer)).await else {
+        tell.progress((before + elapsed) as u32, whole as u32);
+        let Some(heard) = clock.within(millis - elapsed, || reading.hear(&mut buffer)).await else {
             break;
         };
         match heard {
             Heard::Pulses(count) => {
                 for pulse in buffer.get(..count).unwrap_or_default() {
-                    put(&mut chunk, &mut high, *pulse, &mut saving).await?;
+                    pulses += u32::from(put(&mut chunk, &mut high, *pulse, &mut saving).await?);
                 }
             }
             // The SD card could not keep up, so the recording would have holes.
@@ -247,28 +281,38 @@ async fn capture(
     }
     saving.write(chunk.take()).await.map_err(Trouble::Card)?;
     saving.finish().await.map_err(Trouble::Card)?;
-    Ok(true)
+    Ok(Some(pulses))
 }
 
-/// Pairs a high and the gap that follows into a wave, and writes a chunk when it is full.
-async fn put(chunk: &mut Chunk, high: &mut Option<u32>, pulse: Pulse, saving: &mut Saving<'_>) -> Result<(), Trouble> {
+/// Pairs a high and the gap that follows into a wave, and writes a chunk when it is full. Gives whether a wave was made.
+async fn put(chunk: &mut Chunk, high: &mut Option<u32>, pulse: Pulse, saving: &mut Saving<'_>) -> Result<bool, Trouble> {
     if pulse.level() == Level::High {
         *high = Some(pulse.length());
-        return Ok(());
+        return Ok(false);
     }
-    let Some(high) = high.take() else { return Ok(()) };
+    let Some(high) = high.take() else { return Ok(false) };
     let wave = Wave { high, period: high.saturating_add(pulse.length()) };
     if !chunk.push(wave) {
         saving.write(chunk.take()).await.map_err(Trouble::Card)?;
         chunk.push(wave);
     }
-    Ok(())
+    Ok(true)
 }
 
-/// Looks for a card in both halves of a recording that is already on the SD card.
+/// Looks for a card in the halves of a recording that is already on the SD card, and measures its waves. The numbers
+/// are of the first half that is there; the card is the first one that any half gives.
 pub async fn analyze(recording: &Recording, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    let mut told = false;
     for (half, has) in Half::ALL.into_iter().zip(recording.has) {
-        if has && let Some(card) = in_half(recording, half, files).await? {
+        if !has {
+            continue;
+        }
+        let looked = in_half(recording, half, files).await?;
+        if !told {
+            tell.fact(Found::Looked(looked)).await;
+            told = true;
+        }
+        if let Some(card) = looked.card {
             tell.fact(Found::Card { card, password: None }).await;
             return Ok(());
         }
@@ -277,30 +321,50 @@ pub async fn analyze(recording: &Recording, files: &mut Files<'_>, tell: &Tell<'
     Ok(())
 }
 
-/// The card of one half, or none. A recording that makes no sense is read as no card, not as a failure.
-async fn in_half(recording: &Recording, half: Half, files: &mut Files<'_>) -> Result<Option<Card>, Trouble> {
+/// Reads one half, measures its waves and finds the first card. A recording that makes no sense is read to where it
+/// stops making sense, with the card and the numbers of what came before.
+async fn in_half(recording: &Recording, half: Half, files: &mut Files<'_>) -> Result<Looked, Trouble> {
     let mut file = files.open(place(recording.file(half).as_str())?).await?;
     let mut raw = RawReader::new();
     let mut reader = Reader::new(half.demodulation());
     let mut buffer = [0; 256];
     let mut at = 0;
-    loop {
+    let mut looked = Looked::default();
+    'file: loop {
         let count = files.read(&mut file, at, &mut buffer).await?;
         if count == 0 {
-            return Ok(None);
+            break;
         }
         at += count as u64;
         for byte in buffer.get(..count).unwrap_or_default() {
-            let Ok(wave) = raw.feed(*byte) else { return Ok(None) };
-            if let Some(wave) = wave {
+            let wave = match raw.feed(*byte) {
+                Ok(wave) => wave,
+                // It ends in the middle of something, or a length runs over: the rest is nothing.
+                Err(_) => {
+                    looked.is_cut = true;
+                    break 'file;
+                }
+            };
+            let Some(wave) = wave else { continue };
+            looked.waves += 1;
+            looked.high_sum = looked.high_sum.saturating_add(wave.high);
+            looked.period_sum = looked.period_sum.saturating_add(wave.period);
+            looked.warnings += u32::from(!wave.is_sound());
+            if looked.card.is_none() {
                 for pulse in wave.pulses() {
                     if let Some(card) = reader.feed(pulse) {
-                        return Ok(Some(card));
+                        looked.card = Some(card);
+                        looked.at = looked.waves.saturating_sub(1);
                     }
                 }
             }
         }
     }
+    if let Some(header) = raw.header() {
+        (looked.frequency, looked.duty) = (header.field.frequency, header.field.duty);
+    }
+    looked.is_cut |= raw.finish().is_err();
+    Ok(looked)
 }
 
 /// The first "Record N" that no recording has, as a whole path without an ending.

@@ -5,9 +5,12 @@
 use core::fmt::Write as _;
 
 use oxiflipper_design::{Icon, Line, Text};
+use oxiflipper_protocol::oxi::{RfidKindsResultKind, RfidKindsResultNumber};
 use oxiflipper_rfid::{Card, Facts, Format, HidProx, Jablotron, Keri, KeriNumbers, Protocol, RadioKey};
 use oxiflipper_tags::{Extra, Facts as Lines, Menu, Sort, Tag};
 use oxiflipper_ui::{Both, Choice, Language};
+
+use crate::screen::KindsPage;
 
 pub(crate) const FACILITY: Both = Both("Facility", "Instalação");
 pub(crate) const NUMBER: Both = Both("Number", "Número");
@@ -194,6 +197,46 @@ pub(crate) fn numbers(card: &Card) -> impl Iterator<Item = Number> {
         value
     });
     all.into_iter().flatten()
+}
+
+/// One page of the table of card kinds, for a program, from the kind at `from`. The numbers of each kind come from the
+/// same [`numbers`] layout as the screens, so there is no second table to drift from it.
+pub(crate) fn kinds_page(from: u32) -> KindsPage {
+    let nothing = RfidKindsResultNumber { name: "", most: 0, most_high: 0 };
+    let empty = RfidKindsResultKind { name: "", maker: "", bytes: 0, numbers: 0 };
+    let mut page = KindsPage {
+        from,
+        total: Kind::ALL.len() as u32,
+        kinds: [empty; KindsPage::KINDS],
+        kinds_len: 0,
+        numbers: [nothing; KindsPage::NUMBERS],
+        numbers_len: 0,
+        done: false,
+    };
+    let rest = Kind::ALL.get(from as usize..).unwrap_or_default();
+    for Kind(protocol) in rest.iter().take(KindsPage::KINDS) {
+        let mut count = 0;
+        if let Some(card) = Kind(*protocol).blank() {
+            for number in numbers(&card) {
+                let Some(slot) = page.numbers.get_mut(page.numbers_len) else { break };
+                *slot = RfidKindsResultNumber {
+                    name: number.words.0,
+                    most: number.most as u32,
+                    most_high: (number.most >> 32) as u32,
+                };
+                page.numbers_len += 1;
+                count += 1;
+            }
+        }
+        page.kinds[page.kinds_len] = RfidKindsResultKind {
+            name: protocol.name(),
+            maker: protocol.manufacturer().unwrap_or(""),
+            bytes: protocol.size() as u32,
+            numbers: count,
+        };
+        page.kinds_len += 1;
+    }
+    page
 }
 
 /// The card with another one of its [`numbers`]. Its parities and sums follow.

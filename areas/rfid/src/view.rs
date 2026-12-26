@@ -77,6 +77,7 @@ const CAN_BE_SENT: Both = Both("It can still be sent", "Dá para enviar mesmo as
 const SENDING: Both = Both("Sending", "Enviando");
 const TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
 const SKIPS: Both = Both("It skips", "Está falhando");
+const WORKING: Both = Both("Working", "Agindo");
 
 fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture, heading, body, progress: None }
@@ -206,6 +207,22 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         Screen::NoCard => {
             let message = message(Picture::Icon(Icon::Eye), sight.say(NOTHING_FOUND), sight.say(CAN_BE_SENT));
             to.view("no.card", &View::new(sight.say(WHICH_CARD), Content::Message(message)));
+        }
+        Screen::Running { work, done } => {
+            let sending = matches!(work, crate::Work::Use { .. } | crate::Work::Send { .. });
+            let content = if *done {
+                Content::Message(message(Picture::Icon(Icon::Check), sight.say(DONE), ""))
+            } else if sending {
+                Content::Message(message(Picture::Emitting(Icon::Card), sight.say(SENDING), sight.say(TO_READER)))
+            } else {
+                Content::Message(message(Picture::Receiving(Icon::Card), sight.say(WORKING), ""))
+            };
+            let back = (!*done).then(|| sight.say(common::STOP));
+            to.view("running", &View { back, ..View::new(sight.say(Rfid::CARD.title), content) });
+        }
+        Screen::Kinds(_) => {
+            let content = Content::Message(message(Picture::Icon(Icon::Card), sight.say(WORKING), ""));
+            to.view("kinds", &View::new(sight.say(TYPE), content));
         }
         Screen::Broken { broken, details: None } => broken.show(name.as_str(), to, language),
         Screen::Broken { broken, details: Some(scroll) } => {
