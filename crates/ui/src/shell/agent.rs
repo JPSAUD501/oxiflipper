@@ -110,13 +110,14 @@ impl<A: App> Shell<A> {
     /// What [`Operation::needs_yes`](oxiflipper_protocol::oxi::Operation::needs_yes) is only done with the yes that the
     /// person gave to [`Shell::come_for`], and nothing here does it without one.
     ///
-    /// When its code comes from the card first, it is [`ProblemCode::Busy`], and [`Shell::waited`] says when to ask again.
+    /// When its code comes from the card first, it is [`ProblemCode::Busy`], and [`Shell::waited`] says when to ask again,
+    /// with the same number.
     ///
     /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
     /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
-        let yes = self.yes_of(yes);
+        let yes = self.yes_of(number, yes);
         if operation.needs_yes() && yes.as_ref().and_then(|yes| yes.operation) != Some(operation) {
             return Err(ProblemCode::Refused);
         }
@@ -124,7 +125,7 @@ impl<A: App> Shell<A> {
         if let Some(order) = self.ask_beside(number, request, effect) {
             return order;
         }
-        self.begin_for_program(effect, yes, |app, device| app.ask(request, device))?;
+        self.begin_for_program(effect, yes.map(|yes| (number, yes)), |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
@@ -152,7 +153,7 @@ impl<A: App> Shell<A> {
     fn begin_for_program(
         &mut self,
         effect: Effect,
-        yes: Option<Yes>,
+        yes: Option<(u32, Yes)>,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
         let is_free = !self.is_covered() && !self.nature().goes_on();
