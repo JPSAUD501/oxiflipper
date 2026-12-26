@@ -81,7 +81,7 @@ impl Device {
             random: Random::new(),
             person: Person::new(),
             battery: Battery::new(),
-            cable: Cable::new(),
+            cable: Cable::new(clock.clone()),
             machine: Machine::new(clock.clone()),
             beacons: Beacons::new(),
             header: Header::default(),

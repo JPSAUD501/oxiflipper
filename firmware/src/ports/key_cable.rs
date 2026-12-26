@@ -3,9 +3,9 @@
 use core::task::{Context, Poll};
 
 use embassy_futures::select::select;
-use oxiflipper_ports::{self as ports, NoComputer, User};
+use oxiflipper_ports::{self as ports, CableLost, NoComputer, User};
 use oxiflipper_u2f::{Hid, Packet};
-use oxiflipper_usb::{By, Gone, LoginDesk, User as OnCable};
+use oxiflipper_usb::{By, Gone, LoginDesk, State, User as OnCable};
 
 use crate::{
     arena::Arena,
@@ -66,6 +66,10 @@ impl ports::KeyCable for KeyCable {
         Some(User::of(if name.is_empty() { NAMELESS } else { name.as_str() }))
     }
 
+    fn has_cable(&self) -> bool {
+        self.users.look().plug.is_some()
+    }
+
     /// Whoever calls this asked for the [`user`](ports::KeyCable::user) before, so it is for the person.
     fn start(&mut self) {
         self.key.0.begin();
@@ -86,6 +90,16 @@ impl ports::KeyCable for KeyCable {
 
     fn poll_sent(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), NoComputer>> {
         self.key.0.poll_sent(cx).map_err(|Gone| NoComputer)
+    }
+
+    fn poll_lost(&mut self, cx: &mut Context<'_>) -> Poll<CableLost> {
+        let Some(claim) = &self.claim else { return Poll::Pending };
+        match claim.state() {
+            State::Lost => Poll::Ready(CableLost::Taken(self.user().unwrap_or_else(|| User::of(NAMELESS)))),
+            State::NoRoom => Poll::Ready(CableLost::NoRoom),
+            // The same as before, so this only leaves the waker for the next one.
+            state => claim.poll_state(cx, Some(state)).map(|_| CableLost::NoRoom),
+        }
     }
 
     fn rest(&mut self) {

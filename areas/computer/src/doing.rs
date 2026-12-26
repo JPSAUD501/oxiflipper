@@ -10,7 +10,7 @@ use core::task::Poll;
 use oxiflipper_badusb::Layout;
 use oxiflipper_hid::{Buttons, Modifiers};
 use oxiflipper_ports::{
-    Clock, Permit, Random, Stop,
+    Clock, NoneLeft, Permit, Random, Stop,
     computer::{Computer, Down, Gone, Hands, Link, Remote},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -393,16 +393,16 @@ impl Doing<'_> {
                 (None, Every::Milliseconds(_)) => *away.insert((5, 0)),
                 // In any direction, and never nowhere.
                 (None, Every::Minutes(..)) => {
-                    let side = |distance: i8| if self.random(0, 1) == 0 { distance } else { -distance };
-                    let step = || i8::try_from(self.random(1, 120)).unwrap_or(1);
-                    *away.insert((side(step()), side(step())))
+                    let side = |distance: i8| Ok::<_, Cut>(if self.random(0, 1)? == 0 { distance } else { -distance });
+                    let step = || Ok::<_, Cut>(i8::try_from(self.random(1, 120)?).unwrap_or(1));
+                    *away.insert((side(step()?)?, side(step()?)?))
                 }
             };
             self.hands.moves(x, y, 0).await?;
             self.progress(done, 0);
             let rest = match every {
                 Every::Milliseconds(milliseconds) => milliseconds,
-                Every::Minutes(least, most) => self.random(u32::from(least) * 60_000, u32::from(most) * 60_000),
+                Every::Minutes(least, most) => self.random(u32::from(least) * 60_000, u32::from(most) * 60_000)?,
             };
             let next = clock.now() + u64::from(rest);
             if next > end {
@@ -415,12 +415,12 @@ impl Doing<'_> {
     }
 
     /// From one to the other, with both.
-    fn random(&self, least: u32, most: u32) -> u32 {
+    fn random(&self, least: u32, most: u32) -> Result<u32, Cut> {
         let mut bytes = [0; 4];
-        self.tools.random.fill(&mut bytes);
+        self.tools.random.fill(&mut bytes).map_err(|NoneLeft| Cut::Problem(ProblemCode::Failed))?;
         let count = u64::from(most.saturating_sub(least)) + 1;
         // Not all of them are quite as likely, by one in thousands.
-        least + u32::try_from((u64::from(u32::from_le_bytes(bytes)) * count) >> 32).unwrap_or(0)
+        Ok(least + u32::try_from((u64::from(u32::from_le_bytes(bytes)) * count) >> 32).unwrap_or(0))
     }
 
     async fn types(&self, text: &str, gap_ms: u32) -> Result<(), Cut> {
