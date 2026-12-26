@@ -10,8 +10,8 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request, SignalSendResult};
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, End, Ending, Errand, Guest, Language,
-    Nature, NoOptions, NoWork, Rank, Returned, Route, Says, Settings, Shell, Shown, Sight, Spot, Step, Target, Thing,
-    To, Told, Wish, options, words::common,
+    Nature, NoOptions, NoWork, Rank, Returned, Route, Says, Settings, Shared, Shell, Shown, Sight, Spot, Step, Taken,
+    Target, Thing, To, Told, Wish, options, words::common,
 };
 
 oxiflipper_ui::areas! {
@@ -24,6 +24,11 @@ oxiflipper_ui::areas! {
     dolphin: Dolphin = super::stand_in::dolphin::Dolphin;
     pointer: Pointer = super::stand_in::pointer::Pointer;
     radio: Radio = super::stand_in::radio::Radio;
+}
+
+/// Taken, for whoever asks for it.
+fn cable() -> Taken {
+    Taken { what: Shared::Cable, by: Line::of("USB") }
 }
 
 const fn card(name: &'static str) -> Card {
@@ -197,7 +202,7 @@ pub mod things {
                     1 => Route::Errand(Errand::Name(self.thing())),
                     2 => Route::Errand(Errand::Place(self.thing())),
                     3 => Route::Errand(Errand::Details(self.thing())),
-                    4 => Route::Errand(Errand::TakeOver(Line::of("USB"))),
+                    4 => Route::Errand(Errand::TakeOver(cable())),
                     _ => Route::to("draft"),
                 }),
                 None if is_ok => {
@@ -266,7 +271,7 @@ pub mod keeper {
                 Errand::Delete(thing) | Errand::Name(thing) | Errand::Place(thing) | Errand::Details(thing) => {
                     thing.name.as_str()
                 }
-                Errand::TakeOver(what) => what.as_str(),
+                Errand::TakeOver(taken) => taken.by.as_str(),
                 Errand::Pick(_) | Errand::PickMod => "",
             }
         }
@@ -362,7 +367,7 @@ pub mod keeper {
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-            give("", Self { errand: Errand::TakeOver(Line::of("USB")), selected: 0, answer: None });
+            give("", Self { errand: Errand::TakeOver(cable()), selected: 0, answer: None });
         }
     }
 }

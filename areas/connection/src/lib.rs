@@ -103,7 +103,7 @@ impl Area for Connection {
         title: words::CONNECTION,
         icon: Icon::Devices,
         is_in_menu: false,
-        entries: &[Entry { name: "record", words: words::THEY_DID }],
+        entries: &[Entry { name: "record", words: words::HISTORY }],
         files: &[],
         operations: &[Operation::ConnectionForget],
         guests: guests::VISITS,
@@ -114,6 +114,7 @@ impl Area for Connection {
     type Held = ();
 
     /// "connection.thing" is about the one with this name, and without a name about the computer on the cable.
+    /// "connection.forget" asks whether to forget that one.
     fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
         let list = |goal, is_alone| Links::at(Origin { goal, is_alone }).into();
         let thing = |name| Some(Goal::Thing { name: Text::whole(name)?, selected: 0 });
@@ -121,9 +122,10 @@ impl Area for Connection {
             To::Screen(At { entry: "", about: "", row }) => list(Goal::Row(row.unwrap_or(0)), false),
             To::Screen(At { entry: "", about, .. }) => list(thing(about)?, false),
             To::Screen(At { entry: "thing", about, .. }) => list(thing(about)?, true),
+            To::Screen(At { entry: "forget", about, .. }) => list(Goal::Forget(Text::whole(about)?), true),
             To::Screen(At { entry: "record", about, .. }) => Record::new(Text::whole(about)?, None).into(),
             To::Screen(At { entry: "radio", .. }) => Radio::new().into(),
-            To::Errand(Errand::TakeOver(who)) => Screen::InUse(InUse::new(who.clone())),
+            To::Errand(Errand::TakeOver(taken)) => Screen::InUse(InUse::new(taken.clone())),
             To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(_) => return None,
         }))
     }
@@ -140,7 +142,7 @@ impl Area for Connection {
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         match &self.0 {
-            Screen::Links(links) => links.show(to, sight.settings),
+            Screen::Links(links) => links.show(to, sight),
             Screen::Record(record) => record.show(to, sight.language()),
             Screen::Radio(radio) => radio.show(to, sight.language()),
             Screen::InUse(in_use) => in_use.show(to, sight.language()),
@@ -159,8 +161,7 @@ impl Area for Connection {
             Screen::Record(record) => record.touch(touch, is_ok, is_back),
             Screen::Radio(radio) => radio.touch(touch, is_back),
             Screen::InUse(in_use) => in_use.touch(touch, is_ok, is_back),
-            Screen::Forget(_) if is_back => Next::Leaves,
-            Screen::Forget(_) => Next::Here(Change::Stay),
+            Screen::Forget(forget) => forget.touch(is_ok, is_back),
         };
         self.follow(next)
     }

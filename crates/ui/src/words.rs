@@ -49,6 +49,7 @@ pub mod common {
     pub const STOP: Both = Both("Stop", "Parar");
     pub const TRY_AGAIN: Both = Both("Try again", "Repetir");
     pub const CLOSE: Both = Both("Close", "Fechar");
+    pub const GOT_IT: Both = Both("Got it", "Entendi");
     pub const NEVER: Both = Both("Never", "Nunca");
     pub const NO: Both = Both("No", "Não");
     pub const KEEP: Both = Both("Keep", "Manter");
@@ -61,9 +62,18 @@ pub mod common {
     pub const EXPIRED: Both = Both("Expired", "Expirou");
     pub const FAILED: Both = Both("Failed", "Falhou");
     /// The last row of a list that has more than there is room for, and what is said when nothing more fits.
-    pub const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
+    pub const NOT_ALL: Both = Both("List is full", "Lista cheia");
     /// So many screens are open, each with something to lose, that there is no room for one more.
-    pub const TOO_MANY: Both = Both("Go back first", "Volte antes");
+    pub const TOO_MANY: Both = Both("Too much is open", "Muita coisa aberta");
+    pub const GO_BACK_A_FEW: Both = Both("Go back a few screens and try again", "Volte algumas telas e tente de novo");
+    /// The same, where there is only room for the way out.
+    pub const GO_BACK_FIRST: Both = Both("Go back first", "Volte antes");
+    /// Nobody knows more than that.
+    pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
+    pub const GO_BACK: Both = Both("Go back and try again", "Volte e tente de novo");
+    /// Under the name of this device, for who has to find it on the other one.
+    pub const CHOOSE_IN_BLUETOOTH: Both =
+        Both("Choose it in Bluetooth on the PC or phone", "Escolha no Bluetooth do PC ou celular");
 }
 
 /// What a person reads when the card is in the way, whatever they were doing.
@@ -130,7 +140,6 @@ pub(crate) const CARD_IS_READABLE: Both = Both(
     "Ten wrong passcodes. Some of the card may be readable",
     "Dez códigos errados. Ainda dá para ler algo do cartão",
 );
-pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 pub(crate) const IS_OFF: Both = Both("It is off", "Está desligado");
 pub(crate) const UNPLUG: Both = Both("Unplug the cable. Any key turns it on", "Tire o cabo. Uma tecla liga de novo");
 pub(crate) const REMOVE_PASSCODE: Both = Both("Remove passcode?", "Tirar o código?");

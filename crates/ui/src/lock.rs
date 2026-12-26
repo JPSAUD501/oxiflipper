@@ -485,7 +485,7 @@ impl Locked {
                     Erased::All => (Icon::Check, words::ERASED, words::TEN_WRONG),
                     Erased::AllButCard => (Icon::Warning, words::CARD_STAYED, words::CARD_IS_READABLE),
                 };
-                notice(to, "lock.erased", settings, (icon, heading, body, words::GOT_IT));
+                notice(to, "lock.erased", settings, (icon, heading, body, words::common::GOT_IT));
             }
             _ => self.show_closed(to, state),
         }

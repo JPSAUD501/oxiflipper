@@ -4,7 +4,7 @@
 
 use oxiflipper_ui::{Both, Language, words::common};
 
-pub use common::{KEEP, OPENING};
+pub use common::{CLOSE, GOT_IT, KEEP, OPENING};
 
 pub const CONNECTION: Both = Both("Connection", "Conexão");
 pub const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
@@ -12,12 +12,11 @@ pub const BY_CABLE: Both = Both("By cable", "Pelo cabo");
 /// For whatever is on the cable and cannot say who it is.
 pub const COMPUTER: Both = Both("Computer", "Computador");
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
-pub const THEY_DID: Both = Both("What they did", "O que fizeram");
+pub const HISTORY: Both = Both("History", "Histórico");
 pub const FORGET: Both = Both("Forget", "Esquecer");
 pub const FORGET_IT: Both = Both("Forget it?", "Esquecer?");
-pub const FORGET_THEM: Both = Both("Forget all?", "Esquecer tudo?");
+pub const FORGET_THEM: Both = Both("Forget all?", "Esquecer todos?");
 pub const STOPPED: Both = Both("Stopped", "Parado");
-pub const GOT_IT: Both = Both("Got it", "Entendi");
 pub const FORGETTING: Both = Both("Forgetting", "Esquecendo");
 
 /// What it calls itself, or our word for one that did not say it.

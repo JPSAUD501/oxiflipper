@@ -21,6 +21,7 @@ use crate::{
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
     shown::{Known, Shown},
+    taken::Taken,
     words::{Both, Language},
     work::{NoWork, Told, Work},
 };
@@ -139,8 +140,8 @@ pub enum Errand {
     Place(Thing),
     /// Shows all that is known about the file. There is no answer.
     Details(Thing),
-    /// Something else has what the person wants to use, and this is what they call it: [`Answer::Yes`] once it is free.
-    TakeOver(Line),
+    /// Something else has what the person wants to use: [`Answer::Yes`] once it is free.
+    TakeOver(Taken),
 }
 
 /// Something of the person's on the card.

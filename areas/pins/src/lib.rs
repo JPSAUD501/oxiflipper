@@ -12,8 +12,8 @@
 use oxiflipper_design::{Icon, Signal, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, JobFound, PinsPower, PinsPowerRail, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Beside, Card, Change, Ending, Entry, Errand, Nature, Returned, Route, Says, Shown, Sight,
-    Spot, Step, To, Told, Work as _,
+    Answer, Area, Around, At, Beside, Card, Change, Ending, Entry, Errand, Nature, Returned, Route, Says, Shared,
+    Shown, Sight, Spot, Step, To, Told, Work as _,
 };
 
 mod agent;
@@ -309,8 +309,8 @@ impl Area for Pins {
         let options = &*around.options;
         let At { entry, about: "", row } = (match to {
             To::Screen(at) => at,
-            To::Errand(Errand::TakeOver(by)) => {
-                let taken = Taken { by: Holder::of(by.as_str()), is_cable: false };
+            To::Errand(Errand::TakeOver(asked)) if asked.what == Shared::Pins => {
+                let taken = Taken { by: Holder::of(asked.by.as_str()), is_cable: false };
                 let question = InUse { taken, sends: false, is_errand: true, is_yes: false };
                 return Some(Self { over: Some(Over::InUse(question)), ..Self::new(Current::Home(Home::new(0))) });
             }

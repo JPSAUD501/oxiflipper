@@ -5,7 +5,7 @@
 //! screen.
 
 use oxiflipper_design::{
-    Action, Content, Icon, Label, Message, Name, Picture, Question, Signal, Text, View,
+    Action, Content, Icon, Label, Message, Name, Picture, Progress, Question, Signal, Text, View,
     system::{Prompt, Who},
 };
 use oxiflipper_ports::LinkWay;
@@ -13,7 +13,7 @@ use oxiflipper_protocol::oxi::Operation;
 use oxiflipper_ui::{Arrival, Both, Guest, Language, REFUSED_FOR, Rank, Shown, Spot, words::common};
 
 use crate::words::{
-    BLUETOOTH, BY_CABLE, COMPUTER, FORGET, FORGET_IT, FORGET_THEM, GOT_IT, KEEP, STOPPED, name_or, paired,
+    BLUETOOTH, BY_CABLE, CLOSE, COMPUTER, FORGET, FORGET_IT, FORGET_THEM, GOT_IT, KEEP, STOPPED, name_or, paired,
 };
 
 const NEW_DEVICE: Both = Both("New device", "Novo aparelho");
@@ -22,25 +22,33 @@ const ON_THE_PHONE: Both = Both("On the phone or PC", "No celular ou PC");
 const CANCEL: Both = Both("Cancel", "Cancelar");
 const SAME_DIGITS: Both = Both("Does it show this?", "Ele mostra isto?");
 const PAIR: Both = Both("Pair", "Parear");
-const FOR_GOOD: Both = Both("May always act for you?", "Pode sempre agir por você?");
-const IN_ITS_PLACE: Both = Both("Takes the place of the old one?", "Fica no lugar do antigo?");
+/// The same digits have to be on both displays, so this comes before what the yes gives.
+const FOR_GOOD: Both =
+    Both("Does it show this? It may always act for you", "Ele mostra isto? Poderá sempre agir por você");
+const IN_ITS_PLACE: Both =
+    Both("Does it show this? It replaces the old one", "Ele mostra isto? Fica no lugar do antigo");
 const UNTIL_UNPLUGGED: Both =
-    Both("Allow this computer until you unplug it?", "Permitir este computador até tirar o cabo?");
+    Both("Let this PC use the Flipper until you unplug it?", "Deixar este PC usar o Flipper até tirar o cabo?");
 const PAIRED: Both = Both("Paired", "Pareado");
 const HOW_TO_STOP: Both = Both("Back stops it at any time", "Voltar interrompe tudo");
 const NOT_PAIRED: Both = Both("Not paired", "Não pareou");
 const TRY_AGAIN: Both = Both("Try again on the phone or PC", "Tente de novo no celular ou PC");
 const NO_ROOM: Both = Both("No room for it", "Não cabe mais");
 const FORGET_ONE: Both = Both("Forget one in Connection", "Esqueça um em Conexão");
-const LOST: Both = Both("Pairings lost", "Pareados perdidos");
-const PAIR_AGAIN: Both = Both("Pair your phone again", "Pareie o celular de novo");
+const LOST: Both = Both("The pairings were lost", "Os pareados sumiram");
+const PAIR_AGAIN: Both = Both("Pair each one again", "Pareie cada um de novo");
 const CONNECTED: Both = Both("Connected", "Conectado");
 const WAITING: Both = Both("Waiting for a command", "Esperando um comando");
 const USING_NFC: Both = Both("Using the NFC", "Usando o NFC");
 const CONNECTION_LOST: Both = Both("Connection lost", "Conexão perdida");
-const AGAIN: Both = Both("It can act again in 10 s", "Pode agir de novo em 10 s");
-const _: () = assert!(REFUSED_FOR == 10_000, "the sentence says another time");
-const MORE: Both = Both("More", "Mais");
+
+/// It counts down, so that whoever stopped a program in fright sees that this is over soon, and that it is not for good.
+fn again_in(seconds: u32, language: Language) -> Text<48> {
+    match language {
+        Language::English => Text::from_format(format_args!("It can act again in {seconds} s")),
+        Language::Portuguese => Text::from_format(format_args!("Pode agir de novo em {seconds} s")),
+    }
+}
 
 /// What happened on a link, for the screen that says it. A name is what the other side calls itself.
 #[derive(Clone, Copy, Debug)]
@@ -115,7 +123,7 @@ impl Coming<'_> {
             Self::NotPaired => of(&Visit::NotPaired, ""),
             Self::NoRoom => of(&Visit::NoRoom, ""),
             Self::PairingsLost => of(&Visit::PairingsLost, ""),
-            Self::Stopped { name } => of(&Visit::Stopped, name),
+            Self::Stopped { name } => Some(of(&Visit::Stopped, name)?.with(REFUSED_FOR / 1000)),
             Self::ConnectionLost { name, way } => Some(of(&Visit::ConnectionLost, name)?.with(number(way))),
             Self::Forget { by, name } => of(&Visit::Forget, by)?.about(name),
             Self::ForgetAll { by, count } => Some(of(&Visit::Forget, by)?.with(count)),
@@ -203,6 +211,10 @@ impl Guest for Visit {
         }
     }
 
+    fn counts_down(&self) -> bool {
+        matches!(self, Self::Stopped)
+    }
+
     fn count(&self) -> usize {
         if matches!(self, Self::Forget) { 2 } else { 1 }
     }
@@ -218,7 +230,11 @@ impl Guest for Visit {
         };
         let nothing = Both("", "");
         let check = |heading, body| message(Picture::Icon(Icon::Check), heading, body);
-        let warning = |heading, body| View::new(say(BLUETOOTH), message(Picture::Icon(Icon::Warning), heading, body));
+        let press = |words| Some(Action::press(say(words)));
+        let warning = |heading, body, does| {
+            let content = message(Picture::Icon(Icon::Warning), heading, body);
+            View { action: press(does), ..View::new(say(BLUETOOTH), content) }
+        };
         match self {
             Self::Code => {
                 let view = View::new(named(NEW_DEVICE), message(Picture::Number(six), TYPE_IT, ON_THE_PHONE));
@@ -249,20 +265,25 @@ impl Guest for Visit {
             Self::Paired => to.view("done", &View::new(named(NEW_DEVICE), check(PAIRED, nothing))),
             Self::LetIn => {
                 let view = View::new(named(COMPUTER), check(PAIRED, HOW_TO_STOP));
-                to.view("done.program", &View { action: Some(Action::press(say(GOT_IT))), ..view });
+                to.view("done.program", &View { action: press(GOT_IT), ..view });
             }
             Self::Allowed => to.view("done.cable", &View::new(say(COMPUTER), check(common::ALLOWED, nothing))),
-            Self::NotPaired => to.view("failed", &warning(NOT_PAIRED, TRY_AGAIN)),
-            Self::NoRoom => to.view("failed.full", &warning(NO_ROOM, FORGET_ONE)),
-            Self::PairingsLost => to.view("failed.lost", &warning(LOST, PAIR_AGAIN)),
+            Self::NotPaired => to.view("failed", &warning(NOT_PAIRED, TRY_AGAIN, CLOSE)),
+            Self::NoRoom => to.view("failed.full", &warning(NO_ROOM, FORGET_ONE, common::OPEN)),
+            Self::PairingsLost => to.view("failed.lost", &warning(LOST, PAIR_AGAIN, CLOSE)),
             Self::Stopped => {
-                let view = View::new(named(COMPUTER), message(Picture::Icon(Icon::Stop), STOPPED, AGAIN));
-                let action = Some(Action::press(say(GOT_IT)));
-                to.view("stopped", &View { action, more: Some(say(MORE)), ..view });
+                let (again, left) = (again_in(number, language), number * 100_000 / REFUSED_FOR);
+                let progress = Some(Progress::Paused(left.min(100) as u8));
+                let (picture, heading) = (Picture::Icon(Icon::Stop), say(STOPPED));
+                let content = Content::Message(Message { picture, heading, body: again.as_str(), progress });
+                // Whoever wants it gone for good does not have to look for it.
+                let (action, more) = (press(GOT_IT), Some(say(FORGET)));
+                to.view("stopped", &View { action, more, ..View::new(named(COMPUTER), content) });
             }
             Self::ConnectionLost => {
                 let picture = Picture::Icon(icon(number));
-                to.view("acting.lost", &View::new(named(COMPUTER), message(picture, CONNECTION_LOST, nothing)));
+                let view = View::new(named(COMPUTER), message(picture, CONNECTION_LOST, nothing));
+                to.view("acting.lost", &View { action: press(CLOSE), ..view });
             }
             Self::Forget => {
                 let all = paired(number as usize, language);
@@ -280,7 +301,11 @@ impl Guest for Visit {
 
     fn more(&self, arrival: &Arrival) -> Option<Spot> {
         let about = oxiflipper_design::Line::of(arrival.who.as_str());
-        matches!(self, Self::Stopped).then(|| Spot::new("connection.thing").about(about))
+        matches!(self, Self::Stopped).then(|| Spot::new("connection.forget").about(about))
+    }
+
+    fn opens(&self, _: &Arrival) -> Option<Spot> {
+        matches!(self, Self::NoRoom).then(|| Spot::new(crate::NAME))
     }
 
     fn is_followed(&self) -> bool {

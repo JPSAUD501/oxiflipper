@@ -202,7 +202,7 @@ impl Stand {
     }
 
     pub fn refuse(&mut self, code: ProblemCode) {
-        self.refused = Some(if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { common::FAILED });
+        self.refused = Some(if code == ProblemCode::TooManyOpen { common::GO_BACK_FIRST } else { common::FAILED });
     }
 
     fn looks(&self, card: Option<SdCard>) -> Looks {

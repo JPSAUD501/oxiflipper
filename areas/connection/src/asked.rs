@@ -3,21 +3,22 @@
 //! What somebody else asks of this area: another area, to free what the person wants to use, and a program, to forget
 //! somebody once the person said yes.
 
-use oxiflipper_design::{
-    Action, Content, Icon, Line, Message, Name, Picture, Question, Signal, Text, Touch, View, step,
-};
+use oxiflipper_design::{Action, Content, Icon, Line, Message, Name, Picture, Signal, Text, Touch, View, step};
 use oxiflipper_ports::{PEER_NAME, Which};
 use oxiflipper_protocol::oxi::{ConnectionForget, JobFound, ProblemCode};
-use oxiflipper_ui::{Answer, Both, Change, End, Ending, Language, Nature, Says, Shown, words::common};
+use oxiflipper_ui::{
+    Answer, Both, Change, End, Ending, Language, Nature, Says, Shared, Shown, Take, Taken, words::common,
+};
 
 use crate::{
     Next, Work,
-    words::{COMPUTER, CONNECTION, FORGETTING, KEEP, name_or},
+    links::show_not_forgotten,
+    words::{COMPUTER, CONNECTION, FORGETTING, name_or},
 };
 
-const IN_USE: Both = Both("In use", "Em uso");
-const USE_HERE: Both = Both("Use here", "Usar aqui");
 const STOPPING: Both = Both("Stopping", "Parando");
+const NOT_FREED: Both = Both("It was not freed", "Não liberou");
+const STOP_THERE: Both = Both("Stop it there and try again", "Pare lá e tente de novo");
 const FORGOTTEN: Both = Both("Forgotten", "Esquecido");
 
 fn message(icon: Icon, heading: &str) -> Content<'_> {
@@ -26,7 +27,7 @@ fn message(icon: Icon, heading: &str) -> Content<'_> {
 
 /// The one question for something that is taken: the cable, Bluetooth, a radio, the pins.
 pub(crate) struct InUse {
-    who: Line,
+    taken: Taken,
     state: State,
 }
 
@@ -37,8 +38,8 @@ enum State {
 }
 
 impl InUse {
-    pub const fn new(who: Line) -> Self {
-        Self { who, state: State::Asks { selected: 0 } }
+    pub const fn new(taken: Taken) -> Self {
+        Self { taken, state: State::Asks { selected: 0 } }
     }
 
     pub fn nature(&self) -> Nature {
@@ -50,13 +51,13 @@ impl InUse {
         Nature {
             says,
             is_awaited: matches!(self.state, State::Frees),
-            is_only_for_person: matches!(self.state, State::Asks { selected: 1 }),
+            is_only_for_person: matches!(self.state, State::Asks { selected: 1 } | State::Failed(_)),
             ..Nature::STILL
         }
     }
 
     pub fn work(&self) -> Option<Work> {
-        matches!(self.state, State::Frees).then(|| Work::Free { who: self.who.clone() })
+        matches!(self.state, State::Frees).then(|| Work::Free { who: self.taken.by.clone() })
     }
 
     pub const fn over(&mut self, ending: Ending) -> Next {
@@ -72,7 +73,7 @@ impl InUse {
 
     pub fn touch(&mut self, touch: Touch, is_ok: bool, is_back: bool) -> Next {
         match self.state {
-            State::Asks { selected: 1 } if is_ok => {
+            State::Asks { selected: 1 } | State::Failed(_) if is_ok => {
                 self.state = State::Frees;
                 Next::Here(Change::Opened)
             }
@@ -88,28 +89,34 @@ impl InUse {
 
     pub fn show(&self, to: &mut Shown<'_>, language: Language) {
         let say = |words: Both| words.of(language);
-        let who = Name(self.who.as_str());
+        let Taken { what, by } = &self.taken;
+        let who = Name(by.as_str());
         match self.state {
             State::Asks { selected } => {
-                let answers = [Action::press(say(KEEP)), Action::press(say(USE_HERE))];
-                let question =
-                    Question { icon: Icon::Devices, thing: who, words: "", by: "", answers: &answers, selected };
-                to.view("in-use", &View::new(say(IN_USE), Content::Question(question)));
+                what.ask("in-use", Take { by: by.as_str(), selected, sends: false }, to, language);
             }
             State::Frees => {
                 let back = Some(say(common::STOP));
                 to.view("in-use.stopping", &View { back, ..View::new(who, Content::Loading(say(STOPPING))) });
             }
             State::Failed(_) => {
-                to.view("in-use.failed", &View::new(who, message(Icon::Warning, say(common::FAILED))));
+                let picture = Picture::Icon(what.icon());
+                let message = Message { picture, heading: say(NOT_FREED), body: say(STOP_THERE), progress: None };
+                let action = Some(Action::press(say(common::TRY_AGAIN)).commits());
+                to.view("in-use.failed", &View { action, ..View::new(who, Content::Message(message)) });
             }
         }
     }
 
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        let with = |state| Self { who: Line::of("claude-pc"), state };
+        let of = |what, state| Self { taken: Taken { what, by: Line::of("claude-pc") }, state };
+        let with = |state| of(Shared::Cable, state);
         give("", with(State::Asks { selected: 0 }));
         give("yes", with(State::Asks { selected: 1 }));
+        give("bluetooth", of(Shared::Bluetooth, State::Asks { selected: 0 }));
+        give("nfc", of(Shared::Nfc, State::Asks { selected: 0 }));
+        give("pins", of(Shared::Pins, State::Asks { selected: 0 }));
+        give("radio", of(Shared::SubGhz, State::Asks { selected: 0 }));
         give("", with(State::Frees));
         give("", with(State::Failed(ProblemCode::Failed)));
     }
@@ -139,7 +146,8 @@ impl Forget {
             Some(true) => (Signal::Done, Some(End::Screen(1_000))),
             Some(false) => (Signal::Failed, None),
         };
-        Nature { says: Says::Signal(says), end, is_awaited: self.is_done.is_none(), ..Nature::STILL }
+        let (is_awaited, is_only_for_person) = (self.is_done.is_none(), self.is_done == Some(false));
+        Nature { says: Says::Signal(says), end, is_awaited, is_only_for_person, ..Nature::STILL }
     }
 
     pub fn work(&self) -> Option<Work> {
@@ -149,6 +157,17 @@ impl Forget {
     pub fn over(&mut self, ending: Ending) -> Next {
         self.is_done = Some(ending == Ending::Done);
         Next::Here(Change::Opened)
+    }
+
+    pub fn touch(&mut self, is_ok: bool, is_back: bool) -> Next {
+        match self.is_done {
+            _ if is_back => Next::Leaves,
+            Some(false) if is_ok => {
+                self.is_done = None;
+                Next::Here(Change::Opened)
+            }
+            _ => Next::Here(Change::Stay),
+        }
     }
 
     pub fn found(&self) -> JobFound<'static> {
@@ -165,7 +184,7 @@ impl Forget {
                 to.view("forget.going", &View { back, ..View::new(title, Content::Loading(say(FORGETTING))) });
             }
             Some(true) => to.view("forgotten", &View::new(title, message(Icon::Check, say(FORGOTTEN)))),
-            Some(false) => to.view("forget.failed", &View::new(title, message(Icon::Warning, say(common::FAILED)))),
+            Some(false) => show_not_forgotten(title.into(), self.which == Which::All, to, language),
         }
     }
 
@@ -173,7 +192,7 @@ impl Forget {
         // While it goes on it only comes from a program that asked for it.
         for is_done in [true, false] {
             let name = Text::of("Pixel da Ana");
-            give("", Self { which: Which::One(1), name, is_done: Some(is_done) });
+            give("by-a-program", Self { which: Which::One(1), name, is_done: Some(is_done) });
         }
     }
 }

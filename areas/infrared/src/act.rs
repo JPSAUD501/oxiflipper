@@ -8,7 +8,8 @@ use oxiflipper_design::{
 use oxiflipper_infrared::Message;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Around, CardTrouble, Change, Choice, Errand, Language, Route, Step, Target, Thing, Title, words::common,
+    Around, CardTrouble, Change, Choice, Errand, Language, Route, Shared, Step, Taken, Target, Thing, Title,
+    words::common,
 };
 
 use crate::{
@@ -821,7 +822,7 @@ impl Infrared {
                 self.opened(screen)
             }
             Screen::Problem { trouble: Trouble { reason: Reason::PinInUse, .. }, .. } => {
-                Step::Go(Route::Errand(Errand::TakeOver(self.held_by.clone())))
+                Step::Go(Route::Errand(Errand::TakeOver(Taken { what: Shared::Pins, by: self.held_by.clone() })))
             }
             Screen::Problem { trouble, before, .. } => {
                 let (trouble, before) = (*trouble, *before);

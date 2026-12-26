@@ -26,6 +26,7 @@ pub mod settings;
 mod shell;
 mod shown;
 mod system;
+mod taken;
 mod window;
 pub mod words;
 mod work;
@@ -52,6 +53,7 @@ pub use shown::{Known, Shown};
 #[doc(hidden)]
 pub use system::is_name;
 pub use system::{LARGEST_AREA, LARGEST_HELD, OPEN, Registry, Screens, System, With};
+pub use taken::{Shared, Take, Taken};
 pub use window::Window;
 pub use words::{Both, Language};
 pub use work::{By, Ending, NoWork, Order, Permit, Place, Rooms, Told, Work};
