@@ -19,7 +19,7 @@ use crate::{
     page::{MOVED, Page, STAY, Then, at_work, decimal, fill, icon, turned},
     start::LinkList,
     tune::Mistake,
-    work::{Found, Lamp, Melody},
+    work::{Found, Lamp, Melody, Strokes},
 };
 
 pub(crate) const DEVICE: Both = Both("Device", "Aparelho");
@@ -57,6 +57,7 @@ pub(crate) struct Keys {
     last: Option<Key>,
     /// A program waits for them.
     is_followed: bool,
+    strokes: Strokes,
 }
 
 impl Keys {
@@ -64,7 +65,7 @@ impl Keys {
 
     pub fn new() -> Self {
         let pressed = [KeysFollowResultPressed::default(); Self::KEPT];
-        Self { counts: [0; 5], pressed, kept: 0, last: None, is_followed: false }
+        Self { counts: [0; 5], pressed, kept: 0, last: None, is_followed: false, strokes: Strokes::default() }
     }
 
     pub fn followed() -> Self {
@@ -125,6 +126,7 @@ impl Page for Keys {
     }
 
     fn touch(&mut self, touch: Touch, _: bool, around: &mut Around<'_, '_, Options>) -> Then {
+        self.strokes.push(touch);
         let (key, is_held) = match touch {
             Touch::Press(Key::Back) => {
                 (self.counts, self.last) = ([0; 5], None);
@@ -152,12 +154,13 @@ impl Page for Keys {
     }
 
     fn stop(&mut self) -> Change {
-        self.is_followed = false;
+        // Those from before are in the log, and what comes after is for whoever writes it from now on.
+        (self.is_followed, self.strokes) = (false, Strokes::default());
         Change::Keys
     }
 
     fn what(&self) -> Option<What> {
-        self.is_followed.then_some(What::Keys)
+        Some(What::Keys(self.strokes))
     }
 
     fn told(&self) -> JobFound<'_> {

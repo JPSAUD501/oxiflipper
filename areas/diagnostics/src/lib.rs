@@ -274,7 +274,10 @@ impl Diagnostics {
     fn act<T>(&mut self, act: impl FnOnce(&mut dyn Page) -> T) -> T {
         let before = self.screen.page().what();
         let done = act(self.screen.page_mut());
-        self.is_over &= self.screen.page().what() == before;
+        if self.is_over && self.screen.page().what() != before {
+            // What a program asked for was over, so its limit is not that of what comes after.
+            (self.is_over, self.limit) = (false, None);
+        }
         done
     }
 

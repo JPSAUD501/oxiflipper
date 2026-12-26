@@ -13,6 +13,7 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_diagnostics::{self as diagnostics, Held, Melody, What, card, job};
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_infrared::{Encoder, Message, Protocol};
 use oxiflipper_ports::{
     self as ports, Desk, Slot,
     bench::{
@@ -22,7 +23,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{
-    CardFollow, DisplayTest, FieldSet, FieldSetResult, InfraredTestResult, JobFound, LightSet, ProblemCode,
+    CardFollow, DisplayTest, FieldSet, FieldSetResult, InfraredTestResult, JobFound, KeysFollow, LightSet, ProblemCode,
     RadioListen, RadioListenResult, RadioSend, RadioSendResult, RadioSendSays, RadioUsed, Request, ScreenContent,
     SoundPlay, UsbRole, UsbSet, UsbSetResult,
 };
@@ -306,7 +307,8 @@ async fn work(jobs: Rc<Jobs>, bench: Bench, result: Rc<Cell<Option<Result<(), Pr
             pin: &mut pin,
         };
         let tell = running.tell();
-        let does = || job::run(&work, permit.as_ref(), ports, &mut held, running.stop(), &tell);
+        let later = || running.changes().take().map(|(work, _)| work);
+        let does = || job::run(&work, &later, permit.as_ref(), ports, &mut held, running.stop(), &tell);
         result.set(running.run(&device.clock, does).await);
     }
 }
@@ -381,6 +383,10 @@ impl World {
         self.tasks.run_for(&self.bench.0.device.clock, 10);
         loop {
             if let Some(number) = self.going {
+                if let Some(order) = device.shell.change(number) {
+                    let Work::Diagnostics(work) = order.work else { panic!("it is the same work") };
+                    self.jobs.change(number, (work, order.permit));
+                }
                 if !device.shell.wants(number) {
                     self.jobs.stop(number, Why::Person);
                 }
@@ -467,6 +473,25 @@ fn senders() -> [(&'static str, &'static [Key], Did, u32); 5] {
         ("diagnostics.bluetooth", &[Down, Ok], Did::Send(channel(19)), 60),
         ("diagnostics.usb.card", &[Ok], Did::Insert, 600),
     ]
+}
+
+#[test]
+fn every_key_of_the_test_is_a_line_in_the_log() {
+    let mut desktop = Desktop::at("diagnostics.keys");
+    let written = |desktop: &Desktop| desktop.world.bench.0.log.take();
+    desktop.press(&[Key::Up, Key::Ok]);
+    assert_eq!(written(&desktop), ["keys: Up pressed", "keys: Ok down", "keys: Ok up"]);
+    // The first Back is for the program that opened it, and the next one is a key as any other.
+    desktop.press(&[Key::Back, Key::Left, Key::Back]);
+    assert_eq!(written(&desktop), ["keys: Left pressed", "keys: Back pressed"]);
+    // A program that follows them leaves the screen to the person at the end.
+    let mut desktop = Desktop::new();
+    assert_eq!(desktop.ask(&Request::KeysFollow(KeysFollow { longest_ms: 1000 })), Ok(()));
+    desktop.wait(1500);
+    assert!(desktop.world.gave.len() == 1);
+    desktop.press(&[Key::Left]);
+    desktop.wait(5000);
+    assert_eq!((desktop.world.gave.len(), written(&desktop).len()), (1, 1));
 }
 
 #[test]
@@ -740,4 +765,15 @@ fn a_signal_of_no_known_remote_can_be_recognized() {
     desktop.wait(100);
     let read = desktop.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
     assert!(read.contains("3000 900 480 1520 510 490 505"), "{read}");
+
+    // All of it is in the log, whether it is known or not.
+    let log = desktop.world.bench.0.log.take();
+    let first = [log[0].starts_with("infrared: 7 timings "), log[1] == "3000 900 480 1520 510 490 505 "];
+    assert_eq!((first, log.len()), ([true; 2], 6), "{log:?}");
+    let mut desktop = Desktop::at("diagnostics.infrared");
+    let message = Message::new(Protocol::Nec, 4, 8).expect("it fits");
+    desktop.world.bench.0.device.ear.give(Encoder::new(&message, false).take(68));
+    desktop.world.bench.0.device.ear.give_silence();
+    desktop.wait(100);
+    assert_eq!(desktop.world.bench.0.log.take(), ["infrared: NEC 04 08"]);
 }

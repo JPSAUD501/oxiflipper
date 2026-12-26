@@ -4,11 +4,12 @@
 //! dropped halfway.
 
 use core::fmt::Write as _;
-use core::future::{pending, poll_fn};
+use core::future::poll_fn;
 use core::ops::{Deref, DerefMut};
+use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::Text;
+use oxiflipper_design::{Text, Touch};
 use oxiflipper_infrared::{Decoder, SILENCE};
 use oxiflipper_ports::{
     Card, Clock, Ear, Emitter, Files, Folder, Heard as Hears, Listening, Sender, Stop, Unsent,
@@ -23,7 +24,7 @@ use crate::{
     Held, What, Work, card,
     infrared::Hearing,
     tune::{self, Tune},
-    work::{Bytes, Exchange, Found, Heard, Lamp, Melody},
+    work::{Bytes, Exchange, Found, Heard, Lamp, Melody, Strokes},
 };
 
 /// The parts of the device that this area uses. Each of them is only used while a work needs it.
@@ -100,10 +101,11 @@ impl Time<'_> {
     }
 
     async fn end(&self) {
-        match self.ends_at {
-            Some(end) => self.clock.until(end).await,
-            None => pending().await,
-        }
+        poll_fn(|cx| self.poll_end(cx)).await;
+    }
+
+    fn poll_end(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.ends_at.map_or(Poll::Pending, |end| self.clock.poll_until(cx, end))
     }
 }
 
@@ -117,8 +119,10 @@ const fn code(refused: Refused) -> ProblemCode {
 }
 
 /// Ends when it is done, when its time is over, or when it is stopped. What sends does nothing without a permit for that.
+/// `later` gives what the work became, once each time: see `Changes::take` of the runner.
 pub async fn run(
     work: &Work,
+    later: &dyn Fn() -> Option<Work>,
     permit: Option<&Permit>,
     ports: Ports<'_>,
     held: &mut Held,
@@ -165,6 +169,7 @@ pub async fn run(
             }
             stop.race(|| be_card(ports.reader, cable, given, &time, tell)).await
         }
+        (What::Keys(strokes), _) => stop.race(|| write_down(*strokes, later, ports.inside, &time)).await,
         (what, _) => stop.race(|| look(what, ports, held, &time, tell)).await,
     };
     // Whoever stopped it knows that.
@@ -276,10 +281,6 @@ async fn look(
             tell.fact(Found::Timings(piece)).await;
             Ok(())
         }
-        What::Keys => {
-            time.end().await;
-            Ok(())
-        }
         What::Lamp(lamp) => {
             shine(&mut *Until { port: ports.body, rest: Body::rest }, *lamp, time).await;
             Ok(())
@@ -322,9 +323,41 @@ async fn look(
                 }
             }
         }
-        // It would send.
-        What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card { .. } => {
+        // Each has a way of its own, and most of them would send.
+        What::Keys(_) | What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card { .. } => {
             Err(ProblemCode::Refused)
+        }
+    }
+}
+
+/// One line for each thing that a key did.
+async fn write_down(
+    mut strokes: Strokes,
+    later: &dyn Fn() -> Option<Work>,
+    inside: &dyn Inside,
+    time: &Time<'_>,
+) -> Result<(), ProblemCode> {
+    let mut written = Strokes::default();
+    loop {
+        for touch in strokes.since(&written) {
+            let (key, does) = match touch {
+                Touch::Press(key) => (key, "pressed"),
+                Touch::Repeat(key) => (key, "again"),
+                Touch::Hold(key) => (key, "down"),
+                Touch::Release(key) => (key, "up"),
+            };
+            inside.note(format_args!("keys: {key:?} {does}"));
+        }
+        written = strokes;
+        // The runner wakes this when there is a change.
+        let next = poll_fn(|cx| match later() {
+            Some(work) => Poll::Ready(Some(work)),
+            None => time.poll_end(cx).map(|()| None),
+        });
+        match next.await {
+            Some(Work { what: What::Keys(now), .. }) => strokes = now,
+            Some(_) => {}
+            None => return Ok(()),
         }
     }
 }
