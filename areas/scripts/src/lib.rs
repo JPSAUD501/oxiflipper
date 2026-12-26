@@ -11,11 +11,11 @@
 
 use oxiflipper_design::{
     Action, Alphabet, Content, Detail, Details, Fact, Icon, Key, Keyboard, Label, Line, List, Message, Name, Page,
-    Picture, Question, Reading, Row, Scroll, Text, Touch, View as Picturing, leap, step, within,
+    Picture, Progress, Reading, Row, Scroll, Text, Touch, View as Picturing, leap, step, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Around, Both, CardTrouble, Change, Errand, Route, Shown, Sight, Step, Target, Thing, options, words::common,
+    Around, Both, CardTrouble, Change, Errand, Route, Shown, Sight, Spot, Step, Target, Thing, options, words::common,
 };
 
 mod area;
@@ -26,13 +26,13 @@ mod view;
 mod words;
 mod work;
 
-use bodies::{Entries, Window};
+use bodies::{Entries, Lines, Tried, Window};
 use view::{Done, View};
 use words::reason;
 use work::Way;
 pub use work::{
-    Act, END, Fits, Found, ListOf, ListRow, Press, Refusal, Run, Said, Screen as Made, Shows, Side, Sort,
-    Spot as Place, Use, Uses, Work, Wrong,
+    Act, Checked, END, Fits, Found, ListOf, ListRow, Listed, Press, Refusal, Run, Said, Screen as Made, Shows, Side,
+    Sort, Spot as Place, Use, Uses, Work, Wrong,
 };
 
 options! {
@@ -42,10 +42,11 @@ options! {
     }
 }
 
-/// The two folders that have scripts, and what each of them has. Whoever teaches the engine another kind of file adds
-/// its end here.
-pub(crate) const TYPES: (&str, &str) = ("/ext/badusb", ".txt");
-pub(crate) const PROGRAMS: (&str, &str) = ("/ext/apps/Scripts", ".js");
+/// A folder that has scripts, and how the names of its files end.
+type Of = (&'static str, &'static [&'static str]);
+
+const TYPES: Of = ("/ext/badusb", &[".txt"]);
+const PROGRAMS: Of = ("/ext/apps/Scripts", &[".js", ".ts"]);
 
 pub struct Scripts {
     screen: Screen,
@@ -55,7 +56,8 @@ pub struct Scripts {
     row: usize,
     /// The script that all of this is about. In the list it is the first one.
     run: Run,
-    uses: Uses,
+    /// How much of its file was read, of 100, while that takes long.
+    read: Option<u8>,
     /// What the script hears of when it goes on.
     waiting: Said,
     /// The script listens to "Screen before".
@@ -84,6 +86,8 @@ enum Screen {
     Item {
         selected: usize,
     },
+    /// Another file is made with the same in it.
+    Copies,
     /// Its text, before it runs.
     Script,
     /// Another one is paused.
@@ -114,35 +118,20 @@ enum Screen {
     Printed,
     /// Its text, at the line that was wrong.
     LineOf,
+    /// The lines that were tried, under one for another.
+    Lines {
+        selected: usize,
+    },
     Try,
+    /// The line, before it runs: it sends, or the ones before it said that they do.
+    TrySends(Scroll),
     Tried {
         is_over: bool,
-    },
-    Asks {
-        what: Asks,
-        thing: Text<64>,
-        selected: usize,
-    },
-    Taken {
-        by: Text<32>,
-        selected: usize,
     },
     /// It does not open.
     Problem {
         why: Both,
     },
-}
-
-/// What a script wants to let out, or to use.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Asks {
-    Signal,
-    /// The first one, when the person set that one yes is for all.
-    Signals,
-    Beacon,
-    StaysOn,
-    Types,
-    Module,
 }
 
 /// What is over the scripts of the folder.
@@ -159,41 +148,82 @@ enum Body {
     Entries(Entries),
     Text(Window),
     View(View),
-    Keyboard(Keyboard),
+    /// What was typed in "Try code", and before.
+    Typing(Keyboard, Lines),
+    Lines(Lines),
+    Tried(Tried),
     /// Why it stopped, and what is read about that.
     Report(Wrong, Option<Window>),
 }
 
-/// The rows of ours under the scripts.
-const OURS: [Both; 3] = [words::TRY, words::MANAGE, words::OPTIONS];
+/// A row of ours under the scripts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ours {
+    Find,
+    Try,
+    Manage,
+    Options,
+}
+
+const OURS: [(Ours, Both); 4] = [
+    (Ours::Find, words::FIND),
+    (Ours::Try, words::TRY),
+    (Ours::Manage, words::MANAGE),
+    (Ours::Options, words::OPTIONS),
+];
+
+/// With more rows than this nobody goes through all of them.
+const MANY: usize = 20;
+
+/// Whether this device has a screen.
+type Has<'a> = &'a dyn Fn(&str) -> bool;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ItemRow {
     Open,
+    /// The one that types it, for this script only.
+    Keyboard,
+    Copy,
     Rename,
     Favorite,
+    /// Among the favorites.
+    Move,
     MoveTo,
     Details,
     Delete,
 }
 
-const ITEM: [(ItemRow, Both); 6] = [
+const ITEM: [(ItemRow, Both); 9] = [
     (ItemRow::Open, common::OPEN),
+    (ItemRow::Keyboard, words::KEYBOARD),
+    (ItemRow::Copy, words::COPY),
     (ItemRow::Rename, words::RENAME),
     (ItemRow::Favorite, words::FAVORITE),
+    (ItemRow::Move, words::MOVE),
     (ItemRow::MoveTo, words::MOVE_TO),
-    (ItemRow::Details, words::DETAILS),
+    (ItemRow::Details, common::DETAILS),
     (ItemRow::Delete, words::DELETE),
 ];
+
+/// Screens of other areas.
+const REPAIR: &str = "update.repair";
+const KEYBOARD: &str = "badusb.layout";
+const FAVORITES: &str = "home.edit.favorites";
 
 /// The name of a file without its folders.
 fn name_of(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
-fn is(path: &str, (_, end): (&str, &str)) -> bool {
-    let at = path.len().saturating_sub(end.len());
-    path.as_bytes().get(at..).is_some_and(|last| last.eq_ignore_ascii_case(end.as_bytes()))
+/// The types of a library are in a file that ends like a script, and nothing in it runs.
+const ONLY_TYPES: &str = ".d.ts";
+
+fn is(path: &str, (_, ends): Of) -> bool {
+    let ends_with = |end: &str| {
+        let at = path.len().saturating_sub(end.len());
+        path.as_bytes().get(at..).is_some_and(|last| last.eq_ignore_ascii_case(end.as_bytes()))
+    };
+    ends.iter().any(|end| ends_with(end)) && !ends_with(ONLY_TYPES)
 }
 
 /// What a row of the list is.
@@ -202,26 +232,23 @@ enum Entry<'a> {
     Script(&'a str, Sort),
     /// There is more than there is room for.
     NotAll,
-    Ours(usize),
+    Ours(Ours, Both),
 }
 
 impl Scripts {
     fn new(screen: Screen, from: From, path: Line, body: Body) -> Self {
-        let run =
-            Run { path, turn: 0, is_new: true, is_sure: false, said: Said::default(), typed: Line::default(), look: 0 };
-        let (folder, last) = (Way::default(), Way::default());
-        Self {
-            screen,
-            from,
-            folder,
-            row: 0,
-            run,
+        let run = Run {
+            path,
+            turn: 0,
+            is_new: true,
+            is_sure: false,
             uses: Uses::default(),
-            waiting: Said::default(),
-            hears_back: false,
-            last,
-            body,
-        }
+            said: Said::default(),
+            typed: Line::default(),
+            look: 0,
+        };
+        let (folder, last) = (Way::default(), Way::default());
+        Self { screen, from, folder, row: 0, run, read: None, waiting: Said::default(), hears_back: false, last, body }
     }
 
     const fn list(selected: usize) -> Screen {
@@ -236,13 +263,53 @@ impl Scripts {
 
     /// The page of a script, which is read again.
     fn open_script(&mut self, path: Line) {
-        self.run = Run { path, is_new: true, is_sure: false, ..self.run.clone() };
+        self.run = Run { path, is_new: true, is_sure: false, uses: Uses::default(), ..self.run.clone() };
         (self.screen, self.body) = (Screen::Script, Body::Text(Window::new()));
     }
 
-    fn open_try(&mut self) {
+    /// The keyboard for a line, with one that was there before or with nothing.
+    fn open_try(&mut self, line: &str) -> Step {
+        let empty = Keyboard::new(Alphabet::Exact, 64);
         self.screen = Screen::Try;
-        self.body = Body::Keyboard(Keyboard::new(Alphabet::Name, 64));
+        self.body = Body::Typing(empty.clone().with_text(line).unwrap_or(empty), self.take_lines());
+        Change::Opened.into()
+    }
+
+    fn take_lines(&mut self) -> Lines {
+        match core::mem::replace(&mut self.body, Body::Nothing) {
+            Body::Typing(_, lines) | Body::Tried(Tried { lines, .. }) | Body::Lines(lines) => lines,
+            _ => Lines::default(),
+        }
+    }
+
+    /// Back from a line. The first time there is nothing to go to.
+    fn open_lines(&mut self) -> Step {
+        let lines = self.take_lines();
+        if lines.all().next().is_none() {
+            return self.leave();
+        }
+        (self.screen, self.body) = (Screen::Lines { selected: 0 }, Body::Lines(lines));
+        Change::Returned.into()
+    }
+
+    /// The line was typed. One that sends says so before, and so do the ones after it, which have what it got.
+    fn try_line(&mut self) -> Step {
+        let mut lines = self.take_lines();
+        lines.push(self.run.typed.as_str());
+        self.body = Body::Lines(lines);
+        self.run.uses = self.run.uses.and(engine::uses_of(self.run.typed.as_str()));
+        if self.run.uses.need_yes() {
+            self.screen = Screen::TrySends(Scroll::default());
+            return Change::Opened.into();
+        }
+        self.run_line()
+    }
+
+    fn run_line(&mut self) -> Step {
+        self.run.turn = self.run.turn.wrapping_add(1);
+        self.screen = Screen::Tried { is_over: false };
+        self.body = Body::Tried(Tried { window: Window::end(), lines: self.take_lines(), wrong: None });
+        Change::Opened.into()
     }
 
     /// Runs the script from its start, or goes on where it is.
@@ -251,7 +318,7 @@ impl Scripts {
         self.run.is_new = is_new;
         // What was picked or asked for while it stood is for this turn.
         self.run.said = core::mem::take(&mut self.waiting);
-        self.screen = Screen::Running;
+        (self.screen, self.read) = (Screen::Running, None);
         self.hears_back &= !is_new;
         if is_new || !matches!(self.body, Body::View(_)) {
             self.body = Body::View(View::new(printed()));
@@ -288,7 +355,10 @@ impl Scripts {
             }
             return trouble;
         }
+        let is_going_on = matches!(self.screen, Screen::Running) && !self.run.is_new;
         let why = match code {
+            ProblemCode::Changed if is_going_on => words::PLACE_CHANGED,
+            ProblemCode::NotFound if is_going_on => words::NO_PLACE,
             ProblemCode::NotFound => words::GONE,
             ProblemCode::TooManyOpen => common::TOO_MANY,
             _ => Both("", ""),
@@ -301,7 +371,15 @@ impl Scripts {
         self.folder.as_str().is_empty()
     }
 
-    fn at(&self, first: First, row: usize) -> Option<Entry<'_>> {
+    /// The rows of ours that are under this list.
+    fn ours(&self, first: First, has: Has<'_>) -> impl Iterator<Item = (Ours, Both)> {
+        let scripts = self.scripts(first);
+        let is_here = self.is_root() && self.from == From::List && scripts > 0;
+        let all = [scripts > MANY && has("files.find"), true, true, has("badusb.options")];
+        OURS.into_iter().zip(all).filter_map(move |(row, is_there)| (is_here && is_there).then_some(row))
+    }
+
+    fn at(&self, first: First, row: usize, has: Has<'_>) -> Option<Entry<'_>> {
         let Body::Entries(entries) = &self.body else { return None };
         let is_first = usize::from(first != First::Nothing);
         if row < is_first {
@@ -316,14 +394,29 @@ impl Scripts {
             return Some(Entry::NotAll);
         }
         let row = row - usize::from(entries.is_cut());
-        (self.is_root() && self.from == From::List && row < OURS.len()).then_some(Entry::Ours(row))
+        self.ours(first, has).nth(row).map(|(row, words)| Entry::Ours(row, words))
     }
 
-    fn rows(&self, first: First) -> usize {
+    /// How many rows are of the card.
+    fn scripts(&self, first: First) -> usize {
         let Body::Entries(entries) = &self.body else { return 0 };
-        let scripts = usize::from(first != First::Nothing) + entries.count() + usize::from(entries.is_cut());
-        let ours = if self.is_root() && self.from == From::List && scripts > 0 { OURS.len() } else { 0 };
-        scripts + ours
+        usize::from(first != First::Nothing) + entries.count() + usize::from(entries.is_cut())
+    }
+
+    fn rows(&self, first: First, has: Has<'_>) -> usize {
+        self.scripts(first) + self.ours(first, has).count()
+    }
+
+    /// The folder of the card where most of the scripts of this list are.
+    fn main_folder(&self) -> Line {
+        let Body::Entries(entries) = &self.body else { return Line::of(PROGRAMS.0) };
+        let all = (0..entries.count()).filter_map(|at| entries.get(at)).map(|(_, sort)| sort);
+        let (types, programs) = all.fold((0, 0), |(types, programs), sort| match sort {
+            Sort::Types => (types + 1, programs),
+            Sort::Program => (types, programs + 1),
+            Sort::Folder => (types, programs),
+        });
+        Line::of(if types > programs { TYPES.0 } else { PROGRAMS.0 })
     }
 
     /// Where a script or a folder of the list is.
@@ -343,8 +436,8 @@ impl Scripts {
         Some(path)
     }
 
-    fn touch_list(&mut self, selected: usize, first: First, touch: Touch, is_ok: bool) -> Step {
-        let count = self.rows(first);
+    fn touch_list(&mut self, selected: usize, first: First, touch: Touch, is_ok: bool, has: Has<'_>) -> Step {
+        let count = self.rows(first, has);
         if !is_ok {
             if let (Screen::List { selected, .. }, Touch::Press(_) | Touch::Repeat(_)) = (&mut self.screen, touch) {
                 *selected = leap(*selected, count, touch);
@@ -353,7 +446,7 @@ impl Scripts {
         }
         let selected = within(selected, count);
         self.row = selected;
-        let path = match self.at(first, selected) {
+        let path = match self.at(first, selected, has) {
             Some(Entry::First) => Some(self.run.path.clone()),
             Some(Entry::Script(name, Sort::Folder)) => {
                 let path = self.path(name, Sort::Folder);
@@ -364,16 +457,19 @@ impl Scripts {
                 return Change::Opened.into();
             }
             Some(Entry::Script(name, sort)) => self.path(name, sort),
-            Some(Entry::Ours(0)) => {
-                self.open_try();
-                return Change::Opened.into();
+            Some(Entry::Ours(Ours::Find, _)) => {
+                return Step::Go(Route::Spot(Spot::new("files.find").about(self.main_folder())));
             }
-            Some(Entry::Ours(1)) => {
+            Some(Entry::Ours(Ours::Try, _)) => return self.open_try(""),
+            Some(Entry::Ours(Ours::Manage, _)) => {
                 self.open_list(From::Manage, Way::default(), 0);
                 return Change::Opened.into();
             }
-            Some(Entry::Ours(_)) => return Step::Go(Route::to("badusb.options")),
-            Some(Entry::NotAll) | None => return Change::Stay.into(),
+            Some(Entry::Ours(Ours::Options, _)) => return Step::Go(Route::to("badusb.options")),
+            Some(Entry::NotAll) => return Change::Stay.into(),
+            // "Put back" is all that an empty list has.
+            None if count == 0 && has(REPAIR) => return Step::Go(Route::to(REPAIR)),
+            None => return Change::Stay.into(),
         };
         let Some(path) = path else { return self.fail(ProblemCode::TooLong) };
         if self.from == From::Manage {
@@ -393,8 +489,22 @@ impl Scripts {
         Change::Opened.into()
     }
 
+    /// The rows of the script that is managed.
+    fn item(&self, is_favorite: bool, has: Has<'_>) -> impl Iterator<Item = (ItemRow, Both)> {
+        let has_keyboard = is(self.run.path.as_str(), TYPES) && has(KEYBOARD);
+        let moves = is_favorite && has(FAVORITES);
+        ITEM.into_iter().filter(move |(row, _)| match row {
+            ItemRow::Keyboard => has_keyboard,
+            ItemRow::Move => moves,
+            _ => true,
+        })
+    }
+
     fn touch_item(&mut self, selected: usize, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
-        let rows = ITEM.len();
+        let is_favorite = around.favorites().row(&Target::Thing(self.run.path.clone())).is_some();
+        let has = |screen: &str| around.has(screen);
+        let rows = self.item(is_favorite, &has).count();
+        let row = self.item(is_favorite, &has).nth(within(selected, rows));
         if !is_ok {
             let (Touch::Press(_) | Touch::Repeat(_)) = touch else { return Change::Stay.into() };
             self.screen = Screen::Item { selected: step(selected, rows, touch) };
@@ -403,8 +513,14 @@ impl Scripts {
         let path = self.run.path.clone();
         let name = Line::of(name_of(path.as_str()));
         let thing = Thing { path: path.clone(), name, parts: &[] };
-        let errand = match ITEM[within(selected, rows)].0 {
+        let errand = match row.map_or(ItemRow::Open, |(row, _)| row) {
             ItemRow::Open => return self.open(path),
+            ItemRow::Keyboard => return Step::Go(Route::Spot(Spot::new(KEYBOARD).about(path))),
+            ItemRow::Copy => {
+                self.screen = Screen::Copies;
+                return Change::Opened.into();
+            }
+            ItemRow::Move => return Step::Go(Route::to(FAVORITES)),
             ItemRow::Favorite => {
                 let target = Target::Thing(path);
                 let favorites = around.favorites();
@@ -444,6 +560,7 @@ impl Scripts {
     }
 
     fn show_list(&self, selected: usize, first: First, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let has = |screen: &str| sight.has(screen);
         let open = Action::press(sight.say(common::OPEN));
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let icon = |sort| match sort {
@@ -451,7 +568,7 @@ impl Scripts {
                 Sort::Program => Icon::Program,
                 Sort::Folder => Icon::Folder,
             };
-            match self.at(first, at) {
+            match self.at(first, at, &has) {
                 Some(Entry::First) => {
                     let path = self.run.path.as_str();
                     let sort = if is(path, PROGRAMS) { Sort::Program } else { Sort::Types };
@@ -464,15 +581,16 @@ impl Scripts {
                     let name = if sort == Sort::Folder { name } else { stem(name) };
                     show(Row::new(Name(name), open).icon(icon(sort)));
                 }
-                Some(Entry::Ours(row)) => show(Row::new(sight.say(OURS[row]), open)),
-                Some(Entry::NotAll) | None => show(Row::fact(sight.say(words::NOT_ALL), "")),
+                Some(Entry::Ours(_, words)) => show(Row::new(sight.say(words), open)),
+                Some(Entry::NotAll) | None => show(Row::fact(sight.say(common::NOT_ALL), "")),
             }
         };
         let empty = message(Icon::Program, sight.say(words::NONE_YET), sight.say(words::COPY_THEM));
-        let count = self.rows(first);
+        let count = self.rows(first, &has);
         let list = List { count, selected: within(selected, count), row: &row, empty: Some(empty) };
         let (name, title) = self.title(sight);
-        to.view(name, &Picturing::new(title, Content::List(list)));
+        let action = (count == 0 && has(REPAIR)).then(|| Action::press(sight.say(words::PUT_BACK)));
+        to.view(name, &Picturing { action, ..Picturing::new(title, Content::List(list)) });
     }
 
     /// The name and the title of the screen with the list.
@@ -484,52 +602,66 @@ impl Scripts {
 
     fn show_item(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let path = &self.run.path;
+        let is_favorite = sight.favorites.row(&Target::Thing(path.clone())).is_some();
+        let has = |screen: &str| sight.has(screen);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            let (row, name) = ITEM[within(at, ITEM.len())];
+            let Some((row, name)) = self.item(is_favorite, &has).nth(at) else { return };
             let action = Action::press(sight.say(if row == ItemRow::Favorite { common::CHANGE } else { common::OPEN }));
             show(match row {
-                ItemRow::Favorite => {
-                    let is_favorite = sight.favorites.row(&Target::Thing(path.clone())).is_some();
-                    Row::new(sight.say(name), action).detail(Detail::Switch(is_favorite))
-                }
+                ItemRow::Favorite => Row::new(sight.say(name), action).detail(Detail::Switch(is_favorite)),
+                // Another file is there after that.
+                ItemRow::Copy => Row::new(sight.say(name), Action::press(sight.say(words::COPY)).commits()),
                 _ => Row::new(sight.say(name), action),
             });
         };
-        let list = List { count: ITEM.len(), selected, row: &row, empty: None };
+        let list = List { count: self.item(is_favorite, &has).count(), selected, row: &row, empty: None };
         to.view("item", &Picturing::new(Name(name_of(path.as_str())), Content::Menu(list)));
     }
 
     fn show_script(&self, window: &Window, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = Name(name_of(self.run.path.as_str()));
         if !window.is_there {
-            return to.view("script", &Picturing::new(title, Content::Loading(sight.say(words::OPENING))));
+            return to.view("script", &Picturing::new(title, Content::Loading(sight.say(common::OPENING))));
         }
         if window.is_empty() {
             let message = message(Icon::Program, sight.say(words::NOTHING_IN_IT), sight.say(words::WRITE_IT));
             return to.view("script", &Picturing::new(title, Content::Message(message)));
         }
+        let notes = self.notes(sight);
+        let page = Page { notes: notes.as_str(), ..window.page(Reading::Words) };
+        let action = Some(self.runs(sight.say(words::RUN)));
+        to.view("script", &Picturing { action, ..Picturing::new(title, Content::Page(page)) });
+    }
+
+    /// What the script does outside of its own screens, over its text. OK is the yes for these.
+    fn notes(&self, sight: &Sight<'_, Options>) -> Line {
         let mut notes = Line::default();
-        let uses = Use::ALL.into_iter().filter(|one| self.uses.have(*one)).take(3);
-        for (one, at) in uses.zip(0..) {
+        let uses = Use::ALL.into_iter().filter(|one| self.run.uses.have(*one));
+        // Nothing that needs a yes is left out.
+        for (one, at) in uses.zip(0..).filter(|(one, at)| *at < 3 || one.needs_yes()) {
             let between = if at == 0 { "" } else { "\n" };
             let words = between.chars().chain(sight.say(words::can(one)).chars());
             words.for_each(|letter| _ = notes.push(letter));
         }
-        let page = Page { notes: notes.as_str(), ..window.page(Reading::Words) };
-        let action = Some(Action::press(sight.say(words::RUN)).sends().commits());
-        to.view("script", &Picturing { action, ..Picturing::new(title, Content::Page(page)) });
+        notes
+    }
+
+    /// A key that makes the script run.
+    fn runs<'a>(&self, words: &'a str) -> Action<'a> {
+        let action = Action::press(words).commits();
+        if self.run.uses.need_yes() { action.sends() } else { action }
     }
 
     fn show_paused(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = Name(name_of(self.run.path.as_str()));
-        let go_on = Action::press(sight.say(words::GO_ON)).sends().commits();
+        let go_on = self.runs(sight.say(words::GO_ON));
         let end = Action::press(sight.say(words::END)).commits();
         if !self.hears_back {
             let message = message(Icon::Stop, sight.say(words::PAUSED), sight.say(words::PLACE_KEPT));
             let view = Picturing::new(title, Content::Message(message));
             return to.view("paused", &Picturing { action: Some(end), right: Some(go_on), ..view });
         }
-        let before = Action::press(sight.say(words::CHOOSE)).sends().commits();
+        let before = self.runs(sight.say(words::CHOOSE));
         let rows = [
             Row::new(sight.say(words::BEFORE), before),
             Row::new(sight.say(words::GO_ON), before),
@@ -542,7 +674,7 @@ impl Scripts {
 
     fn show_ended(&self, line: Option<u32>, has_printed: bool, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let (name, heading) = if line.is_some() { ("stopped", words::STOPPED) } else { ("done", words::FINISHED) };
-        let close = Some(Action::press(sight.say(words::CLOSE)));
+        let close = Some(Action::press(sight.say(common::CLOSE)));
         match &self.body {
             Body::Text(window) if has_printed && window.is_there => {
                 let page = window.page(Reading::Columns);
@@ -571,17 +703,12 @@ impl Scripts {
                 let mark = Some(self.run.look as usize);
                 let content = match window.filter(|window| window.is_there) {
                     Some(window) => Content::Page(Page { mark, ..window.page(Reading::Words) }),
-                    None => Content::Loading(sight.say(words::OPENING)),
+                    None => Content::Loading(sight.say(common::OPENING)),
                 };
                 to.view("line", &Picturing::new(title.as_str(), content));
             }
             (Screen::Printed, Some(window)) => {
                 to.view("failed.printed", &Picturing::new(title, Content::Page(window.page(Reading::Columns))));
-            }
-            (Screen::Tried { .. }, Some(window)) => {
-                let page = Page { notes: reason.as_str(), ..window.page(Reading::Columns) };
-                let action = Some(Action::press(sight.say(words::NEXT)));
-                to.view("tried", &Picturing { action, ..Picturing::new(sight.say(words::TRY), Content::Page(page)) });
             }
             (Screen::Details(scroll), _) => {
                 let place = |spot: &Place| {
@@ -626,48 +753,15 @@ impl Scripts {
                 };
                 let message = message(Icon::Warning, heading.as_str(), reason.as_str());
                 let action = (*line > 0).then(|| Action::press(sight.say(words::SEE_LINE)));
-                let more = Some(sight.say(words::DETAILS));
+                let more = Some(sight.say(common::DETAILS));
                 to.view("failed", &Picturing { action, more, ..Picturing::new(title, Content::Message(message)) });
             }
         }
     }
 
-    fn show_question(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let answer = |words| Action::press(sight.say(words));
-        let name = name_of(self.run.path.as_str());
-        let (view, title, icon, thing, yes, selected) = match &self.screen {
-            Screen::Asks { what, thing, selected } => {
-                let thing = if thing.as_str().is_empty() { name } else { thing.as_str() };
-                let (title, icon, yes) = match what {
-                    Asks::Signal => (words::SEND_THIS, Icon::Radio, common::SEND),
-                    Asks::Signals => (words::SEND_UNTIL, Icon::Radio, words::ALLOW),
-                    Asks::Beacon => (words::SEND_BLUETOOTH, Icon::Bluetooth, common::SEND),
-                    Asks::StaysOn => (words::LEAVE_ON, Icon::Bluetooth, words::ALLOW),
-                    Asks::Types => (words::LET_TYPE, Icon::Keyboard, words::ALLOW),
-                    Asks::Module => (words::LET_USE, Icon::Program, words::ALLOW),
-                };
-                ("ask", title, icon, thing, answer(yes).sends(), *selected)
-            }
-            Screen::Taken { by, selected } => {
-                ("taken", words::IN_USE, Icon::Usb, by.as_str(), answer(words::USE_HERE), *selected)
-            }
-            _ => return,
-        };
-        let no = if view == "ask" { words::NO } else { words::KEEP };
-        let answers = [answer(no), yes];
-        let question = Question { icon, thing: Name(thing), words: "", by: "", answers: &answers, selected };
-        to.view(view, &Picturing::new(sight.say(title), Content::Question(question)));
-    }
-
-    /// The script waits for a yes or a no of the person.
-    fn answer(&mut self, is_yes: bool, around: &mut Around<'_, '_, Options>) -> Step {
-        around.lets(is_yes);
-        self.screen = Screen::Running;
-        Change::Opened.into()
-    }
-
     /// Something that a script did not have to say before.
     fn hear_running(&mut self, found: Found) -> Step {
+        self.read = None;
         match found {
             Found::Shows(shows) => {
                 let Body::View(view) = &mut self.body else { return Change::Stay.into() };

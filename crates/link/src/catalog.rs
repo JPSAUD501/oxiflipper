@@ -197,6 +197,13 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzFrequencies(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
+        Request::ScriptRun(_)
+        | Request::ScriptTry(_)
+        | Request::ScriptGoOn(_)
+        | Request::ScriptEnd
+        | Request::ScriptList(_)
+        | Request::ScriptCheck(_)
+        | Request::ScriptOutput => Area::Apps,
         Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,
         Request::LoginRead | Request::LoginOpen => Area::Login,
         Request::SettingsList(_) | Request::SettingsGet(_) | Request::SettingsSet(_) => Area::Settings,

@@ -5,13 +5,12 @@
 
 use oxiflipper_design::{
     Action, Align, Area, Button, Canvas, Drawing, Frame, Ink, Key, LINE, Moment, NUMERAL_HEIGHT, Panel,
-    Text as Written, Touch, Turn, Weight, numerals_width, wrap,
+    Text as Written, Touch, Turn, Weight, drawing, numerals_width, wrap,
 };
-use oxiflipper_script::{Object, Text, Value};
+use oxiflipper_script::{Text, Value, Values};
 
-use super::gui::Image;
+use super::gui::{Child, Gui, Image, image};
 use super::host::{PICTURES, Sort};
-use super::life::Life;
 use super::texts::utf8;
 
 /// The dots of a whole display, as [`Found::Dots`](crate::Found::Dots) has them.
@@ -156,62 +155,62 @@ fn near(number: Option<f64>) -> i32 {
     number.map_or(0, |number| number.clamp(-512.0, 512.0) as i32)
 }
 
-impl Life<'_> {
-    fn numbers<const COUNT: usize>(&mut self, child: Object, names: [&'static str; COUNT]) -> [i32; COUNT] {
-        names.map(|name| near(self.of(child, name)))
+fn numbers<const COUNT: usize>(values: &dyn Values, child: Child, names: [&str; COUNT]) -> [i32; COUNT] {
+    names.map(|name| near(child.of(values, name)))
+}
+
+fn picture(values: &dyn Values, child: Child, name: &str) -> Option<Image> {
+    child.of::<Value>(values, name).and_then(|value| image(values, value))
+}
+
+/// Whether a word of a thing is this one.
+fn says(values: &dyn Values, child: Child, name: &str, word: &str) -> bool {
+    child.of::<Text>(values, name).is_some_and(|text| values.text(text) == word.as_bytes())
+}
+
+fn font(values: &dyn Values, child: Child) -> Font {
+    let font = child.of::<Text>(values, "font");
+    font.and_then(|font| Font::of(values.text(font))).unwrap_or(Font::Secondary)
+}
+
+fn aligned(values: &dyn Values, child: Child) -> (Align, i32) {
+    let align = child.of::<Text>(values, "align");
+    align.and_then(|align| placed(values.text(align))).unwrap_or((Align::Left, 0))
+}
+
+impl Gui {
+    fn draw(&self, canvas: &mut Canvas<'_>, values: &dyn Values, image: Image, left: i32, top: i32) {
+        self.dots(values, image, &mut |x, y| canvas.dot(left + x, top + y, Ink::Dark));
     }
 
-    fn picture(&mut self, child: Object, name: &'static str) -> Option<Image> {
-        self.of::<Value>(child, name).and_then(|value| self.image(value))
-    }
-
-    /// Whether a word of a thing is this one.
-    fn says(&mut self, child: Object, name: &'static str, word: &str) -> bool {
-        self.of::<Text>(child, name).is_some_and(|text| self.script.text(text) == word.as_bytes())
-    }
-
-    fn font(&mut self, child: Object) -> Font {
-        let font = self.of::<Text>(child, "font");
-        font.and_then(|font| Font::of(self.script.text(font))).unwrap_or(Font::Secondary)
-    }
-
-    fn align(&mut self, child: Object) -> (Align, i32) {
-        let align = self.of::<Text>(child, "align");
-        align.and_then(|align| placed(self.script.text(align))).unwrap_or((Align::Left, 0))
-    }
-
-    fn draw(&self, canvas: &mut Canvas<'_>, image: Image, left: i32, top: i32) {
-        self.dots(image, &mut |x, y| canvas.dot(left + x, top + y, Ink::Dark));
-    }
-
-    pub(super) fn has_button(&mut self, at: u8, key: &str) -> bool {
-        (0..self.count(at)).any(|row| {
-            let child = self.child(at, row);
-            child.is_some_and(|child| self.says(child, "element", "button") && self.says(child, "button", key))
+    pub(super) fn has_button(&self, values: &dyn Values, at: u8, key: &str) -> bool {
+        (0..self.count(values, at)).any(|row| {
+            let child = self.child(values, at, row);
+            child.is_some_and(|child| says(values, child, "element", "button") && says(values, child, "button", key))
         })
     }
 
     /// Which thing of a panel this button is, by the place among the buttons.
-    pub(super) fn button(&mut self, at: u8, selected: usize) -> Option<u32> {
-        let mut buttons = (0..self.count(at)).filter(|row| {
-            let child = self.child(at, *row);
-            child.is_some_and(|child| self.says(child, "type", "button"))
+    pub(super) fn button(&self, values: &dyn Values, at: u8, selected: usize) -> Option<u32> {
+        let mut buttons = (0..self.count(values, at)).filter(|row| {
+            let child = self.child(values, at, *row);
+            child.is_some_and(|child| says(values, child, "type", "button"))
         });
         buttons.nth(selected).map(|row| row as u32)
     }
 
     /// The button that an arrow goes to from this one.
-    pub(super) fn beside(&mut self, at: u8, selected: usize, key: Key, is_new: bool) -> usize {
-        const NOTHING: Drawing<'static> = Drawing::packed(1, 1, &[0]);
+    pub(super) fn beside(&self, values: &dyn Values, at: u8, selected: usize, key: Key, is_new: bool) -> usize {
+        const NOTHING: Drawing<'static> = drawing!(".");
         let nowhere = Button { x: 0, y: 0, column: 0, row: 0, picture: &NOTHING, selected: None };
         let mut buttons = [nowhere; BUTTONS];
         let mut count = 0;
-        for row in 0..self.count(at) {
-            let Some(child) = self.child(at, row) else { continue };
-            if self.says(child, "type", "button")
+        for row in 0..self.count(values, at) {
+            let Some(child) = self.child(values, at, row) else { continue };
+            if says(values, child, "type", "button")
                 && let Some(button) = buttons.get_mut(count)
             {
-                [button.column, button.row] = self.numbers(child, ["matrixX", "matrixY"]);
+                [button.column, button.row] = numbers(values, child, ["matrixX", "matrixY"]);
                 count += 1;
             }
         }
@@ -222,18 +221,18 @@ impl Life<'_> {
     }
 
     /// The dots of the picture on the display.
-    pub fn bits(&mut self) -> Bits {
+    pub fn bits(&mut self, values: &dyn Values) -> Bits {
         let mut frame = Frame::new();
         let mut bits = [0; 1024];
-        let Some((at, view)) = self.gui.seen() else { return bits };
+        let Some((at, view)) = self.seen() else { return bits };
         let (sort, selected) = (view.sort, view.at);
         let is_panel = sort == Sort::Panel;
         let turn = if is_panel { Turn::Portrait } else { Turn::Landscape };
         let mut canvas = Canvas::new(&mut frame, turn, Moment::default());
         if is_panel {
-            self.draw_panel(&mut canvas, at, selected);
+            self.draw_panel(&mut canvas, values, at, selected);
         } else {
-            self.draw_widget(&mut canvas, at, selected);
+            self.draw_widget(&mut canvas, values, at, selected);
         }
         let (width, height) = if is_panel { (64, 128) } else { (128, 64) };
         for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
@@ -244,27 +243,27 @@ impl Life<'_> {
         bits
     }
 
-    fn draw_widget(&mut self, canvas: &mut Canvas<'_>, at: u8, first_line: usize) {
-        for row in 0..self.count(at) {
-            let Some(child) = self.child(at, row) else { continue };
-            let Some(element) = self.of::<Text>(child, "element") else { continue };
-            let element: Written<32> = super::texts::cut(self.script.text(element));
-            let [x, y, width, height] = self.numbers(child, ["x", "y", "w", "h"]);
-            let is_filled = self.of(child, "fill").unwrap_or(false);
-            let radius = near(self.of(child, "radius")).max(0);
+    fn draw_widget(&mut self, canvas: &mut Canvas<'_>, values: &dyn Values, at: u8, first_line: usize) {
+        for row in 0..self.count(values, at) {
+            let Some(child) = self.child(values, at, row) else { continue };
+            let Some(element) = child.of::<Text>(values, "element") else { continue };
+            let element: Written<32> = super::texts::cut(values.text(element));
+            let [x, y, width, height] = numbers(values, child, ["x", "y", "w", "h"]);
+            let is_filled = child.of(values, "fill").unwrap_or(false);
+            let radius = near(child.of(values, "radius")).max(0);
             match element.as_str() {
                 "string" | "string_multiline" => {
-                    let (align, font) = (self.align(child), self.font(child));
-                    let Some(text) = self.of::<Text>(child, "text") else { continue };
-                    let text = utf8(self.script.text(text));
+                    let (align, font) = (aligned(values, child), font(values, child));
+                    let Some(text) = child.of::<Text>(values, "text") else { continue };
+                    let text = utf8(values.text(text));
                     let is_one = element.as_str() == "string";
                     let text = if is_one { text.lines().next().unwrap_or_default() } else { text };
                     write(canvas, text, (x, y), align, font);
                 }
                 "text_box" => {
-                    let (align, halves) = self.align(child);
-                    let Some(text) = self.of::<Text>(child, "text") else { continue };
-                    let lines = wrap(utf8(self.script.text(text)), width.max(8), Weight::Regular);
+                    let (align, halves) = aligned(values, child);
+                    let Some(text) = child.of::<Text>(values, "text") else { continue };
+                    let lines = wrap(utf8(values.text(text)), width.max(8), Weight::Regular);
                     let lines = lines.take(((height + LINE - CAPITAL) / LINE).max(1) as usize);
                     let tall = LINE * (lines.clone().count() as i32 - 1) + CAPITAL;
                     let left = match align {
@@ -278,8 +277,8 @@ impl Life<'_> {
                     }
                 }
                 "text_scroll" => {
-                    let Some(text) = self.of::<Text>(child, "text") else { continue };
-                    let lines = wrap(utf8(self.script.text(text)), (width - 3).max(8), Weight::Regular);
+                    let Some(text) = child.of::<Text>(values, "text") else { continue };
+                    let lines = wrap(utf8(values.text(text)), (width - 3).max(8), Weight::Regular);
                     let (count, seen) = (lines.clone().count(), (height / LINE).max(1) as usize);
                     let last = count.saturating_sub(seen);
                     let first = first_line.min(last);
@@ -296,15 +295,15 @@ impl Life<'_> {
                     self.stay(at, first);
                 }
                 "button" => {
-                    let Some(text) = self.of::<Text>(child, "text") else { continue };
-                    let key = ["left", "center", "right"].into_iter().find(|key| self.says(child, "button", key));
+                    let Some(text) = child.of::<Text>(values, "text") else { continue };
+                    let key = ["left", "center", "right"].into_iter().find(|key| says(values, child, "button", key));
                     if let Some(key) = key {
-                        button(canvas, key, utf8(self.script.text(text)));
+                        button(canvas, key, utf8(values.text(text)));
                     }
                 }
                 "icon" => {
-                    if let Some(image) = self.picture(child, "iconData") {
-                        self.draw(canvas, image, x, y);
+                    if let Some(image) = picture(values, child, "iconData") {
+                        self.draw(canvas, values, image, x, y);
                     }
                 }
                 "rect" => {
@@ -325,7 +324,7 @@ impl Life<'_> {
                     });
                 }
                 "line" => {
-                    let [from_x, from_y, to_x, to_y] = self.numbers(child, ["x1", "y1", "x2", "y2"]);
+                    let [from_x, from_y, to_x, to_y] = numbers(values, child, ["x1", "y1", "x2", "y2"]);
                     line(canvas, (from_x, from_y), (to_x, to_y));
                 }
                 _ => {}
@@ -333,25 +332,25 @@ impl Life<'_> {
         }
     }
 
-    fn draw_panel(&mut self, canvas: &mut Canvas<'_>, at: u8, selected: usize) {
+    fn draw_panel(&self, canvas: &mut Canvas<'_>, values: &dyn Values, at: u8, selected: usize) {
         let mut button = 0;
-        for row in 0..self.count(at) {
-            let Some(child) = self.child(at, row) else { continue };
-            let [x, y] = self.numbers(child, ["x", "y"]);
-            let Some(image) = self.picture(child, "icon") else {
-                let font = self.font(child);
-                if let Some(text) = self.of::<Text>(child, "text") {
+        for row in 0..self.count(values, at) {
+            let Some(child) = self.child(values, at, row) else { continue };
+            let [x, y] = numbers(values, child, ["x", "y"]);
+            let Some(image) = picture(values, child, "icon") else {
+                let font = font(values, child);
+                if let Some(text) = child.of::<Text>(values, "text") {
                     // Momentum writes from the foot of the letters.
-                    write(canvas, utf8(self.script.text(text)), (x, y), (Align::Left, 2), font);
+                    write(canvas, utf8(values.text(text)), (x, y), (Align::Left, 2), font);
                 }
                 continue;
             };
-            let is_selected = self.says(child, "type", "button") && {
+            let is_selected = says(values, child, "type", "button") && {
                 button += 1;
                 button == selected + 1
             };
-            let other = self.picture(child, "iconSelected").filter(|_| is_selected).unwrap_or(image);
-            self.draw(canvas, other, x, y);
+            let other = picture(values, child, "iconSelected").filter(|_| is_selected).unwrap_or(image);
+            self.draw(canvas, values, other, x, y);
             // Many of Momentum's pairs are one picture here.
             let is_same = match (image, other) {
                 (Image::Ours(one), Image::Ours(other)) => {
@@ -360,7 +359,7 @@ impl Life<'_> {
                 (one, other) => one == other,
             };
             if is_selected && is_same {
-                let (width, height) = self.size(other);
+                let (width, height) = self.size(values, other);
                 canvas.select(Area::new(x, y, width, height));
             }
         }

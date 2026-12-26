@@ -2,7 +2,7 @@
 
 //! Every screen, and each way that it goes wrong, for the pictures.
 
-use oxiflipper_script::{Failure, Fault, Kind};
+use oxiflipper_script::{Fault, Kind, Missing};
 
 use crate::work::{DOTS, Fits, ListOf, ListRow, Refusal, Shows, Small};
 use crate::*;
@@ -56,13 +56,19 @@ pub fn give(give: &mut dyn FnMut(&'static str, Scripts)) {
     let managed = Scripts { from: From::Manage, ..new(list(2, First::Nothing), entries(&some)) };
     give("", managed);
     give("", new(Screen::Item { selected: 0 }, Body::Nothing));
-    give("favorite", new(Screen::Item { selected: 2 }, Body::Nothing));
+    give("copy", new(Screen::Item { selected: 1 }, Body::Nothing));
+    let types = Line::of("/ext/badusb/Hello.txt");
+    give("types", Scripts::new(Screen::Item { selected: 1 }, From::Manage, types, Body::Nothing));
+    give("", new(Screen::Copies, Body::Nothing));
 
     let text = |text| Body::Text(Window::of(text, Scroll::default()));
     let mut uses = new(Screen::Script, text(TEXT));
     give("", new(Screen::Script, text(TEXT)));
-    uses.uses = Uses::default().with(Use::Typing).with(Use::Radio).with(Use::Files);
+    uses.run.uses = Uses::default().with(Use::Radio).with(Use::Power).with(Use::Files);
     give("uses", uses);
+    let mut types = new(Screen::Script, text(TEXT));
+    types.run.uses = Uses::default().with(Use::Typing).with(Use::Beacon).with(Use::Unsaid);
+    give("types", types);
     give("empty", new(Screen::Script, text("")));
     give("opening", new(Screen::Script, Body::Text(Window::new())));
     let waits = |is_ending| Screen::Waits { other: Line::of("/ext/apps/Scripts/Lamp.js"), is_ending };
@@ -93,28 +99,33 @@ pub fn give(give: &mut dyn FnMut(&'static str, Scripts)) {
     failures(give);
     views(give);
 
-    let keyboard = || Keyboard::new(Alphabet::Name, 64);
-    give("", new(Screen::Try, Body::Keyboard(keyboard())));
+    let tried = |window| Body::Tried(Tried { window, lines: Lines::default(), wrong: None });
+    let keyboard = || Keyboard::new(Alphabet::Exact, 64);
+    give("", new(Screen::Try, Body::Typing(keyboard(), Lines::default())));
     let line = keyboard().with_text("print(6 * 7)").unwrap_or_else(keyboard);
-    give("line", new(Screen::Try, Body::Keyboard(line)));
-    give("", new(Screen::Tried { is_over: false }, Body::Text(Window::new())));
-    give("", new(Screen::Tried { is_over: true }, text("42\n")));
-    give("nothing", new(Screen::Tried { is_over: true }, text("")));
-    let failed = Body::Report(wrong(Fault::NotDefined.into(), "prin", 1), Some(Window::of("", Scroll::default())));
+    give("line", new(Screen::Try, Body::Typing(line, Lines::default())));
+    give("", new(Screen::Tried { is_over: false }, tried(Window::new())));
+    give("", new(Screen::Tried { is_over: true }, tried(Window::of("42\n", Scroll::default()))));
+    give("nothing", new(Screen::Tried { is_over: true }, tried(Window::of("", Scroll::default()))));
+    let failed = Body::Tried(Tried {
+        window: Window::of("", Scroll::default()),
+        lines: Lines::default(),
+        wrong: Some((Fault::NotDefined, Text::of("prin"))),
+    });
     give("wrong", new(Screen::Tried { is_over: true }, failed));
 
-    for (words, what, thing) in [
-        ("signal", Asks::Signal, "/ext/subghz/Gate.sub"),
-        ("signals", Asks::Signals, ""),
-        ("beacon", Asks::Beacon, "Lamp in the kitchen"),
-        ("stays-on", Asks::StaysOn, "Lamp in the kitchen"),
-        ("types", Asks::Types, ""),
-        ("module", Asks::Module, "storage"),
-    ] {
-        give(words, on_its_way(Screen::Asks { what, thing: Text::of(name_of(thing)), selected: 0 }));
-    }
-    give("", on_its_way(Screen::Taken { by: Text::of("Claude"), selected: 0 }));
+    let mut sends = new(Screen::TrySends(Scroll::default()), Body::Nothing);
+    sends.run.typed = Line::of("require(\"subghz\").setup()");
+    sends.run.uses = engine::uses_of(sends.run.typed.as_str());
+    give("", sends);
+    let mut lines = Lines::default();
+    ["let a = 6", "a * 7", "print(a, \"lamps\")"].into_iter().for_each(|line| lines.push(line));
+    give("", new(Screen::Lines { selected: 1 }, Body::Lines(lines)));
 
+    let mut changed = new(Screen::Running, Body::Nothing);
+    changed.run.is_new = false;
+    _ = changed.fail(ProblemCode::Changed);
+    give("place", changed);
     for (words, code) in [("gone", ProblemCode::NotFound), ("", ProblemCode::Failed)] {
         let mut area = new(Screen::Script, Body::Nothing);
         _ = area.fail(code);
@@ -122,7 +133,7 @@ pub fn give(give: &mut dyn FnMut(&'static str, Scripts)) {
     }
 }
 
-fn wrong(why: Failure<Refusal>, about: &str, line: u32) -> Wrong {
+fn wrong(why: Fault, about: &str, line: u32) -> Wrong {
     let at = |line| Place { line, file: Text::of("clock.js") };
     let mut callers: [Place; Wrong::CALLERS] = Default::default();
     callers[0] = at(18);
@@ -132,33 +143,35 @@ fn wrong(why: Failure<Refusal>, about: &str, line: u32) -> Wrong {
 
 fn failures(give: &mut dyn FnMut(&'static str, Scripts)) {
     let new = |screen, wrong, window| Scripts::new(screen, From::List, Line::of(PATH), Body::Report(wrong, window));
-    let module = Failure::Module;
     let given = Fault::WrongArgument { index: 1, wanted: Kind::Number, given: Kind::Text };
     for (words, why, about) in [
-        ("", Failure::Script(Fault::NotDefined), "speed"),
-        ("language", Fault::Unsupported.into(), "async"),
-        ("memory", Fault::Memory.into(), ""),
-        ("value", given.into(), ""),
-        ("died", Fault::Died.into(), "No sensor on the pins 15 and 16"),
-        ("text", Fault::MixedKinds.into(), ""),
-        ("module", module(Refusal::NoModule), "gui/dialgo"),
-        ("later", module(Refusal::Later), "subghz"),
-        ("property", module(Refusal::NoProperty), "heading"),
-        ("picture", module(Refusal::NoPicture), "Dolphin_9x9"),
+        ("", Fault::NotDefined, "speed"),
+        ("language", Fault::Unsupported(Missing::Eval), "eval"),
+        ("memory", Fault::Memory, ""),
+        ("value", given, ""),
+        ("died", Fault::Died, "No sensor on the pins 15 and 16"),
+        ("thrown", Fault::Thrown, "Error: the lamp does not answer"),
+        ("const", Fault::Constant, "lamp"),
+        ("unsaid", Refusal::Unsaid.fault(), "subghz"),
+        ("engine", Refusal::NoEngineFile.fault(), "lists.js"),
+        ("module", Refusal::NoModule.fault(), "gui/dialgo"),
+        ("later", Refusal::Later.fault(), "subghz"),
+        ("property", Refusal::NoProperty.fault(), "heading"),
+        ("picture", Refusal::NoPicture.fault(), "Dolphin_9x9"),
     ] {
         give(words, new(Screen::Failed, wrong(why, about, 7), None));
     }
-    let early = Wrong { is_early: true, ..wrong(Fault::Syntax.into(), "function (", 7) };
+    let early = Wrong { is_early: true, ..wrong(Fault::Syntax, "function (", 7) };
     give("syntax", new(Screen::Failed, early, None));
-    let nowhere = Wrong { is_early: true, ..wrong(Fault::TooLarge.into(), "", 0) };
+    let nowhere = Wrong { is_early: true, ..wrong(Fault::TooLarge, "", 0) };
     give("no-line", new(Screen::Failed, nowhere, None));
 
     let details = |byte| Screen::Details(Scroll::at(byte));
-    give("", new(details(0), wrong(given.into(), "delay", 7), None));
+    give("", new(details(0), wrong(given, "delay", 7), None));
     let printed = Some(Window::of(SAID, Scroll::default()));
-    give("", new(Screen::Printed, wrong(given.into(), "", 7), printed));
+    give("", new(Screen::Printed, wrong(given, "", 7), printed));
     let line = TEXT.match_indices('\n').nth(5).map_or(0, |(at, _)| at + 1);
-    let mut there = new(Screen::LineOf, wrong(given.into(), "", 7), Some(Window::of(TEXT, Scroll::at(line))));
+    let mut there = new(Screen::LineOf, wrong(given, "", 7), Some(Window::of(TEXT, Scroll::at(line))));
     there.run.look = line as u32;
     give("", there);
 }
@@ -177,6 +190,7 @@ fn views(give: &mut dyn FnMut(&'static str, Scripts)) {
         new(view)
     };
 
+    give("reading", Scripts { read: Some(40), ..new(View::new(printed())) });
     give("quiet", new(View::new(printed())));
     give("printed", with(View::new(printed()), SAID));
     let page = |is_even| view("About this lamp", Shown::Page { is_even, at_end: false });

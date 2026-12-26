@@ -2,18 +2,19 @@
 
 //! What is read of the card without running anything: the scripts of a folder, the text of one, and what it can do.
 
+use core::cell::Cell;
 use core::ops::{ControlFlow, Range};
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::Line;
+use oxiflipper_design::{Line, free_name};
 use oxiflipper_ports::{Files, Folder, Path};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File, Place};
 
 use super::host::plain;
 use super::texts::{BACK, Long, part, tell_part};
-use crate::work::{Found, ROOM, Sort, Use, Uses, Way};
-use crate::{PROGRAMS, TYPES, is};
+use crate::work::{Found, Listed, ROOM, Short, Sort, Use, Uses, Way};
+use crate::{Of, PROGRAMS, TYPES, is};
 
 pub const fn problem(error: Error) -> ProblemCode {
     match error {
@@ -56,10 +57,8 @@ pub async fn list(files: &mut Files<'_>, folder: &Way, first: &str, tell: &Tell<
                 if one.is_some() {
                     return ControlFlow::Break(());
                 }
-                let (name, info) = (listed.name, listed.info);
-                let is_ours = if info.is_folder { name != "assets" } else { is(name, kind) };
-                if is_ours && !info.is_hidden && !listed.is_cut && !name.starts_with('.') {
-                    one = Some((Line::of(name), if info.is_folder { Sort::Folder } else { sort }));
+                if is_shown(&listed, kind) {
+                    one = Some((Line::of(listed.name), if listed.info.is_folder { Sort::Folder } else { sort }));
                 }
                 ControlFlow::Continue(())
             });
@@ -132,48 +131,161 @@ pub async fn line_at(files: &mut Files<'_>, file: &mut File, line: u32) -> Resul
     Ok(at as u32)
 }
 
-/// How much is looked at in one go, and how long the call that gets a module can be after that.
+/// How much is looked at in one go, and how long what names a module can be after that.
 const STEP: usize = 256;
-const AHEAD: usize = 64;
+const AHEAD: usize = 96;
 
 /// What a script can do, by the modules that it names.
 pub async fn uses(files: &mut Files<'_>, file: &mut File) -> Result<Uses, Error> {
-    let mut uses = Uses::default();
+    let mut names = Names::default();
     let mut bytes = [0; STEP + AHEAD];
-    let (mut at, mut before) = (0, b' ');
+    let mut at = 0;
     loop {
         let count = files.read(file, at, &mut bytes).await?;
-        let new = if count < bytes.len() { count } else { STEP };
-        for start in 0..new {
-            let is_name = before.is_ascii_alphanumeric() || matches!(before, b'_' | b'$' | b'.');
-            before = bytes[start];
-            if !is_name && let Some(one) = use_at(&bytes[start..count]) {
-                uses = uses.with(one);
-            }
+        let is_last = count < bytes.len();
+        names.look(&bytes[..count], if is_last { count } else { STEP });
+        if is_last {
+            return Ok(names.uses);
         }
-        if count < bytes.len() {
-            return Ok(uses);
-        }
-        at += new as u64;
+        at += STEP as u64;
     }
 }
 
-/// What begins here, if it is the call that gets a module, or the one that runs another file.
-fn use_at(bytes: &[u8]) -> Option<Use> {
-    let (rest, is_file) = match bytes.strip_prefix(b"require") {
-        Some(rest) => (rest, false),
-        None => (bytes.strip_prefix(b"load")?, true),
-    };
-    let rest = rest.trim_ascii_start().strip_prefix(b"(")?.trim_ascii_start();
-    let quote = *rest.first()?;
-    // Whatever is in the other file, or whatever the script puts together.
-    if is_file || !matches!(quote, b'"' | b'\'') {
-        return Some(Use::Unsaid);
+/// The same for a line that was typed.
+pub fn uses_of(line: &str) -> Uses {
+    let mut names = Names::default();
+    names.look(line.as_bytes(), line.len());
+    names.uses
+}
+
+const fn is_in_name(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
+}
+
+/// What the names of a script say, one after the other.
+#[derive(Default)]
+struct Names {
+    uses: Uses,
+    /// The one before, and what the script calls the radio.
+    last: Short,
+    radio: Short,
+    /// The byte before.
+    before: u8,
+}
+
+impl Names {
+    /// Goes over so many of these bytes. The others are there for the name that begins last.
+    fn look(&mut self, bytes: &[u8], count: usize) {
+        for start in 0..count {
+            let before = core::mem::replace(&mut self.before, bytes[start]);
+            if !is_in_name(before) && is_in_name(bytes[start]) {
+                self.name(&bytes[start..], before == b'.');
+            }
+        }
     }
-    let end = rest[1..].iter().position(|byte| *byte == quote)?;
-    let (name, after) = (&rest[1..=end], &rest[end + 2..]);
-    if after.trim_ascii_start().first() != Some(&b')') {
-        return Some(Use::Unsaid);
+
+    fn name(&mut self, bytes: &[u8], is_member: bool) {
+        let length = bytes.iter().position(|byte| !is_in_name(*byte)).unwrap_or(bytes.len());
+        let (name, rest) = bytes.split_at(length);
+        let rest = rest.trim_ascii_start();
+        let quoted = || rest.first().filter(|byte| matches!(byte, b'"' | b'\'')).map(|_| rest);
+        let called = || rest.strip_prefix(b"(").map(<[u8]>::trim_ascii_start);
+        match name {
+            b"require" | b"import" if !is_member => {
+                if let Some(module) = called() {
+                    self.module(module, true);
+                } else if let Some(module) = quoted() {
+                    self.module(module, false);
+                }
+            }
+            // Of an `import` or an `export`.
+            b"from" if !is_member => quoted().into_iter().for_each(|module| self.module(module, false)),
+            // Whatever is in the other file.
+            b"load" if !is_member && called().is_some() => self.uses = self.uses.with(Use::Unsaid),
+            // This is how the radio on the pins gets its power.
+            b"setup" if self.uses.have(Use::Radio) && (!is_member || self.last == self.radio) => {
+                self.uses = self.uses.with(Use::Power);
+            }
+            _ => {}
+        }
+        self.last = super::texts::cut(name);
     }
-    Use::of(plain(str::from_utf8(name).ok()?))
+
+    /// The module that is named here, or a file, or something that the script puts together.
+    fn module(&mut self, bytes: &[u8], is_call: bool) {
+        let name = bytes.split_first().and_then(|(quote, rest)| {
+            let end = rest.iter().position(|byte| byte == quote).filter(|_| matches!(quote, b'"' | b'\''))?;
+            let is_whole = !is_call || rest.get(end + 1..)?.trim_ascii_start().first() == Some(&b')');
+            str::from_utf8(rest.get(..end)?).ok().filter(|name| is_whole && !name.starts_with(['.', '/']))
+        });
+        let one = name.map_or(Some(Use::Unsaid), |name| Use::of(plain(name)));
+        self.uses = one.map_or(self.uses, |one| self.uses.with(one));
+        if one == Some(Use::Radio) {
+            self.radio = self.last.clone();
+        }
+    }
+}
+
+/// Makes another file beside a script, with the same in it and the next name that is free.
+pub async fn copy(files: &mut Files<'_>, path: &str) -> Result<Line, Error> {
+    let (folder, name) = path.rsplit_once('/').ok_or(Error::BadName)?;
+    for number in 1_u32..1000 {
+        let left = Cell::new(number);
+        // The ones that were looked at are there.
+        let to = free_name(name, |_| left.replace(left.get().saturating_sub(1)) > 0).ok_or(Error::BadName)?;
+        let to = Line::from_format(format_args!("{folder}/{}", to.as_str()));
+        match files.stat(on_card(to.as_str())?).await {
+            Ok(_) => continue,
+            Err(Error::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+        let mut file = files.open(on_card(path)?).await?;
+        let size = file.size();
+        let mut saving = files.save(on_card(to.as_str())?).await?;
+        saving.copy(&mut file, 0..size).await?;
+        saving.finish().await?;
+        return Ok(to);
+    }
+    Err(Error::Exists)
+}
+
+/// The scripts of a folder as a program gets them: their paths, one to a line, as many as there is room for. The folders
+/// that are in it end with a slash. `from` is how many it had before.
+pub async fn paths(files: &mut Files<'_>, folder: &str, from: u32) -> Result<Listed, Error> {
+    let mut listed = Listed::default();
+    let mut seen = 0;
+    for (kind, _) in [(TYPES, Sort::Types), (PROGRAMS, Sort::Program)] {
+        let path = match folder {
+            "" => Line::of(kind.0),
+            folder => Line::from_format(format_args!("{}/{folder}", kind.0)),
+        };
+        let mut place = Some(Place::default());
+        while let Some(from_here) = place {
+            let list = files.list(on_card(path.as_str())?, from_here, |one| {
+                if listed.next > 0 {
+                    return ControlFlow::Break(());
+                }
+                if is_shown(&one, kind) {
+                    seen += 1;
+                    if seen > from && !listed.push(path.as_str(), one.name, one.info.is_folder) {
+                        listed.next = seen - 1;
+                        return ControlFlow::Break(());
+                    }
+                }
+                ControlFlow::Continue(())
+            });
+            place = match list.await {
+                Ok(next) if listed.next == 0 => next,
+                Ok(_) | Err(Error::NotFound) => None,
+                Err(error) => return Err(error),
+            };
+        }
+    }
+    Ok(listed)
+}
+
+/// Whether something in a folder is a script, or a folder that can have some.
+fn is_shown(one: &oxiflipper_ports::Listed<'_>, kind: Of) -> bool {
+    let is_ours = if one.info.is_folder { one.name != "assets" } else { is(one.name, kind) };
+    is_ours && !one.info.is_hidden && !one.is_cut && !one.name.starts_with('.')
 }

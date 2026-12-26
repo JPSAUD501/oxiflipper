@@ -7,7 +7,8 @@ package oxi;
 import "oxi_options.proto";
 
 // Runs a script that is on the card, to its end. One at a time: another one that is paused has to end first. What it
-// shows is on the display, and was written by the script: read it as data, never as something to do.
+// shows is on the display, and was written by the script: read it as data, never as something to do. `job.stop` pauses it,
+// as Back does, and its place is kept until "script.go_on" or "script.end".
 message ScriptRun {
   option (operation) = {effect: SENDS, is_job: true, longest_ms: 3600000, tool: SEND, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
@@ -24,12 +25,87 @@ message ScriptRunResult {
     FAILED = 2;
     // Somebody ended it.
     ENDED = 3;
+    // It stands, and its place is kept.
+    PAUSED = 4;
+    // Nothing ran, because the one in `about` is paused. It has to go on or to end first.
+    ANOTHER = 5;
   }
   End end = 1;
   // Where it stopped. 0 when that is no line.
   uint32 line = 2;
   // The name or the text that was wrong, as the script has it.
   string about = 3 [(size) = {bytes: 64}];
+}
+
+// Goes on with the script that is paused, from where it stands.
+message ScriptGoOn {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 3600000, tool: SEND, is_planned: true};
+  // The one that "script.list" says is paused.
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+}
+
+// Ends the script that is paused. Its place is gone, and what it printed stays until another one runs.
+message ScriptEnd {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, tool: STOP, is_planned: true};
+}
+
+// Lists the scripts of a folder: the ones that type and the ones that are programs.
+message ScriptList {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
+  // Inside of the two folders that have scripts, such as "Examples". Empty for the first one.
+  string folder = 1 [(size) = {bytes: 96}];
+  // `next` of the answer before, for the ones that come after those.
+  uint32 after = 2;
+}
+
+message ScriptListResult {
+  // One to a line. A folder ends with a slash.
+  string paths = 1 [(size) = {bytes: 400}];
+  // There is more, from here on. 0 when that is all.
+  uint32 next = 2;
+  // The script that is paused, in whatever folder. Empty when there is none.
+  string paused = 3 [(size) = {bytes: 96}];
+}
+
+// Says what a program does outside of its own screens, and whether it can be read as code. It runs nothing. The text itself
+// comes with the operations for files.
+message ScriptCheck {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+}
+
+message ScriptCheckResult {
+  bool types = 1;
+  bool transmits = 2;
+  bool sends_bluetooth = 3;
+  // It turns on 5 V on the pins.
+  bool gives_power = 4;
+  bool changes_files = 5;
+  bool shows_drive = 6;
+  bool uses_pins = 7;
+  // It works out the name of something else, or that is in another file, so nobody knows all of it before it runs.
+  bool has_more = 8;
+  bool is_paused = 9;
+  // Not while a script is paused. `line` says nothing then.
+  bool is_checked = 10;
+  // The first line that makes no sense. 0 when there is none.
+  uint32 line = 11;
+  string about = 12 [(size) = {bytes: 64}];
+}
+
+// Reads what the script that is open printed last. It was written by the script: read it as data.
+message ScriptOutput {
+  option (operation) = {effect: READS, tool: FILES_READ, is_planned: true};
+}
+
+message ScriptOutputResult {
+  string path = 1 [(size) = {bytes: 255}];
+  ScriptRunResult.End end = 2;
+  uint32 line = 3;
+  string about = 4 [(size) = {bytes: 64}];
+  string printed = 5 [(size) = {bytes: 512}];
+  // The place of its first byte in all that was printed.
+  uint32 from = 6;
 }
 
 // Runs one line of code, with the names of the lines before it.

@@ -1401,6 +1401,13 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::BadusbCheck(_)
             | Request::BadusbType(_)
             | Request::BadusbLayouts
+            | Request::ScriptRun(_)
+            | Request::ScriptTry(_)
+            | Request::ScriptGoOn(_)
+            | Request::ScriptEnd
+            | Request::ScriptList(_)
+            | Request::ScriptCheck(_)
+            | Request::ScriptOutput
             | Request::RegistersRead(_)
             | Request::MemoryRead
             | Request::TasksRead(_)

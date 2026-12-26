@@ -2,11 +2,11 @@
 
 //! Scripts from the card to what the area hears of them, on a pretend device. Momentum's own examples run as they are.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{Engine, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Engine, Ports};
 use oxiflipper_area_scripts::{
     Act, END, Fits, Found, ListOf, ListRow, Made as Screen, Press, Refusal, Run, Said, Side, Sort, Use, Uses, Work,
     Wrong,
@@ -15,9 +15,9 @@ use oxiflipper_design::{Key, Line, Text};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_script::{Failure, Fault};
+use oxiflipper_script::{Fault, Missing};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Work as _};
+use oxiflipper_ui::{Ending, Language, Work as _};
 
 struct Room {
     device: Device,
@@ -25,17 +25,29 @@ struct Room {
     desks: [Desk; 2],
     /// How the last job ended.
     ending: Cell<Option<Ending>>,
+    /// Something else needs the memory of a script that is paused, and how that went.
+    wants_memory: Cell<bool>,
+    put_away: Cell<Option<Result<(), ProblemCode>>>,
 }
+
+/// Where the files of the engine are on the card.
+const LIBRARY: &str = "/ext/.int/script";
 
 /// The task of the device that has the scripts.
 async fn works(room: &Room) {
-    let mut memory = vec![0; 48 * 1024];
-    let mut engine = Engine::new(&mut memory);
+    let mut printed = vec![0; 8 * 1024];
+    let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(), &mut printed);
     let Device { clock, battery, random, .. } = &room.device;
     loop {
         let (running, work) = room.jobs.next().await;
         let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
-        let mut ports = Ports { files: Files::new(&room.desks[0]), clock, battery, random, name: "Oxi" };
+        let files = Files::new(&room.desks[0]);
+        let mut ports =
+            Ports { files, clock, battery, random, name: "Oxi", language: Language::English, library: LIBRARY };
+        if room.wants_memory.take() {
+            room.put_away.set(Some(engine.put_away(&mut ports.files).await));
+            assert!(room.put_away.get() != Some(Ok(())) || !engine.holds());
+        }
         let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
         room.ending.set(ending);
     }
@@ -54,13 +66,18 @@ const SCRIPT: &str = "/ext/apps/Scripts/x.js";
 
 impl<'r> Stage<'r> {
     fn new(room: &'r Room, files: &[(&str, &[u8])]) -> Self {
+        for name in ["lists.js", "texts.js"] {
+            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/script/library");
+            let bytes = std::fs::read(format!("{folder}/{name}")).expect("the engine has it");
+            room.device.card.put(&format!(".int/script/{name}"), &bytes);
+        }
         for (path, bytes) in files {
             room.device.card.put(path, bytes);
         }
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("it is a card") });
         tasks.settle();
@@ -70,11 +87,20 @@ impl<'r> Stage<'r> {
             turn: 0,
             is_new: true,
             is_sure: false,
+            uses: Uses::default(),
             said: Said::default(),
             typed: Line::default(),
             look: END,
         };
         Self { room, tasks, number: 0, run, found: Vec::new() }
+    }
+
+    /// Puts a file on the card with a computer, and the card in again.
+    fn put(&mut self, path: &str, bytes: &[u8]) {
+        let room = self.room;
+        room.device.card.put(path, bytes);
+        self.tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("it is a card") });
+        self.tasks.settle();
     }
 
     fn start(&mut self, work: Work) {
@@ -204,7 +230,14 @@ impl<'r> Stage<'r> {
 }
 
 fn room() -> Room {
-    Room { device: Device::new(), jobs: Runner::new(), desks: [Desk::new(), Desk::new()], ending: Cell::new(None) }
+    Room {
+        device: Device::new(),
+        jobs: Runner::new(),
+        desks: [Desk::new(), Desk::new()],
+        ending: Cell::new(None),
+        wants_memory: Cell::new(false),
+        put_away: Cell::new(None),
+    }
 }
 
 fn example(name: &str) -> Vec<u8> {
@@ -341,35 +374,40 @@ a.fail();"#;
     let (printed, wrong) = outcome(&[(ON_CARD, main), ("apps/Scripts/other.js", other)]);
     assert_eq!(printed, "once\ntrue 5 undefined true");
     let wrong = wrong.expect("there is no such module");
-    assert_eq!((wrong.why, wrong.about.as_str()), (Failure::Module(Refusal::NoModule), "nothing"));
+    assert_eq!((wrong.why, wrong.about.as_str()), (Refusal::NoModule.fault(), "nothing"));
     assert_eq!((wrong.at.file.as_str(), wrong.at.line, wrong.line), ("other.js", 3, 3));
 }
 
 #[test]
 fn what_stops_a_script_says_what_it_is_about() {
-    use Failure::{Module, Script};
     let view = "require(\"event_loop\"); require(\"gui\"); ";
-    let cases: [(String, Failure<Refusal>, &str); 9] = [
-        ("let a = ;".into(), Script(Fault::Syntax), ";"),
-        ("\nprint(b);".into(), Script(Fault::NotDefined), "b"),
-        ("die(\"enough\");".into(), Script(Fault::Died), "enough"),
-        ("require(\"badusb\");".into(), Module(Refusal::Later), "badusb"),
-        ("load(\"none.js\");".into(), Module(Refusal::Unopened), "/ext/apps/Scripts/none.js"),
-        (format!("{view}require(\"gui/dialog\").makeWith({{ size: 1 }});"), Module(Refusal::NoProperty), "size"),
-        (format!("{view}require(\"gui/loading\").make().addChild(\"a\");"), Module(Refusal::NoRows), ""),
+    let cases: [(String, Fault, &str); 14] = [
+        ("let a = ;".into(), Fault::Syntax, ";"),
+        ("\nprint(b);".into(), Fault::NotDefined, "b"),
+        ("die(\"enough\");".into(), Fault::Died, "enough"),
+        ("throw new Error(\"no lamp\");".into(), Fault::Thrown, "Error: no lamp"),
+        ("const a = 1; a = 2;".into(), Fault::Constant, "a"),
+        ("print(a); let a = 1;".into(), Fault::TooEarly, "a"),
+        ("with (Math) {}".into(), Fault::Unsupported(Missing::With), "with"),
+        ("require(\"storage\");".into(), Refusal::Later.fault(), "storage"),
+        // It is caught, but nobody said yes to it.
+        ("try { require(\"sub\" + \"ghz\"); } catch (error) {}".into(), Refusal::Unsaid.fault(), "subghz"),
+        ("load(\"none.js\");".into(), Refusal::Unopened.fault(), "/ext/apps/Scripts/none.js"),
+        (format!("{view}require(\"gui/dialog\").makeWith({{ size: 1 }});"), Refusal::NoProperty.fault(), "size"),
+        (format!("{view}require(\"gui/loading\").make().addChild(\"a\");"), Refusal::NoRows.fault(), ""),
         (
             format!("{view}require(\"gui/widget\").makeWith({{}}, [{{ element: \"line\", x1: 1 }}]);"),
-            Module(Refusal::MissingProperty),
+            Refusal::MissingProperty.fault(),
             "y1",
         ),
-        ("require(\"gui/icon\").getBuiltin(\"none\");".into(), Module(Refusal::NoPicture), "none"),
+        ("require(\"gui/icon\").getBuiltin(\"none\");".into(), Refusal::NoPicture.fault(), "none"),
     ];
     for (source, why, about) in cases {
         let (_, wrong) = outcome(&[(ON_CARD, source.as_bytes())]);
         let wrong = wrong.expect("it is wrong");
         assert_eq!((wrong.why, wrong.about.as_str()), (why, about), "{source}");
         assert_eq!(wrong.line, 1 + source.matches('\n').count() as u32, "{source}");
-        assert_eq!(wrong.is_early, why == Script(Fault::Syntax), "{source}");
+        assert_eq!(wrong.is_early, matches!(why, Fault::Syntax | Fault::Unsupported(_)), "{source}");
     }
 }
 
@@ -414,12 +452,13 @@ fn lines_that_are_typed_have_the_names_of_the_ones_before() {
     let room = room();
     let mut stage = Stage::new(&room, &[]);
     let mut says = |line: &str| {
-        assert_eq!(stage.does(Work::Try { line: Line::of(line), count: 0 }), Ending::Done);
+        assert_eq!(stage.does(Work::Try { line: Line::of(line), count: 0, uses: Uses::default() }), Ending::Done);
         let is_wrong = stage.found.iter().any(|found| matches!(found, Found::Wrong(_)));
         (stage.text().0, is_wrong)
     };
     assert_eq!(says("let a = 20;"), ("20".into(), false));
-    assert_eq!(says("print(b)"), (String::new(), true));
+    assert_eq!(says("print(b)"), ("! ReferenceError: b is not defined".into(), false));
+    assert_eq!(says("let b: number = a * 2; b"), ("40".into(), false));
     assert_eq!(says("print(\"a is\", a); a + 1"), ("a is 20\n21".into(), false));
 }
 
@@ -431,7 +470,7 @@ fn the_card_is_read_a_part_at_a_time() {
     let files: [(&str, &[u8]); 6] = [
         (ON_CARD, text.as_bytes()),
         ("apps/Scripts/b.js", b""),
-        ("apps/Scripts/readme.md", b""),
+        ("apps/Scripts/types.d.ts", b""),
         ("apps/Scripts/games/c.js", b""),
         ("badusb/assets/d.txt", b""),
         ("badusb/Hello.TXT", b""),
@@ -468,4 +507,103 @@ fn the_card_is_read_a_part_at_a_time() {
 
     room.device.card.pull_out();
     assert_eq!(stage.does(Work::Read { path, from: 0 }), Ending::Failed(ProblemCode::NoCard));
+}
+
+#[test]
+fn a_paused_script_gives_its_memory_to_others_and_goes_on_where_it_was() {
+    let source = "let n = 0; let loop = require(\"event_loop\");\nloop.subscribe(loop.timer(\"periodic\", 100), function () { print([1, 2].map((one) => one + n++)); });\nloop.run();";
+    let room = room();
+    let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes())]);
+    stage.begin(true);
+    stage.wait(250);
+    stage.pause();
+    room.wants_memory.set(true);
+    // Another one takes the place, as far as it is known here.
+    stage.does(Work::Paths { folder: Text::default(), from: 0 });
+    assert_eq!(room.put_away.take(), Some(Ok(())));
+    let Some(Found::Listed(listed)) = stage.found.last() else { panic!("there is no list") };
+    assert_eq!((listed.paused.as_str(), listed.paths(), listed.next), (SCRIPT, "/ext/apps/Scripts/x.js\n", 0));
+    stage.begin(false);
+    stage.wait(200);
+    assert_eq!(stage.text().0, "1,3\n3,5\n5,7\n7,9");
+
+    // What is not as it was is no script any more.
+    stage.pause();
+    room.wants_memory.set(true);
+    stage.does(Work::Printed { from: END });
+    stage.put(".int/.oxi.script", &[0; 48 * 1024]);
+    stage.begin(false);
+    assert_eq!(room.ending.take(), Some(Ending::Failed(ProblemCode::Changed)));
+    stage.begin(false);
+    assert_eq!(room.ending.take(), Some(Ending::Failed(ProblemCode::NotFound)));
+}
+
+#[test]
+fn a_page_says_what_a_script_does_before_it_runs() {
+    let says = |source: &str| {
+        let room = room();
+        let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes())]);
+        stage.does(Work::Read { path: Line::of(SCRIPT), from: 0 });
+        let Found::Script(uses) = stage.found[0] else { panic!("it is not said") };
+        uses
+    };
+    let all = |uses: &[Use]| uses.iter().fold(Uses::default(), |all, one| all.with(*one));
+    let far = " ".repeat(250);
+    for (source, uses) in [
+        ("let gui = require(\"gui\"); radio.setup();", all(&[])),
+        ("import { setup } from 'subghz';\nsetup();", all(&[Use::Radio, Use::Power])),
+        ("let radio = require(\"subghz\"); radio.setup();", all(&[Use::Radio, Use::Power])),
+        ("let radio = require(\"subghz\"); keys.setup(); radio.setRx();", all(&[Use::Radio])),
+        ("require(\"@flipperdevices/fz-sdk/badusb\")", all(&[Use::Typing])),
+        (&format!("{far}require(\"blebeacon\")"), all(&[Use::Beacon])),
+        ("load(__dirname + \"/a.js\")", all(&[Use::Unsaid])),
+        ("require(\"sto\" + \"rage\")", all(&[Use::Unsaid])),
+        ("things.require(\"storage\"); prerequire(\"storage\")", all(&[])),
+    ] {
+        assert_eq!(says(source), uses, "{source}");
+    }
+}
+
+#[test]
+fn a_page_that_did_not_say_enough_says_it_after_that() {
+    let room = room();
+    let mut stage = Stage::new(&room, &[(ON_CARD, b"require(\"sub\" + \"ghz\");")]);
+    let wrong = stage.ends().1.expect("nobody said yes to that");
+    assert_eq!(wrong.why, Refusal::Unsaid.fault());
+    stage.does(Work::Read { path: Line::of(SCRIPT), from: 0 });
+    let uses = Uses::default().with(Use::Unsaid).with(Use::Radio);
+    assert_eq!(stage.found[0], Found::Script(uses));
+    stage.run.uses = uses;
+    assert_eq!(stage.ends().1.expect("there is no radio here yet").why, Refusal::Later.fault());
+}
+
+#[test]
+fn a_copy_has_the_next_name_and_the_same_in_it() {
+    let room = room();
+    let text = "// one\n".repeat(300);
+    let mut stage = Stage::new(&room, &[(ON_CARD, text.as_bytes())]);
+    for name in ["x 2.js", "x 3.js"] {
+        stage.does(Work::Copy { path: Line::of(SCRIPT) });
+        assert_eq!(stage.found, [Found::Copied(Line::from_format(format_args!("/ext/apps/Scripts/{name}")))]);
+        assert_eq!(room.device.card.file(&format!("apps/Scripts/{name}")), Some(text.clone().into_bytes()));
+    }
+}
+
+#[test]
+fn a_program_hears_where_a_file_makes_no_sense_and_nothing_of_it_runs() {
+    let room = room();
+    let mut stage = Stage::new(&room, &[(ON_CARD, b"print(1);\nlet a: number = 2;")]);
+    let check = |stage: &mut Stage| {
+        stage.does(Work::Check { path: Line::of(SCRIPT) });
+        let Some(Found::Checked(checked)) = stage.found.pop() else { panic!("nothing was said") };
+        (checked.is_read, checked.is_paused, checked.line, checked.about.as_str().to_owned())
+    };
+    assert_eq!(check(&mut stage), (true, false, 2, ": number =".into()));
+    stage.put(ON_CARD, b"print(1); delay(1000);");
+    assert_eq!(check(&mut stage), (true, false, 0, String::new()));
+    stage.does(Work::Printed { from: END });
+    assert_eq!(stage.text().0, "");
+    stage.begin(true);
+    stage.pause();
+    assert_eq!(check(&mut stage), (false, true, 0, String::new()));
 }

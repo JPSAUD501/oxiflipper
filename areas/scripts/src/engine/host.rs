@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a script finds on the device: the names of its functions and modules. What they do is in
-//! [`calls`](super::calls) and [`gui`](super::gui).
+//! What a script finds on the device: the names of its functions and modules. What they do is in [`life`](super::life) and
+//! [`gui`](super::gui).
 
 use oxiflipper_design::Icon;
-use oxiflipper_script::{Choice, Class, Host, Member};
-
-use crate::work::Refusal;
-
-pub struct Device;
+use oxiflipper_script::{Choice, Class, ClassId, Classes, Member};
 
 #[derive(Clone, Copy)]
 pub enum Call {
-    /// With this before each line, or nothing at all when only a computer reads it.
-    Print(Option<&'static str>),
+    Print,
+    /// The same with a mark before each line.
+    Warn,
+    /// Only a computer reads it.
+    Log,
     Delay,
     Load,
     Require,
@@ -31,7 +30,6 @@ pub enum Call {
     Queue,
     Send,
     Cancel,
-    SourceGone,
 
     SwitchTo,
     SendTo,
@@ -42,13 +40,12 @@ pub enum Call {
     AddChild,
     ResetChildren,
     SetChildren,
-    ViewGone,
     GetBuiltin,
     LoadPicture,
-    PictureGone,
     PickFile,
 
     Name,
+    Language,
     Model,
     Charge,
 
@@ -56,158 +53,148 @@ pub enum Call {
     MathOfTwo(fn(f64, f64) -> f64),
     IsEqual,
     Random,
+
+    /// The next line that the person types, and what came of it: see [`CONSOLE`].
+    NextLine,
+    SaidLine,
+    WrongLine,
 }
 
-/// The things that have members.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Thing {
-    Global,
-    Console,
-    EventLoop,
-    Subscription,
+/// Makes the things that have members, with their functions first and then what else is there. So the place of a function
+/// is the same in its class and in [`CALLS`].
+macro_rules! things {
+    ($(
+        $(#[$note:meta])*
+        $thing:ident $($owned:literal)? { $($name:literal: $call:expr,)* $(; $($other:literal = $member:expr,)*)? }
+    )*) => {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        pub enum Thing {
+            $($(#[$note])* $thing,)*
+        }
+
+        /// All of them, in one table for the engine.
+        pub static CLASSES: &[Class] = &[$(Class {
+            name: stringify!($thing),
+            members: &[$(($name, Member::Function),)* $($(($other, $member),)*)?],
+            is_owned: false $(|| $owned)?,
+        }),*];
+
+        static CALLS: &[&[Call]] = &[$(&[$($call),*]),*];
+    };
+}
+
+things! {
+    /// What is there without a module.
+    #[expect(dead_code, reason = "a script has the first class without anybody giving it")]
+    Global {
+        "print": Call::Print,
+        "delay": Call::Delay,
+        "load": Call::Load,
+        "require": Call::Require,
+        "checkSdkCompatibility": Call::CheckVersion,
+        "isSdkCompatible": Call::DoesVersionFit,
+        "sdkCompatibilityStatus": Call::HowVersionFits,
+        "checkSdkFeatures": Call::CheckFeatures,
+        "doesSdkSupport": Call::HasFeatures,
+    }
+    Console {
+        "log": Call::Log,
+        "info": Call::Log,
+        "debug": Call::Log,
+        "warn": Call::Warn,
+        "error": Call::Warn,
+    }
+    EventLoop {
+        "subscribe": Call::Subscribe,
+        "run": Call::Run,
+        "stop": Call::Stop,
+        "timer": Call::Timer,
+        "queue": Call::Queue,
+    }
+    Subscription { "cancel": Call::Cancel, }
     /// Something that can happen, which a script subscribes to.
-    Source,
-    Queue,
-    Gui,
-    Dispatcher,
+    Source true {}
+    Queue { "send": Call::Send, }
+    Gui {}
+    Dispatcher { "switchTo": Call::SwitchTo, "sendTo": Call::SendTo, "sendCustom": Call::SendCustom, }
     /// A module that makes screens. Its number is their [`Sort`].
-    Factory,
-    View,
-    Pictures,
-    Picture,
-    Picker,
-    Math,
-    Flipper,
+    Factory { "make": Call::Make, "makeWith": Call::MakeWith, }
+    View true {
+        "set": Call::Set,
+        "addChild": Call::AddChild,
+        "resetChildren": Call::ResetChildren,
+        "setChildren": Call::SetChildren,
+    }
+    Pictures { "getBuiltin": Call::GetBuiltin, "loadFxbm": Call::LoadPicture, }
+    Picture true {}
+    Picker { "pickFile": Call::PickFile, }
+    Math {
+        "isEqual": Call::IsEqual,
+        "abs": Call::Math(libm::fabs),
+        "acos": Call::Math(libm::acos),
+        "acosh": Call::Math(libm::acosh),
+        "asin": Call::Math(libm::asin),
+        "asinh": Call::Math(libm::asinh),
+        "atan": Call::Math(libm::atan),
+        "atan2": Call::MathOfTwo(libm::atan2),
+        "atanh": Call::Math(libm::atanh),
+        "cbrt": Call::Math(libm::cbrt),
+        "ceil": Call::Math(libm::ceil),
+        "clz32": Call::Math(|number| f64::from((number as i64 as u32).leading_zeros())),
+        "cos": Call::Math(libm::cos),
+        "exp": Call::Math(libm::exp),
+        "floor": Call::Math(libm::floor),
+        "log": Call::Math(libm::log),
+        "max": Call::MathOfTwo(f64::max),
+        "min": Call::MathOfTwo(f64::min),
+        "pow": Call::MathOfTwo(libm::pow),
+        "random": Call::Random,
+        "sign": Call::Math(|number| if number == 0.0 || number.is_nan() { number } else { number.signum() }),
+        "sin": Call::Math(libm::sin),
+        "sqrt": Call::Math(libm::sqrt),
+        "trunc": Call::Math(libm::trunc),
+        ;
+        "PI" = Member::Number(core::f64::consts::PI),
+        "E" = Member::Number(core::f64::consts::E),
+        "EPSILON" = Member::Number(f64::EPSILON),
+    }
+    Flipper {
+        "getModel": Call::Model,
+        "getName": Call::Name,
+        "getLanguage": Call::Language,
+        "getBatteryCharge": Call::Charge,
+        ;
+        // Scripts ask for it to know what they can use, and that is what Momentum has.
+        "firmwareVendor" = Member::Text("momentum"),
+        "firmwareName" = Member::Text("Oxiflipper"),
+    }
+    /// Who types the lines of "Try code".
+    Prompt { "next": Call::NextLine, "said": Call::SaidLine, "wrong": Call::WrongLine, }
 }
 
-type Members = &'static [(&'static str, Member<Call>)];
-
-const fn class(name: Thing, members: Members) -> Class<Thing, Call> {
-    Class { name, members, dropped: None }
+impl Thing {
+    pub const fn id(self) -> ClassId {
+        Classes::FIRST.plus(self as u8)
+    }
 }
 
-/// One whose going the host has to hear of.
-const fn owned(name: Thing, members: Members, gone: Call) -> Class<Thing, Call> {
-    Class { name, members, dropped: Some(gone) }
+/// The function of a class that the engine says was called.
+pub fn call(class: ClassId, item: u8) -> Option<Call> {
+    CALLS.get(usize::from(Classes::FIRST.places_to(class)?))?.get(usize::from(item)).copied()
 }
 
-const fn does(call: Call) -> Member<Call> {
-    Member::Function(call)
-}
-
-impl Host for Device {
-    type Function = Call;
-    type Class = Thing;
-    type Fault = Refusal;
-
-    const CLASSES: &'static [Class<Thing, Call>] = &[
-        class(
-            Thing::Global,
-            &[
-                ("print", does(Call::Print(Some("")))),
-                ("delay", does(Call::Delay)),
-                ("load", does(Call::Load)),
-                ("require", does(Call::Require)),
-                ("checkSdkCompatibility", does(Call::CheckVersion)),
-                ("isSdkCompatible", does(Call::DoesVersionFit)),
-                ("sdkCompatibilityStatus", does(Call::HowVersionFits)),
-                ("checkSdkFeatures", does(Call::CheckFeatures)),
-                ("doesSdkSupport", does(Call::HasFeatures)),
-            ],
-        ),
-        class(
-            Thing::Console,
-            &[
-                ("log", does(Call::Print(None))),
-                ("debug", does(Call::Print(None))),
-                ("warn", does(Call::Print(Some("! ")))),
-                ("error", does(Call::Print(Some("! ")))),
-            ],
-        ),
-        class(
-            Thing::EventLoop,
-            &[
-                ("subscribe", does(Call::Subscribe)),
-                ("run", does(Call::Run)),
-                ("stop", does(Call::Stop)),
-                ("timer", does(Call::Timer)),
-                ("queue", does(Call::Queue)),
-            ],
-        ),
-        class(Thing::Subscription, &[("cancel", does(Call::Cancel))]),
-        owned(Thing::Source, &[], Call::SourceGone),
-        class(Thing::Queue, &[("send", does(Call::Send))]),
-        class(Thing::Gui, &[]),
-        class(
-            Thing::Dispatcher,
-            &[
-                ("switchTo", does(Call::SwitchTo)),
-                ("sendTo", does(Call::SendTo)),
-                ("sendCustom", does(Call::SendCustom)),
-            ],
-        ),
-        class(Thing::Factory, &[("make", does(Call::Make)), ("makeWith", does(Call::MakeWith))]),
-        owned(
-            Thing::View,
-            &[
-                ("set", does(Call::Set)),
-                ("addChild", does(Call::AddChild)),
-                ("resetChildren", does(Call::ResetChildren)),
-                ("setChildren", does(Call::SetChildren)),
-            ],
-            Call::ViewGone,
-        ),
-        class(Thing::Pictures, &[("getBuiltin", does(Call::GetBuiltin)), ("loadFxbm", does(Call::LoadPicture))]),
-        owned(Thing::Picture, &[], Call::PictureGone),
-        class(Thing::Picker, &[("pickFile", does(Call::PickFile))]),
-        class(
-            Thing::Math,
-            &[
-                ("isEqual", does(Call::IsEqual)),
-                ("abs", does(Call::Math(libm::fabs))),
-                ("acos", does(Call::Math(libm::acos))),
-                ("acosh", does(Call::Math(libm::acosh))),
-                ("asin", does(Call::Math(libm::asin))),
-                ("asinh", does(Call::Math(libm::asinh))),
-                ("atan", does(Call::Math(libm::atan))),
-                ("atan2", does(Call::MathOfTwo(libm::atan2))),
-                ("atanh", does(Call::Math(libm::atanh))),
-                ("cbrt", does(Call::Math(libm::cbrt))),
-                ("ceil", does(Call::Math(libm::ceil))),
-                ("clz32", does(Call::Math(|number| f64::from((number as i64 as u32).leading_zeros())))),
-                ("cos", does(Call::Math(libm::cos))),
-                ("exp", does(Call::Math(libm::exp))),
-                ("floor", does(Call::Math(libm::floor))),
-                ("log", does(Call::Math(libm::log))),
-                ("max", does(Call::MathOfTwo(f64::max))),
-                ("min", does(Call::MathOfTwo(f64::min))),
-                ("pow", does(Call::MathOfTwo(libm::pow))),
-                ("random", does(Call::Random)),
-                (
-                    "sign",
-                    does(Call::Math(|number| if number == 0.0 || number.is_nan() { number } else { number.signum() })),
-                ),
-                ("sin", does(Call::Math(libm::sin))),
-                ("sqrt", does(Call::Math(libm::sqrt))),
-                ("trunc", does(Call::Math(libm::trunc))),
-                ("PI", Member::Number(core::f64::consts::PI)),
-                ("E", Member::Number(core::f64::consts::E)),
-                ("EPSILON", Member::Number(f64::EPSILON)),
-            ],
-        ),
-        class(
-            Thing::Flipper,
-            &[
-                ("getModel", does(Call::Model)),
-                ("getName", does(Call::Name)),
-                ("getBatteryCharge", does(Call::Charge)),
-                // Scripts ask for it to know what they can use, and that is what Momentum has.
-                ("firmwareVendor", Member::Text("momentum")),
-                ("firmwareName", Member::Text("Oxiflipper")),
-            ],
-        ),
-    ];
-}
+/// What runs the lines that a person types, one after the other. Each of them is a file of its own, whose value is what
+/// `next` gives. What goes wrong in one is caught here, so the names of the ones before stay.
+pub const CONSOLE: &str = "\
+(function (lines) {
+    for (;;) {
+        try {
+            lines.said(lines.next());
+        } catch (error) {
+            lines.wrong(error);
+        }
+    }
+});";
 
 /// What a script gets with `require`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -225,7 +212,8 @@ pub enum Module {
 
 /// The name of a module as this firmware says it. The tools for scripts write it with the package that it is in.
 pub fn plain(name: &str) -> &str {
-    name.strip_prefix("@flipperdevices/fz-sdk/").unwrap_or(name)
+    let packages = ["@flipperdevices/fz-sdk/", "@next-flip/fz-sdk-mntm/"];
+    packages.into_iter().find_map(|package| name.strip_prefix(package)).unwrap_or(name)
 }
 
 impl Module {

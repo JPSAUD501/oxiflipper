@@ -2,9 +2,11 @@
 
 //! What the screens want done, and what is found.
 
+use core::fmt::Write as _;
+
 use oxiflipper_design::{Key, Line, Text};
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_script::{Failure, Kind};
+use oxiflipper_script::{Fault, Kind};
 
 /// A word or two that a script gives: a title, the name of a row, an answer.
 pub type Short = Text<64>;
@@ -45,8 +47,14 @@ pub enum Work {
     End,
     /// Runs a script from its start, or goes on with the one that is paused.
     Run(Run),
-    /// Runs one line, with the names of the lines before.
-    Try { line: Line, count: u32 },
+    /// Runs one line, with the names of the lines before. The person said yes to what it and they do.
+    Try { line: Line, count: u32, uses: Uses },
+    /// Makes another file beside a script, with the same in it.
+    Copy { path: Line },
+    /// The paths of a folder for a program, after so many that it has.
+    Paths { folder: Way, from: u32 },
+    /// What a script does, and whether it can be read as code.
+    Check { path: Line },
 }
 
 /// It is one work for as long as the script runs. What the person does in the meantime travels in it, and does not make it
@@ -60,6 +68,8 @@ pub struct Run {
     pub is_new: bool,
     /// Nobody is asked whether it fits.
     pub is_sure: bool,
+    /// What its page said that it does. The person said yes to that, and to nothing else.
+    pub uses: Uses,
     pub said: Said,
     /// What was typed or picked, for the [`Act`] that says so.
     pub typed: Line,
@@ -70,10 +80,15 @@ pub struct Run {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
-            Self::List { .. } | Self::Read { .. } | Self::Find { .. } | Self::Printed { .. } | Self::End => {
-                Effect::Reads
-            }
-            Self::Run(_) | Self::Try { .. } => Effect::Changes,
+            Self::List { .. }
+            | Self::Read { .. }
+            | Self::Find { .. }
+            | Self::Printed { .. }
+            | Self::Paths { .. }
+            | Self::Check { .. }
+            | Self::End => Effect::Reads,
+            Self::Run(Run { uses, .. }) | Self::Try { uses, .. } if uses.need_yes() => Effect::Sends,
+            Self::Run(_) | Self::Try { .. } | Self::Copy { .. } => Effect::Changes,
         }
     }
 
@@ -81,6 +96,9 @@ impl oxiflipper_ui::Work for Work {
         match self {
             Self::List { .. } => "scripts.list",
             Self::Read { .. } | Self::Find { .. } => "script.read",
+            Self::Check { .. } => "script.check",
+            Self::Paths { .. } => "script.list",
+            Self::Copy { .. } => "script.copy",
             Self::Printed { .. } => "script.output",
             Self::End => "script.end",
             Self::Run(_) => "script.run",
@@ -93,6 +111,11 @@ impl oxiflipper_ui::Work for Work {
             (Self::Run(now), Self::Run(next)) => now.turn == next.turn && now.path == next.path,
             _ => false,
         }
+    }
+
+    /// The page of a script says all that it sends, and what it does not say ends the script.
+    fn has_one_yes(&self) -> bool {
+        matches!(self, Self::Run(_))
     }
 }
 
@@ -221,6 +244,50 @@ pub enum Found {
         has_printed: bool,
     },
     Wrong(Wrong),
+    /// The new file is there.
+    Copied(Line),
+    Listed(Listed),
+    Checked(Checked),
+}
+
+/// A part of a folder, as a program gets it.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Listed {
+    /// One to a line.
+    paths: Text<400>,
+    /// How many there were up to here, or 0 when that is all of them.
+    pub next: u32,
+    /// The script that is paused, wherever it is.
+    pub paused: Way,
+}
+
+impl Listed {
+    /// Says whether there was room.
+    pub fn push(&mut self, folder: &str, name: &str, is_folder: bool) -> bool {
+        let mut with = self.paths.clone();
+        let is_whole = writeln!(with, "{folder}/{name}{}", if is_folder { "/" } else { "" }).is_ok();
+        if is_whole {
+            self.paths = with;
+        }
+        // One that no answer has room for would be in the way of all that come after it.
+        is_whole || self.paths.as_str().is_empty()
+    }
+
+    pub fn paths(&self) -> &str {
+        self.paths.as_str()
+    }
+}
+
+/// What was found about a script without running it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Checked {
+    pub uses: Uses,
+    pub is_paused: bool,
+    /// Nobody could look while another one is paused.
+    pub is_read: bool,
+    /// The first line that makes no sense, or 0, and what is wrong there.
+    pub line: u32,
+    pub about: Short,
 }
 
 /// What a script can do outside of its own screens. A set of these.
@@ -232,17 +299,19 @@ pub enum Use {
     Typing,
     Beacon,
     Radio,
+    /// 5 V on the pins.
+    Power,
     Files,
     Drive,
     Pins,
-    /// Something whose name the script works out.
+    /// Something whose name the script works out, or that is in another file.
     Unsaid,
 }
 
 impl Use {
     /// The one that a person has to know first is first.
-    pub const ALL: [Self; 7] =
-        [Self::Typing, Self::Beacon, Self::Radio, Self::Files, Self::Drive, Self::Pins, Self::Unsaid];
+    pub const ALL: [Self; 8] =
+        [Self::Typing, Self::Radio, Self::Beacon, Self::Power, Self::Unsaid, Self::Files, Self::Drive, Self::Pins];
 
     /// What a module can do, if that is anything to say.
     pub fn of(module: &str) -> Option<Self> {
@@ -256,12 +325,30 @@ impl Use {
             _ => return None,
         })
     }
+
+    /// Whether it types on a computer, sends into the air or puts 5 V on the pins.
+    pub const fn needs_yes(self) -> bool {
+        matches!(self, Self::Typing | Self::Beacon | Self::Radio | Self::Power)
+    }
 }
 
 impl Uses {
     #[must_use]
     pub const fn with(self, one: Use) -> Self {
         Self(self.0 | 1 << one as u16)
+    }
+
+    /// All that can be said of one.
+    pub const ALL: Self = Self(u16::MAX);
+
+    #[must_use]
+    pub const fn and(self, others: Self) -> Self {
+        Self(self.0 | others.0)
+    }
+
+    /// Whether somebody outside hears of it, so that nobody runs it but a person who read that.
+    pub fn need_yes(self) -> bool {
+        Use::ALL.into_iter().any(|one| one.needs_yes() && self.have(one))
     }
 
     pub const fn have(self, one: Use) -> bool {
@@ -362,9 +449,9 @@ impl Small {
 /// Why a script stopped, as the details say it.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Wrong {
-    pub why: Failure<Refusal>,
-    /// What it is about: a name, a text, the piece of the file.
-    pub about: Short,
+    pub why: Fault,
+    /// What it is about: a name, a text, the piece of the file. Of what the script threw, all of it.
+    pub about: Text<96>,
     pub at: Spot,
     /// Who called that place, the nearest first.
     pub callers: [Spot; Self::CALLERS],
@@ -378,7 +465,7 @@ pub struct Wrong {
 }
 
 impl Wrong {
-    pub const CALLERS: usize = 4;
+    pub const CALLERS: usize = 7;
 }
 
 /// A place in a file, or nowhere when the line is 0.
@@ -388,9 +475,22 @@ pub struct Spot {
     pub file: Text<48>,
 }
 
-/// Why a module stops a script. What it is about is in [`Wrong::about`], unless it is here.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Refusal {
+/// Makes the reasons, and their numbers in a [`Fault::Module`]. The one that needs a word more has it above those.
+macro_rules! refusals {
+    ($($(#[$note:meta])* $name:ident,)*) => {
+        /// Why a module stops a script. What it is about is in [`Wrong::about`], unless it is here.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub enum Refusal {
+            $($(#[$note])* $name,)*
+            WrongLength(u8),
+            WrongProperty(Kind),
+        }
+
+        const PLAIN: &[Refusal] = &[$(Refusal::$name),*];
+    };
+}
+
+refusals! {
     NoModule,
     /// Momentum has it and this firmware does not.
     Later,
@@ -398,7 +498,6 @@ pub enum Refusal {
     Unopened,
     /// Neither "start" nor "end".
     UnknownWord,
-    WrongLength(u32),
     InUse,
     /// No room for one more timer, queue, screen or listener.
     TooMany,
@@ -409,6 +508,41 @@ pub enum Refusal {
     NoPicture,
     BadPicture,
     MissingProperty,
-    WrongProperty(Kind),
     BadProperty,
+    /// It sends or types, and its page did not say so before the person started it.
+    Unsaid,
+    /// A file of the engine is not on the card.
+    NoEngineFile,
+    /// The person stopped a line of "Try code".
+    Stopped,
+}
+
+/// What a property can have to be.
+const KINDS: [Kind; 6] = [Kind::Text, Kind::Number, Kind::Boolean, Kind::Array, Kind::Object, Kind::Buffer];
+
+/// The numbers from here on have a length or a kind in them.
+const LENGTHS: u16 = 0x100;
+const PROPERTIES: u16 = 0x200;
+
+impl Refusal {
+    pub fn fault(self) -> Fault {
+        let place = |place: Option<usize>| place.unwrap_or(0) as u16;
+        Fault::Module(match self {
+            Self::WrongLength(length) => LENGTHS | u16::from(length),
+            Self::WrongProperty(kind) => PROPERTIES | place(KINDS.iter().position(|one| *one == kind)),
+            plain => place(PLAIN.iter().position(|one| *one == plain)),
+        })
+    }
+
+    /// The one that a fault is, if a module here gave it.
+    pub fn of(fault: Fault) -> Option<Self> {
+        let Fault::Module(number) = fault else { return None };
+        let rest = usize::from(number & 0xff);
+        match number & 0xff00 {
+            0 => PLAIN.get(rest).copied(),
+            LENGTHS => Some(Self::WrongLength(rest as u8)),
+            PROPERTIES => KINDS.get(rest).copied().map(Self::WrongProperty),
+            _ => None,
+        }
+    }
 }

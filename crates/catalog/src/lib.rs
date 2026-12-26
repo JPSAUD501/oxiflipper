@@ -20,7 +20,7 @@ oxiflipper_ui::areas! {
     computer: Computer = oxiflipper_area_computer::Computer, begun;
     login: Login = oxiflipper_area_login::Login, begun;
     pins: Pins = oxiflipper_area_pins::Pins, begun;
-    scripts: Scripts = oxiflipper_area_scripts::Scripts;
+    scripts: Scripts = oxiflipper_area_scripts::Scripts, begun;
     mods: Mods = oxiflipper_area_mods::Mods, begun;
     find: Find = oxiflipper_area_find::Find, begun;
     look: Look = oxiflipper_area_look::Look, begun;

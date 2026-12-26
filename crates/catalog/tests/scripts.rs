@@ -3,11 +3,12 @@
 //! A script from the first key to its last line, with keys and with a program. The card and the clock are pretend ones,
 //! and all else is what runs on the device: the shell, the area, the queue of the jobs and the engine.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{Engine, Ports};
+use oxiflipper_area_home as home;
+use oxiflipper_area_scripts::engine::{AtHand, Engine, Ports};
 use oxiflipper_area_scripts::{Found as InScript, Work as OfScript};
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Turn};
@@ -46,13 +47,14 @@ struct Room {
 
 /// The task of the device that has the scripts.
 async fn works(room: &Room) {
-    let mut memory = vec![0; 48 * 1024];
-    let mut engine = Engine::new(&mut memory);
+    let mut printed = vec![0; 8 * 1024];
+    let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(), &mut printed);
     let Hardware { clock, battery, random, .. } = &room.hardware;
     loop {
         let (running, work) = room.jobs.next().await;
         let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
-        let mut ports = Ports { files: Files::new(&room.desks[0]), clock, battery, random, name: "Oxi" };
+        let (files, language) = (Files::new(&room.desks[0]), Language::English);
+        let mut ports = Ports { files, clock, battery, random, name: "Oxi", language, library: "/ext/.int/script" };
         let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
         room.ending.set(ending);
     }
@@ -72,15 +74,19 @@ struct Device<'r> {
 impl<'r> Device<'r> {
     fn new(room: &'r Room, script: &str) -> Self {
         room.hardware.card.put(PATH.trim_start_matches("/ext/"), script.as_bytes());
+        for name in ["lists.js", "texts.js"] {
+            let path = format!("{}/../script/library/{name}", env!("CARGO_MANIFEST_DIR"));
+            room.hardware.card.put(&format!(".int/script/{name}"), &std::fs::read(path).expect("the engine has it"));
+        }
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.hardware.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.hardware.clock).await
+            let storage = RefCell::new(Storage::new(room.hardware.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.hardware.clock).await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("it is a card") });
         tasks.settle();
         tasks.add(works(room));
-        let shell = Shell::new(System::default(), Settings::new(Language::English, Turn::Landscape));
+        let shell = Shell::of_scene(System::default(), Settings::new(Language::English, Turn::Landscape));
         Self { room, tasks, shell, jobs: 0, going: None, ran: Vec::new() }
     }
 
@@ -106,9 +112,7 @@ impl<'r> Device<'r> {
             }
             self.tasks.settle();
             let mut is_new = false;
-            while let Poll::Ready((number, news)) =
-                self.room.jobs.poll_news(&mut Context::from_waker(Waker::noop()))
-            {
+            while let Poll::Ready((number, news)) = self.room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
                 is_new = true;
                 let told = match news {
                     News::Fact(fact) => Told::Found(Found::Scripts(fact)),
@@ -123,7 +127,14 @@ impl<'r> Device<'r> {
             if self.going.is_none()
                 && let Some(order) = self.shell.order(|_| Some(self.jobs + 1))
             {
-                self.start(order.number, order.work, order.by);
+                self.jobs = order.number;
+                if let Work::Home(_) = order.work {
+                    // The first screen looks for rows, and has none here.
+                    self.shell.tell(order.number, Told::Found(Found::Home(home::Found::Count(0))));
+                    self.shell.tell(order.number, Told::Over(Ending::Done));
+                } else {
+                    self.start(order.number, order.work, order.by);
+                }
             } else if !is_new {
                 return;
             }
@@ -170,7 +181,8 @@ impl<'r> Device<'r> {
     }
 
     fn ask(&mut self) -> Result<(), ProblemCode> {
-        let order = self.shell.ask(self.jobs + 1, &Request::ScriptRun(ScriptRun { path: PATH, anyway: false }), None)?;
+        let order =
+            self.shell.ask(self.jobs + 1, &Request::ScriptRun(ScriptRun { path: PATH, anyway: false }), None)?;
         self.start(order.number, order.work, order.by);
         self.run();
         self.wait(400);
@@ -184,12 +196,26 @@ fn room() -> Room {
 
 #[test]
 fn a_script_is_read_run_paused_and_left_with_keys() {
+    let page = goes_all_the_way(LAMPS);
+    assert!(!page.contains("transmits"), "{page}");
+}
+
+/// One yes is for all of its screens, and there is another one after a pause.
+#[test]
+fn a_script_that_sends_says_so_and_goes_the_same_way() {
+    let page = goes_all_the_way(&format!("{LAMPS}function other() {{ require(\"subghz\"); }}\n"));
+    assert!(page.contains("This script transmits"), "{page}");
+}
+
+/// Gives what its page says before it runs.
+fn goes_all_the_way(script: &str) -> String {
     let room = room();
-    let mut device = Device::new(&room, LAMPS);
+    let mut device = Device::new(&room, script);
     device.shell.open("", Some(PATH)).expect("this opens such files");
     device.wait(1000);
     assert_eq!(device.screen(), "scripts.script");
     assert!(device.ran.iter().all(|(name, _)| *name == "script.read"), "to open it runs nothing");
+    let page = device.read();
     device.press(Key::Ok);
     assert!(device.read().contains("Lamps"), "{}", device.read());
     device.press(Key::Down);
@@ -210,7 +236,8 @@ fn a_script_is_read_run_paused_and_left_with_keys() {
     device.press(Key::Back);
     assert_eq!(device.screen(), "scripts.script");
     device.press(Key::Back);
-    assert_eq!(device.screen(), "home.dolphin");
+    assert!(device.screen().starts_with("home."), "{}", device.screen());
+    page
 }
 
 #[test]

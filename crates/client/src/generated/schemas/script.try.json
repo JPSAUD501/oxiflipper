@@ -27,9 +27,11 @@
           "RUNS",
           "DONE",
           "FAILED",
-          "ENDED"
+          "ENDED",
+          "PAUSED",
+          "ANOTHER"
         ],
-        "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it."
+        "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it. PAUSED: It stands, and its place is kept. ANOTHER: Nothing ran, because the one in `about` is paused. It has to go on or to end first."
       },
       "about": {
         "type": "string",

@@ -2068,6 +2068,15 @@ dependencies = [
 name = "oxiflipper-area-scripts"
 version = "0.1.0"
 dependencies = [
+ "libm",
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-hash",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-script",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 

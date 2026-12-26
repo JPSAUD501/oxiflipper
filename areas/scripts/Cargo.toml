@@ -11,6 +11,7 @@ publish.workspace = true
 libm = "0.2"
 oxiflipper-app.workspace = true
 oxiflipper-design.workspace = true
+oxiflipper-hash.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-script = { path = "../../crates/script" }

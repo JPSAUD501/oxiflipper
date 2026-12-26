@@ -2,7 +2,11 @@
 
 //! The large things on the screens. There is one at a time, because an area is small.
 
-use oxiflipper_design::{Page, Reading, Scroll, Touch};
+use core::fmt::Write as _;
+use core::iter;
+
+use oxiflipper_design::{Page, Reading, Scroll, Text, Touch};
+use oxiflipper_script::Fault;
 
 use crate::work::{END, ListRow, ROOM, ROWS, Sort};
 
@@ -79,6 +83,39 @@ impl Entries {
         self.all[at..=self.count].rotate_right(1);
         self.all[at] = Place { start: self.used as u16, length, sort };
         (self.used, self.count) = (end, self.count + 1);
+    }
+}
+
+/// What came of a line of "Try code".
+pub struct Tried {
+    pub window: Window,
+    pub lines: Lines,
+    /// Why it stopped, and what that is about.
+    pub wrong: Option<(Fault, Text<96>)>,
+}
+
+/// The last lines that were typed, the newest first, as many as there is room for.
+#[derive(Default)]
+pub struct Lines(Text<440>);
+
+impl Lines {
+    const MOST: usize = 10;
+
+    pub fn all(&self) -> impl Iterator<Item = &str> {
+        self.0.as_str().lines()
+    }
+
+    /// One that was there comes to the front.
+    pub fn push(&mut self, line: &str) {
+        let mut new = Text::default();
+        for one in iter::once(line).chain(self.all().filter(|one| *one != line)).take(Self::MOST) {
+            let mut with = new.clone();
+            if writeln!(with, "{one}").is_err() {
+                break;
+            }
+            new = with;
+        }
+        self.0 = new;
     }
 }
 
@@ -163,6 +200,11 @@ impl Window {
 
     pub fn text(&self) -> &str {
         self.now.text()
+    }
+
+    /// The place of its first byte in the whole.
+    pub const fn from(&self) -> usize {
+        self.now.from
     }
 
     pub const fn is_empty(&self) -> bool {

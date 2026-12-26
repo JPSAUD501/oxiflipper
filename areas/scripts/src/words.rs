@@ -2,31 +2,36 @@
 
 //! What the screens say, and why a script stopped, in a sentence.
 
+use core::fmt::Write as _;
+
 use oxiflipper_design::Line;
-use oxiflipper_script::{Failure, Fault, Kind};
+use oxiflipper_script::{Fault, Kind, Missing};
 use oxiflipper_ui::{Both, Language};
 
 use crate::work::{Refusal, Use};
 
 pub const SCRIPTS: Both = Both("Scripts", "Scripts");
 pub const PAUSED: Both = Both("Paused", "Pausado");
+pub const FIND: Both = Both("Find", "Procurar");
 pub const TRY: Both = Both("Try code", "Testar código");
 pub const MANAGE: Both = Both("Manage", "Gerenciar");
 pub const OPTIONS: Both = Both("Options", "Opções");
-pub const OPENING: Both = Both("Opening", "Abrindo");
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 pub const COPY_THEM: Both = Both("Copy them to the SD card", "Copie para o cartão SD");
+pub const PUT_BACK: Both = Both("Put back", "Repor");
 pub const KEPT_ON_IT: Both = Both("Scripts are kept on it", "Os scripts ficam nele");
-pub const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
 pub const NOT_READ: Both = Both("Not read", "Não leu");
 pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 pub const GONE: Both = Both("It is not there any more", "Não está mais lá");
 pub const LAST: Both = Both("Last one", "Último");
 
+pub const KEYBOARD: Both = Both("Keyboard", "Teclado");
+pub const COPY: Both = Both("Copy", "Copiar");
+pub const COPYING: Both = Both("Copying", "Copiando");
 pub const RENAME: Both = Both("Rename", "Renomear");
 pub const FAVORITE: Both = Both("Favorite", "Favorito");
+pub const MOVE: Both = Both("Move", "Mover");
 pub const MOVE_TO: Both = Both("Move to", "Levar para");
-pub const DETAILS: Both = Both("Details", "Detalhes");
 pub const DELETE: Both = Both("Delete", "Apagar");
 
 pub const RUN: Both = Both("Run", "Rodar");
@@ -56,7 +61,10 @@ pub const BEFORE: Both = Both("Screen before", "Tela anterior");
 pub const FINISHED: Both = Both("Finished", "Terminou");
 pub const TO_THE_END: Both = Both("It ran to the end", "Rodou até o fim");
 pub const STOPPED: Both = Both("Stopped", "Parado");
-pub const CLOSE: Both = Both("Close", "Fechar");
+/// The place of a paused script is a file on the card.
+pub const PLACE_CHANGED: Both =
+    Both("Its place on the card changed. Run it again", "O lugar dele no cartão mudou. Rode de novo");
+pub const NO_PLACE: Both = Both("It is not paused any more. Run it again", "Não está mais pausado. Rode de novo");
 
 pub const COULD_NOT_START: Both = Both("It could not start", "Não começou");
 pub const SEE_LINE: Both = Both("See line", "Ver linha");
@@ -68,18 +76,7 @@ pub const LINE: Both = Both("Line", "Linha");
 pub const CALLED_FROM: Both = Both("Called from", "Chamado de");
 pub const MEMORY_LEFT: Both = Both("Memory left", "Memória livre");
 
-pub const SEND_THIS: Both = Both("Send this signal?", "Enviar este sinal?");
-pub const SEND_UNTIL: Both = Both("Send until it closes?", "Enviar até fechar?");
-pub const SEND_BLUETOOTH: Both = Both("Send by Bluetooth?", "Enviar por Bluetooth?");
-pub const LEAVE_ON: Both = Both("Leave it on?", "Deixar ligado?");
-pub const LET_TYPE: Both = Both("Let it type?", "Deixar digitar?");
-pub const LET_USE: Both = Both("Let it use this?", "Deixar usar isto?");
-pub const NO: Both = Both("No", "Não");
-pub const ALLOW: Both = Both("Allow", "Permitir");
-pub const IN_USE: Both = Both("In use", "Em uso");
-pub const KEEP: Both = Both("Keep", "Manter");
-pub const USE_HERE: Both = Both("Use here", "Usar aqui");
-
+pub const NEW_LINE: Both = Both("New line", "Linha nova");
 pub const NEXT: Both = Both("Next", "Próximo");
 pub const CHOOSE: Both = Both("Choose", "Escolher");
 pub const NONE_HERE: Both = Both("None here", "Nenhum aqui");
@@ -91,12 +88,13 @@ pub const ALL: Both = Both("All", "Tudo");
 pub const IT_WORKS: Both = Both("It works", "Trabalhando");
 pub const CHOOSE_A_FILE: Both = Both("Choose a file", "Escolha o arquivo");
 
-/// What a script can do outside of its own screens.
+/// What a script can do outside of its own screens. The first four are what its OK is the yes for.
 pub const fn can(one: Use) -> Both {
     match one {
-        Use::Typing => Both("Types on the computer", "Digita no computador"),
-        Use::Beacon => Both("Sends by Bluetooth. Asks first", "Envia por Bluetooth. Pergunta antes"),
-        Use::Radio => Both("Uses the radio. Asks before it sends", "Usa o rádio. Pergunta antes de enviar"),
+        Use::Typing => Both("This script types on the computer", "Este script digita no computador"),
+        Use::Radio => Both("This script transmits", "Este script transmite"),
+        Use::Beacon => Both("This script sends by Bluetooth", "Este script envia por Bluetooth"),
+        Use::Power => Both("This script turns on 5 V", "Este script liga os 5 V"),
         Use::Files => Both("Can change files", "Pode mudar arquivos"),
         Use::Drive => Both("Shows a drive to the computer", "Mostra um disco ao computador"),
         Use::Pins => Both("Uses the pins", "Usa os pinos"),
@@ -119,103 +117,136 @@ pub const fn kind(kind: Kind) -> Both {
 }
 
 /// What the script gave in the place of what it had to, when that is known.
-pub const fn given(why: Failure<Refusal>) -> Option<Kind> {
+pub const fn given(why: Fault) -> Option<Kind> {
     match why {
-        Failure::Script(
-            Fault::WrongThis { given, .. } | Fault::WrongArgument { given, .. } | Fault::WrongField { given, .. },
-        ) => Some(given),
+        Fault::WrongThis { given, .. } | Fault::WrongArgument { given, .. } | Fault::WrongField { given, .. } => {
+            Some(given)
+        }
         _ => None,
     }
 }
 
-/// Why a script stopped. `about` is a name or a text of the script.
-pub fn reason(why: Failure<Refusal>, about: &str, language: Language) -> Line {
-    let say = |words: Both| words.of(language);
-    // The same in both languages, but for what stands around the name.
-    let named = |before: Both, after: Both| Line::from_format(format_args!("{}{about}{}", say(before), say(after)));
-    let has_to_be =
-        |name: &str, wanted| Line::from_format(format_args!("{name}{}{}", say(HAS_TO_BE), say(kind(wanted))));
-    let value = |index: u8| (say(Both("Value", "O valor")), index + 1);
-    const HAS_TO_BE: Both = Both(" has to be ", " precisa ser ");
-    const NOT_ALLOWED: Both = Both(" is not allowed", " não é aceito");
-    const NOTHING: Both = Both("", "");
-    Line::of(say(match why {
-        Failure::Script(fault) => match fault {
-            Fault::Syntax => Both("It makes no sense from here on", "Daqui em diante não faz sentido"),
-            Fault::Unsupported => {
-                return named(Both("Scripts here do not have ", "Os scripts daqui não têm "), NOTHING);
+/// What stands in a sentence for the name that it is about, for a number and for a kind.
+const NAME: char = '‹';
+const NUMBER: char = '#';
+const KIND: char = '›';
+
+/// Why a script stopped. `about` is a name or a text of the script. A kind of error is one row here.
+pub fn reason(why: Fault, about: &str, language: Language) -> Line {
+    let has_name = !about.is_empty();
+    let is_missing = Both("‹ is missing", "Falta ‹");
+    let is_not_allowed = Both("‹ is not allowed", "‹ não é aceito");
+    let has_to_be = Both("‹ has to be ›", "‹ precisa ser ›");
+    let is_not_here = Both("This firmware does not have ‹", "Este firmware não tem ‹");
+    let words = match why {
+        Fault::Syntax => Both("It makes no sense from here on", "Daqui em diante não faz sentido"),
+        Fault::Unsupported(missing) => return lacks(missing, about, language),
+        Fault::TooLarge => Both("Its file is too big", "O arquivo é grande demais"),
+        Fault::TooManyFiles => Both("It loads too many files", "Carrega arquivos demais"),
+        Fault::Changed => Both("The file changed while it was read. Run it again", "O arquivo mudou. Rode de novo"),
+        Fault::Twice => Both("‹ is declared twice here", "‹ é declarado duas vezes aqui"),
+        Fault::Memory => Both("Its memory is full", "A memória dele acabou"),
+        Fault::NotDefined => Both("Nothing is called ‹", "Nada se chama ‹"),
+        Fault::TooEarly => Both("‹ is used before it has a value", "‹ é usado antes de ter valor"),
+        Fault::Constant => Both("‹ is const. Use let to change it", "‹ é const. Use let para mudar"),
+        Fault::OfTheFirmware => is_not_here,
+        Fault::NotCallable if has_name => Both("‹ is not a function", "‹ não é uma função"),
+        Fault::NotCallable => Both("This is not a function", "Isto não é uma função"),
+        Fault::NotConstructor if has_name => Both("new does not work with ‹", "new não funciona com ‹"),
+        Fault::NotConstructor => Both("new does not work with this", "new não funciona com isto"),
+        Fault::Thrown if has_name => Both("‹", "‹"),
+        Fault::Thrown => Both("It threw something without a text", "Lançou algo sem texto"),
+        Fault::NoMember => Both("It has no ‹", "Não tem ‹"),
+        Fault::NotWritable if has_name => Both("‹ cannot be set here", "Não dá para mudar ‹ aqui"),
+        Fault::NotWritable => Both("This cannot be set", "Não dá para mudar isto"),
+        Fault::NotPlain => Both("This is no number and no text", "Isto não é número nem texto"),
+        Fault::NoObject if has_name => Both("‹ is not an object", "‹ não é um objeto"),
+        Fault::NoObject => Both("This has to be an object", "Isto precisa ser um objeto"),
+        Fault::MisplacedBreak => Both("break has no loop here", "break está fora do laço"),
+        Fault::MisplacedContinue => Both("continue has no loop here", "continue está fora do laço"),
+        Fault::MisplacedReturn => Both("return has no function here", "return está fora da função"),
+        Fault::WrongThis { .. } => Both("It was called on the wrong thing", "Foi chamado na coisa errada"),
+        Fault::MissingArgument(_) => Both("Value # is missing", "Falta o valor #"),
+        Fault::WrongArgument { .. } => Both("Value # has to be ›", "O valor # precisa ser ›"),
+        Fault::BadArgument(_) => Both("Value # is not allowed", "O valor # não é aceito"),
+        Fault::MissingField => is_missing,
+        Fault::WrongField { .. } => has_to_be,
+        Fault::BadField => is_not_allowed,
+        Fault::Died => Both("‹", "‹"),
+        Fault::Busy => Both("It was still at something else", "Ainda fazia outra coisa"),
+        Fault::Module(_) => match Refusal::of(why) {
+            Some(Refusal::NoModule) => Both("There is no module ‹", "Não existe o módulo ‹"),
+            Some(Refusal::Later) | None => is_not_here,
+            Some(Refusal::NotLoaded) => Both("‹ did not run", "‹ não rodou"),
+            Some(Refusal::Unopened) => Both("The file cannot be opened", "Não dá para abrir o arquivo"),
+            Some(Refusal::UnknownWord) => Both("Only start or end", "Só start ou end"),
+            Some(Refusal::WrongLength(_)) => Both("It has to have # bytes", "Precisa ter # bytes"),
+            Some(Refusal::InUse) => Both("It is in use already", "Já está em uso"),
+            Some(Refusal::TooMany) => Both("It has too many of these", "Tem coisas demais destas"),
+            Some(Refusal::NotAScreen) => Both("This is not a screen", "Isto não é uma tela"),
+            Some(Refusal::NoRows) => Both("This screen has no rows", "Esta tela não tem linhas"),
+            Some(Refusal::NoProperty) => Both("This screen has no ‹", "Esta tela não tem ‹"),
+            Some(Refusal::WrongElement) => Both("‹ is not an element", "‹ não é um elemento"),
+            Some(Refusal::NoPicture) => Both("There is no picture ‹", "Não existe a figura ‹"),
+            Some(Refusal::BadPicture) => Both("The picture is damaged", "A figura está com defeito"),
+            Some(Refusal::MissingProperty) => is_missing,
+            Some(Refusal::WrongProperty(_)) => has_to_be,
+            Some(Refusal::BadProperty) => is_not_allowed,
+            Some(Refusal::Unsaid) => {
+                Both("Its page did not say it uses ‹. Now it does", "A página não dizia que usa ‹. Agora diz")
             }
-            Fault::TooLarge => Both("Its file is too big", "O arquivo é grande demais"),
-            Fault::TooManyFiles => Both("It loads too many files", "Carrega arquivos demais"),
-            Fault::Memory => Both("Its memory is full", "A memória dele acabou"),
-            Fault::NotDefined => return named(Both("Nothing is called ", "Nada se chama "), NOTHING),
-            Fault::OfTheFirmware => {
-                return named(Both("This firmware does not have ", "Este firmware não tem "), NOTHING);
+            Some(Refusal::NoEngineFile) => {
+                Both("The SD card lacks ‹. Repair files in Update", "Falta ‹ no cartão SD. Use Reparar")
             }
-            Fault::NotCallable if about.is_empty() => Both("This is not a function", "Isto não é uma função"),
-            Fault::NotCallable => return named(NOTHING, Both(" is not a function", " não é uma função")),
-            Fault::NoMember => return named(Both("It has no ", "Não tem "), NOTHING),
-            Fault::NotWritable if about.is_empty() => Both("This cannot be set", "Não dá para mudar isto"),
-            Fault::NotWritable => {
-                return match language {
-                    Language::English => Line::from_format(format_args!("{about} cannot be set here")),
-                    Language::Portuguese => Line::from_format(format_args!("Não dá para mudar {about} aqui")),
-                };
-            }
-            Fault::MixedKinds => {
-                Both("A text and a number do not add up. Use toString", "Texto e número não se somam. Use toString")
-            }
-            Fault::NoKeys => Both("There is nothing to go through", "Não há o que percorrer"),
-            Fault::LooseEqual => Both("Use === and not ==", "Use === e não =="),
-            Fault::LooseNotEqual => Both("Use !== and not !=", "Use !== e não !="),
-            Fault::MisplacedBreak => Both("break has no loop here", "break está fora do laço"),
-            Fault::MisplacedContinue => Both("continue has no loop here", "continue está fora do laço"),
-            Fault::MisplacedReturn => Both("return has no function here", "return está fora da função"),
-            Fault::WrongThis { .. } => Both("It was called on the wrong thing", "Foi chamado na coisa errada"),
-            Fault::MissingArgument(index) => {
-                let number = index + 1;
-                return match language {
-                    Language::English => Line::from_format(format_args!("Value {number} is missing")),
-                    Language::Portuguese => Line::from_format(format_args!("Falta o valor {number}")),
-                };
-            }
-            Fault::WrongArgument { index, wanted, .. } => {
-                let (value, number) = value(index);
-                return Line::from_format(format_args!("{value} {number}{}{}", say(HAS_TO_BE), say(kind(wanted))));
-            }
-            Fault::BadArgument(index) => {
-                let (value, number) = value(index);
-                return Line::from_format(format_args!("{value} {number}{}", say(NOT_ALLOWED)));
-            }
-            Fault::MissingField => return named(Both("", "Falta "), Both(" is missing", "")),
-            Fault::WrongField { wanted, .. } => return has_to_be(about, wanted),
-            Fault::BadField => return named(NOTHING, NOT_ALLOWED),
-            Fault::NoText => Both("This has no text", "Isto não tem texto"),
-            Fault::Died => return Line::of(about),
+            Some(Refusal::Stopped) => Both("It was stopped", "Foi parado"),
         },
-        Failure::Module(refusal) => match refusal {
-            Refusal::NoModule => return named(Both("There is no module ", "Não existe o módulo "), NOTHING),
-            Refusal::Later => return named(Both("This firmware does not have ", "Este firmware não tem "), NOTHING),
-            Refusal::NotLoaded => return named(NOTHING, Both(" did not run", " não rodou")),
-            Refusal::Unopened => Both("The file cannot be opened", "Não dá para abrir o arquivo"),
-            Refusal::UnknownWord => Both("Only start or end", "Só start ou end"),
-            Refusal::WrongLength(length) => {
-                return match language {
-                    Language::English => Line::from_format(format_args!("It has to have {length} bytes")),
-                    Language::Portuguese => Line::from_format(format_args!("Precisa ter {length} bytes")),
-                };
-            }
-            Refusal::InUse => Both("It is in use already", "Já está em uso"),
-            Refusal::TooMany => Both("It has too many of these", "Tem coisas demais destas"),
-            Refusal::NotAScreen => Both("This is not a screen", "Isto não é uma tela"),
-            Refusal::NoRows => Both("This screen has no rows", "Esta tela não tem linhas"),
-            Refusal::NoProperty => return named(Both("This screen has no ", "Esta tela não tem "), NOTHING),
-            Refusal::WrongElement => return named(NOTHING, Both(" is not an element", " não é um elemento")),
-            Refusal::NoPicture => return named(Both("There is no picture ", "Não existe a figura "), NOTHING),
-            Refusal::BadPicture => Both("The picture is damaged", "A figura está com defeito"),
-            Refusal::MissingProperty => return named(Both("", "Falta "), Both(" is missing", "")),
-            Refusal::WrongProperty(wanted) => return has_to_be(about, wanted),
-            Refusal::BadProperty => return named(NOTHING, NOT_ALLOWED),
-        },
-    }))
+    };
+    let number = match (why, Refusal::of(why)) {
+        (Fault::MissingArgument(index) | Fault::BadArgument(index) | Fault::WrongArgument { index, .. }, _) => {
+            index + 1
+        }
+        (_, Some(Refusal::WrongLength(length))) => length,
+        _ => 0,
+    };
+    let wanted = match (why, Refusal::of(why)) {
+        (Fault::WrongArgument { wanted, .. } | Fault::WrongField { wanted, .. }, _)
+        | (_, Some(Refusal::WrongProperty(wanted))) => kind(wanted).of(language),
+        _ => "",
+    };
+    fill(words.of(language), about, number, wanted)
+}
+
+/// A part of JavaScript that is not here.
+fn lacks(missing: Missing, about: &str, language: Language) -> Line {
+    let name = match missing {
+        Missing::Eval => "eval",
+        Missing::With => "with",
+        Missing::BigInt => "BigInt",
+        Missing::Proxy => "Proxy",
+        Missing::Intl => "Intl",
+        Missing::Decorator => "@",
+        Missing::Jsx => "JSX",
+        Missing::WeakRef => "WeakRef",
+        Missing::SharedMemory => "SharedArrayBuffer",
+        Missing::UnicodeClass => "/v",
+        Missing::NotYet => {
+            let words = Both("‹ does not work here yet", "‹ ainda não funciona aqui");
+            return fill(words.of(language), about, 0, "");
+        }
+    };
+    fill(Both("Scripts here do not have ‹", "Os scripts daqui não têm ‹").of(language), name, 0, "")
+}
+
+fn fill(words: &str, name: &str, number: u8, kind: &str) -> Line {
+    let mut line = Line::default();
+    for letter in words.chars() {
+        // What does not fit any more is left out.
+        _ = match letter {
+            NAME => line.write_str(name),
+            NUMBER => write!(line, "{number}"),
+            KIND => line.write_str(kind),
+            letter => line.write_char(letter),
+        };
+    }
+    line
 }

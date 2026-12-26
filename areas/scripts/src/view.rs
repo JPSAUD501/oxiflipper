@@ -31,7 +31,7 @@ enum Body {
     Rows(Rows),
     Dots([u8; 1024]),
     Keyboard(Keyboard),
-    Dial(Dial),
+    Dial(Dial<'static>),
 }
 
 /// What came of a touch.
@@ -147,6 +147,14 @@ impl View {
     /// Whether something was typed that the script did not get.
     pub const fn is_typing(&self) -> bool {
         matches!(self.body, Body::Keyboard(_) | Body::Dial(_))
+    }
+
+    /// What the script printed, while that is what the display shows.
+    pub fn printed(&self) -> Option<&Window> {
+        match (&self.shows.what, &self.body) {
+            (Screen::Printed, Body::Text(window)) => Some(window),
+            _ => None,
+        }
     }
 
     pub fn show(&self, script: &str, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

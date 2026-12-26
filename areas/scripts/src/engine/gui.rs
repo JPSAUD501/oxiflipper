@@ -2,12 +2,16 @@
 
 //! The screens that a script makes. What is on them stays in the memory of the script, as copies that it cannot reach, and
 //! is read from there each time that the display needs it.
+//!
+//! A copy is a list with one place for each name of [`Traits`](super::host::Traits), and not an object. So to draw a screen
+//! takes no memory of the script, and it can be done whatever the script is doing. The values of a row are not copied: when
+//! the script changes its list of them, the row has the new ones.
 
 use oxiflipper_design::{Drawing, Icon, Key, Text as Written};
-use oxiflipper_script::{Argument, Bytes, Failure, Fault, Kept, Kind, List, Object, OneOf, Text, Value};
+use oxiflipper_script::{Argument, Bytes, Fault, Kept, Kind, List, Object, OneOf, Text, Value, Values};
 
 use super::host::{Call, Is, PICTURES, Side as Order, Sort, Thing};
-use super::life::{Fails, How, Life, Reply, Source, Wants, What, room};
+use super::life::{Asked, How, Life, Reply, Source, What, refuse, room};
 use super::texts::cut;
 use crate::work::{Act, BYTES, ListOf, ListRow, Press, Refusal, Screen, Shows, Side, Small};
 
@@ -37,6 +41,74 @@ pub struct View {
     children: Kept,
     /// The button that is selected, or the first line in sight of a text that is longer than its place.
     pub at: usize,
+}
+
+/// A picture that a script has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Image {
+    /// Its place in [`PICTURES`].
+    Ours(usize),
+    Loaded(usize),
+}
+
+impl Image {
+    const LOADED: u32 = 0x1000;
+
+    fn number(self) -> u32 {
+        match self {
+            Self::Ours(at) => at as u32,
+            Self::Loaded(at) => Self::LOADED | at as u32,
+        }
+    }
+
+    const fn of(number: u32) -> Self {
+        match number & Self::LOADED {
+            0 => Self::Ours(number as usize),
+            _ => Self::Loaded((number & !Self::LOADED) as usize),
+        }
+    }
+}
+
+/// How a `.fxbm` begins: how many bytes follow this number, and how wide and tall it is.
+pub const HEAD: usize = 12;
+
+/// The most properties that a screen has.
+const PROPERTIES: usize = 6;
+
+/// A list with these values.
+fn list_of(values: &mut dyn Values, all: impl IntoIterator<Item = Value>) -> Result<List, Fault> {
+    let list = values.new_list()?;
+    for value in all {
+        values.append(list, value)?;
+    }
+    Ok(list)
+}
+
+/// The same list again, with another value at this place.
+fn list_with(values: &mut dyn Values, old: List, at: usize, value: Value) -> Result<List, Fault> {
+    let new = values.new_list()?;
+    for place in 0..values.length(old) {
+        values.append(new, if place == at { value } else { values.element(old, place) })?;
+    }
+    Ok(new)
+}
+
+/// A place in a list as this type, if there is one.
+fn read<T: Argument>(values: &dyn Values, list: List, at: usize) -> Option<T> {
+    values.read_as::<Option<T>>(values.element(list, at))?
+}
+
+/// One thing on a screen, as it was copied.
+#[derive(Clone, Copy)]
+pub struct Child {
+    names: &'static [&'static str],
+    values: List,
+}
+
+impl Child {
+    pub fn of<T: Argument>(self, values: &dyn Values, name: &str) -> Option<T> {
+        read(values, self.values, self.names.iter().position(|one| *one == name)?)
+    }
 }
 
 impl Gui {
@@ -76,383 +148,264 @@ impl Gui {
     const fn changed(&mut self) {
         self.changes = self.changes.wrapping_add(1);
     }
-}
 
-/// A picture that a script has.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Image {
-    /// Its place in [`PICTURES`].
-    Ours(usize),
-    Loaded(usize),
-}
-
-impl Image {
-    const LOADED: u32 = 0x1000;
-
-    fn number(self) -> u32 {
-        match self {
-            Self::Ours(at) => at as u32,
-            Self::Loaded(at) => Self::LOADED | at as u32,
-        }
+    /// The bytes and the values that a call may make, for those that make many.
+    pub fn room_for(&self, values: &dyn Values, call: Call, asked: &Asked) -> Option<(usize, usize)> {
+        let children = match call {
+            Call::AddChild | Call::ResetChildren | Call::SetChildren => {
+                self.count(values, values.this(Thing::View.id()).ok()? as u8)
+            }
+            Call::MakeWith => asked.view.map_or(0, |(at, _)| self.count(values, at)),
+            _ => return None,
+        };
+        let given = match call {
+            Call::AddChild => values.given(0),
+            Call::SetChildren | Call::MakeWith => {
+                let all = values.given(usize::from(matches!(call, Call::MakeWith))).and_then(|all| values.read_as(all));
+                all.map(|all: List| values.element(all, asked.done))
+            }
+            _ => None,
+        };
+        let names = if given.is_some_and(|given| values.kind(given) == Kind::Object) { 17 } else { 1 };
+        Some((512 + 48 * names + 8 * children, 16 + names))
     }
 
-    const fn of(number: u32) -> Self {
-        match number & Self::LOADED {
-            0 => Self::Ours(number as usize),
-            _ => Self::Loaded((number & !Self::LOADED) as usize),
-        }
-    }
-}
-
-/// How a `.fxbm` begins: how many bytes follow this number, and how wide and tall it is.
-pub const HEAD: usize = 12;
-
-impl Life<'_> {
-    pub(super) fn call_gui(&mut self, function: Call) -> Reply {
-        let view = |life: &Self| life.script.this(Thing::View).map(|view| view as u8);
-        let done = Ok(Some(Value::UNDEFINED));
-        match function {
-            Call::Make => self.make(None, None),
-            Call::MakeWith => self.make(self.script.argument(0)?, self.script.argument(1)?),
+    pub fn call(&mut self, values: &mut dyn Values, call: Call, asked: &mut Asked, time: u64) -> Result<Reply, Fault> {
+        let this = |values: &dyn Values| values.this(Thing::View.id()).map(|view| view as u8);
+        match call {
+            Call::Make => return Ok(self.make(values, None)?.1.into()),
+            Call::MakeWith => {
+                let (at, view) = match asked.view {
+                    Some(made) => made,
+                    None => {
+                        let given = values.argument(0)?;
+                        let made = self.make(values, given)?;
+                        *asked.view.insert(made)
+                    }
+                };
+                let children: Option<List> = values.argument(1)?;
+                if self.adds_next(values, at, children, &mut asked.done)? {
+                    return Ok(Reply::More);
+                }
+                return Ok(view.into());
+            }
             Call::Set => {
-                let (view, name): (_, Text) = (view(self)?, self.script.argument(0)?);
-                let name: Written<32> = cut(self.script.text(name));
-                self.set(view, name.as_str(), self.script.argument(1)?)?;
-                self.has_room(view)?;
-                done
+                let (view, name): (_, Text) = (this(values)?, values.argument(0)?);
+                let name: Written<32> = cut(values.text(name));
+                let value = values.argument(1)?;
+                self.set(values, view, name.as_str(), value)?;
+                self.has_room(values, view)?;
             }
             Call::AddChild => {
-                let (view, child) = (view(self)?, self.script.argument(0)?);
-                self.add(view, child)?;
-                done
+                let (view, child) = (this(values)?, values.argument(0)?);
+                self.add(values, view, child)?;
             }
-            Call::ResetChildren | Call::SetChildren => {
-                let view = view(self)?;
-                let children = match function {
-                    Call::SetChildren => Some(self.script.argument(0)?),
-                    _ => None,
-                };
-                self.put(view, children)?;
-                done
+            Call::ResetChildren => {
+                let view = this(values)?;
+                self.empty(values, view)?;
+            }
+            Call::SetChildren => {
+                let (view, children) = (this(values)?, values.argument::<List>(0)?);
+                if asked.done == 0 {
+                    self.empty(values, view)?;
+                }
+                if self.adds_next(values, view, Some(children), &mut asked.done)? {
+                    return Ok(Reply::More);
+                }
             }
             Call::SwitchTo => {
-                let view: Object = self.script.argument(0)?;
-                self.switch(view.into())?;
-                done
+                let view: Object = values.argument(0)?;
+                self.switch(values, view.into(), time)?;
             }
             Call::SendTo => {
-                let order: OneOf<Order> = self.script.argument(0)?;
-                self.gui.is_behind = order.0 == Order::Back;
-                self.gui.changed();
-                done
+                let order: OneOf<Order> = values.argument(0)?;
+                self.is_behind = order.0 == Order::Back;
+                self.changed();
             }
-            Call::SendCustom => {
-                let number: f64 = self.script.argument(0)?;
-                Ok(Some(Value::bool(self.push(Source::Custom, What::Number(number)))))
-            }
-            Call::PickFile => self.pick(),
             Call::GetBuiltin => {
-                let name: Text = self.script.argument(0)?;
-                let name: Written<48> = cut(self.script.text(name));
+                let name: Text = values.argument(0)?;
+                let name: Written<48> = cut(values.text(name));
                 let Some(at) = PICTURES.iter().position(|one| one.0 == name.as_str()) else {
-                    return Err(self.refuse(Refusal::NoPicture, name.as_str().as_bytes()));
+                    return Err(refuse(values, Refusal::NoPicture, name.as_str()));
                 };
-                Ok(Some(self.script.new_handle(Thing::Picture, Image::Ours(at).number())?.into()))
-            }
-            Call::LoadPicture => {
-                self.wants = Some(Wants::Picture(self.path(0)?));
-                Ok(None)
+                return Ok(values.new_handle(Thing::Picture.id(), Image::Ours(at).number())?.into());
             }
             // The others are not of a screen.
-            _ => done,
+            _ => {}
         }
+        Ok(Value::UNDEFINED.into())
     }
 
     /// The module that shows the screens.
-    pub(super) fn dispatcher(&mut self) -> Result<Value, Fails> {
-        let gui = self.script.new_handle(Thing::Gui, 0)?;
-        let dispatcher = self.script.new_handle(Thing::Dispatcher, 0)?;
+    pub fn dispatcher(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+        let gui = values.new_handle(Thing::Gui.id(), 0)?;
+        let dispatcher = values.new_handle(Thing::Dispatcher.id(), 0)?;
         for (name, source) in [("navigation", Source::Before), ("custom", Source::Custom)] {
-            let source = self.source(source)?;
-            self.script.set(dispatcher, name, source)?;
+            let source = source.give(values)?;
+            values.set(dispatcher, name, source)?;
         }
-        self.script.set(gui, "viewDispatcher", dispatcher.into())?;
-        self.gui.dispatcher = Some(self.script.keep(dispatcher.into())?);
+        values.set(gui, "viewDispatcher", dispatcher.into())?;
+        self.dispatcher = Some(values.keep(dispatcher.into())?);
         Ok(gui.into())
     }
 
-    fn make(&mut self, fields: Option<Object>, children: Option<List>) -> Reply {
-        let sort = self.script.this(Thing::Factory)? as usize;
+    fn make(&mut self, values: &mut dyn Values, given: Option<Object>) -> Result<(u8, Object), Fault> {
+        let sort = values.this(Thing::Factory.id())? as usize;
         let sort = *Sort::ALL.get(sort).ok_or(Fault::NotCallable)?;
-        let (own, things) = (self.script.new_object()?, self.script.new_list()?);
-        let (own, things) = (self.script.keep(own.into())?, self.script.keep(things.into())?);
-        let number = self.gui.made;
-        let (at, place) = room(&mut self.gui.views)?;
-        *place = Some(View { sort, number, fields: own, children: things, at: 0 });
-        self.gui.made += 1;
-        let view = self.script.new_handle(Thing::View, at.into())?;
-        if let Some(name) = sort.traits().hears {
-            let source = self.source(Source::View(at))?;
-            self.script.set(view, name, source)?;
-        }
-        if let Some(fields) = fields {
-            let mut fields = self.script.fields(fields);
-            while let Some((name, value)) = self.script.next_field(&mut fields)? {
-                let name: Written<32> = cut(self.script.text(name));
-                self.set(at, name.as_str(), value)?;
+        let mut own = [Value::UNDEFINED; PROPERTIES];
+        if let Some(given) = given {
+            let mut fields = values.fields(given);
+            while let Some((name, value)) = values.next_field(&mut fields)? {
+                let name: Written<32> = cut(values.text(name));
+                let (at, value) = checked(values, sort, name.as_str(), value)?;
+                own[at] = value;
             }
         }
-        self.has_room(at)?;
-        if let Some(children) = children {
-            self.put(at, Some(children))?;
+        let (own, things) = (list_of(values, own)?, values.new_list()?);
+        let (own, things) = (values.keep(own.into())?, values.keep(things.into())?);
+        let number = self.made;
+        let (at, place) = room(&mut self.views)?;
+        *place = Some(View { sort, number, fields: own, children: things, at: 0 });
+        self.made += 1;
+        let view = values.new_handle(Thing::View.id(), at.into())?;
+        if let Some(name) = sort.traits().hears {
+            let source = Source::View(at).give(values)?;
+            values.set(view, name, source)?;
         }
-        Ok(Some(view.into()))
+        self.has_room(values, at)?;
+        Ok((at, view))
     }
 
-    fn view(&self, at: u8) -> Result<&View, Fails> {
-        self.gui.views[usize::from(at)].as_ref().ok_or(Failure::Module(Refusal::NotAScreen))
+    fn view(&self, at: u8) -> Result<&View, Fault> {
+        self.views[usize::from(at)].as_ref().ok_or(Refusal::NotAScreen.fault())
     }
 
-    fn fields(&self, at: u8) -> Option<Object> {
-        self.script.read_as(self.script.kept(&self.gui.views[usize::from(at)].as_ref()?.fields))
-    }
-
-    fn children(&self, at: u8) -> Option<List> {
-        self.script.read_as(self.script.kept(&self.gui.views[usize::from(at)].as_ref()?.children))
+    fn children(&self, values: &dyn Values, at: u8) -> Option<List> {
+        values.read_as(values.kept(&self.views[usize::from(at)].as_ref()?.children))
     }
 
     /// Gives a property another value.
-    fn set(&mut self, at: u8, name: &str, value: Value) -> Result<(), Fails> {
+    fn set(&mut self, values: &mut dyn Values, at: u8, name: &str, value: Value) -> Result<(), Fault> {
         let sort = self.view(at)?.sort;
-        let Some((name, is)) = sort.traits().properties.iter().find(|one| one.0 == name) else {
-            return Err(self.refuse(Refusal::NoProperty, name.as_bytes()));
-        };
-        let value = self.checked(name, *is, value)?;
-        if let Some(fields) = self.fields(at) {
-            self.script.set(fields, name, value)?;
+        let (place, value) = checked(values, sort, name, value)?;
+        if let Some(view) = self.view_mut(at)
+            && let Some(old) = values.read_as(values.kept(&view.fields))
+        {
+            let new = list_with(values, old, place, value)?;
+            let new = values.keep(new.into())?;
+            values.release(core::mem::replace(&mut view.fields, new));
         }
-        self.changed(at);
+        self.has_changed(at);
         Ok(())
     }
 
     /// Whether the bytes that a screen begins with fit in it. The length may come after them, so this is asked once all
     /// that was given is there.
-    fn has_room(&mut self, at: u8) -> Result<(), Fails> {
-        if self.view(at)?.sort == Sort::Bytes && self.data(at).is_none() {
-            return Err(self.refuse(Refusal::BadProperty, b"defaultData"));
+    fn has_room(&self, values: &mut dyn Values, at: u8) -> Result<(), Fault> {
+        if self.view(at)?.sort == Sort::Bytes && self.data(values, at).is_none() {
+            return Err(refuse(values, Refusal::BadProperty, "defaultData"));
         }
         Ok(())
     }
 
     /// Something on this one is another thing.
-    fn changed(&mut self, at: u8) {
-        if self.gui.current() == Some(at) {
-            self.gui.changed();
+    fn has_changed(&mut self, at: u8) {
+        if self.current() == Some(at) {
+            self.changed();
         }
     }
 
-    /// The value as it stays with the screen, if it is what it has to be.
-    fn checked(&mut self, name: &str, is: Is, value: Value) -> Result<Value, Fails> {
-        let kind = self.script.kind(value);
-        let wrong = |wanted| Refusal::WrongProperty(wanted);
-        let refusal = match is {
-            Is::Text if Text::fits(kind) => return Ok(value),
-            Is::Text => wrong(Kind::Text),
-            Is::Number if f64::fits(kind) => return Ok(value),
-            Is::Number | Is::Length if !f64::fits(kind) => wrong(Kind::Number),
-            Is::Flag if bool::fits(kind) => return Ok(value),
-            Is::Flag => wrong(Kind::Boolean),
-            Is::Length => match self.script.read_as::<u32>(value) {
-                Some(length) if (1..=BYTES as u32).contains(&length) => return Ok(value),
-                _ => Refusal::BadProperty,
-            },
-            Is::Number => Refusal::BadProperty,
-            Is::Font | Is::Focus => match self.script.read_as::<Text>(value).map(|text| self.script.text(text)) {
-                None => wrong(Kind::Text),
-                Some(b"text" | b"hex") if is == Is::Font => return Ok(value),
-                Some(b"start" | b"end") if is == Is::Focus => return Ok(value),
-                Some(_) if is == Is::Focus => Refusal::UnknownWord,
-                Some(_) => Refusal::BadProperty,
-            },
-            Is::Data => {
-                let mut copy = [0; BYTES + 1];
-                match self.script.read_as::<Bytes>(value).map(|bytes| self.script.bytes(bytes)) {
-                    None => wrong(Kind::Buffer),
-                    Some(bytes) => {
-                        let count = bytes.len().min(copy.len());
-                        copy[..count].copy_from_slice(&bytes[..count]);
-                        return Ok(self.script.new_buffer(&copy[..count])?);
-                    }
-                }
-            }
-        };
-        Err(self.refuse(refusal, name.as_bytes()))
-    }
-
     /// The bytes that a screen begins with, or nothing when there are more of them than it asks for.
-    fn data(&mut self, at: u8) -> Option<([u8; BYTES], u8)> {
-        let count = self.number(at, "length").map_or(4, |length| length as usize).clamp(1, BYTES);
+    fn data(&self, values: &dyn Values, at: u8) -> Option<([u8; BYTES], u8)> {
+        let count = self.number(values, at, "length").map_or(4, |length| length as usize).clamp(1, BYTES);
         let mut all = [0; BYTES];
-        if let Some(data) = self.field::<Bytes>(at, "defaultData") {
-            let data = self.script.bytes(data);
+        if let Some(data) = self.field::<Bytes>(values, at, "defaultData") {
+            let data = values.bytes(data);
             all[..count].get_mut(..data.len())?.copy_from_slice(data);
         }
         Some((all, count as u8))
     }
 
-    /// Takes all the things of a screen away, and puts these there.
-    fn put(&mut self, at: u8, children: Option<List>) -> Result<(), Fails> {
+    /// Takes all the things of a screen away.
+    fn empty(&mut self, values: &mut dyn Values, at: u8) -> Result<(), Fault> {
         if self.view(at)?.sort.traits().children.is_none() {
-            return Err(Failure::Module(Refusal::NoRows));
+            return Err(Refusal::NoRows.fault());
         }
-        let new = self.script.new_list()?;
-        let new = self.script.keep(new.into())?;
-        if let Some(view) = self.gui.view_mut(at) {
-            self.script.release(core::mem::replace(&mut view.children, new));
+        let new = values.new_list()?;
+        let new = values.keep(new.into())?;
+        if let Some(view) = self.view_mut(at) {
+            values.release(core::mem::replace(&mut view.children, new));
         }
-        self.changed(at);
-        if let Some(children) = children {
-            for place in 0..self.script.length(children) {
-                self.add(at, self.script.element(children, place))?;
-            }
-        }
+        self.has_changed(at);
         Ok(())
+    }
+
+    /// Puts the next of these on a screen. Says whether there was one: a script can give more than there is time for in one
+    /// go.
+    fn adds_next(
+        &mut self,
+        values: &mut dyn Values,
+        at: u8,
+        children: Option<List>,
+        done: &mut usize,
+    ) -> Result<bool, Fault> {
+        let Some(children) = children.filter(|children| *done < values.length(*children)) else { return Ok(false) };
+        let child = values.element(children, *done);
+        self.add(values, at, child)?;
+        *done += 1;
+        Ok(true)
     }
 
     /// Puts one more thing on a screen.
-    fn add(&mut self, at: u8, child: Value) -> Result<(), Fails> {
+    fn add(&mut self, values: &mut dyn Values, at: u8, child: Value) -> Result<(), Fault> {
         let sort = self.view(at)?.sort;
         let child = match sort.traits().children {
-            None => return Err(Failure::Module(Refusal::NoRows)),
-            Some([]) => self.script.read_as::<Text>(child).ok_or(Fault::BadArgument(0))?.into(),
-            Some(names) => self.copied(sort, names, child)?,
+            None => return Err(Refusal::NoRows.fault()),
+            Some([]) => values.read_as::<Text>(child).ok_or(Fault::BadArgument(0))?.into(),
+            Some(names) => copied(values, sort, names, child)?,
         };
-        if let Some(children) = self.children(at) {
-            self.script.append(children, child)?;
+        if let Some(children) = self.children(values, at) {
+            values.append(children, child)?;
         }
-        self.changed(at);
+        self.has_changed(at);
         Ok(())
     }
 
-    /// A copy of a thing with what a screen reads of it, as the script can change its own afterwards.
-    fn copied(&mut self, sort: Sort, names: &'static [&'static str], child: Value) -> Result<Value, Fails> {
-        let child: Object = self.script.read_as(child).ok_or(Fault::BadArgument(0))?;
-        let copy = self.script.new_object()?;
-        let needed = self.needed(sort, names, child)?;
-        for name in names {
-            let Some(value) = self.script.field::<Option<Value>>(child, name)? else {
-                if needed.contains(name) {
-                    return Err(self.refuse(Refusal::MissingProperty, name.as_bytes()));
-                }
-                continue;
-            };
-            let wanted = match *name {
-                "label" | "type" | "element" | "text" | "align" | "font" | "button" => Kind::Text,
-                "icon" | "iconData" | "iconSelected" => Kind::Object,
-                "fill" | "stripToDots" => Kind::Boolean,
-                "variants" => Kind::Array,
-                _ => Kind::Number,
-            };
-            let is_picture = || self.script.handle(value, Thing::Picture).is_some();
-            let is_right = if wanted == Kind::Object { is_picture() } else { self.script.kind(value) == wanted };
-            if !is_right {
-                return Err(self.refuse(Refusal::WrongProperty(wanted), name.as_bytes()));
-            }
-            let is_known = match self.script.read_as::<Text>(value).map(|text| self.script.text(text)) {
-                Some(text) if *name == "align" => super::drawing::placed(text).is_some(),
-                Some(text) if *name == "font" => super::drawing::Font::of(text).is_some(),
-                Some(text) if *name == "button" => matches!(text, b"left" | b"center" | b"right"),
-                _ => true,
-            };
-            if !is_known {
-                return Err(self.refuse(Refusal::BadProperty, name.as_bytes()));
-            }
-            let value = match self.script.read_as::<List>(value) {
-                Some(list) => self.copied_list(list)?,
-                None => value,
-            };
-            self.script.set(copy, name, value)?;
+    fn switch(&mut self, values: &mut dyn Values, view: Value, time: u64) -> Result<(), Fault> {
+        let at = values.handle(view, Thing::View.id()).ok_or(Refusal::NotAScreen.fault())? as u8;
+        let kept = values.keep(view)?;
+        if let Some((_, old)) = self.current.replace((at, kept)) {
+            values.release(old);
         }
-        Ok(copy.into())
-    }
-
-    fn copied_list(&mut self, list: List) -> Result<Value, Fails> {
-        let copy = self.script.new_list()?;
-        for at in 0..self.script.length(list) {
-            self.script.append(copy, self.script.element(list, at))?;
-        }
-        Ok(copy.into())
-    }
-
-    /// The names that a thing cannot do without. What it is may say it.
-    fn needed(
-        &mut self,
-        sort: Sort,
-        names: &'static [&'static str],
-        child: Object,
-    ) -> Result<&'static [&'static str], Fails> {
-        let name = match sort {
-            Sort::Widget => "element",
-            Sort::Panel | Sort::Buttons => "type",
-            Sort::Values => return Ok(&["label", "variants"]),
-            _ => return Ok(names),
-        };
-        let Some(what) = self.script.field::<Option<Text>>(child, name)? else {
-            return Err(self.refuse(Refusal::MissingProperty, name.as_bytes()));
-        };
-        let what: Written<32> = cut(self.script.text(what));
-        Ok(match (sort, what.as_str()) {
-            (Sort::Widget, "string" | "string_multiline") => &["x", "y", "align", "font", "text"],
-            (Sort::Widget, "text_box") => &["x", "y", "w", "h", "align", "text"],
-            (Sort::Widget, "text_scroll") => &["x", "y", "w", "h", "text"],
-            (Sort::Widget, "button") => &["button", "text"],
-            (Sort::Widget, "icon") => &["x", "y", "iconData"],
-            (Sort::Widget, "rect") => &["x", "y", "w", "h", "radius", "fill"],
-            (Sort::Widget, "circle") => &["x", "y", "radius", "fill"],
-            (Sort::Widget, "line") => &["x1", "y1", "x2", "y2"],
-            (Sort::Panel, "button") => &["x", "y", "matrixX", "matrixY", "icon", "iconSelected"],
-            (Sort::Panel, "label") => &["x", "y", "font", "text"],
-            (Sort::Panel, "icon") => &["x", "y", "icon"],
-            (Sort::Buttons, "common" | "control") => &["label"],
-            (_, what) => return Err(self.refuse(Refusal::WrongElement, what.as_bytes())),
-        })
-    }
-
-    fn switch(&mut self, view: Value) -> Result<(), Fails> {
-        let at = self.script.handle(view, Thing::View).ok_or(Failure::Module(Refusal::NotAScreen))? as u8;
-        let kept = self.script.keep(view)?;
-        if let Some((_, old)) = self.gui.current.replace((at, kept)) {
-            self.script.release(old);
-        }
-        let dispatcher = self.gui.dispatcher.as_ref().and_then(|kept| self.script.read_as(self.script.kept(kept)));
+        let dispatcher = self.dispatcher.as_ref().and_then(|kept| values.read_as(values.kept(kept)));
         if let Some(dispatcher) = dispatcher {
-            self.script.set(dispatcher, "currentView", view)?;
+            values.set(dispatcher, "currentView", view)?;
         }
         let is_popup = self.view(at)?.sort == Sort::Popup;
-        let timeout = if is_popup { self.number(at, "timeout").filter(|time| *time > 0.0) } else { None };
-        self.gui.due = timeout.map(|timeout| self.time + timeout as u64);
-        self.gui.is_held = false;
-        self.gui.changed();
+        let timeout = if is_popup { self.number(values, at, "timeout").filter(|time| *time > 0.0) } else { None };
+        self.due = timeout.map(|timeout| time + timeout as u64);
+        self.is_held = false;
+        self.changed();
         Ok(())
     }
 
-    pub(super) fn view_gone(&mut self, number: u32) {
-        if let Some(view) = self.gui.views.get_mut(number as usize).and_then(Option::take) {
-            self.script.release(view.fields);
-            self.script.release(view.children);
+    pub fn view_gone(&mut self, values: &mut dyn Values, number: u32) {
+        if let Some(view) = self.views.get_mut(number as usize).and_then(Option::take) {
+            values.release(view.fields);
+            values.release(view.children);
         }
     }
 
-    pub(super) fn picture_gone(&mut self, number: u32) {
+    pub fn picture_gone(&mut self, values: &mut dyn Values, number: u32) {
         if let Image::Loaded(at) = Image::of(number)
-            && let Some(picture) = self.gui.pictures.get_mut(at).and_then(Option::take)
+            && let Some(picture) = self.pictures.get_mut(at).and_then(Option::take)
         {
-            self.script.release(picture);
+            values.release(picture);
         }
     }
 
-    /// A picture came from the card, as its file has it. The script goes on with it, or ends.
-    pub fn loaded(&mut self, file: &[u8]) -> Result<(), Fails> {
+    /// Makes a picture of what its file has.
+    pub fn loaded(&mut self, values: &mut dyn Values, file: &[u8]) -> Result<Value, Fault> {
         let number = |at: usize| file.get(at..at + 4)?.try_into().ok().map(|bytes| u32::from_le_bytes(bytes) as usize);
         let sizes = number(0).zip(number(4)).zip(number(8));
         let bits = file.get(HEAD..).unwrap_or_default();
@@ -460,62 +413,54 @@ impl Life<'_> {
             let is_seen = (1..=128).contains(width) && (1..=128).contains(height);
             is_seen && *length >= 8 + width.div_ceil(8) * height && bits.len() >= width.div_ceil(8) * height
         });
-        let Some(((_, width), height)) = sizes else { return Err(Failure::Module(Refusal::BadPicture)) };
+        let Some(((_, width), height)) = sizes else { return Err(Refusal::BadPicture.fault()) };
         // What stays is one byte for each of its sizes, and its dots.
         let mut head = [0; 2 + 16 * 128];
         let count = width.div_ceil(8) * height;
         (head[0], head[1]) = (width as u8, height as u8);
         head[2..2 + count].copy_from_slice(&bits[..count]);
-        let picture = self.script.new_buffer(&head[..2 + count])?;
-        let picture = self.script.keep(picture)?;
-        let (at, place) = room(&mut self.gui.pictures)?;
-        *place = Some(picture);
-        let handle = self.script.new_handle(Thing::Picture, Image::Loaded(at.into()).number())?;
-        self.script.answer(handle);
-        Ok(())
+        let (at, place) = room(&mut self.pictures)?;
+        let picture = values.new_buffer(&head[..2 + count])?;
+        *place = Some(values.keep(picture)?);
+        values.new_handle(Thing::Picture.id(), Image::Loaded(at.into()).number()).map(Value::from)
     }
 
     // What the display needs.
 
-    pub(super) fn field<T: Argument>(&mut self, at: u8, name: &'static str) -> Option<T> {
-        let fields = self.fields(at)?;
-        self.script.field::<Option<T>>(fields, name).ok()?
+    fn field<T: Argument>(&self, values: &dyn Values, at: u8, name: &str) -> Option<T> {
+        let view = self.views[usize::from(at)].as_ref()?;
+        let place = view.sort.traits().properties.iter().position(|one| one.0 == name)?;
+        read(values, values.read_as(values.kept(&view.fields))?, place)
     }
 
-    fn number(&mut self, at: u8, name: &'static str) -> Option<f64> {
-        self.field(at, name)
+    fn number(&self, values: &dyn Values, at: u8, name: &str) -> Option<f64> {
+        self.field(values, at, name)
     }
 
-    fn written<const MOST: usize>(&mut self, at: u8, name: &'static str) -> Written<MOST> {
-        self.field::<Text>(at, name).map_or_else(Written::default, |text| cut(self.script.text(text)))
+    fn written<const MOST: usize>(&self, values: &dyn Values, at: u8, name: &str) -> Written<MOST> {
+        self.field::<Text>(values, at, name).map_or_else(Written::default, |text| cut(values.text(text)))
     }
 
-    pub(super) fn count(&self, at: u8) -> usize {
-        self.children(at).map_or(0, |children| self.script.length(children))
+    /// How many things there are on a screen.
+    pub fn count(&self, values: &dyn Values, at: u8) -> usize {
+        self.children(values, at).map_or(0, |children| values.length(children))
     }
 
-    pub(super) fn child(&self, at: u8, row: usize) -> Option<Object> {
-        self.script.read_as(self.script.element(self.children(at)?, row))
-    }
-
-    pub(super) fn of<T: Argument>(&mut self, child: Object, name: &'static str) -> Option<T> {
-        self.script.field::<Option<T>>(child, name).ok()?
+    pub fn child(&self, values: &dyn Values, at: u8, row: usize) -> Option<Child> {
+        let names = self.view(at).ok()?.sort.traits().children?;
+        Some(Child { names, values: values.read_as(values.element(self.children(values, at)?, row))? })
     }
 
     /// The long text of a screen.
-    pub fn text(&mut self, at: u8) -> &[u8] {
-        match self.field::<Text>(at, "text") {
-            Some(text) => self.script.text(text),
-            None => b"",
-        }
+    pub fn text<'v>(&self, values: &'v dyn Values, at: u8) -> &'v [u8] {
+        self.field::<Text>(values, at, "text").map_or(b"", |text| values.text(text))
     }
 
     /// The screen that is on the display, as the area has to show it.
-    pub fn shows(&mut self) -> Shows {
-        let Some((at, view)) = self.gui.seen() else { return crate::printed() };
-        let (sort, number) = (view.sort, view.number);
-        let rows = |of| Screen::List(of, self.count(at) as u32);
-        let what = match sort {
+    pub fn shows(&self, values: &dyn Values) -> Shows {
+        let Some((at, view)) = self.seen() else { return crate::printed() };
+        let rows = |of| Screen::List(of, self.count(values, at) as u32);
+        let what = match view.sort {
             Sort::Loading => Screen::Wait,
             Sort::Empty => Screen::Empty,
             Sort::Submenu => rows(ListOf::Rows),
@@ -525,84 +470,81 @@ impl Life<'_> {
             Sort::Popup => Screen::Message,
             Sort::Widget => Screen::Drawing,
             Sort::Panel => Screen::Panel,
-            Sort::Question => Screen::Question(["left", "center", "right"].map(|name| self.written(at, name))),
+            Sort::Question => Screen::Question(["left", "center", "right"].map(|name| self.written(values, at, name))),
             Sort::Page => {
-                let mut is = |name, wanted| {
-                    let text = self.field::<Text>(at, name);
-                    text.is_some_and(|text| self.script.text(text) == wanted)
+                let is = |name, wanted: &[u8]| {
+                    self.field::<Text>(values, at, name).is_some_and(|text| values.text(text) == wanted)
                 };
                 Screen::Page { is_even: is("font", b"hex"), at_end: is("focus", b"end") }
             }
             Sort::Text => {
-                let most = self.number(at, "maxLength").map_or(32, |most| (most as u8).clamp(1, 64));
+                let number = |name| self.number(values, at, name);
+                let most = number("maxLength").map_or(32, |most| (most as u8).clamp(1, 64));
                 Screen::Text {
-                    starts: self.written(at, "defaultText"),
-                    least: self.number(at, "minLength").map_or(0, |least| (least as u8).min(most)),
+                    starts: self.written(values, at, "defaultText"),
+                    least: number("minLength").map_or(0, |least| (least as u8).min(most)),
                     most,
-                    clears: self.field(at, "defaultTextClear").unwrap_or(false),
-                    is_free: self.field(at, "illegalSymbols").unwrap_or(false),
+                    clears: self.field(values, at, "defaultTextClear").unwrap_or(false),
+                    is_free: self.field(values, at, "illegalSymbols").unwrap_or(false),
                 }
             }
             Sort::Bytes => {
-                let (starts, count) = self.data(at).unwrap_or(([0; BYTES], 1));
+                let (starts, count) = self.data(values, at).unwrap_or(([0; BYTES], 1));
                 Screen::Bytes { starts, count }
             }
             Sort::Number => {
-                let mut number = |name, or| self.number(at, name).map_or(or, |number| number as i32);
+                let number = |name, or| self.number(values, at, name).map_or(or, |number| number as i32);
                 let (least, most) = (number("minValue", 0), number("maxValue", 100));
                 let most = most.max(least);
                 Screen::Number { starts: number("defaultValue", least).clamp(least, most), least, most }
             }
         };
-        Shows { view: number + 1, title: self.written(at, "header"), what }
+        Shows { view: view.number + 1, title: self.written(values, at, "header"), what }
     }
 
     /// A row of the list on the display.
-    pub fn row(&mut self, at: u8, row: usize) -> ListRow {
-        let element = self.children(at).map_or(Value::UNDEFINED, |children| self.script.element(children, row));
-        if let Some(text) = self.script.read_as::<Text>(element) {
-            return ListRow { name: cut(self.script.text(text)), ..ListRow::default() };
+    pub fn row(&self, values: &dyn Values, at: u8, row: usize) -> ListRow {
+        let element = self.children(values, at).map_or(Value::UNDEFINED, |all| values.element(all, row));
+        if let Some(text) = values.read_as::<Text>(element) {
+            return ListRow { name: cut(values.text(text)), ..ListRow::default() };
         }
-        let Some(child) = self.script.read_as::<Object>(element) else { return ListRow::default() };
-        let name = self.of::<Text>(child, "label").map_or_else(Written::default, |name| cut(self.script.text(name)));
-        let icon = self.of::<Value>(child, "icon").and_then(|icon| self.image(icon)).map(|image| self.small(image));
-        let Some(variants) = self.of::<List>(child, "variants") else {
+        let Some(child) = self.child(values, at, row) else { return ListRow::default() };
+        let name = child.of::<Text>(values, "label").map_or_else(Written::default, |name| cut(values.text(name)));
+        let icon = child.of::<Value>(values, "icon").and_then(|icon| image(values, icon));
+        let icon = icon.map(|image| self.small(values, image));
+        let Some(variants) = child.of::<List>(values, "variants") else {
             return ListRow { name, icon, ..ListRow::default() };
         };
-        let values = self.script.length(variants) as u32;
-        let at = self.of::<u32>(child, "defaultSelected").unwrap_or(0).min(values.saturating_sub(1));
-        let variant = self.script.element(variants, at as usize);
+        let count = values.length(variants) as u32;
+        let at = child.of::<u32>(values, "defaultSelected").unwrap_or(0).min(count.saturating_sub(1));
+        let variant = values.element(variants, at as usize);
         let mut value = Written::default();
         // One that has no text has none.
-        _ = self.script.show(variant, &mut |bytes| {
+        _ = values.show(variant, &mut |bytes| {
             super::texts::utf8(bytes).chars().for_each(|letter| _ = value.push(letter));
         });
-        ListRow { name, value, at, values, icon }
+        ListRow { name, value, at, values: count, icon }
     }
 
-    pub(super) fn image(&self, value: Value) -> Option<Image> {
-        self.script.handle(value, Thing::Picture).map(Image::of)
-    }
-
-    pub(super) fn size(&self, image: Image) -> (i32, i32) {
+    pub fn size(&self, values: &dyn Values, image: Image) -> (i32, i32) {
         match image {
             Image::Ours(at) => PICTURES.get(at).map_or((0, 0), |one| (one.2.into(), one.3.into())),
-            Image::Loaded(at) => self.drawing(at).map_or((0, 0), |drawing| (drawing.width(), drawing.height())),
+            Image::Loaded(at) => self.drawing(values, at).map_or((0, 0), |drawing| (drawing.width(), drawing.height())),
         }
     }
 
-    fn drawing(&self, at: usize) -> Option<Drawing<'_>> {
-        let kept = self.gui.pictures.get(at)?.as_ref()?;
-        let bytes = self.script.bytes(self.script.read_as(self.script.kept(kept))?);
+    fn drawing<'v>(&self, values: &'v dyn Values, at: usize) -> Option<Drawing<'v>> {
+        let kept = self.pictures.get(at)?.as_ref()?;
+        let bytes = values.bytes(values.read_as(values.kept(kept))?);
         let [width, height, bits @ ..] = bytes else { return None };
         Drawing::of((*width).into(), (*height).into(), bits)
     }
 
     /// Gives each dark dot of a picture.
-    pub(super) fn dots(&self, image: Image, dot: &mut dyn FnMut(i32, i32)) {
+    pub fn dots(&self, values: &dyn Values, image: Image, dot: &mut dyn FnMut(i32, i32)) {
         match image {
             Image::Loaded(at) => {
-                self.drawing(at).iter().flat_map(Drawing::dots).for_each(|(x, y)| dot(x, y));
+                self.drawing(values, at).iter().flat_map(Drawing::dots).for_each(|(x, y)| dot(x, y));
             }
             Image::Ours(at) => {
                 let Some((_, icon, width, height)) = PICTURES.get(at) else { return };
@@ -620,13 +562,13 @@ impl Life<'_> {
     }
 
     /// A picture in the size that a row has room for.
-    fn small(&self, image: Image) -> Small {
+    fn small(&self, values: &dyn Values, image: Image) -> Small {
         let most = Small::MOST as i32;
-        let (width, height) = self.size(image);
+        let (width, height) = self.size(values, image);
         let (width, height) = (width.clamp(1, most), height.clamp(1, most));
         let mut small = Small { width: width as u8, height: height as u8, bits: [0; _] };
         let stride = (width as usize).div_ceil(8);
-        self.dots(image, &mut |x, y| {
+        self.dots(values, image, &mut |x, y| {
             if (0..width).contains(&x) && (0..height).contains(&y) {
                 small.bits[y as usize * stride + x as usize / 8] |= 1 << (x % 8);
             }
@@ -634,23 +576,178 @@ impl Life<'_> {
         small
     }
 
-    // What the person does.
+    /// Another one of its values is the one of this row now.
+    fn select(&mut self, values: &mut dyn Values, at: u8, row: usize, value: u32) -> Result<(), Fault> {
+        let place = |child: &Child| child.names.iter().position(|name| *name == "defaultSelected");
+        if let Some(child) = self.child(values, at, row)
+            && let Some(place) = place(&child)
+            && let Some(children) = self.children(values, at)
+        {
+            let value = values.new_number(value.into())?;
+            let child = list_with(values, child.values, place, value)?;
+            let new = list_with(values, children, row, child.into())?;
+            let new = values.keep(new.into())?;
+            if let Some(view) = self.view_mut(at) {
+                values.release(core::mem::replace(&mut view.children, new));
+            }
+        }
+        self.changed();
+        Ok(())
+    }
 
+    /// The first line in sight, when there was not as much text as the person went down.
+    pub fn stay(&mut self, at: u8, to: usize) {
+        if let Some(view) = self.view_mut(at) {
+            view.at = to;
+        }
+    }
+
+    fn go(&mut self, at: u8, to: usize) {
+        self.stay(at, to);
+        self.changed();
+    }
+}
+
+pub fn image(values: &dyn Values, value: Value) -> Option<Image> {
+    values.handle(value, Thing::Picture.id()).map(Image::of)
+}
+
+/// The place of a property, and the value as it stays with the screen, if it is what it has to be.
+fn checked(values: &mut dyn Values, sort: Sort, name: &str, value: Value) -> Result<(usize, Value), Fault> {
+    let properties = sort.traits().properties;
+    let Some(at) = properties.iter().position(|one| one.0 == name) else {
+        return Err(refuse(values, Refusal::NoProperty, name));
+    };
+    let is = properties[at].1;
+    let kind = values.kind(value);
+    let wrong = Refusal::WrongProperty;
+    let refusal = match is {
+        Is::Text if Text::fits(kind) => return Ok((at, value)),
+        Is::Text => wrong(Kind::Text),
+        Is::Number if f64::fits(kind) => return Ok((at, value)),
+        Is::Number | Is::Length if !f64::fits(kind) => wrong(Kind::Number),
+        Is::Flag if bool::fits(kind) => return Ok((at, value)),
+        Is::Flag => wrong(Kind::Boolean),
+        Is::Length => match values.read_as::<u32>(value) {
+            Some(length) if (1..=BYTES as u32).contains(&length) => return Ok((at, value)),
+            _ => Refusal::BadProperty,
+        },
+        Is::Number => Refusal::BadProperty,
+        Is::Font | Is::Focus => match values.read_as::<Text>(value).map(|text| values.text(text)) {
+            None => wrong(Kind::Text),
+            Some(b"text" | b"hex") if is == Is::Font => return Ok((at, value)),
+            Some(b"start" | b"end") if is == Is::Focus => return Ok((at, value)),
+            Some(_) if is == Is::Focus => Refusal::UnknownWord,
+            Some(_) => Refusal::BadProperty,
+        },
+        Is::Data => {
+            let mut copy = [0; BYTES + 1];
+            match values.read_as::<Bytes>(value).map(|bytes| values.bytes(bytes)) {
+                None => wrong(Kind::Buffer),
+                Some(bytes) => {
+                    let count = bytes.len().min(copy.len());
+                    copy[..count].copy_from_slice(&bytes[..count]);
+                    return Ok((at, values.new_buffer(&copy[..count])?));
+                }
+            }
+        }
+    };
+    Err(refuse(values, refusal, name))
+}
+
+/// A copy of a thing with what a screen reads of it, as the script can change its own afterwards.
+fn copied(values: &mut dyn Values, sort: Sort, names: &'static [&'static str], child: Value) -> Result<Value, Fault> {
+    let child: Object = values.read_as(child).ok_or(Fault::BadArgument(0))?;
+    let copy = values.new_list()?;
+    let needed = needed(values, sort, names, child)?;
+    for name in names {
+        let Some(value) = values.field::<Option<Value>>(child, name)? else {
+            if needed.contains(name) {
+                return Err(refuse(values, Refusal::MissingProperty, name));
+            }
+            values.append(copy, Value::UNDEFINED)?;
+            continue;
+        };
+        let wanted = match *name {
+            "label" | "type" | "element" | "text" | "align" | "font" | "button" => Kind::Text,
+            "icon" | "iconData" | "iconSelected" => Kind::Object,
+            "fill" | "stripToDots" => Kind::Boolean,
+            "variants" => Kind::Array,
+            _ => Kind::Number,
+        };
+        let is_right = if wanted == Kind::Object {
+            values.handle(value, Thing::Picture.id()).is_some()
+        } else {
+            values.kind(value) == wanted
+        };
+        if !is_right {
+            return Err(refuse(values, Refusal::WrongProperty(wanted), name));
+        }
+        let is_known = match values.read_as::<Text>(value).map(|text| values.text(text)) {
+            Some(text) if *name == "align" => super::drawing::placed(text).is_some(),
+            Some(text) if *name == "font" => super::drawing::Font::of(text).is_some(),
+            Some(text) if *name == "button" => matches!(text, b"left" | b"center" | b"right"),
+            _ => true,
+        };
+        if !is_known {
+            return Err(refuse(values, Refusal::BadProperty, name));
+        }
+        values.append(copy, value)?;
+    }
+    Ok(copy.into())
+}
+
+/// The names that a thing cannot do without. What it is may say it.
+fn needed(
+    values: &mut dyn Values,
+    sort: Sort,
+    names: &'static [&'static str],
+    child: Object,
+) -> Result<&'static [&'static str], Fault> {
+    let name = match sort {
+        Sort::Widget => "element",
+        Sort::Panel | Sort::Buttons => "type",
+        Sort::Values => return Ok(&["label", "variants"]),
+        _ => return Ok(names),
+    };
+    let Some(what) = values.field::<Option<Text>>(child, name)? else {
+        return Err(refuse(values, Refusal::MissingProperty, name));
+    };
+    let what: Written<32> = cut(values.text(what));
+    Ok(match (sort, what.as_str()) {
+        (Sort::Widget, "string" | "string_multiline") => &["x", "y", "align", "font", "text"],
+        (Sort::Widget, "text_box") => &["x", "y", "w", "h", "align", "text"],
+        (Sort::Widget, "text_scroll") => &["x", "y", "w", "h", "text"],
+        (Sort::Widget, "button") => &["button", "text"],
+        (Sort::Widget, "icon") => &["x", "y", "iconData"],
+        (Sort::Widget, "rect") => &["x", "y", "w", "h", "radius", "fill"],
+        (Sort::Widget, "circle") => &["x", "y", "radius", "fill"],
+        (Sort::Widget, "line") => &["x1", "y1", "x2", "y2"],
+        (Sort::Panel, "button") => &["x", "y", "matrixX", "matrixY", "icon", "iconSelected"],
+        (Sort::Panel, "label") => &["x", "y", "font", "text"],
+        (Sort::Panel, "icon") => &["x", "y", "icon"],
+        (Sort::Buttons, "common" | "control") => &["label"],
+        (_, what) => return Err(refuse(values, Refusal::WrongElement, what)),
+    })
+}
+
+/// What the person does.
+impl Life {
     /// The person did something on the screen that they see.
-    pub(super) fn hear_view(&mut self, act: Act) {
-        let Some((at, view)) = self.gui.seen() else { return };
+    pub(super) fn hear_view(&mut self, values: &mut dyn Values, act: Act) -> Result<(), Fault> {
+        let Some((at, view)) = self.gui.seen() else { return Ok(()) };
         let (sort, selected) = (view.sort, view.at);
         let source = Source::View(at);
         let what = match (sort, act) {
             (Sort::Submenu | Sort::Menu, Act::Row(row, _)) => What::Number(row.into()),
             (Sort::Buttons, Act::Row(row, press)) => {
-                let child = self.child(at, row as usize);
-                let of = child.and_then(|child| self.of::<Text>(child, "type"));
-                let is_control = of.is_some_and(|of| self.script.text(of) == b"control");
+                let child = self.gui.child(values, at, row as usize);
+                let of = child.and_then(|child| child.of::<Text>(values, "type"));
+                let is_control = of.is_some_and(|of| values.text(of) == b"control");
                 // One hears the key go down and up, and the other only that it was used.
                 let how = match (is_control, press) {
                     (true, Press::Up | Press::Tap) => How::Short,
-                    (true, _) | (false, Press::Hold | Press::Repeat) => return,
+                    (true, _) | (false, Press::Hold | Press::Repeat) => return Ok(()),
                     (false, Press::Down) => How::Press,
                     (false, Press::Up) => How::Release,
                     (false, Press::Tap) => {
@@ -661,22 +758,13 @@ impl Life<'_> {
                 What::Input { index: row, how }
             }
             (Sort::Values, Act::Value(row, value)) => {
-                if let Some(child) = self.child(at, row as usize)
-                    && let Ok(number) = self.script.new_number(value.into())
-                {
-                    // It has room already when it was given, and else it is where it was the next time.
-                    _ = self.script.set(child, "defaultSelected", number);
-                }
-                self.gui.changed();
+                self.gui.select(values, at, row as usize, value)?;
                 What::Value { item: row, value }
             }
             (Sort::Text, Act::Typed) => {
                 // It is there the next time.
-                if let Some(fields) = self.fields(at)
-                    && let Ok(typed) = self.script.new_text(self.typed.as_str().as_bytes())
-                {
-                    _ = self.script.set(fields, "defaultText", typed);
-                }
+                let typed = values.new_text(self.typed.as_str().as_bytes())?;
+                self.gui.set(values, at, "defaultText", typed)?;
                 What::Typed
             }
             (Sort::Bytes, Act::Typed) => What::TypedBytes,
@@ -692,50 +780,32 @@ impl Life<'_> {
                     Key::Right => "right",
                     _ => "center",
                 };
-                if self.has_button(at, key) {
+                if self.gui.has_button(values, at, key) {
                     self.press(press, |life, how| _ = life.push(source, What::Key { key, how }));
                 }
-                return;
+                return Ok(());
             }
             (Sort::Widget, Act::Key(key @ (Key::Up | Key::Down), Press::Down | Press::Repeat)) => {
                 // There are as many lines as there are, and the picture stops at the last one.
                 let line = if key == Key::Up { selected.saturating_sub(1) } else { selected + 1 };
-                self.go(at, line);
-                return;
+                self.gui.go(at, line);
+                return Ok(());
             }
             (Sort::Panel, Act::Key(Key::Ok, press)) => {
-                if let Some(index) = self.button(at, selected) {
+                if let Some(index) = self.gui.button(values, at, selected) {
                     self.press(press, |life, how| _ = life.push(source, What::Input { index, how }));
                 }
-                return;
+                return Ok(());
             }
             (Sort::Panel, Act::Key(key, press @ (Press::Down | Press::Repeat))) => {
-                let selected = self.beside(at, selected, key, press == Press::Down);
-                self.go(at, selected);
-                return;
+                let selected = self.gui.beside(values, at, selected, key, press == Press::Down);
+                self.gui.go(at, selected);
+                return Ok(());
             }
-            _ => return,
+            _ => return Ok(()),
         };
         _ = self.push(source, what);
-    }
-
-    /// How many rows there are.
-    pub fn rows(&self, at: u8) -> usize {
-        self.count(at)
-    }
-
-    /// The first line in sight, when there was not as much text as the person went down.
-    pub(super) fn stay(&mut self, at: u8, to: usize) {
-        if let Some(view) = self.gui.view_mut(at) {
-            view.at = to;
-        }
-    }
-
-    fn go(&mut self, at: u8, to: usize) {
-        if let Some(view) = self.gui.view_mut(at) {
-            view.at = to;
-            self.gui.changed();
-        }
+        Ok(())
     }
 
     /// A key as Momentum tells of one: down, then that it was short or long, and up.

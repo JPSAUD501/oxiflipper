@@ -102,18 +102,16 @@ pub async fn tell_part(tell: &Tell<'_, Found>, text: &impl Long, range: Range<us
     tell.fact(Found::TextEnds { from, whole: whole as u32 }).await;
 }
 
-/// What a script printed. The last of it stays.
-pub struct Printed {
-    bytes: [u8; Self::KEPT],
+/// What a script printed. The last of it stays, as much as there is memory for.
+pub struct Printed<'p> {
+    bytes: &'p mut [u8],
     /// How much it was altogether.
     whole: usize,
 }
 
-impl Printed {
-    const KEPT: usize = 8192;
-
-    pub const fn new() -> Self {
-        Self { bytes: [0; Self::KEPT], whole: 0 }
+impl<'p> Printed<'p> {
+    pub const fn new(bytes: &'p mut [u8]) -> Self {
+        Self { bytes, whole: 0 }
     }
 
     pub const fn clear(&mut self) {
@@ -125,19 +123,28 @@ impl Printed {
     }
 
     pub fn write(&mut self, bytes: &[u8]) {
+        let kept = self.bytes.len();
         for byte in bytes {
-            self.bytes[self.whole % Self::KEPT] = *byte;
+            if let Some(place) = self.whole.checked_rem(kept).and_then(|at| self.bytes.get_mut(at)) {
+                *place = *byte;
+            }
             self.whole += 1;
         }
     }
+
+    /// Begins another line, with a mark before it.
+    pub fn new_line(&mut self, mark: &str) {
+        self.write(if self.whole == 0 { b"" } else { b"\n" });
+        self.write(mark.as_bytes());
+    }
 }
 
-impl Long for Printed {
+impl Long for Printed<'_> {
     fn range(&self) -> Range<usize> {
-        self.whole.saturating_sub(Self::KEPT)..self.whole
+        self.whole.saturating_sub(self.bytes.len())..self.whole
     }
 
     fn byte(&self, at: usize) -> u8 {
-        self.bytes[at % Self::KEPT]
+        self.bytes[at % self.bytes.len()]
     }
 }
