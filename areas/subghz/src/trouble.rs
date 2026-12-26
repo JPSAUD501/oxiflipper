@@ -140,7 +140,7 @@ impl Subghz {
                 Wrong::Newer => NEWER,
                 Wrong::Missing => words::DAMAGED,
                 Wrong::Unknown => words::UNKNOWN_TYPE,
-                Wrong::Value => words::NUMBERS_WRONG,
+                Wrong::Count | Wrong::Value => words::NUMBERS_WRONG,
             };
         }
         self.way.replace(Screen::Broken);

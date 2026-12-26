@@ -66,13 +66,32 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
     // There the two values change places.
     ("a pin with a wrong mode", "gpio mode PA7 2\r", IN_OUT_THERE, IN_OUT_HERE),
     ("a pin with a wrong mode", "gpio mode PA7\r", IN_OUT_THERE, IN_OUT_HERE),
+    // There it says that all went well, and leaves out what comes from the wrong one on.
+    ("a library with a repeat and a signal that is none", "ir decode /ext/library.ir\r", ALL_WELL, INVALID),
+    (
+        "a library with a repeat and a signal that is none",
+        "ir decode /ext/library.ir /ext/found.ir\r",
+        ALL_WELL,
+        INVALID,
+    ),
+    ("pulses come faster than they are read", "subghz rx 434420000 0\r", "Te:403us\r\n", REST),
+    ("a file with a modulation of its own is sent", "subghz tx_from_file /ext/custom.sub 3 0\r", "..", "."),
+    // Nothing is sent with a modulation that nobody knows. There it goes out with whatever the chip had before.
+    ("a file that cannot be sent", "subghz tx_from_file /ext/preset.sub 1 0\r", PRESET_THERE, PRESET_HERE),
+    // The number is only for whoever has the source.
+    ("a file that cannot be sent", "subghz tx_from_file /ext/no_key.sub 1 0\r", " -10\r\n", "\r\n"),
     // There the first wave comes once more at the end of a file.
     ("pulses of a tag are looked at", "rfid raw_analyze /ext/none.ask.raw\r", NONE_THERE, NONE_HERE),
 ];
 
 /// The radio of the recording is made up, and is 43 Hz beside each frequency. The chip moves in steps.
-const REAL: [(&str, &str); 2] = [("433919957", "433919830"), ("314999957", "314999664")];
+const REAL: [(&str, &str); 3] = [("433919957", "433919830"), ("314999957", "314999664"), ("434419957", "434419708")];
 
+const ALL_WELL: &str = "File successfully decoded.\r\n";
+const INVALID: &str = "Invalid signal: \"Broken\", number 4 of the file\r\n";
+const PRESET_THERE: &str = "unknown presetListening at \x1b[0;33m/ext/preset.sub\x1b[0m. Frequency=433420000, \
+    Protocol=Princeton\r\n\r\nPress CTRL+C to stop\r\n\r\n..\r\n";
+const PRESET_HERE: &str = "\x1b[0;31munknown preset\x1b[0m\r\n\r\n";
 const IN_OUT_THERE: &str = "1 for input or 0 for output";
 const IN_OUT_HERE: &str = "1 for output or 0 for input";
 const REST: &str = "Sn:74BAD\r\nBtn:E\r\nTe:403us\r\nGT:Te*30\r\n";
@@ -119,6 +138,9 @@ const ONLY_ASKED: &[&str] = &[
     "iv 000102030405060708090a0b0c0d0e0f",
     // It has a test of its own.
     "vibrate once",
+    // The one with a modulation that nobody knows.
+    "send Inside 433420000 74bade 403 1",
+    "send pulses /ext/slow.raw",
 ];
 
 /// The cases of the areas that have a job here.
@@ -150,6 +172,14 @@ const CASES: &[&str] = &[
     "chips on the bus",
     "sounds",
     "a note that is not there",
+    "a library with a repeat and a signal that is none",
+    "words that are longer than a command of infrared",
+    "pulses come faster than they are read",
+    "a chat where the radio does not start",
+    "a file with a modulation of its own is sent",
+    "a file that cannot be sent",
+    "a recording of a tag that is read too slowly",
+    "keys of the other types",
 ];
 
 fn play(case: &Case, differ: &mut Vec<String>) {
@@ -169,6 +199,15 @@ fn play(case: &Case, differ: &mut Vec<String>) {
             continue;
         }
         if line == "\x03" && is_over {
+            continue;
+        }
+        if let Some(path) = line.strip_prefix("storage read /ext/") {
+            let file = bench.room.device.card.file(path.trim_end()).expect("it was written");
+            let head = format!("{line}\nSize: {}\r\n", file.len());
+            let seen = head + &String::from_utf8(file).expect("text") + "\r\n\r\n>: ";
+            if seen != there {
+                differ.push(format!("{}: {line}\n  there {there}\n  here  {seen}", case.name()));
+            }
             continue;
         }
         rfid::is_near(&mut bench, &line);

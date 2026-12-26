@@ -162,7 +162,10 @@ fn a_list_goes_on_in_its_line_and_not_in_the_next() {
         panic!("it has registers")
     };
     assert_eq!(longest.pairs().count(), 47);
-    refused(&custom(&format!("{first}\nCustom_preset_data: 08 32{end}")));
+    // The first half alone is not enough already.
+    let halves = custom(&format!("{first}\nCustom_preset_data: 08 32{end}"));
+    assert_eq!(open(&halves).map_err(|error| error.fault), Err(Fault::TooFew));
+    assert_eq!(open_in::<64>(&halves), open(&halves));
     refused(&custom(&format!("{first}{end}\nCustom_preset_data: 21 B6{end}")));
 
     let bin_raw = |data: &str| whole(&format!("Protocol: BinRAW\nBit: 16\nTE: 100\nBit_RAW: 16\nData_RAW: {data}"));

@@ -133,6 +133,10 @@ pub enum FileTrouble {
     NoFrequency,
     BadFrequency,
     NoPreset,
+    UnknownPreset,
+    /// How many numbers its own preset has is wrong.
+    PresetSize,
+    /// One of them is none, or not of the radio.
     BadPreset,
     NoProtocol,
     /// It is known, and cannot be sent.
@@ -462,7 +466,9 @@ impl<S: SubGhz> SubGhzCommands<S> {
                 let taken = self.subghz.take(radio).await;
                 let mut protocol = [0; 32];
                 match self.subghz.load(taken, path, repeat, &mut protocol).await {
-                    Ok(_) if taken != radio => _ = page.text(NO_RADIO),
+                    Ok(_) if taken != radio => {
+                        page.text("subghz tx_from_file: \x1b[0;31mError device not found\x1b[0m\r\n").text(NO_RADIO);
+                    }
                     Ok(loaded) => {
                         page.text("Listening at \x1b[0;33m").text(path).text("\x1b[0m. Frequency=");
                         page.number(loaded.frequency.into()).text(", Protocol=").raw(&protocol[..loaded.protocol]);
@@ -653,7 +659,9 @@ fn say_trouble(command: &str, trouble: FileTrouble, path: &str, page: &mut Page<
         FileTrouble::NoFrequency => "Missing Frequency",
         FileTrouble::BadFrequency => "Frequency not supported",
         FileTrouble::NoPreset => "Missing Preset",
-        FileTrouble::BadPreset => "Custom_preset_data size error",
+        FileTrouble::UnknownPreset => "unknown preset",
+        FileTrouble::PresetSize => "Custom_preset_data size error",
+        FileTrouble::BadPreset => "Custom_preset_data read error",
         FileTrouble::NoProtocol => "Missing protocol",
         FileTrouble::NoSender => "Error transmitter",
         FileTrouble::BadKey => "Error deserialize protocol",

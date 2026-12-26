@@ -48,8 +48,23 @@ const SMALL_CHOICES: &[(&str, &str, &str, &str)] = &[
     ("all that an Ultralight card says", "mfu info\r", "grantedAccess write", "granted\r\nAccess write"),
 ];
 
+/// What only the jobs of the areas can answer. `crates/operations` asks them.
+const WITH_JOBS: &[&str] = &[
+    "a library with a repeat and a signal that is none",
+    "words that are longer than a command of infrared",
+    "pulses come faster than they are read",
+    "a chat where the radio does not start",
+    "a file with a modulation of its own is sent",
+    "a file that cannot be sent",
+    "a recording of a tag that is read too slowly",
+    "keys of the other types",
+];
+
 fn cases(file: &str) -> Vec<Case> {
-    let chosen = |case: &Case| WE_CHOSE.iter().any(|(name, _)| case.name().rsplit(": ").next() == Some(name));
+    let chosen = |case: &Case| {
+        let name = case.name().rsplit(": ").next().unwrap_or_default();
+        WE_CHOSE.iter().any(|(chosen, _)| *chosen == name) || WITH_JOBS.contains(&name)
+    };
     oxiflipper_golden::open(&format!("console/{file}")).into_cases().into_iter().filter(|case| !chosen(case)).collect()
 }
 
