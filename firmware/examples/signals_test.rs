@@ -28,6 +28,7 @@ use embassy_stm32::{
     interrupt,
     interrupt::InterruptExt,
     pac,
+    peripherals::PA7,
     spi::{Config, Spi},
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
@@ -102,9 +103,10 @@ mod watch;
 
 use bench::Bench;
 use board::Board;
+use header::owner::{Ask, Parts};
 use interrupts::Interrupts;
 use keys::Keys;
-use shared::{DisplayAndCard, HeaderPins, Shared};
+use shared::{DisplayAndCard, Shared};
 use signals::{Dma, Ear, ibutton, infrared, rfid, subghz};
 use turns::Turns;
 
@@ -183,7 +185,7 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(draw(board.display, panel, &shared.display_and_card)));
     tasks.spawn(defmt::unwrap!(carry(&shared.display_and_card)));
     tasks.spawn(defmt::unwrap!(press(board.keys)));
-    tasks.spawn(defmt::unwrap!(try_all(&shared.bench, &shared.header)));
+    tasks.spawn(defmt::unwrap!(try_all(&shared.bench)));
     loop {
         asm::wfi();
     }
@@ -251,10 +253,9 @@ async fn press(wires: keys::Wires) {
 }
 
 #[embassy_executor::task]
-async fn try_all(bench: &'static Turns<Bench>, header: &'static Turns<HeaderPins>) {
+async fn try_all(bench: &'static Turns<Bench>) {
     let mut turn = bench.take().await;
     let bench = &mut *turn;
-    let mut pins = header.take().await;
     for trial in 1..=u32::MAX {
         REPORT.trial.store(trial, Relaxed);
         let work = async {
@@ -268,7 +269,7 @@ async fn try_all(bench: &'static Turns<Bench>, header: &'static Turns<HeaderPins
                 7 => ask_a_key(bench).await,
                 8 => be_a_key(bench).await,
                 9 => find_a_reader(bench).await,
-                10 => send_infrared(bench, &mut pins).await,
+                10 => send_infrared(bench).await,
                 11 => send_subghz(bench).await,
                 12 => write_a_card(bench).await,
                 13 => be_a_card(bench).await,
@@ -581,7 +582,7 @@ async fn find_a_reader(bench: &mut Bench) {
 }
 
 /// From the slowest carrier to the fastest, with pulses as short as any code has.
-async fn send_infrared(bench: &mut Bench, pins: &mut HeaderPins) {
+async fn send_infrared(bench: &mut Bench) {
     for (frequency, duty) in [(10_000, 500_000), (38_000, 330_000), (56_000, 330_000), (1_000_000, 500_000)] {
         OK.wait().await;
         let light = infrared::Light::Inside(&mut bench.infrared_out);
@@ -592,8 +593,11 @@ async fn send_infrared(bench: &mut Bench, pins: &mut HeaderPins) {
         judge(sent.is_ok());
     }
     OK.wait().await;
-    let has_module = infrared::has_module(pins.a7.reborrow()).await;
-    let light = infrared::Light::Module(pins.a7.reborrow());
+    let ask = Ask::new("infrared", Parts::pin(oxiflipper_header::Pin::A7));
+    let loan = defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok());
+    let mut a7 = defmt::unwrap!(loan.lend::<PA7>());
+    let has_module = infrared::has_module(a7.pin()).await;
+    let light = infrared::Light::Module(a7.pin());
     let carrier = Carrier { frequency: 38_000, duty: 330_000 };
     let sent =
         infrared::send(bench.timer_1.reborrow(), dma!(bench), light, carrier, &mut Pulses::new(100, 100, 900)).await;
