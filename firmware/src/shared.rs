@@ -6,7 +6,7 @@
 
 use embassy_stm32::{
     Peri,
-    gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pin, Pull, Speed},
+    gpio::{Flex, Level, Output, OutputOpenDrain, Speed},
     pac,
     peripherals::*,
 };
@@ -19,17 +19,15 @@ use crate::{
     random::Random,
     second_core::SecondCore,
     secrets::Secrets,
-    turns::{Rest, Turns, close, hold, reset, stop},
+    turns::{Rest, Turns, hold, reset, stop},
     usb::Cable,
 };
 
-/// Whoever needs two of them at once takes them from the top down, so that no two wait for each other.
+/// Whoever needs two of them at once takes them from the top down, so that no two wait for each other. The pins on top of
+/// the device are lent one by one, by `header::owner`.
 pub struct Shared {
     pub bench: Turns<Bench>,
     pub cable: Cable,
-    pub serial: Turns<Serial>,
-    pub low_power_serial: Turns<LowPowerSerial>,
-    pub probe: Turns<Probe>,
     pub speaker: Turns<Speaker>,
     pub motor: Turns<Motor>,
     pub supply: Turns<Supply>,
@@ -42,74 +40,17 @@ pub struct Shared {
     pub bus: Bus,
 }
 
-/// TX and RX of the header, with what it takes to use both at once. Apart from the bench, so that a GPS can tell a radio
-/// where it is.
-pub struct Serial {
-    pub tx: Peri<'static, PB6>,
-    pub rx: Peri<'static, PB7>,
-    /// For RX, or for A7, which has the same number. TX has none, because its line is a key's.
-    pub line_7: Peri<'static, EXTI7>,
-    pub port: Peri<'static, USART1>,
-    pub tx_dma: Peri<'static, DMA1_CH5>,
-    pub rx_dma: Peri<'static, DMA1_CH6>,
-}
-
-impl Rest for Serial {
-    fn rest(&mut self) {
-        stop(pac::DMA1, [4, 5]);
-        reset(&mut self.port);
-        close([7]);
-    }
-}
-
-/// C1 and C0 of the header, as TX and RX of a serial port, or as the data and the clock of I2C.
-pub struct LowPowerSerial {
-    pub c1: Peri<'static, PC1>,
-    pub line_1: Peri<'static, EXTI1>,
-    pub c0: Peri<'static, PC0>,
-    pub line_0: Peri<'static, EXTI0>,
-    pub port: Peri<'static, LPUART1>,
-    pub i2c: Peri<'static, I2C3>,
-    pub tx_dma: Peri<'static, DMA1_CH1>,
-    pub rx_dma: Peri<'static, DMA1_CH7>,
-}
-
-impl Rest for LowPowerSerial {
-    fn rest(&mut self) {
-        stop(pac::DMA1, [0, 6]);
-        reset(&mut self.port);
-        reset(&mut self.i2c);
-        close([0, 1]);
-    }
-}
-
-/// SWC and SIO of the header, which are a debug probe's while nobody has this. It loses the chip then, so this is only for
-/// a person who asked for these pins.
-pub struct Probe {
-    pub clock: Peri<'static, PA14>,
-    pub data: Peri<'static, PA13>,
-}
-
-impl Rest for Probe {
-    fn rest(&mut self) {
-        // As after a reset, and as upstream's debug mode has them.
-        const DEBUG: u8 = 0;
-        let mut clock = Flex::new(self.clock.reborrow());
-        clock.set_as_af_unchecked(DEBUG, AfType::input(Pull::Down));
-        let mut data = Flex::new(self.data.reborrow());
-        data.set_as_af_unchecked(DEBUG, AfType::output_pull(OutputType::PushPull, Speed::VeryHigh, Pull::Up));
-        core::mem::forget((clock, data));
-    }
-}
-
 /// No current goes through it while the pin is low.
 pub struct Speaker {
     pub timer: Peri<'static, TIM16>,
+    /// Brings it samples, or the pulses that a radio hears.
+    pub dma: Peri<'static, DMA1_CH2>,
     pub pin: Silent<PB8>,
 }
 
 impl Rest for Speaker {
     fn rest(&mut self) {
+        stop(pac::DMA1, [1]);
         reset(&mut self.timer);
         self.pin.rest();
     }
@@ -119,7 +60,8 @@ impl Rest for Speaker {
 pub struct Motor(pub Flex<'static>);
 
 impl Motor {
-    pub fn new(pin: Peri<'static, impl Pin>) -> Self {
+    /// `strip.rs` knows the pin by its number.
+    pub fn new(pin: Peri<'static, PA8>) -> Self {
         let mut motor = Self(Flex::new(pin));
         motor.rest();
         motor

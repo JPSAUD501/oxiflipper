@@ -40,8 +40,10 @@ mod card;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/display.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod display;
 #[path = "../src/feedback.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod feedback;
 #[path = "../src/flash.rs"]
 #[allow(dead_code, reason = "it has no job here")]
@@ -92,6 +94,7 @@ mod shared;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod sleep;
 #[path = "../src/speaker.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
 #[path = "../src/strip.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -102,6 +105,9 @@ mod time;
 mod trial;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/urgent.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod urgent;
 #[path = "../src/usb.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod usb;

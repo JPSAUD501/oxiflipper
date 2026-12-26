@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Canvas, Drawing, LINE, ROW, Weight, drawing};
+use oxiflipper_design::{Align, Canvas, Drawing, Key, LINE, ROW, Weight, drawing};
 
 /// A key, drawn as the design system draws it on every other screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -17,11 +17,11 @@ pub enum Mark {
 impl Mark {
     const fn drawing(self) -> &'static Drawing<'static> {
         match self {
-            Self::Ok => const { &drawing!(".###." "#####" "#####" "#####" ".###.") },
-            Self::Up => const { &drawing!("..#.." ".###." "#####") },
-            Self::Down => const { &drawing!("#####" ".###." "..#..") },
-            Self::Left => const { &drawing!("..#" ".##" "###" ".##" "..#") },
-            Self::Right => const { &drawing!("#.." "##." "###" "##." "#..") },
+            Self::Ok => Key::Ok.mark(),
+            Self::Up => Key::Up.mark(),
+            Self::Down => Key::Down.mark(),
+            Self::Left => Key::Left.mark(),
+            Self::Right => Key::Right.mark(),
             Self::UpDown => const { &drawing!("..#.." ".###." "#####" "....." "#####" ".###." "..#..") },
         }
     }

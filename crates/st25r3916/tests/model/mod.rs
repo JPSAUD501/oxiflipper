@@ -58,12 +58,11 @@ impl Door {
             && self.world.borrow().open_wires.is_none()
     }
 
-    fn poll(&self, until: Option<Moment>, is_there: impl Fn(&mut World) -> Option<u64>) -> Poll<Option<Moment>> {
+    fn poll(&self, until: Moment, is_there: impl Fn(&mut World) -> Option<u64>) -> Poll<Option<Moment>> {
         let world = &mut *self.world.borrow_mut();
         if let Some(at) = is_there(world) {
             return Poll::Ready(Some(Moment(at as u32)));
         }
-        let Some(until) = until else { return Poll::Pending };
         if world.moment().has_reached(until) {
             return Poll::Ready(None);
         }
@@ -97,12 +96,12 @@ impl Line for Door {
         self.world.borrow().moment()
     }
 
-    async fn rise(&mut self, until: Option<Moment>) -> Option<Moment> {
+    async fn rise(&mut self, until: Moment) -> Option<Moment> {
         poll_fn(|_| self.poll(until, |world| world.chips[self.who].high_since())).await
     }
 
     async fn wait(&mut self, until: Moment) {
-        poll_fn(|_| self.poll(Some(until), |_| None)).await;
+        poll_fn(|_| self.poll(until, |_| None)).await;
     }
 }
 
@@ -120,13 +119,20 @@ impl Wires for Door {
     }
 
     async fn pause(&mut self, until: Moment) -> Option<Moment> {
-        poll_fn(|_| self.poll(Some(until), World::next_pause)).await
+        poll_fn(|_| self.poll(until, World::next_pause)).await
     }
 
     async fn play(&mut self, at: Moment, load: Load<'_>) {
-        let end = self.world.borrow_mut().play(self.who, at, load.edges().map(|edge| edge.0).collect());
+        let end = self.world.borrow_mut().play(self.who, at, edges(&load));
         self.wait(end).await;
     }
+}
+
+/// The moments at which the data line changes, counted from the start of the answer.
+fn edges(load: &Load<'_>) -> Vec<u32> {
+    let (half, pulse) = (load.half_length().0, load.pulse().0);
+    let loaded = (0..).map_while(|at| load.half(at)).zip(0..).filter(|(is_loaded, _)| *is_loaded);
+    loaded.flat_map(|(_, at)| (0..half / pulse).map(move |edge| at * half + edge * pulse)).collect()
 }
 
 type Task<'a> = Pin<&'a mut dyn Future<Output = ()>>;

@@ -14,6 +14,9 @@ pub struct Crc {
     pub flip: u16,
 }
 
+/// The polynomial of nearly every check of 16 bits here.
+const CCITT: u16 = 0x1021;
+
 impl Crc {
     // Bit by bit: what is checked this way is short, and a table would cost up to half a kilobyte for each polynomial.
     pub const fn of(&self, bytes: &[u8]) -> u16 {
@@ -23,6 +26,14 @@ impl Crc {
         let mut at = 0;
         while at < bytes.len() {
             let mut byte = if self.is_reflected { bytes[at].reverse_bits() } else { bytes[at] };
+            at += 1;
+            if self.width == 16 && self.polynomial == CCITT {
+                // The eight steps at once, as the standards of cards write it down. A card has little time to answer.
+                let mut turn = rest >> 8 ^ byte as u16;
+                turn ^= turn >> 4;
+                rest = rest << 8 ^ turn << 12 ^ turn << 5 ^ turn;
+                continue;
+            }
             let mut bit = 0;
             while bit < 8 {
                 let is_set = (rest & top != 0) != (byte & 0x80 != 0);
@@ -33,7 +44,6 @@ impl Crc {
                 byte <<= 1;
                 bit += 1;
             }
-            at += 1;
         }
         let rest = if self.is_reflected { rest.reverse_bits() >> (16 - self.width) } else { rest };
         rest ^ self.flip

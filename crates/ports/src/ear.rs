@@ -7,7 +7,7 @@ use oxiflipper_signal::Pulse;
 
 /// Something that hears pulses: the infrared receiver, a radio, or a pin.
 pub trait Ear {
-    /// Starts to listen. Nothing for `silence` microseconds is told as [`Heard::Silence`].
+    /// Starts to listen, or starts again. Nothing for `silence` microseconds is told as [`Heard::Silence`].
     fn listen(&mut self, silence: u32);
 
     /// Gives what was heard since the last time, or wakes the one who asked when there is something.
@@ -23,7 +23,10 @@ pub enum Heard {
     Pulses(usize),
     /// What was being heard is over. It is told once, before the pulse with the whole length of the silence.
     Silence,
-    /// Some pulses came faster than they were taken, and are gone. What comes next does not follow what came before.
+    /// Some pulses came faster than they were taken, and are gone. What comes next does not follow what came before, and
+    /// begins with a whole pulse, in the middle of a signal or not. When nothing comes for as long as a silence is, that is
+    /// told too. So a job can throw away what it hears until the next [`Silence`](Self::Silence), and has the signal after
+    /// that from its first pulse.
     Lost,
 }
 

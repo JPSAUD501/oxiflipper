@@ -4,7 +4,7 @@
 //!
 //! The lengths, the tolerances and the layout of the bits are those of Momentum (`lib/infrared/encoder_decoder`), so
 //! that both firmwares send the same. We hear what it hears, and also two things that it misses: the codes of a held key
-//! of SIRC20 with little silence between them, and the highest bit of a command of RC5X.
+//! of SIRC20 or Pioneer with little silence between them, and the highest bit of a command of RC5X.
 
 #![no_std]
 #![forbid(unsafe_code)]

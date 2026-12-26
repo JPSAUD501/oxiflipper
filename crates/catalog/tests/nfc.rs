@@ -103,7 +103,7 @@ async fn works(room: &Room) {
         let (stop, tell, permit) = (running.stop(), running.tell(), permit);
         let pretend::Device { clock, random, near, .. } = &room.device;
         let mut near = near.clone();
-        let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, random };
+        let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, ticks: clock.ticks(), random };
         let held = rooms.of(place).nfc();
         let ended = running.run(clock, || nfc::work(&work, permit.as_ref(), ports, held, stop, &tell)).await;
         room.result.set(ended);
@@ -575,7 +575,8 @@ fn a_program_reads_what_a_reader_asked_while_it_is_a_card() {
     room.device.near.visit(a::Reader::new(Reading::new(Box::leak(Box::new(Card::new())))));
     let _ = stage.ask(&be, 1500);
     assert!(stage.device.shell.answer(&Request::NfcLog, &mut give));
-    assert!(log.contains("R 0.0 ms 3A 00 1F") && !log.contains(','), "{log}");
+    // The chip lets itself be chosen, and nobody hears of that.
+    assert!(log.starts_with("R 0.0 ms 60 ") && log.contains(" ms 3A 00 1F") && !log.contains(','), "{log}");
 }
 
 #[test]

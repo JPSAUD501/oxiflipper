@@ -1,0 +1,302 @@
+ST25R3916, a reader of the emulator's: how long the firmware took is in the record, and its frames go by the clock.
+
+After each answer of a firmware that is a card, the record of /machine/nfc has a line "flipper took N ns": from the end of
+the question until the chip was told to send, or until the first edge of an answer that the firmware makes by the pin.
+
+A frame that comes over the link ends when a timer says so. The link is read between two instants of the emulated CPU, and
+the clock that is asked there is behind by whatever the CPU ran since.
+
+A firmware can hear ISO15693 with TIM2, which takes the time of each pause on its third input, the interrupt pin. The
+reader on the link only knew a firmware that samples the pin with TIM16, as Momentum does, and waited for it. Now it sees
+which of the two there is, and plays the slots of a frame by the clock for the first one. The pauses of "asks" reach that
+input too, each with its own time.
+
+diff --git a/qemu/hw/arm/flipper/flipper.h b/qemu/hw/arm/flipper/flipper.h
+index 31ac5ba..2efe4ec 100644
+--- a/qemu/hw/arm/flipper/flipper.h
++++ b/qemu/hw/arm/flipper/flipper.h
+@@ -381,6 +381,19 @@ struct St25r3916State {
+     int64_t (*cpu_ns)(void *opaque);
+     bool (*v_sending)(void *opaque);
+     void *v_opaque;
++    /*
++     * ... and for a firmware that takes the time of each pause with TIM2,
++     * on the third channel, which is behind the same pin: does it, and an
++     * edge of the pin.  Its frame goes by the clock, from v_t0.
++     */
++    bool (*v_captures)(void *opaque);
++    void (*v_edge)(void *opaque, bool level, int64_t when);
++    bool v_clock;
++    int64_t v_t0;
++    bool rd_ends, rd_odd;        /* a frame of the link that is to end, and
++                                  * whether its parity is right */
++    int64_t rd_end;              /* when the reader's frame was over */
++    int64_t rd_began;            /* the first edge of an answer by the pin */
+     int64_t v_given;             /* when the last eight samples were given */
+     int64_t v_ran;               /* ... and how long the CPU had run then */
+     int rd_late;                 /* a reader's wait for an answer on its way */
+diff --git a/qemu/hw/arm/flipper/flipper_zero.c b/qemu/hw/arm/flipper/flipper_zero.c
+index 3226ca4..762a240 100644
+--- a/qemu/hw/arm/flipper/flipper_zero.c
++++ b/qemu/hw/arm/flipper/flipper_zero.c
+@@ -2626,6 +2626,27 @@ static int64_t flipper_nfc_cpu_ns(void *opaque)
+     return wb55_cpu_ran_ns();
+ }
+ 
++/* A firmware that has TIM2 take the time of each pause: PA2 is the input
++ * of its third channel then, and the channel is on. */
++static bool flipper_nfc_v_captures(void *opaque)
++{
++    FlipperZeroState *s = opaque;
++    const uint32_t *tim = s->soc.tim2.regs;
++
++    return ((s->soc.gpio[0].moder >> 4) & 3) == 2 &&
++           ((s->soc.gpio[0].afrl >> 8) & 15) == 1 &&
++           (tim[0x20 / 4] & (1u << 8)) && (tim[0] & 1);
++}
++
++static void flipper_nfc_v_edge(void *opaque, bool level, int64_t when)
++{
++    FlipperZeroState *s = opaque;
++
++    if (flipper_nfc_v_captures(s)) {
++        wb55_tim_input(&s->soc.tim2, 2, level, when);
++    }
++}
++
+ /* the firmware's digital_signal is at it: TIM2's update drives the DMA */
+ static bool flipper_nfc_v_sending(void *opaque)
+ {
+@@ -2892,6 +2913,8 @@ static void flipper_zero_init(MachineState *machine)
+     s->nfc->cpu_asleep = flipper_nfc_cpu_asleep;
+     s->nfc->cpu_ns = flipper_nfc_cpu_ns;
+     s->nfc->v_sending = flipper_nfc_v_sending;
++    s->nfc->v_captures = flipper_nfc_v_captures;
++    s->nfc->v_edge = flipper_nfc_v_edge;
+     s->nfc->v_opaque = s;
+     s->nfc->port = &s->soc.spi[0];
+     soc_out(s, 'E', 4, qdev_get_gpio_in_named(dev, SSI_GPIO_CS, 0));
+diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
+index 8a06ff4..6c55260 100644
+--- a/qemu/hw/arm/flipper/st25r3916.c
++++ b/qemu/hw/arm/flipper/st25r3916.c
+@@ -1595,6 +1595,9 @@ static void st25_transmit(St25r3916State *s, uint8_t cmd)
+     char tech = st25_tech(s);
+     bool raw = s->rega[REG_ISO14443A] & A_NO_TX_PAR;
+ 
++    if (st25_target(s) && s->rd_waiting) {
++        s->rd_began = now;              /* told to send: for the record */
++    }
+     st25_stop_air(s);
+     timer_del(s->nrt_timer);
+     if (!tech) {
+@@ -2147,6 +2150,7 @@ static void st25_rd_send(St25r3916State *s, const uint8_t *cmd, int n)
+     st25_rd_asked(s, frame, (n + 2) * 8, NULL);
+     s->rd_ans_bits = -1;
+     s->rd_waiting = true;
++    s->rd_end = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+     st25_raise(s, I_RXS);
+     st25_raise(s, I_RXE);
+     timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_ANSWER_NS);
+@@ -2166,6 +2170,12 @@ static void st25_rd_answer(St25r3916State *s)
+         s->rd_ans_bits = nfc_air_split(s->tx, s->ntx, s->rd_ans, s->rd_par);
+     }
+     st25_rd_recorded(s, true);
++    /* from the end of the reader's frame until the firmware told the chip
++     * to send, or until the first edge of what it sends by the pin */
++    st25_rec_note(s, "flipper took %" PRId64 " ns",
++                  (s->rd_began ? s->rd_began :
++                   qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) - s->rd_end);
++    s->rd_began = 0;
+     s->rd_waiting = false;
+     timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_GAP_NS);
+ }
+@@ -2421,6 +2431,7 @@ static void st25_tm_answer(St25r3916State *s)
+     } else if (n > 0) {
+         s->ntx = n;
+         s->tm = v;                      /* (type A's have a parity to take) */
++        s->rd_began = start;
+         st25_rd_answer(s);              /* this answers the machine's reader */
+     }
+     s->tm_n = 0;
+@@ -2443,6 +2454,7 @@ static void st25_tm_end(St25r3916State *s)
+         s->v_level = false;
+     }
+     s->v_n = s->v_at = 0;
++    s->v_clock = false;
+     st25_update_irq(s);                 /* the pin is the interrupts' again */
+ }
+ 
+@@ -2513,14 +2525,45 @@ static void st25_tm_idle(void *opaque)
+ #define V_STUCK_NS   (500 * SCALE_MS)   /* a firmware that takes nothing: on */
+ #define V_ARM_NS     (50 * SCALE_MS)    /* the firmware may not listen yet */
+ 
+-static void st25_v_level(St25r3916State *s, bool level)
++static void st25_v_level(St25r3916State *s, bool level, int64_t when)
+ {
+     if (level != s->v_level) {
+         s->v_level = level;
++        if (s->v_edge) {
++            s->v_edge(s->v_opaque, level, when);
++        }
+         qemu_set_irq(s->irq, level);
+     }
+ }
+ 
++/* each slot in its time: whoever takes the time of an edge has it to the
++ * nanosecond, and nobody is waited for */
++static void st25_v_by_clock(St25r3916State *s, int64_t now)
++{
++    while (s->v_at < s->v_n * 8) {
++        int64_t t = s->v_t0 + muldiv64((uint64_t)s->v_at * 128,
++                                       NANOSECONDS_PER_SECOND, 13560000);
++        bool pause = (s->v_code[s->v_at / 8] >> (s->v_at % 8)) & 1;
++
++        if (now < t) {
++            timer_mod(s->v_timer, t);
++            return;
++        }
++        if (pause) {
++            s->rd_end = t + BIT_NS;     /* (the last one is the frame's end) */
++        }
++        /* the next slot first: a CPU that this edge wakes runs no further
++         * than the next timer that it knows of */
++        s->v_at++;
++        timer_mod(s->v_timer, s->v_t0 + muldiv64((uint64_t)s->v_at * 128,
++                                       NANOSECONDS_PER_SECOND, 13560000));
++        st25_v_level(s, pause, t);
++    }
++    s->v_clock = false;
++    s->v_n = s->v_at = 0;
++    timer_mod(s->rd_timer, now + RD_LINK_ANSWER_NS);
++}
++
+ static void st25_v_play(void *opaque)
+ {
+     St25r3916State *s = opaque;
+@@ -2530,6 +2573,14 @@ static void st25_v_play(void *opaque)
+         s->v_n = s->v_at = 0;
+         return;
+     }
++    if (s->v_at == 0 && !s->v_clock && s->v_captures(s->v_opaque)) {
++        s->v_clock = true;
++        s->v_t0 = now;
++    }
++    if (s->v_clock) {
++        st25_v_by_clock(s, now);
++        return;
++    }
+     if (s->v_at == 0 && !s->v_armed(s->v_opaque)) {
+         /* nobody samples yet: the firmware is still at its last answer */
+         if (now < s->v_until) {
+@@ -2560,7 +2611,7 @@ static void st25_v_play(void *opaque)
+                 }
+             }
+         }
+-        st25_v_level(s, (s->v_code[s->v_at / 8] >> (s->v_at % 8)) & 1);
++        st25_v_level(s, (s->v_code[s->v_at / 8] >> (s->v_at % 8)) & 1, now);
+         s->v_request(s->v_opaque, V_REQ_SAMPLE);
+         s->v_at++;
+         if (s->v_at % 8 == 0) {
+@@ -2569,7 +2620,7 @@ static void st25_v_play(void *opaque)
+             s->v_ran = s->cpu_ns(s->v_opaque);
+         }
+     }
+-    st25_v_level(s, false);
++    st25_v_level(s, false, now);
+     s->v_n = s->v_at = 0;
+     /* the frame is out: the firmware's answer, or none in its time */
+     timer_mod(s->rd_timer, now + RD_LINK_ANSWER_NS);
+@@ -2591,10 +2642,13 @@ static void st25_v_frame(St25r3916State *s, const uint8_t *d, int n)
+     s->v_code[k++] = 0x04;
+     s->v_n = k;
+     s->v_at = 0;
++    s->v_clock = false;
+     s->v_next = 0;
+     s->tm_n = 0;                        /* (what it sent before is over) */
+     s->v_until = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + V_ARM_NS;
+-    st25_v_play(s);
++    /* from a timer: what comes over the link comes in the middle of what the
++     * CPU runs, and the clock says when that began */
++    timer_mod(s->v_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + SCALE_US);
+ }
+ 
+ /* ----------------------------------------------- a reader on the link */
+@@ -2611,7 +2665,7 @@ static void st25_link_rd_end(St25r3916State *s)
+         return;
+     }
+     timer_del(s->rd_timer);
+-    s->rd_waiting = false;
++    s->rd_waiting = s->rd_ends = false;
+     s->rd_ans_bits = -1;
+     g_free(s->rd_prog);
+     s->rd_prog = NULL;
+@@ -2623,6 +2677,17 @@ static void st25_link_rd_timer(St25r3916State *s)
+ {
+     g_autoptr(GString) line = g_string_new(NULL);
+ 
++    if (s->rd_ends) {
++        s->rd_ends = false;
++        s->rd_end = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++        timer_mod(s->rd_timer, s->rd_end + RD_LINK_ANSWER_NS);
++        st25_raise(s, I_RXS);
++        if (!s->rd_odd) {
++            st25_raise(s, 2, 0x40);     /* I_par */
++        }
++        st25_raise(s, I_RXE);
++        return;
++    }
+     if (s->rd_waiting || s->rd_ans_bits <= 0) {
+         st25_rd_recorded(s, false);
+         s->rd_waiting = false;
+@@ -2776,12 +2841,11 @@ static void st25_link_reader(St25r3916State *s, char *line)
+     st25_fifo_frame(s, data, nbits);
+     s->rd_ans_bits = -1;
+     s->rd_waiting = true;
+-    st25_raise(s, I_RXS);
+-    if (!odd) {
+-        st25_raise(s, 2, 0x40);         /* I_par */
+-    }
+-    st25_raise(s, I_RXE);
+-    timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_LINK_ANSWER_NS);
++    /* it ends when a timer says so: the program on the link comes between
++     * two instants of the CPU, and an answer is timed to the nanosecond */
++    s->rd_ends = true;
++    s->rd_odd = odd;
++    timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + SCALE_US);
+ }
+ 
+ /* the reader's program, one step per timer tick */
+@@ -3031,14 +3095,16 @@ static void st25_pause_timer(void *opaque)
+ {
+     St25r3916State *s = opaque;
+     int at = s->pause_at / 2;
++    bool level = !(s->pause_at % 2);
++    int64_t when;
+ 
+     if (at >= (int)s->pauses->len) {
+         return;
+     }
+-    s->v_level = !(s->pause_at % 2);
+-    if (s->tm) {
+-        qemu_set_irq(s->irq, s->v_level && s->fault != FAULT_MUTE);
+-    }
++    when = s->ask_start + fc_ns(g_array_index(s->pauses, int, at) +
++                                s->pause_at % 2 * 128);
++    /* the next edge first: a CPU that this one wakes runs no further than the
++     * next timer that it knows of */
+     s->pause_at++;
+     at = s->pause_at / 2;
+     if (at < (int)s->pauses->len) {
+@@ -3046,6 +3112,11 @@ static void st25_pause_timer(void *opaque)
+ 
+         timer_mod(s->pause_timer, s->ask_start + fc_ns(cycles));
+     }
++    if (s->tm && s->fault != FAULT_MUTE) {
++        st25_v_level(s, level, when);
++    } else {
++        s->v_level = level;
++    }
+ }
+ 
+ static void st25_ask_question(St25r3916State *s, const St25Line *l, int64_t now)

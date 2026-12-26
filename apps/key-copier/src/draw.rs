@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Line, Weight, drawing};
+use oxiflipper_design::{Align, Area, Canvas, Ink, Line, Weight};
 use oxiflipper_qr::{Code, Level, Mode};
 
 use crate::key::Key;
 use crate::outline::{self, BASE};
 use crate::words::Words;
-
-const OK: Drawing = drawing!(".###." "#####" "#####" "#####" ".###.");
 
 /// How tall a digit is.
 const DIGIT: i32 = 7;
@@ -49,7 +47,8 @@ pub fn measure(key: &Key, selected: usize, refused_by: Option<usize>, words: &Wo
     } else {
         canvas.write(format.name, 1, 1, Align::Left, Weight::Bold);
         canvas.write(words.save, right, 1, Align::Right, Weight::Regular);
-        canvas.draw(&OK, right - Weight::Regular.width(words.save) - 3 - OK.width(), 2);
+        let ok = oxiflipper_design::Key::Ok.mark();
+        canvas.draw(ok, right - Weight::Regular.width(words.save) - 3 - ok.width(), 2);
     }
 }
 

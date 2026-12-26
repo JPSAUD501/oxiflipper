@@ -122,7 +122,6 @@ pub fn choose(choice: Choice) {
 }
 
 /// The battery does not charge until this is dropped. The charger is a source of noise for a radio.
-#[expect(dead_code, reason = "no radio has a driver yet")]
 pub fn pause_charging() -> Held {
     let held = NO_CHARGING.hold();
     ASKED.signal(());
@@ -169,6 +168,8 @@ pub async fn run(bus: &'static Bus) {
         let pause = match five_volts::state() {
             _ if keeper.is_unsure => 50,
             Supply::FromBattery => 500,
+            // The battery takes over when the cable goes, and whoever they feed waits for that.
+            Supply::FromCable if !five_volts::is_done() => 500,
             _ if keeper.is_counting => 1000,
             _ => 2000,
         };
@@ -236,7 +237,7 @@ impl Keeper {
         self.is_unsure = !five_volts::is_done();
         let state = charger(bus).await.inspect_err(|_| {
             if self.is_unsure {
-                five_volts::look(None);
+                five_volts::look(None, None);
             }
         })?;
         if self.faults != Some(state.faults) {
@@ -295,12 +296,13 @@ impl Keeper {
             return Ok(false);
         }
         let before = five_volts::state();
-        let told = five_volts::look(Some(Seen {
+        let seen = Seen {
             feeds: state.has_five_volts,
             has_cable: state.has_cable(),
             has_fault: state.faults.five_volts(),
             millivolts: state.battery,
-        }));
+        };
+        let told = five_volts::look(Some(seen), state.cable);
         match told {
             None => {}
             Some(Do::Stop) => change(bus, Change::five_volts(false)).await?,

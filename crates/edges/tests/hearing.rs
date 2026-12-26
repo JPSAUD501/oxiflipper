@@ -126,13 +126,33 @@ fn nothing_is_made_of_what_was_before_a_loss_and_what_came_after() {
     edges.rose.space()[0] = 100;
     edges.rose.came(1);
     assert_eq!(edges.next(200), None);
-    edges.lose();
+    edges.lose(300);
     edges.fell.space()[0] = 5000;
     edges.fell.came(1);
     assert_eq!(edges.next(6000), None);
     edges.rose.space()[0] = 7000;
     edges.rose.came(1);
     assert_eq!(edges.next(8000), Some(Pulse::low(2000)));
+}
+
+#[test]
+fn whoever_waits_for_a_silence_after_a_loss_gets_one_also_when_nothing_moves() {
+    let mut edges = Edges::new();
+    assert!(!edges.is_silence(400_000, 150_000), "nothing was heard yet that could be over");
+    edges.rose.space()[0] = 400_000;
+    edges.rose.came(1);
+    assert_eq!(edges.next(400_100), None);
+    // The rest of that signal is gone, with its last edge.
+    edges.lose(500_000);
+    assert!(!edges.is_silence(649_999, 150_000));
+    assert!(edges.is_silence(650_000, 150_000));
+    assert!(!edges.is_silence(900_000, 150_000), "it was said");
+    edges.rose.space()[0] = 1_000_000;
+    edges.rose.came(1);
+    edges.fell.space()[0] = 1_009_000;
+    edges.fell.came(1);
+    assert_eq!(edges.next(1_010_000), Some(Pulse::high(9000)), "and the next signal is whole");
+    assert!(edges.is_silence(1_159_000, 150_000));
 }
 
 #[test]
@@ -167,9 +187,11 @@ fn what_upstream_recorded_is_heard_as_it_was() {
         found.extend(edges.next(now.wrapping_add(1)).and_then(|pulse| decoder.feed(pulse)));
         found.extend(decoder.silence());
         let mut names: Vec<&str> = case.all("message").map(|text| text.split(' ').next().unwrap_or_default()).collect();
-        if case.name() == "SIRC20 0x1FFF 0x7F, held" {
-            // Only 6.6 ms are between these codes, and upstream wants 9 to hear one end. We hear them all.
-            names = vec![names[0]; 3];
+        // Upstream wants a longer silence than there is between these codes, and hears only the last. We hear them all.
+        match case.name() {
+            "SIRC20 0x1FFF 0x7F, held" | "audio 578 Vol_up" => names = vec![names[0]; 3],
+            "audio 421 Play" => names = vec![names[0]; 2],
+            _ => {}
         }
         assert_eq!(found.len(), names.len(), "{}", case.name());
         for (found, name) in found.iter().zip(names) {

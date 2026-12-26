@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_nfc::{Ask, Dialog, Frame, Question, Told};
+use oxiflipper_nfc::{Ask, Dialog, Frame, Question, Told, Trouble};
 
 use crate::command::{
     ADDRESSED, FAST, HAS_APPLICATION, HAS_DSFID, HAS_IC, HAS_LONG_NUMBERS, HAS_MEMORY, INFO, LONG, READ, SECURITY,
@@ -20,6 +20,10 @@ const SECURITIES: u16 = 32;
 /// Not every tag says how much memory it has. Then all blocks are asked for until there is no more. A block that the tag
 /// does not give is missing, and the reading goes on: [`Card::missing`] says which ones those are, also when the tag left
 /// halfway.
+///
+/// Nothing in the card says that its locks are not known. A tag may never have heard of that question, and then the reading
+/// ends well. For that it has to be there after it said nothing. One that left has no end that is good, and neither has one
+/// whose answer did not come through.
 #[derive(Debug)]
 pub struct Reading<'a> {
     card: &'a mut Card,
@@ -27,6 +31,10 @@ pub struct Reading<'a> {
     tries: u8,
     /// It was turned off and on again since it last said something.
     has_woken: bool,
+    /// It said something after the last question that it did not answer.
+    is_there: bool,
+    /// It has an answer to what is asked now, and that was damaged.
+    is_damaged: bool,
     knows_locks: bool,
 }
 
@@ -45,7 +53,15 @@ enum Stage {
 
 impl<'a> Reading<'a> {
     pub fn new(card: &'a mut Card) -> Self {
-        Self { card, stage: Stage::Start, tries: 0, has_woken: false, knows_locks: false }
+        Self {
+            card,
+            stage: Stage::Start,
+            tries: 0,
+            has_woken: false,
+            is_there: false,
+            is_damaged: false,
+            knows_locks: false,
+        }
     }
 
     pub fn card(&self) -> &Card {
@@ -159,6 +175,7 @@ impl<'a> Reading<'a> {
     /// Goes on without what was asked.
     fn give_up(&mut self) {
         self.tries = 0;
+        self.is_damaged = false;
         self.stage = match self.stage {
             Stage::Info => Stage::LongInfo,
             Stage::LongInfo => Stage::Probe(0),
@@ -177,7 +194,12 @@ impl<'a> Reading<'a> {
 
     /// Whether the tag has to answer this one, so that its silence means that something is wrong.
     fn needs_answer(&self) -> bool {
-        matches!(self.stage, Stage::Block(_) | Stage::Probe(_))
+        matches!(self.stage, Stage::Block(_) | Stage::Probe(_)) || self.has_locks()
+    }
+
+    /// Whether the tag can tell its locks, and did not tell these.
+    fn has_locks(&self) -> bool {
+        matches!(self.stage, Stage::Security(at) if at > 0 || self.is_damaged)
     }
 }
 
@@ -189,6 +211,7 @@ impl<I: Named> Dialog<I> for Reading<'_> {
             self.stage = Stage::Info;
         }
         self.tries = 0;
+        self.is_there = true;
     }
 
     fn ask(&mut self, question: &mut Frame) -> Ask {
@@ -197,10 +220,14 @@ impl<I: Named> Dialog<I> for Reading<'_> {
                 self.has_woken = true;
                 return Ask::Wake { turns_off: true };
             }
+            if self.has_locks() {
+                return Ask::Fail(if self.is_damaged { Trouble::Damaged } else { Trouble::Silent });
+            }
             self.give_up();
         }
         let uid = self.card.uid;
         match self.stage {
+            Stage::Over if !self.is_there => return Ask::Wake { turns_off: false },
             Stage::Start | Stage::Over => return Ask::Over,
             Stage::Info => ask(question, uid, INFO, None),
             Stage::LongInfo => {
@@ -228,8 +255,10 @@ impl<I: Named> Dialog<I> for Reading<'_> {
             _ => None,
         };
         self.has_woken &= answer.is_none();
+        self.is_there = answer.is_some();
+        self.is_damaged |= matches!(told, Told::Raw(_) | Told::Broken);
         match answer {
-            Some(Ok(data)) if self.told_data(data) => self.tries = 0,
+            Some(Ok(data)) if self.told_data(data) => (self.tries, self.is_damaged) = (0, false),
             Some(Err(_)) => self.give_up(),
             _ => self.tries += 1,
         }

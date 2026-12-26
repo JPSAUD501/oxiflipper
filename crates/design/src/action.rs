@@ -15,7 +15,7 @@ pub const ROW: i32 = 11;
 const STEPS: u32 = 6;
 
 /// A dot is a press.
-const PRESS: Drawing = drawing!(
+pub(crate) const PRESS: Drawing = drawing!(
     ".###."
     "#####"
     "#####"

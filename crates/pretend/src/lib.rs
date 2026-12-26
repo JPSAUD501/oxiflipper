@@ -22,6 +22,8 @@
 
 #![forbid(unsafe_code)]
 
+use critical_section as _;
+
 mod air;
 mod cable;
 mod card;
@@ -72,17 +74,17 @@ pub struct Device {
 
 impl Device {
     pub fn new() -> Self {
-        let clock = Clock::new();
+        let (clock, random) = (Clock::new(), Random::new());
         Self {
             card: Card::new(),
             ear: Ear::new(),
             emitter: Emitter::new(clock.clone()),
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),
-            near: Near::new(clock.clone()),
+            near: Near::new(clock.clone(), random.clone()),
             radio: Radio::new(clock.clone()),
             store: Store::new(),
-            random: Random::new(),
+            random,
             person: Person::new(),
             battery: Battery::new(),
             cable: Cable::new(),

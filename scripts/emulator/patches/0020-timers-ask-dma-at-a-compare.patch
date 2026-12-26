@@ -1,0 +1,113 @@
+TIM: a compare asks DMA too.
+
+A compare set its flag and could ask for an interrupt. With CCxDE it also asks DMA at the moment of the match, as patch 7
+has it for a capture. ST describes both in the same way, and nobody has seen it on this chip. So a firmware can have a pin
+changed or looked at so many microseconds after another change, whatever its core is at, which is how ours asks a key of
+1-Wire. Upstream has nothing that does, and nothing changes for it.
+
+In one-pulse mode a match just before the end is one too. The model forgot it when it came to look only after the end.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_tim.c b/qemu/hw/arm/flipper/stm32wb55_tim.c
+--- a/qemu/hw/arm/flipper/stm32wb55_tim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_tim.c
+@@ -259,6 +259,55 @@
+ }
+ 
+ /*
++ * The output-compare matches in the ticks after t0, up to t1: their flags,
++ * and their DMA requests, one after the other as they come.
++ */
++static void tim_compares(WB55TimState *s, uint64_t t0, uint64_t t1,
++                         uint64_t period)
++{
++    uint64_t asked[4];
++
++    if (REG(s, R_CR1) & CR1_OPM) {          /* one pulse has no next period */
++        t1 = MIN(t1, (t0 / period) * period + period - 1);
++    }
++    for (int ch = 0; ch < 4; ch++) {
++        asked[ch] = UINT64_MAX;
++    }
++    for (int ch = 0; ch < 4; ch++) {
++        uint64_t ccr = REG(s, R_CCR1 + 4 * ch);
++        uint64_t first;
++
++        if (!cc_is_output(s, ch) || ccr > period - 1) {
++            continue;
++        }
++        /* first tick > t0 at which the counter equals ccr */
++        first = (t0 / period) * period + ccr;
++        if (first <= t0) {
++            first += period;
++        }
++        if (first <= t1) {
++            REG(s, R_SR) |= 1u << (ch + 1);
++            if (REG(s, R_DIER) & DIER_CCDE(ch)) {
++                asked[ch] = first;
++            }
++        }
++    }
++    for (int left = 4; left > 0; left--) {
++        int ch = 0;
++
++        for (int other = 1; other < 4; other++) {
++            ch = asked[other] < asked[ch] ? other : ch;
++        }
++        if (asked[ch] == UINT64_MAX) {
++            return;
++        }
++        asked[ch] = UINT64_MAX;
++        qemu_set_irq(s->dma_cc[ch], 1);     /* an event: see wb55_dma_set_pulse */
++        qemu_set_irq(s->dma_cc[ch], 0);
++    }
++}
++
++/*
+  * Bring the event flags up to date with virtual time: every update
+  * (overflow) and output-compare match between checked_ns and now.
+  */
+@@ -273,6 +322,8 @@
+     }
+     t0 = s->cnt_base + tim_ticks(s, s->checked_ns);
+     t1 = s->cnt_base + tim_ticks(s, now);
++    s->checked_ns = now;                    /* (a DMA below looks here again) */
++    tim_compares(s, t0, t1, period);
+     if (t1 / uev > t0 / uev) {              /* an update event at least */
+         if (!(REG(s, R_CR1) & CR1_UDIS)) {
+             REG(s, R_SR) |= SR_UIF;
+@@ -281,26 +332,8 @@
+             REG(s, R_CR1) &= ~CR1_CEN;
+             s->running = false;
+             tim_rebase(s, 0, now);
+-            return;
+-        }
+-    }
+-    for (int ch = 0; ch < 4; ch++) {
+-        uint64_t ccr = REG(s, R_CCR1 + 4 * ch);
+-        uint64_t first;
+-
+-        if (!cc_is_output(s, ch) || ccr > period - 1) {
+-            continue;
+-        }
+-        /* first tick > t0 at which the counter equals ccr */
+-        first = (t0 / period) * period + ccr;
+-        if (first <= t0) {
+-            first += period;
+-        }
+-        if (first <= t1) {
+-            REG(s, R_SR) |= 1u << (ch + 1);
+         }
+     }
+-    s->checked_ns = now;
+ }
+ 
+ /* arm the QEMU timer for the next event that raises an interrupt */
+@@ -322,7 +355,7 @@
+     for (int ch = 0; ch < 4; ch++) {
+         uint64_t ccr = REG(s, R_CCR1 + 4 * ch), n;
+ 
+-        if (!(dier & (1u << (ch + 1))) || !cc_is_output(s, ch) ||
++        if (!(dier & (1u << (ch + 1) | DIER_CCDE(ch))) || !cc_is_output(s, ch) ||
+             ccr > period - 1) {
+             continue;
+         }

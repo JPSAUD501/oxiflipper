@@ -34,6 +34,8 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "no role is on the cable yet")]
+mod placed;
 mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
 mod ports;
@@ -56,8 +58,10 @@ mod strip;
 mod time;
 mod trial;
 mod turns;
+mod urgent;
 #[expect(dead_code, reason = "no command line, script, security key or disk yet")]
 mod usb;
+mod voice;
 mod watch;
 
 use board::Board;
@@ -114,6 +118,7 @@ fn start() -> SCB {
 #[inline(never)]
 fn take_apart() -> (Parts, SCB) {
     let Board { shared, identity, display, keys, card, mailbox, services, mut memory_protection, .. } = Board::take();
+    radios::rest(&mut *defmt::unwrap!(shared.bench.try_take()));
     let mut core = services.core;
     crash::protect(&mut memory_protection);
     crash::look_back();

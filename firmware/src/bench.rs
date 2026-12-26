@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the radios and most of the header work with. One job has all of it at a time, and each driver in that job borrows
-//! only the parts that it needs, by their fields. So two that want the same part do not compile together, and two that
-//! share nothing can work at once. Who needs what is in docs/architecture/hardware.md.
+//! What the radios work with. One job has all of it at a time, and each driver in that job borrows only the parts that it
+//! needs, by their fields. So two that want the same part do not compile together, and two that share nothing can work at
+//! once. The pins of the header are apart, in `shared.rs`, and what does more with them than a level needs this too: who
+//! needs what is in docs/architecture/hardware.md.
 
-#![expect(dead_code, reason = "no radio has a driver yet")]
+#![allow(dead_code, reason = "no radio has a driver yet")]
 
 use embassy_stm32::{
     Peri,
     gpio::{Level, Output, Pin},
     interrupt::typelevel as vector,
-    pac::{self, vrefbuf::vals::Hiz},
+    pac,
     peripherals::*,
 };
 
 use crate::{
     interrupts::Direct,
     turns::{Rest, close, hold, reset, stop},
+    urgent::Urgent,
 };
 
 pub struct Bench {
@@ -72,26 +74,8 @@ pub struct Bench {
     pub line_14: Peri<'static, EXTI14>,
     pub line_14_interrupt: Direct<vector::EXTI15_10>,
 
-    pub header: Header,
-}
-
-/// The pins that a person can reach, by the names that are printed on the device, and what only they have. The four with
-/// serial ports have turns of their own, in `shared.rs`. A6, B3 and C3 have no interrupt, because their lines are the
-/// keys', and the one of A7 is with RX.
-pub struct Header {
-    pub a7: Peri<'static, PA7>,
-    pub a6: Peri<'static, PA6>,
-    pub a4: Peri<'static, PA4>,
-    pub line_4: Peri<'static, EXTI4>,
-    pub b3: Peri<'static, PB3>,
-    pub b2: Peri<'static, PB2>,
-    pub c3: Peri<'static, PC3>,
-
-    /// Makes the pulses on A4.
-    pub low_power_timer_2: Peri<'static, LPTIM2>,
-    pub converter: Peri<'static, ADC1>,
-    /// The voltage that the converter compares with.
-    pub reference: Peri<'static, VREFBUF>,
+    /// What cannot wait for a task runs in an interrupt of its own.
+    pub urgent: Urgent,
 }
 
 impl Rest for Bench {
@@ -105,8 +89,8 @@ impl Rest for Bench {
         reset(&mut self.timer_17);
         reset(&mut self.spi);
         pac::COMP1.csr().write_value(Default::default());
-        // The ones with a pin, and the one of the comparator.
-        close([2, 4, 14, 20]);
+        // The two with a pin, and the one of the comparator.
+        close([2, 14, 20]);
 
         self.infrared_out.rest();
         self.rfid_out.rest();
@@ -114,13 +98,6 @@ impl Rest for Bench {
         self.subghz_antenna.set_low();
         self.nfc_select.set_high();
         hold(self.nfc_or_rfid.reborrow(), Level::High);
-
-        reset(&mut self.header.low_power_timer_2);
-        reset(&mut self.header.converter);
-        pac::VREFBUF.csr().write(|w| {
-            w.set_envr(false);
-            w.set_hiz(Hiz::HighZ);
-        });
     }
 }
 

@@ -12,6 +12,8 @@ pub struct Queue {
     /// How many entries there were in all, without the one at rest, and how many DMA took, with it. They go around.
     written: u32,
     taken: u32,
+    /// How many of them are over, and were told by [`over`](Self::over).
+    over: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,7 +28,7 @@ pub enum Progress {
 impl Queue {
     /// `ahead` is [`Plan::ahead`](crate::Plan::ahead).
     pub const fn new(length: u32, ahead: u32) -> Self {
-        Self { length, ahead, written: 0, taken: 0 }
+        Self { length, ahead, written: 0, taken: 0, over: 0 }
     }
 
     /// DMA has this many to go until it is around.
@@ -36,10 +38,32 @@ impl Queue {
         let steps = (place + self.length - self.taken % self.length) % self.length;
         self.taken += steps;
         // A signal can go on for days, and only the difference counts.
-        if self.taken >= self.length && self.written >= self.length {
+        if self.over >= self.length {
             self.taken -= self.length;
             self.written -= self.length;
+            self.over -= self.length;
         }
+    }
+
+    /// Where the time of the next entry is that the timer is done with, if nobody asked for that one yet. It is still
+    /// there until more is written.
+    pub const fn over(&mut self) -> Option<usize> {
+        if self.over >= self.written || self.over + self.ahead + 1 >= self.taken {
+            return None;
+        }
+        let place = self.over % self.length;
+        self.over += 1;
+        Some(place as usize)
+    }
+
+    /// Where the time of the entry is that comes after those, which is the one that the timer has now. None is there when it
+    /// has the entry at rest.
+    pub const fn out(&self) -> Option<usize> {
+        if self.over < self.written { Some((self.over % self.length) as usize) } else { None }
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.written == 0
     }
 
     /// How many more entries fit.

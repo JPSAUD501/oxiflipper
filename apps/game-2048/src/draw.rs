@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, drawing};
+use oxiflipper_design::{Align, Area, Canvas, Font, Ink, LINE, Line, Weight, drawing};
 
 use crate::{
     game::{Game, SIDE},
@@ -12,7 +12,7 @@ const STEP: i32 = 16;
 const BOARD: i32 = STEP * SIDE as i32 - 1;
 
 /// Three digits have to fit in a tile, and those of the design system do not.
-const DIGITS: [(char, Drawing); 7] = [
+const DIGITS: Font = Font::new(&[
     ('1', drawing!(".#" "##" ".#" ".#" ".#" ".#" ".#")),
     ('2', drawing!(".##." "#..#" "...#" "..#." ".#.." "#..." "####")),
     ('3', drawing!("###." "...#" "...#" ".##." "...#" "...#" "###.")),
@@ -20,7 +20,7 @@ const DIGITS: [(char, Drawing); 7] = [
     ('6', drawing!(".##." "#..." "#..." "###." "#..#" "#..#" ".##.")),
     ('8', drawing!(".##." "#..#" "#..#" ".##." "#..#" "#..#" ".##.")),
     ('k', drawing!("#..." "#..." "#..#" "#.#." "##.." "#.#." "#..#")),
-];
+]);
 
 /// `newest` is the place of the tile that has just come, which is dark.
 pub fn draw(game: &Game, newest: Option<usize>, words: &Words, canvas: &mut Canvas<'_>) {
@@ -69,10 +69,5 @@ fn draw_tile(count: u32, canvas: &mut Canvas<'_>) {
     if text.count() < 3 {
         return canvas.write(text.as_str(), middle, 4, Align::Center, Weight::Bold);
     }
-    let digits = || text.as_str().chars().filter_map(|digit| DIGITS.iter().find(|(name, _)| *name == digit));
-    let mut x = middle - (digits().map(|(_, digit)| digit.width() + 1).sum::<i32>() - 1) / 2;
-    for (_, digit) in digits() {
-        canvas.draw(digit, x, 4);
-        x += digit.width() + 1;
-    }
+    canvas.write_with(&DIGITS, text.as_str(), middle, 4, Align::Center);
 }

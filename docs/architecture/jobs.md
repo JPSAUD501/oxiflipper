@@ -32,6 +32,17 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 **A link can last longer than a job.** With [`Computer`](../../crates/ports/src/computer.rs) there is a new job for nearly every key of the person, and a computer needs seconds to accept a keyboard. So this port does not rest at once when what holds it is dropped. What is down comes up after 50 ms, which leaves time for the next job to keep it down, and the cable and the radio are given back after 5 seconds. Both times are starting points. A job that ends lets go of what it pressed itself. What the person holds on purpose, such as Shift or a drag, comes up with those 50 ms when no other job asks for it.
 
+**Only one thing runs outside of the tasks: the device as a card.** Its reader wants the answer within 86 µs, and a task that draws keeps the others waiting for milliseconds. So `Near::act` lends the work, which is one future, to [`Urgent`](../../firmware/src/urgent.rs), and that polls it in an interrupt that stands above every driver and every task. The job still waits in its task, and to whoever writes one it is a call like any other. The rest of the ports knows of one thread, and stays that way. This is why it holds, by the types and not by care:
+
+- **What goes there is `Send`,** the card as well: `act` takes a `dyn Card + Send`. A `Cell`, a `RefCell` or a `&dyn Clock` in a card does not compile. What a card shares with its screen is an atomic number, or a channel or a cell with a lock of `embassy-sync`.
+- **Nobody else has it meanwhile.** The future is borrowed for as long as the wait lasts, and the chip and the wires with it. The job can look at what the card left for it, and touches nothing of the card itself.
+- **Who lends takes back.** The guard of the loan is not `Send`, so the wait cannot move to another executor. It is dropped by a task, and every task is less urgent than the interrupt, so no poll is halfway then. It turns the interrupt off first, and only then does the task drop the work, which puts the chip to rest. Without a heap, a future that is waited for cannot be leaked either.
+- **There is one.** The right to it is a part of the bench, so a second one waits for its turn. Nothing keeps the first waiting but the interrupts of the signals.
+
+**Nothing in that interrupt waits for a port.** Random numbers come the other way: the task that waits asks the port for the next one before the card needs it, and it is in a queue when a reader chooses the card or its field goes. A card that is chosen more often than that goes on from the last one until the next is there.
+
+What a card does keeps the drivers waiting too, for as long as [measured](hardware.md#the-nfc-chip). So it answers from memory, and leaves the log, the picture and the file to the task.
+
 ## The card
 
 **One task has the card, and jobs leave questions on a desk.** The calls of `crates/storage` borrow the storage and the buffer until they end, which cannot cross a `dyn` without a heap. So `serve` borrows the storage from whoever has it, for one question at a time, and each one who asks has a `Desk`, with room for one question and one block of 512 bytes. It costs a copy of each block. For that, a job, a program on the link and a script can have files at the same time, and they take turns by the question. Who saves has the card until the file is whole or given up, as `crates/storage` can only save one at a time. Nothing limits how long that is. So only what is at hand is saved like this. What comes slowly, such as an upload or what a script writes, goes to a file of its own, and `Files::replace` puts it in its place at the end.
@@ -46,7 +57,7 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 **A path cannot leave its folder.** A `Path` is made of the folder of the area, which is a constant, and of a rest that is checked: no `..`, nothing empty, and nothing that is too long.
 
-**Settings are not on the card.** `Settings` keeps them in a store of the device, so that taking the card out changes nothing about how it behaves. That store is not written yet.
+**Settings are not on the card.** `Settings` keeps them in a store of the device, so that taking the card out changes nothing about how it behaves. That store is [in the flash](update.md#the-store), and no setting is kept there yet.
 
 ## What it costs in RAM
 

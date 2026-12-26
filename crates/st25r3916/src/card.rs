@@ -6,11 +6,11 @@ use embedded_hal::spi::SpiDevice;
 use oxiflipper_nfc::a::{Identity, Uid};
 use oxiflipper_nfc::{Card, Cycles, Frame, Reply};
 
-use crate::bus::Bus;
+use crate::bus::{Bus, Waiting};
 use crate::load::Coding;
 use crate::registers::{Command, Interrupts, Register, display, operation, passive_target, timers};
 use crate::settings::Settings;
-use crate::{Fault, Job, Line, Load, Moment, Radio, Wires, v};
+use crate::{Event, Fault, Job, Line, Load, Moment, Radio, Wires, v};
 
 /// Longer than any answer takes. 256 bytes of type A take 22 ms.
 const LONGEST: Cycles = Cycles::millis(30);
@@ -22,6 +22,11 @@ const MASK: u8 = 2;
 /// The first moment for an answer of type A when the last bit of the question was a one, and the time to the next one.
 const FIRST_ANSWER: Cycles = Cycles(1236);
 const NEXT_ANSWER: u32 = 128;
+
+/// How many bytes of an answer of type A are in the FIFO before the chip is told to send it. The first moment for that comes
+/// before a long one is there, and then these take 340 microseconds on the air, more than the rest needs on the SPI. ST's
+/// library fills the FIFO while the chip sends, too.
+const HEAD: usize = 4;
 
 /// How long an ISO15693 reader is silent before the driver looks whether its field is still there.
 const SILENT: Cycles = Cycles::millis(50);
@@ -67,11 +72,11 @@ enum Left {
 
 impl<S: SpiDevice, L: Line> Radio<S, L> {
     /// Is a card, for every reader that comes, until it is dropped. While there is no field, the chip needs next to
-    /// nothing.
+    /// nothing. The future can go to an interrupt when all that it is given can.
     pub async fn emulate(
         &mut self,
         guise: &Guise,
-        card: &mut dyn Card,
+        card: &mut (impl Card + ?Sized),
         wires: &mut impl Wires,
     ) -> Result<Infallible, Fault> {
         let mut job = Job(self);
@@ -119,9 +124,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
             self.bus.write(Register::MaskReceiveTimer, &[MASK, 0, 0, timers::LONG_MASK])?;
             self.bus.listen_for(Interrupts::FIELD_ON)?;
             self.bus.write(Register::Operation, &[operation::DETECTOR])?;
-            if self.display()? & display::OTHER_FIELD == 0 {
-                self.next(None).await?;
-            }
+            while self.display()? & display::OTHER_FIELD == 0 && self.attend().await?.is_none() {}
             self.turn_on(operation::RECEIVER | operation::DETECTOR).await?;
             self.bus.write(Register::MaskReceiveTimer, &[MASK, 0, 0, 0])?;
             if self.display()? & display::OTHER_FIELD != 0 {
@@ -131,7 +134,12 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     }
 
     /// Is a card of which the chip knows the coding, until the field is gone.
-    async fn answer(&mut self, guise: &Guise, card: &mut dyn Card, wires: &mut impl Wires) -> Result<(), Fault> {
+    async fn answer(
+        &mut self,
+        guise: &Guise,
+        card: &mut (impl Card + ?Sized),
+        wires: &mut impl Wires,
+    ) -> Result<(), Fault> {
         const CHOSEN: Interrupts = Interrupts::CHOSEN.or(Interrupts::CHOSEN_ASLEEP);
         const ALL: Interrupts =
             CHOSEN.or(Interrupts::CHOSEN_F).or(Interrupts::RECEIVED).or(Interrupts::SENT).or(Interrupts::FIELD_OFF);
@@ -148,7 +156,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
 
         let mut since = Interrupts::NONE;
         loop {
-            let Some((happened, at)) = self.next(None).await? else { continue };
+            let Some(Event { happened, at, waiting }) = self.attend().await? else { continue };
             if happened.has(Interrupts::FIELD_OFF) {
                 return Ok(());
             }
@@ -170,7 +178,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
             // it can: ST's library drops a question that comes together with this.
             let is_for_card = turn != Turn::Chip && !happened.has(Interrupts::CHOSEN_F);
             let was_asleep = turn == Turn::Card { was_asleep: true };
-            let left = match is_for_card && !is_damaged && self.take_question()? {
+            let left = match is_for_card && !is_damaged && self.take_question(waiting)? {
                 true => self.reply(guise, card, wires, at).await?,
                 false => Left::Listening,
             };
@@ -203,8 +211,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     }
 
     /// Takes what a reader said out of the FIFO, and says whether it is a frame.
-    fn take_question(&mut self) -> Result<bool, Fault> {
-        let waiting = self.bus.waiting()?;
+    fn take_question(&mut self, waiting: Waiting) -> Result<bool, Fault> {
         let mut result = Ok(());
         self.frame.receive(waiting.bits, |room| result = self.bus.read_fifo(room));
         result?;
@@ -215,7 +222,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     async fn reply(
         &mut self,
         guise: &Guise,
-        card: &mut dyn Card,
+        card: &mut (impl Card + ?Sized),
         wires: &mut impl Wires,
         end: Moment,
     ) -> Result<Left, Fault> {
@@ -254,15 +261,23 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     async fn send(&mut self, frame: &Frame, not_before: Option<Moment>) -> Result<bool, Fault> {
         self.bus.command(Command::ClearFifo)?;
         self.bus.set_length(frame.bits())?;
-        self.bus.load_fifo(frame.bytes())?;
+        let bytes = frame.bytes();
+        let (first, others) = match not_before {
+            Some(_) => (bytes, &[][..]),
+            None => bytes.split_at(bytes.len().min(HEAD)),
+        };
+        self.bus.load_fifo(first)?;
         if let Some(start) = not_before {
             self.line.wait(start).await;
         }
         self.bus.command(Command::Transmit)?;
+        if !others.is_empty() {
+            self.bus.load_fifo(others)?;
+        }
         let until = self.line.now().plus(LONGEST);
         loop {
             // The reader asks again when it did not hear this one.
-            let Some((happened, _)) = self.next(Some(until)).await? else { return Ok(true) };
+            let Some(Event { happened, .. }) = self.next(until).await? else { return Ok(true) };
             if happened.has(Interrupts::FIELD_OFF) {
                 return Ok(false);
             }
@@ -273,13 +288,17 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     }
 
     /// Is an ISO15693 card, until the field is gone.
-    async fn answer_by_wire(&mut self, card: &mut dyn Card, wires: &mut impl Wires) -> Result<(), Fault> {
+    async fn answer_by_wire(&mut self, card: &mut (impl Card + ?Sized), wires: &mut impl Wires) -> Result<(), Fault> {
         self.set_turn(&Guise::V, Turn::Card { was_asleep: false })?;
         self.bus.listen_for(Interrupts::NONE)?;
         let mut is_fast = true;
         while self.display()? & display::OTHER_FIELD != 0 {
             let mut open = Open::new(&mut self.bus, &mut self.line, wires)?;
-            let Some(end) = open.hear(&mut self.frame).await else { continue };
+            let Some(end) = open.hear(&mut self.frame).await else {
+                drop(open);
+                self.bus.identify()?;
+                continue;
+            };
             // The reader says how fast it wants the answer. When it only asks on, that is as it was.
             if let [flags, ..] = self.frame.bytes() {
                 is_fast = flags & 0x02 != 0;
