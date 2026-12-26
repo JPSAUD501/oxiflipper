@@ -224,7 +224,7 @@ impl<I: Infrared> InfraredCommands<I> {
         };
         while page.room() > LINE {
             let Some(count) = self.infrared.remote(next, page.spare()).await else {
-                page.text("\r\n");
+                page.text(if next == 0 { "" } else { "\r\n" });
                 return Next::Done;
             };
             page.keep(count);
@@ -330,6 +330,7 @@ impl<I: Infrared> InfraredCommands<I> {
             page.text("\r").number(percent).text("% complete.");
         }
         if *next == *count {
+            page.text("\r100% complete.");
             return Next::Done;
         }
         *next += 1;

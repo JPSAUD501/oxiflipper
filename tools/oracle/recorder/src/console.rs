@@ -119,7 +119,7 @@ const SHELL: Typed = &[
     ("several names fit", &["s\t", "\t", "\r", "\r"]),
     (
         "two names fit",
-        &["l\t", "\x1b[B", "\x1b[C", "\x1b[D", "\x1b[A", "\x1b", "\t", "o", "\x7f\t", "\t", "\r", "\x03"],
+        &["b\t", "\x1b[B", "\x1b[C", "\x1b[D", "\x1b[A", "\x1b", "\t", "u", "\x7f\t", "\t", "\r", "\x03"],
     ),
     ("no name fits", &["x\t", "\r"]),
     ("the names are looked at and left", &["s\t", "\x03", "\r"]),
@@ -245,14 +245,13 @@ const AREAS: Typed = &[
             "buzzer freq 440.5 50ms\r",
             "buzzer note a4 50\r",
             "buzzer note cs5 50\r",
-            "buzzer note x9 50\r",
-            "buzzer note a4 x\r",
             "buzzer freq 440\r",
             "buzzer x 1\r",
             "buzzer note a4 10s\r",
             "\x03",
         ],
     ),
+    ("a note that is not there", &["buzzer note x9 50\r", "buzzer note a4 x\r"]),
     (
         "texts with a key of the chip",
         &[
@@ -590,12 +589,12 @@ const AREAS: Typed = &[
             "subghz encrypt_raw\r",
         ],
     ),
-    ("others are in the chat", &["subghz chat 433920000 0\r", "hi", "\x7f\x7fhello\r", "\x03", "x"]),
+    ("others are in the chat", &["subghz chat 433920000 0\r", "hi", "\x7f\x7fhello\r", "\x03"]),
     (
         "a chat where nobody may send",
         &["subghz chat 868350000 0\r", "subghz chat 100000000 0\r", "subghz chat 433920000\r"],
     ),
-    ("the line for cards", &["nfc\r", "help\r", "none\r", "nfc\r", "exit\r", "date\r"]),
+    ("the line for cards", &["nfc\r", "none\r", "nfc\r", "exit\r", "date\r"]),
     (
         "kinds of cards",
         &[

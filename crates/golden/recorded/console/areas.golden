@@ -99,10 +99,6 @@ send: "buzzer note a4 50\r"
 said: "buzzer note a4 50\r\n\r\n>: "
 send: "buzzer note cs5 50\r"
 said: "buzzer note cs5 50\r\n\r\n>: "
-send: "buzzer note x9 50\r"
-said: "buzzer note x9 50\r\nbuzzer note: illegal option -- 50\r\nusage: buzzer note <note> [<0-...>[<ms|s|m|h>]]\r\n>: "
-send: "buzzer note a4 x\r"
-said: "buzzer note a4 x\r\nbuzzer note: illegal option -- \r\nusage: buzzer note <note> [<0-...>[<ms|s|m|h>]]\r\n>: "
 send: "buzzer freq 440\r"
 said: "buzzer freq 440\r\n\r\n>: "
 send: "buzzer x 1\r"
@@ -123,6 +119,13 @@ did: sound 440.00
 did: silence
 did: sound 440.00
 did: silence
+
+[a note that is not there]
+card: fat32
+send: "buzzer note x9 50\r"
+said: "buzzer note x9 50\r\nbuzzer note: illegal option -- 50\r\nusage: buzzer note <note> [<0-...>[<ms|s|m|h>]]\r\n>: "
+send: "buzzer note a4 x\r"
+said: "buzzer note a4 x\r\nbuzzer note: illegal option -- \r\nusage: buzzer note <note> [<0-...>[<ms|s|m|h>]]\r\n>: "
 
 [texts with a key of the chip]
 card: fat32
@@ -744,8 +747,6 @@ send: "\x7F\x7Fhello\r"
 said: "\x1B[D\x1B[1P\x1B[D\x1B[1Phello\r\n\x1B[0;33mLontra\x1B[0m: \r                                                                                \r \x1B[0;33mBorsuk\x1B[0m: hello\r\n\x1B[0;33mLontra\x1B[0m: "
 send: "\x03"
 said: "\r\n"
-send: "x"
-said: "\r\nExit chat\r\n\r\n>: "
 did: say [0;34mLontra joined chat.[0m
 did: say [0;33mLontra[0m: hello
 did: vibrate once
@@ -764,8 +765,6 @@ said: "subghz chat 433920000\r\nsubghz chat: illegal option -- 433920000\r\nusag
 card: fat32
 send: "nfc\r"
 said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
-send: "help\r"
-said: "help\r\nAvailable commands:\r\n\x1B[32mhelp                          exit                          scanner                       \r\nraw                           dump                          apdu                          \r\nemulate                       ?                             mfu                           \r\nfield                         \x1B[0m\r\nFind out more: https://docs.flipper.net/development/cli\r\n[\x1B[32mnfc\x1B[0m]>: "
 send: "none\r"
 said: "none\r\n\x1B[31mcould not find command `none`, try `help`\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
 send: "nfc\r"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_console::{Greeting, Shell, Trust, Work};
-use oxiflipper_device::{DeviceCommands, FileCommands, Still};
+use oxiflipper_device::Still;
 use oxiflipper_protocol::gui::{InputKey, InputType};
 use oxiflipper_storage::System;
 
@@ -10,14 +10,18 @@ use crate::{
     cards,
     fake::{Fake, Files},
     run_within,
+    world::{All, World},
 };
 
 /// The other end of the cable.
 pub struct Terminal {
-    shell: Shell<(FileCommands<Files>, DeviceCommands<Fake>)>,
-    commands: (FileCommands<Files>, DeviceCommands<Fake>),
+    shell: Shell<All>,
+    commands: All,
     pub files: Files,
+    pub world: World,
     now: u64,
+    /// When the shell wants to work again.
+    wakes: Option<u64>,
     /// After so many polls the firmware drops what it does.
     polls: Option<usize>,
 }
@@ -26,8 +30,9 @@ impl Terminal {
     pub fn new(files: Files, device: Fake) -> Self {
         let mut shell = Shell::new();
         shell.open(Greeting { drawing: "", firmware: "Oxiflipper" }, Trust::Yes, 0);
-        let commands = (FileCommands::new(files.clone()), DeviceCommands::new(device));
-        Self { shell, commands, files, now: 100, polls: None }
+        let world = World::around(&files, &device);
+        let commands = world.commands(device);
+        Self { shell, commands, files, world, now: 100, wakes: None, polls: None }
     }
 
     /// With the first prompt read.
@@ -50,8 +55,13 @@ impl Terminal {
                 }
                 seen.extend_from_slice(&packet[..count]);
             }
-            if work != Work::Again {
-                return seen;
+            match work {
+                Work::Again => {}
+                Work::Wait(wakes) => {
+                    self.wakes = wakes;
+                    return seen;
+                }
+                _ => return seen,
             }
         }
     }
@@ -68,8 +78,13 @@ impl Terminal {
     }
 
     pub fn wait(&mut self, time: u64) -> Vec<u8> {
-        self.now += time;
-        self.see()
+        let (until, mut seen) = (self.now + time, Vec::new());
+        while self.now < until {
+            self.now = self.wakes.take().unwrap_or(until).clamp(self.now + 1, until);
+            self.world.now.set(self.now);
+            seen.extend(self.see());
+        }
+        seen
     }
 
     fn after(&mut self, time: u64) -> String {

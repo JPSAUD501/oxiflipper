@@ -167,7 +167,7 @@ impl<A: Apps> Commands for AppCommands<A> {
             Run::Signal(signal, argument) => {
                 let is_handled = self.apps.signal(*signal, *argument);
                 page.text("Signal ").number((*signal).into()).text(" with argument 0x");
-                page.digits((*argument).into(), 16, 8).text(" was ");
+                page.hex(&argument.to_be_bytes()).text(" was ");
                 page.text(if is_handled { "handled\r\n" } else { "ignored\r\n" });
             }
         }

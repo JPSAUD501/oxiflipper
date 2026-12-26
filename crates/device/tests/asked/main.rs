@@ -10,6 +10,7 @@ mod fake;
 mod messages;
 mod momentum;
 mod script;
+mod world;
 
 use std::{
     future::{Future, poll_fn},

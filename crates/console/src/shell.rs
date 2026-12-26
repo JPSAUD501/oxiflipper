@@ -427,17 +427,12 @@ impl<C: Commands> Shell<C> {
                 self.now = Now::Opens;
                 return;
             }
-            (_, Some((inner, greeting))) => {
-                self.console.say_text(greeting);
-                self.console.within = Some(inner);
-                return self.done();
-            }
             ("exit", None) if command.within == Some(EVERY) => {
                 self.console.within = None;
                 self.is_releasing = true;
                 return self.done();
             }
-            (_, None) => match commands.start(command, &mut arguments) {
+            _ => match commands.start(command, &mut arguments) {
                 Ok(run) => run,
                 Err(wrong) => {
                     let left = arguments.rest().len();
@@ -449,6 +444,11 @@ impl<C: Commands> Shell<C> {
                 }
             },
         };
+        if let Some((inner, greeting)) = command.opens {
+            self.console.say_text(greeting);
+            self.console.within = Some(inner);
+            return self.done();
+        }
         let effect = C::effect(&run);
         if effect == Effect::Open {
             return self.run(run);

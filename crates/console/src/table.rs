@@ -138,7 +138,8 @@ pub trait Commands {
 
     const LIST: &'static List;
 
-    /// Reads the arguments. Nothing happens before the first [`Commands::next`], because it may not be allowed.
+    /// Reads the arguments. Nothing happens before the first [`Commands::next`], because it may not be allowed. A command
+    /// that opens a command line does so when this has nothing against it, and never runs.
     fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong>;
 
     fn effect(run: &Self::Run) -> Effect;

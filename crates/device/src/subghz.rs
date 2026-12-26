@@ -47,8 +47,9 @@ pub trait SubGhz {
     async fn send_key(&mut self, radio: Radio, frequency: u32, key: SimpleKey) -> bool;
     /// What [`SubGhz::load`] read.
     async fn send_loaded(&mut self) -> bool;
-    /// Only the wave, with nothing in it, until it is stopped.
-    async fn send_carrier(&mut self, frequency: u32) -> bool;
+    /// Only the wave, with nothing in it, until it is stopped. Says on which frequency it really is, or nothing when it
+    /// may not send there.
+    async fn send_carrier(&mut self, frequency: u32) -> Option<u32>;
     fn is_sending(&self) -> bool;
     /// Gets a file ready to be sent so many times. The name of its protocol goes into `into`.
     async fn load(&mut self, radio: Radio, path: &str, repeat: u32, into: &mut [u8]) -> Result<Loaded, FileTrouble>;
@@ -480,7 +481,7 @@ impl<S: SubGhz> SubGhzCommands<S> {
             return if *is_on { Next::Listen } else { Next::Done };
         }
         *is_on = true;
-        if self.subghz.send_carrier(frequency).await {
+        if let Some(frequency) = self.subghz.send_carrier(frequency).await {
             page.text("Transmitting at frequency ").number(frequency.into()).text(" Hz\r\n").text(STOP);
             return Next::Listen;
         }
