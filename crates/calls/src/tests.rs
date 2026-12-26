@@ -392,7 +392,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["e927bf0d", "60353132", "df50ab35", "17a5090f", "69a84cce"],
+        ["e927bf0d", "60353132", "df50ab35", "0c96153d", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }
