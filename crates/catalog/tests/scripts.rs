@@ -12,7 +12,7 @@ use oxiflipper_area_scripts::engine::{AtHand, Console, Engine, Ports};
 use oxiflipper_area_scripts::{Found as InScript, Work as OfScript};
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::{Desk, Files, Slot, serve};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, serve};
 use oxiflipper_pretend::{Device as Hardware, Tasks};
 use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, ScriptRun, ScriptRunResult, ScriptRunResultEnd as End,
@@ -42,6 +42,7 @@ struct Room {
     hardware: Hardware,
     jobs: Runner<OfScript, InScript, 2>,
     desks: [Desk; 2],
+    images: ImageSlot,
     ending: Cell<Option<Ending>>,
     console: Console,
 }
@@ -57,6 +58,7 @@ async fn works(room: &Room) {
         let (files, language) = (Files::new(&room.desks[0]), Language::English);
         let mut ports = Ports {
             files,
+            images: &room.images,
             clock,
             battery,
             random,
@@ -205,6 +207,7 @@ fn room() -> Room {
         hardware: Hardware::new(),
         jobs: Runner::new(),
         desks: [Desk::new(), Desk::new()],
+        images: ImageSlot::new(),
         ending: Cell::new(None),
         console: Console::default(),
     }

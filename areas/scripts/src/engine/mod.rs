@@ -21,7 +21,7 @@ use core::task::Poll;
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
-use oxiflipper_ports::{Battery, Clock, Files, Random, Stop};
+use oxiflipper_ports::{Battery, Clock, Files, Images, Random, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{Classes, Event, Fault, FileDoor, Language, PAGE, Reading, ScriptDoor, Values};
 use oxiflipper_storage::{Error, File};
@@ -30,18 +30,25 @@ use oxiflipper_ui::{CardTrouble, Ending};
 use crate::work::{Checked, END, Found, ROOM, ROWS, Refusal, Run, Said, Short, Uses, Work, Wrong};
 use away::Away;
 use card::{on_card, problem};
+use devices::{Held, Which};
 use life::{Life, Reach, Read, SLICE, Source, Step, Wait, Wants};
 use texts::{Long, Printed, part, tell_part};
 
 mod away;
 mod card;
+mod checks;
 mod console;
+mod devices;
 mod drawing;
 mod gui;
 mod host;
 mod life;
 mod machine;
+mod paths;
+mod storage;
+mod store;
 mod texts;
+mod things;
 
 pub(crate) use card::uses_of;
 pub use console::{Console, Say};
@@ -50,6 +57,8 @@ pub use machine::{AtHand, Machine};
 /// What the jobs ask of the device.
 pub struct Ports<'p> {
     pub files: Files<'p>,
+    /// Nobody else has it while a job of a script runs.
+    pub images: &'p dyn Images,
     pub clock: &'p dyn Clock,
     pub battery: &'p dyn Battery,
     pub random: &'p dyn Random,
@@ -116,9 +125,14 @@ enum Came {
 impl<'p, M: Machine> Engine<'p, M> {
     /// The last that a script printed is in `printed`, as much as there is room for. Its own memory comes from the machine.
     pub fn new(machine: M, printed: &'p mut [u8]) -> Self {
+        let classes = Classes::new(host::CLASSES);
+        for table in Which::TABLES.iter().filter(|table| !table.is_empty()) {
+            // There is room for three times as many.
+            _ = classes.register(table);
+        }
         Self {
             machine,
-            classes: Classes::new(host::CLASSES),
+            classes,
             life: None,
             away: None,
             printed: Printed::new(printed),
@@ -129,8 +143,8 @@ impl<'p, M: Machine> Engine<'p, M> {
     }
 
     /// Whether a script has memory that something else could have: see [`Engine::put_away`].
-    pub const fn holds(&self) -> bool {
-        self.life.is_some() && self.away.is_none()
+    pub fn holds(&self) -> bool {
+        self.there().is_some() && self.away.is_none()
     }
 
     /// Gives the memory of the script back, while no job runs. One that is paused goes to the card, and comes back by itself.
@@ -193,7 +207,7 @@ impl<'p, M: Machine> Engine<'p, M> {
             Work::Check { path } => return self.check(path, ports, stop, tell).await,
             Work::End => {
                 if let Some(line) = self.paused().map(|life| life.stands) {
-                    self.end(&mut ports.files).await;
+                    self.end(false, ports).await;
                     tell.fact(Found::Ended { line, has_printed: self.printed.count() > 0 }).await;
                 }
                 Ok(Ending::Done)
@@ -201,31 +215,52 @@ impl<'p, M: Machine> Engine<'p, M> {
             Work::Run(run) => {
                 let console = ports.console;
                 let ending = self.run(run, ports, changes, stop, tell).await;
+                let ending = self.rests(ending, ports).await;
                 console.is_over(ending);
                 return ending;
             }
-            Work::Try { line, uses, .. } => return self.try_line(line, uses, ports, stop, tell).await,
+            Work::Try { line, uses, .. } => {
+                let ending = self.try_line(line, uses, ports, stop, tell).await;
+                return self.rests(ending, ports).await;
+            }
         };
         result.unwrap_or(Ending::Stopped)
     }
 
     /// The script that was begun and did not end.
     fn paused(&self) -> Option<&Life> {
-        self.life.as_ref().filter(|life| !life.is_try)
+        self.there().filter(|life| !life.is_try)
     }
 
-    /// Lets go of the script, whatever it was doing.
-    async fn end(&mut self, files: &mut Files<'_>) {
-        self.life = None;
+    /// What has the engine, and is not over.
+    fn there(&self) -> Option<&Life> {
+        self.life.as_ref().filter(|life| life.has_failed.is_none())
+    }
+
+    /// What the job had besides the script is free for others.
+    async fn rests(&mut self, ending: Ending, ports: &mut Ports<'_>) -> Ending {
+        if let Some(life) = &mut self.life {
+            life.devices.rests(ports).await;
+        }
+        ending
+    }
+
+    /// Lets go of the script, whatever it was doing, and ends what it began with the device.
+    async fn end(&mut self, has_failed: bool, ports: &mut Ports<'_>) {
         self.machine.free();
+        if let Some(life) = &mut self.life {
+            let has_failed = *life.has_failed.get_or_insert(has_failed);
+            life.devices.ends(has_failed, ports).await;
+        }
+        self.life = None;
         if let Some(away) = self.away.take() {
-            away.forget(files).await;
+            away.forget(&mut ports.files).await;
         }
     }
 
     /// Another script in the place of the one that was there.
-    async fn begin(&mut self, path: Line, said: Uses, files: &mut Files<'_>) -> Result<(), ProblemCode> {
-        self.end(files).await;
+    async fn begin(&mut self, path: Line, said: Uses, ports: &mut Ports<'_>) -> Result<(), ProblemCode> {
+        self.end(false, ports).await;
         self.printed.clear();
         let life = Life::new(path, said);
         self.machine.begin(life.language()).await?;
@@ -285,7 +320,7 @@ impl<'p, M: Machine> Engine<'p, M> {
         let mut checked = Checked { uses, is_paused, is_read, line: 0, about: Short::default() };
         if is_read {
             // The lines of "Try code" that were there go.
-            if let Err(code) = self.begin(path, uses, &mut ports.files).await {
+            if let Err(code) = self.begin(path, uses, ports).await {
                 return Ending::Failed(code);
             }
             let Self { machine, classes, life: Some(life), .. } = self else { return Ending::Done };
@@ -304,7 +339,7 @@ impl<'p, M: Machine> Engine<'p, M> {
                 Ok(false) => return Ending::Stopped,
                 Err(code) => Err(code),
             };
-            self.end(&mut ports.files).await;
+            self.end(false, ports).await;
             match wrong {
                 Ok(Some((line, about))) => (checked.line, checked.about) = (line, about),
                 Ok(None) => {}
@@ -333,7 +368,7 @@ impl<'p, M: Machine> Engine<'p, M> {
             return Ending::Failed(ProblemCode::NotFound);
         }
         if self.paused().is_none()
-            && let Err(code) = self.begin(run.path.clone(), run.uses, &mut ports.files).await
+            && let Err(code) = self.begin(run.path.clone(), run.uses, ports).await
         {
             return Ending::Failed(code);
         }
@@ -356,8 +391,8 @@ impl<'p, M: Machine> Engine<'p, M> {
             return Ending::Done;
         }
         // One that was stopped while it was busy does not hear of another line.
-        if self.life.as_ref().is_none_or(|life| life.wait().is_none() && life.wants.is_none())
-            && let Err(code) = self.begin(Line::default(), uses, &mut ports.files).await
+        if self.there().is_none_or(|life| life.wait().is_none() && life.wants.is_none())
+            && let Err(code) = self.begin(Line::default(), uses, ports).await
         {
             return Ending::Failed(code);
         }
@@ -391,7 +426,7 @@ impl<'p, M: Machine> Engine<'p, M> {
             if let Err(code) = there.bring(machine, life.language(), &mut ports.files).await {
                 // Without the card it can come back later, and in any other case it is over.
                 if CardTrouble::of(code).is_none() {
-                    self.end(&mut ports.files).await;
+                    self.end(true, ports).await;
                 }
                 return Ending::Failed(code);
             }
@@ -411,6 +446,7 @@ impl<'p, M: Machine> Engine<'p, M> {
             hears_back: false,
             is_waiting: false,
         };
+        let mut held = Held::new(ports);
         life.is_sure |= run.is_sure;
         life.said = run.uses;
         if life.is_try && life.wants.is_none() {
@@ -424,7 +460,7 @@ impl<'p, M: Machine> Engine<'p, M> {
                     Err(code) => {
                         // Nothing of it ran yet, so there is nothing to go on with.
                         if matches!(life.wants, Some(Wants::Script { load: None, .. })) {
-                            self.end(&mut ports.files).await;
+                            self.end(false, ports).await;
                         }
                         return Ending::Failed(code);
                     }
@@ -449,7 +485,8 @@ impl<'p, M: Machine> Engine<'p, M> {
                         life.hear(act, &run.typed);
                     }
                     let Ports { battery, random, name, language, .. } = *ports;
-                    let step = life.step(script, &mut Reach { printed, battery, random, name, language });
+                    let step =
+                        life.step(script, &mut Reach { printed, battery, random, name, language, held: &mut held });
                     match step {
                         Step::Over(wrong) => return Came::Over(wrong),
                         Step::Wants => match life.wants.take() {
@@ -474,16 +511,27 @@ impl<'p, M: Machine> Engine<'p, M> {
                             }
                             None => return Came::Line,
                         },
-                        Step::Busy | Step::Rest(_) => {}
+                        Step::Busy | Step::Device(..) | Step::Rest(_) => {}
                     }
                     while !console.takes(printed) && stop.is_wanted() {
                         rest(clock, stop, Some(clock.now() + READS), || false).await;
                     }
-                    let is_busy = !matches!(step, Step::Rest(_));
+                    let is_busy = !matches!(step, Step::Rest(_) | Step::Device(_, true));
                     let later = seen.tell(script, life, printed, now, is_busy, tell).await;
-                    let Step::Rest(next) = step else {
-                        breathe().await;
-                        continue;
+                    let next = match step {
+                        Step::Rest(next) => next,
+                        // What the script said before that is on the display first.
+                        Step::Device(_, true) if later.is_some() => None,
+                        Step::Device(which, _) => {
+                            // When it is stopped, this part is done again later.
+                            _ = stop.race(|| life.devices.does(which, script, &mut held, ports)).await;
+                            breathe().await;
+                            continue;
+                        }
+                        _ => {
+                            breathe().await;
+                            continue;
+                        }
                     };
                     let next = next.map(|next| began + next.saturating_sub(before));
                     let next = next.into_iter().chain(later).min();
@@ -516,7 +564,7 @@ impl<'p, M: Machine> Engine<'p, M> {
         if let Some(one) = life.unsaid {
             self.learned = Some((life.path.clone(), life.said.with(one)));
         }
-        self.end(&mut ports.files).await;
+        self.end(wrong.is_some(), ports).await;
         match wrong {
             Some(wrong) => {
                 ports.console.is_wrong(&wrong);

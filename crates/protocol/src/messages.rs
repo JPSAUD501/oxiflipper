@@ -1604,7 +1604,7 @@ pub mod oxi {
         }
     }
 
-    /// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version that was there goes to the trash.
+    /// Puts an app that is in a file on the card where the person finds it. The file is moved there, and not copied. All of it is checked first, and the version that was there goes to the trash.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppInstall<'a> {
         pub path: &'a str,
@@ -9753,7 +9753,10 @@ pub mod oxi {
 
         /// Whether only the person says yes to it, with a key of the device, however much the program may do.
         pub const fn needs_yes(self) -> bool {
-            matches!(self, Self::CardFormat | Self::ConnectionForget | Self::DeviceReset | Self::DeviceWipe)
+            matches!(
+                self,
+                Self::CardFormat | Self::ConnectionForget | Self::UpdateInstall | Self::DeviceReset | Self::DeviceWipe
+            )
         }
     }
 

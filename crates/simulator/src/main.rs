@@ -6,14 +6,12 @@ use std::{env, error::Error, fs, path::Path};
 
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Line, Text, Turn};
+use oxiflipper_pictures::Sheet;
 use oxiflipper_ui::{Beside, Code, Condition, Date, Has, Language, Problem, Reason, SdCard, Settings, Shell, Tries};
 
 mod apps;
 mod brand;
 mod gallery;
-mod sheet;
-
-use sheet::Sheet;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;

@@ -12,7 +12,7 @@ use oxiflipper_area_scripts::{
     Wrong,
 };
 use oxiflipper_design::{Key, Line, Text};
-use oxiflipper_ports::{Desk, Files, Slot, serve};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{Fault, Missing};
@@ -23,6 +23,7 @@ struct Room {
     device: Device,
     jobs: Runner<Work, Found, 2>,
     desks: [Desk; 2],
+    images: ImageSlot,
     /// How the last job ended.
     ending: Cell<Option<Ending>>,
     language: Cell<Language>,
@@ -46,6 +47,7 @@ async fn works(room: &Room) {
         let files = Files::new(&room.desks[0]);
         let mut ports = Ports {
             files,
+            images: &room.images,
             clock,
             battery,
             random,
@@ -244,6 +246,7 @@ fn room() -> Room {
         device: Device::new(),
         jobs: Runner::new(),
         desks: [Desk::new(), Desk::new()],
+        images: ImageSlot::new(),
         ending: Cell::new(None),
         language: Cell::new(Language::English),
         wants_memory: Cell::new(false),
@@ -401,7 +404,7 @@ fn what_stops_a_script_says_what_it_is_about() {
         ("const a = 1; a = 2;".into(), Fault::Constant, "a"),
         ("print(a); let a = 1;".into(), Fault::TooEarly, "a"),
         ("with (Math) {}".into(), Fault::Unsupported(Missing::With), "with"),
-        ("require(\"storage\");".into(), Refusal::Later.fault(), "storage"),
+        ("require(\"spi\");".into(), Refusal::Later.fault(), "spi"),
         // It is caught, but nobody said yes to it.
         ("try { require(\"sub\" + \"ghz\"); } catch (error) {}".into(), Refusal::Unsaid.fault(), "subghz"),
         ("load(\"none.js\");".into(), Refusal::Unopened.fault(), "/ext/apps/Scripts/none.js"),

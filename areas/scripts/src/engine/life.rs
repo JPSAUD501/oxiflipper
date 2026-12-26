@@ -11,8 +11,11 @@ use oxiflipper_script::{
     CallId, Event, Fault, Function, Kept, List, Object, OneOf, Part, ScriptDoor, Text, Value, Values,
 };
 
+use super::checks;
+use super::devices::{Called, Devices, Held, Which};
 use super::gui::Gui;
 use super::host::{self, Call, FEATURES, Module, Often, Thing};
+use super::paths::Where;
 use super::texts::{Printed, cut};
 use oxiflipper_ui::Language;
 
@@ -31,6 +34,8 @@ pub enum Reply {
     Parked,
     /// It is done in parts, and this was one of them.
     More,
+    /// It is asked once more when what the script does not reach any more is gone.
+    Tidies,
 }
 
 impl<V: Into<Value>> From<V> for Reply {
@@ -40,13 +45,15 @@ impl<V: Into<Value>> From<V> for Reply {
 }
 
 /// What a script reaches while it runs, besides its own things.
-pub struct Reach<'a, 'p> {
+pub struct Reach<'a, 'p, 'h> {
     pub printed: &'a mut Printed<'p>,
     pub battery: &'a dyn Battery,
     pub random: &'a dyn Random,
     /// What the person calls the device.
     pub name: &'a str,
     pub language: Language,
+    /// What the devices have of the hardware for as long as this job runs.
+    pub held: &'a mut Held<'h>,
 }
 
 /// A stack with an end.
@@ -299,6 +306,8 @@ pub enum Step {
     Rest(Option<u64>),
     /// It needs what is in [`Life::wants`].
     Wants,
+    /// A device has something to do, which can take long.
+    Device(Which, bool),
     /// It waits for a line, and there is none.
     Line,
     Over(Option<Wrong>),
@@ -321,6 +330,9 @@ pub struct Life {
     /// The file that it wanted is not there.
     pub is_unopened: bool,
     pub gui: Gui,
+    pub devices: Devices,
+    /// It ended, and this says whether something was wrong. What is left to do is to end what it began with the device.
+    pub has_failed: Option<bool>,
     /// What was typed or picked last.
     pub typed: Line,
     /// The line of "Try code" that runs.
@@ -334,6 +346,8 @@ pub struct Life {
     asked: Option<Asked>,
     /// The next run looks for room, and does not have to be asked for it again.
     is_looking: bool,
+    /// How many runs come back at rest until the host heard of everything that the script does not reach any more.
+    tidies: u8,
     frames: Stack<Frame, 8>,
     waits: Stack<(CallId, Wait), 4>,
     modules: [Option<Kept>; Module::COUNT],
@@ -373,6 +387,7 @@ fn arguments(values: &dyn Values) -> impl Iterator<Item = Value> + use<'_> {
 impl Life {
     /// The script with this path, or lines that are typed when there is none.
     pub fn new(path: Line, said: Uses) -> Self {
+        let devices = Devices::new(name_of(path.as_str()));
         let is_try = path.as_str().is_empty();
         let wants = if is_try { Wants::Console } else { Wants::Script { path: path.clone(), names: None, load: None } };
         Self {
@@ -386,6 +401,8 @@ impl Life {
             read: Read::Due,
             is_unopened: false,
             gui: Gui::new(),
+            devices,
+            has_failed: None,
             typed: Line::default(),
             line: Line::default(),
             is_given_up: false,
@@ -393,6 +410,7 @@ impl Life {
             acts: Stack::new(),
             asked: None,
             is_looking: false,
+            tidies: 0,
             frames: Stack::new(),
             waits: Stack::new(),
             modules: [const { None }; Module::COUNT],
@@ -498,7 +516,24 @@ impl Life {
         self.subscriptions.iter().flatten().any(|one| one.source == source)
     }
 
-    pub fn step(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_>) -> Step {
+    pub fn step(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Step {
+        let needs = self.devices.needs(script.values().map(|values| &*values));
+        if let Some((which, needs)) = needs {
+            let has_room = match needs.room {
+                None => Ok(true),
+                Some(_) if script.values().is_none() => Ok(false),
+                Some(room) => self.has_room(script, room),
+            };
+            match has_room {
+                Ok(true) => return Step::Device(which, needs.is_long),
+                Ok(false) => {}
+                Err(fault) => {
+                    if let Some(call) = self.devices.gives_up(which) {
+                        script.fail(call, fault);
+                    }
+                }
+            }
+        }
         match &self.wants {
             Some(Wants::Picture(..)) => match self.has_room(script, (super::PICTURE, 8)) {
                 Ok(true) => return Step::Wants,
@@ -508,7 +543,8 @@ impl Life {
             Some(_) if script.ready_to_read() => return Step::Wants,
             _ => {}
         }
-        let result = if self.wants.is_none() && !core::mem::take(&mut self.is_looking) && script.values().is_some() {
+        let is_looking = core::mem::take(&mut self.is_looking) || self.tidies > 0;
+        let result = if self.wants.is_none() && !is_looking && script.values().is_some() {
             if self.asked.is_some() {
                 self.goes_on_with_call(script, reach)
             } else if self.acts.count > 0 {
@@ -525,11 +561,12 @@ impl Life {
         })
     }
 
-    fn runs(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_>) -> Result<Step, Fault> {
+    fn runs(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Result<Step, Fault> {
         let event = script.run(SLICE);
         self.has_begun |= matches!(event, Event::Call(..) | Event::Returned(..) | Event::Idle);
         match event {
-            Event::Paused { .. } => {}
+            Event::Paused { at_rest: true } => self.tidies = self.tidies.saturating_sub(1),
+            Event::Paused { at_rest: false } => {}
             Event::Call(id, class, item) => {
                 let call = host::call(class, item).ok_or(Refusal::Later.fault())?;
                 self.asked = Some(Asked { id, call, done: 0, view: None });
@@ -542,11 +579,14 @@ impl Life {
                     self.forget_view(values, number);
                 } else if class == Thing::Picture.id() {
                     self.gui.picture_gone(values, number);
+                } else if let Some((which, _)) = Which::of(class) {
+                    self.devices.gone(which, number);
                 }
             }
             Event::Returned(id, value) => return self.returned(script, id, value),
             Event::Left(id) => {
                 self.asked.take_if(|asked| asked.id == id);
+                self.devices.left(id);
                 self.waits.take(|(call, _)| *call == id);
                 if let Some(Frame { runs: Runs::File(_, Some(path)), .. }) = self.frames.take(|frame| frame.id == id)
                     && let Some(values) = script.values()
@@ -556,6 +596,9 @@ impl Life {
             }
             Event::Needs(part) => self.wants = Some(Wants::Part(part)),
             Event::Failed(why) => return Ok(Step::Over(Some(self.wrong(script, why, reach.printed.count() > 0)))),
+            Event::Idle if self.tidies > 0 => self.tidies -= 1,
+            // It looked for room, and somebody else has to do something now.
+            Event::Idle if self.asked.is_some() || self.wants.is_some() || self.devices.needs(None).is_some() => {}
             Event::Idle => return self.rest(script),
         }
         Ok(Step::Busy)
@@ -870,7 +913,7 @@ impl Life {
 
     // What the script calls.
 
-    fn goes_on_with_call(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_>) -> Result<Step, Fault> {
+    fn goes_on_with_call(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Result<Step, Fault> {
         let Some(mut asked) = self.asked.take() else { return Ok(Step::Busy) };
         let room = match (asked.call, script.values()) {
             // The engine has room for so little at every call.
@@ -896,6 +939,13 @@ impl Life {
             Ok(Reply::Later) => {}
             Ok(Reply::Parked) => _ = script.park(id),
             Ok(Reply::More) => self.asked = Some(asked),
+            Ok(Reply::Tidies) => {
+                asked.done = 1;
+                self.asked = Some(asked);
+                script.collect();
+                // One that finds it, and one after the last that the host hears of.
+                self.tidies = 2;
+            }
             // A script that goes on where the person did not say yes could try it again and again.
             Err(fault) if self.unsaid.is_some() => script.end(fault),
             Err(fault) => _ = script.fail(id, fault),
@@ -910,7 +960,12 @@ impl Life {
         queue.map_or(0, |queue| waiting(values, queue) + queue.heard)
     }
 
-    fn call(&mut self, values: &mut dyn Values, asked: &mut Asked, reach: &mut Reach<'_, '_>) -> Result<Reply, Fault> {
+    fn call(
+        &mut self,
+        values: &mut dyn Values,
+        asked: &mut Asked,
+        reach: &mut Reach<'_, '_, '_>,
+    ) -> Result<Reply, Fault> {
         let value = match asked.call {
             Call::Log => Value::UNDEFINED,
             Call::Print | Call::Warn | Call::WrongLine => {
@@ -1039,6 +1094,12 @@ impl Life {
                 values.new_number(f64::from(u32::from_le_bytes(bytes)) / 4_294_967_296.0)?
             }
 
+            Call::Device(which, class, item) => {
+                let called = Called { id: asked.id, class, item, now: self.time, is_tidy: asked.done > 0 };
+                return self.devices.call(which, values, called, reach.held);
+            }
+            Call::Check(check) => checks::call(values, check)?,
+
             Call::PickFile => {
                 let (folder, files): (Text, Text) = (values.argument(0)?, values.argument(1)?);
                 let (folder, files) = (cut(values.text(folder)), cut(values.text(files)));
@@ -1065,13 +1126,16 @@ impl Life {
     /// The whole path of a file that the script names from where it is.
     fn path(&self, values: &dyn Values) -> Result<Line, Fault> {
         let name: Text = values.argument(0)?;
-        let name: Line = cut(values.text(name));
-        if name.as_str().starts_with('/') {
-            return Ok(name);
+        let mut name: Line = cut(values.text(name));
+        if !name.as_str().starts_with('/') {
+            let folder = self.path.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
+            let short = name.as_str().strip_prefix("./").unwrap_or(name.as_str());
+            name = Line::from_format(format_args!("{folder}/{short}"));
         }
-        let folder = self.path.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-        let name = name.as_str().strip_prefix("./").unwrap_or(name.as_str());
-        Ok(Line::from_format(format_args!("{folder}/{name}")))
+        if Where::new(name.as_str().as_bytes()).is_ok_and(|place| place.is_secret()) {
+            return Err(Refusal::Unopened.fault());
+        }
+        Ok(name)
     }
 
     fn load(&mut self, values: &mut dyn Values, asked: &Asked) -> Result<Reply, Fault> {
@@ -1110,11 +1174,13 @@ impl Life {
             return Ok(values.kept(there));
         }
         let value = match module {
-            Module::Later => return Err(refuse(values, Refusal::Later, name)),
+            Module::Device(which) if !which.is_here() => return Err(refuse(values, Refusal::Later, name)),
+            Module::Device(which) => self.devices.module(which, values)?,
             Module::EventLoop => Thing::EventLoop.id().into(),
             Module::Pictures => Thing::Pictures.id().into(),
             Module::Picker => Thing::Picker.id().into(),
             Module::Math => Thing::Math.id().into(),
+            Module::Tests => Thing::Tests.id().into(),
             Module::Views(sort) => values.new_handle(Thing::Factory.id(), sort as u32)?.into(),
             Module::Gui => self.gui.dispatcher(values)?,
             Module::Flipper => {
@@ -1203,7 +1269,9 @@ pub const fn is_of_the_file(why: Fault) -> bool {
 
 /// How the version that the script wants is to ours, when they do not fit.
 fn version(values: &dyn Values) -> Result<Option<Fits>, Fault> {
-    let wanted: (u32, u32) = (values.argument(0)?, values.argument(1)?);
+    // Below 0 is older than anything, and no error.
+    let number = |at| values.argument(at).map(|number: f64| number as u32);
+    let wanted = (number(0)?, number(1)?);
     let (major, minor) = wanted;
     Ok(match wanted {
         _ if major == VERSION.0 && minor <= VERSION.1 => None,

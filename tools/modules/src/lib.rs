@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Takes a linked program apart, so that it can go anywhere in memory: what is in it, and every address of itself that it
-//! has. `cargo modules` and `cargo apps` are made of it.
+//! has. `cargo modules`, `cargo apps` and `oxi app build` are made of it.
 //!
 //! Both link each program twice, at different addresses. Without the addresses that this found the two have to be the same,
 //! byte for byte. So nobody has to trust that it found every one.
@@ -22,6 +22,10 @@ use object::elf::{
 use object::read::elf::ElfFile32;
 use object::{Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind};
 use oxiflipper_modules::{ALIGN, Mover, Moves};
+
+mod app;
+
+pub use app::{Packed, link_apps, pack};
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
@@ -253,28 +257,42 @@ fn half(bytes: &[u8; 4]) -> (u16, u16) {
     (second >> 8 & 0xF, half)
 }
 
-/// The programs of a package of this workspace.
+/// The programs of a package that cargo builds.
 pub struct Workspace {
     pub root: PathBuf,
+    /// It is ours. Any other one has its own version of cargo, and nobody locked it before its first build.
+    is_ours: bool,
 }
 
 impl Workspace {
     pub fn find() -> Result<Self, Box<dyn Error>> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/modules")?;
-        Ok(Self { root: root.to_owned() })
+        Ok(Self { root: root.to_owned(), is_ours: true })
+    }
+
+    /// The one of somebody else, in this folder.
+    pub fn of(root: &Path) -> Self {
+        Self { root: root.to_owned(), is_ours: false }
+    }
+
+    pub fn cargo(&self) -> Command {
+        let mut cargo = if self.is_ours {
+            Command::new(env::var_os("CARGO").unwrap_or("cargo".into()))
+        } else {
+            let mut cargo = Command::new("cargo");
+            cargo.env_remove("RUSTUP_TOOLCHAIN");
+            cargo
+        };
+        cargo.current_dir(&self.root);
+        cargo
     }
 
     pub fn build(&self, package: &str) -> Command {
-        let mut cargo = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()));
-        cargo.current_dir(&self.root).args([
-            "build",
-            "--locked",
-            "--release",
-            "--target",
-            TARGET,
-            "--package",
-            package,
-        ]);
+        let mut cargo = self.cargo();
+        cargo.args(["build", "--release", "--target", TARGET, "--package", package]);
+        if self.is_ours {
+            cargo.arg("--locked");
+        }
         cargo
     }
 
@@ -282,7 +300,7 @@ impl Workspace {
     pub fn link(
         &self,
         package: &str,
-        script: &str,
+        script: &Path,
         into: &Path,
         starts: &[(&str, u32)],
         more: &[&str],

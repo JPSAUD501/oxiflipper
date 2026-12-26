@@ -515,6 +515,12 @@ refusals! {
     NoEngineFile,
     /// The person stopped a line of "Try code".
     Stopped,
+    /// It has a disk image already, has none, or this is no such file.
+    HasImage,
+    NoImage,
+    BadImage,
+    /// What the script checked with the module `tests` is not so.
+    Check,
 }
 
 /// What a property can have to be.

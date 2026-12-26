@@ -15,11 +15,12 @@ It runs in the [emulator](emulator.md), and was never tried on a device. The fir
 
 ```sh
 cargo apps                            # makes the packages, in target/apps, and prints what each takes
+cargo apps tetris                     # only this one
 cargo apps --example app_test         # also a firmware with the packages in it, for the trial
 scripts/app-test/run.py target/thumbv7em-none-eabihf/release/examples/app_test EMULATOR
 ```
 
-An app becomes a package with one file in [`firmware/apps/src/bin`](../../firmware/apps/src/bin), which names its type and how much stack it gets. [`oxiflipper-calls`](../../crates/calls/src/lib.rs) is what crosses, [`oxiflipper-sandbox`](../../crates/sandbox/src/lib.rs) is all that the firmware decides and is tested on a computer, and [`cage.rs`](../../firmware/src/cage.rs) is the chip.
+An app becomes a package with one file in [`firmware/apps/src/bin`](../../firmware/apps/src/bin), which names its type and how much stack it gets. One [outside of this repository](apps.md#one-of-your-own) names them in its own `main.rs`. [`oxiflipper-calls`](../../crates/calls/src/lib.rs) is what crosses, [`oxiflipper-sandbox`](../../crates/sandbox/src/lib.rs) is all that the firmware decides and is tested on a computer, and [`cage.rs`](../../firmware/src/cage.rs) is the chip.
 
 ## How it is kept in
 

@@ -4,7 +4,11 @@
 //! [`gui`](super::gui).
 
 use oxiflipper_design::Icon;
-use oxiflipper_script::{Choice, Class, ClassId, Classes, Member};
+use oxiflipper_script::{Choice, ClassId, Classes, Member};
+
+use super::checks::Check;
+use super::devices::Which;
+use super::things::things;
 
 #[derive(Clone, Copy)]
 pub enum Call {
@@ -54,36 +58,18 @@ pub enum Call {
     IsEqual,
     Random,
 
+    /// This function of this class of it.
+    Device(Which, u8, u8),
+    Check(Check),
+
     /// The next line that the person types, and what came of it: see [`CONSOLE`].
     NextLine,
     SaidLine,
     WrongLine,
 }
 
-/// Makes the things that have members, with their functions first and then what else is there. So the place of a function
-/// is the same in its class and in [`CALLS`].
-macro_rules! things {
-    ($(
-        $(#[$note:meta])*
-        $thing:ident $($owned:literal)? { $($name:literal: $call:expr,)* $(; $($other:literal = $member:expr,)*)? }
-    )*) => {
-        #[derive(Clone, Copy, PartialEq, Eq)]
-        pub enum Thing {
-            $($(#[$note])* $thing,)*
-        }
-
-        /// All of them, in one table for the engine.
-        pub static CLASSES: &[Class] = &[$(Class {
-            name: stringify!($thing),
-            members: &[$(($name, Member::Function),)* $($(($other, $member),)*)?],
-            is_owned: false $(|| $owned)?,
-        }),*];
-
-        static CALLS: &[&[Call]] = &[$(&[$($call),*]),*];
-    };
-}
-
 things! {
+    Call, Classes::FIRST;
     /// What is there without a module.
     #[expect(dead_code, reason = "a script has the first class without anybody giving it")]
     Global {
@@ -168,19 +154,21 @@ things! {
         "firmwareVendor" = Member::Text("momentum"),
         "firmwareName" = Member::Text("Oxiflipper"),
     }
+    Tests {
+        "fail": Call::Check(Check::Fail),
+        "assert_eq": Call::Check(Check::IsEqual),
+        "assert_float_close": Call::Check(Check::IsClose),
+    }
     /// Who types the lines of "Try code".
     Prompt { "next": Call::NextLine, "said": Call::SaidLine, "wrong": Call::WrongLine, }
 }
 
-impl Thing {
-    pub const fn id(self) -> ClassId {
-        Classes::FIRST.plus(self as u8)
-    }
-}
-
 /// The function of a class that the engine says was called.
 pub fn call(class: ClassId, item: u8) -> Option<Call> {
-    CALLS.get(usize::from(Classes::FIRST.places_to(class)?))?.get(usize::from(item)).copied()
+    if let Some((which, class)) = Which::of(class) {
+        return Some(Call::Device(which, class, item));
+    }
+    find(Classes::FIRST.places_to(class)?, item)
 }
 
 /// What runs the lines that a person types, one after the other. Each of them is a file of its own, whose value is what
@@ -206,8 +194,8 @@ pub enum Module {
     Picker,
     Math,
     Flipper,
-    /// Momentum has it, and nothing here does what it needs yet.
-    Later,
+    Tests,
+    Device(Which),
 }
 
 /// The name of a module as this firmware says it. The tools for scripts write it with the package that it is in.
@@ -218,7 +206,7 @@ pub fn plain(name: &str) -> &str {
 
 impl Module {
     /// How many there are, with one for all of the views.
-    pub const COUNT: usize = 6 + Sort::ALL.len();
+    pub const COUNT: usize = 7 + Sort::ALL.len() + Which::ALL.len();
 
     pub fn find(name: &str) -> Option<Self> {
         Some(match name {
@@ -228,12 +216,11 @@ impl Module {
             "gui/file_picker" => Self::Picker,
             "math" => Self::Math,
             "flipper" => Self::Flipper,
-            "badusb" | "blebeacon" | "gpio" | "i2c" | "notification" | "serial" | "spi" | "storage" | "subghz"
-            | "usbdisk" | "vgm" => Self::Later,
-            _ => {
-                let view = name.strip_prefix("gui/")?;
-                Self::Views(Sort::ALL.into_iter().find(|sort| sort.traits().name == view)?)
-            }
+            "tests" => Self::Tests,
+            _ => match name.strip_prefix("gui/") {
+                Some(view) => Self::Views(Sort::ALL.into_iter().find(|sort| sort.traits().name == view)?),
+                None => Self::Device(Which::find(name)?),
+            },
         })
     }
 
@@ -244,8 +231,10 @@ impl Module {
             Self::Pictures => 2,
             Self::Picker => 3,
             Self::Math => 4,
-            Self::Flipper | Self::Later => 5,
-            Self::Views(sort) => 6 + sort as usize,
+            Self::Flipper => 5,
+            Self::Tests => 6,
+            Self::Views(sort) => 7 + sort as usize,
+            Self::Device(which) => 7 + Sort::ALL.len() + which as usize,
         }
     }
 }

@@ -9,6 +9,8 @@ use std::{
     io::{self, IsTerminal, Write},
     path::PathBuf,
     process::ExitCode,
+    thread,
+    time::{Duration, Instant},
 };
 
 use clap::{Arg, ArgAction, ArgMatches, Command, builder::PossibleValuesParser, value_parser};
@@ -19,14 +21,15 @@ use oxiflipper_client::{
 use serde_json::{Map, Value, json};
 
 use crate::{
-    find as finder, mcp,
+    app, console, find as finder, mcp,
     picture::Picture,
+    script,
     simulate::{Act, Clock, Simulator, WORDS},
-    text,
+    text, update,
 };
 
 /// What a person does with one command of their own, and not with the operation behind it.
-const BY_HAND: [&str; 4] = ["hello", "pair", "events.follow", "events.leave"];
+const BY_HAND: [&str; 6] = ["hello", "pair", "events.follow", "events.leave", "app.list", "app.delete"];
 
 const EXAMPLES: &str = "\
 Start here:
@@ -35,6 +38,9 @@ Start here:
   oxi status
   oxi files list /ext
   oxi files get /ext/infrared/tv.ir            copy a file to this computer
+  oxi console                                  type commands on the Flipper itself
+  oxi app new \"Lap timer\"                      begin an app of your own
+  oxi script new \"Hello\"                       or a script, which needs no tools
 
 With no Flipper at hand, `oxi simulate` runs one, and `--device sim:4242` talks to it.
 
@@ -53,6 +59,8 @@ const UDEV: &str = include_str!("../udev.rules");
 const SKILL: &str = include_str!("../skill/SKILL.md");
 /// Where a simulated device is when nobody says it.
 const PORT: &str = "4242";
+/// How often it looks for a device that is waited for.
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
 
 /// Does what the command line says, and gives the exit code.
 pub fn run(line: impl IntoIterator<Item = OsString>) -> ExitCode {
@@ -93,7 +101,25 @@ pub fn command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true)
         .args([device, json])
-        .subcommand(Command::new("devices").about("Lists the Flippers on the cables of this computer. It opens none"))
+        .subcommand(
+            Command::new("devices").about("Lists the Flippers on the cables of this computer. It opens none").arg(
+                Arg::new("wait")
+                    .long("wait")
+                    .value_name("SECONDS")
+                    .value_parser(value_parser!(u32))
+                    .help("Waits this long for one to come, as after a restart"),
+            ),
+        )
+        .subcommand(
+            Command::new("console")
+                .about("Opens the line for commands of the Flipper in this terminal, until Ctrl+]")
+                .long_about(
+                    "Opens the line for commands of the Flipper in this terminal, until Ctrl+]. Type `help` there. It works \
+                     with other firmwares too. When its input is a file or another program, it types each line there once \
+                     the one before is done, and leaves after the last. So `echo log | oxi console` shows the log until \
+                     Ctrl+C.",
+                ),
+        )
         .subcommand(
             Command::new("pair")
                 .about("Asks the person, on the Flipper, to let this computer use it")
@@ -122,11 +148,14 @@ pub fn command() -> Command {
         let of_group = operations().iter().filter(|known| is_generated(known) && group_of(known) == group);
         // What this computer does by itself, or out of several operations.
         let by_hand = match group {
+            "app" => app::commands(),
             "files" => vec![get(), put()],
             "find" => vec![finder::keys()],
+            "script" => script::commands(),
+            "update" => update::commands(),
             _ => Vec::new(),
         };
-        let is_planned = by_hand.is_empty() && of_group.clone().all(|known| known.is_planned);
+        let is_planned = by_hand.iter().all(Command::is_hide_set) && of_group.clone().all(|known| known.is_planned);
         let command = match of_group.clone().next() {
             Some(alone) if !alone.name.contains('.') => command_of(alone, group),
             _ => {
@@ -172,7 +201,7 @@ pub fn command() -> Command {
                     .default_value(PORT)
                     .help("Where it listens, on this computer alone"),
             )
-            .arg(planned("Also pretends to read tags and to send signals, which no firmware does yet")),
+            .arg(planned("Also pretends to do what no firmware does yet: tags, signals, apps and updates")),
     )
     .subcommand(Command::new("skill").about("Prints the skill that teaches an agent to use oxi"))
     .subcommand(
@@ -295,7 +324,8 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
     let device = || Ok::<_, Error>(Device::new(address(named)?, Keys::of_this_person()?));
     let Some((group, inner)) = matches.subcommand() else { return Ok(None) };
     match (group, inner.subcommand()) {
-        ("devices", _) => devices(is_json),
+        ("devices", _) => devices(named, inner.get_one::<u32>("wait").copied(), is_json)?,
+        ("console", _) => console::open(&address(named)?)?,
         ("pair", _) => pair(&device()?, inner.get_one::<String>("name"), is_json)?,
         ("unpair", _) => {
             device()?.unpair()?;
@@ -332,7 +362,18 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
             let (made, text) = finder::make(typed, device)?;
             say(&made, is_json, &text);
         }
+        ("update", Some(("send", typed))) => return update::send(typed, device, is_json),
         (_, action) => {
+            if let ("app", Some((action, typed))) = (group, action)
+                && let Some(done) = app::obey(action, typed, device, is_json)
+            {
+                return done;
+            }
+            if let ("script", Some((action, typed))) = (group, action)
+                && let Some(done) = script::obey(action, typed, device, is_json)
+            {
+                return done;
+            }
             let (name, typed) = match action {
                 Some((action, typed)) => (format!("{group}.{action}"), typed),
                 None => (group.to_owned(), inner),
@@ -425,8 +466,22 @@ fn wait<'a>() -> Wait<'a> {
     })
 }
 
-fn devices(is_json: bool) {
-    let found = find();
+fn devices(named: Option<&str>, wait: Option<u32>, is_json: bool) -> Result<(), Error> {
+    let look = || match named {
+        Some(named) => find().into_iter().filter(|found| found.address.to_string() == named).collect(),
+        None => find(),
+    };
+    let mut found = look();
+    if let Some(seconds) = wait {
+        let start = Instant::now();
+        while found.is_empty() {
+            if start.elapsed() > Duration::from_secs(seconds.into()) {
+                return Err(Error::NoDevice);
+            }
+            thread::sleep(LOOK_AGAIN);
+            found = look();
+        }
+    }
     if is_json {
         let device = |found: &Found| json!({ "address": found.address.to_string(), "name": found.name });
         print(&json!({ "devices": found.iter().map(device).collect::<Vec<_>>() }).to_string());
@@ -435,6 +490,7 @@ fn devices(is_json: bool) {
     } else {
         found.iter().for_each(|found| print(&format!("{}  {}", found.address, found.name)));
     }
+    Ok(())
 }
 
 fn pair(device: &Device, name: Option<&String>, is_json: bool) -> Result<(), Error> {
@@ -491,7 +547,7 @@ fn copy_there(device: &Device, typed: &ArgMatches, is_json: bool) -> Result<(), 
     Ok(())
 }
 
-fn given<'a>(typed: &'a ArgMatches, name: &str) -> &'a str {
+pub(crate) fn given<'a>(typed: &'a ArgMatches, name: &str) -> &'a str {
     typed.get_one::<String>(name).map(String::as_str).unwrap_or_default()
 }
 
@@ -501,7 +557,7 @@ fn simulate(port: u16, is_planned: bool) -> io::Result<()> {
     println!("A simulated Flipper runs at {address}. Use it from another terminal:");
     println!("  oxi --device {address} pair");
     println!("Here you are the person who holds it. Type `help` for the words, and `quit` to end.");
-    std::thread::spawn(move || notices.iter().for_each(|notice| println!("{notice}")));
+    thread::spawn(move || notices.iter().for_each(|notice| println!("{notice}")));
     for line in io::stdin().lines() {
         match line?.trim() {
             "" => {}
@@ -522,7 +578,7 @@ fn print(text: &str) {
     let _ = writeln!(io::stdout(), "{text}");
 }
 
-fn say(value: &Value, is_json: bool, text: &str) {
+pub(crate) fn say(value: &Value, is_json: bool, text: &str) {
     print(&if is_json { value.to_string() } else { text.to_owned() });
 }
 

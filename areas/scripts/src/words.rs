@@ -199,6 +199,10 @@ pub fn reason(why: Fault, about: &str, language: Language) -> Line {
                 Both("The SD card lacks ‹. Repair files in Update", "Falta ‹ no cartão SD. Use Reparar")
             }
             Some(Refusal::Stopped) => Both("It was stopped", "Foi parado"),
+            Some(Refusal::HasImage) => Both("It has a disk image open already", "Já abriu uma imagem de disco"),
+            Some(Refusal::NoImage) => Both("It has no disk image open", "Não abriu uma imagem de disco"),
+            Some(Refusal::BadImage) => Both("The disk image cannot be opened", "Não dá para abrir a imagem de disco"),
+            Some(Refusal::Check) => Both("‹", "‹"),
         },
     };
     let number = match (why, Refusal::of(why)) {
