@@ -14,8 +14,9 @@ use oxiflipper_bluetooth::Address;
 use oxiflipper_card::State as CardState;
 use oxiflipper_design::Signal as Sign;
 use oxiflipper_device::{
-    Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Light, LogLevel, Memory, Moment,
-    Move, Power, PowerDebug, Pressing, Radio, Rail, Setting, Settings, State, Still, Task, Units, Watching, key_for,
+    Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys as FactoryKeys, Light, LogLevel,
+    Memory, Moment, Move, Power, PowerDebug, Pressing, Radio, Rail, Setting, Settings, State, Still, Task, Units,
+    Watching, key_for,
 };
 use oxiflipper_parts::{
     gauge::{CHARGE, CURRENT, DESIGN, FITS, FLAGS, HEALTH, LEFT, OPERATION, TEMPERATURE, VOLTAGE, celsius},
@@ -41,7 +42,9 @@ use crate::{
     card::{Keeper, Socket},
     feedback, gauge,
     header::five_volts,
-    light, log, power,
+    light, log,
+    platform::factory_keys,
+    power,
     shared::{Motor, Shared, Supply},
     sleep,
     turns::Turn,
@@ -217,7 +220,7 @@ impl Own {
             flash: memory.map_or(0, |memory| memory.flash_pages),
             // Upstream writes it from its last byte on.
             address: Address::of_chip(chip()).reversed(),
-            keys: None,
+            keys: factory_keys::good().map(|(good, is_all)| FactoryKeys { good, is_all }),
         })
     }
 

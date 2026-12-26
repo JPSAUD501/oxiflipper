@@ -47,8 +47,6 @@ mod calendar;
 mod card;
 #[path = "../src/clock.rs"]
 mod clock;
-#[path = "../src/curve/mod.rs"]
-mod curve;
 #[path = "../src/display.rs"]
 mod display;
 #[path = "../src/feedback.rs"]
@@ -71,10 +69,24 @@ mod light;
 mod log;
 #[path = "../src/placed.rs"]
 mod placed;
-#[path = "../src/platform/mod.rs"]
-mod platform;
-#[path = "../src/ports/mod.rs"]
-mod ports;
+#[path = "../src/platform"]
+mod platform {
+    pub mod cable;
+    pub mod card;
+    pub mod condition;
+    pub mod console;
+    pub mod ending;
+    pub mod factory_keys;
+    pub mod plug;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod built;
+    pub mod clock;
+    pub mod device;
+    pub mod files;
+    pub mod store;
+}
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]

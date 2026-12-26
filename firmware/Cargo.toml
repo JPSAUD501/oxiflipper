@@ -55,6 +55,7 @@ oxiflipper-rescue.workspace = true
 oxiflipper-sandbox.workspace = true
 oxiflipper-second-core.workspace = true
 oxiflipper-services.workspace = true
+oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-speaker.workspace = true
 oxiflipper-st25r3916 = { path = "../crates/st25r3916" }

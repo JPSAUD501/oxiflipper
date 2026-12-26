@@ -24,7 +24,8 @@ pub struct Desks {
     pub settings: OwnDesk,
     /// The app or the script that is open.
     pub guest: OwnDesk,
-    /// What the device keeps for itself: favorites, the menu, themes, the record of a crash.
+    /// What the device keeps for itself: favorites, the menu, themes, the record of a crash. It is the last one, and never
+    /// refused.
     pub device: OwnDesk,
 }
 

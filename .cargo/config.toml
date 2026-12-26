@@ -48,6 +48,7 @@ device-lint = [
     "--package=oxiflipper-script",
     "--package=oxiflipper-second-core",
     "--package=oxiflipper-services",
+    "--package=oxiflipper-shortcuts",
     "--package=oxiflipper-signal",
     "--package=oxiflipper-sketch",
     "--package=oxiflipper-slix",

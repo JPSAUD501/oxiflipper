@@ -9,7 +9,9 @@
 
 mod app;
 mod area;
+mod arrows;
 mod condition;
+mod dolphin;
 mod favorites;
 mod fingers;
 mod guards;
@@ -29,7 +31,9 @@ pub use area::{
     Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
     Title, To,
 };
+pub use arrows::{Arrow, Arrows, AtHome};
 pub use condition::{Condition, Date, Half};
+pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Guest, Rank, Reply, Yes};
 pub use lock::Code;
