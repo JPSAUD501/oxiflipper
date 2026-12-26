@@ -89,15 +89,9 @@ impl Page {
         ];
         const STILL: [Item; 7] = [LIGHT[0], LIGHT[1], LIGHT[2], LIGHT[3], LIGHT[4], LIGHT[5], LIGHT[10]];
         match self {
-            Self::First => &[
-                Item::Theme,
-                Item::Menu,
-                Item::Animations,
-                Item::Dolphin,
-                Item::TopBar,
-                Item::Light,
-                Item::Favorite,
-            ],
+            Self::First => {
+                &[Item::Theme, Item::Menu, Item::Animations, Item::Dolphin, Item::TopBar, Item::Light, Item::Favorite]
+            }
             Self::Animations => &[Item::Speed, Item::Next, Item::ShowAll, Item::Favorite],
             // Rows that do nothing are not there.
             Self::Light if !look.has_color => &[Item::Installed, Item::Favorite],

@@ -17,8 +17,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions, Returned,
-    Route, Says, SdCard, Shown, Sight, Spot, Step, Title, To, Told,
+    Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions,
+    Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Title, To, Told,
     options::{Number, Rgb, Value as _},
     settings,
     settings::{Menu, Rainbow},
@@ -40,9 +40,9 @@ pub use prepare::{Bench, move_old};
 use rows::{Item, Page, Which};
 pub use theme::{Block, Header, Kind, PREPARED, Summary, Why};
 use words::{
-    ADD, CODE, COLOR, COLORS, DIFFERENT, FROM_TO, GETTING_READY, GONE, GOT_IT, HUNDRED, ICONS, IN_FOLDER, IN_USE, IS_IT_THERE,
-    LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_READ, NOT_USED, NOTHING, ORIGINAL, OTHER, PUT_IT,
-    READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
+    ADD, CODE, COLOR, COLORS, DIFFERENT, FROM_TO, GETTING_READY, GONE, GOT_IT, HUNDRED, ICONS, IN_FOLDER, IN_USE,
+    IS_IT_THERE, LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_READ, NOT_USED, NOTHING, ORIGINAL, OTHER,
+    PUT_IT, READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
 };
 pub use work::{Found, ThemeName, Tools, Work, work};
 pub use worn::{Loaded, Worn};

@@ -1870,8 +1870,7 @@ impl<A: App> Shell<A> {
             Row::fact(say(words), "").icon(icon).detail(Detail::Level(now.clamp(0, 100) as u8))
         };
         // Upright, the whole word has no room between its rune and the switch.
-        let bluetooth =
-            if self.settings.turn == Turn::Portrait { "Bluet." } else { say(words::BLUETOOTH) };
+        let bluetooth = if self.settings.turn == Turn::Portrait { "Bluet." } else { say(words::BLUETOOTH) };
         let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(row) = self.quick().nth(index) else { return };
             match row {
