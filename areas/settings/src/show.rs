@@ -347,6 +347,7 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
     // The marks are those that the hardware was sold with, as Momentum shows them. One that is only a picture there is
     // its name here, and one with an empty number there has none here either.
     let facts = [
+        Fact::new(say(Both("Debug mode", "Depuração")), say(Both("On", "Ligada"))),
         Fact::new(say(NAME), name(settings, known)),
         Fact::new(say(Both("Version", "Versão")), VERSION),
         Fact::new(say(BATTERY), written.charge.as_str()),
@@ -380,8 +381,10 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
         Fact::new(say(Both("Address", "Endereço")), "Suite B #551, 2803 Philadelphia Pike, Claymont, DE, USA 19703"),
         Fact::new(say(Both("On the web", "Na web")), "www.flipp.dev/compliance"),
     ];
+    // Debug mode is told only while it is on, and before all else: it is what makes this device other than it should be.
+    let facts = &facts[usize::from(!settings.system.debug)..];
     let action = sight.has(INTRO).then(|| Action::press(say(Both("Intro", "Abertura"))));
-    let content = Content::Details(Details { facts: &facts, scroll });
+    let content = Content::Details(Details { facts, scroll });
     to.view("about", &View { action, ..View::new(say(ABOUT), content) });
 }
 
