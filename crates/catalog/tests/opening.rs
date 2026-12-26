@@ -340,8 +340,7 @@ fn an_errand_comes_back_to_who_asked() {
     port.wait(300);
     port.device.shell.open("infrared", None).expect("it is there");
     port.wait(3000);
-    port.press(Key::Up);
-    port.press(Key::Ok);
+    port.choose("Saved ones");
     assert_eq!(port.device.screen(), "files.pick");
     port.choose("TV.ir");
     assert_eq!(port.world.remote.as_ref().map(Line::as_str), Some("/ext/infrared/TV.ir"));

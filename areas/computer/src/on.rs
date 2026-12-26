@@ -44,6 +44,8 @@ pub struct On {
     way: Way,
     /// It is there, or was a moment ago.
     is_here: bool,
+    /// The dolphin was told that this remote was used.
+    is_counted: bool,
     chosen: Chosen,
 }
 
@@ -77,6 +79,7 @@ enum Over {
         scroll: Scroll,
         is_lost: bool,
     },
+    /// Something has to come to its end first. The remote then goes on by itself.
     InUse,
     NoRadio,
     Programs {
@@ -137,7 +140,7 @@ impl On {
         };
         let (role, chosen) = (options.role(None), Chosen::of(options));
         let way = role.way.unwrap_or(Way::Bluetooth);
-        Self { remote, doing, over: Over::Connecting, role, way, is_here: false, chosen }
+        Self { remote, doing, over: Over::Connecting, role, way, is_here: false, is_counted: false, chosen }
     }
 
     fn is_open(&self) -> bool {
@@ -158,7 +161,13 @@ impl On {
             Doing::Clicker { pressed, .. } => pressed.is_some(),
             _ => false,
         };
-        Nature { says, end: (self.is_open() && has_mark).then_some(End::Mark(200)), ..Nature::STILL }
+        let is_kept = matches!((&self.over, &self.doing), (Over::Nothing, Doing::Pad(pad)) if pad.keeps());
+        Nature {
+            says,
+            end: (self.is_open() && has_mark).then_some(End::Mark(200)),
+            keeps: is_kept.then_some(Signal::Sending),
+            ..Nature::STILL
+        }
     }
 
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>, known: Option<&Known>) {
@@ -183,15 +192,15 @@ impl On {
                 to.view("waiting.help", &View::new(sight.say(HELP), Content::Page(page)));
             }
             Over::InUse => {
+                let is_cable = self.way == Way::Cable;
                 let message = Message {
-                    picture: Picture::Icon(if self.way == Way::Cable { Icon::Usb } else { Icon::Bluetooth }),
+                    picture: Picture::Icon(if is_cable { Icon::Usb } else { Icon::Bluetooth }),
                     heading: sight.say(Both("In use", "Em uso")),
-                    body: sight.say(Both("Something else is connected", "Outra coisa está conectada")),
+                    body: sight.say(Both("It goes on when that is done", "Continua quando terminar")),
                     progress: None,
                 };
-                let action = Some(Action::press(sight.say(Both("Use here", "Usar aqui"))));
-                let back = Some(sight.say(common::KEEP));
-                to.view("in-use", &View { action, back, ..View::new(title, Content::Message(message)) });
+                let right = Some(Action::press(sight.say(if is_cable { BLUETOOTH } else { CABLE })));
+                to.view("in-use", &View { right, ..View::new(title, Content::Message(message)) });
             }
             Over::NoRadio => {
                 let message = Message {
@@ -271,13 +280,13 @@ impl On {
                     Every::Milliseconds(_) => {
                         Text::<40>::from_format(format_args!("{moves} {}", sight.say(options.awake.words())))
                     }
-                    Every::Minutes(least, most) if least == most => {
-                        Text::from_format(format_args!("{moves} {least} min"))
-                    }
-                    Every::Minutes(least, most) => {
-                        let to = sight.say(Both("to", "a"));
-                        Text::from_format(format_args!("{moves} {least} {to} {most} min"))
-                    }
+                    Every::Between(least, most) => match (least / 60_000, most / 60_000) {
+                        (least, most) if least == most => Text::from_format(format_args!("{moves} {least} min")),
+                        (least, most) => {
+                            let to = sight.say(Both("to", "a"));
+                            Text::from_format(format_args!("{moves} {least} {to} {most} min"))
+                        }
+                    },
                 };
                 let message = Message {
                     picture: Picture::Emitting(Icon::Mouse),
@@ -319,7 +328,7 @@ impl On {
             Over::Nothing => return self.touch_open(touch, is_ok, around),
             _ if is_back => return self.back(),
             Over::Connecting => Change::Stay,
-            Over::Waiting { .. } if touch == Touch::Press(Key::Right) => {
+            Over::Waiting { .. } | Over::InUse if touch == Touch::Press(Key::Right) => {
                 self.takes(if self.way == Way::Cable { Way::Bluetooth } else { Way::Cable });
                 self.over = Over::Waiting { is_lost: false };
                 Change::Keys
@@ -332,10 +341,6 @@ impl On {
             Over::Help { scroll, .. } | Over::MeetingHelp(scroll) => {
                 scroll.touch(touch);
                 Change::Stay
-            }
-            Over::InUse if is_ok => {
-                self.over = Over::Connecting;
-                Change::Opened
             }
             Over::NoRadio if is_ok => {
                 self.takes(Way::Cable);
@@ -528,6 +533,11 @@ impl On {
                 self.over = Over::Waiting { is_lost: true };
                 Change::Opened
             }
+            Told::Over(Ending::Failed(ProblemCode::Busy)) => {
+                self.leave_all();
+                self.over = Over::InUse;
+                Change::Opened
+            }
             Told::Over(_) => {
                 match &mut self.doing {
                     Doing::Pad(pad) => pad.is_over(&work.does),
@@ -536,7 +546,7 @@ impl On {
                 }
                 Change::Stay
             }
-            Told::Progress { .. } => Change::Stay,
+            Told::Found(Found::Now(_)) | Told::Progress { .. } => Change::Stay,
         }
     }
 
@@ -568,8 +578,10 @@ impl On {
                     _ => Over::Waiting { is_lost: was_here },
                 }
             }
-            Link::InUse => Over::InUse,
-            Link::NoRadio => Over::NoRadio,
+            Link::InUse | Link::NoRadio => {
+                self.leave_all();
+                if link == Link::InUse { Over::InUse } else { Over::NoRadio }
+            }
         };
         self.over = over;
         Change::Opened
@@ -592,6 +604,11 @@ impl On {
             Doing::Typing(typing) => typing.let_go(),
             _ => false,
         }
+    }
+
+    /// Whether somebody is there for the first time since this remote is open.
+    pub fn is_first_time(&mut self) -> bool {
+        self.is_here && !core::mem::replace(&mut self.is_counted, true)
     }
 
     /// For the scenes: with somebody there.
@@ -623,7 +640,7 @@ pub fn waiting(
             name,
             Picture::Receiving(Icon::Bluetooth),
             Both("Choose this name", "Escolha este nome"),
-            Both("In the Bluetooth of the PC or phone", "No Bluetooth do PC ou celular"),
+            Both("In Bluetooth on the PC or phone", "No Bluetooth do PC ou celular"),
         ),
         Way::Cable => (
             sight.say(what),

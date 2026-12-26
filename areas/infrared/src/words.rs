@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_design::Line;
+use oxiflipper_ports::Fault;
+use oxiflipper_ui::{Both, Language};
+
+use crate::Reason;
+
+pub const REMOTES: Both = Both("Remotes", "Controles");
+pub const REMOTE: Both = Both("Remote", "Controle");
+pub const SAVED_ONES: Both = Both("Saved ones", "Já salvos");
+pub const LEARN_REMOTE: Both = Both("Learn a remote", "Aprender controle");
+pub const KIND: Both = Both("Kind of remote", "Tipo de controle");
+pub const UNIVERSAL: Both = Both("Universal", "Universal");
+pub const SETTINGS: Both = Both("Settings", "Ajustes");
+/// Under a heading that says it all.
+pub const NOTHING: Both = Both("", "");
+/// What was learned and not saved.
+pub const WAITS: Both = Both("Buttons", "Botões");
+pub const WHICH: Both = Both("Which remote", "Qual controle");
+
+pub const SET_IT: Both = Both("Set it on the remote", "Ajuste no controle");
+pub const THEN_TURN_ON: Both = Both("Then turn it on", "Depois ligue");
+pub const START: Both = Both("Start", "Começar");
+
+pub const POINT: Both = Both("Point and press", "Aponte e aperte");
+pub const SET_AND_TURN_ON: Both = Both("Set it and turn on", "Ajuste e ligue");
+pub const TURN_IT_OFF: Both = Both("Turn it off", "Desligue");
+pub const ALL_THERE: Both = Both("All there. More?", "Todos. Mais um?");
+pub const QUICK_TAP: Both = Both("Just a quick tap", "Só um toque");
+pub const MISSED: Both = Both("Missed it. Again", "Perdi esse. Repita");
+pub const UNKNOWN_SIGNAL: Both = Both("Unknown. Try again", "Não reconheci");
+pub const NEEDS_CARD: Both = Both("Needs the SD card", "Falta o cartão SD");
+pub const ONE_MORE: Both = Both("One more", "Mais um");
+pub const HEAR_AS: Both = Both("Hear as", "Ouvir como");
+
+pub const WHICH_BUTTON: Both = Both("Which button?", "Que botão?");
+pub const TYPE_IT: Both = Both("Type it", "Digitar");
+pub const SAVE: Both = Both("Save", "Salvar");
+pub const SPACE: Both = Both("Space", "Espaço");
+pub const DELETE: Both = Both("Delete", "Apagar");
+pub const ALL_OF_IT: Both = Both("All", "Tudo");
+pub const IN_USE: Both = Both("Name in use", "Nome em uso");
+
+pub const LEARNED: Both = Both("Remote learned", "Controle aprendido");
+pub const BUTTONS_ADDED: Both = Both("New buttons", "Botões novos");
+pub const NEW_SIGNAL: Both = Both("New signal", "Sinal novo");
+pub const TEST: Both = Both("Test", "Testar");
+pub const GO_ON: Both = Both("Go on", "Continuar");
+
+pub const SAVE_AS: Both = Both("Save as", "Salvar como");
+/// After what the remote is for: "TV Living room".
+pub const PLACES: [Both; 3] =
+    [Both("Living room", "da sala"), Both("Bedroom", "do quarto"), Both("Office", "do escritório")];
+pub const SAVING: Both = Both("Saving", "Salvando");
+pub const SAVED: Both = Both("Saved", "Salvo");
+pub const IN_REMOTES: Both = Both("It is in Remotes", "Está em Controles");
+pub const NOT_SAVED: Both = Both("Not saved", "Não salvou");
+
+pub const VOLUME: Both = Both("Volume", "Volume");
+pub const LIGHT: Both = Both("Light", "Luz");
+pub const SPEED: Both = Both("Speed", "Veloc.");
+pub const CHANNEL: Both = Both("CH", "Canal");
+pub const MORE: Both = Both("More", "Mais");
+pub const ARROWS: Both = Both("Arrows", "Setas");
+pub const ALL: Both = Both("All", "Tudo");
+pub const LEFT: Both = Both("Left", "Esq.");
+pub const RIGHT: Both = Both("Right", "Dir.");
+
+pub const ADD_BUTTONS: Both = Both("Add buttons", "Mais botões");
+pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
+pub const LEARN_FIRST: Both = Both("Learn the first one", "Aprenda o primeiro");
+pub const LEARN: Both = Both("Learn", "Aprender");
+
+pub const MODE: Both = Both("Mode", "Modo");
+pub const SENT_ON: Both = Both("Sent: on", "Enviado: ligar");
+pub const SENT_OFF: Both = Both("Sent: off", "Enviado: desl.");
+/// The keys of the pad that a remote opens on.
+pub const OPENS_ON: Both = Both("Opens on", "Abre em");
+
+pub const BUTTONS: Both = Both("Buttons", "Botões");
+pub const FOLDER: Both = Both("Folder", "Pasta");
+pub const NO_PROTOCOL: Both = Both("As heard", "Como vieram");
+pub const DAMAGED: Both = Both("Damaged", "Com defeito");
+pub const EDIT: Both = Both("Edit", "Editar");
+
+pub const EDIT_BUTTON: Both = Both("Edit a button", "Editar botão");
+pub const ORDER: Both = Both("Order", "Ordem");
+pub const RENAME: Both = Both("Rename", "Renomear");
+pub const FAVORITE: Both = Both("Favorite", "Favorito");
+pub const MOVE_TO: Both = Both("Move to", "Levar para");
+pub const TOO_MANY_FAVORITES: Both = Both("Too many favorites", "Favoritos demais");
+pub const RENAMED: Both = Both("Renamed", "Renomeado");
+pub const NOTHING_CHANGED: Both = Both("Nothing changed", "Nada mudou");
+pub const NAME_TOO_LONG: Both = Both("Name too long", "Nome longo demais");
+pub const ONLY_TYPED_AGAIN: Both =
+    Both("It cannot be changed, only typed again", "Não dá para mudar, só digitar de novo");
+pub const NEW_NAME: Both = Both("New name", "Novo nome");
+pub const MOVE: Both = Both("Move", "Mover");
+pub const DROP: Both = Both("Drop", "Soltar");
+
+pub const CARRIER: Both = Both("Carrier", "Portadora");
+pub const PROTOCOL: Both = Both("Protocol", "Protocolo");
+pub const ADDRESS: Both = Both("Address", "Endereço");
+pub const COMMAND: Both = Both("Command", "Comando");
+pub const UNKNOWN: Both = Both("Unknown", "Desconhecido");
+pub const TIMINGS: Both = Both("Timings", "Tempos");
+/// After how many there are.
+pub const SOME_TIMINGS: Both = Both("timings", "tempos");
+pub const LINE: Both = Both("Line", "Linha");
+
+pub const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");
+pub const DELETED: Both = Both("Deleted", "Apagado");
+pub const NOT_DELETED: Both = Both("Not deleted", "Não apagou");
+
+pub const OTHER_FILE: Both = Both("Other file", "Outro");
+pub const WORKED: Both = Both("It worked", "Funcionou");
+pub const NONE_WORKED: Both = Both("None worked?", "Nenhum serviu?");
+pub const LEARN_INSTEAD: Both = Both("Learn its remote instead", "Aprenda o controle dele");
+pub const LIBRARY_MISSING: Both = Both("Library missing", "Falta a lista");
+pub const UPDATE_BRINGS_IT: Both = Both("Update puts it back on the SD card", "Atualize para repor no cartão SD");
+pub const PREVIOUS: Both = Both("Prev.", "Ant.");
+pub const NEXT: Both = Both("Next", "Próx.");
+pub const NEW_REMOTE: Both = Both("New remote", "Novo controle");
+
+pub const SEND_FROM: Both = Both("Send from", "Enviar por");
+pub const POWER_MODULE: Both = Both("5 V out", "Saída 5 V");
+pub const IR_SIGNALS: Both = Both("IR signals", "Sinais IV");
+/// OK looks for a module on pin 2.
+pub const LOOK: Both = Both("Look", "Procurar");
+pub const MODULE_THERE: Both = Both("The module is there", "O módulo está lá");
+pub const NO_MODULE: Both = Both("No module", "Sem módulo");
+pub const NO_POWER: Both = Both("No 5 V on the pin", "Sem 5 V no pino");
+pub const USE_HERE: Both = Both("Use here", "Usar aqui");
+
+pub const READING: Both = Both("Reading", "Lendo");
+pub const READ: Both = Both("Read", "Lido");
+
+pub const SENDING: Both = Both("Sending", "Enviando");
+pub const SENT: Both = Both("Sent", "Enviado");
+pub const STOPPED: Both = Both("Stopped", "Parou");
+pub const NOTHING_SENT: Both = Both("Nothing was sent", "Nada foi enviado");
+pub const NOT_SENT: Both = Both("Not sent", "Não enviou");
+pub const NOT_READ: Both = Both("Not read", "Não leu");
+pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
+
+pub fn times_sent(count: u32, language: Language) -> Line {
+    match (language, count) {
+        (Language::English, 1) => Line::of("Sent once"),
+        (Language::English, _) => Line::from_format(format_args!("Sent {count} times")),
+        (Language::Portuguese, 1) => Line::of("Enviado 1 vez"),
+        (Language::Portuguese, _) => Line::from_format(format_args!("Enviado {count} vezes")),
+    }
+}
+
+impl Reason {
+    pub const fn words(self) -> Both {
+        match self {
+            Self::NotInfrared => Both("Not an infrared file", "Não é infravermelho"),
+            Self::Newer => Both("Made by a newer version", "De uma versão mais nova"),
+            Self::Damaged => DAMAGED,
+            Self::NotSendable => Both("No remote sends this", "Nenhum controle envia isso"),
+            Self::TooLong => Both("More than 1024 timings", "Mais de 1024 tempos"),
+            Self::Gone => Both("It is not there any more", "Não está mais lá"),
+            Self::Taken => IN_USE,
+            Self::Unsaid => Both("", ""),
+            Self::Changed => Both("The file is another by now", "O arquivo já é outro"),
+            Self::PinInUse => Both("Pin 2 is in use", "O pino 2 está em uso"),
+            Self::NoPower(Fault::TooMuchCurrent) => {
+                Both("The module asks for too much. Unplug it", "O módulo puxa demais. Desligue-o")
+            }
+            Self::NoPower(Fault::BatteryLow) => Both("The battery is too low", "A bateria está fraca"),
+            Self::NoPower(Fault::Charging) => {
+                Both("USB is charging. Unplug the cable", "O USB está carregando. Tire o cabo")
+            }
+            Self::Late => Both("The device was too busy", "O aparelho não deu conta"),
+        }
+    }
+}

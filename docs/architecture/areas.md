@@ -2,7 +2,7 @@
 
 An area is one thing that a person uses the device for: remotes, badges, settings. Each has a crate in [`areas`](../../areas) and one line in [the registry](../../crates/catalog/src/lib.rs), and knows no other area. So many can be written at the same time: they meet only in that line and in `Cargo.lock`.
 
-An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for the keys, a paired agent, a shortcut and a script. None of them has a list of its own, so none can be forgotten. [`areas/infrared`](../../areas/infrared/src/lib.rs) has files, work and an operation. [`areas/settings`](../../areas/settings/src/lib.rs) has many pages from one list of rows, work that watches while a page is on, and questions for what a program may not do alone.
+An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for the keys, a paired agent, a shortcut and a script. None of them has a list of its own, so none can be forgotten. [`areas/infrared`](../../areas/infrared/src/lib.rs) has files, work and operations. [`areas/settings`](../../areas/settings/src/lib.rs) has many pages from one list of rows, work that watches while a page is on, and questions for what a program may not do alone.
 
 ## The steps
 
@@ -21,6 +21,10 @@ An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for 
 13. **Finish.** When what is there is of use to a person, take `begun` away.
 
 An operation or a kind of thing found that the protocol does not have yet goes into the `.proto` files first ([Agents](agents.md#one-source-for-every-type)). Each area has twenty numbers of its own there, by the table at the top of [`oxi.proto`](../../crates/protocol/proto/oxi.proto).
+
+## Areas that share screens
+
+A card, a contact key and an NFC tag are read, saved, used, copied and renamed the same way, so those screens live once in [`oxiflipper-tags`](../../crates/tags) and each tag area embeds them. The area says with the `Tag` trait what it has in hand, shows one of the shared screens where its own would go, and keeps its own `Work`: the shared screens know no hardware. A shared screen takes the name of the area before its own, such as `rfid.found` or `ibutton.found`, so each area owns its pictures. The lists that several of them share — the card tools, a new card, and unlocking — are in `oxiflipper-tags` too, and a row of one opens only where an area on this device has that screen. The operations of a tag area are shared the same way (step 8): `tag.read`, `tag.facts`, `tag.save`, `tag.edit`, `tag.use` and `tag.copy` are of every kind of card and key, and `rfid.*` are of 125 kHz alone.
 
 ## What does the work
 
@@ -85,14 +89,15 @@ An operation that has nothing to show gives its work with `Area::does`, and what
 When the quick panel, the lock or something of an agent comes over a screen, what goes on there is over. When the screen is on again and still wants the work, `Shell::order` gives it again, as another job, and it goes through the folder or the file from its start. `Order::by` says whose it is, and that is still who first asked for it. When the person stopped the agent that did, it does not begin again: the shell calls `stop` on that screen. What sends, writes or erases is the exception: only a key or an agent begins that.
 
 - **What the work gives again goes away first.** The shell tells the area with `begins` whenever a work begins, the first time too. `areas/files` empties its list there, or each file would be in it twice. What comes only once stays, such as the keys of a remote that were learned.
-- **What is half done belongs to the work,** and is gone with it. So whoever does it makes that new for each job, as `Hearing` and `Opening` in `areas/infrared`, and never puts it in `Held`.
+- **What is half done belongs to the work,** and is gone with it. So whoever does it makes that new for each job, as `Hearing` in `areas/infrared`, and never puts it in `Held`.
 
 ## A keeper
 
-The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart, and it is older than what goes on [beside the screen](#beside-the-screen). So it does not go through there yet: it has no mark in the status line and no row in the quick panel, and neither have the 5 V of `areas/pins`, which last as long as the work that gives them. What the beacon has is a keeper, a value that the device has one of for as long as it is on, and that knows the ports and no screen. The area only turns it on and off, with works that are over at once, and sees how it is with a work that reads for as long as the screen is there.
+The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart. It is a switch [beside the screen](#beside-the-screen), and the work of that switch has a keeper: a value that the device has one of, and that knows the ports and no screen. It says what goes out, for how long, and what is in the file. The shell says whether it is on and whose it is, and the screen of the area reads how it is with a work of its own, for as long as it is there.
 
-- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file.
-- What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device.
+- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file: whoever has the keeper asks `was_on` and tells the shell.
+- What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device: the switch, turned by the person as well.
+- A program turns it on and off without a screen, with `find.start` and `find.stop`. They go through `Shell::turn_for_program`, so the mark, the row and Back are the same as for a key.
 - Whoever has the keeper calls it from time to time. It waits for nothing by itself, so a test moves the clock and asks.
 
 ## What a work keeps
@@ -170,7 +175,7 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 `Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does all of them but `PickMod`, which `areas/mods` does. Each area says in its [`LEADS`](#parts) which ones are its own.
 
-**A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, whether a script has to end first and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
+**A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, that it transmits and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
 
 **However deep the person goes, each Back is one step of the same way.** Three areas are open at once over the first screen. When a fourth one opens, the lowest one [makes room](#where-an-open-area-is). When it says where to [`fold`](../../crates/ui/src/area.rs), a `Spot` stays of it, and it opens again from there on the way back. So a list folds to its folder and its row. A screen with something that is nowhere else, such as a remote that was learned and not saved, goes on the card as it is. Two of them are kept at a time. When the person goes deeper than that, the way back gets shorter from the bottom, by a screen that had nothing to lose. When nothing can make room, the new area does not open, and the one that wanted it says `TOO_MANY`. A program never shortens the way back of the person: it hears `TOO_MANY_OPEN`, which says that it has to go back first.
 
@@ -184,10 +189,13 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 Some things belong to no area, because several go by them. They are in [`Settings`](../../crates/ui/src/settings.rs) and [`Favorites`](../../crates/ui/src/favorites.rs), and an area has them in what it gets with each call: `around.settings()` and `around.favorites()`, and `sight` to show them.
 
-**A setting is one line,** of the device as of an area: its key, its words, its first value, what it can be, on which page the person finds it, whether it counts at once, and whether only the person may change it. So the page, a program and the file have no list of their own. The keys are `lock.after`, `mods.send` and `connection.by_cable`, with the name of the group first. Only what is not as it came goes into the file, so a better first value in a later version gets to whoever never touched it. The passcode is no setting: no program reads it and it is in no file.
+**A setting is one line,** of the device as of an area: its key, its words, its first value, what it can be, on which page the person finds it, whether it counts at once, and whether only the person may change it. So the page, a program and the file have no list of their own. The keys are `lock.after`, `mods.send` and `connection.by_cable`, with the name of the group first. Only what is not as it came goes into the file, so a better first value in a later version gets to whoever never touched it. The passcode is no setting: no program reads it and it is in no file. It is in the record of the lock, below.
 
 - `Shell::each_setting` gives all of them, and `Shell::change_for_program` changes one. A program that may not hears the name of the page, to tell the person. [`answer`](../../areas/settings/src/agent.rs) of the area of the settings makes the replies to a program from these two, whatever screen is on.
 - `Shell::has_settings_to_keep` says when to write the file: two seconds after the last key, so that going through the values of one writes once, and at once when the device locks or turns off. `Shell::setting_to_keep` gives its lines and `Shell::bring_back` takes them. One that is damaged, or that this version does not know, changes nothing.
+- `Shell::lock_to_keep` gives the record of the lock, which has the passcode, the count of wrong ones, whether the device is locked and whether everything is being deleted. It is one value, because half of it is worth nothing. Whoever has the flash writes it at once, not with the settings, and answers with `Shell::lock_is_kept`: [no wrong passcode is said to be one before that](../design/shell.md#behind-the-panel-and-the-lock). It is asked for once more before the power goes. `Shell::bring_back_lock` takes it before `Shell::start_up`.
+- `Shell::is_erasing` says when to delete everything. The record stays until the last one, with what was deleted, takes its place: without it, a cut would open a device that is half erased. Then `Shell::starts_again` says so.
+- `Shell::lock_news` is the one place that the link hears from whether the device is locked, once at each change.
 
 **A favorite is a `Target`:** a thing, a mod, a file, a folder, a screen or something that the device does. The hundred paths stay on the card, because they would be 26 KB, and in RAM there are 4 bytes for each. With these an area knows at once whether something is one, and on which row. Each change is made there at once and waits as an `Edit` for whoever has the file. Whoever renames, moves or deletes something says so with `moved` or `remove`, which gives the row that it had, and nobody else has to. As one area does each of these for all, that is one place.
 

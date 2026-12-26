@@ -66,7 +66,9 @@ fn bluetooth_describes_what_momentum_does() {
     let mut address = identity.address.0;
     address.reverse();
     assert_eq!(address.to_vec(), momentum.hex("address"));
-    assert_eq!(identity.name.as_str().as_bytes(), momentum.quoted("name"));
+    // It says what it is, and not the name of an app.
+    let kept = momentum.quoted("name");
+    assert_eq!((kept.as_slice(), identity.name.as_str()), (&b"BadKB Oracle"[..], "Keyboard Oracle"));
 }
 
 /// The remote of upstream, whose service has what the keyboard of a script has.

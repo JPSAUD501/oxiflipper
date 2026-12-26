@@ -15,7 +15,8 @@ use oxiflipper_hid::{Key as Pressed, Modifiers, Report};
 use oxiflipper_ports::{Desk, Files, Me, Slot, serve};
 use oxiflipper_pretend::{self as pretend, Tasks};
 use oxiflipper_protocol::oxi::{
-    BadusbCheck, BadusbType, BadusbTypeBy, BadusbTypeResult, JobFound, ProblemCode, Request,
+    BadusbAssign, BadusbCheck, BadusbShuffleResult, BadusbType, BadusbTypeBy, BadusbTypeResult, JobFound, ProblemCode,
+    Request,
 };
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Order, Place, Ticket, Told, Work as _};
@@ -29,9 +30,10 @@ const DEMO: &str = "/ext/badusb/demo.txt";
 /// What lives in a `static` of the firmware.
 struct Room {
     device: pretend::Device,
-    jobs: Runner<(Order<Work>, Held), badusb::Found, 2>,
+    jobs: Runner<Order<Work>, badusb::Found, 2>,
     desks: [Desk; 2],
-    /// What the last job had of its area, on the way back.
+    /// What the job has of its area, on the way there and on the way back.
+    lent: Cell<Option<Held>>,
     held: Cell<Option<(Place, Held)>>,
     /// Of the last job that came to its end.
     result: Cell<Option<Result<(), ProblemCode>>>,
@@ -42,20 +44,36 @@ impl Room {
         let device = pretend::Device::new();
         files.iter().for_each(|(path, bytes)| device.card.put(path, bytes));
         let desks = [Desk::new(), Desk::new()];
-        Self { device, jobs: Runner::new(), desks, held: Cell::new(None), result: Cell::new(None) }
+        Self {
+            device,
+            jobs: Runner::new(),
+            desks,
+            lent: Cell::new(None),
+            held: Cell::new(None),
+            result: Cell::new(None),
+        }
     }
 }
 
 /// The task that has the drivers.
 async fn works(room: &Room) {
     loop {
-        let (running, (Order { work, permit, place, .. }, held)) = room.jobs.next().await;
-        let (Work::Badusb(work), Held::Badusb(mut held)) = (work, held) else { panic!("nothing else has any work") };
+        let (running, Order { work, permit, place, .. }) = room.jobs.next().await;
+        let (Work::Badusb(work), Some(Held::Badusb(mut held))) = (work, room.lent.take()) else {
+            panic!("nothing else has any work")
+        };
         let (stop, tell, permit) = (running.stop(), running.tell(), permit);
         let pretend::Device { clock, random, keyboard, .. } = &room.device;
         let mut keyboard = keyboard.clone();
         let ports = Ports { files: Files::new(&room.desks[0]), keyboard: &mut keyboard, clock, random };
-        let ended = running.run(clock, || badusb::work(&work, permit.as_ref(), ports, &mut held, stop, &tell)).await;
+
+        let changes = running.changes();
+        let mut changes = || match changes.take()?.work {
+            Work::Badusb(work) => Some(work),
+            _ => None,
+        };
+        let work = badusb::work(&work, permit.as_ref(), ports, &mut held, stop, &mut changes, &tell);
+        let ended = running.run(clock, || work).await;
         room.result.set(ended);
         room.held.set(Some((place, Held::Badusb(held))));
     }
@@ -125,13 +143,22 @@ impl<'r> Stage<'r> {
 
 fn start(room: &Room, device: &mut Device, order: Order<Work>) {
     let (number, effect) = (order.number, order.work.effect());
-    let held = device.shell.lend(order.place).expect("nobody else has it");
-    let job = Job { number, effect, needs: Needs::NOTHING, work: (order, held) };
+    // What opens no screen has an empty one of its own.
+    let held = device.shell.lend(order.place).unwrap_or_else(|| Held::Badusb(Box::default()));
+    room.lent.set(Some(held));
+
+    let job = Job { number, effect, needs: Needs::NOTHING, work: order };
+
     room.jobs.start(job).expect("nothing else runs");
 }
 
 /// Ten milliseconds of the device: the shell says what it wants, and hears what came of it.
 fn turn(room: &Room, tasks: &mut Tasks<'_>, device: &mut Device, jobs: &mut u32) {
+    if let Some(number) = room.jobs.front()
+        && let Some(order) = device.change(number)
+    {
+        room.jobs.change(number, order);
+    }
     if let Some(number) = room.jobs.front().filter(|number| !device.shell.wants(*number)) {
         room.jobs.stop(number, Why::Person);
     }
@@ -320,7 +347,7 @@ fn a_program_types_a_text_and_knows_what_would_stop_it() {
     let JobFound::BadusbCheck(check) = stage.device.shell.found() else { panic!("it was checked") };
     assert_eq!((check.lines, check.can_finish, check.count, check.troubles[0].line), (2, false, 1, 2));
 
-    let order = |anyway| BadusbType { text, layout: "", by: BadusbTypeBy::Cable, anyway };
+    let order = |anyway| BadusbType { text, layout: "", by: BadusbTypeBy::Cable, anyway, path: "" };
     stage.ask(&Request::BadusbType(order(false)));
     stage.wait(3000);
     assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.trouble", ""));
@@ -349,4 +376,170 @@ usb_pid: 56 78
 ";
     let settings = InFile::read(file).expect("it is whole");
     assert_eq!(Options::of_settings(&settings).to_settings(), settings);
+}
+
+/// A script on the card, typed because a program asked for it.
+fn of_file(path: &str) -> Request<'_> {
+    Request::BadusbType(BadusbType { text: "", layout: "", by: BadusbTypeBy::Usual, anyway: false, path })
+}
+
+/// On this one the keys of A and B are changed.
+fn changed_layout() -> Vec<u8> {
+    let mut keys = vec![0; Layout::FILE_SIZE];
+    (keys[usize::from(b'a') * 2], keys[usize::from(b'b') * 2]) = (5, 4);
+    keys
+}
+
+#[test]
+fn the_scripts_of_the_old_folder_move_when_the_person_says_so() {
+    let layout = changed_layout();
+    let room = Room::with(&[
+        ("badkb/demo.txt", b"STRING old\n"),
+        ("badkb/more/other.txt", b"STRING other\n"),
+        ("badkb/assets/layouts/mine.kl", &layout),
+        ("badusb/demo.txt", b"STRING new\n"),
+        ("badusb/assets/layouts/mine.kl", &layout),
+    ]);
+    let mut stage = Stage::new(&room);
+    stage.device.shell.open("badusb", None).expect("it is there");
+    stage.wait(1000);
+    assert_eq!(stage.screen(), "badusb.old");
+    stage.press(Key::Down);
+    stage.press(Key::Ok);
+    stage.wait(500);
+    assert_eq!(stage.screen(), "badusb.old.moved");
+    assert!(!room.device.card.names("").contains(&"badkb".to_owned()));
+    assert_eq!(room.device.card.file("badusb/demo.txt").as_deref(), Some(b"STRING new\n".as_slice()));
+    assert_eq!(room.device.card.file("badusb/more/other.txt").as_deref(), Some(b"STRING other\n".as_slice()));
+    // Only the script got a number. A layout that was in both is there once.
+    assert_eq!(room.device.card.names("badusb/assets/layouts"), ["mine.kl"]);
+    assert_eq!(room.device.card.names("badusb").len(), 4);
+}
+
+#[test]
+fn an_old_folder_that_stays_is_a_row_of_its_own_and_no_question_again() {
+    let room = Room::with(&[("badkb/demo.txt", b"STRING a\n")]);
+    let mut stage = Stage::new(&room);
+    for screen in ["badusb.old", "badusb"] {
+        stage.device.shell.open("badusb", None).expect("it is there");
+        stage.wait(1000);
+        assert_eq!(stage.screen(), screen);
+        if screen == "badusb.old" {
+            stage.press(Key::Ok);
+            stage.wait(500);
+        }
+        assert!(stage.words().contains("badkb"), "{}", stage.words());
+    }
+    stage.device.shell.open("", Some("/ext/badkb/demo.txt")).expect("this opens such files");
+    stage.wait(500);
+    assert_eq!(stage.screen(), "badusb.script");
+}
+
+#[test]
+fn a_script_keeps_a_keyboard_of_its_own() {
+    let layout = changed_layout();
+    let room = Room::with(&[
+        ("badusb/demo.txt", b"REM layout: de-DE\nSTRING ab\n"),
+        ("badusb/other.txt", b"STRING ab\n"),
+        ("badusb/assets/layouts/mine.kl", &layout),
+    ]);
+    let mut stage = Stage::new(&room);
+    room.device.keyboard.connect();
+    stage.device.shell.open("badusb", None).expect("it is there");
+    stage.wait(500);
+    let assign = |path, layout| Request::BadusbAssign(BadusbAssign { path, layout });
+    stage.ask(&assign(DEMO, "mine"));
+    stage.wait(100);
+    let typed = |stage: &mut Stage<'_>, path| {
+        stage.device.shell.open("", Some(path)).expect("this opens such files");
+        stage.wait(1000);
+        stage.press(Key::Ok);
+        stage.wait(3000);
+        stage.typed()
+    };
+    assert_eq!(typed(&mut stage, DEMO), "ba");
+    assert_eq!(typed(&mut stage, "/ext/badusb/other.txt"), "ab");
+    stage.ask(&assign(DEMO, ""));
+    stage.wait(100);
+    assert_eq!(typed(&mut stage, DEMO), "ab");
+}
+
+#[test]
+fn letters_that_came_out_wrong_lead_to_another_keyboard_for_that_script() {
+    let layout = changed_layout();
+    let room = Room::with(&[("badusb/demo.txt", b"STRING ab\n"), ("badusb/assets/layouts/mine.kl", &layout)]);
+    let mut stage = Stage::with_demo(&room);
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.done", "ab"));
+    stage.press(Key::Right);
+    stage.wait(1000);
+    assert_eq!(stage.screen(), "badusb.layout");
+    // The last one is that of the card.
+    stage.press(Key::Up);
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    assert_eq!(stage.screen(), "badusb.script");
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.done", "ba"));
+}
+
+#[test]
+fn the_key_that_a_script_of_a_program_waits_for_lets_that_same_job_go_on() {
+    let room = Room::with(&[("badusb/demo.txt", b"STRING a\nWAIT_FOR_BUTTON_PRESS\nDELAY 500\nSTRING b\n")]);
+    let mut stage = Stage::new(&room);
+    room.device.keyboard.connect();
+    stage.ask(&of_file(DEMO));
+    let job = room.jobs.front();
+    stage.wait(3000);
+    assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.running", "a"));
+    stage.press(Key::Ok);
+    assert!(job.is_some() && room.jobs.front() == job, "it is the same one");
+    stage.wait(700);
+    assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.done", "b"));
+}
+
+#[test]
+fn the_line_that_stops_a_long_script_is_among_its_troubles() {
+    let mut script = "ENTER \nSTRING a  \n".repeat(60);
+    script.push_str("HELLO\n");
+    let room = Room::with(&[("badusb/demo.txt", script.as_bytes())]);
+    let mut stage = Stage::with_demo(&room);
+    assert_eq!(stage.screen(), "badusb.trouble");
+    assert!(stage.words().contains("121"), "{}", stage.words());
+    stage.press(Key::Down);
+    // The rest is counted under it.
+    stage.press(Key::Up);
+    stage.press(Key::Up);
+    stage.press(Key::Ok);
+    stage.wait(500);
+    assert_eq!(stage.screen(), "badusb.trouble.line");
+    assert!(stage.words().contains("HELLO"), "{}", stage.words());
+}
+
+#[test]
+fn the_script_that_ran_last_is_one_key_away() {
+    let room = Room::with(&[("badusb/demo.txt", b"STRING a\n")]);
+    let mut stage = Stage::with_demo(&room);
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    stage.device.shell.open("badusb", None).expect("it is there");
+    stage.wait(1000);
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    assert_eq!(stage.screen(), "badusb.script");
+}
+
+#[test]
+fn a_program_gives_the_keyboard_numbers_that_nobody_can_guess() {
+    let room = Room::with(&[]);
+    let mut stage = Stage::new(&room);
+    stage.ask(&Request::BadusbShuffle);
+    stage.wait(100);
+    let JobFound::BadusbShuffle(BadusbShuffleResult { now }) = stage.device.shell.found() else {
+        panic!("it was done")
+    };
+    let now = now.to_owned();
+    assert!(now.len() == 8 && stage.words().contains(&format!("{}:{}", &now[..4], &now[4..])), "{now}");
 }

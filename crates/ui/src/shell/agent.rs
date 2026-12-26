@@ -162,6 +162,7 @@ impl<A: App> Shell<A> {
             return Err(code);
         }
         let before = self.before();
+        self.turns = None;
         let change = match self.with(begin) {
             Ok(change) => change,
             Err(code) => {
@@ -170,6 +171,9 @@ impl<A: App> Shell<A> {
             }
         };
         (self.asked_for, self.awaited) = (None, None);
+        if let Some((beside, is_on)) = self.turns.take() {
+            self.turn(beside, is_on, Does { sends: effect >= Effect::Sends, ..Does::default() }, By::Agent);
+        }
         // It comes again when the program is done.
         self.guests.step_aside();
         self.acts();

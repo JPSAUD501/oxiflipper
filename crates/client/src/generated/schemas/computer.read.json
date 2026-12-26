@@ -1,0 +1,73 @@
+{
+  "name": "computer.read",
+  "description": "Says whether a computer or a phone is connected now, without connecting any. What to type or press can depend on it.",
+  "effect": "READS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "look",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": [
+          "NOTHING",
+          "WAITS",
+          "CONNECTED",
+          "IN_USE",
+          "NO_BLUETOOTH"
+        ],
+        "description": "NOTHING: The device is no keyboard right now. WAITS: It waits for somebody who chooses it, or for the cable. IN_USE: Something else in the device has the cable or the radio."
+      },
+      "way": {
+        "type": "string",
+        "enum": [
+          "AS_SET",
+          "CABLE",
+          "BLUETOOTH"
+        ],
+        "description": "How it is connected, or how it waits. AS_SET: As the person set it: usually the cable when a computer is there, and Bluetooth if not."
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The name that has to be chosen in the Bluetooth of the computer or the phone."
+      },
+      "num_lock": {
+        "type": "boolean",
+        "description": "Only while it is connected. By Bluetooth many computers never say these two."
+      },
+      "caps_lock": {
+        "type": "boolean"
+      },
+      "program": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The program for meetings that the person chose, by the names of \"meeting.press\". Empty is none yet."
+      },
+      "system": {
+        "type": "string",
+        "enum": [
+          "AS_SET",
+          "WINDOWS_OR_LINUX",
+          "MACOS"
+        ],
+        "description": "What the person says that the computer is."
+      }
+    },
+    "required": [
+      "state",
+      "way",
+      "name",
+      "num_lock",
+      "caps_lock",
+      "program",
+      "system"
+    ]
+  }
+}

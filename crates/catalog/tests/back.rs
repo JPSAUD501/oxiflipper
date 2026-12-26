@@ -21,8 +21,8 @@ use oxiflipper_ui::{
 
 type System = oxiflipper_catalog::System<Heap>;
 
-/// The areas, where a program can also open the scene that is next. No real one has works beside its screen yet, so all of
-/// those are made up: every other place that opens listens, and a key that sends turns a switch as well.
+/// The areas, where a program can also open the scene that is next. What goes on beside the screen is made up: every other
+/// place that opens listens, and an OK that sends turns a switch as well. The real switches are turned, too.
 struct Stage {
     system: System,
     /// How many there were. Each one counts its works from the start.
@@ -157,7 +157,7 @@ impl App for Stage {
         let place = self.system.place();
         let is_listening = place.opening % 2 == 1;
         let work = match beside {
-            Beside::Listening => Work::Infrared(infrared::Work::Learn),
+            Beside::Listening => Work::Infrared(listen()),
             Beside::Gps => look_in("/ext/gps"),
             _ => return None,
         };
@@ -167,7 +167,8 @@ impl App for Stage {
     fn lasting(&self, beside: Beside) -> Option<Wanted> {
         let path = Line::of(if beside == Beside::Beacon { "/ext/beacon" } else { "/ext/power" });
         let what = infrared::What::Named { path, name: Default::default() };
-        let work = Work::Infrared(infrared::Work::Send { what, how: infrared::How::Held });
+        let how = infrared::How::Held;
+        let work = Work::Infrared(infrared::Work::Send { what, how, from: infrared::Through::Inside });
         beside.lasts().then_some(Wanted::MadeUp(Box::new(work)))
     }
 
@@ -202,6 +203,16 @@ impl App for Stage {
 
     fn found(&self) -> JobFound<'_> {
         self.system.found()
+    }
+}
+
+fn listen() -> infrared::Work {
+    infrared::Work::Learn {
+        hear_as: infrared::HearAs::Automatic,
+        session: 1,
+        most: None,
+        learned: None,
+        path: Line::default(),
     }
 }
 
@@ -348,12 +359,21 @@ impl Play {
         all.collect::<Vec<_>>().into_iter().filter(|number| self.shell.wants(*number)).collect()
     }
 
-    /// The key that comes now turns something on or off, when the picture says that it sends.
-    fn turns(&mut self, by: By) {
-        let sends = self.shell.look(0).lend(|screen| screen.ok.is_some_and(|ok| ok.sends));
+    /// The OK that comes now turns something on or off, when the picture says that it sends.
+    fn turns(&mut self) {
         let turn = (self.random.one(&[Beside::FiveVolts, Beside::Beacon]), self.random.below(3) != 0);
+        let sends = self.sends();
         self.turns.set(sends.then_some(turn));
-        self.is_turned |= sends && by == By::Person;
+    }
+
+    fn sends(&mut self) -> bool {
+        self.shell.look(0).lend(|screen| {
+            let of_row = match screen.content {
+                ScreenContent::Rows(rows) => rows.rows.iter().find(|row| row.is_selected).and_then(|row| row.ok),
+                _ => None,
+            };
+            screen.ok.or(of_row).is_some_and(|ok| ok.sends)
+        })
     }
 
     fn is_covered(&mut self) -> bool {
@@ -398,11 +418,15 @@ impl Play {
             Work::Files(_) => {
                 Found::Files(files::Found::Row { name: Line::of("TV.ir"), is_folder: chance == 1, id: 1 })
             }
-            Work::Infrared(infrared::Work::Learn) => {
+            Work::Infrared(infrared::Work::Learn { .. }) => {
                 let message = Message::new(Protocol::Nec, 4, chance).expect("it fits");
                 Found::Infrared(infrared::Found::Heard(infrared::Heard::Known(message)))
             }
-            _ => Found::Infrared(infrared::Found::Key { name: Line::of("Vol_up"), place: InFile::START }),
+            _ => Found::Infrared(infrared::Found::Key {
+                name: Line::of("Vol_up"),
+                place: InFile::START,
+                state: infrared::State::Known,
+            }),
         };
         if chance < 4 {
             self.shell.tell(number, Told::Found(found));
@@ -439,8 +463,10 @@ impl Play {
             going.is_touched |= going.order.permit.is_none();
         }
         let going = self.of_program();
+        // A real switch turns with the arrows as well.
+        self.is_turned |= matches!(key, Key::Ok | Key::Left | Key::Right) && self.sends();
         if key == Key::Ok {
-            self.turns(By::Person);
+            self.turns();
         }
         self.shell.down(key, self.now);
         self.turns.take();
@@ -464,7 +490,7 @@ impl Play {
     /// Any of the things that a program can ask for.
     fn ask(&mut self) {
         let key = self.random.one(&Key::ALL);
-        self.turns(By::Agent);
+        self.turns();
         let done = match self.random.below(9) {
             0 => self.shell.open(SCENE, None),
             1 => self.shell.open(self.random.one(&["infrared.learn", "infrared", "settings", "home.more"]), None),
@@ -477,7 +503,11 @@ impl Play {
                     _ => vec![0],
                 });
                 let node = if nodes.is_empty() { 0 } else { self.random.one(&nodes) };
-                self.shell.choose(look.revision(), node)
+                let revision = look.revision();
+                let done = self.shell.choose(revision, node);
+                // What it went past on the way is read for it, also when the row is not there in the end.
+                self.is_asked |= self.shell.look(0).revision() != revision;
+                done
             }
             6 => {
                 let asked = self.shell.ask(self.jobs + 1, &Request::TagRead(TagRead::default()), None);

@@ -16,6 +16,9 @@ use crate::{
 /// Where keys are saved, here and in Momentum.
 pub(crate) const FOLDER: &str = "/ext/ibutton";
 pub(crate) const END: &str = ".ibtn";
+/// The last key that was read or typed and that nobody saved yet. It is a file like any other, so it is still there after
+/// the device was off, and a program gets at it by its path.
+pub(crate) const DRAFT: &str = "/ext/ibutton/.draft.ibtn";
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 #[derive(Stays)]
@@ -41,11 +44,21 @@ impl Subject {
         }
     }
 
-    pub(crate) const fn path(&self) -> Option<&Line> {
+    /// Where all of it is, also when that is only the draft.
+    pub(crate) const fn file(&self) -> Option<&Line> {
         match self {
             Self::Saved { path, .. } => Some(path),
             Self::New(_) => None,
         }
+    }
+
+    pub(crate) fn is_draft(&self) -> bool {
+        self.file().is_some_and(|path| path.as_str() == DRAFT)
+    }
+
+    /// Where the person saved it.
+    pub(crate) fn path(&self) -> Option<&Line> {
+        self.file().filter(|_| !self.is_draft())
     }
 
     pub(crate) fn what(&self) -> What {
@@ -57,9 +70,10 @@ impl Subject {
 
     /// Its name, or what tells it from another one while it has none.
     pub(crate) fn title(&self) -> Line {
-        match self {
-            Self::Saved { path, .. } => Line::of(stem(path.as_str())),
-            Self::New(new) => name_of(&new.key()),
+        match (self.path(), self.key()) {
+            (Some(path), _) => Line::of(stem(path.as_str())),
+            (None, Some(key)) => name_of(&key),
+            (None, None) => Line::default(),
         }
     }
 
@@ -116,9 +130,12 @@ pub(crate) fn rom_of(number: &[u8]) -> Option<Rom> {
     }
 }
 
-/// By the name of the kind, however it is written. "Dallas" is what a key says that it is by the first byte.
+/// What a key says that it is by the first byte.
+pub(crate) const DALLAS: &str = "Dallas";
+
+/// By the name of the kind, however it is written.
 pub(crate) fn kind_of(name: &str, number: &[u8]) -> Option<Protocol> {
-    if name.eq_ignore_ascii_case("Dallas") {
+    if name.eq_ignore_ascii_case(DALLAS) {
         return Some(Protocol::Dallas(Model::of_family(*number.first()?)));
     }
     Protocol::ALL.into_iter().find(|kind| name.eq_ignore_ascii_case(kind.name()))

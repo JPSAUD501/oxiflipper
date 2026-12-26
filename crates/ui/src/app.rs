@@ -11,7 +11,7 @@ use crate::{
     beside::{Beside, Goes},
     condition::Condition,
     favorites::Favorites,
-    guests::Guest,
+    guests::{Arrival, Guest},
     loading::Loading,
     options::{Groups, NoOptions},
     sdcard::SdCard,
@@ -199,6 +199,11 @@ pub trait App {
         None
     }
 
+    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when no area that knows it is open.
+    fn unheard(&self, _: &Self::Work, _: &Self::Found) -> Option<Arrival> {
+        None
+    }
+
     /// The settings that are of its areas and not of the device.
     fn options(&self) -> &dyn Groups {
         &NoOptions
@@ -236,16 +241,28 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
+    /// The light for what stays on here without being work: a microphone, a button of a mouse. No key ends it because it is
+    /// on, so Back, the lock and the panel do what they always do. It is only seen while the screen says nothing else.
+    pub keeps: Option<Signal>,
+    /// The screen shows what a notice would say, or has to be seen without a break. Those wait until it is gone.
+    pub keeps_notices: bool,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self =
-        Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false, stays_open: false };
+    pub const STILL: Self = Self {
+        says: Says::Nothing,
+        end: None,
+        is_awaited: false,
+        is_only_for_person: false,
+        stays_open: false,
+        keeps: None,
+        keeps_notices: false,
+    };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {
-            Says::Nothing => None,
+            Says::Nothing => self.keeps.map(Signal::pattern),
             Says::Critical => Some(Signal::Working.pattern()),
             Says::Signal(signal) => Some(signal.pattern()),
             Says::SendingWhileHeld => Some(Signal::Sending.pattern()),

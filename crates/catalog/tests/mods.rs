@@ -32,9 +32,9 @@ struct Item {
 struct Pretend {
     items: RefCell<Vec<Item>>,
     has_card: Cell<bool>,
-    script_waits: Cell<bool>,
     /// What was opened, one after the other. Each one closes at once.
     opened: RefCell<Vec<String>>,
+    trashed: RefCell<Vec<String>>,
 }
 
 fn item(folder: &'static str, name: &str) -> Item {
@@ -51,6 +51,7 @@ fn item(folder: &'static str, name: &str) -> Item {
         file_bytes: None,
         rights,
         wiring: Wiring::default(),
+        transmits: false,
         made_for: Text::of("0.1"),
         here: Text::of("0.1"),
         license: Text::of("MIT"),
@@ -113,14 +114,9 @@ impl Pretend {
             Ask::Allow { key, right, is_allowed } => {
                 self.change(key, |about| about.rights.set(*right, *is_allowed)).map(|()| Answer::Done)
             }
-            Ask::Open(_) if self.script_waits.get() => Err(Trouble::ScriptWaits),
             Ask::Open(key) => {
                 let name = self.change(key, |about| about.name.as_str().to_owned())?;
                 self.opened.borrow_mut().push(name);
-                Ok(Answer::Done)
-            }
-            Ask::EndScript => {
-                self.script_waits.set(false);
                 Ok(Answer::Done)
             }
             Ask::Install { is_unsigned: false, .. } => Err(Trouble::Unsigned),
@@ -133,8 +129,11 @@ impl Pretend {
                 Ok(Answer::Installed(Installed { id: Text::of("snake"), version: Text::of("1.0"), replaced: None }))
             }
             Ask::Delete { key, how, progress, .. } => {
-                self.change(key, |_| ())?;
+                let name = self.change(key, |about| about.name.as_str().to_owned())?;
                 progress(1, 1);
+                if !how.is_for_good {
+                    self.trashed.borrow_mut().push(name);
+                }
                 self.items.borrow_mut().retain(|item| item.about.key != **key);
                 Ok(Answer::Trashed((!how.is_for_good).then_some(7)))
             }
@@ -276,17 +275,36 @@ fn what_nobody_signed_opens_after_one_yes_and_not_after_a_no() {
     assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 2));
 }
 
+/// Its page is the yes, each time, and one that nobody signed says both things on one page.
 #[test]
-fn a_script_that_waits_ends_only_when_the_person_says_so() {
+fn one_that_transmits_says_so_each_time_before_it_opens() {
     let mut port = Port::in_games();
-    port.shelf.script_waits.set(true);
+    port.shelf.items.borrow_mut()[0].about.transmits = true;
+    for opened in 0..2 {
+        port.press(&[Button::Ok]);
+        assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.transmits", opened));
+        port.press(&[Button::Back]);
+        assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", opened));
+        port.press(&[Button::Ok, Button::Ok]);
+        assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", opened + 1));
+    }
+    port.shelf.items.borrow_mut()[0].about.trust = Trust::Unknown;
+    port.press(&[Button::Ok, Button::Down, Button::Ok]);
+    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 3));
+}
+
+/// The person is asked first, and is then at the one that took its place.
+#[test]
+fn a_mod_goes_to_the_trash_with_its_files() {
+    let mut port = Port::in_games();
+    port.press(&[Button::Up, Button::Ok, Button::Down, Button::Ok, Button::Up, Button::Ok]);
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.delete", "Keep"));
     port.press(&[Button::Ok]);
-    assert_eq!(port.screen(), "mods.paused");
-    port.press(&[Button::Back]);
-    assert!(port.shelf.script_waits.get() && port.screen() == "mods.list");
-    port.press(&[Button::Ok, Button::Ok]);
-    assert!(!port.shelf.script_waits.get());
-    assert_eq!(*port.shelf.opened.borrow(), ["Game 00"]);
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.item", "Delete"));
+    port.press(&[Button::Ok, Button::Down, Button::Ok]);
+    port.wait();
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.manage", "Game 02"));
+    assert_eq!(*port.shelf.trashed.borrow(), ["Game 01"]);
 }
 
 #[test]

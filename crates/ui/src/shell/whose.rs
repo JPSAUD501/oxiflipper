@@ -158,6 +158,13 @@ impl<A: App> Shell<A> {
             has_ended = true;
         }
         self.with(A::home);
+        // The first screen reads its list again as it comes, and nobody asked for that either.
+        if self.asker().is_none() {
+            if self.goes_on_by_itself() {
+                self.with(A::stop);
+            }
+            self.askers.set(self.app.place(), By::Person);
+        }
         true
     }
 }

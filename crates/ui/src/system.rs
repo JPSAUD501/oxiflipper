@@ -12,7 +12,7 @@ use crate::{
     area::{Answer, Area, Around, At, Card, Returned, Route, Spot, Step, To, has},
     beside::Beside,
     favorites::Favorites,
-    guests::Guest,
+    guests::{Arrival, Guest},
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What},
     memory::{First, Memory, PartId},
@@ -53,6 +53,7 @@ pub trait Registry: Sized + 'static {
     fn lasting(beside: Beside, options: &Self::Options) -> Option<Self::Work>;
     fn does(area: u8, request: &Request<'_>, with: &mut With<'_, '_, Self>) -> Option<Result<Self::Work, ProblemCode>>;
     fn gave(found: &Self::Found) -> JobFound<'_>;
+    fn unheard(found: &Self::Found) -> Option<Arrival>;
     /// The line of the one that has this work.
     fn area_of(work: &Self::Work) -> u8;
 }
@@ -1292,6 +1293,11 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         Self::guests().find(|guest| guest.operation() == Some(operation))
     }
 
+    fn unheard(&self, work: &Ticket, found: &R::Found) -> Option<Arrival> {
+        let is_open = self.all().any(|(_, here)| here.part().area == work.part.area);
+        if is_open { None } else { R::unheard(found) }
+    }
+
     fn options(&self) -> &dyn Groups {
         &self.options
     }
@@ -1390,6 +1396,13 @@ macro_rules! areas {
                 match work {
                     Work::$First(_) => AreaLine::$First as u8,
                     $(Work::$Name(_) => AreaLine::$Name as u8,)*
+                }
+            }
+
+            fn unheard(found: &Found) -> Option<$crate::Arrival> {
+                match found {
+                    Found::$First(found) => <$First as $crate::Area>::unheard(found),
+                    $(Found::$Name(found) => <$Name as $crate::Area>::unheard(found),)*
                 }
             }
         }

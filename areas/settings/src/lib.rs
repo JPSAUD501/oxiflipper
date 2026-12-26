@@ -506,10 +506,10 @@ impl Settings {
             }
             Item::Passcode => return self.show_next(Screen::Guide(top())),
             Item::NewPasscode => {
-                return self.show_next(Screen::Code(Asking::current(After::New, around.settings(), around.now)));
+                return self.show_next(Screen::Code(Asking::current(After::New)));
             }
             Item::RemovePasscode => {
-                return self.show_next(Screen::Code(Asking::current(After::Remove, around.settings(), around.now)));
+                return self.show_next(Screen::Code(Asking::current(After::Remove)));
             }
             Item::Steps(length) => return self.show_next(Screen::Code(Asking::chosen(length))),
             Item::Points => {
@@ -682,7 +682,7 @@ impl Settings {
             Screen::Trouble(Does::Format, _) if is_ok => self.show_next(Screen::Asks(Asks::Format, 0)),
             Screen::Trouble(Does::Measure, _) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
             Screen::Saved if is_ok => self.back(around.settings()),
-            Screen::Code(asking) => match asking.touch(touch, around.now, around.change_device()) {
+            Screen::Code(asking) => match asking.touch(touch, around.change_device()) {
                 Given::Going => Change::Moved.into(),
                 Given::Right(After::New) => self.open_page(Page::Length, around.settings()),
                 Given::Right(After::Remove) => {
@@ -901,7 +901,6 @@ impl Area for Settings {
         let end = match &self.screen {
             Screen::Ready => Some(End::Screen(2_000)),
             Screen::Removed => Some(End::Screen(1_500)),
-            Screen::Code(asking) => asking.wait().map(End::Screen),
             _ => None,
         };
         let is_awaited = matches!(self.screen, Screen::Speed(Some(_)) | Screen::Goes(..));
@@ -946,12 +945,8 @@ impl Area for Settings {
     }
 
     fn end(&mut self, around: &mut Around<'_, '_>) -> Step {
-        match &mut self.screen {
+        match &self.screen {
             Screen::Ready | Screen::Removed => self.back(around.settings()),
-            Screen::Code(asking) => {
-                asking.has_waited();
-                Change::Moved.into()
-            }
             _ => Change::Stay.into(),
         }
     }
@@ -1155,7 +1150,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", list(Page::Length));
     give("weak", on(Page::Length, Item::Steps(Code::SHORTEST)));
     give("", list(Page::Passcode));
-    give("", Settings::new(Screen::Code(Asking::current(After::New, &Device::default(), 0))));
+    give("", Settings::new(Screen::Code(Asking::current(After::New))));
     give("", Settings::new(Screen::Code(Asking::chosen(6))));
     give("", Settings::new(Screen::Saved));
     give("", Settings::new(Screen::Removed));

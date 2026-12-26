@@ -17,17 +17,17 @@ use oxiflipper_storage::{Error, File, Place, Stamp};
 use oxiflipper_ui::{Stays, card_code};
 
 use crate::{
-    FOLDER,
+    folders,
     keyboards::LayoutName,
     text,
     work::{
-        Begins, Checked, Doing, End, Found, Keys, Letters, Order, PIECE, State, TROUBLES, What, Without, Work,
+        Begins, Checked, Doing, End, Found, Gone, Keys, Letters, Order, PIECE, State, TROUBLES, What, Without, Work,
         duration, is_fault, told,
     },
 };
 
-const SCRIPTS: Folder = Folder::new("badusb");
-const LAYOUTS: &str = "assets/layouts";
+pub const SCRIPTS: Folder = Folder::new("badusb");
+pub const LAYOUTS: &str = "assets/layouts";
 
 /// Whoever asked for it and forgot it has nothing typed into what is plugged in an hour later.
 const LONGEST_WAIT: u64 = 120_000;
@@ -64,17 +64,22 @@ struct Kept {
     is_whole: bool,
 }
 
-/// What a script types goes out only with the permit of that work.
+/// What a script types goes out only with the permit of that work. `changes` gives what the work is by now, once, when
+/// the shell wants another value of it while it goes on.
 pub async fn work(
     work: &Work,
     permit: Option<&impl Permit>,
     ports: Ports<'_>,
     held: &mut Held,
     stop: &Stop,
+    changes: &mut dyn FnMut() -> Option<Work>,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
     let Ports { files, keyboard, clock, random } = ports;
     let done = match work {
+        Work::Look => stop.race(|| folders::look(files, tell)).await,
+        Work::Move => stop.race(|| folders::bring(files, tell)).await,
+        Work::Assign { path, layout } => stop.race(|| folders::assign(files, path.as_str(), layout, tell)).await,
         Work::Open { what, keys } => stop.race(|| open(files, what, keys, tell)).await,
         Work::Read { what, from } => stop.race(|| read(files, what, *from, tell)).await,
         Work::Layouts => stop.race(|| list(files, tell)).await,
@@ -90,7 +95,7 @@ pub async fn work(
         }
         Work::Type(order) => {
             let Some(permit) = permit else { return Err(ProblemCode::Refused) };
-            type_it(order, permit, files, keyboard, clock, held, stop, tell).await
+            type_it(order, permit, files, keyboard, clock, held, stop, changes, tell).await
         }
     };
     // Nobody wants to know any more.
@@ -100,6 +105,8 @@ pub async fn work(
 /// A script, from the card or from who asked.
 struct Script<'a> {
     files: Files<'a>,
+    /// Empty when it is not on the card.
+    path: &'a str,
     text: Text<'a>,
     size: u32,
     modified: Option<Stamp>,
@@ -115,16 +122,15 @@ impl<'a> Script<'a> {
         let path = match what {
             What::Text(text) => {
                 let text = text.as_str().as_bytes();
-                return Ok(Self { files, text: Text::Here(text), size: length(text.len()), modified: None });
+                return Ok(Self { files, path: "", text: Text::Here(text), size: length(text.len()), modified: None });
             }
             What::File(path) => path.as_str(),
         };
-        let path = path.strip_prefix(FOLDER).and_then(|path| path.strip_prefix('/')).ok_or(ProblemCode::NotFound)?;
-        let path = SCRIPTS.path(path).map_err(card_code)?;
-        let info = files.stat(path).await.map_err(card_code)?;
-        let file = files.open(path).await.map_err(card_code)?;
+        let place = Path::named(path).map_err(card_code)?;
+        let info = files.stat(place).await.map_err(card_code)?;
+        let file = files.open(place).await.map_err(card_code)?;
         let size = u32::try_from(file.size()).unwrap_or(u32::MAX);
-        Ok(Self { files, text: Text::File(file), size, modified: Some(info.modified) })
+        Ok(Self { files, path, text: Text::File(file), size, modified: Some(info.modified) })
     }
 
     /// It gives less than there is room for only at the end.
@@ -138,14 +144,32 @@ impl<'a> Script<'a> {
         }
     }
 
-    /// The keyboard that it is typed with. One that the person chose for this script alone, or that a program asked for,
-    /// has to be there.
-    async fn layout(&mut self, keys: &Keys) -> Result<(LayoutName, Layout, Option<Without>), ProblemCode> {
+    /// The keyboard that it is typed with, by the order of [`Keys`]. One that was said by hand has to be there. `own` is
+    /// the one that is kept for this script.
+    async fn layout(
+        &mut self,
+        keys: &Keys,
+        own: &LayoutName,
+    ) -> Result<(LayoutName, Layout, Option<Gone>), ProblemCode> {
         let Keys { by_hand, usual } = keys;
         if !by_hand.as_str().is_empty() {
             let layout = layout(&mut self.files, by_hand.as_str()).await.map_err(|_| ProblemCode::Invalid)?;
             return Ok((by_hand.clone(), layout, None));
         }
+        if own.as_str().is_empty() {
+            return self.said_layout(usual).await;
+        }
+        match layout(&mut self.files, own.as_str()).await {
+            Ok(layout) => Ok((own.clone(), layout, None)),
+            Err(why) => {
+                let (name, layout, _) = self.said_layout(usual).await?;
+                Ok((name, layout, Some(Gone { name: own.clone(), is_own: true, why })))
+            }
+        }
+    }
+
+    /// The one that the script says, or the usual one.
+    async fn said_layout(&mut self, usual: &LayoutName) -> Result<(LayoutName, Layout, Option<Gone>), ProblemCode> {
         let mut start = [0; 512];
         let count = self.read(0, &mut start).await.map_err(card_code)?;
         if let Some(name) = says_layout(&start[..count])
@@ -156,12 +180,16 @@ impl<'a> Script<'a> {
         match layout(&mut self.files, usual.as_str()).await {
             Ok(layout) if usual.as_str().is_empty() => Ok((LayoutName::of(US), layout, None)),
             Ok(layout) => Ok((usual.clone(), layout, None)),
-            Err(without) => Ok((LayoutName::of(US), Layout::US, Some(without))),
+            Err(why) => Ok((LayoutName::of(US), Layout::US, Some(Gone { name: usual.clone(), is_own: false, why }))),
         }
     }
 
     async fn check(&mut self, keys: &Keys, tell: &Tell<'_, Found>) -> Result<(Checked, Layout), ProblemCode> {
-        let (name, layout, without) = self.layout(keys).await?;
+        let own = match self.path {
+            "" => LayoutName::default(),
+            path => folders::kept(&mut self.files, path).await.map_err(card_code)?,
+        };
+        let (name, layout, gone) = self.layout(keys, &own).await?;
         let mut notes = Notes::default();
         let mut check = Check::new(&layout);
         let (mut bytes, mut at) = ([0; PIECE], 0);
@@ -170,23 +198,26 @@ impl<'a> Script<'a> {
             if count == 0 {
                 break;
             }
-            check.read(&bytes[..count], |problem| notes.take(problem));
+            for bytes in bytes[..count].chunks(FEW) {
+                check.read(bytes, |problem| notes.take(problem));
+                notes.tell(tell).await;
+            }
             at += length(count);
         }
         let summary = check.finish(|problem| notes.take(problem));
-        let Notes { first, count, missing, never } = notes;
-        for trouble in first.into_iter().flatten() {
-            tell.fact(Found::Trouble(trouble)).await;
-        }
+        notes.tell(tell).await;
+        let Notes { count, stops_at, missing, never, .. } = notes;
         let checked = Checked {
             size: self.size,
             lines: summary.lines,
             length: summary.length,
             can_finish: summary.can_finish,
+            stops_at,
             count,
             identity: summary.identity,
             layout: name,
-            without,
+            own,
+            gone,
             missing,
             never,
         };
@@ -195,11 +226,18 @@ impl<'a> Script<'a> {
     }
 }
 
+/// So many bytes are checked at once. What a check finds in them has room in [`Notes`]: a problem is known at a letter or
+/// at the end of a line, and there are only a few in one of these.
+const FEW: usize = 4;
+
 /// What a check finds.
 #[derive(Default)]
 struct Notes {
-    first: [Option<BadusbTrouble>; TROUBLES],
+    /// Not told yet.
+    new: [Option<BadusbTrouble>; 2 * FEW],
+    told: usize,
     count: u32,
+    stops_at: u32,
     missing: Letters,
     never: Letters,
 }
@@ -210,13 +248,24 @@ impl Notes {
             if letter.is_ascii() { &mut self.missing } else { &mut self.never }.push(letter);
         }
         let trouble = told(problem);
-        if let Some(place) = self.first.iter_mut().find(|place| place.is_none()) {
-            *place = Some(trouble);
-        } else if is_fault(&trouble) && !self.first.iter().flatten().any(is_fault) {
-            // The one that stops it is what the person reads first.
-            self.first[TROUBLES - 1] = Some(trouble);
+        let is_first_fault = self.stops_at == 0 && is_fault(&trouble);
+        if is_first_fault {
+            self.stops_at = trouble.line;
         }
         self.count = self.count.saturating_add(1);
+        // The one that stops it is what the person reads first, so that one is always told.
+        if (self.told < TROUBLES || is_first_fault)
+            && let Some(place) = self.new.iter_mut().find(|place| place.is_none())
+        {
+            *place = Some(trouble);
+            self.told += 1;
+        }
+    }
+
+    async fn tell(&mut self, tell: &Tell<'_, Found>) {
+        for trouble in self.new.iter_mut().filter_map(Option::take) {
+            tell.fact(Found::Trouble(trouble)).await;
+        }
     }
 }
 
@@ -233,21 +282,34 @@ fn says_layout(start: &[u8]) -> Option<LayoutName> {
     })
 }
 
-async fn layout(files: &mut Files<'_>, name: &str) -> Result<Layout, Without> {
+pub async fn layout(files: &mut Files<'_>, name: &str) -> Result<Layout, Without> {
     if name.is_empty() {
         return Ok(Layout::US);
     }
     if let Some(ours) = BuiltIn::find(name) {
         return Ok(ours.layout());
     }
-    let path = oxiflipper_design::Text::<96>::from_format(format_args!("{LAYOUTS}/{name}.kl"));
-    let path = SCRIPTS.path(path.as_str()).map_err(|_| Without::NotThere)?;
+    read_layout(files, SCRIPTS, name).await.map(|bytes| Layout::of(&bytes))
+}
+
+/// The file of a layout, in one of the folders with scripts.
+pub async fn read_layout(
+    files: &mut Files<'_>,
+    folder: Folder,
+    name: &str,
+) -> Result<[u8; Layout::FILE_SIZE], Without> {
+    let path = layout_path(name);
+    let path = folder.path(path.as_str()).map_err(|_| Without::NotThere)?;
     let mut file = files.open(path).await.map_err(|_| Without::NotThere)?;
     let mut bytes = [0; Layout::FILE_SIZE];
     if file.size() != Layout::FILE_SIZE as u64 || files.read(&mut file, 0, &mut bytes).await != Ok(bytes.len()) {
         return Err(Without::Damaged);
     }
-    Ok(Layout::of(&bytes))
+    Ok(bytes)
+}
+
+pub fn layout_path(name: &str) -> oxiflipper_design::Text<96> {
+    oxiflipper_design::Text::from_format(format_args!("{LAYOUTS}/{name}.kl"))
 }
 
 fn length(bytes: usize) -> u32 {
@@ -280,34 +342,41 @@ async fn give(script: &mut Script<'_>, from: u32, tell: &Tell<'_, Found>) -> Res
 
 /// A card that is not there has none, and those of the firmware still are.
 async fn list(mut files: Files<'_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    let folder: Path<'_> = SCRIPTS.path(LAYOUTS).map_err(card_code)?;
-    let mut from = Place::START;
-    loop {
-        let mut found = None;
-        let next = files.list(folder, from, |listed| {
-            let name = listed.name.strip_suffix(".kl").filter(|name| !listed.is_cut && !name.starts_with('.'));
-            let Some(name) = name.filter(|_| !listed.info.is_folder).and_then(LayoutName::whole) else {
-                return ControlFlow::Continue(());
-            };
-            if found.is_some() {
-                return ControlFlow::Break(());
-            }
-            found = Some(Found::Layout { name, is_whole: listed.info.size == Layout::FILE_SIZE as u64 });
-            ControlFlow::Continue(())
-        });
-        let next = match next.await {
-            Ok(next) => next,
+    let mut from = Some(Place::START);
+    while let Some(place) = from {
+        let (found, next) = match next_layout(&mut files, SCRIPTS, place).await {
+            Ok(found) => found,
             Err(Error::Gone | Error::NotFound) => return Ok(()),
             Err(error) => return Err(card_code(error)),
         };
-        if let Some(found) = found {
-            tell.fact(found).await;
+        if let Some((name, is_whole)) = found {
+            tell.fact(Found::Layout { name, is_whole }).await;
         }
-        match next {
-            Some(place) => from = place,
-            None => return Ok(()),
-        }
+        from = next;
     }
+    Ok(())
+}
+
+/// The first file of a layout from this place on, with whether it has the right size, and where the next one is.
+pub async fn next_layout(
+    files: &mut Files<'_>,
+    folder: Folder,
+    from: Place,
+) -> Result<(Option<(LayoutName, bool)>, Option<Place>), Error> {
+    let mut found = None;
+    let next = files.list(folder.path(LAYOUTS)?, from, |listed| {
+        let name = listed.name.strip_suffix(".kl").filter(|name| !listed.is_cut && !name.starts_with('.'));
+        let Some(name) = name.filter(|_| !listed.info.is_folder).and_then(LayoutName::whole) else {
+            return ControlFlow::Continue(());
+        };
+        if found.is_some() {
+            return ControlFlow::Break(());
+        }
+        found = Some((name, listed.info.size == Layout::FILE_SIZE as u64));
+        ControlFlow::Continue(())
+    });
+    let next = next.await?;
+    Ok((found, next))
 }
 
 #[allow(clippy::too_many_arguments, reason = "each is another part of the device")]
@@ -319,6 +388,7 @@ async fn type_it(
     clock: &dyn Clock,
     held: &mut Held,
     stop: &Stop,
+    changes: &mut dyn FnMut() -> Option<Work>,
     tell: &Tell<'_, Found>,
 ) -> Result<Result<(), ProblemCode>, Stopped> {
     let prepared = stop.race(|| prepare(order, files, held, tell)).await?;
@@ -329,7 +399,7 @@ async fn type_it(
     };
     let Some(kept) = &mut held.0 else { return Ok(Err(ProblemCode::Failed)) };
     let end = match Typing::begin(keyboard, permit, &kept.me, order.takes_over) {
-        Ok(typing) => run(order.begins, &mut script, typing, clock, kept, stop, tell).await,
+        Ok(typing) => run(order.begins, &mut script, typing, clock, kept, stop, changes, tell).await,
         Err(NotReady::InUse(by)) => Some(End::InUse(by)),
         Err(NotReady::Failed) => Some(End::NotStarted),
     };
@@ -395,10 +465,13 @@ async fn prepare<'a>(
 enum Woke {
     /// It is time, or there is something else to do.
     Up,
+    /// The person pressed the key that the script waits for.
+    Key,
     Computer(Option<u64>),
 }
 
 /// Types until the end, or until somebody wants a pause. Then there is no end, and [`Kept`] is whole.
+#[allow(clippy::too_many_arguments, reason = "each is another part of the device")]
 async fn run(
     begins: Begins,
     script: &mut Script<'_>,
@@ -406,6 +479,7 @@ async fn run(
     clock: &dyn Clock,
     kept: &mut Kept,
     stop: &Stop,
+    changes: &mut dyn FnMut() -> Option<Work>,
     tell: &Tell<'_, Found>,
 ) -> Option<End> {
     if let Me::Bluetooth { .. } = kept.me {
@@ -429,6 +503,10 @@ async fn run(
         let is_wanted = stop.is_wanted();
         if !is_wanted {
             kept.run.pause(now);
+        }
+        // All that it can become is one for which the person pressed the key.
+        if changes().is_some() {
+            kept.run.go_on(now);
         }
         if typing.lamps() != lamps {
             lamps = typing.lamps();
@@ -484,13 +562,18 @@ async fn run(
             if stop.is_wanted() != is_wanted {
                 return Poll::Ready(Woke::Up);
             }
+            if changes().is_some() {
+                return Poll::Ready(Woke::Key);
+            }
             if let Poll::Ready(since) = typing.poll_computer(cx, kept.since) {
                 return Poll::Ready(Woke::Computer(since));
             }
             clock.poll_until(cx, until).map(|()| Woke::Up)
         });
-        if let Ok(Woke::Computer(since)) = stop.race(|| wait).await {
-            kept.meet(since, clock.now());
+        match stop.race(|| wait).await {
+            Ok(Woke::Computer(since)) => kept.meet(since, clock.now()),
+            Ok(Woke::Key) => kept.run.go_on(clock.now()),
+            Ok(Woke::Up) | Err(Stopped) => {}
         }
     }
 }

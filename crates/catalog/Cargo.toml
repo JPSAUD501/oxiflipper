@@ -36,10 +36,10 @@ oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
-oxiflipper-app.workspace = true
-oxiflipper-badusb = { path = "../../protocols/badusb" }
 aes = "0.9"
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
+oxiflipper-app.workspace = true
+oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
 # The tests go over what is only begun, too.
@@ -52,10 +52,12 @@ oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-libraries = { path = "../../tools/libraries" }
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
+oxiflipper-rfid = { path = "../../protocols/rfid" }
 oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true

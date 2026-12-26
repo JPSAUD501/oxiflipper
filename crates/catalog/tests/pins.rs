@@ -4,22 +4,24 @@
 //! card are pretend ones, and all else is what runs on the device.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
-use oxiflipper_area_pins::{self as pins, Parts, perform};
+use oxiflipper_area_pins::{self as pins, Parts, keep_five_volts, perform};
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Fit, Key, Turn};
 use oxiflipper_ports::{
-    self as ports, BridgeNews, Computer, Desk, DoorCode, Drives, Fault, Files, Holder, Passed, Pin, Slot, Taken, serve,
+    self as ports, BridgeNews, Broken, Clock as _, Computer, Connected, Desk, DoorCode, Drives, Fault, Files, Holder,
+    ModuleEnd, Passed, Pin, Slot, Taken, serve,
 };
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
-    ChipsRead, ChipsWrite, Effect, PinsPower, PinsSet, PinsWatch, ProblemCode, Request, ScreenContent, SerialOpen,
-    SerialOpenPort,
+    ChipsRead, ChipsWrite, DoorRead, Effect, PinsPower, PinsPowerRail, PinsSet, PinsWatch, ProblemCode, Request,
+    ScreenContent, SerialOpen, SerialOpenPort, SerialRead, SerialWrite,
 };
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Told, Work as _};
+use oxiflipper_ui::{Beside, Ending, Language, Order, Place, SdCard, Told, Work as _};
 
 mod device;
 
@@ -28,25 +30,35 @@ use device::{Device, Held, System};
 /// What lives in a `static` of the firmware.
 struct Room {
     device: Pretend,
-    jobs: Runner<(Order<Work>, Held), pins::Found, 2>,
-    desks: [Desk; 2],
+    lanes: [Lane; 2],
+    desks: [Desk; 4],
+}
+
+/// Where the job in front runs, and the switch beside it.
+struct Lane {
+    /// What goes on beside the screen has nothing of its area.
+    jobs: Runner<(Order<Work>, Option<Held>), pins::Found, 2>,
     /// What the last job had of its area, on the way back.
     held: Cell<Option<(Place, Held)>>,
     /// How the last job ended.
     ended: Cell<Result<(), ProblemCode>>,
 }
 
+const FRONT: usize = 0;
+const BESIDE: usize = 1;
+
 impl Room {
     fn new() -> Self {
-        let desks = [Desk::new(), Desk::new()];
-        Self { device: Pretend::new(), jobs: Runner::new(), desks, held: Cell::new(None), ended: Cell::new(Ok(())) }
+        let lane = |_| Lane { jobs: Runner::new(), held: Cell::new(None), ended: Cell::new(Ok(())) };
+        Self { device: Pretend::new(), lanes: [FRONT, BESIDE].map(lane), desks: core::array::from_fn(|_| Desk::new()) }
     }
 
     /// The task that has the drivers.
-    async fn work(&self) {
+    async fn work(&self, lane: usize) {
+        let Lane { jobs, held: back, ended } = &self.lanes[lane];
         loop {
-            let (running, (Order { work, permit, place, .. }, held)) = self.jobs.next().await;
-            let (Work::Pins(work), Held::Pins(mut held)) = (&work, held) else { panic!("nothing else has any work") };
+            let (running, (Order { work, permit, place, .. }, held)) = jobs.next().await;
+            let Work::Pins(work) = &work else { panic!("nothing else has any work") };
             let header = self.device.header.clone();
             let (mut pins, mut power, mut wires) = (header.pins, header.power, header.wires);
             let (mut bridge, mut ear, mut reader) = (header.bridge, header.ear, header.reader);
@@ -58,14 +70,26 @@ impl Room {
                 ear: &mut ear,
                 reader: &mut reader,
                 modules: &header.modules,
-                files: Files::new(&self.desks[0]),
+                files: Files::new(&self.desks[lane]),
+                slot: Slot::new(&self.desks[lane]),
                 clock: &self.device.clock,
             };
             let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
             let (stop, tell) = (running.stop(), running.tell());
-            let done = running.run(&self.device.clock, || perform(work, parts, &mut held, permit, stop, &tell)).await;
-            self.ended.set(done.expect("it hears that it has to stop"));
-            self.held.set(Some((place, Held::Pins(held))));
+            let clock = &self.device.clock;
+            let done = match held {
+                Some(Held::Pins(mut held)) => {
+                    let done = running.run(clock, || perform(work, parts, &mut held, permit, stop, &tell)).await;
+                    back.set(Some((place, Held::Pins(held))));
+                    done
+                }
+                None => {
+                    assert_eq!(work.does, pins::Does::FiveVolts);
+                    running.run(clock, || keep_five_volts(parts.power, permit, stop, clock, &tell)).await
+                }
+                Some(_) => panic!("nothing else has any work"),
+            };
+            ended.set(done.expect("it hears that it has to stop"));
         }
     }
 }
@@ -79,8 +103,8 @@ struct Stage<'r> {
 struct World<'r> {
     room: &'r Room,
     tasks: Tasks<'r>,
-    /// The job in front, and whether it has to stop.
-    going: Option<(u32, Effect)>,
+    /// The job of each lane, and whether it has to stop.
+    going: [Option<(u32, Effect)>; 2],
     /// What a program asked for while the last job of the screen before is on its way out.
     next: Option<Order<Work>>,
     jobs: u32,
@@ -94,13 +118,14 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            serve(async || storage.borrow_mut(), &room.desks.each_ref(), &room.device.clock).await
         });
-        tasks.add(async { Slot::new(&room.desks[1]).mount().await.map(|_| ()) });
-        tasks.add(room.work());
+        tasks.add(async { Slot::new(&room.desks[2]).mount().await.map(|_| ()) });
+        tasks.add(room.work(FRONT));
+        tasks.add(room.work(BESIDE));
         tasks.settle();
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        Self { device, world: World { room, tasks, going: None, next: None, jobs: 0, asked: 0, answer: None } }
+        Self { device, world: World { room, tasks, going: [None; 2], next: None, jobs: 0, asked: 0, answer: None } }
     }
 
     fn at(room: &'r Room, screen: &str) -> Self {
@@ -168,43 +193,86 @@ impl<'r> Stage<'r> {
     fn answer(&mut self, request: &Request<'_>) -> (Result<(), ProblemCode>, String) {
         let name = self.device.screen();
         self.ask(request).unwrap_or_else(|code| panic!("{code:?} for {request:?} on {name}"));
+        self.end()
+    }
+
+    /// What it says once it is over.
+    fn end(&mut self) -> (Result<(), ProblemCode>, String) {
         for _ in 0..100 {
             if let Some(answer) = self.world.answer.take() {
-                return (self.world.room.ended.get(), answer);
+                return (self.world.room.lanes[FRONT].ended.get(), answer);
             }
             self.wait(100);
         }
         panic!("it never ends")
+    }
+
+    /// Whether the files of the card can be reached.
+    fn has_card(&mut self) -> bool {
+        let room = self.world.room;
+        let has_card = Rc::new(Cell::new(false));
+        let says = has_card.clone();
+        self.world.tasks.add(async move { says.set(Slot::new(&room.desks[2]).space().await.is_ok()) });
+        self.wait(100);
+        has_card.get()
     }
 }
 
 impl World<'_> {
     fn start(&mut self, order: Order<Work>, device: &mut Device) {
         let (number, effect) = (order.number, order.work.effect());
-        self.going = Some((number, effect));
-        let held = device.shell.lend(order.place).expect("nobody else has it");
+        let lane = if order.beside.is_some() { BESIDE } else { FRONT };
+        self.going[lane] = Some((number, effect));
+        let held = (lane == FRONT).then(|| device.shell.lend(order.place).expect("nobody else has it"));
         let job = Job { number, effect, needs: Needs::NOTHING, work: (order, held) };
-        self.room.jobs.start(job).expect("nothing else runs");
+        self.room.lanes[lane].jobs.start(job).expect("nothing else runs");
     }
 
     /// One turn of the device.
     fn run(&mut self, device: &mut Device) {
         self.tasks.run_for(&self.room.device.clock, 10);
-        while let Poll::Ready((number, news)) = self.room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
+        [FRONT, BESIDE].into_iter().for_each(|lane| self.hear(lane, device));
+        for (lane, going) in self.going.into_iter().enumerate() {
+            if let Some((number, effect)) = going
+                && !device.shell.wants(number)
+            {
+                let why = if effect == Effect::Sends { Why::LetGo } else { Why::Person };
+                self.room.lanes[lane].jobs.stop(number, why);
+            }
+        }
+        if self.going[FRONT].is_none() {
+            if let Some(order) = self.next.take() {
+                self.start(order, device);
+            } else if let Some(order) = device.order(|_| Some(self.jobs + 1)) {
+                self.jobs = order.number;
+                self.start(order, device);
+            }
+        }
+        if self.going[BESIDE].is_none()
+            && let Some(order) = device.order_beside(|_, _| Some(self.jobs + 1))
+        {
+            self.jobs = order.number;
+            self.start(order, device);
+        }
+    }
+
+    fn hear(&mut self, lane: usize, device: &mut Device) {
+        let Lane { jobs, held, ended } = &self.room.lanes[lane];
+        while let Poll::Ready((number, news)) = jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
             let told = match news {
                 News::Fact(found) => Told::Found(Found::Pins(found)),
                 News::Progress(progress) => Told::Progress { done: progress.done, total: progress.total },
                 News::Ended(End { why, .. }) => {
-                    self.going = None;
-                    assert!(self.room.device.header.is_free(), "it kept something");
-                    Told::Over(match (why, self.room.ended.get()) {
+                    self.going[lane] = None;
+                    assert!(lane == BESIDE || self.room.device.header.is_free(), "it kept something");
+                    Told::Over(match (why, ended.get()) {
                         (Some(_), _) => Ending::Stopped,
                         (None, Ok(())) => Ending::Done,
                         (None, Err(code)) => Ending::Failed(code),
                     })
                 }
             };
-            if let Some((place, held)) = self.room.held.take() {
+            if let Some((place, held)) = held.take() {
                 device.shell.give_back(place, held);
             }
             let is_over = matches!(told, Told::Over(_));
@@ -212,16 +280,6 @@ impl World<'_> {
             if is_over && number == self.asked {
                 self.answer = Some(format!("{:?}", device.shell.found()));
             }
-        }
-        if let Some((number, effect)) = self.going {
-            if !device.shell.wants(number) {
-                self.room.jobs.stop(number, if effect == Effect::Sends { Why::LetGo } else { Why::Person });
-            }
-        } else if let Some(order) = self.next.take() {
-            self.start(order, device);
-        } else if let Some(order) = device.order(|_| Some(self.jobs + 1)) {
-            self.jobs = order.number;
-            self.start(order, device);
         }
     }
 }
@@ -280,6 +338,157 @@ fn power_stays_on_or_says_why_not() {
     stage.press(&[Key::Back]);
     stage.wait(1000);
     assert!(power.is_on(), "a board goes on working");
+    assert!(stage.device.shell.goes_on(Beside::FiveVolts), "and there is a sign of it");
+    stage.device.shell.lock();
+    stage.wait(1000);
+    assert!(power.is_on());
+}
+
+#[test]
+fn power_that_ends_while_its_area_is_closed_says_why() {
+    let room = Room::new();
+    let power = &room.device.header.power;
+    let mut stage = Stage::at(&room, "pins");
+    stage.choose("5 V output");
+    // The first one is for the program that opened it.
+    stage.press(&[Key::Back]);
+    stage.wait(1000);
+    stage.press(&[Key::Back]);
+    stage.wait(1000);
+    assert!(power.is_on() && !stage.device.screen().starts_with("pins"));
+    power.fail(Some(Fault::BatteryLow));
+    stage.wait(1000);
+    stage.shows("pins.notice.power", &["The battery is too low"]);
+    assert!(!stage.device.shell.goes_on(Beside::FiveVolts));
+    stage.press(&[Key::Ok]);
+    stage.shows("pins", &[]);
+    assert!(!power.is_on(), "only the switch turns it on");
+}
+
+#[test]
+fn a_board_that_takes_too_much_ends_5_v_whatever_is_open() {
+    let room = Room::new();
+    let power = &room.device.header.power;
+    let mut stage = Stage::at(&room, "pins");
+    stage.choose("5 V output");
+    stage.wait(100);
+    stage.choose("Serial monitor");
+    stage.wait(100);
+    stage.shows("pins.monitor", &[]);
+    power.fail(Some(Fault::TooMuchCurrent));
+    stage.wait(500);
+    stage.shows("pins.power.failed", &[]);
+    assert!(!stage.device.shell.goes_on(Beside::FiveVolts));
+    // The reason is still there for the first try, and not for the next one.
+    stage.press(&[Key::Ok]);
+    stage.wait(100);
+    stage.shows("pins.power.failed", &[]);
+    power.fail(None);
+    stage.press(&[Key::Ok]);
+    stage.wait(100);
+    stage.shows("pins.monitor", &[]);
+    assert!(power.is_on());
+}
+
+/// The person turns on debug mode, which is in the settings.
+fn debugging<'r>(room: &'r Room, screen: &str) -> Stage<'r> {
+    let mut stage = Stage::at(room, screen);
+    stage.device.shell.settings.system.debug = true;
+    stage.wait(100);
+    stage
+}
+
+#[test]
+fn a_pin_of_the_device_itself_needs_debug_mode_and_a_yes_each_time() {
+    let room = Room::new();
+    let pins = &room.device.header.pins;
+    let mut stage = Stage::at(&room, "pins.header");
+    stage.choose("10 · SWC");
+    stage.shows("pins.header.about", &["debug mode"]);
+    stage.press(&[Key::Ok]);
+    stage.shows("pins.header.about", &[]);
+    stage.press(&[Key::Back]);
+
+    stage.device.shell.settings.system.debug = true;
+    for name in ["10 · SWC", "Speaker"] {
+        for _ in 0..2 {
+            stage.choose(name);
+            stage.press(&[Key::Ok]);
+            stage.shows("pins.header.warning", &["break"]);
+            stage.press(&[Key::Ok]);
+            stage.shows("pins.pin", &[name]);
+            stage.press(&[Key::Up]);
+            stage.wait(100);
+            let pin = if name == "Speaker" { Pin::B8 } else { Pin::A14 };
+            assert_eq!(pins.drives(pin), Some(Drives::High));
+            // Neither the pin beside it nor all of them come without the warning.
+            stage.press(&[Key::Right, Key::Left]);
+            stage.shows("pins.pin", &[name]);
+            stage.press(&[Key::Back]);
+            assert_eq!(pins.drives(pin), None);
+            stage.press(&[Key::Back]);
+            stage.shows("pins.header", &[]);
+        }
+    }
+}
+
+#[test]
+fn pin_9_lets_go_of_the_card_before_it_goes_off() {
+    let room = Room::new();
+    let power = &room.device.header.power;
+    let mut stage = debugging(&room, "pins.header");
+    assert!(stage.has_card());
+    stage.choose("9 · 3V3");
+    stage.press(&[Key::Ok]);
+    stage.shows("pins.header.warning", &["SD card"]);
+    assert!(power.has_low_rail());
+    stage.press(&[Key::Ok]);
+    stage.wait(200);
+    assert!(!power.has_low_rail() && !stage.has_card());
+    // The way back asks nothing.
+    stage.shows("pins.header", &[]);
+    stage.press(&[Key::Ok, Key::Ok]);
+    stage.wait(500);
+    assert!(power.has_low_rail() && stage.has_card());
+}
+
+/// No scene is in debug mode, so what it adds is looked at here.
+#[test]
+fn what_debug_mode_adds_can_be_read() {
+    let mut broken = Vec::new();
+    for turn in Turn::ALL {
+        for language in Language::ALL {
+            let room = Room::new();
+            let mut stage = debugging(&room, "pins.header");
+            stage.device.shell.settings.turn = turn;
+            stage.device.shell.settings.language = language;
+            let mut look = |stage: &mut Stage<'_>| {
+                stage.wait(500);
+                if stage.device.shell.draw().fit() == Fit::Broken {
+                    broken.push(format!("{turn:?} {language:?} {}", stage.read()));
+                }
+            };
+            for _ in 0..20 {
+                look(&mut stage);
+                stage.press(&[Key::Ok]);
+                while stage.device.screen() != "pins.header" {
+                    look(&mut stage);
+                    let is_last = stage.device.screen() == "pins.pin" || {
+                        let before = stage.device.screen();
+                        stage.press(&[Key::Ok]);
+                        before == stage.device.screen()
+                    };
+                    if is_last {
+                        while stage.device.screen() != "pins.header" {
+                            stage.press(&[Key::Back]);
+                        }
+                    }
+                }
+                stage.press(&[Key::Down]);
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{broken:#?}");
 }
 
 #[test]
@@ -415,7 +624,7 @@ fn a_program_reads_what_is_wired() {
     header.wires.plug(0x3C, vec![7; 16]);
     header.wires.plug(0x57, (0..512).map(|at| at as u8 ^ 0x55).collect::<Vec<u8>>());
     header.pins.set_volts(165);
-    header.modules.connect(true);
+    header.modules.connect(Connected { speed: 230_400, since: room.device.clock.now() });
 
     let (done, found) = stage.answer(&Request::ChipsFind);
     assert_eq!((done, found.contains("count: 2, addresses: \"3C 57\"")), (Ok(()), true), "{found}");
@@ -441,9 +650,139 @@ fn a_program_reads_what_is_wired() {
     assert_eq!((done, found.contains("number: 18, does: Ground")), (Ok(()), true), "{found}");
 
     header.reader.show(DoorCode { value: 0x216_611E, bits: 26, is_key: false });
-    let (done, found) = stage.answer(&Request::DoorRead);
+    let (done, found) = stage.answer(&Request::DoorRead(DoorRead::default()));
     assert_eq!((done, found.contains("code: \"216611E\", bits: 26")), (Ok(()), true), "{found}");
     assert_eq!(stage.answer(&Request::SfpRead).0, Err(ProblemCode::NotFound));
+}
+
+#[test]
+fn a_program_gets_all_that_there_is_to_know() {
+    let room = Room::new();
+    let header = &room.device.header;
+    let mut stage = Stage::new(&room);
+    let hears = |(done, found): (Result<(), ProblemCode>, String), words: &[&str]| {
+        assert_eq!(done, Ok(()), "{found}");
+        words.iter().for_each(|words| assert!(found.contains(words), "no {words} in {found}"));
+    };
+
+    header.modules.connect(Connected { speed: 230_400, since: room.device.clock.now() });
+    stage.wait(5000);
+    hears(stage.answer(&Request::ModulesLook), &["speed: 230400, connected_for_s: 5, last_end: None"]);
+    header.modules.end(ModuleEnd::Garbled);
+    hears(stage.answer(&Request::ModulesLook), &["is_connected: false", "speed: 0", "last_end: Garbled"]);
+
+    let pin = "number: 4, does: Free, can_control: true, can_measure: true";
+    let reserved = "number: 10, does: Free, can_control: false";
+    hears(stage.answer(&Request::PinsLook), &[pin, reserved, "\"1 5V, 2 A7 PA7, 3", ", 18 GND\""]);
+
+    let watch = PinsWatch { pin: 2, for_ms: 1000, ..PinsWatch::default() };
+    stage.ask(&Request::PinsWatch(watch)).expect("it can begin");
+    stage.wait(100);
+    header.pins.hold_after(1500, Pin::A7, true);
+    header.pins.hold_after(250, Pin::A7, false);
+    hears(stage.end(), &["changes: 2", "stays: [PinsWatchResultStay { us: 1500 }, PinsWatchResultStay { us: 250 }]"]);
+
+    header.wires.plug(0x57, vec![0; 512]);
+    let data: Vec<u8> = (1..=100).collect();
+    let write = ChipsWrite { address: 0x57, register: 0x80, register_bytes: 2, data: &data };
+    hears(stage.answer(&Request::ChipsWrite(write)), &["written: 100"]);
+    assert_eq!(header.wires.registers(0x57).expect("it is there")[0x80..0x80 + 100], data);
+
+    // The same card a moment later is one card.
+    let show = |value| header.reader.show(DoorCode { value, bits: 26, is_key: false });
+    [0x216_611E, 0x216_611E, 0x216_611F].into_iter().for_each(show);
+    let read = stage.answer(&Request::DoorRead(DoorRead { count: 2 }));
+    hears(read, &["code: \"216611F\"", "all: \"216611E/26 216611F/26\""]);
+
+    let mut id = vec![0; 256];
+    (id[0], id[2], id[12]) = (3, 7, 103);
+    id[20..36].copy_from_slice(b"ACME OPTICS     ");
+    id[63] = id[..63].iter().fold(0, |sum: u8, byte| sum.wrapping_add(*byte));
+    header.wires.plug(0x50, id);
+    hears(stage.answer(&Request::SfpRead), &["ACME OPTICS\\n", "Connector: LC"]);
+
+    hears(stage.answer(&Request::PinsPower(PinsPower { is_on: true, ..PinsPower::default() })), &["millivolts: 5080"]);
+    stage.wait(1000);
+    assert!(header.power.is_on(), "the answer is over, and 5 V stays");
+    let off = PinsPower::default();
+    hears(stage.answer(&Request::PinsPower(off)), &["is_on: false"]);
+    stage.wait(1000);
+    assert!(!header.power.is_on());
+}
+
+#[test]
+fn a_program_talks_to_what_is_on_the_serial_pins() {
+    let room = Room::new();
+    let ear = &room.device.header.ear;
+    let mut stage = Stage::new(&room);
+    let write = SerialWrite { data: b"AT\r\n", speed: 9600, for_ms: 5000, quiet_ms: 300, ..SerialWrite::default() };
+    stage.ask(&Request::SerialWrite(write)).expect("it can begin");
+    stage.wait(100);
+    assert_eq!((ear.sent().as_slice(), ear.line().map(|line| line.speed)), (&b"AT\r\n"[..], Some(9600)));
+    // It waits for the first byte as long as it was told, and not much longer for the next one.
+    stage.wait(2000);
+    ear.say(b"O");
+    stage.wait(200);
+    ear.say(b"K");
+    stage.wait(100);
+    assert!(ear.line().is_some());
+    stage.wait(400);
+    assert!(ear.line().is_none());
+    let (done, found) = stage.end();
+    assert_eq!((done, found.contains("written: 4, data: [79, 75], broken: 0")), (Ok(()), true), "{found}");
+
+    let read = SerialRead { port: SerialOpenPort::Pins1516, for_ms: 500, ..SerialRead::default() };
+    stage.ask(&Request::SerialRead(read)).expect("it can begin");
+    stage.wait(100);
+    let line = ear.line().map(|line| (line.uart, line.speed));
+    assert_eq!(line, Some((ports::Uart::Second, 230_400)), "the speed is the one of the person");
+    ear.spoil(Broken::Frame);
+    ear.say(&[0, 255]);
+    let (done, found) = stage.end();
+    assert_eq!((done, found.contains("data: [0, 255], broken: 1")), (Ok(()), true), "{found}");
+    assert_eq!(ear.sent(), b"AT\r\n", "it only listens");
+
+    // What is more than the answer holds ends it.
+    stage.ask(&Request::SerialRead(SerialRead::default())).expect("it can begin");
+    stage.wait(100);
+    (0..20).for_each(|_| ear.say(&[7; 30]));
+    let (done, found) = stage.end();
+    assert_eq!((done, found.matches('7').count()), (Ok(()), 512));
+
+    // Back stops it before the answer came.
+    stage.ask(&Request::SerialWrite(write)).expect("it can begin");
+    stage.wait(100);
+    stage.press(&[Key::Back]);
+    assert!(ear.line().is_none());
+}
+
+#[test]
+fn a_program_reaches_the_pins_of_the_device_itself_only_in_debug_mode() {
+    let room = Room::new();
+    let header = &room.device.header;
+    let mut stage = Stage::new(&room);
+    let set = Request::PinsSet(PinsSet { low: "19", for_ms: 500, ..PinsSet::default() });
+    let watch = Request::PinsWatch(PinsWatch { pin: 17, ..PinsWatch::default() });
+    let rail = |is_on| Request::PinsPower(PinsPower { is_on, rail: PinsPowerRail::ThreeVolts });
+    for request in [&set, &watch, &rail(false)] {
+        assert_eq!(stage.ask(request), Err(ProblemCode::Invalid), "{request:?}");
+    }
+    assert!(!stage.answer(&Request::PinsLook).1.contains("number: 19"));
+
+    stage.device.shell.settings.system.debug = true;
+    stage.ask(&set).expect("it can begin");
+    stage.wait(100);
+    assert_eq!(header.pins.drives(Pin::B8), Some(Drives::Low));
+    assert_eq!(stage.end().0, Ok(()));
+    assert_eq!(stage.answer(&watch).0, Ok(()));
+    let (_, found) = stage.answer(&Request::PinsLook);
+    assert!(found.contains("number: 20, does: Free, can_control: true"), "{found}");
+    assert!(found.contains(", 19 PB8, 20 PB9\""), "{found}");
+    for is_on in [false, true] {
+        let (done, found) = stage.answer(&rail(is_on));
+        assert_eq!((done, found.contains(&format!("is_on: {is_on}"))), (Ok(()), true), "{found}");
+        assert_eq!((header.power.has_low_rail(), stage.has_card()), (is_on, is_on));
+    }
 }
 
 #[test]
@@ -469,7 +808,7 @@ fn a_program_drives_a_pin_until_it_is_told_to_stop() {
     assert_eq!((done, found.as_str()), (Err(ProblemCode::Failed), "PinsSet(PinsSetResult { shorted: 5 })"));
 
     header.power.fail(Some(Fault::Charging));
-    let (done, found) = stage.answer(&Request::PinsPower(PinsPower { is_on: true }));
+    let (done, found) = stage.answer(&Request::PinsPower(PinsPower { is_on: true, ..PinsPower::default() }));
     assert_eq!((done, found.contains("is_on: false, fault: Charging")), (Err(ProblemCode::Failed), true), "{found}");
 
     // Only the person can take something from somebody.

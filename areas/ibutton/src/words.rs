@@ -57,6 +57,8 @@ pub(crate) const SPACE: Both = Both("Space", "Espaço");
 pub(crate) const ALL: Both = Both("All", "Tudo");
 pub(crate) const NEXT: Both = Both("Next", "Próximo");
 
+pub(crate) const CONNECTED: Both = Both("Connected", "Conectado");
+pub(crate) const WAITING: Both = Both("Waiting for a key", "Esperando uma chave");
 pub(crate) const PRESS_OK: Both = Both("Press OK", "Aperte OK");
 pub(crate) const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor");
 pub(crate) const ON: Both = Both("On", "Ativo");

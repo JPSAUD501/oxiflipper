@@ -3,14 +3,14 @@
 //! What a program does with the keyboard and the mouse, by the same work as the person.
 
 use oxiflipper_badusb::{Layout, key, media, modifier};
-use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Signal, View};
+use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Signal, Text, View};
 use oxiflipper_hid::Buttons;
-use oxiflipper_ports::computer::{Down, Link, Role, Way};
+use oxiflipper_ports::computer::{Down, Link, Role, State, Way};
 use oxiflipper_protocol::oxi::{
     ComputerClick, ComputerClickResult, ComputerConnectResult, ComputerConnectWay, ComputerKeepAwake,
     ComputerKeepAwakeResult, ComputerPoint, ComputerPointButton, ComputerPointThen, ComputerPress, ComputerPressResult,
-    ComputerType, ComputerTypeResult, JobFound, MeetingPress, MeetingPressSystem, MeetingPressWhat, ProblemCode,
-    Request,
+    ComputerReadResult, ComputerReadResultState, ComputerType, ComputerTypeResult, JobFound, MeetingPress,
+    MeetingPressSystem, MeetingPressWhat, ProblemCode, Request,
 };
 use oxiflipper_ui::{Both, Change, Choice, End, Ending, Nature, Says, Shown, Sight, Stays, Step, Told, words::common};
 
@@ -19,7 +19,7 @@ use crate::{
     meeting::{Keys, Program},
     on,
     settings::{Options, System},
-    work::{Does, Every, Found, Keeps, Known, Most, Press, Then, Work},
+    work::{Does, Every, Found, Keeps, Known, Most, Now, Press, Then, Work},
 };
 
 /// What a program was told that it can ask for, and no more.
@@ -29,6 +29,8 @@ const MOST_TIMES: u32 = 100;
 const FASTEST: u32 = 100;
 const LONGEST_CLICKS: u32 = 3_600_000;
 const LONGEST_AWAKE: u32 = 43_200_000;
+const SHORTEST_REST: u32 = 100;
+const LONGEST_REST: u32 = 1_800_000;
 const FARTHEST: u32 = 10_000;
 /// In milliseconds. The computer stays connected for so long after the last thing that was done with it.
 const STAYS: u32 = 60_000;
@@ -57,17 +59,14 @@ impl Acting {
                 Some(Does::Connects)
             }
             Request::ComputerPress(press) => presses(press),
-            Request::ComputerType(ComputerType { text, gap_ms }) => {
+            Request::ComputerType(ComputerType { text, gap_ms, layout }) => {
                 let text = Line::whole(text).filter(|text| !text.as_str().is_empty() && *gap_ms <= LONGEST_HOLD);
-                text.map(|text| Does::Types { text, gap_ms: *gap_ms })
+                text.zip(Text::whole(layout)).map(|(text, layout)| Does::Types { text, gap_ms: *gap_ms, layout })
             }
             Request::ComputerPoint(point) => points(point),
             Request::ComputerClick(click) => clicks(click),
-            Request::ComputerKeepAwake(ComputerKeepAwake { every_ms, for_ms }) => {
-                let every = Every::Milliseconds(if *every_ms == 0 { 5_000 } else { *every_ms });
-                let most_ms = if *for_ms == 0 { LONGEST_AWAKE } else { *for_ms };
-                (most_ms <= LONGEST_AWAKE && !(1..100).contains(every_ms)).then_some(Does::Stirs { every, most_ms })
-            }
+            Request::ComputerKeepAwake(awake) => stirs(awake),
+            Request::ComputerLeave => Some(Does::Leaves),
             Request::MeetingPress(press) => meets(press, options),
             _ => return Err(ProblemCode::Unsupported),
         };
@@ -94,6 +93,10 @@ impl Acting {
             return on::waiting(sight, PC_OR_PHONE, known, self.way, false, &mut |view| {
                 to.view("connecting", &View { back: stop, ..*view });
             });
+        }
+        if self.does == Does::Leaves {
+            let words = sight.say(Both("Disconnecting", "Encerrando"));
+            return to.view("leaving", &View::new(Name(sight.say(PC_OR_PHONE)), Content::Loading(words)));
         }
         let is_mouse = matches!(self.does, Does::Points { .. } | Does::Clicks { .. } | Does::Stirs { .. });
         let icon = if is_mouse { Icon::Mouse } else { Icon::Keyboard };
@@ -135,7 +138,7 @@ impl Acting {
                 if self.waits() && !is_there { Step::Leave } else { Change::Stay.into() }
             }
             Told::Found(_) => Change::Progress.into(),
-            Told::Over(Ending::Done) if !self.is_over => {
+            Told::Over(Ending::Done) if !self.is_over && self.does != Does::Leaves => {
                 self.is_over = true;
                 Change::Opened.into()
             }
@@ -160,6 +163,7 @@ impl Acting {
             Does::Points { .. } => JobFound::ComputerPoint,
             Does::Clicks { .. } => JobFound::ComputerClick(ComputerClickResult { clicked: done }),
             Does::Stirs { .. } => JobFound::ComputerKeepAwake(ComputerKeepAwakeResult { moved: done }),
+            Does::Leaves => JobFound::ComputerLeave,
             _ => JobFound::MeetingPress,
         }
     }
@@ -170,6 +174,50 @@ impl Acting {
         let link = Some(Link::Here(Way::Bluetooth));
         Self { role, does, is_over: true, done: 0, way: Way::Bluetooth, link }
     }
+}
+
+/// How the device is as a keyboard, for a program.
+pub fn now(Now { state, name, program, system }: &Now) -> JobFound<'_> {
+    use ComputerReadResultState as Is;
+    let of = |way| match way {
+        Way::Cable => ComputerConnectWay::Cable,
+        Way::Bluetooth => ComputerConnectWay::Bluetooth,
+    };
+    let (is, way) = match state.map(|state| state.link) {
+        None => (Is::Nothing, ComputerConnectWay::AsSet),
+        Some(Link::Waits(way)) => (Is::Waits, of(way)),
+        Some(Link::Here(way)) => (Is::Connected, of(way)),
+        Some(Link::InUse) => (Is::InUse, ComputerConnectWay::AsSet),
+        Some(Link::NoRadio) => (Is::NoBluetooth, ComputerConnectWay::AsSet),
+    };
+    let lamps = state.map(|State { lamps, .. }| lamps).unwrap_or_default();
+    JobFound::ComputerRead(ComputerReadResult {
+        state: is,
+        way,
+        name: name.as_str(),
+        num_lock: lamps.num_lock,
+        caps_lock: lamps.caps_lock,
+        program: if *program == Program::Unknown { "" } else { program.key() },
+        system: match system {
+            System::Pc => MeetingPressSystem::WindowsOrLinux,
+            System::Mac => MeetingPressSystem::Macos,
+        },
+    })
+}
+
+fn stirs(awake: &ComputerKeepAwake) -> Option<Does> {
+    let ComputerKeepAwake { every_ms, for_ms, at_least_ms, at_most_ms } = *awake;
+    let rests = SHORTEST_REST..=LONGEST_REST;
+    let every = match (every_ms, at_least_ms, at_most_ms) {
+        (0, 0, 0) => Every::Milliseconds(5_000),
+        (SHORTEST_REST.., 0, 0) => Every::Milliseconds(every_ms),
+        (0, least, most) if least <= most && rests.contains(&least) && rests.contains(&most) => {
+            Every::Between(least, most)
+        }
+        _ => return None,
+    };
+    let most_ms = if for_ms == 0 { LONGEST_AWAKE } else { for_ms };
+    (most_ms <= LONGEST_AWAKE).then_some(Does::Stirs { every, most_ms })
 }
 
 fn presses(press: &ComputerPress<'_>) -> Option<Does> {

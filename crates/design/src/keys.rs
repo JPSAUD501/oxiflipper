@@ -3,8 +3,9 @@
 //! From contacts opening and closing to what the person meant. Time comes in as milliseconds, from any clock that does
 //! not go back.
 
-/// How long OK or Back stays down to count as held.
 use oxiflipper_stays::Stays;
+
+/// How long OK or Back stays down to count as held.
 pub const HOLD: u32 = 500;
 /// How long a direction stays down before it repeats, and how often it does.
 pub const DELAY: u32 = 300;
@@ -67,7 +68,7 @@ impl Turn {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Touch {
     /// A direction as it goes down, so that it answers at once. OK and Back as they come up, because they can also be
     /// held, and so does any key that does what cannot be taken back.

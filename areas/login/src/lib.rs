@@ -25,8 +25,8 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_u2f::{Known, Purpose, Question, Site};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Nature, NoOptions, Says, Shown, Sight,
-    Spot, Stays, Step, Title, To, Told, words::common,
+    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Deed, End, Ending, Nature, NoOptions, Says, Shown,
+    Sight, Spot, Stays, Step, Title, To, Told, words::common,
 };
 
 use words::*;
@@ -341,6 +341,7 @@ impl Area for Login {
                 _ => false,
             },
             stays_open: self.serves(),
+            ..Nature::STILL
         }
     }
 
@@ -489,7 +490,13 @@ impl Area for Login {
     fn heard(&mut self, _: &Work, told: Told<Found>, around: &mut Around<'_, '_, NoOptions>) -> Step {
         match told {
             Told::Progress { .. } => return Change::Stay.into(),
-            Told::Found(found) => return self.found(found, around.now),
+            Told::Found(found) => {
+                // A program that only looks for a person did not log in anywhere.
+                if matches!(&found, Found::Done { question, .. } if question.purpose != Purpose::OnlyTouch) {
+                    around.did(Deed::LoggedIn);
+                }
+                return self.found(found, around.now);
+            }
             // The key is there now, or is about to say what is wrong with it.
             Told::Over(Ending::Done) if matches!(self.screen, Screen::Making { .. }) => self.screen = Screen::Opening,
             Told::Over(Ending::Failed(code)) if CardTrouble::of(code).is_some() => return self.no_card(code),
