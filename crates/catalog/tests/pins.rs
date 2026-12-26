@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
 use oxiflipper_area_pins::{self as pins, Parts, perform};
-use oxiflipper_catalog::{Found, Held, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{
     self as ports, BridgeNews, Computer, Desk, DoorCode, Drives, Fault, Files, Holder, Passed, Pin, Slot, Taken, serve,
@@ -19,17 +19,19 @@ use oxiflipper_protocol::oxi::{
     SerialOpenPort,
 };
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, SdCard, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Told, Work as _};
 
 mod device;
 
-use device::Device;
+use device::{Device, Held, System};
 
 /// What lives in a `static` of the firmware.
 struct Room {
     device: Pretend,
-    jobs: Runner<Order<Work>, pins::Found, 2>,
+    jobs: Runner<(Order<Work>, Held), pins::Found, 2>,
     desks: [Desk; 2],
+    /// What the last job had of its area, on the way back.
+    held: Cell<Option<(Place, Held)>>,
     /// How the last job ended.
     ended: Cell<Result<(), ProblemCode>>,
 }
@@ -37,15 +39,14 @@ struct Room {
 impl Room {
     fn new() -> Self {
         let desks = [Desk::new(), Desk::new()];
-        Self { device: Pretend::new(), jobs: Runner::new(), desks, ended: Cell::new(Ok(())) }
+        Self { device: Pretend::new(), jobs: Runner::new(), desks, held: Cell::new(None), ended: Cell::new(Ok(())) }
     }
 
     /// The task that has the drivers.
     async fn work(&self) {
-        let mut rooms = Rooms::<Held, OPEN>::default();
         loop {
-            let (running, Order { work, permit, place, .. }) = self.jobs.next().await;
-            let Work::Pins(work) = &work else { panic!("nothing else has any work") };
+            let (running, (Order { work, permit, place, .. }, held)) = self.jobs.next().await;
+            let (Work::Pins(work), Held::Pins(mut held)) = (&work, held) else { panic!("nothing else has any work") };
             let header = self.device.header.clone();
             let (mut pins, mut power, mut wires) = (header.pins, header.power, header.wires);
             let (mut bridge, mut ear, mut reader) = (header.bridge, header.ear, header.reader);
@@ -62,9 +63,9 @@ impl Room {
             };
             let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
             let (stop, tell) = (running.stop(), running.tell());
-            let held = rooms.of(place).pins();
-            let done = running.run(&self.device.clock, || perform(work, parts, held, permit, stop, &tell)).await;
+            let done = running.run(&self.device.clock, || perform(work, parts, &mut held, permit, stop, &tell)).await;
             self.ended.set(done.expect("it hears that it has to stop"));
+            self.held.set(Some((place, Held::Pins(held))));
         }
     }
 }
@@ -158,7 +159,7 @@ impl<'r> Stage<'r> {
         // Where the person is does not matter, only that nothing goes on.
         self.wait(500);
         let number = self.world.jobs + 1;
-        let order = self.device.shell.ask(number, request, None)?;
+        let order = self.device.ask(number, request, None)?;
         (self.world.jobs, self.world.asked, self.world.answer) = (number, number, None);
         self.world.next = Some(order);
         Ok(())
@@ -178,10 +179,12 @@ impl<'r> Stage<'r> {
 }
 
 impl World<'_> {
-    fn start(&mut self, order: Order<Work>) {
+    fn start(&mut self, order: Order<Work>, device: &mut Device) {
         let (number, effect) = (order.number, order.work.effect());
         self.going = Some((number, effect));
-        self.room.jobs.start(Job { number, effect, needs: Needs::NOTHING, work: order }).expect("nothing else runs");
+        let held = device.shell.lend(order.place).expect("nobody else has it");
+        let job = Job { number, effect, needs: Needs::NOTHING, work: (order, held) };
+        self.room.jobs.start(job).expect("nothing else runs");
     }
 
     /// One turn of the device.
@@ -201,6 +204,9 @@ impl World<'_> {
                     })
                 }
             };
+            if let Some((place, held)) = self.room.held.take() {
+                device.shell.give_back(place, held);
+            }
             let is_over = matches!(told, Told::Over(_));
             device.shell.tell(number, told);
             if is_over && number == self.asked {
@@ -212,10 +218,10 @@ impl World<'_> {
                 self.room.jobs.stop(number, if effect == Effect::Sends { Why::LetGo } else { Why::Person });
             }
         } else if let Some(order) = self.next.take() {
-            self.start(order);
+            self.start(order, device);
         } else if let Some(order) = device.order(|_| Some(self.jobs + 1)) {
             self.jobs = order.number;
-            self.start(order);
+            self.start(order, device);
         }
     }
 }

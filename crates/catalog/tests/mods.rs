@@ -7,7 +7,7 @@ use std::ops::ControlFlow;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key as Button, Text, Turn};
 use oxiflipper_ports::{
     Permit,
@@ -21,7 +21,7 @@ use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Target, Told};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 struct Item {
     folder: &'static str,
@@ -232,7 +232,7 @@ impl Port {
 
     fn ask(&mut self, request: Request<'_>) -> Option<String> {
         self.jobs += 1;
-        self.going = Some(self.device.shell.ask(self.jobs, &request, None).expect("it opens"));
+        self.going = Some(self.device.ask(self.jobs, &request, None).expect("it opens"));
         self.found = None;
         self.run();
         let found = self.found.take();

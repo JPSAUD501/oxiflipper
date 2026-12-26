@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
 use oxiflipper_area_login::{self as login, job};
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
 use oxiflipper_ports::{self as ports, Asking, Desk, Files, Slot, serve};
@@ -23,7 +23,7 @@ mod chip;
 mod device;
 
 use chip::Software;
-use device::Device;
+use device::{Device, System};
 
 const KEY: &str = "u2f/key.u2f";
 const GITHUB: &str = "github.com";
@@ -571,7 +571,7 @@ fn a_program_opens_it_and_never_says_yes_there() {
     let mut stage = Stage::at_home(&room);
     assert_eq!(stage.state(), (LoginResultState::Closed, String::new()));
     stage.world.jobs += 1;
-    let order = stage.device.shell.ask(stage.world.jobs, &Request::LoginOpen, None).expect("it opens");
+    let order = stage.device.ask(stage.world.jobs, &Request::LoginOpen, None).expect("it opens");
     start(&room, order);
     stage.wait(100);
     assert!(stage.sees() == "login" && room.device.cable.is_key());

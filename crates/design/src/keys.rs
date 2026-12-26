@@ -29,7 +29,7 @@ impl Key {
 }
 
 /// How the person holds the device.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Turn {
     /// The keys on the right.
     #[default]

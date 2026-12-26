@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::task::Poll;
 
 use oxiflipper_area_ibutton::{self as ibutton, Bench, Shelf};
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key as Button, Turn};
 use oxiflipper_ibutton::{Cyfral, Dallas, Decoder, Exchange, Host, Job, Key, Rom, Slave, Speed};
 use oxiflipper_ports::{Answering, Contact, Desk, Ear, Files, Late, Permit, Slot, Stop, contact::Pull, serve};
@@ -22,11 +22,11 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_signal::{Decoder as _, Encoder as _, Level, Pulse};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Language, Order, Told};
+use oxiflipper_ui::{Language, Order, Ticket, Told};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 const GATE: Rom = Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]);
 const FILE: &str = "Filetype: Flipper iButton key
@@ -196,7 +196,8 @@ impl Room {
         }
     }
 
-    async fn work(&self, order: Order<Work>, stop: Rc<Stop>) {
+    /// This part of the area wants it, and its code does it.
+    async fn work(&self, part: u8, order: Order<Work>, stop: Rc<Stop>) {
         let Order { number, work, permit, place, .. } = order;
         let Work::Ibutton(work) = work else { panic!("nothing else has any work") };
         let mut shelf = self.shelf.take().expect("one work at a time");
@@ -204,7 +205,10 @@ impl Room {
         let files = Files::new(&self.desks[0]);
         let mut bench = Bench { contact: &mut contact, files, clock: &self.device.clock, shelf: &mut shelf };
         let mut tell = |told| self.news.borrow_mut().push_back((number, told));
-        let ending = bench.run(&work, place.opening, permit.as_ref(), &stop, &mut tell).await;
+        let ending = match part {
+            0 => bench.run(&work, place.opening, permit.as_ref(), &stop, &mut tell).await,
+            _ => bench.run_copying(&work, place.opening, permit.as_ref(), &stop, &mut tell).await,
+        };
         tell(Told::Over(ending));
         self.shelf.set(Some(shelf));
     }
@@ -238,19 +242,19 @@ impl World<'_> {
                 stop.stop();
                 continue;
             }
-            let begin = |_: &Work| {
+            let begin = |_: &Ticket| {
                 self.jobs += 1;
                 Some(self.jobs)
             };
             let Some(order) = device.order(begin) else { return };
-            self.begin(order);
+            self.begin(device.part, order);
         }
     }
 
-    fn begin(&mut self, order: Order<Work>) {
+    fn begin(&mut self, part: u8, order: Order<Work>) {
         let stop = Rc::new(Stop::new());
         self.going = Some((order.number, stop.clone()));
-        self.tasks.add(self.room.work(order, stop));
+        self.tasks.add(self.room.work(part, order, stop));
     }
 }
 
@@ -311,13 +315,13 @@ impl<'r> Port<'r> {
     /// A paired program asks for it, and waits.
     fn ask(&mut self, request: &Request<'_>, milliseconds: u32) -> Result<JobFound<'_>, ProblemCode> {
         self.world.jobs += 1;
-        let order = self.device.shell.ask(self.world.jobs, request, None)?;
+        let order = self.device.ask(self.world.jobs, request, None)?;
         // What the screen before it wanted ends first.
         if let Some((_, stop)) = self.world.going.take() {
             stop.stop();
             self.world.tasks.settle();
         }
-        self.world.begin(order);
+        self.world.begin(self.device.part, order);
         self.wait(milliseconds);
         Ok(self.device.shell.found())
     }

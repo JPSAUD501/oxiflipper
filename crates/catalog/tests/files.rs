@@ -7,17 +7,17 @@ use std::cell::{Cell, RefCell};
 
 use oxiflipper_app::{Job, Needs, News, Runner};
 use oxiflipper_area_files::{Found as Fact, Worker};
-use oxiflipper_catalog::{Found, Held, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::{Device as Hardware, Tasks};
 use oxiflipper_protocol::oxi::{Effect, FileDelete, JobFound, ProblemCode, Request, ScreenContent, ScreenRow};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{App as _, Ending, Language, OPEN, Order, Rooms, SdCard, Told};
+use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Told};
 
 mod device;
 
-use device::Device;
+use device::{Device, Held, System};
 
 struct Port {
     device: Device,
@@ -26,7 +26,6 @@ struct Port {
 
 struct World {
     hardware: Hardware,
-    rooms: Rooms<Held, OPEN>,
     jobs: u32,
     /// What did not end yet: it waits for a card.
     going: Option<Order<Work>>,
@@ -39,13 +38,15 @@ impl World {
                 device.shell.tell(going.number, Told::Over(Ending::Stopped));
             }
             let order = self.going.take().or_else(|| {
-                device.shell.order(|_| {
+                device.next(|_| {
                     self.jobs += 1;
                     Some(self.jobs)
                 })
             });
             let Some(order) = order else { return };
-            let (told, ending) = self.work(&order);
+            let mut held = device.shell.lend(order.place).expect("nobody else has it");
+            let (told, ending) = self.work(&order, &mut held);
+            device.shell.give_back(order.place, held);
             for told in told {
                 device.shell.tell(order.number, told);
             }
@@ -57,10 +58,9 @@ impl World {
     }
 
     /// Does it until it ends, or until only something from outside can help.
-    fn work(&mut self, order: &Order<Work>) -> (Vec<Told<Found>>, Option<Ending>) {
-        let Work::Files(work) = &order.work else { panic!("nothing else has any work") };
+    fn work(&mut self, order: &Order<Work>, held: &mut Held) -> (Vec<Told<Found>>, Option<Ending>) {
+        let (Work::Files(work), Held::Files(held)) = (&order.work, held) else { panic!("nothing else has any work") };
         let Hardware { card, clock, .. } = &self.hardware;
-        let held = self.rooms.of(order.place).files();
         let (desk, runner) = (Desk::new(), Runner::<(), Fact, 4>::new());
         let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
         let job = Job { number: order.number, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
@@ -99,7 +99,7 @@ impl Port {
     fn new(files: &[(&str, &[u8])]) -> Self {
         let hardware = Hardware::new();
         files.iter().for_each(|(path, bytes)| hardware.card.put(path, bytes));
-        let world = World { hardware, rooms: Rooms::default(), jobs: 0, going: None };
+        let world = World { hardware, jobs: 0, going: None };
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
         let mut port = Self { device, world };
         port.device.shell.favorites.fill(std::iter::empty());
@@ -319,7 +319,7 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     let mut delete = |path| {
         let number = port.world.jobs + 1;
         let request = Request::FileDelete(FileDelete { path, for_good: false });
-        let order = port.device.shell.ask(number, &request, None)?;
+        let order = port.device.ask(number, &request, None)?;
         port.world.jobs = number;
         port.world.going = Some(order);
         port.world.run(&mut port.device);

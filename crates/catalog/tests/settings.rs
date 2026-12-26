@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use oxiflipper_area_settings as settings;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Fit, HOLD, Key, Turn};
 use oxiflipper_ports::{
     Clock as _, Stop,
@@ -20,13 +20,13 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Code, Ending, Language, Order, Reply as Said, Settings, Told, Tries, Yes,
+    Code, Ending, Language, Order, Reply as Said, Settings, Ticket, Told, Tries, Yes,
     settings::{Alarm, Alarms, DateOrder, Hours, OwnName},
 };
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 /// Friday.
 const NOW: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 32, second: 0 };
@@ -86,7 +86,7 @@ impl World {
         self.tasks.run_for(&self.clock, 10);
         loop {
             let Some(going) = &self.going else {
-                let begin = |_: &Work| {
+                let begin = |_: &Ticket| {
                     self.jobs += 1;
                     Some(self.jobs)
                 };
@@ -170,7 +170,7 @@ impl Port {
 
     fn ask(&mut self, request: &Request<'_>, yes: Option<Yes>) -> Result<(), ProblemCode> {
         let number = self.world.jobs + 1;
-        let order = self.device.shell.ask(number, request, yes)?;
+        let order = self.device.ask(number, request, yes)?;
         self.world.jobs = number;
         self.world.begin(order);
         self.world.run(&mut self.device);

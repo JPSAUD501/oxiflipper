@@ -11,7 +11,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_diagnostics::{self as diagnostics, Held, Melody, What, card, job};
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Line, Turn};
 use oxiflipper_ports::{
     self as ports, Desk, Slot,
@@ -32,7 +32,7 @@ use oxiflipper_ui::{Ending, Language, Permit, Told, Work as _};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 /// What was done with a part.
 #[derive(Clone, PartialEq, Debug)]
@@ -419,7 +419,7 @@ impl Desktop {
 
     fn ask(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
         let number = self.world.count + 1;
-        let order = self.device.shell.ask(number, request, None)?;
+        let order = self.device.ask(number, request, None)?;
         let Work::Diagnostics(work) = order.work else { panic!("it is of this area") };
         self.world.start(number, work, order.permit);
         self.world.run(&mut self.device);

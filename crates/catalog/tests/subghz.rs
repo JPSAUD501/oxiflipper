@@ -4,7 +4,7 @@
 //! has its own in `crates/pretend`.
 
 use oxiflipper_area_subghz::{Found, Heard, How, Kind, Opened, Sending, Work};
-use oxiflipper_catalog::{self as catalog, System};
+use oxiflipper_catalog as catalog;
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::{
@@ -12,11 +12,11 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Extra, Pace, Preset, Protocol, Radio, Secret, Strength};
-use oxiflipper_ui::{By, Ending, Language, Order, Told, Work as _};
+use oxiflipper_ui::{By, Ending, Language, Order, Ticket, Told, Work as _};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 const GATE: &str = "/ext/subghz/Gate.sub";
 
@@ -45,7 +45,7 @@ impl Air {
             if self.going.is_some() {
                 return;
             }
-            let begin = |_: &catalog::Work| {
+            let begin = |_: &Ticket| {
                 self.jobs += 1;
                 Some(self.jobs)
             };
@@ -103,7 +103,7 @@ impl Port {
 
     fn ask(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
         let number = self.air.jobs + 1;
-        let order = self.device.shell.ask(number, request, None)?;
+        let order = self.device.ask(number, request, None)?;
         self.air.jobs = number;
         assert!(order.work.effect() <= request.operation().expect("it has a name").effect());
         self.air.begin(order, &mut self.device);
@@ -214,7 +214,7 @@ fn a_program_hears_a_remote_saves_it_and_sends_it() {
         pulse,
     };
     let number = port.air.jobs + 1;
-    let order = port.device.shell.ask(number, &Request::SubghzSave(save), None).expect("it saves");
+    let order = port.device.ask(number, &Request::SubghzSave(save), None).expect("it saves");
     let catalog::Work::Subghz(Work::Make { path, radio, code: made }) = &order.work else { panic!("it does not save") };
     assert_eq!((path.as_str(), *radio, *made), (GATE, opened().radio, code()));
     port.air.jobs = number;
