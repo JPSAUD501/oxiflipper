@@ -168,7 +168,7 @@ impl<S: SpiDevice, L: Line> Job<'_, S, L> {
     async fn prepare(&mut self) -> Result<(), Fault> {
         if !self.0.is_set_up {
             self.set_up().await?;
-            self.0.rest()?;
+            self.0.bus.rest()?;
             self.0.is_set_up = true;
         }
         Ok(())

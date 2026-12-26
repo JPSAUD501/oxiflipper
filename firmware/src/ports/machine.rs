@@ -22,7 +22,7 @@ use oxiflipper_ports::{
 use oxiflipper_rescue::{POINTER, Page};
 use oxiflipper_second_core::Kind as Radio;
 use oxiflipper_services::{battery::Use, calendar::at};
-use oxiflipper_storage::{Error, Stamp, System, sd};
+use oxiflipper_storage::{Error, System, sd};
 use oxiflipper_whole::{Deeds, End, Kind, Next, Settings, Wiped};
 
 use super::clock::Ticking;
@@ -279,7 +279,10 @@ fn power() -> Option<Power> {
         },
         milliamps: reading.milliamperes,
         millivolts: reading.millivolts,
-        charger: charger.cable.filter(|_| charger.has_cable()).map(|millivolts| Charger { millivolts, milliamps: charger.current }),
+        charger: charger
+            .cable
+            .filter(|_| charger.has_cable())
+            .map(|millivolts| Charger { millivolts, milliamps: charger.current }),
         temperature: reading.temperature,
         health: reading.health,
         on_for: Instant::now().as_secs() as u32,

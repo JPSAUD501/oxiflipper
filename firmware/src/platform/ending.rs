@@ -49,11 +49,6 @@ pub async fn begun() {
     ENDING.begun().await;
 }
 
-/// Whether all of it is done, and only a cable keeps the device on.
-pub fn is_over() -> bool {
-    ENDING.is_over()
-}
-
 /// What the last erase left to say. It is told once.
 #[expect(dead_code, reason = "the screen that tells it comes later")]
 pub fn wiped() -> Option<Wiped> {

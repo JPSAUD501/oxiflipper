@@ -50,7 +50,7 @@ fn hold_low() {
     const SPEAKER_ON_B: usize = 8;
     const INFRARED_ON_B: usize = 9;
     const RFID_ON_B: usize = 13;
-    PWR.pdcra().modify(|w| w.set_pd(MOTOR_ON_A, true));
-    PWR.pdcrb().modify(|w| [SPEAKER_ON_B, INFRARED_ON_B, RFID_ON_B].into_iter().for_each(|pin| w.set_pd(pin, true)));
+    PWR.pdcr(0).modify(|w| w.set_p(MOTOR_ON_A, true));
+    PWR.pdcr(1).modify(|w| [SPEAKER_ON_B, INFRARED_ON_B, RFID_ON_B].into_iter().for_each(|pin| w.set_p(pin, true)));
     PWR.cr3().modify(|w| w.set_apc(true));
 }

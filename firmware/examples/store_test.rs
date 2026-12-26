@@ -33,8 +33,10 @@ mod flash;
 #[path = "../src/log.rs"]
 #[expect(dead_code, reason = "nobody reads the log here")]
 mod log;
-#[path = "../src/ports/mod.rs"]
-mod ports;
+#[path = "../src/ports"]
+mod ports {
+    pub mod store;
+}
 #[path = "../src/second_core.rs"]
 #[expect(dead_code, reason = "it is off here")]
 mod second_core;

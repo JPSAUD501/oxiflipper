@@ -106,23 +106,10 @@ impl Step {
     const RADIOS: u64 = 1_000;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Stage {
-    Ends(End),
-    Over(End),
-}
-
-impl Stage {
-    const fn end(self) -> End {
-        let (Self::Ends(end) | Self::Over(end)) = self;
-        end
-    }
-}
-
 /// The one end of the device.
 pub struct Ending<M: RawMutex> {
     /// There is none until somebody asks.
-    stage: Watch<M, Stage, LISTENERS>,
+    end: Watch<M, End, LISTENERS>,
     working: Mutex<M, [Cell<u32>; Kind::ALL.len()]>,
     /// Some work ended.
     rested: Signal<M, ()>,
@@ -146,7 +133,7 @@ impl<M: RawMutex> Ending<M> {
     #[allow(clippy::new_without_default, reason = "there is one, in a static")]
     pub const fn new() -> Self {
         Self {
-            stage: Watch::new(),
+            end: Watch::new(),
             working: Mutex::new([const { Cell::new(0) }; Kind::ALL.len()]),
             rested: Signal::new(),
         }
@@ -155,14 +142,10 @@ impl<M: RawMutex> Ending<M> {
     /// Tells the device to end. The first who asks decides what comes after it. What somebody wants erased is erased
     /// whoever asked first, because a person said yes to that.
     pub fn ask(&self, end: End) {
-        self.stage.sender().send_if_modified(|stage| {
-            let old = *stage;
-            match stage {
-                None => *stage = Some(Stage::Ends(end)),
-                Some(Stage::Ends(first)) if first.settings == Settings::Kept => first.settings = end.settings,
-                Some(_) => {}
-            }
-            *stage != old
+        self.end.sender().send_modify(|first| match first {
+            Some(first) if first.settings == Settings::Kept => first.settings = end.settings,
+            Some(_) => {}
+            None => *first = Some(end),
         });
     }
 
@@ -176,21 +159,16 @@ impl<M: RawMutex> Ending<M> {
     }
 
     pub fn has_begun(&self) -> bool {
-        self.stage.try_get().is_some()
+        self.end.try_get().is_some()
     }
 
     /// Waits until the device is told to end. Whoever has something going on ends it then.
     pub async fn begun(&self) {
-        match self.stage.receiver() {
-            Some(mut stage) => _ = stage.get().await,
+        match self.end.receiver() {
+            Some(mut end) => _ = end.get().await,
             // One too many. It is never told, so what it has going on is left to its limit.
             None => pending().await,
         }
-    }
-
-    /// Whether nothing is left to do but the cut.
-    pub fn is_over(&self) -> bool {
-        matches!(self.stage.try_get(), Some(Stage::Over(_)))
     }
 
     /// Waits until somebody asks, ends everything, and says what comes now. There is one that does this. `late` hears of
@@ -203,7 +181,7 @@ impl<M: RawMutex> Ending<M> {
             within(clock, left, || self.no_more(kind), || late(Step::Work(kind))).await;
         }
         // Only now, because a job may keep something as it ends, and one that erases asks for it before it ends.
-        let settings = async || match self.stage.try_get().map(|stage| stage.end().settings) {
+        let settings = async || match self.end.try_get().map(|end| end.settings) {
             Some(Settings::Erased(tells)) => parts.erase_settings(tells).await,
             Some(Settings::Kept) | None => parts.write_settings().await,
         };
@@ -211,9 +189,7 @@ impl<M: RawMutex> Ending<M> {
         within(clock, Step::CARD, || parts.release_card(), || late(Step::Card)).await;
         within(clock, Step::RADIOS, || parts.rest_radios(), || late(Step::Radios)).await;
 
-        let next = self.stage.try_get().map_or(Next::Off, |stage| stage.end().next);
-        self.stage.sender().send_modify(|stage| *stage = stage.map(|stage| Stage::Over(stage.end())));
-        next
+        self.end.try_get().map_or(Next::Off, |end| end.next)
     }
 
     async fn no_more(&self, kind: Kind) {

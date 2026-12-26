@@ -148,6 +148,11 @@ pub async fn wants_off() {
     OFF.wait().await;
 }
 
+/// Whether the battery is cut off, so that only a cable keeps the device on.
+pub fn is_cut() -> bool {
+    IS_CUT.load(Relaxed)
+}
+
 /// How often to try to start each part, as upstream does. After that something is broken.
 const TRIES: usize = 2;
 
@@ -163,7 +168,7 @@ pub async fn run(bus: &'static Bus) {
     keeper.look(bus).await;
     keeper.has_gauge = start_gauge(bus).await;
     loop {
-        if IS_CUT.load(Relaxed) {
+        if is_cut() {
             return;
         }
         keeper.look(bus).await;

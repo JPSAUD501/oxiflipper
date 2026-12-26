@@ -120,7 +120,7 @@ const ROOM: usize = 4096;
 struct Report {
     mark: [u8; 16],
     length: u32,
-    /// A line for each thing that held or did not, and for each thing that run.py is to do.
+    /// A line for each thing that held or did not. The last one is what run.py is to do.
     said: [u8; ROOM],
     /// How often this started.
     starts: u32,
@@ -218,12 +218,10 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, keeper, identity, mailbox } = parts;
-    let store: &Store =
-        defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
+    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let machine: &Machine = defmt::unwrap!(
-        cortex_m::singleton!(: Machine = Machine::new(identity, keeper, &shared.bluetooth, arena))
-    );
+    let machine: &Machine =
+        defmt::unwrap!(cortex_m::singleton!(: Machine = Machine::new(identity, keeper, &shared.bluetooth, arena)));
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -253,13 +251,7 @@ fn path(name: &'static str) -> Path<'static> {
 }
 
 #[embassy_executor::task]
-async fn walk(
-    tasks: Spawner,
-    shared: &'static Shared,
-    store: &'static Store,
-    machine: &'static Machine,
-    desks: Desks,
-) {
+async fn walk(tasks: Spawner, shared: &'static Shared, store: &'static Store, machine: &'static Machine, desks: Desks) {
     let report = Report::open();
     let whole = Whole::new(machine);
     let Desks { mut front, asked, mut device, .. } = desks;
@@ -292,7 +284,10 @@ async fn walk(
         3 => {
             // Only a radio that never rests makes it start again by itself.
             let took = report.since_the_end();
-            report.say(format_args!("{} everything hung for {took} s", if (8..=14).contains(&took) { "ok" } else { "BAD" }));
+            report.say(format_args!(
+                "{} everything hung for {took} s",
+                if (8..=14).contains(&took) { "ok" } else { "BAD" }
+            ));
             card(&whole).await;
             let mut files = Files::new(front.card());
             report.check("a file can be saved", save(&mut files, path("gone.txt")).await.is_ok());
@@ -327,7 +322,7 @@ async fn card(whole: &Whole<'_>) -> Option<CardFacts> {
 async fn look_around(report: &mut Report, machine: &Machine, whole: &Whole<'_>) {
     let nothing = &mut |_, _| {};
     let Some(card) = card(whole).await else { return report.check("the card is there", false) };
-    report.say(format_args!("{card:?}"));
+    report.say(format_args!("   {:?} {} by {:?}, {} KB", card.name, card.format, card.maker, card.kilobytes));
     report.check("the card has room", card.kilobytes > 0 && card.free_kilobytes <= card.kilobytes);
     // The gauge has to learn its battery first, and the second core has to start.
     for _ in 0..200 {
@@ -338,14 +333,14 @@ async fn look_around(report: &mut Report, machine: &Machine, whole: &Whole<'_>) 
     }
     match whole.ask(Ask::Power, nothing).await {
         Ok(Told::Power(Some(power))) => {
-            report.say(format_args!("{power:?}"));
+            report.say(format_args!("   {} %, {} mV", power.percent, power.millivolts));
             report.check("the cable is in", power.charger.is_some());
         }
         other => report.same("the battery is there", other, Ok(Told::Power(None))),
     }
     let Ok(Told::Facts(facts)) = whole.ask(Ask::Facts, nothing).await else { return report.check("facts", false) };
-    report.say(format_args!("{} {} {} {}", facts.name, facts.hardware, facts.region, facts.serial));
-    report.say(format_args!("{} {} {:?}", facts.api, facts.radio, facts.made));
+    report.say(format_args!("   {:?} {:?} {:?} {:?}", facts.name, facts.hardware, facts.region, facts.serial));
+    report.say(format_args!("   {:?} {:?} {:?}", facts.api, facts.radio, facts.made));
     report.check("it knows itself", !facts.name.as_str().is_empty() && !facts.radio.as_str().is_empty());
     report.check("the arena is free", facts.apps_free_kilobytes > 100);
     let chip = oxiflipper_ports::machine::Machine::chip(machine);
@@ -355,7 +350,8 @@ async fn look_around(report: &mut Report, machine: &Machine, whole: &Whole<'_>) 
     report.check("the date can be set", done == Ok(Told::Done) && calendar::now().minute == DATE.minute);
     let mut steps = 0;
     let speeds = whole.ask(Ask::Measure, &mut |_, _| steps += 1).await;
-    let is_right = matches!(speeds, Ok(Told::Speeds(Speeds(all))) if all.iter().all(|each| each.read > 0 && each.written > 0));
+    let is_right =
+        matches!(speeds, Ok(Told::Speeds(Speeds(all))) if all.iter().all(|each| each.read > 0 && each.written > 0));
     report.check("the card is measured", is_right && steps > 0);
 }
 
@@ -420,19 +416,19 @@ async fn turn_off_while_it_formats(report: &mut Report, whole: &Whole<'_>) {
                 }
             })
             .await;
-        (matches!(told, Ok(Told::Card(CardIs::InUse(_)))), ending::is_over())
+        (matches!(told, Ok(Told::Card(CardIs::InUse(_)))), power::is_cut())
     };
     let over = async {
         let start = Instant::now();
-        while !ending::is_over() && start.elapsed().as_secs() < 30 {
+        while !power::is_cut() && start.elapsed().as_secs() < 30 {
             Timer::after_millis(20).await;
         }
-        ending::is_over()
+        power::is_cut()
     };
     let ((is_whole, was_over), is_over) = join(format, over).await;
     report.check("a format ends before the device does", is_whole && was_told && !was_over);
     report.check("a cable keeps it on", is_over);
     report.check("nothing begins any more", ending::begin(Kind::Job).is_none());
     Timer::after_secs(2).await;
-    report.say(format_args!("do charger usb false"));
+    report.say(format_args!("now without the cable"));
 }

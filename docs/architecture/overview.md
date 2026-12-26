@@ -21,6 +21,7 @@ flowchart LR
     card["crates/card<br>who keeps the card of the device"]
     app["crates/app<br>runs the jobs"]
     ports["crates/ports<br>what a job may ask of the device"]
+    whole["crates/whole<br>how the device ends"]
     pretend["crates/pretend<br>a device in memory, for tests"]
     apps["apps/*<br>one crate per external app"]
     kit["crates/kit<br>what an app is written with"]
@@ -54,6 +55,8 @@ flowchart LR
   protocols --> files
   fw --> card
   fw --> ports
+  fw --> whole
+  whole --> ports
   card --> storage
   app --> ports
   pretend --> ports

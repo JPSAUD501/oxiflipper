@@ -16,6 +16,7 @@ import struct
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
@@ -63,8 +64,10 @@ def main() -> int:
                 moved = time.monotonic()
                 print(line, flush=True)
             said = now
-            if said and said[-1].startswith("do "):
-                flipper.set(*said[-1].split()[1:])
+            if said and said[-1] == "now without the cable":
+                # It is off before there is an answer to that.
+                with suppress(Failure):
+                    flipper.command("qom-set /machine/charger usb false")
                 break
         else:
             flipper.check()

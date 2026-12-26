@@ -12,7 +12,8 @@ use crate::calendar;
 const LASTS: Duration = Duration::from_secs(5);
 
 /// The one that this firmware is on. It goes by what the person sees and by nothing else: a card that is missing or broken
-/// is no fault of the firmware, and must not send anybody to the recovery.
+/// is no fault of the firmware, and must not send anybody to the recovery. The store is opened by the first turn of its
+/// task, so one that cannot be read without a crash ends the firmware long before this.
 #[derive(Default)]
 pub enum Trial {
     /// Nobody saw anything yet.
