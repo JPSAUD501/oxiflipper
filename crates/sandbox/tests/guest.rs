@@ -5,11 +5,14 @@
 use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending};
 
 use embassy_futures::select::select;
-use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
+use oxiflipper_calls::{
+    Call, Called, Computer, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Role, Tune, Writer, entries,
+    read_reply,
+};
 use oxiflipper_design::{Signal, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, News, NoHardware, NoRandom, Note, Order, Over,
+    Part, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -129,7 +132,15 @@ fn script(steps: Vec<Step>) -> Script {
     Script { desk: [0; DESK], steps: steps.into(), is_restless: false }
 }
 
-const NOW: Now = Now { time: 5000, language: Language::English, turn: Turn::Landscape, clock: CLOCK, battery: BATTERY };
+const NOW: Now = Now {
+    time: 5000,
+    language: Language::English,
+    units: Units::Metric,
+    name: Name::EMPTY,
+    turn: Turn::Landscape,
+    clock: CLOCK,
+    battery: BATTERY,
+};
 const BATTERY: Battery = Battery { percent: None, is_charging: false };
 const CLOCK: Clock =
     Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
@@ -357,10 +368,13 @@ fn a_large_file_is_changed_in_its_place_and_at_its_end() {
             asks(Request::Add { name: "log/new.txt", bytes: b"" })(desk, length)
         }),
         hears("a new one", Ok(()), asks(Request::Replace { name: "old.txt", to: "log/new.txt" })),
-        hears("replace", Ok(()), says(Did::Stay, None)),
+        hears("replace", Ok(()), asks(Request::Make { name: "log/disk.img", size: 3_000 })),
+        hears("make", Ok(()), asks(Request::Make { name: "log/disk.img", size: 1 })),
+        hears("there is one", Err(Trouble::Taken), says(Did::Stay, None)),
     ];
     assert_eq!(room.play(steps), Ok(()));
     assert_eq!(room.device.card.names("apps_data/mine"), ["log"]);
+    assert_eq!(room.device.card.file("apps_data/mine/log/disk.img").map(|bytes| bytes.len()), Some(3_000));
     assert_eq!(room.device.card.file("apps_data/mine/log/new.txt"), Some(b"befo!! and after".to_vec()));
 }
 
@@ -619,4 +633,43 @@ fn an_app_gives_strokes_and_its_screen_stays() {
         assert_eq!(screen.wakes(), Some(9000));
         assert_eq!(guest.strokes(NOW, 9, &mut into).await, Err(End::Nonsense), "more than it was asked for");
     });
+}
+
+/// The hardware refuses what it cannot do and the app goes on, but a description of nothing is no question.
+#[test]
+fn an_app_hears_what_came_of_the_hardware_and_asks_it_for_more() {
+    let room = Room::new();
+    let screen = Screen::new();
+    let is_refused = |mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            let mut from = Reader::new(&desk[..length]);
+            assert_eq!(read_reply(&mut from), Ok(Ok(())));
+            assert_eq!(from.take(), Ok(Some(Refusal::NotPossible)));
+            then(desk, length)
+        })
+    };
+    let wants = |what: Computer<'static>| -> Step {
+        let write = move |to: &mut Writer<'_>| {
+            to.put(Request::Computer);
+            to.put(what);
+        };
+        Box::new(move |desk, _| left(Call::Ask, self::write(desk, write)))
+    };
+    let steps = vec![
+        Box::new(move |desk: &mut [u8], length| {
+            let mut from = Reader::new(&desk[..length]);
+            let called: Called<'_> = from.take().expect("it is called");
+            assert_eq!((called.event, from.take()), (Event::News, Ok(News::Command("to 5"))));
+            wants(Computer::Print("5"))(desk, length)
+        }) as Step,
+        is_refused(asks(Request::Stop(Part::Terminal))),
+        hears("stop", Ok(()), says(Did::Progress, None)),
+        wants(Computer::Be(Role::Crossed(&[4, 1]))),
+    ];
+    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen).with_hardware(NoHardware);
+    let told = room.run(async {
+        let command = guest.news(News::Command("to 5"), NOW, |did| did == Did::Progress).await;
+        (command, guest.tell(Event::Wake, NOW, |_| ()).await)
+    });
+    assert_eq!(told, (Ok(true), Err(End::Nonsense)));
 }

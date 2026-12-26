@@ -69,7 +69,8 @@ MOMENTUM_SOURCES := \
 	applications/system/findmy/scenes/findmy_scene_config_import.c lib/toolbox/path.c lib/toolbox/saved_struct.c \
 	lib/print/printf_tiny.c lib/print/wrappers.c \
 	lib/toolbox/args.c lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
-	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
+	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c lib/toolbox/pulse_joiner.c \
+	lib/toolbox/cli/cli_ansi.c lib/subghz/subghz_worker.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
 	lib/subghz/transmitter.c lib/subghz/subghz_file_encoder_worker.c lib/subghz/subghz_setting.c \

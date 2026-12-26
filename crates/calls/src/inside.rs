@@ -2,14 +2,17 @@
 
 use core::{cell::RefCell, fmt::Write as _};
 
-use oxiflipper_design::{Line, Turn};
+use oxiflipper_design::{Line, Reached, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoRandom, Note, Over, Random,
-    Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With,
+    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, News, NoRandom, Note, Over,
+    Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, REQUEST, Request, Tune, Wish, entries, read_reply,
+    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries,
+    event::NEWS,
+    hardware::{Letter, Parts},
+    read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -49,29 +52,32 @@ impl<A: App> Inside<A> {
         // Out of the desk, because the app may ask for something while it is at it.
         let mut word = Line::default();
         let desk = firmware.desk();
-        let called: Called<'_> =
-            desk.get(..length).ok_or(TooMuch).and_then(|bytes| Reader::new(bytes).take().map_err(|Bad| TooMuch))?;
-        let event = called.event.keep(&mut word)?;
-        let Called { now, language, turn, clock, battery, reached, .. } = called;
+        let mut from = Reader::new(desk.get(..length).ok_or(TooMuch)?);
+        let called: Called<'_> = from.take().map_err(|Bad| TooMuch)?;
+        let event = match called.event {
+            Event::News if Parts::<A>::HEARS => return self.news(length, firmware),
+            // Any other was for an app that hears more than this one.
+            Event::News => from.take().map_or(Kept::Look, |Letter::Typed(letter)| Kept::Letter(letter)),
+            event => event.keep(&mut word)?,
+        };
+        let Called { now, language, units, name, turn, clock, battery, reached, .. } = called;
+        let name = &Name::<LONGEST_NAME>::new(name);
         if matches!(event, Kept::Secret) {
             desk[..length].fill(0);
         }
 
+        self.reach(language, reached);
         let app = &mut self.app;
-        if let (Some(app), Some(reached)) = (&*app, reached) {
-            app.show(language, &mut |view| {
-                if let Some(scroll) = scroll_of(view) {
-                    scroll.reach(reached);
-                }
-            });
-        }
         if let Kept::Open { random, .. } = event {
             self.random = Random::new(random);
         }
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
         let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
-        let with = &mut With { now, language, turn, clock, battery, random, files, sound, device };
+        let hardware = &mut Parts::<A>::new(firmware);
+        let name = name.as_str();
+        let with =
+            &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
                 (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
@@ -88,6 +94,39 @@ impl<A: App> Inside<A> {
             }
         };
         say(app, did, language, turn, now, firmware.borrow_mut().desk())
+    }
+
+    /// The person moved the page of the screen that is on.
+    fn reach(&self, language: Language, reached: Option<Reached>) {
+        if let (Some(app), Some(reached)) = (&self.app, reached) {
+            app.show(language, &mut |view| {
+                if let Some(scroll) = scroll_of(view) {
+                    scroll.reach(reached);
+                }
+            });
+        }
+    }
+
+    /// Apart from the rest, because it takes a kilobyte of the stack.
+    #[inline(never)]
+    fn news(&mut self, length: usize, firmware: &mut dyn Firmware) -> Result<usize, TooMuch> {
+        let mut bytes = [0; NEWS];
+        let bytes = bytes.get_mut(..length).ok_or(TooMuch)?;
+        bytes.copy_from_slice(&firmware.desk()[..length]);
+        let mut from = Reader::new(bytes);
+        let Called { now, language, units, name, turn, clock, battery, reached, event: _ } =
+            from.take().map_err(|Bad| TooMuch)?;
+        self.reach(language, reached);
+        let firmware = &RefCell::new(firmware);
+        let (random, files) = (&mut self.random, &mut Card(firmware));
+        let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
+        let hardware = &mut Parts::<A>::new(firmware);
+        let with =
+            &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
+        let app = self.app.as_mut().ok_or(TooMuch)?;
+        // A firmware that came after this app has news that it does not know.
+        let did = Some(from.take().map_or(Change::Stay, |news| app.news(news, with)));
+        say(&*app, did, language, turn, now, firmware.borrow_mut().desk())
     }
 }
 
@@ -113,6 +152,7 @@ enum Kept {
     ClockSet,
     Samples,
     Strokes { from: u32, most: u8 },
+    Letter(char),
 }
 
 impl Event<'_> {
@@ -141,6 +181,8 @@ impl Event<'_> {
             Event::ClockSet => Kept::ClockSet,
             Event::Samples => Kept::Samples,
             Event::Strokes { from, most } => Kept::Strokes { from, most },
+            // It was taken before.
+            Event::News => return Err(TooMuch),
         })
     }
 }
@@ -169,6 +211,7 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
         Kept::Nothing => app.answered(Known::Nothing, with),
         Kept::Wake => app.wake(with),
         Kept::ClockSet => app.clock_set(with),
+        Kept::Letter(letter) => app.news(News::Typed(letter), with),
         Kept::Pause => {
             app.pause(with);
             Change::Stay
@@ -264,8 +307,8 @@ fn say<A: App>(
     to.finish().filter(|_| count == 1).ok_or(TooMuch)
 }
 
-/// The files, the speaker and the device of the app all ask the firmware, and they do it one after the other.
-type Shared<'f> = RefCell<&'f mut dyn Firmware>;
+/// The files, the speaker and all else that the app has ask the firmware, and they do it one after the other.
+pub(crate) type Shared<'f> = RefCell<&'f mut dyn Firmware>;
 
 /// No answer is like this. The firmware is broken, and the card may as well be.
 fn odd(_: Bad) -> Trouble {
@@ -273,9 +316,19 @@ fn odd(_: Bad) -> Trouble {
 }
 
 /// Gives what the firmware wrote after the reply.
-fn ask<'d>(firmware: &'d mut dyn Firmware, request: Request<'_>) -> Result<Reader<'d>, Trouble> {
+pub(crate) fn ask<'d>(firmware: &'d mut dyn Firmware, request: Request<'_>) -> Result<Reader<'d>, Trouble> {
+    ask_with(firmware, request, |_| {})
+}
+
+/// The same, for a request that has more after it.
+pub(crate) fn ask_with<'d>(
+    firmware: &'d mut dyn Firmware,
+    request: Request<'_>,
+    more: impl FnOnce(&mut Writer<'_>),
+) -> Result<Reader<'d>, Trouble> {
     let mut to = Writer::new(&mut firmware.desk()[..REQUEST]);
     to.put(request);
+    more(&mut to);
     // Only a name is longer than there is room for.
     let length = to.finish().ok_or(Trouble::BadName)?;
     send(firmware, length)
@@ -383,6 +436,10 @@ impl Files for Card<'_, '_> {
         // It makes the file also when there is nothing to put in it.
         self.act(Request::Add { name, bytes: first })?;
         others.chunks(BLOCK).try_for_each(|bytes| self.act(Request::Add { name, bytes }))
+    }
+
+    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.act(Request::Make { name, size })
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

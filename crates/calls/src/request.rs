@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble};
+use oxiflipper_kit::{Deed, Entry, Glow, Over, Part, Rgb, Trouble};
 
 use crate::device::Beats;
 use crate::sound::Tune;
@@ -82,6 +82,17 @@ pub enum Request<'a> {
         most: u16,
     },
     Tell(Deed),
+    /// Makes a file of this size, whatever is in it.
+    Make {
+        name: &'a str,
+        size: u32,
+    },
+    /// The app does nothing any more with this part of the hardware. This one and those after it are the calls of
+    /// [`Hardware`](oxiflipper_kit::Hardware), which [`serve`](crate::serve) does.
+    Stop(Part),
+    /// A [`Computer`](crate::Computer) goes after it. It is not in here, so an app that wants nothing from a computer has
+    /// nothing in it that writes one.
+    Computer,
 }
 
 /// How the answer to each of them starts.
@@ -109,6 +120,9 @@ crosses_as!(Request<'a> {
     18 => Backlight(percent),
     19 => RandomBytes { most },
     20 => Tell(deed),
+    21 => Make { name, size },
+    22 => Stop(part),
+    23 => Computer,
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

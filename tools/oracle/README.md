@@ -45,6 +45,12 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid_tools settings` | the bits of each setting of both chips |
 | `lfrfid_tools open_raw FILE` | what a recording (`.ask.raw`, `.psk.raw`) has: each time that the signal is high, and that with the low one after it |
 | `lfrfid_tools save_raw FREQUENCY WAVES...` | a recording of those |
+| `library codes` | what goes to a terminal for each color, move of the cursor and the like. A move is by 3, and a place is row 3 and column 14 |
+| `library digest 8\|8-reflected\|16 GENERATOR KEY BYTES` | the sum with a key for each bit that some sensors send |
+| `library spread left\|right COUNT LENGTH BYTES` | so many bits as pulses. On the right, the last bit is the last one of its byte |
+| `library manchester HALF BITS` | bits, written as 0 and 1, in a Manchester code |
+| `library join PULSES...`, `library filter SHORTEST PULSES...` | the pulses with those of the same level joined, two at a time as a timer gives them, and as the worker of the radio does it with those that are too short |
+| `library keys BYTES...` | the keys that a terminal sent, each as its modifiers and its code. After each word nothing comes for a moment |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
 | `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
@@ -72,6 +78,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc nonce NONCE STEPS` | the nonce that comes that many steps later, and if it is one of the weak ones |
 | `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
+| `nfc terms KIND BYTES` | how one may talk to a card. A kind is `ats`, or `atqb` for the three bytes that say it there |
+| `nfc slix` | what each model of a SLIX can do |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `nfc read PROTOCOL [OPTIONS] card FILE` | how the app reads a card that Momentum itself plays: each frame, and the card it ends with. The options are `write FILE`, `dictionary KEYS` and `password HEX\|amiibo\|xiaomi\|tonie` |
 | `nfc read PROTOCOL [OPTIONS] answers ANSWERS...` | the same, with a card whose answers come with the request, in order |
@@ -109,6 +117,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `expansion talk opens\|refuses TAKES EVENTS...` | what the Flipper does with a module on the header, from the moment in which its port is open. A session opens or is refused, and takes that many bytes, or all with -1. An event is `500:in:0101` for bytes of the module, `500:noise`, or `500:say:0A..` for what the session says |
 | `expansion settings FILE` | the port that the person chose |
 | `gps hear LINES` | what is known after these lines of a receiver |
+| `gps line LINE` | what is in a line of any kind, also of those that the app does not look at. Numbers with a point are in millionths |
 | `gps way LATITUDE LONGITUDE LATITUDE LONGITUDE` | the text about the way from the second place, where the Flipper is, to the first one |
 | `bluetooth profile serial COLOR BRANCH` | what the device tells the radio about itself for the phone apps. A color is 0 to 3: unknown, black, white, transparent |
 | `bluetooth profile remote NAME` | the same as the remote. An empty name is the usual one |
@@ -216,6 +225,11 @@ and one digit per pulse that says which value it is.
 - **`lfrfid_tools/settings`**: the bits of each setting of a T5577 and an EM4305, in the word that has all of them.
 - **`lfrfid_tools/raw`**: the bytes of a recording, and its `waves` until the end or the first error. The writer of these
   files drops the last buffer when a person stops it. In the ones here that buffer is there.
+- **`library/digests`**, **`library/pulses`**: the name is the question, as in the table above. `join` keeps the last ones
+  to itself, and `filter` starts with the silence before the first one.
+- **`library/codes`**: by their names in `cli_ansi.h`.
+- **`library/keys`**: `bytes` are those that came at once. A `key` is the sum of its modifiers (2 for Alt, 4 for Ctrl, 8 for
+  Meta) and its code: a letter, or 81 to 86 for Left, Right, Up, Down, Home and End, and 00 for one without a name.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
 - **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not come
   here. The real names are all those that `keeloq.c`, `kinggates_stylo_4k.c` and `faac_slh.c` treat in a way of their own,
@@ -284,7 +298,9 @@ and one digit per pulse that says which value it is.
   keys. `value` says that Momentum takes it for a block with a value.
 - **`nfc/felica`**: the name is the card key, the challenge, the write counter, the blocks and what is in them. `read_mac`
   signs what the card reads out, and `write_mac` a write of the first 16 bytes.
-- **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
+- **`nfc/terms`**: the longest frame, the longest wait in cycles of the field, the bit rates by who talks, and whether a
+  block can have an address (NAD) and a number (CID).
+- **`nfc/slix`**, **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
 - **`nfc/radio`**: the times that each protocol gives the chip: how long the field is on before the first question, how
   long the reader waits for an answer, how long between two questions, and how long a card waits before it answers. `fc` is a
   cycle of 13.56 MHz.
@@ -358,6 +374,8 @@ and one digit per pulse that says which value it is.
   session gets, and `end` the time at which it lets go of the port. `made-up` ones do what a module may, and most of them
   have one or two things go wrong on the way.
 - **`gps/lines`**: what is known after them. A place that is not known is left out.
+- **`gps/reports`**: what is in one `line` of another kind, as in the table above. What the line leaves out is not there, or is
+  a zero where Momentum makes it one: the satellites, in the order `number elevation azimuth strength`, and the zone.
 - **`gps/ways`**: how far it is and in which direction, as the screen says it.
 - **`bluetooth/profile`**, **`bluetooth/pairing`**, **`bluetooth/battery`**, **`bluetooth/beacon`**: each `asked` is one
   thing that Momentum asks of the radio, in order. Numbers of services and texts are as a person reads them, and values

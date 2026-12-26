@@ -13,6 +13,8 @@ pub enum Checksum {
     B,
     /// FeliCa, which counts it from the length on, without the two bytes before that.
     F,
+    /// PicoPass.
+    Picopass,
 }
 
 impl Checksum {
@@ -21,6 +23,8 @@ impl Checksum {
         match self {
             Self::A => Crc { start: 0xC6C6, ..crc }.of(bytes).to_le_bytes(),
             Self::B => Crc { start: 0xFFFF, flip: 0xFFFF, ..crc }.of(bytes).to_le_bytes(),
+            // Momentum starts with 0xE012, which is this one backwards.
+            Self::Picopass => Crc { start: 0x4807, ..crc }.of(bytes).to_le_bytes(),
             Self::F => Crc { is_reflected: false, ..crc }.of(bytes).to_be_bytes(),
         }
     }

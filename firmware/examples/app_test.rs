@@ -39,8 +39,8 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoRandom,
-    Note, Order, Over, Random, Rgb, Sound, Trouble, With,
+    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoHardware,
+    NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
@@ -96,6 +96,7 @@ const FILE: &str = "Book";
 const BOOK: &str = "Filetype: Barcode\nVersion: 1\nType: EAN-13\nData: 9780306406157\n";
 const LINK: &str = "Filetype: QRCode\nVersion: 0\nMessage: https://flipperzero.one\n";
 /// What both hear of the time of day.
+const NAME: &str = "Flipper";
 const CLOCK: Clock =
     Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
 /// Where the numbers of both an app here and its twin in a package start.
@@ -429,14 +430,15 @@ async fn compare<A: App>(
     let mut guest = open(arena, seat, A::ABOUT.id, Memory { text }, screen).await;
     let (mut random, mut files, mut sound, mut device) = (Random::new(RANDOM), Memory { text }, Mute, Mute);
     let mut now = u32::MAX - 3_000;
-    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device));
+    let mut hardware = NoHardware;
+    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware));
     let mut opened = guest.tell(Event::Open { file: None, random: RANDOM }, at(now), |_| ()).await;
     let mut same = 0;
     for number in 0..steps {
         same += u32::from(opened.is_ok() && picture(screen) == picture_of(&here) && is_as(&here, screen));
         now = now.wrapping_add(170);
         let event = step(number);
-        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device);
+        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware);
         match event {
             Event::Touch { touch, is_ok } => drop(here.touch(touch, is_ok, with)),
             Event::Wake => drop(here.wake(with)),
@@ -459,7 +461,8 @@ fn is_as(here: &impl App, screen: &Screen) -> bool {
 }
 
 fn at(time: u32) -> Now {
-    Now { time, language: Language::Portuguese, turn: Turn::Landscape, clock: CLOCK, battery: Battery::default() }
+    let (language, units, turn) = (Language::Portuguese, Units::Metric, Turn::Landscape);
+    Now { time, language, units, name: Name::new(NAME), turn, clock: CLOCK, battery: Battery::default() }
 }
 
 /// The same for the app that runs here.
@@ -469,9 +472,10 @@ fn with<'a>(
     files: &'a mut Memory,
     sound: &'a mut Mute,
     device: &'a mut Mute,
+    hardware: &'a mut NoHardware,
 ) -> With<'a> {
-    let Now { language, turn, clock, battery, .. } = at(now);
-    With { now, language, turn, clock, battery, random, files, sound, device }
+    let Now { language, units, turn, clock, battery, .. } = at(now);
+    With { now, language, units, name: NAME, turn, clock, battery, random, files, sound, device, hardware }
 }
 
 fn picture(screen: &Screen) -> Frame {
@@ -702,6 +706,10 @@ impl Files for Memory {
         Err(Trouble::Protected)
     }
 
+    fn make(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+        Err(Trouble::Protected)
+    }
+
     fn replace(&mut self, _: &str, _: &str) -> Result<(), Trouble> {
         Err(Trouble::Protected)
     }
@@ -745,6 +753,10 @@ impl oxiflipper_sandbox::Files for Memory {
 
     async fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Trouble> {
         Files::add(self, name, bytes)
+    }
+
+    async fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        Files::make(self, name, size)
     }
 
     async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

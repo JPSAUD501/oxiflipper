@@ -145,7 +145,17 @@ macro_rules! numbers {
     )+};
 }
 
-numbers!(u8 u16 u32 i16 i32);
+numbers!(u8 u16 u32 u64 i8 i16 i32);
+
+impl<const N: usize> Crosses<'_> for [u8; N] {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.raw(self);
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
+        from.raw(N)?.try_into().map_err(|_| Bad)
+    }
+}
 
 impl Crosses<'_> for bool {
     fn write(&self, to: &mut Writer<'_>) {
@@ -212,11 +222,12 @@ macro_rules! crosses_whole {
     };
 }
 
-/// An enum: the number of the case, and then what it has. A number stays with its case for good.
+/// An enum: the number of the case, and then what it has. A number stays with its case for good. With `_ => refused` there
+/// may be cases that have none, and those do not cross.
 macro_rules! crosses_as {
     ($type:ident $(<$life:lifetime>)? {
         $($number:literal => $case:ident $(($($part:ident),+))? $({ $($name:ident),+ })?),+ $(,)?
-    }) => {
+    } $(, $others:tt => refused)?) => {
         impl<'a> $crate::wire::Crosses<'a> for $type $(<$life>)? {
             fn write(&self, to: &mut $crate::wire::Writer<'_>) {
                 match self {
@@ -225,6 +236,7 @@ macro_rules! crosses_as {
                         $($($crate::wire::Crosses::write($part, to);)+)?
                         $($($crate::wire::Crosses::write($name, to);)+)?
                     })+
+                    $($others => to.refuse(),)?
                 }
             }
 

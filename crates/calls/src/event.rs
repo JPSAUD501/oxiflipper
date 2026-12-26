@@ -1,9 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Reached, Touch, Turn};
-use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Typed};
+use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Typed, Units};
 
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
+
+/// How long the name of a device can be. All of ours are shorter.
+pub const LONGEST_NAME: usize = 32;
+
+/// How much comes at once with a [`News`](oxiflipper_kit::News), such as what a computer sent. The app has a place of its
+/// own for it while it works with it.
+pub const LONGEST_NEWS: usize = 1024;
+/// With all that is around it.
+pub(crate) const NEWS: usize = LONGEST_NEWS + 128;
 
 /// The firmware calls the app. It is all that the app gets to know at once.
 #[derive(Clone, Copy, Debug)]
@@ -11,6 +20,9 @@ pub struct Called<'a> {
     /// In milliseconds, from a clock that goes round.
     pub now: u32,
     pub language: Language,
+    pub units: Units,
+    /// What the device is called, in at most [`LONGEST_NAME`] bytes.
+    pub name: &'a str,
     pub turn: Turn,
     pub clock: Clock,
     pub battery: Battery,
@@ -50,6 +62,9 @@ pub enum Event<'a> {
         from: u32,
         most: u8,
     },
+    /// Something came of the hardware. The [`News`](oxiflipper_kit::News) goes after the [`Called`], with at most
+    /// [`LONGEST_NEWS`] bytes or letters. It is not in here, so an app that hears none has nothing in it that reads them.
+    News,
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -70,7 +85,7 @@ pub enum Answer<'a> {
     Typed(Typed),
 }
 
-crosses_whole!(Called<'a> { now, language, turn, clock, battery, reached, event });
+crosses_whole!(Called<'a> { now, language, units, name, turn, clock, battery, reached, event });
 
 crosses_as!(Event<'a> {
     0 => Open { file, random },
@@ -84,6 +99,7 @@ crosses_as!(Event<'a> {
     8 => ClockSet,
     9 => Samples,
     10 => Strokes { from, most },
+    11 => News,
 });
 
 crosses_as!(Answer<'a> {
@@ -119,6 +135,8 @@ impl Crosses<'_> for DateTime {
 }
 
 crosses_as!(Language { 0 => English, 1 => Portuguese });
+
+crosses_as!(Units { 0 => Metric, 1 => Imperial });
 
 crosses_as!(Turn { 0 => Landscape, 1 => LeftHanded, 2 => Portrait });
 

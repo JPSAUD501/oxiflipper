@@ -87,6 +87,15 @@ impl<T: Copy + PartialEq, const N: usize> Slots<T, N> {
     pub fn is_empty(&self) -> bool {
         self.0.iter().all(Option::is_none)
     }
+
+    /// With what is in each place, for one that went through something else on its way.
+    pub const fn of(places: [Option<T>; N]) -> Self {
+        Self(places)
+    }
+
+    pub const fn places(&self) -> &[Option<T>; N] {
+        &self.0
+    }
 }
 
 impl Report {
