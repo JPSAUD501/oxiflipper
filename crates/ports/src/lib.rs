@@ -21,6 +21,7 @@ mod backlight;
 mod beacon;
 pub mod bench;
 mod card;
+mod cipher;
 mod clock;
 pub mod computer;
 pub mod contact;
@@ -30,10 +31,13 @@ mod header;
 mod key_cable;
 mod keyboard;
 mod links;
+pub mod log;
 pub mod machine;
 pub mod mods;
+mod near;
 mod person;
 mod radio;
+mod random;
 mod reader;
 mod serial;
 mod settings;
@@ -44,7 +48,8 @@ mod wires;
 pub use asking::Asking;
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
-pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, serve};
+pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, refuse_late, serve};
+pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;
 pub use contact::{Answering, Contact, Hold};
 pub use ear::{Ear, Heard, Listening};
@@ -55,8 +60,11 @@ pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
 pub use links::{
     Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackKind, StackVersion, Which,
 };
-pub use person::{Battery, Charge, Person, Random};
+pub use log::Log;
+pub use near::{Guise, Near, NearFault};
+pub use person::{Battery, Charge, Person};
 pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
+pub use random::{NoneLeft, Pool, Random};
 pub use reader::{AtDoor, DoorCode, DoorReader};
 pub use serial::{
     Bridge, BridgeNews, Bridging, Broken, ByteFormat, Computer, HeardByte, Parity, Passed, SerialBridge, SerialEar,
