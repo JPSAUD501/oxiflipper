@@ -1,0 +1,482 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[all_in_one: a type A]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: NTAG/Ultralight\nUID: 04 01 02 03 04 05 86\nATQA: 00 44\nSAK: 00\nData format version: 2\nNTAG/Ultralight type: Mifare Ultralight 11\nSignature: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nMifare version: 00 04 03 01 01 00 0B 03\nCounter 0: 0\nTearing 0: BD\nCounter 1: 0\nTearing 1: BD\nCounter 2: 0\nTearing 2: BD\nPages total: 20\nPages read: 20\nPage 0: 04 01 02 8F\nPage 1: 03 04 05 86\nPage 2: 84 00 00 00\nPage 3: 00 00 00 00\nPage 4: 45 D9 B8 17\nPage 5: A2 A4 BA 00\nPage 6: 00 00 00 00\nPage 7: 00 00 00 00\nPage 8: 0C 22 38 4E\nPage 9: 5A 07 00 00\nPage 10: 00 00 00 00\nPage 11: 00 00 00 00\nPage 12: 00 00 00 00\nPage 13: 00 00 00 00\nPage 14: 00 00 00 00\nPage 15: 00 00 00 00\nPage 16: 00 00 00 FF\nPage 17: 00 05 00 00\nPage 18: FF FF FF FF\nPage 19: 00 00 00 00\nFailed authentication attempts: 0\n"
+text: "\x1B#All-In-One\nNumber: 2172267083\nRides left: 12"
+
+[all_in_one: a type D]
+with: Page 5: A2 A4 BD 00
+text: "\x1B#All-In-One\nNumber: 2172267083\nRides left: 7"
+
+[all_in_one: a type 2, whose rides nobody knows]
+with: Page 5: A2 A4 B2 00
+text: "\x1B#All-In-One\nNumber: 2172267083\nRides left: 137"
+
+[all_in_one: a type that nobody knows]
+with: Page 5: A2 A4 B7 00
+text: "\x1B#All-In-One\nNumber: 2172267083\nRides left: 137"
+
+[all_in_one: the highest number]
+with: Page 4: 45 D9 BF FF
+with: Page 5: FF FF FA 00
+text: "\x1B#All-In-One\nNumber: 4294967295\nRides left: 12"
+
+[all_in_one: another ticket]
+with: Page 4: 45 D8 B8 17
+text: none
+
+[sonicare: a white one]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: NTAG/Ultralight\nUID: 04 01 02 03 04 05 86\nATQA: 00 44\nSAK: 00\nData format version: 2\nNTAG/Ultralight type: NTAG213\nSignature: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nMifare version: 00 04 04 02 01 00 0F 03\nCounter 0: 0\nTearing 0: 00\nCounter 1: 0\nTearing 1: 00\nCounter 2: 0\nTearing 2: 00\nPages total: 45\nPages read: 45\nPage 0: 04 01 02 8F\nPage 1: 03 04 05 86\nPage 2: 84 48 00 00\nPage 3: E1 10 12 00\nPage 4: 03 25 D1 01\nPage 5: 21 55 02 70\nPage 6: 68 69 6C 69\nPage 7: 70 73 2E 63\nPage 8: 6F 6D 2F 6E\nPage 9: 66 63 62 72\nPage 10: 75 73 68 68\nPage 11: 65 61 64 74\nPage 12: 61 70 FE 00\nPage 13: 00 00 00 00\nPage 14: 00 00 00 00\nPage 15: 00 00 00 00\nPage 16: 00 00 00 00\nPage 17: 00 00 00 00\nPage 18: 00 00 00 00\nPage 19: 00 00 00 00\nPage 20: 00 00 00 00\nPage 21: 00 00 00 00\nPage 22: 00 00 00 00\nPage 23: 00 00 00 00\nPage 24: 00 00 00 00\nPage 25: 00 00 00 00\nPage 26: 00 00 00 00\nPage 27: 00 00 00 00\nPage 28: 00 00 00 00\nPage 29: 00 00 00 00\nPage 30: 00 00 00 00\nPage 31: 00 00 00 00\nPage 32: 00 00 00 00\nPage 33: 00 00 00 00\nPage 34: 30 00 00 00\nPage 35: 00 00 00 00\nPage 36: 39 30 00 00\nPage 37: 00 00 00 00\nPage 38: 00 00 00 00\nPage 39: 00 00 00 00\nPage 40: 00 00 00 BD\nPage 41: 04 00 00 FF\nPage 42: 00 05 00 00\nPage 43: FF FF FF FF\nPage 44: 00 00 00 00\nFailed authentication attempts: 0\n"
+text: "\x1B#Philips Sonicare head\nColor: White\nTime brushed: 03:25:45\n"
+
+[sonicare: a new one of another color]
+with: Page 34: 31 00 00 00
+with: Page 36: 00 00 00 00
+text: "\x1B#Philips Sonicare head\nColor: Unknown\nTime brushed: 00:00:00\n"
+
+[sonicare: the longest time]
+with: Page 36: FF FF 02 00
+text: "\x1B#Philips Sonicare head\nColor: White\nTime brushed: 18:12:15\n"
+
+[sonicare: a tag with another address]
+with: Page 9: 72 75 73 68
+text: none
+
+[trt: sold once]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: NTAG/Ultralight\nUID: 04 01 02 03 04 05 86\nATQA: 00 44\nSAK: 00\nData format version: 2\nNTAG/Ultralight type: Mifare Ultralight 11\nSignature: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nMifare version: 00 04 03 01 01 00 0B 03\nCounter 0: 0\nTearing 0: BD\nCounter 1: 0\nTearing 1: BD\nCounter 2: 0\nTearing 2: BD\nPages total: 20\nPages read: 20\nPage 0: 04 01 02 8F\nPage 1: 03 04 05 86\nPage 2: 84 00 00 00\nPage 3: 00 00 00 00\nPage 4: 00 00 00 00\nPage 5: 00 00 00 00\nPage 6: 00 00 00 00\nPage 7: 00 00 00 00\nPage 8: 00 00 01 F4\nPage 9: 30 B1 45 A0\nPage 10: 00 00 00 00\nPage 11: 0B 14 5A 00\nPage 12: 02 00 00 00\nPage 13: 00 00 00 00\nPage 14: 00 00 00 00\nPage 15: 00 00 00 00\nPage 16: 00 00 00 FF\nPage 17: 00 05 00 00\nPage 18: FF FF FF FF\nPage 19: 00 00 00 00\nFailed authentication attempts: 0\n"
+text: "\x1B#TRT Tianjin Metro\nSingle-Use Ticket\nBalance: 5.00 RMB\nSale Date: \n2024-05-17 08:45"
+
+[trt: sold again]
+with: Page 9: 3F 9F BF 60
+with: Page 12: 01 00 00 00
+with: Page 13: 19 FB F6 00
+with: Page 14: 02 00 00 00
+with: Page 8: 09 09 FF FF
+text: "\x1B#TRT Tianjin Metro\nSingle-Use Ticket\nBalance: 655.35 RMB\nSale Date: \n2031-12-31 23:59"
+
+[trt: two times that are not the same]
+with: Page 11: 19 FB F6 00
+text: none
+
+[trt: never sold]
+with: Page 12: 00 00 00 00
+text: none
+
+[ventra: a new ticket]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: NTAG/Ultralight\nUID: 04 01 02 03 04 05 86\nATQA: 00 44\nSAK: 00\nData format version: 2\nNTAG/Ultralight type: Mifare Ultralight 11\nSignature: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nMifare version: 00 04 03 01 01 00 0B 03\nCounter 0: 0\nTearing 0: BD\nCounter 1: 0\nTearing 1: BD\nCounter 2: 0\nTearing 2: BD\nPages total: 20\nPages read: 20\nPage 0: 04 01 02 8F\nPage 1: 03 04 05 86\nPage 2: 84 00 00 00\nPage 3: 00 00 00 00\nPage 4: 0A 04 00 4C\nPage 5: 30 00 02 00\nPage 6: 00 00 00 00\nPage 7: 1B 0A 00 00\nPage 8: 01 4B 5A 00\nPage 9: 01 00 00 00\nPage 10: 00 1B 0A 00\nPage 11: 00 00 00 00\nPage 12: 00 00 00 00\nPage 13: 00 00 00 00\nPage 14: 00 00 00 00\nPage 15: 00 00 00 00\nPage 16: 00 00 00 FF\nPage 17: 00 05 00 00\nPage 18: FF FF FF FF\nPage 19: 00 00 00 00\nFailed authentication attempts: 0\n"
+text: "\x1B#Ventra Single (NEW)\nExp: 2024-02-12 00:00\nRides left: 3\nP 0A1B 2023-11-14 10:00\n-- EMPTY --\nTVM ID: 0A1B\nTx count: 1\nHard Expiry: 2024-02-12"
+
+[ventra: one ride by train]
+with: Page 3: 02 00 00 00
+with: Page 12: 86 A2 5A 00
+with: Page 13: 02 00 00 00
+with: Page 14: 00 2C 4F 01
+text: "\x1B#Ventra Single (ACT)\nExp: 2023-11-14 23:40\nRides left: 2\nT 4F2C 2023-11-14 21:40\nP 0A1B 2023-11-14 10:00\nTVM ID: 0A1B\nTx count: 2\nHard Expiry: 2024-02-12"
+
+[ventra: a second ride by bus, over the sale]
+with: Page 3: 06 00 00 00
+with: Page 8: 46 A6 5A 00
+with: Page 9: 03 00 00 1E
+with: Page 10: 00 D2 04 02
+with: Page 12: 86 A2 5A 00
+with: Page 13: 02 00 00 00
+with: Page 14: 00 2C 4F 01
+text: "\x1B#Ventra Single (ACT)\nExp: 2023-11-14 23:40\nRides left: 1\nB  1234 2023-11-14 22:10\nT 4F2C 2023-11-14 21:40\nTVM ID: 0A1B\nTx count: 3\nHard Expiry: 2024-02-12"
+
+[ventra: all rides used]
+with: Page 3: 0E 00 00 00
+with: Page 8: 46 A6 5A 00
+with: Page 9: 03 00 00 1E
+with: Page 10: 00 D2 04 02
+with: Page 12: 86 A2 5A 00
+with: Page 13: 04 00 00 23
+with: Page 14: 00 2C 4F 01
+text: "\x1B#Ventra Single (USED)\nExp: 2023-11-14 23:05\nT 4F2C 2023-11-14 21:40\nB  1234 2023-11-14 22:10\nTVM ID: 0A1B\nTx count: 4\nHard Expiry: 2024-02-12"
+
+[ventra: all rides used, and held up again]
+with: Page 5: 30 00 1F 00
+with: Page 3: 7E 00 00 00
+with: Page 8: 46 A6 5A 00
+with: Page 9: 03 00 00 1E
+with: Page 10: 00 D2 04 02
+with: Page 12: 86 A2 5A 00
+with: Page 13: 04 00 00 23
+with: Page 14: 00 2C 4F 01
+text: "\x1B#Ventra Single (USED)\nExp: 2023-11-14 23:05\nT 4F2C 2023-11-14 21:40\nB  1234 2023-11-14 22:10\nTVM ID: 0A1B\nTx count: 4\nHard Expiry: 2024-02-12"
+
+[ventra: a ride that is over]
+with: Page 3: 02 00 00 00
+with: Page 12: 86 89 5A 00
+with: Page 13: 02 00 00 00
+with: Page 14: 00 2C 4F 01
+text: "\x1B#Ventra Single (EXP)\nExp: 2023-11-14 20:20\nT 4F2C 2023-11-14 18:20\nP 0A1B 2023-11-14 10:00\nTVM ID: 0A1B\nTx count: 2\nHard Expiry: 2024-02-12"
+
+[ventra: punched as nobody knows]
+with: Page 3: 05 00 00 00
+with: Page 12: 86 A2 5A 00
+with: Page 13: 02 00 00 00
+with: Page 14: 00 2C 4F 01
+text: "\x1B#Ventra Single (???)\nExp: 2023-11-14 23:40\nT 4F2C 2023-11-14 21:40\nP 0A1B 2023-11-14 10:00\nTVM ID: 0A1B\nTx count: 2\nHard Expiry: 2024-02-12"
+
+[ventra: a ticket that expired]
+with: Page 4: 0A 04 00 6E
+with: Page 5: 2F 00 02 00
+with: Page 12: 01 00 00 00
+text: "\x1B#Ventra Single (EXP)\nExp: 2023-11-14 00:00\nP 0A1B 2023-08-16 10:00\n-- EMPTY --\nTVM ID: 0A1B\nTx count: 1\nHard Expiry: 2023-11-14"
+
+[ventra: an end after midnight]
+with: Page 3: 02 00 00 00
+with: Page 12: E6 B3 5A 00
+with: Page 13: 02 00 00 00
+with: Page 14: 00 2C 4F 01
+text: "\x1B#Ventra Single (ACT)\nExp: 2023-11-15 01:59\nRides left: 2\nT 4F2C 2023-11-14 23:59\nP 0A1B 2023-11-14 10:00\nTVM ID: 0A1B\nTx count: 2\nHard Expiry: 2024-02-12"
+
+[ventra: a line that nobody knows]
+with: Page 3: 02 00 00 00
+with: Page 12: 86 A2 5A 00
+with: Page 13: 02 00 00 00
+with: Page 14: 00 2C 4F 09
+text: "\x1B#Ventra Single (ACT)\nExp: 2023-11-14 23:40\nRides left: 2\n? 4F2C 2023-11-14 21:40\nP 0A1B 2023-11-14 10:00\nTVM ID: 0A1B\nTx count: 2\nHard Expiry: 2024-02-12"
+
+[ventra: a new day pass]
+with: Page 5: 30 00 03 00
+with: Page 12: 01 00 00 00
+text: "\x1B#Ventra 1-Day (NEW)\nExp: 2024-02-12 00:00\nP 0A1B 2023-11-14 10:00\n-- EMPTY --\nTVM ID: 0A1B\nTx count: 1\nHard Expiry: 2024-02-12"
+
+[ventra: a day pass in use]
+with: Page 5: 30 00 3F 00
+with: Page 3: 02 00 00 00
+with: Page 12: 86 A2 5A 00
+with: Page 13: 02 8A 02 00
+with: Page 14: 59 2C 4F 01
+text: "\x1B#Ventra 1-Day (ACT)\nExp: 2023-11-15 21:40\nT 4F2C 2023-11-14 21:40\nP 0A1B 2023-11-14 10:00\nTVM ID: 0A1B\nTx count: 2\nHard Expiry: 2024-02-12"
+
+[ventra: a day pass that is over]
+with: Page 5: 30 00 03 00
+with: Page 3: 02 00 00 00
+with: Page 12: 86 57 5B 00
+with: Page 13: 02 5E 01 00
+with: Page 14: 5A 2C 4F 01
+text: "\x1B#Ventra 1-Day (EXP)\nExp: 2023-11-14 11:40\nT 4F2C 2023-11-13 11:40\nP 0A1B 2023-11-14 10:00\nTVM ID: 0A1B\nTx count: 2\nHard Expiry: 2024-02-12"
+
+[ventra: a pass for three days]
+with: Page 5: 30 00 04 00
+with: Page 12: 86 A2 5A 00
+with: Page 13: 02 8A 02 00
+with: Page 14: 57 2C 4F 01
+text: "\x1B#Ventra 3-Day (ACT)\nExp: 2023-11-17 21:40\nT 4F2C 2023-11-14 21:40\nP 0A1B 2023-11-14 10:00\nTVM ID: 0A1B\nTx count: 2\nHard Expiry: 2024-02-12"
+
+[ventra: a product that nobody knows]
+with: Page 5: 30 00 15 00
+with: Page 12: 86 A2 5A 00
+with: Page 13: 02 8A 02 00
+with: Page 14: 59 2C 4F 01
+text: "\x1B#Ventra 0x15 (ACT)\nExp: 2023-11-15 21:40\nT 4F2C 2023-11-14 21:40\nP 0A1B 2023-11-14 10:00\nTVM ID: 0A1B\nTx count: 2\nHard Expiry: 2024-02-12"
+
+[ventra: another ticket]
+with: Page 6: 00 01 00 00
+text: none
+
+[clipper: the first stations of BART]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Free Memory: 7424\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 00\nApplication Count: 1\nApplication IDs: 90 11 F2\nApplication 9011f2 Change Key ID: 00\nApplication 9011f2 Config Changeable: false\nApplication 9011f2 Free Create Delete: false\nApplication 9011f2 Free Directory List: true\nApplication 9011f2 Key Changeable: false\nApplication 9011f2 Flags: 00\nApplication 9011f2 Max Keys: 01\nApplication 9011f2 Key 0 Version: 00\nApplication 9011f2 File IDs: 02 06 08 0E\nApplication 9011f2 File 2 Type: 01\nApplication 9011f2 File 2 Communication Settings: 00\nApplication 9011f2 File 2 Access Rights: 00 E0\nApplication 9011f2 File 2 Size: 32\nApplication 9011f2 File 2: 00 00 01 41 EC 0E 4C 40 0A BC 00 00 00 00 00 00 02 8E 04 D2 00 00 00 00 00 00 00 00 00 00 00 00\nApplication 9011f2 File 6 Type: 01\nApplication 9011f2 File 6 Communication Settings: 00\nApplication 9011f2 File 6 Access Rights: 00 E0\nApplication 9011f2 File 6 Size: 16\nApplication 9011f2 File 6: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\nApplication 9011f2 File 8 Type: 00\nApplication 9011f2 File 8 Communication Settings: 00\nApplication 9011f2 File 8 Access Rights: 00 E0\nApplication 9011f2 File 8 Size: 9\nApplication 9011f2 File 8: 00 49 96 02 D2 00 00 00 00\nApplication 9011f2 File 14 Type: 00\nApplication 9011f2 File 14 Communication Settings: 00\nApplication 9011f2 File 14 Access Rights: 00 E0\nApplication 9011f2 File 14 Size: 512\nApplication 9011f2 File 14: 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 01 00 02 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 03 00 04 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 05 00 06 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 07 00 08 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 09 00 0A 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 0B 00 0C 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 0D 00 0E 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 0F 00 10 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 11 00 12 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 13 00 14 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 15 00 16 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 17 00 18 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 19 00 1A 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 1B 00 1C 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 1D 00 1E 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 1F 00 20 00 00 00 00 00 00 00 00\n"
+text: "\x1B#Clipper\nSerial: 1234567890\nBalance: $12.34\nType: Card\n\x1B#Last Update\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nTerminal: 0x0abc\nTransaction Id: 654\nCounter: 321\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Colma (0001)\nOff: Daly City (0002)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Balboa Park (0003)\nOff: Glen Park (0004)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: 24th St Mission (0005)\nOff: 16th St Mission (0006)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Civic Center/UN Plaza (0007)\nOff: Powell St (0008)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Montgomery St (0009)\nOff: Embarcadero (000a)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: West Oakland (000b)\nOff: 12th St/Oakland City Center (000c)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: 19th St/Oakland (000d)\nOff: MacArthur (000e)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Rockridge (000f)\nOff: Orinda (0010)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Lafayette (0011)\nOff: Walnut Creek (0012)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Pleasant Hill/Contra Costa Centre (0013)\nOff: Concord (0014)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: North Concord/Martinez (0015)\nOff: Pittsburg/Bay Point (0016)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Ashby (0017)\nOff: Downtown Berkeley (0018)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: North Berkeley (0019)\nOff: El Cerrito Plaza (001a)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: El Cerrito Del Norte (001b)\nOff: Richmond (001c)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Lake Merrit (001d)\nOff: Fruitvale (001e)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Coliseum (001f)\nOff: San Leandro (0020)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n"
+
+[clipper: the other stations of BART]
+with: Application 9011f2 File 14: 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 21 00 22 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 23 00 24 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 25 00 26 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 27 00 28 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 29 00 2A 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 2B 00 2C 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 2D 00 2E 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 2F 00 30 00 00 00 00 00 00 00 00 10 00 00 04 00 00 00 D7 00 00 00 00 EC 0E 4C 40 EC 0E 51 12 00 31 00 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+with: Application 9011f2 File 6: 00 01 02 03 04 05 06 07 08 FF FF FF FF FF FF FF
+text: "\x1B#Clipper\nSerial: 1234567890\nBalance: $12.34\nType: Card\n\x1B#Last Update\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nTerminal: 0x0abc\nTransaction Id: 654\nCounter: 321\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Bay Fair (0021)\nOff: Hayward (0022)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: South Hayward (0023)\nOff: Union City (0024)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Fremont (0025)\nOff: Castro Valley (0026)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Dublin/Pleasanton (0027)\nOff: South San Francisco (0028)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: San Bruno (0029)\nOff: SFO Airport (002a)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Millbrae (002b)\nOff: West Dublin/Pleasanton (002c)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: OAK Airport (002d)\nOff: Warm Springs/South Fremont (002e)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Milpitas (002f)\nOff: Berryessa/North San Jose (0030)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Unknown (0031)\nOff: Unknown (0032)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n"
+
+[clipper: the stations of Muni]
+with: Application 9011f2 File 14: 10 00 00 12 00 00 00 FA 00 00 17 D5 EB 31 79 00 EB 31 7D D2 00 00 00 05 00 00 00 00 00 00 00 00 10 00 00 12 00 00 00 FA 00 00 17 D5 EB 31 79 00 EB 31 7D D2 00 06 00 07 00 00 00 00 00 00 00 00 10 00 00 12 00 00 00 FA 00 00 17 D5 EB 31 79 00 EB 31 7D D2 00 08 00 09 00 00 00 00 00 00 00 00 10 00 00 12 00 00 00 FA 00 00 17 D5 EB 31 79 00 EB 31 7D D2 00 0A 00 0B 00 00 00 00 00 00 00 00 10 00 00 12 00 00 00 FA 00 00 17 D5 EB 31 79 00 EB 31 7D D2 00 0C 00 0D 00 00 00 00 00 00 00 00 10 00 00 12 00 00 00 FA 00 00 17 D5 EB 31 79 00 EB 31 7D D2 00 19 00 1A 00 00 00 00 00 00 00 00 10 00 00 12 00 00 00 FA 00 00 17 D5 EB 31 79 00 EB 31 7D D2 00 1B 00 1C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+with: Application 9011f2 File 6: 00 01 02 03 04 05 06 FF FF FF FF FF FF FF FF FF
+text: "\x1B#Clipper\nSerial: 1234567890\nBalance: $12.34\nType: Card\n\x1B#Last Update\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nTerminal: 0x0abc\nTransaction Id: 654\nCounter: 321\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $2.50\nAgency: Muni (0012)\nOn: City Street (0000)\nVehicle id: 6101\nOff: Embarcadero (0005)\nDate Off: 15-01-2025\nTime Off: 00:20:34 (UTC)\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $2.50\nAgency: Muni (0012)\nOn: Montgomery (0006)\nVehicle id: 6101\nOff: Powell (0007)\nDate Off: 15-01-2025\nTime Off: 00:20:34 (UTC)\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $2.50\nAgency: Muni (0012)\nOn: Civic Center (0008)\nVehicle id: 6101\nOff: Van Ness (0009)\nDate Off: 15-01-2025\nTime Off: 00:20:34 (UTC)\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $2.50\nAgency: Muni (0012)\nOn: Church (000a)\nVehicle id: 6101\nOff: Castro (000b)\nDate Off: 15-01-2025\nTime Off: 00:20:34 (UTC)\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $2.50\nAgency: Muni (0012)\nOn: Forest Hill (000c)\nVehicle id: 6101\nOff: West Portal (000d)\nDate Off: 15-01-2025\nTime Off: 00:20:34 (UTC)\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $2.50\nAgency: Muni (0012)\nOn: Union Square/Market Street (0019)\nVehicle id: 6101\nOff: Chinatown - Rose Pak (001a)\nDate Off: 15-01-2025\nTime Off: 00:20:34 (UTC)\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $2.50\nAgency: Muni (0012)\nOn: Yerba Buena/Moscone (001b)\nVehicle id: 6101\nOff: Unknown (001c)\nDate Off: 15-01-2025\nTime Off: 00:20:34 (UTC)\n"
+
+[clipper: the other agencies]
+with: Application 9011f2 File 14: 10 00 00 06 00 00 01 77 00 00 17 D5 EB 31 79 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 10 00 00 06 00 00 01 77 00 00 17 D5 EB 31 79 00 00 00 00 00 00 02 00 00 00 00 00 00 00 00 00 00 10 00 00 06 00 00 01 77 00 00 17 D5 EB 31 79 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 10 00 00 06 00 00 01 77 00 00 17 D5 EB 31 79 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 10 00 00 06 00 00 01 77 00 00 17 D5 EB 31 79 00 00 00 00 00 00 05 00 00 00 00 00 00 00 00 00 00 10 00 00 06 00 00 01 77 00 00 17 D5 EB 31 79 00 00 00 00 00 00 06 00 00 00 00 00 00 00 00 00 00 10 00 00 06 00 00 00 00 00 00 17 D5 EB 31 79 00 EB 31 7D D2 00 07 00 01 00 00 00 00 00 00 00 00 10 00 00 08 00 00 00 00 00 00 17 D5 EB 31 79 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 10 00 00 0B 00 00 00 00 00 00 17 D5 EB 31 79 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 10 00 00 0F 00 00 00 00 00 00 17 D5 EB 31 79 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 10 00 00 11 00 00 00 00 00 00 17 D5 EB 31 79 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 10 00 00 19 00 00 00 00 00 00 17 D5 EB 31 79 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 10 00 00 1B 00 00 00 00 00 00 17 D5 EB 31 79 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 10 00 00 77 00 00 00 00 00 00 17 D5 EB 31 79 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 10 00 00 01 00 00 FF 88 00 00 00 00 EB 31 79 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+with: Application 9011f2 File 6: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E FF
+text: "\x1B#Clipper\nSerial: 1234567890\nBalance: $12.34\nType: Card\n\x1B#Last Update\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nTerminal: 0x0abc\nTransaction Id: 654\nCounter: 321\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $3.75\nAgency: Caltrain (0006)\nOn: Zone 1 (0001)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $3.75\nAgency: Caltrain (0006)\nOn: Zone 2 (0002)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $3.75\nAgency: Caltrain (0006)\nOn: Zone 3 (0003)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $3.75\nAgency: Caltrain (0006)\nOn: Zone 4 (0004)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $3.75\nAgency: Caltrain (0006)\nOn: Zone 5 (0005)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $3.75\nAgency: Caltrain (0006)\nOn: Zone 6 (0006)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $0.00\nAgency: Caltrain (0006)\nOn: Unknown (0007)\nVehicle id: 6101\nOff: Zone 1 (0001)\nDate Off: 15-01-2025\nTime Off: 00:20:34 (UTC)\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $0.00\nAgency: CCTA (0008)\nOn: Unknown (0003)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $0.00\nAgency: GGT (000b)\nOn: Unknown (0003)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $0.00\nAgency: SamTrans (000f)\nOn: Unknown (0003)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $0.00\nAgency: VTA (0011)\nOn: Unknown (0003)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $0.00\nAgency: GG Ferry (0019)\nOn: Unknown (0003)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $0.00\nAgency: SF Bay Ferry (001b)\nOn: Unknown (0003)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $0.00\nAgency: Unknown (0077)\nOn: Unknown (0003)\nVehicle id: 6101\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $-1.20\nAgency: AC Transit (0001)\nOn: City Street (0000)\n"
+
+[clipper: with the last journey first, and it owes]
+with: Application 9011f2 File 6: 02 01 00 FF FF FF FF FF FF FF FF FF FF FF FF FF
+with: Application 9011f2 File 2: 00 00 01 41 EB 31 79 00 0A BC 00 00 00 00 00 00 02 8E FF 97 00 00 00 00 00 00 00 00 00 00 00 00
+text: "\x1B#Clipper\nSerial: 1234567890\nBalance: $-1.05\nType: Card\n\x1B#Last Update\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nTerminal: 0x0abc\nTransaction Id: 654\nCounter: 321\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: 24th St Mission (0005)\nOff: 16th St Mission (0006)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Balboa Park (0003)\nOff: Glen Park (0004)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Colma (0001)\nOff: Daly City (0002)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n"
+
+[clipper: never used]
+with: Application 9011f2 File 6: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+with: Application 9011f2 File 2: 00 00 01 41 00 00 00 00 0A BC 00 00 00 00 00 00 02 8E 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+text: "\x1B#Clipper\nSerial: 1234567890\nBalance: $0.00\nType: Card\n\x1B#Last Update\nNever\nTerminal: 0x0abc\nTransaction Id: 654\nCounter: 321\n"
+
+[clipper: a place where there is no journey]
+with: Application 9011f2 File 6: 00 10 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D FF FF
+text: "\x1B#Clipper\nSerial: 1234567890\nBalance: $12.34\nType: Card\n\x1B#Last Update\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nTerminal: 0x0abc\nTransaction Id: 654\nCounter: 321\n\x1B#Ride Record\nDate: 01-07-2025\nTime: 12:00:00 (UTC)\nFare: $2.15\nAgency: BART (0004)\nOn: Colma (0001)\nOff: Daly City (0002)\nDate Off: 01-07-2025\nTime Off: 12:20:34 (UTC)\n"
+
+[clipper: a phone]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Free Memory: 7424\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 00\nApplication Count: 1\nApplication IDs: 91 11 F2\nApplication 9111f2 Change Key ID: 00\nApplication 9111f2 Config Changeable: false\nApplication 9111f2 Free Create Delete: false\nApplication 9111f2 Free Directory List: true\nApplication 9111f2 Key Changeable: false\nApplication 9111f2 Flags: 00\nApplication 9111f2 Max Keys: 01\nApplication 9111f2 Key 0 Version: 00\nApplication 9111f2 File IDs: 02 06 08 0E\nApplication 9111f2 File 2 Type: 01\nApplication 9111f2 File 2 Communication Settings: 00\nApplication 9111f2 File 2 Access Rights: 00 E0\nApplication 9111f2 File 2 Size: 32\nApplication 9111f2 File 2: 00 00 01 41 EB 31 79 00 0A BC 00 00 00 00 00 00 02 8E 01 F4 00 00 00 00 00 00 00 00 00 00 00 00\nApplication 9111f2 File 6 Type: 01\nApplication 9111f2 File 6 Communication Settings: 00\nApplication 9111f2 File 6 Access Rights: 00 E0\nApplication 9111f2 File 6 Size: 16\nApplication 9111f2 File 6: 00 FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF\nApplication 9111f2 File 8 Type: 00\nApplication 9111f2 File 8 Communication Settings: 00\nApplication 9111f2 File 8 Access Rights: 00 E0\nApplication 9111f2 File 8 Size: 9\nApplication 9111f2 File 8: 00 49 96 02 D2 00 00 00 00\nApplication 9111f2 File 14 Type: 00\nApplication 9111f2 File 14 Communication Settings: 00\nApplication 9111f2 File 14 Access Rights: 00 E0\nApplication 9111f2 File 14 Size: 512\nApplication 9111f2 File 14: 10 00 00 06 00 00 01 77 00 00 17 D5 EB 31 79 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+text: "\x1B#Clipper\nSerial: 1234567890\nBalance: $5.00\nType: Mobile Device\n\x1B#Last Update\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nTerminal: 0x0abc\nTransaction Id: 654\nCounter: 321\n\x1B#Ride Record\nDate: 15-01-2025\nTime: 00:00:00 (UTC)\nFare: $3.75\nAgency: Caltrain (0006)\nOn: Zone 1 (0001)\nVehicle id: 6101\n"
+
+[itso: a card]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Free Memory: 7424\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 00\nApplication Count: 1\nApplication IDs: 16 02 A0\nApplication 1602a0 Change Key ID: 00\nApplication 1602a0 Config Changeable: false\nApplication 1602a0 Free Create Delete: false\nApplication 1602a0 Free Directory List: true\nApplication 1602a0 Key Changeable: false\nApplication 1602a0 Flags: 00\nApplication 1602a0 Max Keys: 01\nApplication 1602a0 Key 0 Version: 00\nApplication 1602a0 File IDs: 0F\nApplication 1602a0 File 15 Type: 00\nApplication 1602a0 File 15 Communication Settings: 00\nApplication 1602a0 File 15 Access Rights: 00 E0\nApplication 1602a0 File 15 Size: 32\nApplication 1602a0 File 15: 12 34 63 35 97 01 23 45 67 89 01 51 62 73 29 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+text: "\x1B#ITSO Card\n633597 0123 4567 8901 \nExpiry: 01-10-2025"
+
+[itso: another number and day]
+with: Application 1602a0 File 15: FF 34 63 35 97 98 76 54 32 10 98 51 62 73 FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+text: "\x1B#ITSO Card\n633597 9876 5432 1098 \nExpiry: 29-04-2040"
+
+[itso: the first byte is below 16]
+with: Application 1602a0 File 15: 02 34 63 35 97 01 23 45 67 89 01 51 62 73 29 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+text: none
+
+[itso: the ninth byte is below 16]
+with: Application 1602a0 File 15: 12 34 63 35 97 01 23 45 07 89 01 51 62 73 29 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+text: "\x1B#ITSO Card\n633597 0123 4578 9015 \nExpiry: 28-04-2003"
+
+[itso: another maker]
+with: Application 1602a0 File 15: 12 34 63 35 98 01 02 03 44 05 06 51 62 73 29 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+text: none
+
+[myki: a card]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Free Memory: 7424\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 00\nApplication Count: 1\nApplication IDs: 00 11 F2\nApplication 0011f2 Change Key ID: 00\nApplication 0011f2 Config Changeable: false\nApplication 0011f2 Free Create Delete: false\nApplication 0011f2 Free Directory List: true\nApplication 0011f2 Key Changeable: false\nApplication 0011f2 Flags: 00\nApplication 0011f2 Max Keys: 01\nApplication 0011f2 Key 0 Version: 00\nApplication 0011f2 File IDs: 0F\nApplication 0011f2 File 15 Type: 00\nApplication 0011f2 File 15 Communication Settings: 00\nApplication 0011f2 File 15 Access Rights: 00 E0\nApplication 0011f2 File 15 Size: 8\nApplication 0011f2 File 15: C9 B4 04 00 4E 61 BC 00\n"
+text: "\x1B#myki\nNo.: 3 08425 1234 5678 0 "
+
+[myki: number 10000000]
+with: Application 0011f2 File 15: C9 B4 04 00 80 96 98 00
+text: "\x1B#myki\nNo.: 3 08425 1000 0000 7 "
+
+[myki: number 99999999]
+with: Application 0011f2 File 15: C9 B4 04 00 FF E0 F5 05
+text: "\x1B#myki\nNo.: 3 08425 9999 9999 6 "
+
+[myki: number 20000007]
+with: Application 0011f2 File 15: C9 B4 04 00 07 2D 31 01
+text: "\x1B#myki\nNo.: 3 08425 2000 0007 1 "
+
+[myki: number 50505050]
+with: Application 0011f2 File 15: C9 B4 04 00 5A A5 02 03
+text: "\x1B#myki\nNo.: 3 08425 5050 5050 8 "
+
+[myki: a number that is too short]
+with: Application 0011f2 File 15: C9 B4 04 00 7F 96 98 00
+text: none
+
+[myki: another maker]
+with: Application 0011f2 File 15: CA B4 04 00 4E 61 BC 00
+text: none
+
+[opal: a card]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Free Memory: 7424\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 00\nApplication Count: 1\nApplication IDs: 31 45 53\nApplication 314553 Change Key ID: 00\nApplication 314553 Config Changeable: false\nApplication 314553 Free Create Delete: false\nApplication 314553 Free Directory List: true\nApplication 314553 Key Changeable: false\nApplication 314553 Flags: 00\nApplication 314553 Max Keys: 01\nApplication 314553 Key 0 Version: 00\nApplication 314553 File IDs: 07\nApplication 314553 File 7 Type: 00\nApplication 314553 File 7 Communication Settings: 00\nApplication 314553 File 7 Access Rights: 00 E0\nApplication 314553 File 7 Size: 16\nApplication 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 83 30 EF BE\n"
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nRail / Metro, Tap on: new journey\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 0]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 03 30 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nRail / Metro, New / Unused\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 2]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 23 31 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nBus, Tap on: transfer from same mode\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 3]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 83 31 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nRail / Metro, Tap on: transfer from other mode\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 4]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 13 32 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nManly Ferry, Tap on: new journey\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 5]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB A3 32 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nManly Ferry, Tap on: transfer from same mode\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 6]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 03 33 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nManly Ferry, Tap on: transfer from other mode\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 7]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 93 33 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nFerry / Light Rail, Tap off: distance fare\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 8]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 23 34 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nBus, Tap off: flat fare\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 9]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 83 34 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nRail / Metro, Automated tap off: failed to tap off\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 10]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 13 35 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nFerry / Light Rail, Tap off: end of trip without start\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 11]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB A3 35 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nBus, Tap off: reversal\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 12]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 03 36 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nRail / Metro, Tap on: rejected\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: usage 13]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB 93 36 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nFerry / Light Rail, Unknown usage\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: mode 3]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB B3 30 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nUnknown mode, Tap on: new journey\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: mode 4]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB C3 30 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nManly Ferry, Tap on: new journey\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: mode 5]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB D3 30 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nUnknown mode, Tap on: new journey\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: mode 6]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB E3 30 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nUnknown mode, Tap on: new journey\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: mode 7]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 20 25 01 D0 01 CB F3 30 EF BE
+text: "\x1B#Opal: $23.45\nNo.: 3085 2212 3456 7897\nUnknown mode, Tap on: new journey\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\n"
+
+[opal: it owes less than a dollar]
+with: Application 314553 File 7: 15 CD 5B 07 47 82 A0 F3 FF D3 01 CB 83 38 EF BE
+text: "\x1B#Opal: $-0.99\nNo.: 3085 2212 3456 7897\nRail / Metro, Tap on: new journey\n05-03-2025 at 08:05\nWeekly journeys: 3, Txn #1042\nAuto-topup enabled\n"
+
+[opal: blocked, on the first day]
+with: Application 314553 File 7: EA 03 00 00 50 82 E0 F8 F9 03 00 00 80 30 EF BE
+text: "\x1B#Opal: $-123.45\nNo.: 3085 2200 0001 0020\nRail / Metro, Tap on: new journey\n01-01-1980 at 00:00\nWeekly journeys: 3, Txn #1042\nCard blocked\n"
+
+[opal: the most of everything]
+with: Application 314553 File 7: FF C9 9A 3B E7 FF FF FF FF FD FF 3F 8B F0 EF BE
+text: "\x1B#Opal: $10485.75\nNo.: 3085 2299 9999 9997\nRail / Metro, Tap on: new journey\n17-09-2069 at 23:59\nWeekly journeys: 15, Txn #65535\n"
+
+[opal: the last day of a leap year]
+with: Application 314553 File 7: FF C9 9A 3B E7 FF FF FF FF B5 05 3E 8B F0 EF BE
+text: "\x1B#Opal: $10485.75\nNo.: 3085 2299 9999 9997\nRail / Metro, Tap on: new journey\n31-12-1980 at 23:59\nWeekly journeys: 15, Txn #65535\n"
+
+[opal: a digit that is not one]
+with: Application 314553 File 7: 15 CD 5B 07 4A 82 20 25 01 D0 01 CB 83 30 EF BE
+text: none
+
+[mykey: five changes so far]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ST25TB\nUID: D0 02 11 22 33 44 55 66\nST25TB Type: X4K\nBlock 0: FF FF FF FF\nBlock 1: FF FF FF FF\nBlock 2: FF FF FF FF\nBlock 3: FF FF FF FF\nBlock 4: FF FF FF FF\nBlock 5: 00 00 00 7E\nBlock 6: 80 01 02 03\nBlock 7: 1A 2B 3C 4D\nBlock 8: 25 09 19 00\nBlock 9: 00 00 00 00\nBlock 10: 00 00 00 00\nBlock 11: 00 00 00 00\nBlock 12: 00 00 00 00\nBlock 13: 00 00 00 00\nBlock 14: 00 00 00 00\nBlock 15: 00 00 00 00\nBlock 16: 00 00 00 00\nBlock 17: 00 00 00 00\nBlock 18: 77 00 01 2C\nBlock 19: 00 00 00 00\nBlock 20: 00 00 00 00\nBlock 21: 00 00 00 00\nBlock 22: 00 00 00 00\nBlock 23: 00 00 00 00\nBlock 24: 00 00 00 00\nBlock 25: 00 00 00 00\nBlock 26: 00 00 00 00\nBlock 27: 00 00 00 00\nBlock 28: 00 00 00 00\nBlock 29: 00 00 00 00\nBlock 30: 00 00 00 00\nBlock 31: 00 00 00 00\nBlock 32: 00 00 00 00\nBlock 33: 00 00 00 00\nBlock 34: 00 00 00 00\nBlock 35: 00 00 00 00\nBlock 36: 00 00 00 00\nBlock 37: 00 00 00 00\nBlock 38: 00 00 00 00\nBlock 39: 00 00 00 00\nBlock 40: 00 00 00 00\nBlock 41: 00 00 00 00\nBlock 42: 00 00 00 00\nBlock 43: 00 00 00 00\nBlock 44: 00 00 00 00\nBlock 45: 00 00 00 00\nBlock 46: 00 00 00 00\nBlock 47: 00 00 00 00\nBlock 48: 00 00 00 00\nBlock 49: 00 00 00 00\nBlock 50: 00 00 00 00\nBlock 51: 00 00 00 00\nBlock 52: 21 98 03 E8\nBlock 53: 29 98 03 B6\nBlock 54: 31 98 03 84\nBlock 55: 39 98 03 52\nBlock 56: 41 98 03 20\nBlock 57: FF FF FF FF\nBlock 58: FF FF FF FF\nBlock 59: FF FF FF FF\nBlock 60: 1A 2B 2C 4D\nBlock 61: 00 00 00 00\nBlock 62: 00 00 00 00\nBlock 63: 00 00 00 00\nBlock 64: 00 00 00 00\nBlock 65: 00 00 00 00\nBlock 66: 00 00 00 00\nBlock 67: 00 00 00 00\nBlock 68: 00 00 00 00\nBlock 69: 00 00 00 00\nBlock 70: 00 00 00 00\nBlock 71: 00 00 00 00\nBlock 72: 00 00 00 00\nBlock 73: 00 00 00 00\nBlock 74: 00 00 00 00\nBlock 75: 00 00 00 00\nBlock 76: 00 00 00 00\nBlock 77: 00 00 00 00\nBlock 78: 00 00 00 00\nBlock 79: 00 00 00 00\nBlock 80: 00 00 00 00\nBlock 81: 00 00 00 00\nBlock 82: 00 00 00 00\nBlock 83: 00 00 00 00\nBlock 84: 00 00 00 00\nBlock 85: 00 00 00 00\nBlock 86: 00 00 00 00\nBlock 87: 00 00 00 00\nBlock 88: 00 00 00 00\nBlock 89: 00 00 00 00\nBlock 90: 00 00 00 00\nBlock 91: 00 00 00 00\nBlock 92: 00 00 00 00\nBlock 93: 00 00 00 00\nBlock 94: 00 00 00 00\nBlock 95: 00 00 00 00\nBlock 96: 00 00 00 00\nBlock 97: 00 00 00 00\nBlock 98: 00 00 00 00\nBlock 99: 00 00 00 00\nBlock 100: 00 00 00 00\nBlock 101: 00 00 00 00\nBlock 102: 00 00 00 00\nBlock 103: 00 00 00 00\nBlock 104: 00 00 00 00\nBlock 105: 00 00 00 00\nBlock 106: 00 00 00 00\nBlock 107: 00 00 00 00\nBlock 108: 00 00 00 00\nBlock 109: 00 00 00 00\nBlock 110: 00 00 00 00\nBlock 111: 00 00 00 00\nBlock 112: 00 00 00 00\nBlock 113: 00 00 00 00\nBlock 114: 00 00 00 00\nBlock 115: 00 00 00 00\nBlock 116: 00 00 00 00\nBlock 117: 00 00 00 00\nBlock 118: 00 00 00 00\nBlock 119: 00 00 00 00\nBlock 120: 00 00 00 00\nBlock 121: 00 00 00 00\nBlock 122: 00 00 00 00\nBlock 123: 00 00 00 00\nBlock 124: 00 00 00 00\nBlock 125: 00 00 00 00\nBlock 126: 00 00 00 00\nBlock 127: 00 00 00 00\nSystem OTP Block: FF FF FF FE\n"
+text: "\x1B#MyKey\nSerial#: 1A2B3C4D\nProd. date: 25/09/2019\nBlank: no\nLockID: no\nOp. count: 300\nCurrent credit: 8.00 euros\nOp. history (newest first):\n    08/03/2024 8.00\n    07/03/2024 8.50\n    06/03/2024 9.00\n    05/03/2024 9.50\n    04/03/2024 10.00"
+
+[mykey: a whole history that starts in the middle]
+with: Block 52: E6 19 FF FF
+with: Block 53: E6 19 FC 17
+with: Block 54: E6 19 F8 2F
+with: Block 55: E6 19 F4 47
+with: Block 56: E6 19 F0 5F
+with: Block 57: E6 19 EC 77
+with: Block 58: E6 19 E8 8F
+with: Block 59: E6 19 E4 A7
+with: Block 60: 1A 2B 3C 6D
+text: "\x1B#MyKey\nSerial#: 1A2B3C4D\nProd. date: 25/09/2019\nBlank: no\nLockID: no\nOp. count: 300\nCurrent credit: 635.35 euros\nOp. history (newest first):\n    28/12/2025 635.35\n    28/12/2025 645.35\n    28/12/2025 655.35\n    28/12/2025 585.35\n    28/12/2025 595.35\n    28/12/2025 605.35\n    28/12/2025 615.35\n    28/12/2025 625.35"
+
+[mykey: it may be locked, and has no history]
+with: Block 5: 00 00 00 7F
+with: Block 60: FF FF FF FF
+text: "\x1B#MyKey\nSerial#: 1A2B3C4D\nProd. date: 25/09/2019\nBlank: no\nLockID: maybe\nOp. count: 300\nNo history available!"
+
+[mykey: a blank one]
+with: Block 24: 8F CD 0F 48
+with: Block 25: C0 82 00 07
+text: "\x1B#MyKey\nSerial#: 1A2B3C4D\nProd. date: 25/09/2019\nBlank: yes\nLockID: no"
+
+[mykey: a broken one]
+with: Block 6: 00 00 00 00
+text: "\x1B#MyKey\n\x1B#Bricked!\nBlock 6 is 0!"
+
+[mykey: of the other chip]
+with: ST25TB Type: 4K
+text: "\x1B#MyKey\nSerial#: 1A2B3C4D\nProd. date: 25/09/2019\nBlank: no\nLockID: no\nOp. count: 300\nCurrent credit: 8.00 euros\nOp. history (newest first):\n    08/03/2024 8.00\n    07/03/2024 8.50\n    06/03/2024 9.00\n    05/03/2024 9.50\n    04/03/2024 10.00"
+
+[mykey: a day that is not a number]
+with: Block 8: 2A 09 19 00
+text: none
+
+[mykey: the beginning was written]
+with: Block 3: 00 00 00 00
+text: none
+
+[mykey: another last block]
+with: System OTP Block: FF FF FF FF
+text: none
+
+[aic: of Sega]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: FeliCa\nUID: 01 2E 11 22 33 44 55 66\nData format version: 2\nManufacture id: 01 2E 11 22 33 44 55 66\nManufacture parameter: 00 F1 00 00 00 01 43 00\nIC Type: FeliCa Lite-S RC-S966\nBlocks total: 28\nBlocks read: 28\nBlock 0: 00 00 58 4D 56 0B E4 BD AC 9E 91 C4 36 DC 59 6D CF AA\nBlock 1: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 2: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 3: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 5: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 6: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 7: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 8: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 9: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 10: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 11: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 12: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 13: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 14: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 15: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 16: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 17: 00 00 01 2E 11 22 33 44 55 66 00 78 00 00 00 00 00 00\nBlock 18: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 19: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 20: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 21: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 22: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 23: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 25: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 26: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 27: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5013 5242 5841 4566 4415 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n012345678901\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n00 00 00 00 00 00 50 13 \n52 42 58 41 45 66 44 15 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: of Bandai Namco]
+with: Block 17: 00 00 01 2E 11 22 33 44 55 66 00 2A 00 00 00 00 00 00
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nBandai Namco Passport\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5013 5242 5841 4566 4415 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n012345678901\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n00 00 00 00 00 00 50 13 \n52 42 58 41 45 66 44 15 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: of Bandai Namco, long ago]
+with: Block 17: 00 00 01 2E 11 22 33 44 55 66 00 3A 00 00 00 00 00 00
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nBandai Namco Passport (Old)\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5013 5242 5841 4566 4415 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n012345678901\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n00 00 00 00 00 00 50 13 \n52 42 58 41 45 66 44 15 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: of Konami]
+with: Block 17: 00 00 01 2E 11 22 33 44 55 66 00 68 00 00 00 00 00 00
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nKonami e-amusement pass\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5013 5242 5841 4566 4415 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n012345678901\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n00 00 00 00 00 00 50 13 \n52 42 58 41 45 66 44 15 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: of Taito]
+with: Block 17: 00 00 01 2E 11 22 33 44 55 66 00 79 00 00 00 00 00 00
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nTaito NESiCA\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5013 5242 5841 4566 4415 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n012345678901\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n00 00 00 00 00 00 50 13 \n52 42 58 41 45 66 44 15 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: of somebody else]
+with: Block 17: 00 00 01 2E 11 22 33 44 55 66 00 77 00 00 00 00 00 00
+text: none
+
+[aic: of another format]
+with: Block 17: 00 00 01 2E 11 22 33 44 55 66 01 78 00 00 00 00 00 00
+text: none
+
+[aic: with a last byte of 03]
+with: Block 0: 00 00 D5 72 76 F7 A0 82 5D 64 0E FE ED C6 A2 EE 54 52
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5952 0102 5426 6805 9984 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n036925814703\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n00 00 00 00 00 00 59 52 \n01 02 54 26 68 05 99 84 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with a last byte of 25]
+with: Block 0: 00 00 D8 82 55 06 F7 BF 80 31 99 DF E3 CB 53 23 82 1A
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5624 9412 7999 6201 1398 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n003692581470\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n01 01 01 01 01 01 56 24 \n94 12 79 99 62 01 13 98 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with a last byte of 4E]
+with: Block 0: 00 00 11 E7 51 54 88 97 73 A4 AA A8 45 3F 89 D7 53 5E
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5390 5076 8127 1630 5414 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n070369258147\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n02 02 02 02 02 02 53 90 \n50 76 81 27 16 30 54 14 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with a last byte of 77]
+with: Block 0: 00 00 EF 1F D9 87 37 2F F9 B7 0A 41 30 51 B8 21 33 35
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5062 2982 4341 2583 0160 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n047036925814\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n03 03 03 03 03 03 50 62 \n29 82 43 41 25 83 01 60 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with a last byte of 9A]
+with: Block 0: 00 00 5A 48 5C 91 7F 7D 66 82 ED 6E 37 0C D1 6C AA 52
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5735 6690 8679 0323 5784 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n014703692581\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n04 04 04 04 04 04 57 35 \n66 90 86 79 03 23 57 84 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with a last byte of BC]
+with: Block 0: 00 00 10 FF 58 1D D2 3E D7 81 F4 C8 A1 8D 8D E9 C7 50
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5407 3055 9978 8970 5244 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n081470369258\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n05 05 05 05 05 05 54 07 \n30 55 99 78 89 70 52 44 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with a last byte of D1]
+with: Block 0: 00 00 10 36 CA 01 9E 93 5A 3D 54 2C 24 49 74 16 52 92
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5176 6899 5017 2851 8220 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n058147036925\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n06 06 06 06 06 06 51 76 \n68 99 50 17 28 51 82 20 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with a last byte of F8]
+with: Block 0: 00 00 3D 66 77 28 D2 FF 60 15 C0 E7 4F A9 24 1B 98 FD
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5849 6113 3621 3605 2608 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n025814703692\nCRC check: Passed\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n07 07 07 07 07 07 58 49 \n61 13 36 21 36 05 26 08 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with a digit that is wrong]
+with: Block 0: 00 00 58 4D 56 0B E4 D0 28 B3 88 49 A0 24 14 6D CF AA
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n5013 5242 5841 4576 4415 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted serial number:\n012345678979\nCRC check: Invalid\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n00 00 00 00 00 00 50 13 \n52 42 58 41 45 76 44 15 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with a number that starts with 3]
+with: Block 0: 00 00 4E 16 49 C4 37 D5 30 9E 91 C4 36 DC 59 6D 3C AA
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n3013 5242 5841 4566 4415 \nBCD valid: Yes\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess code preamble wrong: expected 5, got 3\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n00 00 00 00 00 00 30 13 \n52 42 58 41 45 66 44 15 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: with something that is not a digit]
+with: Block 0: 00 00 4E 16 BF 38 D1 DA 03 77 79 C4 36 DC 59 6D 3C AA
+text: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n3013 5242 51241 4566 4415 \nBCD valid: No\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess code preamble wrong: expected 5, got 3\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n00 00 00 00 00 00 30 13 \n52 42 5C 41 45 66 44 15 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[aic: on another chip]
+with: Manufacture parameter: 00 F2 00 00 00 01 43 00
+text: none

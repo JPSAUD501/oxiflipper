@@ -8,14 +8,15 @@
 use core::mem::MaybeUninit;
 
 use oxiflipper_design::{
-    Action, Battery, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Light, Line, List, Mark, Meaning,
-    Moment, NamesRead, Needs, Pattern, Row, Signal, Status, Takes, Touch, Turn, View, leap,
+    Action, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Light, Line, List, Meaning, Moment, NamesRead,
+    Needs, Pattern, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
 use oxiflipper_protocol::oxi::Effect;
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
+    condition::Condition,
     favorites::Favorites,
     fingers::{Fingers, Later},
     guards::{ASKED, SETTLE, key_of},
@@ -60,15 +61,6 @@ const ACTED: u32 = 2_000;
 const REFUSED_FOR: u32 = 10_000;
 /// Under a question there may be work, and under that some more.
 const DEEPEST: usize = 4;
-
-/// What the device knows about itself.
-#[derive(Clone)]
-pub struct Condition {
-    pub time: Line,
-    /// From 0 to 100.
-    pub battery: u8,
-    pub charging: bool,
-}
 
 /// What the lock calls the person for, from less to more.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -227,20 +219,25 @@ pub struct Shell<A: App> {
 
 impl<A: App> Shell<A> {
     pub fn new(app: A, settings: Settings) -> Self {
-        let mut shell = Self::closed(app, settings);
+        Self::begun(app, settings, 0)
+    }
+
+    /// The same, by a clock that did not begin with the shell.
+    pub fn begun(app: A, settings: Settings, now: u32) -> Self {
+        let mut shell = Self::closed(app, settings, now);
         shell.first_look();
         shell
     }
 
-    /// The same where there is no room on the stack for one that is moved to its place.
+    /// [`Shell::new`] where there is no room on the stack for one that is moved to its place.
     pub fn new_in(place: &mut MaybeUninit<Self>, app: A, settings: Settings) -> &mut Self {
-        let shell = place.write(Self::closed(app, settings));
+        let shell = place.write(Self::closed(app, settings, 0));
         shell.first_look();
         shell
     }
 
     #[inline]
-    fn closed(app: A, settings: Settings) -> Self {
+    fn closed(app: A, settings: Settings, now: u32) -> Self {
         Self {
             app,
             settings,
@@ -250,13 +247,13 @@ impl<A: App> Shell<A> {
             has: Has::default(),
             scene: None,
             fingers: Fingers::new(),
-            now: 0,
-            changed: 0,
-            began: 0,
-            used: 0,
-            lit: Some(0),
+            now,
+            changed: now,
+            began: now,
+            used: now,
+            lit: Some(now),
             tapped: None,
-            named: 0,
+            named: now,
             allowed: None,
             sends_with_arrows: false,
             pending: None,
@@ -273,11 +270,11 @@ impl<A: App> Shell<A> {
             once: None,
             started: None,
             is_unseen: false,
-            called: (Call::Nothing, 0),
+            called: (Call::Nothing, now),
             sent: None,
             names_read: NamesRead::NONE,
             shown: None,
-            drawn: 0,
+            drawn: now,
             marked: ([false; 6], None),
             is_stale: true,
             is_new: false,
@@ -1624,14 +1621,6 @@ impl Does {
 /// What this touch does on the picture. OK may do two things there.
 fn meaning_of(shown: &Frame, touch: Touch) -> Option<Meaning> {
     shown.held().filter(|_| touch == Touch::Hold(Key::Ok)).or(shown.meaning(key_of(touch)))
-}
-
-impl Condition {
-    pub fn status(&self, settings: &Settings) -> Status<'_> {
-        let marks: &[Mark] = if settings.sound == Some(false) { &[Mark::Silent] } else { &[] };
-        let battery = Battery { charge: Some(self.battery), is_charging: self.charging, ..Battery::default() };
-        Status { time: self.time.as_str(), battery, marks, ..Status::default() }
-    }
 }
 
 #[cfg(test)]

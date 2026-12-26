@@ -3,7 +3,7 @@
 use std::any::Any;
 
 use oxiflipper_design::{Touch, View};
-use oxiflipper_kit::{Answer, App, Change, Language, Rights, Stroke, With};
+use oxiflipper_kit::{Answer, App, Change, Language, News, Rights, Stroke, With};
 
 /// An app that is open, whichever it is. Without it the shell and the host would be built once more for each app, which
 /// was most of the work of every program that goes through all of them. What each of these is for is said at [`App`].
@@ -20,6 +20,7 @@ pub trait Opened: Any {
     fn wake(&mut self, with: &mut With<'_>) -> Change;
     fn samples(&mut self, into: &mut [i16], with: &mut With<'_>) -> usize;
     fn strokes(&mut self, from: u32, into: &mut [Stroke], with: &mut With<'_>) -> usize;
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change;
     fn clock_set(&mut self, with: &mut With<'_>) -> Change;
     fn pause(&mut self, with: &mut With<'_>);
     fn leave(&mut self, with: &mut With<'_>);
@@ -69,6 +70,10 @@ impl<A: App + 'static> Opened for A {
 
     fn strokes(&mut self, from: u32, into: &mut [Stroke], with: &mut With<'_>) -> usize {
         App::strokes(self, from, into, with)
+    }
+
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
+        App::news(self, news, with)
     }
 
     fn clock_set(&mut self, with: &mut With<'_>) -> Change {
