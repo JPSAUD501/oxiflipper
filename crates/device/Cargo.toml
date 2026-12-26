@@ -1,0 +1,22 @@
+[package]
+name = "oxiflipper-device"
+description = "What programs on a cable or on a phone ask of the device and of its files, in commands and in the old messages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-console.workspace = true
+oxiflipper-link.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-storage.workspace = true
+
+[dev-dependencies]
+oxiflipper-client.workspace = true
+oxiflipper-golden.workspace = true
+prost = "0.14.6"
+
+[lints]
+workspace = true

@@ -3,6 +3,9 @@
 use core::convert::Infallible;
 use core::future::Future;
 
+pub use oxiflipper_edges::Hold;
+/// A key, as whoever pulls the wire sees it.
+pub use oxiflipper_edges::Key as Answering;
 use oxiflipper_signal::Pulse;
 
 use crate::{Ear, Late, Permit};
@@ -38,16 +41,4 @@ pub struct Pull {
     pub look: Option<u32>,
     /// For how long nothing happens after that.
     pub rest: u32,
-}
-
-/// A key, as whoever pulls the wire sees it.
-pub trait Answering {
-    /// For how long to pull the wire too when somebody pulls it the next time, in microseconds.
-    fn answer(&self) -> Option<u32>;
-
-    /// The wire is high again after it was low for this long. Gives how long to wait then, and for how long to pull it.
-    fn rose(&mut self, low: u32) -> Option<(u32, u32)>;
-
-    /// Whether the next answer has to be there within 2 us, and not 15.
-    fn is_fast(&self) -> bool;
 }

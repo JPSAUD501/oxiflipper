@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-felica"
+description = "FeliCa cards: reading and being a Lite or a Standard, proving who wrote, and their part of a card file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-nfc = { path = "../nfc" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

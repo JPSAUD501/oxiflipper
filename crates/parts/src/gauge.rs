@@ -10,8 +10,25 @@ pub const NUMBER: u16 = 0x0220;
 
 /// Where an order goes, and where its state is read.
 pub const CONTROL: u8 = 0x00;
+/// How warm it is, in tenths of a kelvin.
+pub const TEMPERATURE: u8 = 0x06;
+/// In millivolts.
+pub const VOLTAGE: u8 = 0x08;
+/// [`Flags`].
+pub const FLAGS: u8 = 0x0a;
+/// What goes in, in milliamperes, or what goes out when it is below zero.
+pub const CURRENT: u8 = 0x0c;
+/// What is left, and what fits today, in milliampere-hours.
+pub const LEFT: u8 = 0x10;
+pub const FITS: u8 = 0x12;
+/// The minutes until it is empty, and until it is full. [`NEVER`] while it goes the other way.
+pub const UNTIL_EMPTY: u8 = 0x16;
+pub const UNTIL_FULL: u8 = 0x18;
+pub const NEVER: u16 = u16::MAX;
 /// How full the battery is, in percent.
 pub const CHARGE: u8 = 0x2c;
+/// How much of what fitted when it was new still does, in percent.
+pub const HEALTH: u8 = 0x2e;
 /// An [`Operation`].
 pub const OPERATION: u8 = 0x3a;
 /// The address of what to read or write in its memory.
@@ -59,6 +76,27 @@ impl Operation {
     pub const fn is_updating(self) -> bool {
         self.0 & (1 << 10) != 0
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Flags(pub u16);
+
+impl Flags {
+    /// So little is left that the device should turn itself off.
+    pub const fn is_empty(self) -> bool {
+        self.0 & 1 << 1 != 0
+    }
+
+    pub const fn has_battery(self) -> bool {
+        self.0 & 1 << 3 != 0
+    }
+}
+
+/// Tenths of a degree Celsius, from what [`TEMPERATURE`] says.
+pub const fn celsius(kelvin: u16) -> i16 {
+    /// 273.1, as upstream has it.
+    const FREEZING: i32 = 2731;
+    (kelvin as i32 - FREEZING) as i16
 }
 
 /// Whether it goes by the first of the batteries it can know, from what [`CONTROL`] says.

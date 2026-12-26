@@ -1,0 +1,97 @@
+# Rubik's Cube Scrambler: what is in 20000 scrambles, and which face comes after two.
+# Made by tools/codes/dice.py, from Momentum-Apps 85b0cdb.
+
+[scramble]
+moves: 20
+turns: ' 2 none
+first: U2 R' L' D' R' U F2 R L F2 R2 B' L F2 U R' F2 L D2 U'
+
+[after B D]
+next: F L R U
+
+[after B F]
+next: D L R U
+
+[after B L]
+next: D F R U
+
+[after B R]
+next: D F L U
+
+[after B U]
+next: D F L R
+
+[after D B]
+next: F L R U
+
+[after D F]
+next: B L R U
+
+[after D L]
+next: B F R U
+
+[after D R]
+next: B F L U
+
+[after D U]
+next: B F L R
+
+[after F B]
+next: D L R U
+
+[after F D]
+next: B L R U
+
+[after F L]
+next: B D R U
+
+[after F R]
+next: B D L U
+
+[after F U]
+next: B D L R
+
+[after L B]
+next: D F R U
+
+[after L D]
+next: B F R U
+
+[after L F]
+next: B D R U
+
+[after L R]
+next: B D F U
+
+[after L U]
+next: B D F R
+
+[after R B]
+next: D F L U
+
+[after R D]
+next: B F L U
+
+[after R F]
+next: B D L U
+
+[after R L]
+next: B D F U
+
+[after R U]
+next: B D F L
+
+[after U B]
+next: D F L R
+
+[after U D]
+next: B F L R
+
+[after U F]
+next: B D L R
+
+[after U L]
+next: B D F R
+
+[after U R]
+next: B D F L

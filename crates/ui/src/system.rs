@@ -109,6 +109,16 @@ enum Left<R: Registry, M: Memory> {
     Away(<R::Here<M> as Seats<R, M>>::Away),
 }
 
+/// What the card is in the way of, in the area of this place.
+struct Stood {
+    place: Place,
+    stand: Stand,
+    /// The card that was in as the last work of its screen began.
+    began_with: Option<u32>,
+    /// The card that can be read since then, while something else was over the area.
+    is_back: Option<u32>,
+}
+
 /// Where the person is in the areas of the device.
 ///
 /// An area that opens comes over the one before, which is still there on the way back. The device makes room for it by
@@ -132,8 +142,8 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     card: Option<SdCard>,
     /// The card that was in as the last work of a screen began.
     began_with: Option<u32>,
-    /// What the card is in the way of, and the area whose screen that is.
-    stand: Option<(Place, Stand)>,
+    /// One for each area that is open. That of one which is closed counts for nothing.
+    stood: [Option<Stood>; OPEN + 1],
     lacks: Option<u64>,
     /// The last number that a work of a screen got.
     last: u32,
@@ -174,8 +184,9 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
             }
         });
         Stand::scenes(&mut |words, card, stand| {
-            let stand = Some((Place::default(), stand));
-            give(words, Self { card: Some(card), stand, ..Self::default() }.ready());
+            let mut system = Self { card: Some(card), ..Self::default() };
+            system.stands(stand);
+            give(words, system.ready());
         });
     }
 
@@ -199,7 +210,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             loading: None,
             card: None,
             began_with: None,
-            stand: None,
+            stood: [const { None }; _],
             lacks: None,
             last: 0,
             apart: [const { None }; 3],
@@ -313,12 +324,24 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
 
     /// What stands in for the screen that is on.
     fn stand(&self) -> Option<&Stand> {
-        self.stand.as_ref().filter(|(place, _)| *place == self.place()).map(|(_, stand)| stand)
+        let here = self.place();
+        self.stood[here.index()].as_ref().filter(|stood| stood.place == here).map(|stood| &stood.stand)
     }
 
-    fn stand_mut(&mut self) -> Option<&mut Stand> {
+    fn stood_mut(&mut self) -> Option<&mut Stood> {
         let here = self.place();
-        self.stand.as_mut().filter(|(place, _)| *place == here).map(|(_, stand)| stand)
+        self.stood[here.index()].as_mut().filter(|stood| stood.place == here)
+    }
+
+    /// This comes over the screen that is on.
+    fn stands(&mut self, stand: Stand) {
+        let place = self.place();
+        self.stood[place.index()] = Some(Stood { place, stand, began_with: self.began_with, is_back: None });
+    }
+
+    /// And goes again.
+    fn stands_no_more(&mut self) {
+        self.stood[self.place().index()] = None;
     }
 
     /// The screen that is on may want another work now, and whoever asks after this hears of it.
@@ -389,24 +412,37 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         if !self.has_code(|| Some(Came::of(with)), device) {
             return Change::Returned;
         }
-        let Some(stand) = self.stand_mut() else {
+        let Some(stood) = self.stood_mut() else {
             let step = self.on_top(device, |top, around| top.returned(with, around));
             return self.follow_here(step, device);
         };
         match with {
             Returned::NotOpened(code) => {
-                stand.refuse(code);
+                stood.stand.refuse(code);
                 Change::Moved
             }
             // What was in the way is gone.
             Returned::Answer(Answer::Deleted | Answer::Trashed(_)) => self.go_on(device),
-            Returned::Left | Returned::Answer(_) => Change::Returned,
+            Returned::Left | Returned::Answer(_) => match stood.is_back.take() {
+                Some(serial) => self.can_read(serial, device),
+                None => Change::Returned,
+            },
+        }
+    }
+
+    /// The card that the area waited for is there.
+    fn can_read(&mut self, serial: u32, device: &mut Device<'_>) -> Change {
+        let began_with = self.stood_mut().and_then(|stood| stood.began_with);
+        if began_with.is_some_and(|before| before != serial) {
+            self.begin_on_another(device)
+        } else {
+            self.go_on(device)
         }
     }
 
     /// The card is not in the way any more. What reads begins again by itself, and what writes waits for a key.
     fn go_on(&mut self, device: &mut Device<'_>) -> Change {
-        self.stand = None;
+        self.stands_no_more();
         self.renew();
         let is_let = self.top().work().is_none_or(|work| !needs_permit(&work));
         if is_let { Change::Returned } else { self.stop_under(device) }
@@ -433,7 +469,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         if here.screens_mut().open(To::Screen(At::START), with).is_none() {
             return self.go_on(device);
         }
-        self.stand = None;
+        self.stands_no_more();
         self.put((place.at, false), here, self.is_asked)
     }
 
@@ -636,7 +672,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                     *bytes = bytes.or(self.lacks);
                 }
                 self.lacks = None;
-                self.stand = Some((self.place(), Stand::new(trouble, self.began_with.is_some())));
+                self.stands(Stand::new(trouble, self.began_with.is_some()));
                 Change::Opened
             }
             Step::Go(_) => {
@@ -705,7 +741,8 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         self.folded.fill_with(|| None);
         self.chain = [None; OPEN + FOLDED];
         self.is_asked = false;
-        (self.stand, self.loading) = (None, None);
+        self.stood = [const { None }; _];
+        self.loading = None;
     }
 
     /// The code is there, or is asked for once more.
@@ -795,13 +832,13 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             return self.done(change, device);
         }
         let card = self.card;
-        let change = if let Some(stand) = self.stand_mut() {
-            match stand.touch(touch, is_ok, card, R::CARDS) {
+        let change = if let Some(stood) = self.stood_mut() {
+            match stood.stand.touch(touch, is_ok, card, R::CARDS) {
                 Next::Here(change) => change,
                 Next::Leaves => return self.stop(device),
                 Next::Goes(route) => self.follow(Step::Go(route), device),
                 Next::Again => {
-                    self.stand = None;
+                    self.stands_no_more();
                     let step = self.on_top(device, |top, with| top.again(with));
                     self.follow_here(step, device)
                 }
@@ -826,7 +863,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         let change = if self.loading.is_some() {
             self.touch_loading(Touch::Press(Key::Back), false, device)
         } else if self.stand().is_some() {
-            self.stand = None;
+            self.stands_no_more();
             if self.top().work().is_some() { self.stop_under(device) } else { Change::Returned }
         } else {
             let step = self.on_top(device, |top, with| top.stop(with));
@@ -939,22 +976,21 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
                 step = own;
             }
         }
-        let began_with = self.began_with;
-        let change = if let Some(stand) = self.stand_mut() {
-            let is_other = stand.hear(before, card);
-            match card {
-                SdCard::Ready { serial, .. } if stand.trouble.problem == CardProblem::Unusable => {
-                    if began_with.is_some_and(|before| before != serial) {
-                        self.begin_on_another(device)
-                    } else {
-                        self.go_on(device)
-                    }
-                }
-                _ if is_other => Change::Opened,
-                _ => Change::Stay,
-            }
-        } else {
-            self.follow_here(step, device)
+        let mut is_other = false;
+        for stood in self.stood.iter_mut().flatten() {
+            let is_another = stood.stand.hear(before, card);
+            stood.is_back = match card {
+                SdCard::Ready { serial, .. } if stood.stand.trouble.problem == CardProblem::Unusable => Some(serial),
+                _ => None,
+            };
+            is_other |= is_another && stood.place == on;
+        }
+        // The ones below hear of it when the person comes back to them.
+        let change = match self.stood_mut().map(|stood| stood.is_back.take()) {
+            None => self.follow_here(step, device),
+            Some(Some(serial)) => self.can_read(serial, device),
+            Some(None) if is_other => Change::Opened,
+            Some(None) => Change::Stay,
         };
         self.done(change, device)
     }

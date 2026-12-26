@@ -16,3 +16,131 @@ asked: beacon every 1600 to 1840, channels 7, address 665544332211 of type 0, po
 [10240 10240 25 01]
 asked: beacon says 01
 asked: beacon every 16384 to 16384, channels 7, address 665544332211 of type 0, power 19
+
+[50 150 0 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 00
+
+[50 150 1 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 01
+
+[50 150 2 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 02
+
+[50 150 3 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 03
+
+[50 150 4 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 04
+
+[50 150 5 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 05
+
+[50 150 6 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 06
+
+[50 150 7 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 07
+
+[50 150 8 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 08
+
+[50 150 9 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 09
+
+[50 150 10 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 0A
+
+[50 150 11 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 0B
+
+[50 150 12 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 0C
+
+[50 150 13 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 0D
+
+[50 150 14 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 0E
+
+[50 150 15 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 0F
+
+[50 150 16 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 10
+
+[50 150 17 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 11
+
+[50 150 18 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 12
+
+[50 150 19 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 13
+
+[50 150 20 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 14
+
+[50 150 21 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 15
+
+[50 150 22 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 16
+
+[50 150 23 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 17
+
+[50 150 24 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 18
+
+[50 150 25 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 19
+
+[50 150 26 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 1A
+
+[50 150 27 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 1B
+
+[50 150 28 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 1C
+
+[50 150 29 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 1D
+
+[50 150 30 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 1E
+
+[50 150 31 01]
+asked: beacon says 01
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 1F

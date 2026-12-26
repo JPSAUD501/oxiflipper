@@ -1,0 +1,14 @@
+[package]
+name = "oxiflipper-flipper-http"
+description = "What a Wi-Fi board with FlipperHTTP and a Flipper say to each other, and the files that the apps for it share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+
+[lints]
+workspace = true

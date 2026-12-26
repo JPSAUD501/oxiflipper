@@ -49,7 +49,7 @@ pub use card::{
     with_image,
 };
 pub use clock::Clock;
-pub use contact::{Answering, Contact};
+pub use contact::{Answering, Contact, Hold};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
 pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};

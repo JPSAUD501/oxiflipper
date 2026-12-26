@@ -1,0 +1,11 @@
+# The FM Transmitter. tools/codes/chips/fmtx.c says what is in the lines.
+# Made by tools/codes/chips/record.py, from Momentum-Apps 85b0cdb.
+
+[region Europe]
+khz: 87500 108000 100
+
+[region USA]
+khz: 88000 108000 200
+
+[region Japan]
+khz: 76000 95000 100
