@@ -19,8 +19,8 @@ from built import complaint
 
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
 # What firmware/examples/trial/report.rs has in the memory.
-MARK = b"oxi trial report"
-STATE, CHECK, CHECKS = struct.Struct("<III"), struct.Struct("<56sII"), 64
+MARK, PICTURES = b"oxi trial report", b"oxi trial images"
+STATE, CHECK = struct.Struct("<III"), struct.Struct("<56sII")
 PATIENCE = 60
 """For how many seconds here a program may find nothing new."""
 
@@ -32,6 +32,8 @@ class NoEmulator(Exception):
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
     `given` are options of its `run`. `flash` is what the chip had before, from `off`, and `parts` are options of QEMU.
+    `card` is the image of a card, which keeps what is written to it. `keys` is what the chip has in its secure store, as
+    the emulator writes it.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
@@ -44,6 +46,8 @@ class Trial:
         counts: bool = True,
         flash: bytes | None = None,
         parts: tuple[str, ...] = (),
+        card: Path | None = None,
+        keys: str | None = None,
     ):
         if why := complaint(emulator):
             raise NoEmulator(why)
@@ -53,13 +57,19 @@ class Trial:
         self.emulator = emulator
         self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
+        self.device.mkdir(parents=True)
         if flash is not None:
-            self.device.mkdir(parents=True)
             (self.device / "flash.img").write_bytes(flash)
+        if card:
+            (self.device / "sd.img").symlink_to(card.absolute())
+        if keys:
+            (self.device / "enclave.keys").write_text(keys)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
+        if not card:
+            call.append("--no-sd")
         if counts:
             parts = "-icount", "shift=4,sleep=off", *parts
         if parts:
@@ -167,6 +177,34 @@ def tell(what: str, got: object, wanted: object) -> bool:
     return got == wanted
 
 
+def follow(trial: Trial, play: Iterator[tuple[str, object, object] | None] = iter(())) -> tuple[int, int]:
+    """Says each thing that the program finds, until its end. It gives what a script ends with, and how many pictures the
+    program kept."""
+    shown, moved, is_right = 0, time.monotonic(), True
+    while time.monotonic() < moved + PATIENCE:
+        time.sleep(0.2)
+        if known := next(play, None):
+            is_right &= tell(*known)
+        memory = trial.after(MARK)
+        if memory is None:
+            continue
+        is_over, count, pictures = STATE.unpack_from(memory)
+        for at in range(shown, count):
+            what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
+            is_right &= tell(what.rstrip(bytes(1)).decode(), got, wanted)
+        if count > shown:
+            shown, moved = count, time.monotonic()
+        if is_over:
+            for known in play:
+                is_right &= tell(*known) if known else True
+                if time.monotonic() > moved + PATIENCE:
+                    print("The other side did not get to its end.", file=sys.stderr)
+                    return 1, pictures
+            return 0 if is_right else 1, pictures
+    print("It did not get to its end.", trial.fault(), file=sys.stderr)
+    return 1 if shown else 4, 0
+
+
 def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None) -> int:
     """Runs the program that the arguments name, and says each thing that it finds.
 
@@ -178,40 +216,16 @@ def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object
     parser.add_argument("--pictures", type=Path)
     given = parser.parse_args()
 
-    shown, moved, is_right = 0, time.monotonic(), True
     try:
         with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
-            play = others(trial) if others else iter(())
-            while time.monotonic() < moved + PATIENCE:
-                time.sleep(0.2)
-                if known := next(play, None):
-                    is_right &= tell(*known)
-                memory = trial.after(MARK)
-                if memory is None:
-                    continue
-                is_over, count, pictures = STATE.unpack_from(memory)
-                for at in range(shown, count):
-                    what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
-                    is_right &= tell(what.rstrip(bytes(1)).decode(), got, wanted)
-                if count > shown:
-                    shown, moved = count, time.monotonic()
-                if is_over:
-                    for known in play:
-                        is_right &= tell(*known) if known else True
-                        if time.monotonic() > moved + PATIENCE:
-                            print("The other side did not get to its end.", file=sys.stderr)
-                            return 1
-                    break
-            else:
-                print("It did not get to its end.", trial.fault(), file=sys.stderr)
-                return 1 if shown else 4
+            code, count = follow(trial, others(trial) if others else iter(()))
+            pictures = trial.after(PICTURES) if given.pictures and count else None
     except NoEmulator as failure:
         print(failure, file=sys.stderr)
         return 4
 
-    if given.pictures:
+    if pictures:
         given.pictures.mkdir(parents=True, exist_ok=True)
-        start = STATE.size + CHECKS * CHECK.size
-        for at in range(pictures):
-            (given.pictures / f"{at}.pbm").write_bytes(picture(memory[start + at * 1024 :][:1024]))
-    return 0 if is_right else 1
+        for at in range(count):
+            (given.pictures / f"{at}.pbm").write_bytes(picture(pictures[at * 1024 :][:1024]))
+    return code

@@ -2531,6 +2531,7 @@ dependencies = [
  "oxiflipper-calls",
  "oxiflipper-counter",
  "oxiflipper-design",
+ "oxiflipper-hash",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
  "oxiflipper-tetris",

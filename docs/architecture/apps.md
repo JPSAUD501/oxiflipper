@@ -97,7 +97,9 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 **There are two kinds of random numbers.** `With::random` is for games: the same start gives the same game, which is what a test wants. `Device::random_bytes` is for keys and passwords, comes from the chip, and can fail, and then the app makes no key and says so. `stage` gives it what the test says.
 
-**An app locks what it saves with `Device::own_key`.** It is 32 bytes that this app gets on this device and nobody else, so whoever takes the card reads nothing. The app does the rest itself, with this key or with one that it made from a password: `aes`, `cbc`, `ctr` and `aes-gcm` are plain Rust and run in the app, so the kit does not repeat them. What also has to show that nobody changed it takes `aes-gcm`, with a nonce from `random_bytes` each time.
+**An app locks what it saves with `Device::own_key`.** It is 32 bytes that this app gets on this device and nobody else, so whoever takes the card reads nothing. The app does the rest itself, with this key or with one that it made from a password: `aes`, `cbc`, `ctr` and `aes-gcm` are plain Rust and run in the app, so the kit does not repeat them. What also has to show that nobody changed it takes `aes-gcm`, with a nonce from `random_bytes` each time. It wipes the key after use.
+
+**It keeps a `KeyMark` beside what it locked, and looks at that first.** When the person deletes everything on the device there is another key, and nothing that was locked opens again. Without the mark that would look like a wrong password or a broken file. `OtherKey::message` is what to tell the person. An update keeps the key when the person says that it is one, and [what the key protects from](sandbox.md#the-key-of-an-app) is on the page of the sandbox.
 
 **A key inside the chip is only for files that exist.** Momentum's TOTP made one in the secure store and locked its codes with it, and `Device::use_slot` opens those without anybody reading the key. No app makes such a key, because it can never be undone, and none uses or checks those that came with the device.
 

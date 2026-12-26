@@ -40,7 +40,7 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 - **A piece that lost its power raises an interrupt that cannot be masked** when it is read. Embassy's driver of the flash has the one handler for it, and hands an error to whoever reads through that driver. So nothing reads these pages in another way, and for the store it is a place without a value.
 - **A value that cannot be used is left out alone.** The log says which one, that area starts as if the person had never set anything there, and the others are as they were.
 - **Another firmware takes them.** Momentum fills all of its 860 KB, and whoever comes back from it finds an empty store, or one from before if its pages were not written. Then the copy of the settings on the card is what brings them back.
-- **What lies there is not locked.** The passcode, the pairings of phones and the secrets of paired programs are there as plain bytes. Whoever opens the device, or reads its flash over the pins for debugging or with ST's bootloader, has all of them. The lock keeps out someone who picks the device up, and not someone who takes it to a computer.
+- **What lies there is not locked.** The passcode, the pairings of phones, the secrets of paired programs and the one that [the keys of the apps](sandbox.md#the-key-of-an-app) come from are there as plain bytes. Whoever opens the device, or reads its flash over the pins for debugging or with ST's bootloader, has all of them. The lock keeps out someone who picks the device up, and not someone who takes it to a computer.
 
 ## The updater
 
