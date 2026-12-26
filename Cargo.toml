@@ -90,9 +90,23 @@ unused_must_use = "deny"
 undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"
 
-# The tests draw thousands of pictures. This way they take a fifth of the time, and still check what they assert.
+# The tests draw thousands of pictures, so they need some of it, and still check what they assert. With 2 they take twice as
+# long to build and hardly less to run.
 [profile.dev]
+opt-level = 1
+# Enough to say where a panic came from.
+debug = "line-tables-only"
+
+# It cuts the power at each of thousands of writes.
+[profile.dev.package.oxiflipper-update]
 opt-level = 2
+
+# These two mostly wait for a link, and are the slowest to build: they bring libraries that are made of generics.
+[profile.dev.package.oxiflipper-client]
+opt-level = 0
+
+[profile.dev.package.oxiflipper-oxi]
+opt-level = 0
 
 # Size decides what fits beside the radio stack.
 [profile.release]
