@@ -2,15 +2,17 @@
 
 use core::future::Future;
 
-use embassy_futures::yield_now;
+use embassy_futures::{join::join, yield_now};
 use oxiflipper_hash::Sha256;
 
 use crate::file::origin;
 use crate::{Build, HEADER, Listed, Mover, NotAMove, Version};
 
-/// How much is read and hashed before everything else gets a turn, in bytes. To hash it takes 50,000 instructions, which
-/// is 0.8 ms or a little more.
+/// How much is hashed before everything else gets a turn, in bytes. MEASURED
 const PIECE: usize = 512;
+
+/// How much is read at once, in bytes, while what came before is hashed.
+const AT_ONCE: usize = 4096;
 
 /// Where the file comes from. This is all that loading asks of a card.
 pub trait Bytes {
@@ -39,7 +41,7 @@ pub enum Refusal<E> {
 }
 
 /// Reads a module to where it will run. Every byte is right when this is `Ok`, and until then none of it may run.
-/// It gives way after each [`PIECE`], also when the file never makes it wait, and can be dropped there.
+/// It gives way after each 512 bytes, also when the file never makes it wait, and can be dropped there.
 ///
 /// `into` has [`Listed::room`] bytes, and `base` is the address of the first of them.
 pub async fn read<B: Bytes>(
@@ -100,19 +102,29 @@ impl<E> From<Unfilled<E>> for Refusal<E> {
     }
 }
 
-/// Reads this many bytes, and adds them to the hash. It gives way after each [`PIECE`].
+/// Reads this many bytes, and adds them to the hash. What came is hashed while the next bytes come. It gives way after
+/// each [`PIECE`].
 pub async fn fill<B: Bytes>(file: &mut B, into: &mut [u8], hash: &mut Sha256) -> Result<(), Unfilled<B::Error>> {
-    let mut done = 0;
-    while done < into.len() {
-        let end = into.len().min(done + PIECE);
-        let piece = &mut into[done..end];
-        let count = file.read(piece).await.map_err(Unfilled::Unread)?;
-        if count == 0 {
+    let (mut hashed, mut here) = (0, 0);
+    while hashed < into.len() {
+        let (before, next) = into.split_at_mut(here);
+        let is_last = next.is_empty();
+        let end = next.len().min(AT_ONCE);
+        let more = async { if is_last { Ok(0) } else { file.read(&mut next[..end]).await } };
+        let (count, ()) = join(more, add(hash, &before[hashed..])).await;
+        let count = count.map_err(Unfilled::Unread)?;
+        if count == 0 && !is_last {
             return Err(Unfilled::Cut);
         }
-        hash.update(&piece[..count]);
-        done += count;
-        yield_now().await;
+        (hashed, here) = (here, here + count);
     }
     Ok(())
+}
+
+/// It gives way after each [`PIECE`].
+pub(crate) async fn add(hash: &mut Sha256, bytes: &[u8]) {
+    for piece in bytes.chunks(PIECE) {
+        hash.update(piece);
+        yield_now().await;
+    }
 }
