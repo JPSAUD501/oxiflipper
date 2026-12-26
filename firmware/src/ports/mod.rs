@@ -8,6 +8,7 @@ pub mod battery;
 pub mod beacons;
 pub mod cipher;
 pub mod clock;
+pub mod coil;
 pub mod contact;
 pub mod ear;
 pub mod emitter;

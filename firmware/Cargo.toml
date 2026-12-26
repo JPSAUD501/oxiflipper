@@ -71,6 +71,7 @@ oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-qrcode = { path = "../apps/qrcode" }
+oxiflipper-rfid = { path = "../protocols/rfid" }
 oxiflipper-slix = { path = "../protocols/slix" }
 oxiflipper-st25tb = { path = "../protocols/st25tb" }
 oxiflipper-tetris = { path = "../apps/tetris" }

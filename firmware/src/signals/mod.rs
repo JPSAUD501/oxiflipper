@@ -10,13 +10,14 @@
 //!
 //! What this rests on, and what the first test on a device has to show, is in docs/architecture/signals.md.
 
-#![expect(dead_code, unused_imports, reason = "no service sends or hears yet")]
+#![expect(dead_code, reason = "no service sends or hears yet")]
+#![allow(unused_imports, reason = "an example takes only the drivers that it tries")]
 
 use core::{cell::Cell, mem, sync::atomic::AtomicU32, task::Context};
 
 use embassy_stm32::{
     Peri, PeripheralType,
-    dma::{Channel, Request, Transfer, TransferOptions},
+    dma::{Channel, Request, Transfer, TransferOptions, word::Word},
     gpio::{Flex, Level, Pin, Speed},
     pac::common::{RW, Reg},
     peripherals::{DMA2_CH1, DMA2_CH2, PA2},
@@ -39,11 +40,12 @@ mod wave;
 
 pub use comparator::{Comparator, Ear, Listener};
 pub use player::Stopped;
+pub(crate) use player::now;
 pub use recorder::Recorder;
 
 /// The memory that DMA goes round in, one ring for each channel, as large as the job needs. What a ring holds is how long
 /// nobody has to come: with infrared, 512 places last for seconds, and with a card that turns the phase of its field,
-/// which needs one every 16 us, 1024 last for 16 ms.
+/// which needs one every 16 us, 1024 with two in each last for 32 ms.
 ///
 /// The memory itself is there for ever, also when a driver is forgotten and DMA goes on. The lifetime says who has it.
 pub struct Rings<'b> {
@@ -57,7 +59,7 @@ impl Rings<'static> {
         const {
             assert!(LENGTH.is_multiple_of(2), "DMA says when it is halfway");
             assert!(LENGTH >= 64, "a look takes 32 of them");
-            assert!(LENGTH <= u16::MAX as usize, "DMA counts no further");
+            assert!(LENGTH <= u16::MAX as usize / 2, "DMA counts no further");
         }
         let [first, second] = memory;
         Self { first, second }
@@ -145,15 +147,15 @@ pub(crate) fn wake_after(cx: &Context<'_>, time: Duration) {
 /// # Safety
 ///
 /// Only for whoever has the memory, which has to be there for as long as DMA goes on, and for a register that is written
-/// in this way.
-unsafe fn write<'b>(
+/// in this way. An `A` is an atomic `W`.
+unsafe fn write<'b, A, W: Word>(
     mut channel: Channel<'b>,
     request: Request,
-    from: &'b [AtomicU32],
+    from: &'b [A],
     to: Reg<u32, RW>,
     options: TransferOptions,
 ) -> Transfer<'b> {
-    let from: *const [u32] = core::ptr::slice_from_raw_parts(from.as_ptr().cast(), from.len());
+    let from: *const [W] = core::ptr::slice_from_raw_parts(from.as_ptr().cast(), from.len());
     // SAFETY: the caller sees to it. The transfer has the channel itself and no reference to the variable, which ends here.
     unsafe {
         let transfer = channel.write_raw(request, from, to.as_ptr(), options);

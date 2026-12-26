@@ -110,7 +110,7 @@ impl<'b> Host<'b> {
         let (let_go, look) = unsafe {
             let (set, pins) = (pac::GPIOB.bsrr().as_ptr().cast(), pac::GPIOB.idr().as_ptr().cast());
             (
-                write(Channel::new(first, Interrupts), let_go, high, Reg::from_ptr(set), options),
+                write::<_, u32>(Channel::new(first, Interrupts), let_go, high, Reg::from_ptr(set), options),
                 read(Channel::new(second, Interrupts), look, Reg::from_ptr(pins), seen, options),
             )
         };

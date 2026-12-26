@@ -56,6 +56,12 @@ impl Queue {
         Some(place as usize)
     }
 
+    /// Where the time of the entry is that comes after those, which is the one that the timer has now. None is there when it
+    /// has the entry at rest.
+    pub const fn out(&self) -> Option<usize> {
+        if self.over < self.written { Some((self.over % self.length) as usize) } else { None }
+    }
+
     pub const fn is_empty(&self) -> bool {
         self.written == 0
     }

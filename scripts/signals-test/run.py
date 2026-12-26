@@ -38,7 +38,9 @@ BEATS = 64
 LONG = 150
 """How many milliseconds a key is held to count beside the longest page. Who looks at the keys waits 60 for that one."""
 AHEAD = 40, 50
-"""How many milliseconds of a signal the light has at least while it asks for more, and how many it wants at most."""
+"""How many milliseconds of a signal whoever sends has at least while it asks for more, and how many it wants at most."""
+A_READER = 200
+"""How many milliseconds pass until the example surely knows that a reader came or went."""
 
 NOT_AS_UPSTREAM = {
     # It ends 525 us after its last mark, which is one bit too many for NEC. In the air that space goes on, and what is left
@@ -195,14 +197,15 @@ class Signals(Trial):
                 return report
             time.sleep(0.01)
         self.check()
-        raise Stuck(f"{what} did not come")
+        last = Report(self.after(MARK))
+        raise Stuck(f"{what} did not come, by {last.words}, after {last.said(max(0, last.said_length - 200))!r}")
 
     def check(self) -> None:
         if fault := self.fault():
             raise Stuck(f"the program stopped: {fault}")
 
     def touch(self, key: str, millis: int = 30) -> None:
-        self.ask(f"sendkey {'ret' if key == 'ok' else key} {millis}")
+        self.ask(f"sendkey {({'ok': 'ret', 'back': 'backspace'}).get(key, key)} {millis}")
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
@@ -219,22 +222,30 @@ class Signals(Trial):
         self.tell("all is at rest after it", not said, "; ".join(said))
         self.pass_time(50)
 
-    def ok(self, extra: str = "") -> tuple[Report, str]:
+    def ok(self) -> tuple[Report, str]:
         """Has the example send, or whatever else it does with OK, and gives what it said."""
         before = self.report()
+        now, said = self.step()
+        self.tell_load(before, now)
+        return now, said
+
+    def step(self, key: str = "ok") -> tuple[Report, str]:
+        """The same with any key, and with no word about the load."""
+        before = self.report()
+        end = before.millis + 1000 * PATIENCE
         self.trace_starts = self.trace.stat().st_size
-        self.touch("ok", LONG)
+        self.touch(key, LONG)
         time.sleep(0.05)
         while True:
-            for key in ("up", "left", "down"):
-                self.touch(key)
+            for other in ("up", "left", "down"):
+                self.touch(other)
             now = self.report()
             if now.done > before.done:
-                break
+                return now, now.said(before.said_length)
             self.check()
+            if now.millis > end:
+                raise Stuck(f"{key} led to nothing but {now.said(before.said_length)!r}")
             time.sleep(0.05)
-        self.tell_load(before, now)
-        return now, now.said(before.said_length)
 
     def turns(self, timer: int) -> list[Turn]:
         with self.trace.open() as file:
@@ -268,7 +279,7 @@ class Signals(Trial):
     def forget(self) -> None:
         """Has the example start with a decoder that knows nothing. One that goes on knows a key that is held."""
         before = self.report()
-        self.touch("ok", LONG)
+        self.touch(key, LONG)
         self.until(lambda report: report.done > before.done, "a new decoder")
 
     def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
@@ -371,7 +382,7 @@ class Signals(Trial):
 
     def hear_cards(self, demodulation: str) -> None:
         self.trace_starts = self.trace.stat().st_size
-        self.touch("ok", LONG)
+        self.touch(key, LONG)
         start = self.pass_time(100)
         hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
         field, wave = self.look_at("rfid", "field"), self.played(1)[-1]
@@ -381,17 +392,23 @@ class Signals(Trial):
         self.tell(f"a field of {hertz} Hz, on for {duty:.0%} of a wave",
                   field == f"125000 {demodulation.lower()}" and wave.wave * hertz == BEATS * 1_000_000
                   and abs(on - duty) < 0.005, f"{wave.wave} beats for each wave, on for {on:.1%}")
-        wrong, count, most = [], 0, 0
+        wrong, unread, others, count, most = [], [], [], 0, 0
         for name, fields in golden("lfrfid/decode"):
+            wanted = {value for key, value in fields if key == "heard"}
             fields = dict(fields)
             if fields["demodulation"] != demodulation:
                 continue
-            round_ = joined(unpack(fields["pulses"]))
-            if (round_[0] > 0) == (round_[-1] > 0):
-                round_[0] += round_.pop()
+            round_ = whole_round(fields["pulses"])
             count += 1
-            self.give("rfid", "tag", ("psk:" if demodulation == "PSK" else "") + ",".join(map(str, round_)))
-            now = self.pass_time(2 * sum(map(abs, round_)) // 1000 + 150)
+            before = self.report()
+            self.lay("psk:" if demodulation == "PSK" else "", round_)
+            self.forget()
+            # A card that says it once is not believed yet.
+            now = self.pass_time(10 * sum(map(abs, round_)) // 1000 + 150)
+            said = set(now.said(before.said_length).splitlines())
+            if {line.replace("_", " ") for line in wanted} != said:
+                # What comes of a clock that is far off depends on where in the round the first pulse was.
+                (others if " at " in name else unread).append(f"{name} ({said or 'nothing'}, and not {wanted or 'nothing'})")
             # The first pulse after the card came in is only a part of one.
             heard = [pulse for pulse in now.heard(max(0, now.heard_length - HEARD)) if pulse][-2 * len(round_) - 1 : -1]
             off = off_round(heard, round_)
@@ -399,9 +416,16 @@ class Signals(Trial):
             if off is None:
                 wrong.append(name)
         self.tell(f"{count} cards are heard as they are, twice around", not wrong, ", ".join(wrong))
+        self.tell("and those with the clock of the field are the cards that Momentum makes of them", not unread, ", ".join(unread))
+        if others:
+            print(f"      with a clock that is off, these are not: {', '.join(others)}")
         self.tell("no pulse is off by more than a tick of 1 us", most <= 1, f"{most}")
         self.tell_load(start, self.report())
         self.ask("qom-set /machine/rfid tag none")
+
+    def lay(self, kind: str, round_: Pulses) -> None:
+        """A card on the back of the device."""
+        self.give("rfid", "tag", kind + ",".join(map(str, round_)))
 
     def hear_talking_keys(self) -> None:
         for name, wanted, sent in talking_keys():
@@ -514,11 +538,10 @@ class Signals(Trial):
 
     def find_a_reader(self) -> None:
         _, said = self.ok()
-        found = re.search(r"\d+", said)
-        self.tell("the field of a reader, 125000 Hz", found is not None and abs(int(found[0]) - 125_000) <= 125, said.strip())
+        self.tell("the field of a reader", said.strip() == "true", said.strip())
         self.ask("qom-set /machine/rfid reader off")
         _, said = self.ok()
-        self.tell("none", said.strip() == "None", said.strip())
+        self.tell("none", said.strip() == "false", said.strip())
         self.ask("qom-set /machine/rfid reader on")
 
     def judge(self, name: str, played: Pulses, wanted: Pulses, limit: int, unit: str, is_low_at_rest: bool = True) -> None:
@@ -563,10 +586,11 @@ class Signals(Trial):
             is_on = turn.is_on
         return turns
 
-    def judge_asking(self, said: str) -> bool:
-        """Whether the light says that all of it went out."""
+    def judge_asking(self, said: str, at_hand: int = 0) -> bool:
+        """Whether it says that all of it went out. The last low and high may both not count yet for whoever asks, which are
+        `at_hand` milliseconds at most."""
         is_out, ahead, _ = said.split()
-        self.tell("nobody was asked for more before that was due", int(ahead) <= AHEAD[1] * 1000,
+        self.tell("nobody was asked for more before that was due", int(ahead) <= (AHEAD[1] + at_hand) * 1000,
                   f"{int(ahead) / 1000:.1f} ms ahead at most")
         return is_out == "true"
 
@@ -632,18 +656,32 @@ class Signals(Trial):
                        [pulse * BEATS for pulse in made(2000, shortest, span)], 0, "beats")
 
     def write_a_card(self) -> None:
-        _, said = self.ok()
-        self.tell("it was written", said.strip() == "true", said.strip())
-        # The field was on before, and stops for the few beats in which the signal begins.
-        turns = self.played(1)
-        first = next(at for at, turn in enumerate(turns) if turn.carrier(1) < 0) - 1
-        self.judge("the gaps of the field", [turn.carrier(1) for turn in turns[first:]],
-                   [pulse * BEATS for pulse in made(400, 56, 400)], 256, "beats", is_low_at_rest=False)
+        blanks = {name: dict(fields) for name, fields in golden("lfrfid/blanks")}
+        t5577 = [8 * int(cycles) for cycles in blanks["a new T5577"]["field_cycles"].split()]
+        # The word that says how the card sends goes last here, and first there, so this is put together from single words.
+        words = {name: unpack(dict(fields)["field"]) for name, fields in golden("lfrfid_tools/em4305")}
+        em4305 = joined([pulse for word in ("5 200455FF", "6 0501232A", "4 0001805F") for pulse in words[word]])
+        # After the last gap the field stays on, for as long as whoever writes wants to read.
+        for name, wanted in (("the gaps of the field", made(400, 56, 400)), ("a new T5577", t5577[:-1]),
+                             ("a new EM4305", em4305[:-1])):
+            _, said = self.ok()
+            self.tell("it was written", self.judge_asking(said), said.strip())
+            # The field was on before, and stops for the few beats in which the signal begins.
+            turns = self.played(1)
+            self.tell("the field is one of 125 kHz, on for half of each wave",
+                      all((turn.wave, turn.compare[0]) == (512, 256) for turn in turns))
+            first = next(at for at, turn in enumerate(turns) if turn.carrier(1) < 0)
+            on = 0
+            while on < wanted[0] * BEATS - 256:
+                first -= 1
+                on += turns[first].carrier(1)
+            self.judge(name, [turn.carrier(1) for turn in turns[first:]], [pulse * BEATS for pulse in wanted], 256, "beats",
+                       is_low_at_rest=False)
 
     def be_a_card(self) -> None:
         for shortest, span in ((256, 256), (32, 9), (8, 1)):
             _, said = self.ok()
-            self.tell("it was sent", said.strip() == "true", said.strip())
+            self.tell("it was sent", self.judge_asking(said, 200 * (shortest + span) // 1000), said.strip())
             turns = self.played(2)
             played = [part * 8 for turn in turns for part in turn.level(3, True)]
             self.judge(f"pulses from {shortest} us, in waves of the field", played, made(4000, shortest, span), 4, "us")
@@ -676,6 +714,97 @@ class Signals(Trial):
                 self.tell("the 5 V stay on for the person who turned them on, and only until that one turns them off",
                           fed[0] == "5 V: FromBattery" and fed[1].startswith("5 V: Off"), " and ".join(fed))
 
+    def copy_a_card(self) -> None:
+        """One card of each protocol, from the hand of the person to the reader."""
+        # What a card is by itself, and how it is heard.
+        known = {name: dict(fields) for name, fields in golden("lfrfid/cards")}
+        cards: dict[str, tuple[str, dict[str, str]]] = {}
+        for name, fields in golden("lfrfid/decode"):
+            if name in known:
+                cards.setdefault(name.split()[0], (name, known[name] | dict(fields)))
+        self.ask("qom-set /machine/rfid reader off")
+        wrong, sizes, most = [], set(), 0
+        start = self.report()
+        for name, fields in cards.values():
+            why = lambda what, name=name: wrong.append(f"{name}: {what}")  # noqa: E731
+            self.lay("psk:" if fields["demodulation"] == "PSK" else "", whole_round(fields["pulses"]))
+            _, said = self.step()
+            if said.strip() != fields["heard"].replace("_", " "):
+                why(f"it reads {said.strip()!r}")
+
+            self.ask("qom-set /machine/rfid t5577 blank")
+            _, said = self.step()
+            chip, _, size = said.strip().rpartition(" ")
+            sizes.add(f"{size} to write")
+            blocks = self.look_at("rfid", "t5577").split()
+            wanted = fields["t5577"].split()
+            # The blank of the emulator does not send the mark at the start of its data, by which an InstaFob is known.
+            if chip != ("no blank" if name.startswith("InstaFob") else "T5577") or [int(block, 16) for block in blocks[: len(wanted)]] != [int(block, 16) for block in wanted]:
+                why(f"it writes {chip!r}, and the blank has {' '.join(blocks)}")
+
+            before = self.report()
+            self.trace_starts = self.trace.stat().st_size
+            self.touch("ok")
+            self.pass_time(1000)
+            self.ask("qom-set /machine/rfid reader on")
+            self.until(lambda report: "came" in report.said(before.said_length), "the reader")
+            # Some have rounds that are not all the same, as a bit of theirs is no whole number of waves.
+            round_ = [8 * pulse for pulse in whole_round(fields["round"])] if "round" in fields else []
+            first = [8 * pulse for pulse in without_ends(unpack(fields.get("round") or fields["first_round"]))]
+            self.pass_time(4 * sum(map(abs, round_)) // 1000 + 2 * AHEAD[1])
+            self.ask("qom-set /machine/rfid reader off")
+            self.until(lambda report: "went" in report.said(before.said_length), "the end of the reader")
+            loads = without_ends([part * 8 for turn in self.played(2) for part in turn.level(3, True)])
+            _, end = self.step()
+            sizes.add(f"{end.split()[-1]} to be a card")
+            said = self.report().said(before.said_length)
+            told = re.fullmatch(r"a reader came\na reader went, and (\d+) us had waited for it\nwas a card \d+\n", said)
+            if told:
+                # A job has 32 pulses in its hands that nobody took yet.
+                most = max(most, int(told[1]) - sum(sorted(map(abs, first))[-32:]))
+            else:
+                why(f"it says {said!r}")
+            # The first ones were there before the reader. The last one stopped where that went.
+            count = len([1 for at in range(len(first)) if sum(map(abs, first[: at + 1])) < 1000 * (AHEAD[0] - 5)])
+            # Of a round, the first pulse is one with the end of the last, and some of ours begin a pair before that.
+            if not any(loads[skip + 1 : skip + count - 1] == first[1 : count - 1] for skip in (0, 2)):
+                why("it begins as another card for a reader")
+            if round_ and off_round(loads[-2 * len(round_) - 4 : -4], round_) != 0:
+                why("it is another card for a reader")
+            _, said = self.step("back")
+            if said.strip() != "stopped":
+                why(f"after Back it says {said!r}")
+        self.tell(f"a card of each of the {len(cards)} protocols is read, is on the blank as Momentum writes it, is read again, "
+                  "and is what a reader gets", not wrong, "; ".join(wrong))
+        self.tell("while there is no reader it has no more ahead than with one", 0 < most <= AHEAD[1] * 1000,
+                  f"{most / 1000:.1f} ms")
+        print(f"      a picture kept the others waiting for {self.report().longest / 1000:.1f} ms at most")
+        print(f"      the futures of a job have these bytes: {', '.join(sorted(sizes))}")
+        self.tell_load(start, self.report())
+        # Each step again, with Back in the middle of it.
+        self.ask("qom-set /machine/rfid tag none")
+        round_ = whole_round(cards["EM4100"][1]["pulses"])
+        for steps in range(3):
+            if steps:
+                self.lay("", round_)
+                self.step()
+                self.ask("qom-set /machine/rfid tag none")
+            if steps == 2:
+                self.ask("qom-set /machine/rfid t5577 blank")
+                self.step()
+            self.touch("ok")
+            if steps == 2:
+                self.pass_time(100)
+            else:
+                # It goes on and off, and a blank is written soon.
+                self.until(lambda _: self.look_at("rfid", "field") != "off", "the field")
+            _, said = self.step("back")
+            is_off = self.look_at("rfid", "field") == "off"
+            self.tell(f"Back while it {('looks for a card', 'writes a blank', 'is a card')[steps]}",
+                      said.strip() == "stopped" and is_off, said.strip())
+        self.ask("qom-set /machine/rfid tag none")
+        self.ask("qom-set /machine/rfid reader on")
+
     PARTS = {
         "hear-infrared": hear_infrared,
         "hear-too-late": hear_too_late,
@@ -693,6 +822,7 @@ class Signals(Trial):
         "be-a-key-that-talks": be_a_key_that_talks,
         "stop-halfway": stop_halfway,
         "learn-and-send": learn_and_send,
+        "copy-a-card": copy_a_card,
     }
 
     def try_all(self, parts: list[str]) -> None:
@@ -727,6 +857,14 @@ def with_highest_bit(message: str) -> str:
     if name == "RC5X":
         command = f"0x{int(command, 16) | 0x40:X}"
     return " ".join([name, address, command, *repeat])
+
+
+def whole_round(text: str) -> Pulses:
+    """Of a card, which goes from its end to its start."""
+    round_ = joined(unpack(text))
+    if (round_[0] > 0) == (round_[-1] > 0):
+        round_[0] += round_.pop()
+    return round_
 
 
 def off_round(heard: Pulses, round_: Pulses) -> int | None:
