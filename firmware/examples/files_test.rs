@@ -224,7 +224,8 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, listening, asked, beacon, settings, guest, device } =
         platform::card::start(tasks, keeper, &ports::clock::Ticking);
-    tasks.spawn(defmt::unwrap!(interface::run(display, panel, &shared.display_and_card, keys)));
+    let interface = interface::Wires { display, panel, bus: &shared.display_and_card, keys };
+    tasks.spawn(defmt::unwrap!(interface::run(interface)));
 
     for heard in &REPORT.heard {
         tasks.spawn(defmt::unwrap!(listen(keeper, heard)));

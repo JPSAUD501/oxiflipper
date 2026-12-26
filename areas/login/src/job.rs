@@ -81,7 +81,9 @@ async fn go_on<C: Chip>(parts: Parts<'_, C>, insists: bool, tell: &Tell<'_, Foun
             Err(trouble) => trouble,
             Ok((token, certificate)) => {
                 let mut channel = [0; 4];
-                random.fill(&mut channel);
+                if random.fill(&mut channel).is_err() {
+                    return tell.fact(Found::Broken(Broken::Chip)).await;
+                }
                 hid.restart(u32::from_le_bytes(channel));
                 let cable = match Plugged::new(cable, insists) {
                     Err(user) => return tell.fact(Found::Taken(user)).await,

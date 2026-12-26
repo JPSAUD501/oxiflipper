@@ -265,7 +265,7 @@ async fn begin(parts: Parts) {
 #[inline(never)]
 fn shell(store: &Store) -> &'static mut Shell<Areas> {
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<Areas>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, Areas::default(), Settings::default());
+    let shell = Shell::new_in(place, Areas::default, Settings::default());
     Choices::bring_back(shell, store);
     shell.start_up(0);
     shell

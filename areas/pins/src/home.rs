@@ -3,7 +3,7 @@
 //! The first list: what a person does with the header, in the order of how many do it.
 
 use oxiflipper_design::{Action, Content, Detail, List, Name, Row, Signal, Touch, View, step};
-use oxiflipper_ui::{Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Beside, Change, Nature, Says, Shown, Sight, Told, words::common};
 
 use crate::{
     options::Options,
@@ -31,15 +31,17 @@ pub(crate) struct Home {
     pub selected: usize,
     /// Nobody looked yet when there is none.
     supply: Option<Supply>,
-    /// What the person asked of 5 V, until it is so.
-    wants: Option<bool>,
+    /// What a program asked of 5 V, or the person of what a module turned on, until it is so.
+    asks: Option<bool>,
+    /// What was on pin 1 after that.
+    pub volts: Option<u16>,
     /// Nobody can say what 5 V does.
     is_blind: bool,
 }
 
 impl Home {
     pub fn new(selected: usize) -> Self {
-        Self { selected: selected.min(PLACES.len() - 1), supply: None, wants: None, is_blind: false }
+        Self { selected: selected.min(PLACES.len() - 1), supply: None, asks: None, volts: None, is_blind: false }
     }
 
     /// The list where a person came from.
@@ -49,33 +51,32 @@ impl Home {
 
     /// As a program asked for it.
     pub fn turning(is_on: bool) -> Self {
-        Self { wants: Some(is_on), ..Self::new(POWER) }
+        Self { asks: Some(is_on), ..Self::new(POWER) }
     }
 
     pub fn supply(&self) -> Supply {
         self.supply.unwrap_or_default()
     }
 
-    fn is_on(&self) -> bool {
-        self.supply == Some(Supply::On)
+    /// Whether a program waits for 5 V here, and hears itself when they do not come.
+    pub fn is_asking(&self) -> bool {
+        self.asks.is_some()
     }
 
-    fn see(&mut self, supply: Supply) -> Went {
-        let before = self.supply.replace(supply);
-        match (supply, before) {
-            (Supply::Failed(fault), Some(before)) if before != supply => Went::NoPower(fault),
-            _ => Change::Stay.into(),
-        }
+    /// `is_switched` is whether the switch of the device is on, until somebody looked at the pin.
+    fn is_on(&self, is_switched: bool) -> bool {
+        self.supply.map_or(is_switched, |supply| supply == Supply::On)
     }
 }
 
 impl Tool for Home {
     fn nature(&self) -> Nature {
-        let says = if self.wants.is_some() { Says::Signal(Signal::Sending) } else { Says::Nothing };
+        let says = if self.asks.is_some() { Says::Signal(Signal::Sending) } else { Says::Nothing };
         Nature { says, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let is_on = self.is_on(sight.is_on(Beside::FiveVolts));
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some((words, place)) = PLACES.get(at) else { return };
             let name = sight.say(*words);
@@ -83,8 +84,8 @@ impl Tool for Home {
                 Some(Place::Serial) => Row::new(Name(name), Action::press(sight.say(common::USE)).sends()),
                 Some(_) => Row::new(name, Action::press(sight.say(common::OPEN))),
                 None => {
-                    let turn = if self.is_on() { words::TURN_OFF } else { words::TURN_ON };
-                    Row::new(Name(name), Action::press(sight.say(turn)).sends()).detail(Detail::Switch(self.is_on()))
+                    let turn = if is_on { words::TURN_OFF } else { words::TURN_ON };
+                    Row::new(Name(name), Action::press(sight.say(turn)).sends()).detail(Detail::Switch(is_on))
                 }
             });
         };
@@ -92,7 +93,7 @@ impl Tool for Home {
         to.view("", &View::new(sight.say(words::PINS), Content::List(list)));
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Near<'_, '_>) -> Went {
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Near<'_, '_>) -> Went {
         if is_back(touch) {
             return Went::Back;
         }
@@ -100,7 +101,12 @@ impl Tool for Home {
             if matches!(touch, Touch::Repeat(_)) {
                 return Change::Stay.into();
             }
-            self.wants = Some(!self.is_on());
+            let is_switched = around.is_on(Beside::FiveVolts);
+            let is_on = self.is_on(is_switched);
+            around.turns(Beside::FiveVolts, !is_on);
+            self.supply = Some(if is_on { Supply::Off } else { Supply::On });
+            // What a module turned on is not the switch, and goes off all the same.
+            self.asks = (is_on && !is_switched).then_some(false);
             return Change::Moved.into();
         }
         if is_ok {
@@ -110,23 +116,19 @@ impl Tool for Home {
         if !is_move(touch) {
             return Change::Stay.into();
         }
-        (self.selected, self.wants) = (step(self.selected, PLACES.len(), touch), None);
+        self.selected = step(self.selected, PLACES.len(), touch);
         Change::Moved.into()
     }
 
     fn stop(&mut self) -> Went {
-        if self.wants.take().is_none() {
+        if self.asks.take().is_none() {
             self.is_blind = true;
         }
         Change::Returned.into()
     }
 
-    fn again(&mut self) {
-        self.wants = Some(true);
-    }
-
     fn does(&self) -> Option<Does> {
-        match self.wants {
+        match self.asks {
             Some(is_on) => Some(Does::Power { is_on }),
             None => (!self.is_blind).then_some(Does::Look),
         }
@@ -134,13 +136,20 @@ impl Tool for Home {
 
     fn heard(&mut self, does: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
         match (does, told) {
-            (Does::Look, Told::Found(Found::Header(look))) => self.see(look.supply),
+            (_, Told::Found(Found::Header(look))) => {
+                self.supply = Some(look.supply);
+                Change::Stay.into()
+            }
+            (_, Told::Found(Found::Volts(volts))) => {
+                self.volts = Some(volts);
+                Change::Stay.into()
+            }
             (Does::Power { .. }, Told::Found(Found::Supply(supply))) => {
                 self.supply = Some(supply);
                 Change::Stay.into()
             }
             (Does::Power { .. }, Told::Over(_)) => {
-                self.wants = None;
+                self.asks = None;
                 match self.supply {
                     Some(Supply::Failed(fault)) => Went::NoPower(fault),
                     _ => Change::Moved.into(),
