@@ -2439,6 +2439,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "heapless",
+ "oxiflipper-app-cards",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-calls",

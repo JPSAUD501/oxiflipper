@@ -24,6 +24,7 @@ use embassy_stm32::{
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_header::{Parts, Pin};
 
+pub mod answer;
 pub mod clock_out;
 pub mod converter;
 pub mod door;

@@ -21,7 +21,7 @@ use embassy_time::Instant;
 use oxiflipper_header::{Moment, Parts, Pin};
 
 use super::{Claim, Header, Refusal, Wire, place, wire};
-use crate::{held::Held, sleep, turns::close};
+use crate::{held::Held, interrupts::hurry, sleep, turns::close};
 
 const NUMBERS: [u8; 6] = Parts::LINES;
 
@@ -75,10 +75,20 @@ pub struct Line<'h> {
 
 impl<'h> Line<'h> {
     pub fn new(header: &Header<'h>, pin: Pin, edges: Edges, code: Code) -> Result<Self, Refusal> {
+        Self::with(header, pin, edges, code, false)
+    }
+
+    /// Its code can wait for no longer than a few microseconds. It is as urgent as the alarm of TIM1.
+    pub fn urgent(header: &Header<'h>, pin: Pin, edges: Edges, code: Code) -> Result<Self, Refusal> {
+        Self::with(header, pin, edges, code, true)
+    }
+
+    fn with(header: &Header<'h>, pin: Pin, edges: Edges, code: Code, is_urgent: bool) -> Result<Self, Refusal> {
         let number = pin.line().ok_or(Refusal::Unable)?;
         let claim = header.claim(Parts::line(number))?;
         let bit = 1 << number;
         close([number.into()]);
+        hurry(vector(number), is_urgent);
         cortex_m::interrupt::free(|_| {
             // The keys are in the same registers.
             let port = place(pin) / 16;
@@ -98,16 +108,8 @@ impl<'h> Line<'h> {
         });
         let line = Self { pin, number, _claim: claim };
         line.open();
-        let vector = match number {
-            0 => interrupt::EXTI0,
-            1 => interrupt::EXTI1,
-            2 => interrupt::EXTI2,
-            4 => interrupt::EXTI4,
-            7 => interrupt::EXTI9_5,
-            _ => interrupt::EXTI15_10,
-        };
         // SAFETY: its handlers are bound, and share nothing outside of a critical section.
-        unsafe { vector.enable() };
+        unsafe { vector(number).enable() };
         Ok(line)
     }
 
@@ -124,16 +126,21 @@ fn open(number: u8) {
     });
 }
 
-/// What this pin did until now makes no interrupt any more.
-pub(super) fn forget(pin: Pin) {
-    if let Some(number) = pin.line() {
-        pac::EXTI.pr(0).write_value(Lines(1 << number));
+const fn vector(number: u8) -> interrupt::Interrupt {
+    match number {
+        0 => interrupt::EXTI0,
+        1 => interrupt::EXTI1,
+        2 => interrupt::EXTI2,
+        4 => interrupt::EXTI4,
+        7 => interrupt::EXTI9_5,
+        _ => interrupt::EXTI15_10,
     }
 }
 
 impl Drop for Line<'_> {
     fn drop(&mut self) {
         close([self.number.into()]);
+        hurry(vector(self.number), false);
         CODES.lock(|codes| codes.set(codes.get().map(|code| code.filter(|&(pin, _)| pin != self.pin))));
     }
 }

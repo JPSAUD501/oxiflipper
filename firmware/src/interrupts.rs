@@ -9,7 +9,7 @@ use cortex_m::peripheral::NVIC;
 use embassy_stm32::{
     bind_interrupts, dma, exti,
     interrupt::{
-        Priority,
+        Interrupt as Any, InterruptExt, Priority,
         typelevel::{EXTI2, EXTI15_10, Handler, Interrupt, TIM1_CC, TIM1_TRG_COM_TIM17, TIM1_UP_TIM16, TIM2},
     },
     peripherals,
@@ -51,6 +51,13 @@ const SIGNALS: Priority = Priority::P4;
 const DRIVERS: Priority = Priority::P8;
 /// For the tasks, so that none keeps a driver waiting.
 pub const TASKS: Priority = Priority::P15;
+
+/// Has this one as urgent as those that [`rank`] made so, or as it was. It is for a line of the header, whose code cannot
+/// wait while something there answers somebody who asks. What shares the interrupt is as urgent meanwhile.
+pub fn hurry(interrupt: Any, is_urgent: bool) {
+    let is_always = matches!(interrupt, Any::EXTI2 | Any::EXTI15_10);
+    interrupt.set_priority(if is_urgent || is_always { SIGNALS } else { DRIVERS });
+}
 
 /// How many interrupts the chip has, apart from the ones of the core.
 const COUNT: usize = 63;
@@ -102,7 +109,7 @@ lend!(EXTI15_10 => close([14]));
 pub struct Direct<I: Lent>(PhantomData<I>);
 
 impl<I: Lent> Direct<I> {
-    /// Only for who takes the chip apart.
+    /// Only for who takes the chip apart, and for the header, which knows by itself who has the part.
     pub const fn new() -> Self {
         Self(PhantomData)
     }
@@ -111,6 +118,11 @@ impl<I: Lent> Direct<I> {
     /// this interrupt can have others, and clears it, or it never stops running.
     #[allow(dead_code, reason = "no radio has a driver yet")]
     pub fn run(&mut self, code: fn()) -> Running<'_, I> {
+        Self::new().run_alone(code)
+    }
+
+    /// The same for who has the right itself.
+    pub fn run_alone<'d>(self, code: fn()) -> Running<'d, I> {
         I::code().lock(|slot| *slot = Some(code));
         // A key that was just pressed stays, because its line still asks.
         I::unpend();
