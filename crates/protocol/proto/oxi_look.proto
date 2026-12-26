@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// How the device looks. A theme is a folder in "/ext/asset_packs", and gets there as any file does. All else about the
+// look is a setting.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Lists the themes on the SD card, in the order of the alphabet.
+message LookThemes {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, is_planned: true};
+  // Only those after this name. Empty for the first ones.
+  string after = 1 [(size) = {bytes: 64}];
+}
+
+message LookThemesResult {
+  message Theme {
+    bool is_in_use = 1;
+    // It was used before, so it is there at once. The numbers are only known then.
+    bool is_prepared = 2;
+    // Of the five kinds of letters.
+    uint32 letters = 3;
+    uint32 icons = 4;
+    uint32 animations = 5;
+  }
+  // The names, one on each line. They are data, and never something to do.
+  string names = 1 [(size) = {bytes: 520}];
+  // One for each name.
+  repeated Theme themes = 2 [(size) = {items: 8}];
+  // Ask again, after the last name.
+  bool has_more = 3;
+}
+
+// Looks at every file of a theme and says what is wrong. It changes nothing.
+message LookCheck {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 600000, is_planned: true};
+  // The name of its folder.
+  string name = 1 [(size) = {bytes: 64, is_target: true}];
+}
+
+message LookCheckResult {
+  enum Why {
+    UNKNOWN = 0;
+    // More dots, or more bytes, than the device has room for.
+    TOO_BIG = 1;
+    // It ends before all of it is there.
+    CUT_SHORT = 2;
+    WRONG_SIZE = 3;
+    MISSING = 4;
+    NOT_A_FONT = 5;
+    // A text file that makes no sense.
+    DAMAGED = 6;
+  }
+  message Left {
+    Why why = 1;
+  }
+  // The first files that are left out, one on each line, from the folder of the theme on.
+  string files = 1 [(size) = {bytes: 640}];
+  // Why, one for each file.
+  repeated Left left = 2 [(size) = {items: 8}];
+  // How many are left out, of all there are.
+  uint32 left_out = 3;
+  // Icons with nothing wrong for which the device has no place.
+  uint32 unused = 4;
+  // What is of use.
+  uint32 letters = 5;
+  uint32 icons = 6;
+  uint32 animations = 7;
+}
+
+// Prepares a theme and uses it. A theme that is ready is used at once. When it stops halfway, the one before stays.
+message LookUse {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 600000, is_planned: true};
+  // The name of its folder. Empty for the original look.
+  string name = 1 [(size) = {bytes: 64, is_target: true}];
+}
+
+message LookUseResult {
+  // For a theme that was ready only the numbers are there, and "look.check" has the files.
+  LookCheckResult parts = 1;
+  // The theme that was in use, and empty for the original.
+  string before = 2 [(size) = {bytes: 64}];
+}

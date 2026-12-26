@@ -2,9 +2,8 @@
 
 use oxiflipper_files::Reader;
 use oxiflipper_rescue::{Crc, Options, PAGE, Package, PackageReader, Page, Path, Program, Vectors};
-use oxiflipper_storage::{Blocks, Storage};
 
-use crate::{Event, Image, LIST, Part, Problem, Reason, Sink, Step, Workspace, read_archive, unpack::WINDOW};
+use crate::{Event, Files, Image, LIST, Part, Problem, Reason, Sink, Step, Workspace, read_archive, unpack::WINDOW};
 
 /// What the device says about itself.
 #[derive(Clone, Copy, Debug)]
@@ -46,8 +45,8 @@ impl Checked {
 
 /// Reads all of a package, from the path of its description, and says why it cannot be installed. Nothing is written,
 /// neither to the card nor to the flash.
-pub async fn check<B: Blocks>(
-    files: &mut Storage<B>,
+pub async fn check<F: Files>(
+    files: &mut F,
     path: &str,
     device: &Device,
     work: &mut Workspace,
@@ -79,8 +78,8 @@ pub async fn check<B: Blocks>(
 }
 
 /// Also whether it expects other option bytes than those of the device.
-async fn describe<B: Blocks>(
-    files: &mut Storage<B>,
+async fn describe<F: Files>(
+    files: &mut F,
     path: &str,
     device: &Device,
     work: &mut Workspace,
@@ -105,9 +104,9 @@ fn fits(expected: &Options, there: &[u8; 128]) -> bool {
 }
 
 impl Checked {
-    async fn sum<B: Blocks>(
+    async fn sum<F: Files>(
         &self,
-        files: &mut Storage<B>,
+        files: &mut F,
         name: &str,
         expected: u32,
         work: &mut Workspace,
@@ -125,9 +124,9 @@ impl Checked {
         if at > 0 && sum.sum() == expected { Ok(()) } else { Err(Reason::Damaged) }
     }
 
-    async fn read_firmware<B: Blocks>(
+    async fn read_firmware<F: Files>(
         &mut self,
-        files: &mut Storage<B>,
+        files: &mut F,
         device: &Device,
         work: &mut Workspace,
     ) -> Result<(), Reason> {
@@ -164,15 +163,15 @@ impl Checked {
         Ok(())
     }
 
-    async fn read_resources<B: Blocks>(&mut self, files: &mut Storage<B>, work: &mut Workspace) -> Result<(), Reason> {
+    async fn read_resources<F: Files>(&mut self, files: &mut F, work: &mut Workspace) -> Result<(), Reason> {
         struct Look {
             room: u64,
             has_list: bool,
             /// The list is read as it comes, to refuse one with a line that makes no sense.
             list: Option<Reader<512>>,
         }
-        impl<B: Blocks> Sink<B> for Look {
-            async fn take(&mut self, _: &mut Storage<B>, event: Event<'_>) -> Result<(), Reason> {
+        impl<F: Files> Sink<F> for Look {
+            async fn take(&mut self, _: &mut F, event: Event<'_>) -> Result<(), Reason> {
                 match event {
                     // A cluster at most is lost for each.
                     Event::Folder(_) => self.room += CLUSTER,

@@ -37,6 +37,9 @@ pub enum Why {
     Person,
     /// The link said so, and why.
     Link(ProblemCode),
+    /// It went on beside, and the job that comes to the front needs what it has. Nobody stopped it, so it begins again when
+    /// that is free.
+    GaveWay,
 }
 
 /// Why something cannot be had now.
@@ -65,6 +68,8 @@ struct Front<W> {
     needs: Needs,
     state: State<W>,
     asked: Option<Why>,
+    /// What it is to go on with, until it looks.
+    change: Option<W>,
 }
 
 enum State<W> {
@@ -105,12 +110,37 @@ impl<W, F, const FACTS: usize> Runner<W, F, FACTS> {
             return Err(InUse::ByJob(front.number));
         }
         let Job { number, effect, needs, work } = job;
-        if needs.and(self.lent.get()).is_none() {
+        if !self.is_free(needs) {
             return Err(InUse::ByService);
         }
-        *front = Some(Front { number, effect, needs, state: State::Waits(work), asked: None });
+        *front = Some(Front { number, effect, needs, state: State::Waits(work), asked: None, change: None });
         self.worker.wake();
         Ok(())
+    }
+
+    /// The number and the effect of the job that has something of this now.
+    pub(crate) fn holds(&self, needs: Needs) -> Option<(u32, Effect)> {
+        let front = self.front.borrow();
+        let has_it = |front: &&Front<W>| !matches!(front.state, State::IsOver(_)) && front.needs.and(needs).is_none();
+        front.as_ref().filter(has_it).map(|front| (front.number, front.effect))
+    }
+
+    /// Gives a job another value of its work, such as another speed or an answer that it waits for. Only the latest one
+    /// counts. It says whether there is somebody who takes it: one that did not begin yet begins with this one, and one that
+    /// is over or was told to stop does not mind. The needs and the effect stay, so a work that needs more is another job.
+    pub fn change(&self, number: u32, work: W) -> bool {
+        let mut place = self.front.borrow_mut();
+        let going = place.as_mut().filter(|front| front.number == number && front.asked.is_none());
+        let Some(front) = going else { return false };
+        match &mut front.state {
+            State::Waits(before) => *before = work,
+            State::Runs => {
+                front.change = Some(work);
+                self.worker.wake();
+            }
+            State::IsOver(_) => return false,
+        }
+        true
     }
 
     /// The number of the job in front, until its end was told.
@@ -153,6 +183,11 @@ impl<W, F, const FACTS: usize> Runner<W, F, FACTS> {
         }
         self.lent.set(self.lent.get().and(needs).ok_or(InUse::ByService)?);
         Ok(Loan { lent: &self.lent, needs })
+    }
+
+    /// Whether no service has any of this.
+    pub(crate) fn is_free(&self, needs: Needs) -> bool {
+        needs.and(self.lent.get()).is_some()
     }
 
     /// Waits for what the job in front tells, with its number.
@@ -228,6 +263,11 @@ impl<W, F, const FACTS: usize> Running<'_, W, F, FACTS> {
         Tell::new(&self.runner.board)
     }
 
+    /// Where the job hears what it is to go on with.
+    pub const fn changes(&self) -> Changes<'_, W> {
+        Changes { front: &self.runner.front }
+    }
+
     /// Does the work until it ends. When it was told to stop and does not, it is dropped after a moment, and this gives
     /// `None`. As [`Stop::race`], it takes what makes the future.
     pub async fn run<J: Future>(&self, clock: &dyn Clock, work: impl FnOnce() -> J) -> Option<J::Output> {
@@ -256,6 +296,26 @@ impl<W, F, const FACTS: usize> Running<'_, W, F, FACTS> {
             }
         })
         .await
+    }
+}
+
+/// The other values of a work that goes on: see [`Runner::change`]. It is for inside of [`Running::run`], which looks after
+/// each one.
+#[derive(Clone, Copy)]
+pub struct Changes<'r, W> {
+    front: &'r RefCell<Option<Front<W>>>,
+}
+
+impl<W> Changes<'_, W> {
+    /// The latest, if there is one that the job did not take yet.
+    pub fn take(&self) -> Option<W> {
+        self.front.borrow_mut().as_mut()?.change.take()
+    }
+
+    /// Waits for the next one.
+    pub async fn next(&self) -> W {
+        // `Running::run` has the waker, because all of the job is one future in there.
+        poll_fn(|_| self.take().map_or(Poll::Pending, Poll::Ready)).await
     }
 }
 

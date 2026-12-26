@@ -1,0 +1,114 @@
+{
+  "name": "dolphin.read",
+  "description": "Says how the dolphin is, which grows with what the person does.",
+  "effect": "READS",
+  "isPlanned": true,
+  "tool": "home_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "points": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "points_of_level": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of this level, and how many it takes. Both are 0 on the last one."
+      },
+      "level_takes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "anger": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "From 0 to 14."
+      },
+      "mood": {
+        "type": "string",
+        "enum": [
+          "HAPPY",
+          "CALM",
+          "ANGRY"
+        ]
+      },
+      "is_ready": {
+        "type": "boolean",
+        "description": "It has the points for the next level, and waits for \"dolphin.go_up\" or a key."
+      },
+      "today": {
+        "type": "object",
+        "properties": {
+          "radio": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "rfid": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "nfc": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "infrared": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "contact_key": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "script": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "other": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        },
+        "required": [
+          "radio",
+          "rfid",
+          "nfc",
+          "infrared",
+          "contact_key",
+          "script",
+          "other"
+        ]
+      }
+    },
+    "required": [
+      "level",
+      "points",
+      "points_of_level",
+      "level_takes",
+      "anger",
+      "mood",
+      "is_ready"
+    ]
+  }
+}

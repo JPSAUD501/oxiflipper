@@ -6,16 +6,21 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{Icon, Label, Line, Name, Text, Touch};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_design::{Icon, Label, Line, Name, Status, Text, Touch};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
     app::{Change, Device, Nature, Wish},
-    favorites::Favorites,
+    arrows::AtHome,
+    beside::{Beside, Marks},
+    condition::Condition,
+    dolphin::Deed,
+    favorites::{Favorites, Target},
     guests::Guest,
     options::{NoOptions, Options},
+    sdcard::{CardTrouble, SdCard},
     settings::Settings,
-    shown::Shown,
+    shown::{Known, Shown},
     words::{Both, Language},
     work::{NoWork, Told, Work},
 };
@@ -123,6 +128,8 @@ pub enum To<'a> {
 pub enum Errand {
     /// The person picks a file or a folder: [`Answer::Path`].
     Pick(Pick),
+    /// The person picks one of the mods, or a script among them: [`Answer::Picked`].
+    PickMod,
     /// Asks before it does it, and then says how it went: [`Answer::Trashed`], [`Answer::Deleted`] or
     /// [`Answer::NotDone`]. So the area that wants it has no question and no result of its own.
     Delete(Thing),
@@ -240,6 +247,33 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.favorites
     }
 
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&mut self) -> &mut AtHome {
+        self.device.home
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&Condition> {
+        self.device.condition
+    }
+
+    /// There is none while nobody said how it is.
+    pub const fn card(&self) -> Option<SdCard> {
+        self.device.card
+    }
+
+    /// The person did this, or a program for them. Whoever does it says so once it was done, and not when it begins. What
+    /// it is worth is for the dolphin to know.
+    pub fn did(&mut self, deed: Deed) {
+        let clock = self.device.condition.map_or(0, |condition| condition.clock);
+        self.device.home.dolphin.did(deed, clock);
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
+    }
+
     /// What the device does over every screen, once this touch is over.
     pub const fn asks(&mut self, wish: Wish) {
         self.device.asks(wish);
@@ -249,6 +283,17 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     /// yes is only one when the picture said so: it `commits` or `sends`.
     pub const fn lets(&mut self, is_yes: bool) {
         *self.device.lets = Some(is_yes);
+    }
+
+    /// Turns one that [lasts](Beside::lasts) on or off. It only counts as the answer to a touch, and what turns one on
+    /// `sends` or `commits` on the picture. What a program turned on is the person's when they turn it on, too.
+    pub fn turns(&mut self, beside: Beside, is_on: bool) {
+        debug_assert!(beside.lasts(), "it goes on for as long as an area wants it");
+        *self.device.turns = Some((beside, is_on));
+    }
+
+    pub const fn is_on(&self, beside: Beside) -> bool {
+        self.device.goes.is_on(beside)
     }
 
     /// The areas that the menu shows, in its order.
@@ -262,6 +307,7 @@ pub struct Sight<'a, O> {
     pub options: &'a O,
     pub settings: &'a Settings,
     pub favorites: &'a Favorites,
+    known: Known<'a>,
     cards: &'static [&'static Card],
 }
 
@@ -270,9 +316,48 @@ impl<'a, O> Sight<'a, O> {
         options: &'a O,
         settings: &'a Settings,
         favorites: &'a Favorites,
+        known: Known<'a>,
         cards: &'static [&'static Card],
     ) -> Self {
-        Self { options, settings, favorites, cards }
+        Self { options, settings, favorites, known, cards }
+    }
+
+    /// Whether this goes on now, whoever began it.
+    pub const fn is_on(&self, beside: Beside) -> bool {
+        self.known.goes.is_on(beside)
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&'a Condition> {
+        self.known.condition
+    }
+
+    /// There is none while nobody said how it is.
+    pub const fn card(&self) -> Option<SdCard> {
+        self.known.card
+    }
+
+    /// The marks of the line at the top, for [`Sight::status`].
+    pub fn marks(&self) -> Marks {
+        self.known.marks(self.settings)
+    }
+
+    /// The line at the top, for a screen that wants more in it than the marks, which are on all of them.
+    pub fn status<'m>(&self, marks: &'m Marks) -> Option<Status<'m>>
+    where
+        'a: 'm,
+    {
+        self.known.status(self.settings, marks)
+    }
+
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&self) -> &'a AtHome {
+        self.known.home
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
     }
 
     /// In the language of the person.
@@ -290,6 +375,12 @@ impl<'a, O> Sight<'a, O> {
     }
 }
 
+pub(crate) fn has(cards: &[&Card], screen: &str) -> bool {
+    let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
+    let has_entry = |card: &Card| entry.is_empty() || card.entries.iter().any(|one| one.name == entry);
+    cards.iter().any(|card| card.name == area && has_entry(card))
+}
+
 fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> + Clone {
     cards.iter().copied().filter(|card| card.is_in_menu)
 }
@@ -305,6 +396,9 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
+    /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
+    /// the card is there again or the person leaves. See [`CardTrouble::of`].
+    Card(CardTrouble),
 }
 
 impl From<Change> for Step {
@@ -340,6 +434,8 @@ pub enum Answer {
     Yes,
     /// Of what they picked, or where the thing is now.
     Path(Line),
+    /// What a favorite, a row of the menu or an arrow leads to.
+    Picked(Target),
     /// It is in the trash, under this number, and can come back.
     Trashed(u32),
     Deleted,
@@ -410,6 +506,36 @@ pub trait Area: Sized {
         Change::Stay.into()
     }
 
+    /// A work of this screen that nobody wants any more is over: Back stopped it, or `job.stop`. `done` is what it said last
+    /// of how far it was, and it counts what still went out after [`Area::stop`]. It only comes while the area is on.
+    fn stopped(&mut self, _: &Self::Work, _done: u32, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// What goes on beside the screen for as long as this wants it, also under its own options and under another area: a
+    /// radio that listens, a GPS. It at most listens. Behind the panel and the lock it pauses. What it finds comes to
+    /// [`Area::heard`], and an area that is under another one only changes its own state then.
+    fn beside(&self, _: Beside) -> Option<Self::Work> {
+        None
+    }
+
+    /// What a [`Beside`] that [lasts](Beside::lasts) does while it is on, whether the area is open or not. Another setting
+    /// gives another value. One area has each of them.
+    fn lasting(_: Beside, _: &Self::Options) -> Option<Self::Work> {
+        None
+    }
+
+    /// The card went in or out, on every area that is open. The screens for that come by themselves with [`Step::Card`], so
+    /// this is for what the area keeps, such as how much room there was. Under another area only its own state may change.
+    fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// The person wants once more what the card did not let this do. The work that writes begins with this key.
+    fn again(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Returned.into()
+    }
+
     /// The area is on again, after another one was over it. One that goes to a file or lets the person pick has to have an
     /// answer for each [`Returned`]: whether something opens is not for it to know.
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Self::Options>) -> Step {
@@ -434,10 +560,28 @@ pub trait Area: Sized {
         Err(ProblemCode::Unsupported)
     }
 
+    /// The work for an operation of its card that has no screen: whatever is open stays open. Without one the operation
+    /// opens this area with [`Area::ask`]. It never sends, and nothing [critical](oxiflipper_protocol::oxi::Effect::Critical)
+    /// goes on where nobody sees it.
+    fn does(_: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Option<Result<Self::Work, ProblemCode>> {
+        None
+    }
+
+    /// The last thing that such a work found, for the program.
+    fn gave(_: &Self::Found) -> JobFound<'_> {
+        JobFound::Unknown
+    }
+
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {
         JobFound::Unknown
+    }
+
+    /// Answers an operation that only reads what this area knows while it is open, on whatever screen. The
+    /// number is the time now. It says whether there was anything to say.
+    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Reply<'_>)) -> bool {
+        false
     }
 
     /// Gives each of its screens with made-up things in it, for the pictures of the documentation and the checks that go

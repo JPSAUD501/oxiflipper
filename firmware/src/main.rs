@@ -6,7 +6,7 @@
 use defmt_rtt as _;
 
 use cortex_m::peripheral::SCB;
-use embassy_executor::InterruptExecutor;
+use embassy_executor::{InterruptExecutor, SendSpawner};
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 
 mod bench;
@@ -69,7 +69,9 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let mut core = start();
+    let (mut core, tasks, wires) = start();
+    // The shell is large, and the first thing that this does is to make it. By now the stack is empty again.
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
     loop {
         sleep::rest(&mut core);
     }
@@ -77,7 +79,7 @@ fn main() -> ! {
 
 /// Gives every driver its part. It takes several kilobytes of the stack, and what `main` takes is never free again.
 #[inline(never)]
-fn start() -> SCB {
+fn start() -> (SCB, SendSpawner, interface::Wires) {
     let mut board = Board::take();
     crash::protect(&mut board.memory_protection);
     crash::look_back();
@@ -105,8 +107,8 @@ fn start() -> SCB {
     }
     tasks.spawn(defmt::unwrap!(bluetooth::run(board.mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
     let panel = board.identity.panel;
-    tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
-    board.services.core
+    let wires = interface::Wires { display: board.display, panel, bus: &shared.display_and_card, keys: board.keys };
+    (board.services.core, tasks, wires)
 }
 
 /// What the person chose in either firmware, as far as it is kept with the date.

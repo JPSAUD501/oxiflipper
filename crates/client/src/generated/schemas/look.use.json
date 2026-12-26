@@ -1,0 +1,108 @@
+{
+  "name": "look.use",
+  "description": "Prepares a theme and uses it. A theme that is ready is used at once. When it stops halfway, the one before stays.",
+  "effect": "CHANGES",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "The name of its folder. Empty for the original look."
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "parts": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "string",
+            "maxLength": 640,
+            "description": "The first files that are left out, one on each line, from the folder of the theme on."
+          },
+          "left": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "enum": [
+                    "UNKNOWN",
+                    "TOO_BIG",
+                    "CUT_SHORT",
+                    "WRONG_SIZE",
+                    "MISSING",
+                    "NOT_A_FONT",
+                    "DAMAGED"
+                  ],
+                  "description": "TOO_BIG: More dots, or more bytes, than the device has room for. CUT_SHORT: It ends before all of it is there. DAMAGED: A text file that makes no sense."
+                }
+              },
+              "required": [
+                "why"
+              ]
+            },
+            "description": "Why, one for each file."
+          },
+          "left_out": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How many are left out, of all there are."
+          },
+          "unused": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Icons with nothing wrong for which the device has no place."
+          },
+          "letters": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What is of use."
+          },
+          "icons": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "animations": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        },
+        "required": [
+          "files",
+          "left",
+          "left_out",
+          "unused",
+          "letters",
+          "icons",
+          "animations"
+        ],
+        "description": "For a theme that was ready only the numbers are there, and \"look.check\" has the files."
+      },
+      "before": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "The theme that was in use, and empty for the original."
+      }
+    },
+    "required": [
+      "before"
+    ]
+  }
+}

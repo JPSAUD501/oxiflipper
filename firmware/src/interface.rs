@@ -12,13 +12,21 @@ use core::{
 use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Key, Line};
+use oxiflipper_design::Key;
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_services::{battery::Use, kept::Boot};
-use oxiflipper_ui::{Condition, Settings, Shell};
+use oxiflipper_services::{
+    battery::{Reading, Use},
+    calendar::{seconds, weekday},
+    kept::Boot,
+};
+use oxiflipper_ui::{
+    Condition, Date, Ending, Half, SdCard, Settings, Shell, Told,
+    oxi::ProblemCode,
+    settings::{Clock, Hours, Midnight},
+};
 
 use crate::{
     calendar,
@@ -36,8 +44,19 @@ use crate::{
 /// How long a new firmware has to show screens and hear keys before it counts as one that works.
 const TRIAL: Duration = Duration::from_secs(5);
 
+/// In seconds.
+const FROM_1970_TO_2000: u64 = 946_684_800;
+
+pub struct Wires {
+    pub display: display::Wires,
+    pub panel: Panel,
+    pub bus: &'static Turns<DisplayAndCard>,
+    pub keys: keys::Wires,
+}
+
 #[embassy_executor::task]
-pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
+pub async fn run(wires: Wires) {
+    let Wires { display, panel, bus, keys } = wires;
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
     let shell = shell();
@@ -98,12 +117,12 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
+        // Nobody here does the works of the areas yet, and a screen that waits for one has to hear that.
+        if let Some(order) = shell.order(|_| Some(0)) {
+            shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
+        }
         if let Some(battery) = power::news() {
-            shell.condition = battery.map(|(battery, does)| Condition {
-                time: time_of_day(),
-                battery: battery.level,
-                charging: does == Use::Charging,
-            });
+            shell.condition = Some(condition(&shell.settings.clock, battery));
         }
         if shell.is_off() {
             power::turn_off();
@@ -122,11 +141,20 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
 fn shell() -> &'static mut Shell<System> {
-    let is_left_handed = calendar::system().is_left_handed();
-    let settings = Settings { sound: Some(true), is_left_handed, ..Settings::default() };
+    let kept = calendar::system();
+    let hours = if kept.has_twelve_hours() { Hours::H12 } else { Hours::H24 };
+    let settings = Settings {
+        sound: Some(true),
+        is_left_handed: kept.is_left_handed(),
+        clock: Clock { hours, ..Clock::default() },
+        ..Settings::default()
+    };
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, System::default(), settings);
+    let shell = Shell::new_in(place, System::default, settings);
     shell.has.turn_off = true;
+    shell.condition = Some(condition(&shell.settings.clock, None));
+    // No area gets the card yet.
+    shell.sd_card(SdCard::Missing);
     shell
 }
 
@@ -135,17 +163,34 @@ async fn only_if<T>(counts: bool, future: impl Future<Output = T>) -> T {
     if counts { future.await } else { pending().await }
 }
 
-fn time_of_day() -> Line {
-    let now = calendar::now();
-    let hour = match now.hour % 12 {
-        _ if !calendar::system().has_twelve_hours() => now.hour,
-        0 => 12,
-        hour => hour,
+/// What is known of the device now.
+fn condition(clock: &Clock, battery: Option<(Reading, Use)>) -> Condition {
+    let mut condition = Condition {
+        battery: battery.map(|(battery, _)| battery.level),
+        charging: matches!(battery, Some((_, Use::Charging))),
+        has_cable: battery.is_some_and(|(_, does)| does != Use::Feeds),
+        ..Condition::default()
     };
-    let mut line = Line::default();
+    let now = calendar::now();
+    // A clock that lost its power goes on from the first day that it knows, and that is no time to show.
+    let Some(moment) = seconds(now).filter(|_| now.year > 2000) else { return condition };
+    let (hour, half) = match clock.hours {
+        Hours::H24 => (now.hour, None),
+        Hours::H12 => {
+            let hour = match now.hour % 12 {
+                0 if clock.midnight == Midnight::Twelve => 12,
+                hour => hour,
+            };
+            (hour, Some(if now.hour < 12 { Half::Morning } else { Half::Afternoon }))
+        }
+    };
     // It is always short enough.
-    let _ = write!(line, "{hour:02}:{:02}", now.minute);
-    line
+    let _ = write!(condition.time, "{hour:02}:{:02}", now.minute);
+    (condition.seconds, condition.half) = (now.second, half);
+    // The chip begins its week on a Monday.
+    condition.date = Some(Date { weekday: (weekday(moment) + 1) % 7, day: now.day, month: now.month });
+    condition.clock = FROM_1970_TO_2000 + u64::from(moment);
+    condition
 }
 
 /// The clock of the interface goes round every 49 days, which it allows for.
