@@ -81,9 +81,11 @@ impl<'a> Alphabet<'a> {
         Some(u16::from_le_bytes(*number).into())
     }
 
-    /// None when it is not there. Ours for a line that goes on looks like a letter of others, and is no word.
+    /// None when it is not there. Ours for a line that goes on looks like a letter of others, and is no word. A minus is not
+    /// among the codes, and a hyphen says the same.
     #[inline]
     fn letter(self, letter: char) -> Option<&'a [[u8; 2]]> {
+        let letter = if letter == '−' { '-' } else { letter };
         let at = (letter as usize).checked_sub(Self::FIRST.into()).filter(|at| *at < Self::CODES && letter != '¬')?;
         let place = Self::HEAD + 2 * self.number(1 + at)?..Self::HEAD + 2 * self.number(2 + at)?;
         let (columns, _) = self.0.get(place)?.as_chunks();
