@@ -82,7 +82,12 @@ impl<'k> Typing<'k> {
     }
 
     pub async fn send(&mut self, report: &Report) -> Result<(), Gone> {
-        poll_fn(|cx| self.keyboard.poll_send(cx, report)).await
+        poll_fn(|cx| self.poll_send(cx, report)).await
+    }
+
+    /// Ready when the report is on its way.
+    pub fn poll_send(&mut self, cx: &mut Context<'_>, report: &Report) -> Poll<Result<(), Gone>> {
+        self.keyboard.poll_send(cx, report)
     }
 
     pub fn called(&self) -> Name<19> {

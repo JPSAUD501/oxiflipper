@@ -141,6 +141,15 @@ impl Cards {
         });
     }
 
+    /// The same card once more, or none. The computer hears of it.
+    pub fn put(&self, is_in: bool) {
+        if is_in {
+            self.change(|table| table.reader.insert());
+        } else {
+            self.remove();
+        }
+    }
+
     /// The command that it had fails.
     pub fn remove(&self) {
         self.change(|Table { reader, outbox, .. }| outbox.put(reader.remove()));

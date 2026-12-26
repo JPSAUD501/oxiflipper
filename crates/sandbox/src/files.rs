@@ -134,6 +134,11 @@ impl<'c> Home<'c> {
         if is_itself { Err(Trouble::BadName) } else { Ok(path) }
     }
 
+    /// Where a file is that the app gives to a computer as a disk, by the same rules as one that it reads or changes.
+    pub fn image<'n>(&self, name: &str, is_read_only: bool, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
+        if is_read_only { self.place_to_read(name, whole) } else { self.place_to_change(name, whole) }
+    }
+
     async fn is_free(&mut self, place: Path<'_>) -> Result<(), Trouble> {
         match self.card.stat(place).await {
             Ok(_) => Err(Trouble::Taken),

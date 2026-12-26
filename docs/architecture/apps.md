@@ -103,7 +103,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** The [sandbox](sandbox.md#what-an-app-may-do) carries what an app does with a computer: the cable, the terminal, the remote control, and the program that leads an app. In a package every other use is refused as not possible. No driver answers any of it yet, and `stage` has a pretend one of each.
+**None of it works on a device yet.** The [sandbox](sandbox.md#what-an-app-may-do) carries what an app does with a computer: the cable, the terminal, the remote control, and the program that leads an app. In a package every other use is refused as not possible. The [cable](hardware.md#the-cable) has a driver for it that nobody starts yet, and `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 

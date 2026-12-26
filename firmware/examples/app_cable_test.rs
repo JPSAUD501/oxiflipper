@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The firmware without Bluetooth and modules, and with it an app that is made up and is something at the cable.
+//! scripts/app-cable-test/run.py plays the computer in the emulator. A packet of one letter to the command line says what
+//! the app has to be, and another one asks what the app heard.
+//!
+//! It formats a card that has no file system, so it must not run on a device whose card somebody needs.
+
+#![allow(dead_code, reason = "the board needs every driver, and few of them have a job here")]
+#![no_std]
+#![no_main]
+
+use core::{
+    cell::{Cell, RefCell},
+    fmt::Write as _,
+    future::poll_fn,
+    pin::pin,
+};
+
+use cortex_m::{asm, singleton};
+use defmt_rtt as _;
+use embassy_executor::{InterruptExecutor, Spawner};
+use embassy_futures::select::{Either, select};
+use embassy_stm32::{interrupt, interrupt::InterruptExt};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
+use embassy_time::Timer;
+use heapless::String;
+use oxiflipper_app_cable::Allowed;
+use oxiflipper_hid::{DiskIdentity, Key, Keyboard, Name, Report, UsbIdentity};
+use oxiflipper_kit::{
+    Endpoint, EndpointKind, Leaves, News, Part, Request, Right, Rights, SmartCard, Usb as _, UsbClass, UsbInterface,
+    UsbRole, Way,
+    ccid::{Atr, Status},
+};
+use oxiflipper_parts::charger::{self, ADDRESS, STATE};
+use oxiflipper_ports::{Files, Folder, Path};
+use oxiflipper_sandbox::Home;
+use oxiflipper_usb::{CardRooms, Gone};
+use panic_probe as _;
+
+#[path = "../src/arena.rs"]
+mod arena;
+#[path = "../src/bench.rs"]
+mod bench;
+#[path = "../src/bluetooth.rs"]
+mod bluetooth;
+#[path = "../src/board.rs"]
+mod board;
+#[path = "../src/bus.rs"]
+mod bus;
+#[path = "../src/calendar.rs"]
+mod calendar;
+#[path = "../src/card.rs"]
+mod card;
+#[path = "../src/clock.rs"]
+mod clock;
+#[path = "../src/display.rs"]
+mod display;
+#[path = "../src/feedback.rs"]
+mod feedback;
+#[path = "../src/flash.rs"]
+mod flash;
+#[path = "../src/gauge.rs"]
+mod gauge;
+#[path = "../src/header/mod.rs"]
+mod header;
+#[path = "../src/held.rs"]
+mod held;
+#[path = "../src/interrupts.rs"]
+mod interrupts;
+#[path = "../src/keys.rs"]
+mod keys;
+#[path = "../src/light.rs"]
+mod light;
+#[path = "../src/log.rs"]
+mod log;
+#[path = "../src/placed.rs"]
+mod placed;
+#[path = "../src/platform"]
+mod platform {
+    pub mod cable;
+    pub mod card;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod app_cable;
+    pub mod card_reader;
+    pub mod clock;
+    pub mod disk;
+    pub mod files;
+}
+#[path = "../src/power.rs"]
+mod power;
+#[path = "../src/random.rs"]
+mod random;
+#[path = "../src/restart.rs"]
+mod restart;
+#[path = "../src/second_core.rs"]
+mod second_core;
+#[path = "../src/secrets.rs"]
+mod secrets;
+#[path = "../src/semaphore.rs"]
+mod semaphore;
+#[path = "../src/shared.rs"]
+mod shared;
+#[path = "../src/sleep.rs"]
+mod sleep;
+#[path = "../src/speaker.rs"]
+mod speaker;
+#[path = "../src/strip.rs"]
+mod strip;
+#[path = "../src/time.rs"]
+mod time;
+#[path = "../src/turns.rs"]
+mod turns;
+#[path = "../src/usb.rs"]
+mod usb;
+#[path = "../src/watch.rs"]
+mod watch;
+
+use arena::Arena;
+use board::Board;
+use placed::Placed;
+use platform::cable::{Guest, Role, Stage, Users};
+use ports::{
+    app_cable::{AppCableRole, CommandLine},
+    card_reader::CardRole,
+    clock::Ticking,
+    disk::DiskRole,
+    files::OwnDesk,
+};
+use shared::Shared;
+use usb::Serial;
+
+const NAME: Option<&str> = Some("usbmom-1");
+const MINE: &str = "cable_test";
+const FOLDER: Folder = Folder::new("apps_data/cable_test");
+const SIZE: u64 = 4 << 20;
+
+/// An instrument of the app's own: what comes in goes out turned round.
+const PARTS: [UsbInterface<'static>; 1] = [UsbInterface {
+    is_for_winusb: true,
+    ..UsbInterface::new(
+        [0xFF, 0, 0],
+        &[],
+        &[
+            Endpoint::new(1, Way::ToComputer, EndpointKind::Bulk),
+            Endpoint::new(1, Way::FromComputer, EndpointKind::Bulk),
+        ],
+    )
+}];
+
+static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
+
+/// What all of it shares.
+struct Bench {
+    users: Users,
+    wish: Signal<NoopRawMutex, u8>,
+    /// What the last app heard, and what it was refused.
+    log: RefCell<String<200>>,
+    /// How much of the arena there is, and how much of it the app and its role took.
+    all: usize,
+    took: Cell<usize>,
+}
+
+/// The console, alone and on the first of two ports.
+#[derive(Clone, Copy)]
+struct Console(&'static Bench);
+
+struct Parts {
+    shared: &'static Shared,
+    keeper: &'static card::Keeper,
+}
+
+#[interrupt]
+fn LCD() {
+    // SAFETY: only this interrupt calls it, and it is masked until `start`.
+    unsafe { EXECUTOR.on_interrupt() }
+}
+
+#[cortex_m_rt::entry]
+fn main() -> ! {
+    start();
+    loop {
+        asm::wfi();
+    }
+}
+
+/// What this takes of the stack is free again after it, as in the firmware.
+#[inline(never)]
+fn start() {
+    let board = Board::take();
+    calendar::start(board.services.clock, board.services.saved);
+    let shared: &Shared = defmt::unwrap!(singleton!(: Shared = board.shared));
+    let keeper: &card::Keeper = defmt::unwrap!(singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
+    interrupt::LCD.set_priority(interrupts::TASKS);
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(Parts { shared, keeper })));
+}
+
+/// The first task, which starts the others: what they share is only made for one executor.
+#[embassy_executor::task]
+async fn begin(parts: Parts) {
+    let Parts { shared, keeper } = parts;
+    // SAFETY: this is a task, so who asks is its executor.
+    let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let bench: &Bench = defmt::unwrap!(singleton!(: Bench = Bench {
+        users: Users::new(),
+        wish: Signal::new(),
+        log: RefCell::new(String::new()),
+        all: arena.free(),
+        took: Cell::new(0),
+    }));
+    let usual: &Console = defmt::unwrap!(singleton!(: Console = Console(bench)));
+    let disk: &DiskRole = defmt::unwrap!(singleton!(: DiskRole = DiskRole::new(keeper, NAME)));
+    let rooms = defmt::unwrap!(singleton!(: CardRooms = CardRooms::new()));
+    let card: &CardRole = defmt::unwrap!(singleton!(: CardRole = CardRole::new(rooms)));
+    let role: &AppCableRole<Console> = defmt::unwrap!(singleton!(
+        : AppCableRole<Console> = AppCableRole::new(&bench.users, arena, disk, card, NAME, Console(bench))
+    ));
+
+    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
+    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(card::run(keeper)));
+    let desks = platform::card::start(tasks, keeper, &Ticking);
+    tasks.spawn(defmt::unwrap!(platform::cable::run(&bench.users, &shared.cable, arena, usual)));
+    tasks.spawn(defmt::unwrap!(look_at_the_cable(bench, shared)));
+
+    if keeper.files().await.system().is_none() {
+        defmt::unwrap!(keeper.format(&mut |_| {}).await.ok());
+    }
+    tasks.spawn(defmt::unwrap!(apps(bench, role, desks.front, arena)));
+}
+
+#[embassy_executor::task]
+async fn look_at_the_cable(bench: &'static Bench, shared: &'static Shared) {
+    loop {
+        if let Ok(state) = shared.bus.read(ADDRESS, STATE).await {
+            bench.users.plugged(charger::State::read(state).has_cable());
+        }
+        select(Timer::after_secs(2), bench.users.doubted()).await;
+    }
+}
+
+impl Role for Console {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+        Placed::new(arena, || {
+            usb::command_line(stage, NAME, async |port: &mut Serial<'_>, guest: &Guest<'_>| {
+                self.session(port, guest).await;
+            })
+        })
+    }
+}
+
+impl CommandLine for Console {
+    async fn session(&self, port: &mut Serial<'_>, guest: &Guest<'_>) {
+        let is_over = {
+            let mut answering = pin!(answer(self.0, port));
+            matches!(select(guest.recalled(), answering.as_mut()).await, Either::Second(_))
+        };
+        if !is_over {
+            let _: Result<(), Gone> = port.writer.write(b"bye").await;
+        }
+    }
+}
+
+async fn answer(bench: &Bench, port: &mut Serial<'_>) -> Result<(), Gone> {
+    let mut packet = [0; 64];
+    loop {
+        let length = port.reader.read(&mut packet).await?;
+        match packet[..length] {
+            [b'?'] => {
+                let mut answer = String::<200>::new();
+                let _: core::fmt::Result = write!(answer, "{} {}", bench.took.get(), *bench.log.borrow());
+                port.writer.write(answer.as_bytes()).await?;
+            }
+            [wish] => {
+                port.writer.write(b"yes").await?;
+                bench.wish.signal(wish);
+            }
+            _ => port.writer.write(&packet[..length]).await?,
+        }
+    }
+}
+
+/// Each letter is an app that opens, has one role and is over.
+#[embassy_executor::task]
+async fn apps(bench: &'static Bench, role: &'static AppCableRole<Console>, mut desk: OwnDesk, arena: &'static Arena) {
+    let name = |name| -> Path<'_> { defmt::unwrap!(FOLDER.path(name).ok()) };
+    let made = Files::new(desk.card()).create_image(name("a.img"), SIZE, 0x1234_5678).await;
+    defmt::info!("the image: {}", defmt::Debug2Format(&made));
+    loop {
+        let wish = bench.wish.wait().await;
+        bench.log.borrow_mut().clear();
+        let rights = Rights::NONE.with(Right::Keyboard).with(Right::Accessory);
+        let home = defmt::unwrap!(Home::new(Files::new(desk.card()), MINE, rights, None));
+        let mut app = role.open("Cable test", home, Allowed::new(rights, rights));
+        let log = |what: core::fmt::Arguments<'_>| {
+            let _: core::fmt::Result = bench.log.borrow_mut().write_fmt(what);
+        };
+        let identity = UsbIdentity { name: Name::new("Many things"), ..UsbIdentity::default() };
+        let card = SmartCard { reader: Some(identity), hello: Atr::SHORTEST };
+        let disk = DiskIdentity::default();
+        let class = UsbClass::new(identity, &PARTS);
+        let role = match wish {
+            b'k' => UsbRole::Controls(Some(identity)),
+            b'1' | b'r' => UsbRole::Serial,
+            b'2' => UsbRole::TwoSerials,
+            b'o' => UsbRole::Class(&class),
+            b'c' => UsbRole::SmartCard(&card),
+            b'd' => UsbRole::Disk { file: "a.img", is_read_only: false, identity: &disk },
+            _ => UsbRole::Disk { file: "/ext/apps_data/another/a.img", is_read_only: true, identity: &disk },
+        };
+        app.set_key(true);
+        if wish != b'r' {
+            app.take_over();
+        }
+        if let Err(refusal) = app.be(role) {
+            log(format_args!("{refusal:?}"));
+            continue;
+        }
+        let mut mine = [0; 512];
+        loop {
+            let does = poll_fn(|cx| app.poll_news(cx).map(|news| does(news, &mut mine, &log))).await;
+            match does {
+                Does::Nothing => {}
+                Does::Looks => bench.took.set(bench.all - arena.free()),
+                Does::Presses => {
+                    let mut keys = Keyboard::default();
+                    keys.keys.press(Key::A);
+                    let _: Result<(), _> = app.press(Report::Keyboard(keys));
+                }
+                Does::Sends(channel, length) => {
+                    let _: Result<_, _> = app.send(channel, &mine[..length]);
+                }
+                Does::Answers(length) => _ = app.answer(length.map(|length| &mine[..length])),
+                Does::AnswersCard(length) => _ = app.answer_card(&mine[..length], Status::DONE),
+                Does::Leaves => app.leave(Leaves::Back),
+                Does::Closes => break,
+            }
+        }
+    }
+}
+
+enum Does {
+    Nothing,
+    /// It just began, so all of its memory is taken.
+    Looks,
+    /// And stays down.
+    Presses,
+    Sends(u8, usize),
+    Answers(Option<usize>),
+    AnswersCard(usize),
+    Leaves,
+    Closes,
+}
+
+/// What the app does when it hears this. Its own bytes for that go into `mine`.
+fn does(news: News<'_>, mine: &mut [u8; 512], log: &impl Fn(core::fmt::Arguments<'_>)) -> Does {
+    let turned = |bytes: &[u8], mine: &mut [u8; 512]| {
+        for (to, from) in mine.iter_mut().zip(bytes) {
+            *to = !from;
+        }
+        bytes.len()
+    };
+    match news {
+        News::Connected(Part::Usb, is_there) => {
+            log(format_args!("{}", if is_there { '+' } else { '-' }));
+            if is_there { Does::Looks } else { Does::Nothing }
+        }
+        News::Lamps(lamps) if lamps.caps_lock => Does::Leaves,
+        News::Lamps(_) => Does::Presses,
+        News::Bytes(_, _, b"q") => Does::Closes,
+        News::Bytes(_, channel, bytes) => Does::Sends(channel, turned(bytes, mine)),
+        News::Request(Request { request: 1, value, .. }, _) => {
+            mine[..2].copy_from_slice(&value.to_be_bytes());
+            Does::Answers(Some(2))
+        }
+        News::Request(..) => Does::Answers(None),
+        News::CardAsked(command) if command.instruction == 0xFF => Does::Closes,
+        News::CardAsked(command) => Does::AnswersCard(turned(command.data, mine)),
+        News::Ended(Part::Usb, how) => {
+            log(format_args!("{how:?}"));
+            Does::Closes
+        }
+        _ => Does::Nothing,
+    }
+}

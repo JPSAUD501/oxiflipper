@@ -258,6 +258,11 @@ impl<'d> Signals<'d> {
         self.line.until(|| Some(self.wanted()).filter(|wanted| *wanted != known)).await
     }
 
+    /// Waits until the computer is there, and awake.
+    pub async fn here(&self) {
+        self.line.here().await;
+    }
+
     /// Whether anybody listens: a program has the port open, and the computer is awake.
     pub fn is_open(&self) -> bool {
         self.line.is_here() && self.wanted().is_ready

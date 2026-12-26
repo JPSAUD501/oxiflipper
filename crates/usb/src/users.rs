@@ -11,6 +11,8 @@ use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue:
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_hid::Name;
 
+use crate::GOODBYE;
+
 /// The name that the person knows somebody by, such as "oxi on laptop". Empty for a program that did not say one.
 pub type Who = Name<48>;
 
@@ -220,9 +222,26 @@ impl<R: Copy> Users<R> {
         self.until(|table| table.is_closed.then_some(())).await;
     }
 
+    /// The same, for when that port may be back.
+    pub async fn opened(&self) {
+        self.until(|table| (!table.is_closed).then_some(())).await;
+    }
+
     /// For the role that is there: ends when it has to go. It has [`ENDS_WITHIN`](crate::ENDS_WITHIN) for its last words.
     pub async fn recalled(&self) {
         self.until(|table| (table.wanted().map(|(act, _)| act) != table.on).then_some(())).await;
+    }
+
+    /// For the role that has the command line, alone or on one of its ports: ends when that has to go, and the program that
+    /// is there had its time to say goodbye.
+    pub async fn dismissed(&self) {
+        self.guest_must_go().await;
+        let gone = self.until(|table| table.guest.is_none().then_some(()));
+        select(gone, Timer::after(GOODBYE)).await;
+    }
+
+    async fn guest_must_go(&self) {
+        self.until(|table| (table.is_closed || table.wanted().map(|(act, _)| act) != table.on).then_some(())).await;
     }
 
     /// For the task that plays the roles: waits until the device has to be something. What it was before has to be gone.
@@ -389,6 +408,12 @@ impl<R: Copy> Guest<'_, R> {
     /// The program said who it is.
     pub fn is_called(&self, who: &str) {
         self.0.change(|table| table.guest = Some(Name::new(who)));
+    }
+
+    /// Ends when the program has to go, because somebody else gets the cable or the device is locked. It has
+    /// [`GOODBYE`](crate::GOODBYE) to say so, and may be over sooner.
+    pub async fn recalled(&self) {
+        self.0.guest_must_go().await;
     }
 }
 

@@ -22,6 +22,7 @@ publish = false
 
 [workspace.dependencies]
 oxiflipper-app = { path = "crates/app" }
+oxiflipper-app-cable = { path = "crates/app-cable" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
 oxiflipper-calls = { path = "crates/calls" }

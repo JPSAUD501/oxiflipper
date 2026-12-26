@@ -24,14 +24,13 @@ pub use infrared::Infrared;
 pub use news::{Ending, News};
 pub use nfc::{CardId, Family, Layer, Nfc, NfcCard, Role, Technology};
 pub use none::NoHardware;
+pub use oxiflipper_hid::DiskIdentity;
 pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
 pub use refusal::{Ban, By, Missing, Refusal};
 pub use rfid::Rfid;
 pub use subghz::{Frequency, Radio, Sent, SubGhz, Tuning};
 pub use terminal::Terminal;
-pub use usb::{
-    CARD_ANSWER, DiskIdentity, Endpoint, EndpointKind, Request, SmartCard, Usb, UsbClass, UsbInterface, UsbRole, Way,
-};
+pub use usb::{CARD_ANSWER, Endpoint, EndpointKind, Request, SmartCard, Usb, UsbClass, UsbInterface, UsbRole, Way};
 
 pub use leader::{Button, Leader, Led, MESSAGE, Mistake};
 pub use session::Session;

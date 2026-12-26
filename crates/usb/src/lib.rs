@@ -77,6 +77,10 @@ pub const GAP: Duration = Duration::from_millis(500);
 /// How long a role has to end when somebody else gets the cable: to let go of the keys, or to finish a block of a disk.
 pub const ENDS_WITHIN: Duration = Duration::from_secs(1);
 
+/// How long a program on the command line has to say goodbye when it has to go, so that whoever is at the other end knows
+/// why. A starting point: it fits in [`ENDS_WITHIN`] together with the [`LAST_WORDS`].
+pub const GOODBYE: Duration = Duration::from_millis(250);
+
 /// How long what was written last has to reach the computer. It is for one that stopped reading: any other takes a packet
 /// about every millisecond.
 pub const LAST_WORDS: Duration = Duration::from_millis(100);

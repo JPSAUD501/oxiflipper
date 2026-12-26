@@ -2,6 +2,8 @@
 
 //! What a job may ask of the device, over the drivers. Each file is one port of `crates/ports`.
 
+#[expect(dead_code, reason = "nobody starts it yet")]
+pub mod app_cable;
 pub mod battery;
 #[expect(dead_code, reason = "nobody starts it yet")]
 pub mod card_reader;
