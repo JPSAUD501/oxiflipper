@@ -536,7 +536,12 @@ fn fill(shell: &mut Shell<System>, card: &mut Card, list: List) {
         ControlFlow::Continue(())
     };
     match card.run(async |files| each(files, list, add).await) {
-        Ok(()) => kept(shell, list).fill(all.into_iter()),
+        Ok(is_cut) => {
+            kept(shell, list).fill(all.into_iter());
+            if is_cut {
+                kept(shell, list).is_longer();
+            }
+        }
         Err(_) => kept(shell, list).forget(),
     }
 }

@@ -15,7 +15,6 @@ const TURN_OFF: Both = Both("Turn off", "Desligar");
 const STAY_ON: Both = Both("Stay on", "Ficar ligado");
 const BROKE: Both = Both("It had a problem", "Algo deu errado");
 const HUNG: Both = Both("It got stuck", "Ele travou");
-const LOST_POWER: Both = Both("It lost power", "Ficou sem energia");
 const STARTED_AGAIN: Both =
     Both("It started again. The report is on the card", "Ele ligou de novo. O relatório está no cartão");
 const NOT_KEPT: Both = Both(
@@ -70,7 +69,6 @@ enum Kind {
 pub enum Crash {
     Broke,
     Hung,
-    LostPower,
 }
 
 /// What comes on the first screen after that. `is_kept` is whether the record is on the card.
@@ -78,7 +76,6 @@ pub fn crash(why: Crash, is_kept: bool) -> Arrival {
     let why = match why {
         Crash::Broke => 0,
         Crash::Hung => 1,
-        Crash::LostPower => 2,
     };
     Arrival::new(&CRASH).with(why * 2 + u32::from(is_kept))
 }
@@ -141,7 +138,7 @@ impl Guest for Notice {
                 to.view("notice.battery.empty", &View { action, right, ..view });
             }
             Kind::Crash => {
-                let heading = [BROKE, HUNG, LOST_POWER][(arrival.number / 2).min(2) as usize];
+                let heading = if arrival.number < 2 { BROKE } else { HUNG };
                 let is_kept = arrival.number % 2 == 1;
                 let content = message(Icon::Warning, heading, if is_kept { STARTED_AGAIN } else { NOT_KEPT });
                 let more = is_kept.then(|| say(common::DETAILS));

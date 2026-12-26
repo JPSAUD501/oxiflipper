@@ -55,9 +55,9 @@ mod pages;
 pub use alarms::{Alarm, Alarms, Days};
 pub use look::{Every, Look, Menu, NextOne, Rainbow};
 pub use pages::{
-    Advanced, AngrierAfter, CaseColor, Clock, DateOrder, Dolphin, Home, Hours, Identity, KEYS_VIBRATE, KeysWhen,
-    LockShows, LongNames, Midnight, Names, NamesBy, OffAfter, OpensOn, OwnName, Power, StatusLine, StaysLit, Units,
-    Vibration,
+    Advanced, AngrierAfter, CaseColor, Clock, DateOrder, Dolphin, Home, HomeRows, Hours, Identity, KEYS_VIBRATE,
+    KeysWhen, LockShows, LongNames, Midnight, Names, NamesBy, OffAfter, OpensOn, OwnName, Power, StatusLine, StaysLit,
+    Units, Vibration,
 };
 
 /// All of them, and what is kept with them and is no setting that somebody may read.
@@ -89,6 +89,7 @@ pub struct Settings {
     pub line: StatusLine,
     pub dolphin: Dolphin,
     pub home: Home,
+    pub home_rows: HomeRows,
     pub mods: Mods,
     pub connection: Connection,
     pub files: Files,
@@ -128,6 +129,7 @@ impl Settings {
             line: StatusLine::default(),
             dolphin: Dolphin::default(),
             home: Home::default(),
+            home_rows: HomeRows::default(),
             mods: Mods::default(),
             connection: Connection::default(),
             files: Files::default(),
@@ -512,6 +514,7 @@ impl Groups for Settings {
         self.line.each(&mut |setting| to("line", setting));
         self.dolphin.each(&mut |setting| to("dolphin", setting));
         self.home.each(&mut |setting| to("home", setting));
+        self.home_rows.each(&mut |setting| to("home_rows", setting));
         self.mods.each(&mut |setting| to("mods", setting));
         self.connection.each(&mut |setting| to("connection", setting));
         self.files.each(&mut |setting| to("files", setting));
@@ -537,6 +540,7 @@ impl Groups for Settings {
             Some(("line", key)) => self.line.set(key, to, by),
             Some(("dolphin", key)) => self.dolphin.set(key, to, by),
             Some(("home", key)) => self.home.set(key, to, by),
+            Some(("home_rows", key)) => self.home_rows.set(key, to, by),
             Some(("mods", key)) => self.mods.set(key, to, by),
             Some(("connection", key)) => self.connection.set(key, to, by),
             Some(("files", key)) => self.files.set(key, to, by),

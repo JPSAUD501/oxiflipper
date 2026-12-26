@@ -146,7 +146,7 @@ Some things belong to no area, because several go by them. They are in [`Setting
 - `Shell::is_erasing` says when to delete everything. The record stays until the last one, with what was deleted, takes its place: without it, a cut would open a device that is half erased. Then `Shell::starts_again` says so.
 - `Shell::lock_news` is the one place that the link hears from whether the device is locked, once at each change.
 
-**A favorite is a `Target`:** a thing, a mod, a file, a folder, a screen or something that the device does. The hundred paths stay on the card, because they would be 26 KB, and in RAM there are 4 bytes for each. With these an area knows at once whether something is one, and on which row. Each change is made there at once and waits as an `Edit` for whoever has the file. Whoever renames, moves or deletes something says so with `moved` or `remove`, which gives the row that it had, and nobody else has to. As one area does each of these for all, that is one place.
+**A favorite is a `Target`:** a thing, a mod, a file, a folder, a screen or something that the device does. The paths, up to two hundred, stay on the card, because they would be 51 KB, and in RAM there are 4 bytes for each. With these an area knows at once whether something is one, and on which row. Each change is made there at once and waits as an `Edit` for whoever has the file. Whoever renames, moves or deletes something says so with `moved` or `remove`, which gives the row that it had, and nobody else has to. As one area does each of these for all, that is one place.
 
 ## What comes by itself
 

@@ -151,8 +151,13 @@ impl Table {
         let read = read.await;
         if let Thing::List { rows, trouble, .. } = &mut *self.thing.borrow_mut() {
             match read {
-                Ok(()) => rows.is_read(),
-                Err(_) => rows.forget(),
+                Ok(is_cut) => {
+                    if is_cut {
+                        rows.is_longer();
+                    }
+                    rows.is_read();
+                }
+                Err(_) => rows.read_again(),
             }
             *trouble = lost.or(read.err());
         }

@@ -121,6 +121,34 @@ options! {
     }
 }
 
+options! {
+    /// Where the person was at home, for after a restart: the selected row of each tab, and the place in the menu for who
+    /// has that in place of the tabs.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub struct HomeRows on "settings.home" {
+        read: Number<0, 999> = Number::near(0) => Both("Row in Read", "Linha em Ler"),
+        favorites: Number<0, 999> = Number::near(0) => Both("Row in Favorites", "Linha em Favoritos"),
+        remotes: Number<0, 999> = Number::near(0) => Both("Row in Remotes", "Linha em Controles"),
+        cards: Number<0, 999> = Number::near(0) => Both("Row in Cards", "Linha em Cartões"),
+        more: Number<0, 999> = Number::near(0) => Both("Row in More", "Linha em Mais"),
+        menu: Number<0, 999> = Number::near(0) => Both("Place in the menu", "Lugar no menu"),
+    }
+}
+
+impl HomeRows {
+    /// In the order of the tabs, and then the menu.
+    pub fn new(rows: [usize; 6]) -> Self {
+        let [read, favorites, remotes, cards, more, menu] =
+            rows.map(|row| Number::near(i32::try_from(row).unwrap_or(i32::MAX)));
+        Self { read, favorites, remotes, cards, more, menu }
+    }
+
+    pub fn get(self) -> [usize; 6] {
+        [self.read, self.favorites, self.remotes, self.cards, self.more, self.menu]
+            .map(|row| usize::try_from(row.get()).unwrap_or(0))
+    }
+}
+
 /// The name that the person gave the device: at most 8 letters and digits, because phones and USB take nothing else.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct OwnName(Text<8>);

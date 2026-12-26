@@ -77,6 +77,15 @@ impl Arrows {
         }
     }
 
+    /// What was at `from` is at `to` now, with all that is in it.
+    pub fn moved(&mut self, from: &str, to: &str) {
+        for target in self.targets.iter_mut().flatten() {
+            if let Some(there) = target.moved(from, to) {
+                (*target, self.is_new) = (there, true);
+            }
+        }
+    }
+
     pub fn reset(&mut self) {
         *self = Self { is_new: true, ..Self::default() };
     }

@@ -23,6 +23,7 @@ pub fn now(clock: &Clock) -> Condition {
     let known = power::known();
     let condition = Condition {
         battery: known.battery.map(|(reading, _)| reading.level),
+        battery_health: known.battery.map(|(reading, _)| reading.health),
         charging: known.battery.is_some_and(|(_, does)| does == Use::Charging),
         has_cable: known.has_cable,
         is_limited: known.is_limited,

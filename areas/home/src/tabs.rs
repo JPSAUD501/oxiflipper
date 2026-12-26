@@ -7,7 +7,10 @@ use oxiflipper_design::{
     within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, Place, TABS, TOOLS, first_menu, icon, label, places};
+use oxiflipper_shortcuts::{
+    Action as Does, AtOnce, Kind, List, MENU, PAGES, Place, REMOTES as COMPUTER, TABS, TECHNICAL, TOOLS, Waiting,
+    first_menu, icon, label, places,
+};
 use oxiflipper_ui::{
     Around, Both, Change, Favorites, NoOptions, Route, SdCard, Shown, Sight, Spot, Step, Target, Wish,
     words::{self, common},
@@ -17,7 +20,7 @@ use crate::{
     Home, Screen, TURN_OFF_PAGE, Under,
     edit::{ADD, Page, What},
     rows::{Entry, Source},
-    work::{Shelf, Waiting, is_shown},
+    work::{CARD, Shelf, is_shown},
 };
 
 pub const READ: Both = TABS[0].words;
@@ -142,7 +145,7 @@ fn menu_as_it_came(has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Target> {
 
 /// Those of the favorites that need no card, in their order: our own places and actions. Only the numbers of the favorites
 /// are known without their file, and these are the ones that can be told by them.
-struct Kept([Option<Own>; Favorites::MOST]);
+struct Kept([Option<(u8, Own)>; Kept::MOST]);
 
 #[derive(Clone, Copy)]
 enum Own {
@@ -151,19 +154,23 @@ enum Own {
 }
 
 impl Kept {
+    /// As many as there are of our own.
+    const MOST: usize =
+        TABS.len() + MENU.len() + TECHNICAL.len() + TOOLS.len() + COMPUTER.len() + PAGES.len() + Does::ALL.len();
+
     fn of(favorites: &Favorites) -> Self {
-        let mut kept = [None; Favorites::MOST];
+        const { assert!(Favorites::MOST <= u8::MAX as usize, "a row has no room") };
+        let mut kept = [None; Self::MOST];
         let own = places().map(Own::Place).chain(Does::ALL.into_iter().map(Own::Action));
-        for own in own {
-            if let Some(row) = favorites.row(&own.target()) {
-                kept[row] = Some(own);
-            }
+        for (kept, own) in kept.iter_mut().zip(own) {
+            *kept = favorites.row(&own.target()).map(|row| (row as u8, own));
         }
+        kept.sort_unstable_by_key(|kept| kept.map_or(u8::MAX, |(row, _)| row));
         Self(kept)
     }
 
     fn all(&self, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Target> {
-        self.0.iter().flatten().map(|own| own.target()).filter(|target| is_shown(target, has))
+        self.0.iter().flatten().map(|(_, own)| own.target()).filter(|target| is_shown(target, has))
     }
 }
 
@@ -207,7 +214,8 @@ impl Home {
     }
 
     fn select(&mut self, row: usize) {
-        self.selected[self.tab as usize] = row;
+        let had = core::mem::replace(&mut self.selected[self.tab as usize], row);
+        self.has_moved |= had != row;
     }
 
     /// What is on the tab without the card, when the card is in the way of the rest.
@@ -228,7 +236,7 @@ impl Home {
     }
 
     fn reads(&self, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Leads> {
-        let waits = self.waits.there().filter(move |one| has(one.screen())).map(Leads::Waits);
+        let waits = self.waits.there().filter(move |one| has(screen_of(*one))).map(Leads::Waits);
         Reads::there(has).map(|(one, screen)| Leads::Reads(one, screen)).chain(waits)
     }
 
@@ -417,7 +425,12 @@ impl Home {
             _ => {
                 let had = self.selected();
                 let (card, kept) = (around.card(), self.kept(around.card(), around.favorites()));
-                let selected = step(had, self.count(card, kept.as_ref(), &|screen| around.has(screen)), touch);
+                let count = self.count(card, kept.as_ref(), &|screen| around.has(screen));
+                // Its row is one of those that are still to be read.
+                if had >= count && self.tab != Tab::Read && self.rows.count.is_none() && self.rows.problem.is_none() {
+                    return Change::Stay.into();
+                }
+                let selected = step(had, count, touch);
                 self.select(selected);
                 return if selected == had { Change::Stay.into() } else { Change::Moved.into() };
             }
@@ -430,6 +443,7 @@ impl Home {
     }
 
     fn use_row(&mut self, touch: Touch, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.keeps_rows(around);
         let (card, kept) = (around.card(), self.kept(around.card(), around.favorites()));
         let has = |screen: &str| around.has(screen);
         let count = self.count(card, kept.as_ref(), &has);
@@ -458,11 +472,10 @@ impl Home {
             Some(leads) => {
                 self.led = Some(TABS[0].target());
                 return Step::Go(match leads {
-                    Leads::Waits(one) if one.screen() == "subghz" => {
-                        let path = Line::from_format(format_args!("/ext/{}", one.path()));
-                        Route::Spot(Spot::new(one.screen()).about(path))
+                    Leads::Waits(one) => {
+                        let path = Line::from_format(format_args!("{CARD}{}", one.path()));
+                        Route::Spot(Spot::new(screen_of(one)).about(path))
                     }
-                    Leads::Waits(one) => Route::to(one.screen()),
                     Leads::Reads(_, screen) => Route::to(screen),
                     Leads::To(..) => return Change::Stay.into(),
                 });
@@ -498,6 +511,20 @@ const fn waiting(one: Waiting) -> (Both, Icon) {
         Waiting::Buttons => (Both("Buttons", "Botões"), Icon::Remote),
         Waiting::Heard => (Both("Heard", "Ouvidos"), Icon::Radio),
         Waiting::Recording => (Both("Recording", "Gravação"), Icon::Radio),
+        Waiting::Nfc => (Both("Card read", "Cartão lido"), Icon::Card),
+        Waiting::Rfid => (Both("Badge read", "Crachá lido"), Icon::Badge),
+        Waiting::ContactKey => (Both("Key read", "Chave lida"), Icon::Contact),
+    }
+}
+
+/// The screen that goes on with it. An area gets the path of its file, and knows by that what is wanted.
+const fn screen_of(one: Waiting) -> &'static str {
+    match one {
+        Waiting::Buttons => "infrared.learned",
+        Waiting::Heard | Waiting::Recording => "subghz",
+        Waiting::Nfc => "nfc",
+        Waiting::Rfid => "rfid",
+        Waiting::ContactKey => "ibutton",
     }
 }
 
