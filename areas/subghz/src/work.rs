@@ -404,9 +404,9 @@ impl oxiflipper_ui::Work for Work {
             | Self::ReadRegion
             | Self::ReadOwn
             | Self::ReadLists => Effect::Reads,
-            Self::Listen(_) | Self::Record(_) | Self::Find(_) | Self::Learn(_) => Effect::Listens,
-            Self::Settle { .. }
-            | Self::Save { .. }
+            // The last one is what was left of the first, and writes what that does.
+            Self::Listen(_) | Self::Record(_) | Self::Find(_) | Self::Learn(_) | Self::Settle { .. } => Effect::Listens,
+            Self::Save { .. }
             | Self::Make { .. }
             | Self::Create { .. }
             | Self::Encrypt { .. }
