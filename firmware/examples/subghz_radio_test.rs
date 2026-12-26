@@ -258,12 +258,12 @@ async fn walk(bench: &'static Turns<Bench>, wires: keys::Wires) {
     for (fault, wanted) in WHILE_LISTENING {
         ok(&mut keys).await;
         let got = breaks_while_it_listens(bench, &mut keys).await;
-        told(&mut findings, fault, "while it listens, and to stop", got.unwrap_or_else(|_| u32::MAX), wanted);
+        told(&mut findings, fault, "while it listens, and to stop", got.unwrap_or(u32::MAX), wanted);
     }
     for (fault, wanted) in WHILE_SENDING {
         ok(&mut keys).await;
         let got = breaks_while_it_sends(bench, &airtime, &mut keys).await;
-        told(&mut findings, fault, "while it sends", got.unwrap_or_else(|_| u32::MAX), wanted);
+        told(&mut findings, fault, "while it sends", got.unwrap_or(u32::MAX), wanted);
     }
     slowest(&mut findings, "the longest step of a broken chip");
     findings.end();
@@ -284,12 +284,7 @@ fn slowest(findings: &mut Findings, what: &str) {
 }
 
 /// Each thing once, with somebody on the other side.
-async fn work(
-    bench: &mut Bench,
-    airtime: &Airtime,
-    findings: &mut Findings,
-    keys: &mut Keys,
-) -> Result<(), Trouble> {
+async fn work(bench: &mut Bench, airtime: &Airtime, findings: &mut Findings, keys: &mut Keys) -> Result<(), Trouble> {
     let checked = timed(|| radio!(bench).check(&mut Data::new(bench.subghz_data.reborrow())))?;
     findings.check("it is there, and its data pin follows it", checked.version.into(), 20);
 
