@@ -25,7 +25,8 @@ pub struct Body {
     pub random: Vec<u8>,
     /// What the app gets for a key of its own. None is that the device does not answer.
     pub own_key: Option<[u8; 32]>,
-    /// The keys inside the chip, by their slot. A new device has none that an app may use.
+    /// The keys inside the chip, by their slot. There is one in 12, as after Momentum's TOTP made it. A new device has none
+    /// that an app may use.
     pub slots: BTreeMap<u8, [u8; 32]>,
     /// None is that the chip that counts the battery does not answer.
     pub details: Option<BatteryDetails>,
@@ -46,8 +47,10 @@ pub struct Shaken {
     pub until: u32,
 }
 
-/// A device that does nothing, and whose random bytes are the same each time, for a test that calls the inside of an app
-/// and not the app on a stage.
+const OWN_KEY: [u8; 32] = [0x5A; 32];
+
+/// A device that does nothing, whose random bytes are the same each time and which has no key in its chip, for a test that
+/// calls the inside of an app and not the app on a stage.
 pub struct Still;
 
 impl Default for Body {
@@ -83,7 +86,8 @@ impl Body {
         });
         let (glow, backlight, blink) = (None, None, None);
         let modules = Modules::default();
-        let (own_key, slots) = (Some([0x5A; 32]), BTreeMap::new());
+        let own_key = Some(OWN_KEY);
+        let slots = BTreeMap::from([(12, core::array::from_fn(|at| if at == 0 { 12 } else { at as u8 }))]);
         Self {
             battery,
             units,
@@ -227,7 +231,7 @@ impl Device for Hands<'_> {
                 Fact::Firmware => "Oxiflipper",
                 // The same with each release, so that a picture is too.
                 Fact::Version => "1.0",
-                Fact::Chip => "0123456789ABCDEF",
+                Fact::Chip => "80E1260012345678",
             })
         })
     }
@@ -258,4 +262,13 @@ impl Device for Still {
     }
 
     fn did(&mut self, _deed: Deed) {}
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        Ok(OWN_KEY)
+    }
+
+    fn use_slot(&mut self, _slot: u8, _crypt: Crypt, _start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        blocks.fill(Block::default());
+        Err(NoKey::Empty)
+    }
 }

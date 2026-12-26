@@ -275,7 +275,7 @@ impl<D: Device> Totp<D> {
         let mut account = draft.account.clone();
         if draft.letters.count > 0 {
             let plain = Plain::read(draft.letters.as_str(), Encoding::Base32).ok_or(Wrong::BadSecret)?;
-            account.secret = Secret::new(&plain, lock, &mut self.device)?;
+            account.secret = Secret::new(&plain, lock, with.device)?;
         } else if draft.index.is_none() {
             return Ok(self.ask(Field::Secret, words));
         }

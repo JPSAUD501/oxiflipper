@@ -4,17 +4,19 @@
 //! from the number of the chip, the PIN and some noise in the file.
 
 use hmac::{Hmac, KeyInit, Mac};
+use oxiflipper_kit::{Block, Crypt, Device, NoKey};
 use sha2::Sha512;
 use zeroize::Zeroizing;
 
-use crate::device::{BLOCK, Device, Refusal, Slot};
+use crate::keys::Slot;
 
 pub const LONGEST_PIN: usize = 16;
+const BLOCK: usize = size_of::<Block>();
 
-/// How the start of the cipher is made. Momentum changed it twice, and files with each of them are around.
+/// How the start of the cipher is made. Momentum changed it twice. The first way always took a key that came with the
+/// device, which no app gets here, so a file that is locked like that is as if it had none of these.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Scheme {
-    First = 1,
     Second = 2,
     Third = 3,
 }
@@ -40,12 +42,13 @@ pub enum Arrow {
 pub struct Lock {
     pub scheme: Scheme,
     pub slot: Slot,
-    iv: Zeroizing<[u8; BLOCK]>,
+    id: [u8; 8],
+    iv: Zeroizing<Block>,
 }
 
 impl Scheme {
     pub fn new(number: u32) -> Option<Self> {
-        [Self::First, Self::Second, Self::Third].into_iter().find(|scheme| *scheme as u32 == number)
+        [Self::Second, Self::Third].into_iter().find(|scheme| *scheme as u32 == number)
     }
 }
 
@@ -81,17 +84,7 @@ impl Pin {
 }
 
 impl Lock {
-    pub fn new(scheme: Scheme, slot: Slot, id: [u8; 8], pin: &Pin, salt: &[u8; BLOCK]) -> Self {
-        let mut iv = Zeroizing::new(*salt);
-        if scheme == Scheme::First {
-            if pin.is_empty() {
-                iv.iter_mut().zip(id).for_each(|(byte, with)| *byte ^= with);
-            } else {
-                let places = iv.iter_mut().zip(pin.as_slice()).zip(1_u8..);
-                places.for_each(|((byte, arrow), place)| *byte ^= arrow.wrapping_mul(place));
-            }
-            return Self { scheme, slot, iv };
-        }
+    pub fn new(scheme: Scheme, slot: Slot, id: [u8; 8], pin: &Pin, salt: &Block) -> Self {
         let mut password = Zeroizing::new([0; 8 + LONGEST_PIN]);
         password[..8].copy_from_slice(&id);
         password[8..8 + pin.count].copy_from_slice(pin.as_slice());
@@ -105,50 +98,42 @@ impl Lock {
         }
         // The last place that there is room for is never taken, because of a "- 1" upstream.
         let from = usize::from(hash[63]) % (64 - BLOCK - 1);
+        let mut iv = Zeroizing::new(Block::default());
         iv.copy_from_slice(&hash[from..from + BLOCK]);
-        Self { scheme, slot, iv }
+        Self { scheme, slot, id, iv }
     }
 
     /// This and [`Lock::open`] take whole blocks.
-    pub fn close(&self, device: &mut impl Device, bytes: &mut [u8]) -> Result<(), Refusal> {
+    pub fn close(&self, device: &mut dyn Device, bytes: &mut [u8]) -> Result<(), NoKey> {
         turn(bytes);
-        device.encrypt(self.slot, &self.start(), bytes.as_chunks_mut().0)?;
+        self.slot.work(device, Crypt::Encrypt, &self.start(), bytes.as_chunks_mut().0)?;
         turn(bytes);
         Ok(())
     }
 
-    pub fn open(&self, device: &mut impl Device, bytes: &mut [u8]) -> Result<(), Refusal> {
+    pub fn open(&self, device: &mut dyn Device, bytes: &mut [u8]) -> Result<(), NoKey> {
         turn(bytes);
-        device.decrypt(self.slot, &self.start(), bytes.as_chunks_mut().0)?;
+        self.slot.work(device, Crypt::Decrypt, &self.start(), bytes.as_chunks_mut().0)?;
         turn(bytes);
         Ok(())
     }
 
     /// What the file keeps, so that a wrong PIN and another device are found out.
-    pub fn mark(&self, device: &mut impl Device) -> Result<[u8; BLOCK], Refusal> {
-        let mut mark = self.known(device);
+    pub fn mark(&self, device: &mut dyn Device) -> Result<Block, NoKey> {
+        let mut mark = Block::default();
+        mark[..8].copy_from_slice(&self.id);
         self.close(device, &mut mark)?;
         Ok(mark)
     }
 
-    pub fn fits(&self, device: &mut impl Device, mark: &[u8; BLOCK]) -> Result<bool, Refusal> {
+    pub fn fits(&self, device: &mut dyn Device, mark: &Block) -> Result<bool, NoKey> {
         let mut mark = *mark;
         self.open(device, &mut mark)?;
         // Upstream does not look at what only fills it up.
-        let count = if self.scheme == Scheme::First { BLOCK } else { 8 };
-        Ok(mark[..count] == self.known(device)[..count])
+        Ok(mark[..8] == self.id)
     }
 
-    fn known(&self, device: &impl Device) -> [u8; BLOCK] {
-        if self.scheme == Scheme::First {
-            return *b"FFF_Crypto_pass\0";
-        }
-        let mut known = [0; BLOCK];
-        known[..8].copy_from_slice(&device.id());
-        known
-    }
-
-    fn start(&self) -> Zeroizing<[u8; BLOCK]> {
+    fn start(&self) -> Zeroizing<Block> {
         let mut start = self.iv.clone();
         turn(&mut *start);
         start

@@ -81,8 +81,6 @@ pub struct Words {
     pub yes: &'static str,
     pub all_accounts: &'static str,
 
-    pub make_key: Told,
-    pub make: &'static str,
     pub qr: Told,
     pub show: &'static str,
 
@@ -114,6 +112,8 @@ pub struct Words {
     pub not_ready: Told,
     pub failed: Told,
     pub other_device: Told,
+    pub old_lock: Told,
+    pub no_number: Told,
     pub long_secret: Told,
     pub bad_secret: Told,
     pub no_secret: &'static str,
@@ -198,8 +198,6 @@ pub const WORDS: Both<Words> = Both {
         yes: "Yes",
         all_accounts: "All accounts",
 
-        make_key: ("Make a key?", "It locks your secrets and stays in this device for good"),
-        make: "Make key",
         qr: ("Show the secret?", "Who sees the QR code can make your codes too"),
         show: "Show",
 
@@ -227,9 +225,11 @@ pub const WORDS: Both<Words> = Both {
 
         layouts: ["QWERTY", "AZERTY", "QWERTZ", "Czech", "Dvorak", "Hungarian", "Slovak"],
 
-        not_ready: ("Not ready yet", "This firmware cannot open the keys of the device"),
+        not_ready: ("Not ready yet", "This firmware cannot type your codes"),
         failed: ("It did not work", "The device refused. Try again"),
         other_device: ("Locked elsewhere", "These accounts only open on the device that saved them"),
+        old_lock: ("An old lock", "Open the accounts once in Momentum, and then here"),
+        no_number: ("Which device is it?", "To open these accounts, let the app read that"),
         long_secret: ("Too long", "A secret in the file has too many letters"),
         bad_secret: ("Not a secret", "It has only letters and the digits from 2 to 7"),
         no_secret: "No secret here",
@@ -312,8 +312,6 @@ pub const WORDS: Both<Words> = Both {
         yes: "Sim",
         all_accounts: "Todas as contas",
 
-        make_key: ("Criar uma chave?", "Ela tranca seus segredos e fica neste aparelho para sempre"),
-        make: "Criar",
         qr: ("Ver o segredo?", "Quem vir o QR code também pode gerar seus códigos"),
         show: "Ver",
 
@@ -341,9 +339,11 @@ pub const WORDS: Both<Words> = Both {
 
         layouts: ["QWERTY", "AZERTY", "QWERTZ", "Tcheco", "Dvorak", "Húngaro", "Eslovaco"],
 
-        not_ready: ("Ainda não dá", "Este firmware não abre as chaves do aparelho"),
+        not_ready: ("Ainda não dá", "Este firmware não digita seus códigos"),
         failed: ("Não deu certo", "O aparelho recusou. Tente de novo"),
         other_device: ("De outro aparelho", "Estas contas só abrem no aparelho que as salvou"),
+        old_lock: ("Tranca antiga", "Abra as contas uma vez no Momentum, e depois aqui"),
+        no_number: ("Que aparelho é este?", "Para abrir estas contas, deixe o app ler isso"),
         long_secret: ("Longo demais", "Um segredo do arquivo tem letras demais"),
         bad_secret: ("Não é um segredo", "Só tem letras e dígitos de 2 a 7"),
         no_secret: "Sem segredo",

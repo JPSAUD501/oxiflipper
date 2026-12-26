@@ -27,7 +27,7 @@ use crate::{
     log,
     second_core::SecondCore,
 };
-use table::{ALL, HELD, Item};
+use table::{ALL, APP_SECRET, HELD, Item};
 
 /// It is made in a task, for tasks of the same executor.
 pub struct Store {
@@ -44,6 +44,15 @@ pub struct Store {
     changed: Signal<NoopRawMutex, ()>,
     /// From [`run`], when it has nothing more to do.
     rests: Signal<NoopRawMutex, ()>,
+}
+
+/// How a value is kept now.
+pub enum Found {
+    Nothing,
+    /// A battery that comes out now changes it: it is not written yet, or it is on its way out.
+    Waits,
+    /// It is in the flash, also when this firmware makes no sense of it.
+    Written,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -132,6 +141,17 @@ impl Store {
                     return false;
                 }
             }
+        }
+    }
+
+    /// For what may only be used once it cannot be lost anymore.
+    pub fn look_for(&self, item: &Item) -> Found {
+        if self.clearing.get() == Clearing::Asked || self.waiting.borrow().find(&item.key).is_some() {
+            return Found::Waits;
+        }
+        match kept::Store::open(&KeptPages).find(&KeptPages, &item.key) {
+            Some(_) => Found::Written,
+            None => Found::Nothing,
         }
     }
 
@@ -232,15 +252,20 @@ impl Store {
     }
 }
 
+/// What an area may ask for by its name. The secret of the apps is for nobody but them.
+fn named(name: &str) -> Option<&'static Item> {
+    ALL.iter().find(|item| item.key.name() == name && name != APP_SECRET.key.name())
+}
+
 impl ports::Store for Store {
     fn show(&self, name: &str, text: &mut dyn FnMut(&[u8])) {
-        if let Some(item) = ALL.iter().find(|item| item.key.name() == name) {
+        if let Some(item) = named(name) {
             self.look(item, text);
         }
     }
 
     fn keep(&self, name: &str, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), ports::Unkept> {
-        let item = ALL.iter().find(|item| item.key.name() == name).ok_or(ports::Unkept)?;
+        let item = named(name).ok_or(ports::Unkept)?;
         self.fill(item, fill).map_err(|_| ports::Unkept)
     }
 }

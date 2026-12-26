@@ -12,7 +12,8 @@ use zeroize::Zeroizing;
 
 use crate::codes::{Algorithm, Digits, Encoding, LONGEST_SECRET, Plain};
 use crate::config::{self, Account, Backup, Counts, Job, Secret, Settings, Zone};
-use crate::device::{Device, Slot};
+use crate::device::Device;
+use crate::keys::Slot;
 use crate::lock::{Arrow, Pin};
 use crate::typing::{Ends, Layout};
 use crate::{After, Doubt, Purpose, Screen, Totp, Way, Wrong, uri};
@@ -456,7 +457,7 @@ impl<D: Device> Totp<D> {
     fn is_in_use(&self) -> bool {
         let is_open = match self.screen {
             Screen::Editor(_) | Screen::Settings(_) | Screen::Face | Screen::Typing | Screen::Working => true,
-            Screen::MakeKey(_) | Screen::Sure(..) | Screen::Session => true,
+            Screen::Sure(..) | Screen::Session => true,
             Screen::Pin(purpose) => purpose != Purpose::Open,
             _ => false,
         };
@@ -516,7 +517,7 @@ impl<D: Device> Totp<D> {
         if let Some(session) = &mut self.session {
             session.step = step;
         }
-        if !matches!(self.screen, Screen::Working | Screen::MakeKey(_) | Screen::Sure(..)) {
+        if !matches!(self.screen, Screen::Working | Screen::Sure(..)) {
             self.screen = Screen::Session;
         }
         false
@@ -724,9 +725,9 @@ impl<D: Device> Totp<D> {
                 "remove" => removes = true,
                 "-c" => {
                     let number = words.next().unwrap_or("0");
-                    match number.parse().ok().and_then(Slot::new).filter(|slot| slot.is_ours()) {
-                        Some(new) => slot = new,
-                        None => {
+                    match number.parse().ok().and_then(Slot::new).filter(|slot| slot.is_in_chip()) {
+                        Some(new) if new.has_key(with.device)? => slot = new,
+                        _ => {
                             out.color(ERROR, format_args!("Slot \"{number}\" can not be used\r\n"));
                             return Ok(true);
                         }
@@ -753,9 +754,6 @@ impl<D: Device> Totp<D> {
         let told = if pin.is_empty() { Told::PinRemoved } else { Told::PinChanged };
         self.settings.slot = slot;
         self.change_lock(pin, Way::Home, with)?;
-        if matches!(self.screen, Screen::MakeKey(_)) {
-            out.warn("Confirm this action on your Flipper\r\n");
-        }
         out.put("Encrypting...\r\n");
         Ok(self.wait(Step::Work(told)))
     }
@@ -892,13 +890,13 @@ impl<D: Device> Totp<D> {
                     out.error(BAD_SECRET);
                     return true;
                 };
-                match Secret::new(&plain, lock, &mut self.device) {
+                match Secret::new(&plain, lock, with.device) {
                     Ok(secret) => {
                         let account = Account { secret, ..account.clone() };
                         let index = *index;
                         self.keep(account, index, with)
                     }
-                    Err(refusal) => Err(refusal.into()),
+                    Err(none) => Err(none.into()),
                 }
             }
             Step::Delete(index) => {
@@ -1006,7 +1004,7 @@ impl<D: Device> Totp<D> {
                         ));
                     }
                     Table::Tabs => out.say(format_args!("{index}\t{name}\t{algorithm}\t{digits}\t{kind}\r\n")),
-                    Table::Addresses => match account.secret.open(lock, &mut self.device) {
+                    Table::Addresses => match account.secret.open(lock, with.device) {
                         Ok(Some(secret)) => {
                             let _ = uri::write(out.0, &account, &secret);
                             out.put("\r\n");
@@ -1023,8 +1021,7 @@ impl<D: Device> Totp<D> {
             }
             Step::Work(told) => {
                 let told = *told;
-                let is_waiting = self.work.is_some() || matches!(self.screen, Screen::MakeKey(_));
-                if !is_stopped && session.failed.is_none() && is_waiting {
+                if !is_stopped && session.failed.is_none() && self.work.is_some() {
                     return false;
                 }
                 if matches!(told, Told::Moved | Told::Deleted | Told::PinChanged | Told::PinRemoved) {

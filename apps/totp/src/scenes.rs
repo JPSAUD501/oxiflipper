@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The ways to each screen. The accounts are made up: their secret is the one of the examples in RFC 6238, locked with
-//! the keys that a computer has in the place of the secure ones.
+//! the key that the stage has in the chip.
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{Card, Scene, Step};
@@ -65,8 +65,17 @@ const WITH_PIN: Card = file!(
     "TokenName: Mail\nTokenSecret: D4 FB 55 37 9F 6B 81 2D 61 A5 B2 DF 0B 24 23 2C 5D DA C1 23 7C E5 81 23 74 03 36 \
      73 0C 27 A4 E6\nTokenSecretLength: 20\n",
 );
-/// Locked as secrets were at first.
+/// Locked as secrets were before the way of today.
 const OLD: Card = file!(
+    "2",
+    "12",
+    "",
+    "Crypto: 61 78 21 ED D0 75 8E F2 B7 70 27 E7 EF B9 63 D2\nPinIsSet: false\n",
+    "TokenName: Mail\nTokenSecret: 47 65 80 3D 7D 71 29 87 FB 71 CE 88 99 0B 29 1B DA C1 EC 23 FF ED EA C0 B4 CE 49 7E \
+     0D A7 1E 51\nTokenSecretLength: 20\n",
+);
+/// Locked as they were at first.
+const OLDEST: Card = file!(
     "1",
     "2",
     "",
@@ -82,8 +91,14 @@ const OF_ANOTHER: Card = file!(
     "Crypto: 01 BF A8 3E 64 4F A5 22 10 D9 1F CA DD 95 51 2A\nPinIsSet: false\n",
     account!("Mail", ""),
 );
-/// Nobody made this key yet.
-const NO_KEY: Card = file!("3", "13", "", "",);
+/// Locked with the key of the firmware, before everything on the device was deleted.
+const ERASED: Card = file!(
+    "3",
+    "0",
+    "",
+    "Crypto: 1B B7 49 AD 15 FF BD B7 87 C6 22 8D EC C0 5D E7\nPinIsSet: true\nOwnKey: 01 02 03 04 05 06 07 08\n",
+    account!("Mail", ""),
+);
 const BROKEN: Card = Card::In(&[("totp.conf", "Filetype: Flipper TOTP plugin config file\nVersion: 99\n")]);
 const EMPTY: Card = Card::In(&[]);
 
@@ -146,7 +161,6 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "eight digits in two parts", card: IN_PARTS, steps: &[] },
     Scene { name: "the first time", card: EMPTY, steps: &[] },
     Scene { name: "no accounts yet", card: EMPTY, steps: &[OK] },
-    Scene { name: "a key has to be made", card: NO_KEY, steps: &[OK] },
     Scene { name: "the PIN", card: WITH_PIN, steps: &[] },
     Scene { name: "a part of the PIN", card: WITH_PIN, steps: &[UP, RIGHT, DOWN] },
     Scene { name: "a wrong PIN", card: WITH_PIN, steps: &[UP, OK] },
@@ -164,6 +178,8 @@ pub const SCENES: &[Scene] = &[
         steps: &[UP, RIGHT, DOWN, LEFT, OK, DOWN, DOWN, OK, UP, OK],
     },
     Scene { name: "a file from before is a new one", card: OLD, steps: &[] },
+    Scene { name: "a file with the first lock", card: OLDEST, steps: &[] },
+    Scene { name: "a file from before all was deleted", card: ERASED, steps: &[] },
     Scene { name: "a file of another device", card: OF_ANOTHER, steps: &[] },
     Scene { name: "a file that is broken", card: BROKEN, steps: &[] },
     Scene { name: "no card", card: Card::Out, steps: &[] },

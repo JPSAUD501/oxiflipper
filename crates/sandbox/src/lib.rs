@@ -23,4 +23,4 @@ pub use fault::Fault;
 pub use files::{Files, Home, Piece, Pieces};
 pub use guest::{End, Guest, Now, Screen};
 pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};
-pub use secrets::{Slots, own_key};
+pub use secrets::{Kept, Secret, Slots, Unmade, Vault, make_secret, own_key};

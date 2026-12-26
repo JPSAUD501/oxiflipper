@@ -5,7 +5,7 @@
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_golden::{Case, Golden};
 use oxiflipper_kit::{Card, Language};
-use oxiflipper_stage::{Slot, Stage};
+use oxiflipper_stage::{Body, Slot, Stage};
 use oxiflipper_totp::Authenticator;
 use oxiflipper_totp::codes::{Algorithm, Digits, Encoding, Plain};
 use oxiflipper_totp::typing::Layout;
@@ -101,9 +101,10 @@ fn two(golden: &Golden) -> [String; 3] {
 }
 
 #[test]
-fn a_file_opens_with_every_lock_that_momentum_had() {
+fn a_file_opens_with_every_lock_that_momentum_made_in_a_slot_of_its_own() {
     let golden = golden();
-    let is_here = |case: &&Case| case.name().starts_with("lock") && case.get("slot") != "40";
+    // The first one took a key that no app gets here, and the stage has one key.
+    let is_here = |case: &&Case| case.name().starts_with("lock") && case.get("slot") == "12";
     for case in golden.cases().iter().filter(is_here) {
         let (scheme, slot_number) = (case.get("scheme"), case.get("slot"));
         let (salt, mark, has_pin) = (case.get("salt"), case.get("mark"), case.get("pin") != "-");
@@ -135,7 +136,7 @@ fn a_file_opens_with_every_lock_that_momentum_had() {
 #[test]
 fn a_file_of_an_old_version_becomes_a_new_one() {
     let golden = golden();
-    let lock = case(&golden, "lock 1 in 2 with a short PIN, 20 bytes");
+    let lock = case(&golden, "lock 2 in 12 with a short PIN, 20 bytes");
     let (salt, mark, locked) = (lock.get("salt"), lock.get("mark"), lock.get("locked"));
     let secret = bytes(lock, "secret");
     let versions = [
@@ -145,7 +146,8 @@ fn a_file_of_an_old_version_becomes_a_new_one() {
     ];
     for (version, rest, algorithm, digits) in versions {
         let old = format!(
-            "{HEADER}Version: {version}\nBaseIV: {salt}\nCrypto: {mark}\nTimezone: 0\nTokenName: Mail\n\
+            "{HEADER}Version: {version}\nCryptoVersion: 2\nCryptoKeySlot: 12\nBaseIV: {salt}\nCrypto: {mark}\n\
+             Timezone: 0\nTokenName: Mail\n\
              TokenSecret: {locked}\n{rest}"
         );
         let mut stage = open(slot(&old));
@@ -196,6 +198,36 @@ fn a_new_file_has_what_momentum_looks_for() {
         TokenAutomationFeatures: 0\nTokenType: 0\nTokenCounter: 00 00 00 00 00 00 00 00";
     assert_eq!(lines.join("\n"), expected);
     assert_eq!(typed(&mut stage), typed(&mut open(stage.slot().clone())));
+}
+
+/// A new device has no key in its chip, and no way leads to making one.
+#[test]
+fn without_a_key_in_the_chip_the_firmware_has_one_until_all_is_deleted() {
+    let open = |slot, own_key| {
+        let mut body = Body::default();
+        body.slots.clear();
+        body.own_key = Some(own_key);
+        Stage::<Authenticator>::with_body(slot, body, Language::English, Turn::Landscape)
+    };
+    let mut stage = open(Slot::new(Card::In(&[])), [1; 32]);
+    press(&mut stage, &[Key::Down, Key::Ok, Key::Up, Key::Ok, Key::Up, Key::Ok, Key::Ok, Key::Ok]);
+    stage.type_text("Mail");
+    press(&mut stage, &[Key::Down, Key::Ok]);
+    stage.type_text("jbsw y3dp ehpk 3pxp");
+    press(&mut stage, &[Key::Up, Key::Up, Key::Ok]);
+    let new = text(&stage);
+    assert!(new.contains("\nCryptoKeySlot: 0\n") && new.contains("\nOwnKey: "), "{new}");
+
+    let secret = Plain::read("JBSWY3DPEHPK3PXP", Encoding::Base32).expect("a secret");
+    let mut again = open(stage.slot().clone(), [1; 32]);
+    press(&mut again, &[Key::Up, Key::Ok]);
+    assert_eq!(typed(&mut again), Algorithm::Sha1.code(&secret, PERIOD, Digits::Six).as_str());
+
+    let mut erased = open(stage.slot().clone(), [2; 32]);
+    let told = erased.draw();
+    press(&mut erased, &[Key::Up, Key::Ok]);
+    assert!(erased.draw() == told, "no PIN is asked for, because none opens it");
+    assert_eq!(text(&erased), text(&stage));
 }
 
 #[test]

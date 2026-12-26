@@ -7,11 +7,11 @@
 
 use oxiflipper_design::Line as Name;
 use oxiflipper_files::{Data, Decimal, Error, Fault as Wrong, Field, Header, Kind, Line, Part, Place, Reader};
-use oxiflipper_kit::{Fault, Files, Trouble};
+use oxiflipper_kit::{Block, Device, Fault, Files, KeyMark, NoKey, Trouble};
 use zeroize::Zeroizing;
 
 use crate::codes::{Algorithm, Digits, Encoding, LONGEST_SECRET, Plain};
-use crate::device::{BLOCK, Device, Refusal, Slot};
+use crate::keys::Slot;
 use crate::lock::{Lock, Scheme};
 use crate::typing::{Ends, Layout};
 
@@ -21,6 +21,7 @@ pub const FILETYPE: &str = "Flipper TOTP plugin config file";
 pub const VERSION: u32 = 14;
 const KINDS: &[Kind<()>] = &[Kind { name: FILETYPE, versions: 1..=VERSION, kind: () }];
 
+const BLOCK: usize = size_of::<Block>();
 /// A line that is longer comes in parts.
 const ROOM: usize = 512;
 /// The first line of each account.
@@ -33,11 +34,14 @@ const OLD_SALT: &str = "BaseIV";
 /// All that is not about one account.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Settings {
-    pub scheme: Scheme,
+    /// None is the first one that there was, whose key no app gets here.
+    pub scheme: Option<Scheme>,
     pub slot: Slot,
-    pub salt: Option<[u8; BLOCK]>,
+    /// Of the key in [`Slot::OWN`], when the secrets are locked with that.
+    pub own: Option<KeyMark>,
+    pub salt: Option<Block>,
     /// None is that the file was never used, so its secrets are still written in plain letters, or there are none.
-    pub mark: Option<[u8; BLOCK]>,
+    pub mark: Option<Block>,
     pub has_pin: bool,
     pub zone: Zone,
     pub sound: bool,
@@ -126,7 +130,7 @@ pub struct Book {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Problem {
     File(Fault),
-    Device(Refusal),
+    Key(NoKey),
     /// One of the secrets is too long to be locked again.
     LongSecret,
 }
@@ -143,17 +147,18 @@ impl From<Trouble> for Problem {
     }
 }
 
-impl From<Refusal> for Problem {
-    fn from(refusal: Refusal) -> Self {
-        Self::Device(refusal)
+impl From<NoKey> for Problem {
+    fn from(none: NoKey) -> Self {
+        Self::Key(none)
     }
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            scheme: Scheme::Third,
+            scheme: Some(Scheme::Third),
             slot: Slot::USUAL,
+            own: None,
             salt: None,
             mark: None,
             has_pin: false,
@@ -199,7 +204,7 @@ impl Groups {
 }
 
 /// What the settings are called, in the order in which they are written.
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "CryptoVersion",
     "CryptoKeySlot",
     "Timezone",
@@ -213,6 +218,8 @@ const KEYS: [&str; 13] = [
     "Salt",
     "Crypto",
     "PinIsSet",
+    // Only in a file that Momentum's app does not open.
+    "OwnKey",
 ];
 
 const NOTE: Line<'_> = Line::Comment("Config file format specification can be found here: https://t.ly/zwQjE");
@@ -224,7 +231,7 @@ fn key_at(key: &str) -> Option<usize> {
 impl Settings {
     /// What a file has that does not say it, before version 14.
     fn old() -> Self {
-        Self { scheme: Scheme::First, slot: Slot::new(2).unwrap_or(Slot::USUAL), has_pin: true, ..Self::default() }
+        Self { scheme: None, has_pin: true, ..Self::default() }
     }
 
     /// Without what the secrets need, a value that makes no sense is the usual one, as upstream has it.
@@ -233,10 +240,17 @@ impl Settings {
         let number = || value.numbers::<u32>().one();
         let usual = Self::default();
         match KEYS[at] {
-            "CryptoVersion" => self.scheme = Scheme::new(number()?).ok_or(value.error(Wrong::OutOfRange))?,
+            "CryptoVersion" => {
+                let number = number()?;
+                self.scheme = Scheme::new(number);
+                if self.scheme.is_none() && number != 1 {
+                    return Err(value.error(Wrong::OutOfRange));
+                }
+            }
             "CryptoKeySlot" => self.slot = Slot::new(number()?).ok_or(value.error(Wrong::OutOfRange))?,
             "Salt" => self.salt = Some(value.bytes().all()?),
             "Crypto" => self.mark = Some(value.bytes().all()?),
+            "OwnKey" => self.own = Some(KeyMark(value.bytes().all()?)),
             "PinIsSet" => self.has_pin = value.switches().one().unwrap_or(true),
             "Timezone" => self.zone = Zone(value.decimals().one().ok().flatten().unwrap_or_default()),
             "NotificationMethod" => {
@@ -260,7 +274,7 @@ impl Settings {
     fn line(&self, at: usize) -> Option<Line<'_>> {
         let flags = |low: bool, high: bool| Data::Number(u32::from(low) | u32::from(high) << 1);
         let data = match KEYS[at] {
-            "CryptoVersion" => Data::Number(self.scheme as u32),
+            "CryptoVersion" => Data::Number(self.scheme.map_or(1, |scheme| scheme as u32)),
             "CryptoKeySlot" => Data::Number(self.slot.number().into()),
             "Timezone" => Data::Decimal(Some(self.zone.0)),
             "NotificationMethod" => flags(self.sound, self.vibration),
@@ -272,6 +286,7 @@ impl Settings {
             "UITokenDigitGrouping" => Data::Number(self.groups as u32),
             "Salt" => Data::Bytes(self.salt.as_ref()?),
             "Crypto" => Data::Bytes(self.mark.as_ref()?),
+            "OwnKey" => Data::Bytes(&self.own.as_ref()?.0),
             _ => Data::Switch(self.mark.is_some().then_some(self.has_pin)?),
         };
         Some(Line::Field(KEYS[at], data))
@@ -300,7 +315,7 @@ impl Default for Secret {
 }
 
 impl Secret {
-    pub fn new(plain: &Plain, lock: &Lock, device: &mut impl Device) -> Result<Self, Refusal> {
+    pub fn new(plain: &Plain, lock: &Lock, device: &mut dyn Device) -> Result<Self, NoKey> {
         let plain = plain.as_slice();
         let mut new = Self {
             count: plain.len().next_multiple_of(BLOCK).min(LONGEST_SECRET),
@@ -314,7 +329,7 @@ impl Secret {
     }
 
     /// None is that there is none that can be used.
-    pub fn open(&self, lock: &Lock, device: &mut impl Device) -> Result<Option<Plain>, Refusal> {
+    pub fn open(&self, lock: &Lock, device: &mut dyn Device) -> Result<Option<Plain>, NoKey> {
         let mut bytes = self.bytes.clone();
         match self.state {
             State::Locked => lock.open(device, &mut bytes[..self.count])?,
@@ -325,7 +340,7 @@ impl Secret {
     }
 
     /// Locks it anew. What fills it up stays, and how long it is too, as upstream does it.
-    fn lock_again(&mut self, from: &Lock, to: &Lock, device: &mut impl Device) -> Result<(), Problem> {
+    fn lock_again(&mut self, from: &Lock, to: &Lock, device: &mut dyn Device) -> Result<(), Problem> {
         match self.state {
             State::Locked => from.open(device, &mut self.bytes[..self.count])?,
             State::Written => self.count = self.length.next_multiple_of(BLOCK).min(LONGEST_SECRET),
@@ -512,7 +527,7 @@ impl Book {
 
     /// Whether the file has to be written anew before it is used: it is from an older version, or somebody wrote in it.
     pub fn is_current(&self) -> bool {
-        self.version == VERSION && self.is_tidy && self.settings.scheme == Scheme::Third
+        self.version == VERSION && self.is_tidy && self.settings.scheme == Some(Scheme::Third)
     }
 
     pub fn account(&self, files: &mut dyn Files, index: usize) -> Result<Account, Fault> {
@@ -753,7 +768,7 @@ impl Job {
     }
 
     /// Does the next piece, and says whether that was the last. From then on the file is the new one.
-    pub fn step(&mut self, files: &mut dyn Files, device: &mut impl Device) -> Result<bool, Problem> {
+    pub fn step(&mut self, files: &mut dyn Files, device: &mut dyn Device) -> Result<bool, Problem> {
         if self.done == 0 && self.at == 0 && !matches!(self.plan[0], Piece::Backup(..)) {
             forget(files, PART)?;
         }

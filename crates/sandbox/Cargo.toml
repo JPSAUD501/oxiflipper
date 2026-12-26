@@ -15,6 +15,7 @@ oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-storage.workspace = true
+zeroize = { version = "1.9", default-features = false }
 
 [dev-dependencies]
 embassy-futures.workspace = true

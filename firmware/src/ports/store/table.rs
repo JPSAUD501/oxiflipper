@@ -4,10 +4,12 @@
 //! can be of them. A later firmware finds a value by its name, so a line never changes its name, and it gets a new number
 //! when its bytes mean something else.
 //!
-//! What lies there is not locked: whoever reads the flash of the device reads the passcode and the pairings.
+//! What lies there is not locked: whoever reads the flash of the device reads the passcode, the pairings and the
+//! secret of the apps.
 
 use oxiflipper_bluetooth::Pairings;
 use oxiflipper_kept::{Key, Store};
+use oxiflipper_sandbox::Secret;
 use oxiflipper_second_core::{Book, LeftOn, Roster, Shelf};
 
 use crate::flash::KeptPages;
@@ -55,6 +57,8 @@ table! {
     BEACON: LeftOn::NAME, version 1, up to LeftOn::LONGEST;
     /// How often the security key signed. A site refuses a number that it saw before.
     LOGINS: "logins", version 1, up to 16;
+    /// What each app gets a key of its own from. When it changes, no app reads what it locked before.
+    APP_SECRET: "app-secret", version 1, up to Secret::LENGTH;
 }
 
 const fn item(name: &'static str, version: u8, limit: usize) -> Item {

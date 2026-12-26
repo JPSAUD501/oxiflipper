@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_golden::Case;
+use oxiflipper_kit::{Block, Crypt, Deed, Device, Glow, NoKey, NoRandom, Rgb};
 use oxiflipper_totp::codes::{Algorithm, Digits, Encoding, Plain};
 use oxiflipper_totp::config::Zone;
-use oxiflipper_totp::device::{Device, Here, Slot};
+use oxiflipper_totp::keys::{Slot, chain};
 use oxiflipper_totp::lock::{Arrow, Lock, Pin, Scheme};
 
 fn bytes(case: &Case, key: &str) -> Vec<u8> {
@@ -53,30 +54,58 @@ fn a_written_secret_is_the_same() {
     });
 }
 
+/// The chip that the cases were recorded with: the first byte of each key is its slot.
+struct Chip;
+
+const ID: [u8; 8] = [0x80, 0xE1, 0x26, 0x00, 0x12, 0x34, 0x56, 0x78];
+
+impl Device for Chip {
+    fn use_slot(&mut self, slot: u8, crypt: Crypt, start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        chain(&std::array::from_fn(|at| if at == 0 { slot } else { at as u8 }), crypt, start, blocks);
+        Ok(())
+    }
+
+    fn light(&mut self, _: Option<Glow>) {}
+
+    fn blink(&mut self, _: Rgb, _: u16) {}
+
+    fn vibrate(&mut self, _: &[u16]) -> usize {
+        0
+    }
+
+    fn backlight(&mut self, _: Option<u8>) {}
+
+    fn random_bytes(&mut self, _: &mut [u8]) -> Result<(), NoRandom> {
+        Err(NoRandom)
+    }
+
+    fn did(&mut self, _: Deed) {}
+}
+
 #[test]
 fn a_secret_is_locked_and_opened_in_the_same_way() {
-    each("lock", |case| {
+    let check = |case: &Case| {
         let mut pin = Pin::default();
         for arrow in bytes(case, "pin") {
             let arrows = [Arrow::Up, Arrow::Left, Arrow::Right, Arrow::Down];
             pin.push(arrows.into_iter().find(|known| *known as u8 == arrow).expect("an arrow"));
         }
-        let mut here = Here::default();
         let slot = Slot::new(number(case, "slot")).expect("a slot");
-        here.make_key(slot).expect("a key");
         let scheme = Scheme::new(number(case, "scheme")).expect("a scheme");
         let salt = bytes(case, "salt").try_into().expect("16 bytes");
-        let lock = Lock::new(scheme, slot, here.id(), &pin, &salt);
+        let lock = Lock::new(scheme, slot, ID, &pin, &salt);
         let mark = bytes(case, "mark").try_into().expect("16 bytes");
-        assert_eq!(lock.mark(&mut here), Ok(mark), "{}", case.name());
-        assert_eq!(lock.fits(&mut here, &mark), Ok(true), "{}", case.name());
+        assert_eq!(lock.mark(&mut Chip), Ok(mark), "{}", case.name());
+        assert_eq!(lock.fits(&mut Chip, &mark), Ok(true), "{}", case.name());
 
         let (secret, locked) = (bytes(case, "secret"), bytes(case, "locked"));
         let mut both = secret.clone();
         both.resize(locked.len(), 0);
-        lock.close(&mut here, &mut both).expect("a key");
+        lock.close(&mut Chip, &mut both).expect("a key");
         assert_eq!(both, locked, "{}", case.name());
-        lock.open(&mut here, &mut both).expect("a key");
+        lock.open(&mut Chip, &mut both).expect("a key");
         assert_eq!(both[..secret.len()], secret, "{}", case.name());
-    });
+    };
+    each("lock 2", check);
+    each("lock 3", check);
 }

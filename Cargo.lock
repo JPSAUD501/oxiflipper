@@ -27,6 +27,7 @@ dependencies = [
  "cipher",
  "cpubits",
  "cpufeatures",
+ "zeroize",
 ]
 
 [[package]]
@@ -2920,6 +2921,7 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-hash",
  "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-rfid",
@@ -3420,6 +3422,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-storage",
  "proptest",
+ "zeroize",
 ]
 
 [[package]]

@@ -29,7 +29,7 @@ MARK = b"oxi store test 1"
 NAMES = (
     *(b"settings", b"lock", b"programs"),
     *(b"bluetooth." + name for name in (b"phones", b"remote", b"scripts", b"known", b"card", b"beacon")),
-    b"logins",
+    *(b"logins", b"app-secret"),
 )
 """As in firmware/src/ports/store/table.rs, in its order."""
 PAGE, HALF, STORE = 4096, 3 * 4096, 0xD1000
