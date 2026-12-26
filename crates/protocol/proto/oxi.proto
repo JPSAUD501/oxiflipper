@@ -125,6 +125,8 @@ message Request {
     SfpRead sfp_read = 248;
     DoorRead door_read = 249;
     ModulesLook modules_look = 250;
+    SerialWrite serial_write = 251;
+    SerialRead serial_read = 252;
     SettingsList settings_list = 260;
     SettingsGet settings_get = 261;
     SettingsSet settings_set = 262;
@@ -491,6 +493,8 @@ message Job {
       SfpReadResult sfp_read = 248;
       DoorReadResult door_read = 249;
       ModulesLookResult modules_look = 250;
+      SerialWriteResult serial_write = 251;
+      SerialReadResult serial_read = 252;
       BatteryReadResult battery_read = 268;
       CardReadResult card_read = 269;
       CardReleaseResult card_release = 270;
