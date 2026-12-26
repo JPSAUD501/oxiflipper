@@ -36,6 +36,15 @@ bench = false
 name = "hostile"
 test = false
 
+[[example]]
+name = "hostile_cards"
+test = false
+
+# It does each thing with a card, a contact key and a chip, for another one.
+[[example]]
+name = "cards"
+test = false
+
 [lib]
 test = false
 bench = false

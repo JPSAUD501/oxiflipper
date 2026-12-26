@@ -38,6 +38,7 @@ impl<T: Rest> Turns<T> {
     }
 
     /// See [`oxiflipper_turns::Turns::wanted`].
+    #[allow(dead_code, reason = "most trials have nobody who gives way")]
     pub async fn wanted(&self) {
         self.0.wanted().await;
     }
