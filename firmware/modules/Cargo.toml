@@ -20,10 +20,22 @@ code = []
 [dependencies]
 oxiflipper-app.workspace = true
 oxiflipper-area-badusb = { path = "../../areas/badusb" }
+oxiflipper-area-computer = { path = "../../areas/computer" }
+oxiflipper-area-diagnostics = { path = "../../areas/diagnostics" }
+oxiflipper-area-files = { path = "../../areas/files" }
+oxiflipper-area-find = { path = "../../areas/find" }
+oxiflipper-area-ibutton = { path = "../../areas/ibutton" }
+oxiflipper-area-infrared = { path = "../../areas/infrared" }
+oxiflipper-area-login = { path = "../../areas/login" }
+oxiflipper-area-look = { path = "../../areas/look" }
+oxiflipper-area-mods = { path = "../../areas/mods" }
 oxiflipper-area-pins = { path = "../../areas/pins" }
+oxiflipper-area-subghz = { path = "../../areas/subghz" }
+oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 
 [lints]
 workspace = true

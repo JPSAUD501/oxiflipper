@@ -11,7 +11,7 @@ use core::marker::PhantomData;
 use core::mem;
 use core::panic::Location;
 use core::pin::Pin;
-use core::ptr::NonNull;
+use core::ptr::{self, NonNull};
 use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
@@ -64,7 +64,7 @@ pub struct Head {
     panics: &'static Panics,
     /// It is a `fn() -> &'static dyn Door<A>`.
     door: *const (),
-    /// It is a `Begin<A>`.
+    /// It is a `Begin<A>`, or nothing when the works of this part are done by whoever has the driver.
     begin: *const (),
 }
 
@@ -110,13 +110,24 @@ impl Head {
         }
     }
 
+    /// Of a part that has only screens.
+    pub const fn screens<A: Area, const NUMBER: u8>() -> Self {
+        Self {
+            size: 0,
+            align: 1,
+            panics: &PANICS,
+            door: door::<A, NUMBER> as fn() -> &'static dyn Door<A> as *const (),
+            begin: ptr::null(),
+        }
+    }
+
     pub fn tell_panics_to(&self, whom: Panicked) {
         self.panics.0.set(whom);
     }
 
-    /// The memory that a work of this part needs, whichever it is.
+    /// The memory that a work of this part needs, whichever it is. There is none for a part that does no work.
     pub fn room(&self) -> Option<Layout> {
-        Layout::from_size_align(self.size, self.align).ok()
+        if self.begin.is_null() { None } else { Layout::from_size_align(self.size, self.align).ok() }
     }
 
     /// The code of the screens.
@@ -132,8 +143,8 @@ impl Head {
     /// Puts a work where it can go on. Nothing of it is done until somebody asks for it.
     ///
     /// # Safety
-    /// This is the head of a part of `A`, and that stays for as long as what this gives. So does the place, which is as
-    /// large as [`room`](Self::room) says and nobody else's.
+    /// This is the head of a part of `A`, and that stays for as long as what this gives. [`room`](Self::room) gave the size
+    /// of the place, which stays as long too and is nobody else's.
     pub unsafe fn begin<'j, A: Works>(&self, place: NonNull<u8>, job: Job<'j, A>) -> Begun<'j> {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let job = unsafe { mem::transmute::<Job<'j, A>, Job<'static, A>>(job) };
