@@ -88,11 +88,17 @@ impl Card for Files {
     }
 
     async fn start_format(&mut self) -> Result<Format, Error> {
-        self.storage().await?.start_format("Flipper SD", 0x1234_5678).await
+        if self.is_in_use.get() {
+            return Err(Error::InUse);
+        }
+        run(self.get().start_format("Flipper SD", 0x1234_5678))
     }
 
     async fn go_on_formatting(&mut self, format: &mut Format) -> Result<bool, Error> {
-        Ok(self.storage().await?.go_on_formatting(format).await?.1.is_some())
+        if self.is_in_use.get() {
+            return Err(Error::InUse);
+        }
+        Ok(run(self.get().go_on_formatting(format))?.1.is_some())
     }
 }
 

@@ -21,8 +21,8 @@ use oxiflipper_card::State;
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
 use oxiflipper_device::{DeviceCommands, End, FileCommands, Messages};
 use oxiflipper_link::{
-    Area, Areas, Asked as What, Decision, End as JobEnd, Link, MOST_PAIRINGS, Manners, Order, Pairing, Program,
-    Room, SessionId, Ticket, Who,
+    Area, Areas, Asked as What, Decision, End as JobEnd, Link, MOST_PAIRINGS, Manners, Order, Pairing, Program, Room,
+    SessionId, Ticket, Who,
 };
 use oxiflipper_protocol::{
     gui::{ScreenFrame, ScreenOrientation},
