@@ -365,7 +365,11 @@ The first is the one to take. The times of the two are instructions counted in a
 - **RFID and NFC share a pin.** `PA2` is the RFID pull and also the interrupt of the NFC chip, so only one can be active. While nobody has it, it is high, and `PB13` is low. That is how upstream leaves them at the start and after RFID, and it says that this pulls the antenna down from both sides. After NFC upstream leaves `PA2` open instead.
 - **Two pins send when they are high:** `PB9` (infrared) and `PB13` (RFID). They are held low from the start and whenever nobody uses them.
 - **The backlight is not a pin.** It is a channel of the LP5562, over I2C. Without it the display still works, but dark.
-- **Some people put three LEDs of any color in its place** (SK6805), with the pin of the motor, `PA8`, as their only wire (**Read** in upstream). So the pin takes turns, and such a Flipper does not vibrate. [`strip.rs`](../../firmware/src/strip.rs) sends to them with upstream's times and with the interrupts off for one pulse at a time, where upstream has them off for all 100 µs. Nothing is sent before the person says that the LEDs are there.
+- **Some people put three LEDs of any color in its place** (SK6805), with the pin of the motor, `PA8`, as their only wire (**Read** in upstream). So the pin takes turns, and such a Flipper does not vibrate. Nothing is sent before the person says that the LEDs are there, and from then until they are dark again the motor does not get the pin.
+  - The core makes the pulses, in [`strip.rs`](../../firmware/src/strip.rs), because each timer and DMA channel that could do it works for something else while the display is lit. The tasks wait 0.1 ms for all three, and the interrupts are off for less than a microsecond at a time, where upstream has them off for all of it.
+  - What comes between two pulses may take up to 20 µs. The data sheets promise nothing past that, so everything is sent again. The code is in the RAM, or an erase of the flash could stop it with the wire high.
+  - The data sheets of the [2427](https://cdn-shop.adafruit.com/product-files/3484/3484_Datasheet.pdf), [EC10](https://cdn-shop.adafruit.com/product-files/5849/SK6805-EC10-000_REV.01_EN.pdf), [EC14](https://www.normandled.com/upload/202110/SK6805-EC14%20LED%20Datasheet.pdf) and [EC15](https://www.normandled.com/upload/202003/SK6805-EC15%20LED%20Datasheet.pdf) differ, and nobody knows which one a person has. Our times are those that all four allow (**Read**).
+  - They keep their color without us. So whoever restarts the device calls `light::turn_off` first and waits for `light::went_out`: the update and the recovery know nothing of them, and may not send to a pin that is a motor on most devices.
 
 ## What to look at first on a device
 
@@ -377,7 +381,7 @@ What the emulator cannot say about the services, with what goes wrong if we are 
 4. **The date from Momentum to here and back.**
 5. **The 5 V,** with nothing on the header, with a load, and with a cable that comes and goes.
 6. **Whether a radio chip goes on through a reset of the processor,** and whether the start then stops it: plant a crash while the NFC field is on, and while the CC1101 listens, and look at what each chip says it does before the stop and after.
-7. **The pulses for LEDs of any color,** with an oscilloscope on `PA8`: 0.3 µs high for a 0 and 0.6 µs for a 1.
+7. **The pulses for LEDs of any color,** with an oscilloscope on `PA8`: 0.28 to 0.4 µs high for a 0, 0.69 to 0.75 µs for a 1, and at least 1.2 µs from one to the next. The emulator counts instructions, and a chip can take longer for one. Then whether the colors are right, and whether the motor stays still when somebody without the LEDs says that they are there.
 
 ## The way back
 
