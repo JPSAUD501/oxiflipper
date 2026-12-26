@@ -27,6 +27,7 @@ mod nfc_chip;
 mod nfc_describe;
 mod nfc_desfire;
 mod nfc_felica;
+mod nfc_known;
 mod nfc_talk;
 mod nfc_ultralight;
 mod old_settings;
@@ -61,6 +62,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("subghz-engine", &[subghz_engine::record]),
     ("nfc", &[nfc::record, nfc_talk::record, nfc_describe::record]),
     ("nfc-base", &[nfc_base::record]),
+    ("nfc-cards", &[nfc_known::record]),
     ("nfc-chip", &[nfc_chip::record]),
     ("nfc-desfire", &[nfc_desfire::record]),
     ("nfc-felica", &[nfc_felica::record]),

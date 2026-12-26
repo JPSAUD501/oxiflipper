@@ -1,0 +1,61 @@
+{
+  "name": "pins.watch",
+  "description": "Reads the level of one pin, and its voltage where that can be measured.",
+  "effect": "LISTENS",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "pin": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "2, 3, 4, 5, 6, 7, 15 or 16."
+      },
+      "pull": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "UP",
+          "DOWN"
+        ]
+      },
+      "for_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Goes on for this long, and counts how often the level changes. 0 reads it once."
+      }
+    },
+    "required": [
+      "pin"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "is_high": {
+        "type": "boolean"
+      },
+      "changes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "millivolts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 also when this pin cannot be measured."
+      }
+    },
+    "required": [
+      "is_high",
+      "changes",
+      "millivolts"
+    ]
+  }
+}

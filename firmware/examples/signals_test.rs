@@ -187,7 +187,7 @@ impl Deref for InTheArena {
         unsafe extern "C" {
             static _arena_start: Report;
         }
-        // SAFETY: the arena has 136 KB at an address that suits any number, nothing else is in it, and whatever it starts
+        // SAFETY: the arena has 112 KB at an address that suits any number, nothing else is in it, and whatever it starts
         // with is a value of these.
         unsafe { &_arena_start }
     }

@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the arrows open from the screen of the dolphin, and what else the person has at home.
+
+use oxiflipper_design::{Key, Text};
+
+use crate::{
+    dolphin::Dolphin,
+    favorites::{Favorites, Target},
+};
+
+/// One of the eight.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Arrow {
+    pub key: Key,
+    pub is_held: bool,
+}
+
+impl Arrow {
+    /// In the order of the file of the other firmware.
+    pub const ALL: [Self; 8] = [
+        Self { key: Key::Up, is_held: false },
+        Self { key: Key::Down, is_held: false },
+        Self { key: Key::Right, is_held: false },
+        Self { key: Key::Left, is_held: false },
+        Self { key: Key::Up, is_held: true },
+        Self { key: Key::Down, is_held: true },
+        Self { key: Key::Right, is_held: true },
+        Self { key: Key::Left, is_held: true },
+    ];
+
+    /// What it comes with, as in the other firmware. The names are those of `oxiflipper-shortcuts`.
+    fn first(self) -> Option<Target> {
+        let action = |name| Some(Target::Action(Text::of(name)));
+        match (self.key, self.is_held) {
+            (Key::Up, false) => action("shortcuts"),
+            (Key::Down, false) => Some(Target::Place(Text::of("files"))),
+            (Key::Left, false) => action("clock"),
+            (Key::Right, false) => action("dolphin"),
+            (Key::Left, true) => action("lock"),
+            (Key::Right, true) => action("this_flipper"),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Arrows {
+    targets: [Option<Target>; Arrow::ALL.len()],
+    is_new: bool,
+}
+
+impl Default for Arrows {
+    fn default() -> Self {
+        Self { targets: Arrow::ALL.map(Arrow::first), is_new: false }
+    }
+}
+
+impl Arrows {
+    /// Nothing for one that is empty.
+    pub fn get(&self, arrow: Arrow) -> Option<&Target> {
+        let place = Arrow::ALL.iter().position(|one| *one == arrow)?;
+        self.targets[place].as_ref()
+    }
+
+    /// The person chose it, so whoever keeps the file has something to write.
+    pub fn set(&mut self, arrow: Arrow, target: Option<Target>) {
+        self.bring(arrow, target);
+        self.is_new = true;
+    }
+
+    /// As the file has it.
+    pub fn bring(&mut self, arrow: Arrow, target: Option<Target>) {
+        if let Some(place) = Arrow::ALL.iter().position(|one| *one == arrow) {
+            self.targets[place] = target;
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self { is_new: true, ..Self::default() };
+    }
+
+    /// Whether they are to be written, once.
+    pub fn take_new(&mut self) -> bool {
+        core::mem::take(&mut self.is_new)
+    }
+}
+
+/// What the person has at home, beside the favorites.
+#[derive(Default)]
+pub struct AtHome {
+    /// The rows of the main menu. Until its file is read, the menu is as it comes.
+    pub menu: Favorites,
+    pub arrows: Arrows,
+    pub dolphin: Dolphin,
+}

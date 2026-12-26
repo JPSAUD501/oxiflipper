@@ -1,0 +1,50 @@
+{
+  "name": "app.install",
+  "description": "Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version that was there goes to the trash.",
+  "effect": "CHANGES",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "group": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The folder of the apps that it goes to: \"Games\"."
+      },
+      "may_be_unsigned": {
+        "type": "boolean",
+        "description": "It may be one that nobody we know signed. Without this such an app is UNSUPPORTED."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "version": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "replaced_version": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "The one whose place it took. Empty when there was none."
+      }
+    },
+    "required": [
+      "id",
+      "version",
+      "replaced_version"
+    ]
+  }
+}

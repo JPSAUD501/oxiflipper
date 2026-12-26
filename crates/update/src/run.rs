@@ -44,10 +44,10 @@ pub fn run<B: Blocks, F: Flash>(
     tell: &mut dyn FnMut(Step, u8),
 ) -> Result<End, Problem> {
     let mut journal = Journal::read(flash);
-    let mut package = None;
+    let (mut package, mut thrown) = (None, 0);
     let mut end = finish(files.mount())
         .map_err(|error| Step::Package.problem(Reason::reading(error)))
-        .and_then(|_| install(files, flash, &mut journal, device, myself, work, &mut package, tell));
+        .and_then(|_| install(files, flash, &mut journal, device, myself, work, &mut package, &mut thrown, tell));
     if let (Err(problem), State::Files(path)) = (end, *journal.state()) {
         // Only the files are missing. A card that is gone can come back, and then this goes on. One that is there would
         // fail at every start.
@@ -60,7 +60,7 @@ pub fn run<B: Blocks, F: Flash>(
     // The update does not fail because nobody can be told how it went.
     let (name, folder) =
         package.as_ref().map_or(("", ""), |checked: &Checked| (&*checked.package.info, &*checked.folder));
-    _ = remember(files, name, folder, &end, &mut work.input);
+    _ = remember(files, name, folder, &end, thrown, &mut work.input);
     _ = finish(files.unmount());
     end
 }
@@ -74,6 +74,7 @@ fn install<B: Blocks, F: Flash>(
     myself: &[u8],
     work: &mut Workspace,
     package: &mut Option<Checked>,
+    thrown: &mut u32,
     tell: &mut dyn FnMut(Step, u8),
 ) -> Result<End, Problem> {
     tell(Step::Package, 0);
@@ -120,7 +121,7 @@ fn install<B: Blocks, F: Flash>(
             note(journal, flash, State::Files(path))?;
         }
         let archive = checked.path(&checked.package.resources).map_err(|reason| Step::Files.problem(reason))?;
-        put(files, &archive, work, tell)?;
+        *thrown = put(files, &archive, work, tell)?;
     }
     _ = finish(remove(files, POINTER));
     // A package with files alone leaves the firmware as it was, which said long ago that it works.
@@ -272,6 +273,7 @@ fn remember<B: Blocks>(
     name: &str,
     folder: &str,
     end: &Result<End, Problem>,
+    thrown: u32,
     text: &mut [u8],
 ) -> Result<(), Reason> {
     let (result, problem) = match end {
@@ -290,8 +292,11 @@ fn remember<B: Blocks>(
         Line::Field("Result", Data::Text(result)),
         Line::Field("Step", Data::Text(problem.map_or("", |problem| problem.step.name()))),
         Line::Field("Reason", Data::Text(problem.map_or("", |problem| problem.reason.name()))),
+        Line::Field("File", Data::Text(problem.and_then(|problem| problem.part).map_or("", Part::name))),
         Line::Field("Stage", Data::Number(step.into())),
         Line::Field("Percent", Data::Number(percent.into())),
+        // How many files that the person had changed are in the trash now.
+        Line::Field("In the trash", Data::Number(thrown)),
     ];
     let mut writer = Writer::new(lines);
     let mut length = 0;

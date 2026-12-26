@@ -150,7 +150,8 @@ async fn begin(parts: Parts) {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
     tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
-    tasks.spawn(defmt::unwrap!(interface::run(display, identity.panel, &shared.display_and_card, keys)));
+    let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
 }
 
 /// Apart from the first task, which would need the room for a second one on the stack, also under what it calls.

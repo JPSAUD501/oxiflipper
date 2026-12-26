@@ -1,0 +1,94 @@
+{
+  "name": "keys.follow",
+  "description": "Says which keys the person presses.",
+  "effect": "LISTENS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "longest_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "up": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How often each one was pressed."
+      },
+      "down": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "left": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "right": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "ok": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "pressed": {
+        "type": "array",
+        "maxItems": 32,
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "enum": [
+                "UP",
+                "DOWN",
+                "LEFT",
+                "RIGHT",
+                "OK",
+                "BACK"
+              ]
+            },
+            "is_held": {
+              "type": "boolean",
+              "description": "It was held, or came again while it was down."
+            },
+            "at_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Since the start of the device."
+            }
+          },
+          "required": [
+            "key",
+            "is_held",
+            "at_ms"
+          ]
+        },
+        "description": "The last ones, the newest at the end."
+      }
+    },
+    "required": [
+      "up",
+      "down",
+      "left",
+      "right",
+      "ok",
+      "pressed"
+    ]
+  }
+}

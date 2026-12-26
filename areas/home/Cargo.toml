@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-area-home"
-description = "The first screen of the device, and the menu"
+description = "The first screens of the device: the tabs, the dolphin, the clock, the first start and the notices"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,11 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-shortcuts.workspace = true
+oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

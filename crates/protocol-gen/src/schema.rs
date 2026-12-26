@@ -95,6 +95,7 @@ fn property(definitions: &Definitions, field: &FieldDescriptor, side: Side) -> V
             schema
         }
         Kind::Message(message) => object(definitions, &message, side),
+        Kind::Int32 => json!({ "type": "integer", "minimum": i32::MIN, "maximum": i32::MAX }),
         _ => json!({ "type": "integer", "minimum": 0, "maximum": u32::MAX }),
     };
     if field.is_list() { json!({ "type": "array", "maxItems": size.items, "items": one }) } else { one }

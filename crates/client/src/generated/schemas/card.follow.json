@@ -1,0 +1,39 @@
+{
+  "name": "card.follow",
+  "description": "Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card.",
+  "effect": "SENDS",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "longest_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many commands there were, of which these are the last."
+      },
+      "exchanges": {
+        "type": "string",
+        "maxLength": 896,
+        "description": "One line each, in hexadecimal: the command, a space and the answer. Of more than 24 bytes it has the start and \"..\"."
+      }
+    },
+    "required": [
+      "count",
+      "exchanges"
+    ]
+  }
+}
