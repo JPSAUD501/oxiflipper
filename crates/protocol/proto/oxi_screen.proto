@@ -58,6 +58,9 @@ message Screen {
     string value = 3 [(size) = {bytes: 32}];
     bool is_selected = 4;
     Action ok = 5;
+    // It is not read yet, so its text says nothing. "screen.choose" goes to it and does nothing else, and a moment later
+    // it is here, with those around it.
+    bool is_coming = 6;
   }
   message Rows {
     // How many there are, and the place of the first one here.
@@ -67,6 +70,13 @@ message Screen {
   }
   message Lines {
     repeated Text lines = 1 [(size) = {items: 10}];
+    // How many there are, and the place of the first one here.
+    uint32 count = 2;
+    uint32 first = 3;
+    // The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down
+    // lead there.
+    uint32 bytes_before = 4;
+    uint32 bytes_after = 5;
   }
 
   // It goes up with every picture that says something else.
@@ -93,7 +103,7 @@ message Screen {
 // Reads the screen as data.
 message ScreenLook {
   option (operation) = {effect: READS, tool: LOOK, is_planned: true};
-  // The first row to read, in a list that is longer than one answer.
+  // The first row or line to read, where there are more than one answer has.
   uint32 first = 1;
 }
 

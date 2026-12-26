@@ -6249,7 +6249,7 @@ pub mod oxi {
     /// Reads the screen as data.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenLook {
-        /// The first row to read, in a list that is longer than one answer.
+        /// The first row or line to read, where there are more than one answer has.
         pub first: u32,
     }
 
@@ -6415,6 +6415,8 @@ pub mod oxi {
         pub value: &'a str,
         pub is_selected: bool,
         pub ok: Option<ScreenAction<'a>>,
+        /// It is not read yet, so its text says nothing. "screen.choose" goes to it and does nothing else, and a moment later it is here, with those around it.
+        pub is_coming: bool,
     }
 
     impl Write for ScreenRow<'_> {
@@ -6428,6 +6430,7 @@ pub mod oxi {
             if let Some(message) = &self.ok {
                 to.message(5, message);
             }
+            to.number(6, u64::from(self.is_coming));
         }
     }
 
@@ -6452,6 +6455,12 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenLines<'a> {
         pub lines: &'a [Text<'a>],
+        /// How many there are, and the place of the first one here.
+        pub count: u32,
+        pub first: u32,
+        /// The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down lead there.
+        pub bytes_before: u32,
+        pub bytes_after: u32,
     }
 
     impl Write for ScreenLines<'_> {
@@ -6459,6 +6468,10 @@ pub mod oxi {
             for item in self.lines.iter().take(10) {
                 to.message(1, item);
             }
+            to.number(2, u64::from(self.count));
+            to.number(3, u64::from(self.first));
+            to.number(4, u64::from(self.bytes_before));
+            to.number(5, u64::from(self.bytes_after));
         }
     }
 

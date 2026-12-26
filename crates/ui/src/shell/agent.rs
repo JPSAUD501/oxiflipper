@@ -82,7 +82,8 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// Does what OK does on a row of the screen that was read, held where it has to be.
+    /// Does what OK does on a row of the screen that was read, held where it has to be. One that is not read yet is only
+    /// gone to, so that it comes.
     pub fn choose(&mut self, revision: u32, node: u32) -> Result<(), ProblemCode> {
         self.admit(revision)?;
         let mut before = None;
@@ -92,6 +93,7 @@ impl<A: App> Shell<A> {
             match finder.way.ok_or(ProblemCode::NotFound)? {
                 Way::Press(Key::Ok) | Way::Ok => return self.press_ok(Press::AsItTakes),
                 Way::Press(key) => return self.press_arrow(key, false),
+                Way::Coming => return Ok(()),
                 // The selection did not get closer, so this list does not go that way.
                 Way::Step { left, .. } if before.is_some_and(|before| left >= before) => {
                     return Err(ProblemCode::Invalid);
@@ -169,11 +171,12 @@ impl<A: App> Shell<A> {
         if operation.needs_yes() && yes.and_then(|yes| yes.operation) != Some(operation) {
             return Err(ProblemCode::Refused);
         }
+        self.check_by_name()?;
         let effect = operation.effect();
         if let Some(order) = self.ask_beside(number, request, effect) {
             return order;
         }
-        self.check(self.is_locked() && !self.lets_programs())?;
+        self.check(false)?;
         self.begin_for_program(effect, |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
@@ -188,12 +191,7 @@ impl<A: App> Shell<A> {
     /// port of `serial.open`, and gives the number of that job. It is on its way once whoever does the job has it from
     /// [`Shell::change`]. Nobody brings anything to what a person began.
     pub fn bring(&mut self, request: &Request<'_>) -> Result<u32, ProblemCode> {
-        if self.refused.is_some() {
-            return Err(ProblemCode::StoppedByPerson);
-        }
-        if self.is_locked() && !self.lets_programs() {
-            return Err(ProblemCode::Locked);
-        }
+        self.check_by_name()?;
         let asked = self.given.as_ref().filter(|given| given.is_by_name).map(|given| given.number);
         let number = asked.filter(|number| self.wants(*number)).ok_or(ProblemCode::NotFound)?;
         self.app.takes(request).ok_or(ProblemCode::NotFound)??;
@@ -254,6 +252,14 @@ impl<A: App> Shell<A> {
             return Err(ProblemCode::Changed);
         }
         Ok(())
+    }
+
+    /// Whether a program may ask for anything by its name now. This comes before whether there is room for it.
+    fn check_by_name(&self) -> Result<(), ProblemCode> {
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        if self.is_locked() && !self.lets_programs() { Err(ProblemCode::Locked) } else { Ok(()) }
     }
 
     /// `is_shut_out` is whether the lock keeps it from this.

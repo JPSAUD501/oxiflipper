@@ -131,6 +131,32 @@ fn a_program_reads_what_the_person_sees() {
     });
 }
 
+/// The pieces follow each other without a gap, and end.
+#[test]
+fn a_program_reads_all_of_a_long_screen_in_pieces() {
+    let mut pages = 0;
+    each_scene(|name, mut device| {
+        let mut first = 0;
+        loop {
+            let (from, here, count) = device.shell.look(first).lend(|screen| match screen.content {
+                ScreenContent::Rows(rows) => (rows.first, rows.rows.len(), rows.count),
+                ScreenContent::Lines(lines) => (lines.first, lines.lines.len(), lines.count),
+                ScreenContent::Unknown => panic!("{name} has nothing"),
+            });
+            assert_eq!(from as usize, first, "{name}");
+            first += here;
+            // A file has more lines than anybody waits for here.
+            if first >= (count as usize).min(200) {
+                assert!(first <= count as usize, "{name}: {first} of {count}");
+                break;
+            }
+            assert!(here > 0, "{name}: {first} of {count}");
+            pages += 1;
+        }
+    });
+    assert!(pages > 0);
+}
+
 #[test]
 fn a_program_can_choose_whatever_it_reads() {
     let mut nodes = Vec::new();

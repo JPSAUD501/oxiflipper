@@ -262,12 +262,6 @@ impl<A: App> Shell<A> {
     }
 
     fn begin_beside(&mut self, number: u32, work: A::Work, most: Effect) -> Result<Order<A::Work>, ProblemCode> {
-        if self.refused.is_some() {
-            return Err(ProblemCode::StoppedByPerson);
-        }
-        if self.is_locked() && !self.lets_programs() {
-            return Err(ProblemCode::Locked);
-        }
         let is_critical = self.nature().says == Says::Critical;
         if self.scene.is_some() || is_critical || self.sides[Beside::Asked as usize].runs.is_some() {
             return Err(ProblemCode::Busy);

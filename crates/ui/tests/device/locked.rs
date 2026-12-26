@@ -33,13 +33,17 @@ fn begins(device: &mut Device, number: u32, request: &Request<'_>) -> Result<(),
 #[test]
 fn a_job_goes_on_behind_the_lock_where_the_person_lets_it() {
     for is_let in [false, true] {
+        let mut beside = device(is_let);
+        begins(&mut beside, 1, &LOOK).expect("it needs no screen");
+        beside.shell.lock();
+        assert_eq!(beside.shell.wants(1), is_let);
+
         let mut device = device(is_let);
         begins(&mut device, 1, &SEND).expect("nothing is in the way");
-        begins(&mut device, 2, &LOOK).expect("it needs no screen");
         device.wait(100);
-        assert!(device.shell.may_send() && device.shell.wants(1) && device.shell.wants(2));
+        assert!(device.shell.may_send() && device.shell.wants(1));
         device.shell.lock();
-        assert_eq!((device.shell.may_send(), device.shell.wants(1), device.shell.wants(2)), (is_let, is_let, is_let));
+        assert_eq!((device.shell.may_send(), device.shell.wants(1)), (is_let, is_let));
         // The screen under it is not for a program to see.
         assert_eq!(device.sees().0, "lock");
         if !is_let {
@@ -56,12 +60,17 @@ fn a_job_goes_on_behind_the_lock_where_the_person_lets_it() {
 
 #[test]
 fn a_program_begins_behind_the_lock_and_never_opens_it() {
+    for request in [SEND, LOOK] {
+        begins_and_never_opens(&request);
+    }
+}
+
+fn begins_and_never_opens(request: &Request<'_>) {
     let mut device = device(false);
     device.shell.lock();
-    assert_eq!(begins(&mut device, 1, &SEND), Err(ProblemCode::Locked));
-    assert_eq!(begins(&mut device, 1, &LOOK), Err(ProblemCode::Locked));
+    assert_eq!(begins(&mut device, 1, request), Err(ProblemCode::Locked));
     device.shell.settings.lock.usb = true;
-    assert!(begins(&mut device, 1, &SEND).is_ok() && begins(&mut device, 2, &LOOK).is_ok());
+    assert_eq!(begins(&mut device, 1, request), Ok(()));
     for key in Key::ALL {
         assert_eq!(device.shell.press_key(0, key, false), Err(ProblemCode::Locked));
         assert_eq!(device.shell.press_key(0, key, true), Err(ProblemCode::Locked));
@@ -76,8 +85,8 @@ fn a_program_begins_behind_the_lock_and_never_opens_it() {
     assert_eq!(begins(&mut device, 3, &FORMATS), Err(ProblemCode::Locked));
     // Back stops a program wherever it is.
     device.press(Key::Back);
-    assert!(!device.shell.wants(1) && !device.shell.wants(2));
-    assert_eq!(begins(&mut device, 4, &SEND), Err(ProblemCode::StoppedByPerson));
+    assert!(!device.shell.wants(1));
+    assert_eq!(begins(&mut device, 4, request), Err(ProblemCode::StoppedByPerson));
 }
 
 /// A yes that came just before the lock is not for a device that nobody holds.

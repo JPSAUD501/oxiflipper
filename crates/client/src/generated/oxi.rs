@@ -4037,6 +4037,10 @@ pub mod screen {
         pub is_selected: bool,
         #[prost(message, optional, tag = "5")]
         pub ok: ::core::option::Option<Action>,
+        /// It is not read yet, so its text says nothing. "screen.choose" goes to it and does nothing else, and a moment later
+        /// it is here, with those around it.
+        #[prost(bool, tag = "6")]
+        pub is_coming: bool,
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Rows {
@@ -4052,6 +4056,17 @@ pub mod screen {
     pub struct Lines {
         #[prost(message, repeated, tag = "1")]
         pub lines: ::prost::alloc::vec::Vec<super::Text>,
+        /// How many there are, and the place of the first one here.
+        #[prost(uint32, tag = "2")]
+        pub count: u32,
+        #[prost(uint32, tag = "3")]
+        pub first: u32,
+        /// The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down
+        /// lead there.
+        #[prost(uint32, tag = "4")]
+        pub bytes_before: u32,
+        #[prost(uint32, tag = "5")]
+        pub bytes_after: u32,
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
@@ -4163,7 +4178,7 @@ pub mod screen {
 /// Reads the screen as data.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ScreenLook {
-    /// The first row to read, in a list that is longer than one answer.
+    /// The first row or line to read, where there are more than one answer has.
     #[prost(uint32, tag = "1")]
     pub first: u32,
 }
