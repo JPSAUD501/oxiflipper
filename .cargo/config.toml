@@ -9,6 +9,7 @@ device-lint = [
     "--package=oxiflipper-arcade",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
+    "--package=oxiflipper-bridge",
     "--package=oxiflipper-calls",
     "--package=oxiflipper-card",
     "--package=oxiflipper-catalog",
