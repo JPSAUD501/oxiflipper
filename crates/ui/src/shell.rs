@@ -148,7 +148,7 @@ pub struct Shell<A: App> {
     changed: u32,
     /// When the screen opened, or last went on by itself.
     began: u32,
-    /// When a key was last used, or something still went on.
+    /// When a key was last used, by a finger or a program, or something still went on.
     used: u32,
     /// The same for the light of the display. Work without an end does not keep it, and what comes while it goes on, or
     /// opens a screen by itself, lights it again.
@@ -455,6 +455,20 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// A key or a letter came from a computer, whatever comes of it. No pocket types, so it lights a locked device too.
+    pub fn typed(&mut self, now: u32) {
+        self.now = now;
+        // Who pressed Back wants to be rid of the program, and it does not keep the device on by trying again.
+        if self.refused.is_none() {
+            (self.used, self.lit) = (now, Some(now));
+        }
+    }
+
+    /// For how long nobody used the device, and nothing went on, in milliseconds.
+    pub fn unused_for(&self) -> u32 {
+        self.now.wrapping_sub(self.used)
+    }
+
     /// A key that stays down is no tap, so what it does on the picture that came begins now.
     fn begin_after_a_rest(&mut self) {
         if !self.fingers.guards.has_rested(self.now) {
@@ -582,7 +596,7 @@ impl<A: App> Shell<A> {
         }
         let Lock { after, waits_for_link, .. } = self.settings.lock;
         let after = after.milliseconds().filter(|_| !(waits_for_link && self.is_linked));
-        let is_late = after.is_some_and(|after| now.wrapping_sub(self.used) >= after);
+        let is_late = after.is_some_and(|after| self.unused_for() >= after);
         if let Some(locked) = &mut self.locked {
             locked.tick(now);
         } else if is_late {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use stm32_metapac::{
-    GPIOA, GPIOB, GPIOC, GPIOD, GPIOE, GPIOH, RCC,
+    GPIOA, GPIOB, GPIOC, GPIOD, GPIOE, GPIOH, PWR, RCC,
     gpio::{
         Gpio,
         regs::Bsrr,
@@ -36,6 +36,24 @@ pub const NFC_SELECT: Pin = Pin(GPIOE, 4);
 pub const RADIO_CLOCK: Pin = Pin(GPIOA, 5);
 pub const RADIO_IN: Pin = Pin(GPIOB, 4);
 pub const RADIO_OUT: Pin = Pin(GPIOB, 5);
+
+/// Holds the wires that do something by themselves while no program has them, with weak pulls that are not those of the
+/// pins. They stay on through a restart, under the firmware and in ST's bootloader (**Read** in upstream's
+/// `furi_hal_resources.c`, which has them for all but the RFID coil). Whoever drives such a pin is stronger.
+pub fn hold() {
+    const MOTOR_ON_A: usize = 8;
+    const SPEAKER_ON_B: usize = 8;
+    const INFRARED_ON_B: usize = 9;
+    const RFID_ON_B: usize = 13;
+    /// It tells data from orders. With this one low and the reset high the display keeps its picture.
+    const DISPLAY_IS_DATA_ON_B: usize = 1;
+    PWR.pdcr(0).modify(|w| w.set_p(MOTOR_ON_A, true));
+    PWR.pdcr(1).modify(|w| {
+        [SPEAKER_ON_B, INFRARED_ON_B, RFID_ON_B, DISPLAY_IS_DATA_ON_B].into_iter().for_each(|pin| w.set_p(pin, true));
+    });
+    PWR.pucr(1).modify(|w| w.set_p(DISPLAY_RESET.1, true));
+    PWR.cr3().modify(|w| w.set_apc(true));
+}
 
 /// No pin works before this.
 pub fn wake() {

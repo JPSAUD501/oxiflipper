@@ -199,6 +199,15 @@ async fn see(shared: &Shared, found: &mut Findings) {
     found.is("and all is quiet when it is gone", !is_vibrating());
     found.check("with the light of the screen", number(lights(shared).await), number([0, 102, 0, 127]));
 
+    // It comes and goes before anybody could see it, and stays long enough all the same.
+    Timer::after(SETTLED).await;
+    light::wish(light::Wish { color: Some(Color::Red), is_display_lit: true });
+    light::wish(light::Wish { color: Some(Color::Green), is_display_lit: true });
+    Timer::after_millis(80).await;
+    found.check("a color that was only there for a moment", number(lights(shared).await), number([102, 0, 0, 127]));
+    Timer::after_millis(40).await;
+    found.check("and the one after it", number(lights(shared).await), number([0, 102, 0, 127]));
+
     light::lend(glow::Guest { color: Some([9, 8, 7].into()), display: Some(10), is_alone: true });
     Timer::after(SETTLED).await;
     found.check("a test has both lights to itself", number(lights(shared).await), number([9, 8, 7, 10]));

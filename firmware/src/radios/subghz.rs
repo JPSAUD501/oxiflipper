@@ -5,6 +5,8 @@
 
 #![expect(dead_code, reason = "no port uses it yet")]
 
+use core::fmt::Write;
+
 use cortex_m::asm;
 use embassy_stm32::{
     Peri,
@@ -12,11 +14,13 @@ use embassy_stm32::{
     peripherals::PA1,
 };
 use embassy_time::Instant;
-use oxiflipper_cc1101::{Airtime, DataPin, Front, Pull, Radio, Region, Wiring};
+use oxiflipper_cc1101::{Airtime, DataPin, Front, Preset, Pull, Radio, Region, Wiring};
 use oxiflipper_parts::identity;
+use oxiflipper_services::{Text, log::Level};
 
 pub use super::spi::{Inside, Wires};
 use super::spi::{Pause, Ready};
+use crate::log;
 
 /// The chip for as long as one job has the bench, whatever state it is in. It is at rest as soon as nobody has it.
 pub fn inside<'b>(
@@ -65,4 +69,22 @@ pub fn region(factory: Option<identity::Region>, file: Option<&[u8]>) -> Option<
 /// There is one for the device, for both radios and for as long as it is on.
 pub const fn airtime() -> Airtime {
     Airtime::new(|| Instant::now().as_millis())
+}
+
+/// Says in the log what a radio is set to, for whoever looks for a fault in a preset. `place` is "inside" or "outside".
+pub fn tell<M>(place: &str, preset: &Preset<M>) {
+    /// All of them do not fit in one line of the log.
+    const FULL: usize = 120;
+    let mut line = Text::<{ FULL + 6 }>::EMPTY;
+    for (address, value) in preset.settings() {
+        _ = write!(line, " {address:02X}={value:02X}");
+        if line.as_str().len() >= FULL {
+            log::say!(Level::Debug, "subghz", "{place}:{line}");
+            line = Text::EMPTY;
+        }
+    }
+    if !line.as_str().is_empty() {
+        log::say!(Level::Debug, "subghz", "{place}:{line}");
+    }
+    log::say!(Level::Debug, "subghz", "{place}: power {:02X?}", preset.power());
 }

@@ -74,7 +74,7 @@ static CHOICE: CriticalSectionMutex<Choice> =
 static ANSWER: Signal<CriticalSectionRawMutex, Answer> = Signal::new();
 static NO_CHARGING: Count = Count::new();
 static IS_ENDING: AtomicBool = AtomicBool::new(false);
-/// When a key was last pressed, in seconds since the start.
+/// When somebody last used the device, in seconds since the start.
 static USED: AtomicU32 = AtomicU32::new(0);
 /// Somebody wants something, so the next look comes at once.
 static ASKED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -129,9 +129,9 @@ pub fn pause_charging() -> Held {
     held
 }
 
-/// Somebody pressed a key.
-pub fn used() {
-    USED.store(Instant::now().as_secs() as u32, Relaxed);
+/// Somebody used the device then: with a key, from a computer, or by waiting for what it does.
+pub fn used(at: Instant) {
+    USED.fetch_max(at.as_secs() as u32, Relaxed);
 }
 
 /// Turns the device off. While a cable feeds it, that is when the cable leaves.

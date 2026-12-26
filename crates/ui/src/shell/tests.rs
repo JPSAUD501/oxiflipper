@@ -1370,6 +1370,29 @@ fn a_program_that_locks_the_device_leaves_back_to_the_person() {
     assert!(!shell.is_locked());
 }
 
+#[test]
+fn what_a_computer_types_counts_as_use_until_back_stops_the_program() {
+    let mut shell = shell(Screen::Home);
+    shell.settings.lock.after = LockAfter::Minute;
+    wait(&mut shell, 40_000);
+    assert!(!shell.is_lit());
+    assert_eq!(shell.press_key(0, Key::Down, false), Ok(()));
+    assert!(shell.is_lit() && shell.unused_for() == 0);
+    wait(&mut shell, 40_000);
+    let now = shell.now;
+    shell.typed(now);
+    assert!(shell.is_lit());
+    wait(&mut shell, 40_000);
+    assert!(!shell.is_locked());
+
+    assert_eq!(shell.press_key(0, Key::Down, false), Ok(()));
+    press(&mut shell, Key::Back);
+    wait(&mut shell, 1000);
+    let (now, unused_for) = (shell.now, shell.unused_for());
+    shell.typed(now);
+    assert_eq!(shell.unused_for(), unused_for);
+}
+
 /// A program that reads the screen again and again has to know when it says something new, and only then.
 #[test]
 fn a_screen_has_a_new_number_when_it_says_something_else() {

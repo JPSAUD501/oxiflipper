@@ -137,6 +137,18 @@ fn a_notice_does_not_come_while_something_is_sent() {
     assert_eq!((screen(&mut device).as_str(), reply(&mut device).as_str()), ("things", "yes"));
 }
 
+#[test]
+fn a_notice_waits_for_a_screen_that_keeps_it_away() {
+    let mut device = Device::new();
+    device.press(Key::Right);
+    device.come(&NEWS);
+    device.wait(3000);
+    assert_eq!(screen(&mut device), "front.right");
+    device.press(Key::Left);
+    device.wait(3000);
+    assert_eq!(screen(&mut device), "script.news");
+}
+
 /// The row said that it sends when it is held, so what opens may send, for as long as OK is down.
 #[test]
 fn a_held_row_sends_in_the_area_that_it_opens() {

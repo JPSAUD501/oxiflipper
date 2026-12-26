@@ -40,6 +40,17 @@ impl<B: Blocks> Storage<B> {
         Ok(Save { storage: self, shape, name, target, size: 0, rest: [0; BLOCK] })
     }
 
+    /// Makes a file of so many zeros, new or in the place of the one that has the name, with all of it in a row on the
+    /// card. [`Error::Full`] also says that there is no free place of that length, with room enough in pieces.
+    pub async fn reserve(&mut self, path: &str, size: u64) -> Result<File, Error> {
+        let mut save = self.save(path).await?;
+        if let Err(error) = save.reserve_inside(size).await {
+            return save.storage.failed(error);
+        }
+        save.finish().await?;
+        self.open(path).await
+    }
+
     async fn save_target<'v>(&mut self, shape: &Shape, path: &'v str) -> Result<(&'v str, Target), Error> {
         let (folder, name) = names::split(path).ok_or(Error::IsAFolder)?;
         names::check(name)?;
@@ -98,6 +109,19 @@ impl<B: Blocks> Save<'_, B> {
             whole = others;
         }
         self.rest[..rest.len()].copy_from_slice(rest);
+        self.size = size;
+        Ok(())
+    }
+
+    async fn reserve_inside(&mut self, size: u64) -> Result<(), Error> {
+        self.storage.mounted()?;
+        check_size(&self.shape, size)?;
+        if size > 0 {
+            let first = self.storage.take_row(&self.shape, self.shape.clusters_for(size)).await?;
+            // The last block is written at the end, when it is not a whole one.
+            let whole = size - size % BLOCK as u64;
+            self.storage.fill(self.shape.block_of(first), 0, Bytes::Zeros(whole)).await?;
+        }
         self.size = size;
         Ok(())
     }

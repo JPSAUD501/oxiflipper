@@ -8,9 +8,9 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_parts::{
     charger::State,
     gauge::{
-        ADDRESS, Access, BATTERY, CHARGE, CONTROL, CURRENT, DATA, Entry, FITS, FLAGS, Flags, HEALTH, LEFT, NEVER,
-        NUMBER, OPERATION, Operation, SELECT, TEMPERATURE, UNTIL_EMPTY, UNTIL_FULL, VOLTAGE, celsius, is_first_battery,
-        order,
+        ADDRESS, Access, BATTERY, CHARGE, CONTROL, CURRENT, DATA, Entry, FITS, FLAGS, Flags, Gauging, HEALTH, LEFT,
+        NEVER, NUMBER, OPERATION, Operation, SELECT, TEMPERATURE, UNTIL_EMPTY, UNTIL_FULL, VOLTAGE, celsius,
+        is_first_battery, order,
     },
 };
 use oxiflipper_services::{battery::Reading, log::Level};
@@ -64,9 +64,7 @@ pub async fn read(bus: &Bus, charger: State) -> Result<Reading, Error> {
 
 /// Makes sure that it knows the battery. It nearly always does, because it stays on with the device off.
 pub async fn start(bus: &Bus) -> Result<(), Fault> {
-    order(bus, order::NUMBER).await?;
-    Timer::after(ANSWER).await;
-    let number = word(bus, DATA).await?;
+    let number = ask(bus, order::NUMBER).await?;
     if number != NUMBER {
         return Err(Fault::IsNot(number));
     }
@@ -82,6 +80,8 @@ pub async fn start(bus: &Bus) -> Result<(), Fault> {
             return Err(Fault::Forgot);
         }
     }
+    let gauging = Gauging(ask(bus, order::GAUGING).await?);
+    log::say!(Level::Debug, "power", "the gauge: {gauging:?}");
     order(bus, order::SEAL).await?;
     until(bus, "sealed", 20, |now| now.access() == Some(Access::Sealed)).await
 }
@@ -168,6 +168,13 @@ async fn until(bus: &Bus, what: &'static str, time: u64, is_done: impl Fn(Operat
 async fn order(bus: &Bus, order: u16) -> Result<(), Error> {
     let [low, high] = order.to_le_bytes();
     bus.write(ADDRESS, &[CONTROL, low, high]).await
+}
+
+/// An order with an answer.
+async fn ask(bus: &Bus, what: u16) -> Result<u16, Error> {
+    order(bus, what).await?;
+    Timer::after(ANSWER).await;
+    word(bus, DATA).await
 }
 
 async fn word(bus: &Bus, register: u8) -> Result<u16, Error> {

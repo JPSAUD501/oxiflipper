@@ -385,6 +385,12 @@ pub trait Area: Sized {
         Nature::STILL
     }
 
+    /// What the person only should know waits until this screen is gone, because what it shows says so already: whoever
+    /// watches a battery to its end needs nobody to say that it is low.
+    fn keeps_notices(&self) -> bool {
+        false
+    }
+
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Self::Options>);
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Self::Options>) -> Step;

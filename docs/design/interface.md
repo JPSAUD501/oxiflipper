@@ -70,7 +70,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | 500 ms | OK or Back goes down | A hold. The action fills with black |
 | 700 ms | A key lights the display, going down or coming up, a question comes, or a script ended | What `commits`: ○ in the place of ● |
 | 1 s | Each line of a name that is too long | What OK does to it: a line that grows over dots |
-| 30 s | The last key | The light goes off, except during work that `is_awaited` |
+| 30 s | The last key, of a finger or typed on a computer | The light goes off, except during work that `is_awaited` |
 | 1 minute, or as it is set | The last key | The device locks, except while something goes on |
 
 ## Principles
@@ -324,9 +324,11 @@ The same few signals everywhere, so that a person can use the device without loo
 | **A byte** out, in, or broken, on a line between two other things | Blue, green or red, a blink | None | None |
 | **Asking**, only the firmware, and no mod can give it | White, steady | Short, then long | One note |
 
+Every color stays for at least 100 ms, so that it is seen, also when what it says is over sooner. An app that sets the light itself has its own rhythm.
+
 No signal is the only one to say something: the screen says it too. Silent mode turns off sound and vibration, never the light or the screen. The alarm is the exception, because the person asked to be called: its pattern `insists`, so its vibration and its notes come again with each round, and the display blinks with the light. No area has one yet.
 
-The light of the display goes off half a minute after the last key, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
+The light of the display goes off half a minute after the last key, also one that a computer sent, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
 
 ## Motion
 

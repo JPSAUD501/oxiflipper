@@ -55,6 +55,7 @@ pub trait Screens<R: Registry> {
     where
         Self: Sized;
     fn nature(&self) -> Nature;
+    fn keeps_notices(&self) -> bool;
     fn show(&self, to: &mut Shown<'_>, options: &R::Options, settings: &Settings, favorites: &Favorites);
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_, '_, R>) -> Step;
     fn end(&mut self, with: &mut With<'_, '_, R>) -> Step;
@@ -361,6 +362,10 @@ impl<R: Registry> App for System<R> {
         self.top().nature()
     }
 
+    fn keeps_notices(&self) -> bool {
+        self.top().keeps_notices()
+    }
+
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites) {
         self.top().show(to, &self.options, settings, favorites);
     }
@@ -637,6 +642,12 @@ macro_rules! areas {
             fn nature(&self) -> $crate::Nature {
                 match self {
                     $(Self::$Name(area) => $crate::Area::nature(area),)*
+                }
+            }
+
+            fn keeps_notices(&self) -> bool {
+                match self {
+                    $(Self::$Name(area) => $crate::Area::keeps_notices(area),)*
                 }
             }
 

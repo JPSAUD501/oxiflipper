@@ -16,7 +16,7 @@ use oxiflipper_parts::light::{self, ADDRESS};
 use oxiflipper_services::{
     battery::Use,
     colors::{LIGHTS, Look, Rgb},
-    glow::{Comfort, Guest, Layers},
+    glow::{Comfort, Guest, Layers, Seen, Shown},
     log::Level,
 };
 
@@ -33,6 +33,8 @@ struct State {
     layers: Layers,
     /// What a job says over the screen, since when.
     said: Option<(Pattern, Instant)>,
+    /// What both of these have shown.
+    seen: Seen,
     comfort: Comfort,
     /// What the LEDs that the person put there show.
     colors: Option<Look>,
@@ -43,6 +45,7 @@ struct State {
 static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
     layers: Layers { screen: None, is_display_lit: false, guest: NO_GUEST, battery: None, alarm: None, is_dark: false },
     said: None,
+    seen: Seen::NOTHING,
     comfort: Comfort::MOST,
     colors: None,
     trial: None,
@@ -52,7 +55,11 @@ pub const NO_GUEST: Guest = Guest { color: None, display: None, is_alone: false 
 static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 fn change(act: impl FnOnce(&mut State)) {
-    STATE.lock(act);
+    STATE.lock(|state| {
+        act(state);
+        // Now, because it can be gone again before the task looks.
+        look(state, Instant::now());
+    });
     CHANGED.signal(());
 }
 
@@ -144,9 +151,12 @@ fn has_more_to_say(now: Instant) -> bool {
     })
 }
 
-fn layers(state: &State, now: Instant) -> Layers {
+/// What all of them show, and when to look again for a color that has to stay until then.
+fn look(state: &mut State, now: Instant) -> (Shown, Option<Instant>) {
     let said = state.said.filter(|(pattern, since)| pattern.is_lit(age(now, *since)));
-    Layers { screen: said.map(|(pattern, _)| pattern.color).or(state.layers.screen), ..state.layers }
+    let wanted = said.map(|(pattern, _)| pattern.color).or(state.layers.screen);
+    let (screen, again) = state.seen.next(wanted, now.as_millis());
+    (Layers { screen, ..state.layers }.shown(), again.map(Instant::from_millis))
 }
 
 fn age(now: Instant, since: Instant) -> u32 {
@@ -169,10 +179,10 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>) -> Result<Infallible, Error> {
     loop {
         let now = Instant::now();
         let is_saying = has_more_to_say(now);
-        let (shown, comfort, look) = STATE.lock(|state| {
-            let shown = layers(state, now).shown();
+        let (shown, stays, comfort, look) = STATE.lock(|state| {
+            let (shown, stays) = look(state, now);
             let look = state.colors.map(|look| state.trial.map_or(look, Look::Still));
-            (shown, if shown.is_forced { Comfort::MOST } else { state.comfort }, look)
+            (shown, stays, if shown.is_forced { Comfort::MOST } else { state.comfort }, look)
         });
         let newer = light::mixed(shown.color.into(), comfort.status);
         if colors != newer {
@@ -211,7 +221,7 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>) -> Result<Infallible, Error> {
 
         // The night may begin or end meanwhile.
         let is_done = level == end && lights == newer && !is_saying;
-        let look_again = [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next];
+        let look_again = [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next, stays];
         match look_again.into_iter().flatten().min() {
             Some(moment) => _ = select(CHANGED.wait(), Timer::at(moment)).await,
             None => CHANGED.wait().await,

@@ -19,16 +19,26 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 | The core and every bus | 32 MHz crystal, PLL | 64 MHz |
 | The second core | The same | 32 MHz, the most that it takes |
 | USB and random numbers | 32 MHz crystal, PLLSAI1 | 48 MHz |
-| The time of every task (LPTIM1), the date, and the radio stack's wake-up | 32,768 Hz crystal | 32,768 Hz |
+| The time of every task (LPTIM1), the date, and the radio stack's wake-up | 32,768 Hz crystal, or [LSI without it](#without-the-slow-crystal) | 32,768 Hz |
 | The converter of the core voltage (SMPS) | HSI | 4 MHz |
 | Something outside, on TX, while a job gives it one | MSI, the slow crystal or the core | What the job asked for |
 
 - **The 32 MHz crystal needs a tuning of `0x26`,** set before it starts. The radios are timed by it.
 - **The date lives in the backup domain,** which stays on through a reset. Embassy erases that domain when what it finds there is not what it was asked for (**Read** in Embassy), so the slow crystal is set exactly as upstream sets it. Installing one firmware over the other should then keep the date (**Assumed**).
 - **Embassy sets the clock of the date twice,** once with the crystal and once with all the other choices, and the second time it takes "none" unless it is told (**Read** in Embassy, December 2026). In the emulator that erased the date at every start. ST says that this choice cannot be changed twice (**Read** in RM0434), so a chip may not mind. We tell it both times.
-- **Clock security on the slow crystal outlives a reset.** Upstream turns it on, and so do we. If the crystal ever stops, it stays off until security is turned off, so that comes first when the mark of a failure is there. The domain starts from nothing after that, so the start copies the date and the registers before it and puts them back, as upstream does. The date is late by as long as the crystal stood still. Nobody has seen this run: the emulator has no crystal that fails.
+- **Clock security on the slow crystal outlives a reset.** Upstream turns it on, and so do we. If the crystal ever stops, it stays off until security is turned off, so that comes first when the mark of a failure is there. The domain starts from nothing after that, so the start copies the date and the registers before it and puts them back, as upstream does. The date is late by as long as the crystal stood still.
 - **After a drop in power, that security can see a failure that is not there** (**Read** in ST's errata ES0394, 2.2.2). It stays off after such a start.
-- **When a crystal dies:** without the slow one no task wakes, so the chip restarts. Without the fast one Embassy's handler panics. At the start the slow one gets 2 s, and then the domain is erased and it is tried again. If either never comes, the device stays dark. Upstream blinks a code for the slow one and restarts again and again.
+- **When a crystal dies:** without the slow one no task wakes, so the chip restarts, and [goes on without it](#without-the-slow-crystal). Without the fast one Embassy's handler panics, and if it never comes at the start, the device stays dark.
+
+### Without the slow crystal
+
+At the start it gets 2 s. Then its domain is erased and it gets 2 s more. If it does not come, the date and the tasks go on with LSI, which is a part of the chip and needs no crystal. Each later start gives the crystal 2 s again, and when it comes, the date moves back to it with all that is kept there. Upstream blinks a code, restarts, and never gets further.
+
+- **It says so.** The light shows Failed at each such start, the log has a line, and the time of day on the screen has a "~" before it.
+- **LSI is about 32,000 Hz** and differs from one chip to the next, by some percent (**Assumed**, nobody has measured one here). The date divides it by 32,000. The tasks still count 32,768 to a second, so what waits is about 2 % late. What has to be exact does not go by either: radios, USB and signals have the fast crystal.
+- **The date stands still while the device has no power but the one for the date,** because LSI does (**Assumed**).
+- **There is no Bluetooth,** which is `Fault::NoCrystal`. The radio stack wakes by the slow crystal or by a part of the fast one (**Read** in the registers of the chip), never by LSI. Whether it would do with the second was not tried.
+- **[`run.py`](../../scripts/crystal-test/run.py) tries it** in the emulator, whose patch 90 has a crystal that fails: it stops, stays away, comes back, or is not there from the beginning.
 
 ### LPTIM1 keeps the time
 
@@ -303,6 +313,8 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and writes only how to start. So the person finds these settings in either firmware. We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
 
+**Three of upstream's flags in there mean nothing to us,** and stay as they are for the day the person goes back. *Lock* locks the next start, and here the person's setting for that decides, so a restart is no way around the code. *Format internal* erases a folder that we do not have. *C2 update* says that the installation of a radio stack goes on after the restart, and we never install one.
+
 **What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
 - **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
@@ -310,6 +322,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 - **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.
 - **With a probe attached the chip stops instead,** so that somebody can look, and the watchdog stands still.
+- **The four comparators of the core are left to the probe,** which finds who writes to an address with them, at any size and with nothing built in. A debugger expects them all to be its own, so a program that set one would lose it or break a breakpoint. Without a probe, the memory protection stops what this chip can stop by itself. Upstream has functions for them that nothing calls.
 
 ## Secrets
 
