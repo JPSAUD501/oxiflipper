@@ -17,12 +17,14 @@ use core::{
 use cortex_m::peripheral::DWT;
 use embassy_stm32::{
     Peri,
-    gpio::{self, Flex, Level, Pull, Speed},
+    gpio::{self, AfType, Flex, Level, OutputType, Pull, Speed},
     pac,
     peripherals::*,
 };
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_header::{Parts, Pin};
+
+use crate::speaker;
 
 pub mod clock_out;
 pub mod converter;
@@ -293,6 +295,17 @@ impl Loose<'_> {
     pub fn drive_open(&mut self, level: Level, pull: Pull) {
         self.wire.set_level(level);
         self.wire.set_as_input_output_pull(Speed::VeryHigh, pull);
+    }
+
+    /// All that the speaker plays comes out of it too, as loud and as pulses of 3.3 V, for an amplifier. It is A6 or none, for
+    /// the timer of the speaker has no other pin here. Low while nothing plays.
+    pub fn sound(&mut self) -> Result<(), Refusal> {
+        if self.wire.pin != Pin::A6 {
+            return Err(Refusal::Unable);
+        }
+        self.wire
+            .set_as_af_unchecked(speaker::TIMER_16, AfType::output_pull(OutputType::PushPull, Speed::Low, Pull::Down));
+        Ok(())
     }
 
     pub fn let_go(&mut self) {

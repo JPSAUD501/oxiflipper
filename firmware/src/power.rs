@@ -167,9 +167,8 @@ pub async fn run(bus: &'static Bus) {
         // long it takes to do what it was told is Assumed: if it is longer, it is told again.
         let pause = match five_volts::state() {
             _ if keeper.is_unsure => 50,
-            Supply::FromBattery => 500,
             // The battery takes over when the cable goes, and whoever they feed waits for that.
-            Supply::FromCable if !five_volts::is_done() => 500,
+            Supply::FromBattery | Supply::FromCable => 500,
             _ if keeper.is_counting => 1000,
             _ => 2000,
         };

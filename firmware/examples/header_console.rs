@@ -655,12 +655,13 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
                     HeardByte::Bytes(count) => {
                         let bytes = &bytes[..count];
                         if bytes.contains(&b'!') {
-                            listening.send(bytes, &OnAWire).await;
+                            listening.send(bytes, &OnAWire).await.map_err(taken)?;
                         }
                         say!(speaks, "{}", bytes.escape_ascii());
                     }
                     HeardByte::Broken(Broken::Quiet) => {}
                     HeardByte::Broken(what) => say!(speaks, "{what:?}"),
+                    HeardByte::Taken(by) => say!(speaks, "{}", taken(by)),
                 }
             }
         }
@@ -715,7 +716,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
             let bytes: [u8; 200] = core::array::from_fn(|place| b'a' + (place % 26) as u8);
             let mut left = &bytes[..];
             while !left.is_empty() {
-                left = &left[poll_fn(|context| ear.poll_send(context, left)).await..];
+                left = &left[poll_fn(|context| ear.poll_send(context, left)).await.map_err(taken)?..];
             }
             ear.rest();
             say!(speaks, "sent");
@@ -837,7 +838,7 @@ impl oxiflipper_ports::Permit for OnAWire {}
 /// The port on C1 and C0.
 const fn second(speed: u32) -> SerialLine {
     let format = ByteFormat { bits: 8, parity: oxiflipper_ports::Parity::None, stop: oxiflipper_ports::StopBits::One };
-    SerialLine { uart: Uart::Second, speed, format }
+    SerialLine { uart: Uart::Second, speed, format, sends_high: None, lines: None, inverts: false }
 }
 
 /// Lets it begin, and drops it.

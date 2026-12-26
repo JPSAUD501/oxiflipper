@@ -60,7 +60,7 @@ pub use packets::{Exchange, Gone, LONGEST_PACKET, Packet, Packets, Unheard};
 pub use person::{Battery, Charge, Person};
 pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
-pub use reader::{AtDoor, DoorCode, DoorReader};
+pub use reader::{AtDoor, DoorCode, DoorNews, DoorReader, Unread};
 pub use serial::{
     Bridge, BridgeNews, Bridging, Broken, ByteFormat, Computer, HeardByte, Parity, Passed, SerialBridge, SerialEar,
     SerialLine, SerialListening, StopBits, Uart,

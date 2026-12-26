@@ -5,7 +5,7 @@ use core::future::Future;
 
 use oxiflipper_signal::Pulse;
 
-use crate::{Ear, Late, Permit};
+use crate::{Ear, Fault, Late, Permit};
 
 /// The pins that a contact key is held to. It is one wire that anybody can pull low, so whoever has it does one of these
 /// at a time.
@@ -27,6 +27,10 @@ pub trait Contact {
 
     /// Hears the keys that talk by themselves.
     fn ear(&mut self) -> &mut dyn Ear;
+
+    /// Why pin 1 has no 5 V, which it should have while this pulls the wire. It goes on without them, because most keys need
+    /// none. One that does looks like no key at all, or one that cannot be written.
+    fn fault(&self) -> Option<Fault>;
 }
 
 /// What the wire does next, in microseconds. It may stay high for longer than `rest` asks.

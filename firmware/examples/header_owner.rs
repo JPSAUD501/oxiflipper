@@ -306,8 +306,8 @@ async fn answer(
                     write!(text, "ok")
                 }
                 "rail-on" | "rail-off" => {
-                    power.set_low_rail(what == "rail-on");
-                    write!(text, "ok")
+                    let needs = power.needs_low_rail();
+                    write!(text, "{} needs {needs}", power.set_low_rail(what == "rail-on"))
                 }
                 _ => {
                     let supply = power.supply();
@@ -360,6 +360,10 @@ async fn answer(
             *other.loan.borrow_mut() = None;
             write!(text, "ok")
         }
+        "lost" => match port.lost() {
+            Some(taken) => return say_taken(Err(taken)),
+            None => write!(text, "none"),
+        },
         "other-is" => write!(text, "{} {:?}", other.loan.borrow().is_some(), other.why.borrow()),
 
         // A radio starts, listens and ends while the pins are as they are.
