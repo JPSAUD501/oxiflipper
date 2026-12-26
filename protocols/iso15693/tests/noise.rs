@@ -201,6 +201,34 @@ proptest! {
         }
     }
 
+    /// The harms are fewer than the times that a question is asked: nobody can tell a tag that is silent from one of which
+    /// every answer is lost.
+    #[test]
+    fn a_loss_is_no_answer(
+        blocks in 1..=40_u16,
+        is_silent in prop::option::of(any::<bool>()),
+        harms in prop::collection::vec((0..100_usize, harm()), 0..6),
+        leaves in prop::option::of(0..100_usize),
+    ) {
+        let mut tags = [tag(UID, blocks, 4)];
+        let mut card = Tag::new();
+        let mut at = 0;
+        let harm = |_: &Frame| {
+            at += 1;
+            if leaves.is_some_and(|leaves| at > leaves) {
+                return Harm::Lose;
+            }
+            harms.iter().find(|(place, _)| *place == at).map_or(Harm::None, |(_, harm)| *harm)
+        };
+        match is_silent {
+            Some(is_silent) => read_quiet(&mut card, &mut tags[0], is_silent, harm),
+            None => { talk(Reading::new(&mut card), &mut tags, harm); }
+        }
+        if card.uid == UID {
+            check(&card, &tags[0]);
+        }
+    }
+
     /// What a writing says about a tag is what the tag has, whatever was lost.
     #[test]
     fn what_was_written_is_there(
