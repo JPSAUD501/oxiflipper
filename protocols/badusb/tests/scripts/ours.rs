@@ -3,7 +3,7 @@
 //! What Momentum has no answer for: checking a script, files of any length, and what the person and the computer do.
 
 use crate::player::{Event, STARTED, Seen, Setup, play};
-use oxiflipper_badusb::{Check, Doing, Doubt, End, Fault, Layout, Problem, Run, Step, Summary, Trouble};
+use oxiflipper_badusb::{BuiltIn, Check, Doing, Doubt, End, Fault, Layout, Problem, Run, Step, Summary, Trouble};
 use oxiflipper_hid::Lamps;
 use proptest::prelude::*;
 
@@ -118,6 +118,24 @@ fn a_text_of_any_length_is_typed_and_repeated_from_the_file() {
     let once = typed(&format!("STRING x{}", text.trim_end()));
     assert_eq!(once.split(' ').count(), (1 + text.trim_end().len()) * 2);
     assert_eq!(typed(&script), format!("{once} {once} {once} 01000028 01"));
+}
+
+/// Those in `assets/card`, which go to the card of the person.
+#[test]
+fn the_examples_run_to_their_end_on_every_keyboard() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/card/badusb/Demos");
+    let files = std::fs::read_dir(folder).expect("they are there");
+    for file in files.map(|file| file.expect("it is there").path()) {
+        let script = std::fs::read(&file).expect("it can be read");
+        for keyboard in BuiltIn::ALL {
+            let layout = keyboard.layout();
+            let mut check = Check::new(&layout);
+            let name = file.display();
+            check.read(&script, |problem| panic!("{name} with {}: {problem:?}", keyboard.name));
+            let Summary { can_finish, .. } = check.finish(|problem| panic!("{name}: {problem:?}"));
+            assert!(can_finish, "{name}");
+        }
+    }
 }
 
 #[test]

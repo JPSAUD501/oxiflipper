@@ -216,7 +216,7 @@ const OTHER_IDENTITIES: &[(&str, &str, &str, &str)] = &[
     // The end of a line of Windows gets into the name.
     ("bluetooth, windows line ends", "FFEEDDCCBBAA", "", "Smart Fridge"),
     // It ignores the address when there is no name, and when there is a space too many before it.
-    ("bluetooth, no name", "FFEEDDCCBBAA", "", "BadKB Oracle"),
+    ("bluetooth, no name", "FFEEDDCCBBAA", "", "Keyboard Oracle"),
     ("bluetooth, two spaces before the address", "FFEEDDCCBBAA", "", "Smart Fridge"),
 ];
 
