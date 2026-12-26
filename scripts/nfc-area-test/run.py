@@ -32,7 +32,7 @@ from trial import PATIENCE, NoEmulator  # noqa: E402
 
 MARK = b"oxi nfc area 01\0"
 WORDS = ("millis", "pictures", "began", "over", "restless", "left_on", "asked", "rested", "ending", "future",
-         "stack_left", "answered", "wish", "letter_length")
+         "stack_left", "answered", "is_job", "wish", "letter_length")
 WISH, LETTER = 4 * WORDS.index("wish"), 4 * len(WORDS)
 LONGEST, TEXT = 640, 1024
 A_LETTER, A_DROP = 1, 2
@@ -40,8 +40,9 @@ DONE, STOPPED, FAILED, DROPPED = 1, 2, 3, 4
 LEFT_ON = "a channel of DMA", "the clock of the bus", "timer 2", "the line of the chip"
 
 KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "ok": "ret", "back": "backspace"}
-AT_ONCE = 60
-"""Milliseconds in which a job that nobody wants any more is over and at rest. A picture takes some of them."""
+AT_ONCE = 90
+"""Milliseconds in which a job that nobody wants any more is over and at rest, after the key went down. It stays down for 60
+of them, and where nothing is at work Back leaves only when it comes up."""
 SETTLE = 350
 """Milliseconds in which keys do nothing, after a screen came by itself, and a few more."""
 
@@ -63,6 +64,11 @@ KEY_OF_ULC = bytes.fromhex("49454D4B41455242214E4143554F5946")
 """The one that a new Ultralight C has from its maker."""
 BLANK = "04112233445599"
 """The number of a tag that a copy goes to."""
+
+NEW = bytes.fromhex("0A0B0C0D")
+"""What is written to a page."""
+WRITE, PWD_AUTH, ACK = 0xA2, 0x1B, 0x0A
+"""Commands of NXP's tags, and their yes."""
 
 SILENT = 20_000
 """How many times a card that left does not answer. It is more than anybody asks here before it is told so."""
@@ -235,16 +241,17 @@ class Device(Cards):
     def asks(self, name: str, **fields: int | bytes | str) -> str:
         """A program asks for this, by the numbers of its fields. It gives what it is told at the end."""
         before = self.begins(name, **fields)
-        now = self.until(lambda now: now.over > before.over or now.began == before.began, f"the end of {name}")
-        self.ends()
-        return now.found
+        if not self.report().is_job:
+            return self.report().found
+        now = self.until(lambda now: now.began > before.began and now.over == now.began, f"the end of {name}")
+        self.is_over_as = now.ending
+        return self.rest(20).found
 
     def begins(self, name: str, **fields: int | bytes | str) -> Report:
         before = self.report()
         message = b"".join(field(int(number[1:]), value) for number, value in fields.items())
         self.wish(A_LETTER, field(REQUESTS[name], message))
         self.until(lambda now: now.answered > before.answered, "whoever takes the question")
-        self.rest(100)
         return before
 
     def wish(self, wish: int, letter: bytes = b"") -> None:
@@ -284,13 +291,35 @@ class Device(Cards):
             self.tell("the hardware rests", False, ", ".join([radio, *names]))
 
     def record(self, card: str, read: Callable[[], object]) -> list[str]:
-        """All that is said while this card lies there, as a list for `cards`."""
+        """All that is said while this card lies there, as a list for `cards`. It is the emulator's own card, and that one
+        takes what is written to it."""
         self.hold(card)
         self.talk()
         read()
         said = [one.line for one in self.talk()]
         self.take_away()
         return said
+
+    def same_pages(self, what: str, file: str, wanted: str) -> None:
+        got, right = pages(file), pages(wanted)
+        off = [at for at in {**got, **right} if got.get(at) != right.get(at)]
+        off = [f"page {at} is {got.get(at)}, and not {right.get(at)}" for at in off]
+        self.tell(what, not off, "; ".join(off[:4]) or f"{len(got)} pages")
+
+    def write_page(self, page: int, data: bytes) -> bool:
+        """A reader comes, writes to the device as to a tag, and leaves. It says whether the device took it."""
+        import fe_nfc_reader
+
+        link = fe_nfc_reader.ReaderLink(self.device / "nfc.sock")
+        try:
+            link.on()
+            link.activate()
+            return link.send(checked(bytes([WRITE, page]) + data))[:2] == (4, bytes([ACK]))
+        except fe_nfc_reader.Silence:
+            return False
+        finally:
+            link.off()
+            link.close()
 
     def come_and_go(self, times: int) -> None:
         """A reader that leaves in the middle, after a question that another kind of card has."""
@@ -375,9 +404,296 @@ class Device(Cards):
             self.is_quiet("afterwards")
             self.tell("the file is as it was", self.file(f"{name}.nfc") == file_of(kind, uid))
 
+    def wrote(self) -> None:
+        """What a reader writes to the device is kept beside the file, is there for the next reader, and can be undone."""
+        saved = file_of(*SAVED["Door"])
+        new = with_pages(saved, {6: NEW})
+        self.open("Door")
+        self.press("ok")
+        self.comes("nfc.use")
+        self.tell("a reader writes a page", self.write_page(6, NEW))
+        self.comes("nfc.use", "The reader wrote")
+        log = self.asks("nfc_log")
+        self.tell("the log has what was said", f"A206{NEW.hex()}".upper() in log.replace(" ", ""), log)
+        self.press("back")
+        self.is_over_at_once("Back", STOPPED)
+        self.same_pages("the card is as the reader left it", self.file("Door.shd"), new)
+        self.tell("and its file is as it was", self.file("Door.nfc") == saved)
+        self.press("ok")
+        self.comes("nfc.use")
+        wanted = as_read_by("ntag", described(new))
+        self.compare("the next reader reads what the one before wrote", self.read("ntag"), wanted)
+        self.open_more("Door", "Inside")
+        self.comes("nfc.inside")
+        self.choose("Undo")
+        self.comes("nfc.undo")
+        self.choose("Undo")
+        self.comes("nfc.undo.over", "Undone")
+        self.ends()
+        self.same_pages("undone, it is the card of its file", self.file("Door.shd") or saved, saved)
+
+    def copies(self) -> None:
+        """A saved card on a blank tag: only on the one that is there at OK, only of its kind, and also when it is cut."""
+        blank = empty(BLANK)
+        saved = pages(file_of(*SAVED["Door"]))
+        self.open_more("Door", "Copy")
+        self.comes("nfc.copy.ready", "Put an NTAG215")
+        self.hold(described(file_of("ulc", BLANK)))
+        self.comes("nfc.copy.ready", "Another kind")
+        self.press("ok")
+        self.comes("nfc.copy.ready", "Another kind")
+        self.hold(described(blank))
+        self.comes("nfc.copy.ready", "It is")
+        self.tell("nothing is written before OK", not any(one.is_write for one in self.talk()))
+        self.press("ok")
+        now = self.comes("nfc.copy.over")
+        self.ends()
+        said = self.talk()
+        self.tell("it is copied", now.says("Copied"), str(now))
+        written = [one.question[1] for one in said if one.is_write]
+        self.tell("only the pages that differ are written, once", written == [4, 5, 6, 7, 8], str(written))
+        wanted = with_pages(blank, {at: bytes.fromhex(saved[at]) for at in written})
+        self.same_pages("the tag has the pages of the card, and its own number", self.file_of_card(), wanted)
+        self.take_away()
+
+        print(" cut in the middle", flush=True)
+        self.hold(described(blank))
+        self.open_more("Door", "Copy")
+        self.comes("nfc.copy.ready", "It is")
+        self.press("ok")
+        self.comes("nfc.copy.over", "Copied")
+        self.take_away()
+        # The device looks who is there until OK, however often that is, and then begins in the same way.
+        lines = [one.line for one in said]
+        begins = max(at for at, line in enumerate(lines[: lines.index(next(one.line for one in said if one.is_write))])
+                     if line.startswith("a 7 52 > 16"))
+        look = lines[begins : begins + 6]
+        writes = [at for at, one in enumerate(said) if one.is_write]
+        for count in 0, 2, len(writes) - 1:
+            self.hold(described(blank))
+            self.open_more("Door", "Copy")
+            self.comes("nfc.copy.ready", "It is")
+            self.talk()
+            # It is the tag of the list from the next question on, and answers so many writings.
+            self.give("nfc", "cards", "\n".join(look * 200 + leaving(lines, writes[count])))
+            self.press("ok")
+            self.comes("nfc.copy", "Put it back")
+            self.talk()
+            self.hold(described(empty("04998877665544")))
+            self.give("nfc", "cards", "none")
+            self.comes("nfc.copy", "Another card")
+            self.tell("another tag gets nothing of it", not any(one.is_write for one in self.talk()))
+            self.press("back")
+            self.ends()
+            now = self.rest(SETTLE)
+            is_said = now.says(f"Pages 4 to {3 + count} are new") if count else now.name != "nfc.copy.over"
+            self.tell(f"after {count} pages, Back says how many", is_said, str(now))
+            self.take_away()
+
+    def opens(self) -> None:
+        """The tag of a figure, by the password that is made from its number."""
+        uid = bytes.fromhex(BLANK)
+        password, pack = password_of_figure(uid), bytes.fromhex("80800000")
+        # From page 4 on nobody reads it without the password.
+        settings = {131: bytes.fromhex("04000004"), 132: bytes.fromhex("5F000000")}
+        locked = with_pages(file_of("ntag215", BLANK), {5: NEW, **settings, 133: password, 134: pack})
+        self.hold(described(locked))
+        self.go_to("Unlock", "Amiibo")
+        self.comes("nfc.open.ready")
+        self.rest(1000)
+        self.tell("no password is said before OK", not any(one.question[0] == PWD_AUTH for one in self.talk()))
+        self.press("ok")
+        now = self.until(lambda now: now.name in ("nfc.open.over", "nfc.failed"), "the end of the opening")
+        self.ends()
+        said = [one.question[1:5].hex() for one in self.talk() if one.question[0] == PWD_AUTH]
+        self.tell("it says the right one, and no other", set(said) == {password.hex()}, f"{now} {said}")
+        self.rest(SETTLE)
+
+    def programs(self) -> None:
+        """What a program asks for, with the tag on the back and without."""
+        with_tag = f"uid: {[*bytes.fromhex(BLANK)]}"
+        print(" with no tag there", flush=True)
+        self.says("page_read", "NoCardThere", _1=6)
+        self.asks("nfc_scan", _1=1)
+        self.tell("nfc_scan: there is no card", self.report().ending == FAILED)
+        self.hold(described(file_of("ntag215", BLANK)))
+        print(" with a tag", flush=True)
+        self.says("page_read", "contents: [225, 16, 62, 0]", _1=3)
+        self.says("page_read", "NoSuchPage", _1=400)
+        self.says("page_write", f"end: Done, why: NotSaid, {with_tag}", _1=6, _2=NEW)
+        self.says("page_write", "end: Same", _1=6, _2=NEW)
+        self.says("page_write", "end: OtherCard", _1=6, _2=bytes(4), _5=bytes(7))
+        self.talk()
+        for page, data in (2, "00000100"), (3, "E1103E0F"), (130, "000001BD"):
+            self.says("page_write", "why: ForGood", _1=page, _2=bytes.fromhex(data))
+        self.tell("and none of these is on the air", not any(one.is_write for one in self.talk()))
+        self.says("page_write", "end: Done", _1=3, _2=bytes.fromhex("E1103E0F"), _4=1)
+        self.tell("with its yes, it is", [one.question[1] for one in self.talk() if one.is_write] == [3])
+        self.says("nfc_scan", f"NTAG/Ultralight {BLANK}", _1=1)
+        self.says("nfc_send", 'answers: "041122BF33445599BB480000E1103E0F"', _1="3000", _2=3)
+        self.says("tag_read", f'kind: "NTAG215", id: "{BLANK}", read: 135, total: 135', _1=1)
+        self.says("tag_copy", "end: OtherCard", _1="/ext/nfc/Door.nfc", _4=1, _5=bytes(7))
+        self.says("tag_copy", "end: Copied", _1="/ext/nfc/Door.nfc", _4=1, _5=bytes.fromhex(BLANK))
+        self.take_away()
+        print(" with a reader", flush=True)
+        self.begins("tag_use", _1="/ext/nfc/Door.nfc", _4=3)
+        self.comes("nfc.use")
+        wanted = as_read_by("ntag", described(file_of(*SAVED["Door"])))
+        self.compare("the device is the card that a program named", self.read("ntag"), wanted)
+        now = self.ends()
+        self.tell("for as long as it said", now.ending == DONE and "TagUse" in now.found, now.found)
+        self.rests()
+        self.begins("nfc_listen", _1="/ext/nfc/Door.nfc", _2=20)
+        self.comes("nfc.listen")
+        self.say_password(NEW)
+        now = self.ends()
+        self.tell("it hears the password of a reader", f"password: {[*NEW]}" in now.found, now.found)
+        self.rests()
+        print(" with files", flush=True)
+        self.says("nfc_kinds", "NTAG215")
+        self.says("tag_save", "", _1="/ext/nfc/Made.nfc", _2="NTAG213", _3=bytes.fromhex("04010203040506"))
+        self.says("tag_facts", 'kind: "NTAG213"', _1="/ext/nfc/Made.nfc")
+        revision = int(self.asks("tag_facts", _1="/ext/nfc/Made.nfc").partition("revision: ")[2].partition(",")[0])
+        self.says("tag_edit", "", _1="/ext/nfc/Made.nfc", _2=revision, _5=16, _6=NEW)
+        self.says("tag_contents", f"[{', '.join(map(str, NEW))}", _1="/ext/nfc/Made.nfc", _2=16)
+
+    def says(self, name: str, words: str, **fields: int | bytes | str) -> None:
+        """A program asks for it, and is told these words."""
+        found = self.asks(name, **fields)
+        self.tell(f"{name}: {words or 'it is done'}", words in found and self.report().ending != FAILED, found)
+        self.rests()
+
+    def say_password(self, password: bytes) -> None:
+        import fe_nfc_reader
+
+        link = fe_nfc_reader.ReaderLink(self.device / "nfc.sock")
+        link.on()
+        link.activate()
+        try:
+            link.send(checked(bytes([PWD_AUTH]) + password))
+        except fe_nfc_reader.Silence:
+            pass
+        link.off()
+        link.close()
+
+    def is_hard(self) -> None:
+        """The card leaves in the middle, two of them lie there, or nothing of what it says is right."""
+        file = empty(BLANK)
+        said = self.record(described(file), self.read_card)
+        reads = [at for at, line in enumerate(said) if line.startswith("a 40 3A")]
+        self.go_to("Read a card")
+        self.comes("nfc.read")
+        self.give("nfc", "cards", "\n".join(leaving(said, reads[len(reads) // 2])))
+        self.comes("nfc.reading", "The card moved")
+        self.press("back")
+        self.comes("nfc.found")
+        self.ends()
+        self.rests()
+        self.take_away()
+        part = self.report()
+        self.tell("Back gives the part of it that was read", part.title == "64 of 135 parts", str(part))
+        self.choose("Go on")
+        self.hold(described(file))
+        self.until(lambda now: now.name == "nfc.found" and now.title != part.title, "the rest")
+        self.take_away()
+        self.ends()
+        self.rest(SETTLE)
+        self.same_pages("and it gets the rest when the card is back", self.file(f"{self.save()}.nfc"), file)
+
+        other = empty(OTHERS["NTAG215"])
+        both = together(said, self.record(described(other), self.read_card))
+        self.go_to("Read a card")
+        self.comes("nfc.read")
+        self.give("nfc", "cards", "\n".join(both))
+        self.comes("nfc.found")
+        self.take_away()
+        self.same_pages("of two cards, one is read whole", self.file(f"{self.save()}.nfc"), other)
+
+        self.go_to("Read a card")
+        self.comes("nfc.read")
+        self.give("nfc", "cards", "\n".join(line if line.endswith(" -") else f"{line} bad" for line in said))
+        now = self.rest(3000)
+        self.tell("a card that says nothing right is no card", now.name in ("nfc.read", "nfc.reading"), str(now))
+        self.press("back")
+        self.is_over_at_once("Back", STOPPED)
+
+    def is_broken(self) -> None:
+        """The chip does not answer, and the person hears that, and why. Afterwards all works again."""
+        ways: dict[str, Callable[[], object]] = {
+            "a card is read": lambda: self.go_to("Read a card"),
+            "the device is a card": lambda: (self.open("Door"), self.press("ok")),
+            "a card is copied": lambda: self.open_more("Door", "Copy"),
+        }
+        for fault, details in BROKEN.items():
+            print(f" {fault}", flush=True)
+            for what, begin in ways.items():
+                self.go_home()
+                self.give("nfc", "fault", fault)
+                begin()
+                self.fails(f"from the start, {what}", details)
+            self.go_to("Read a card")
+            self.comes("nfc.read")
+            self.give("nfc", "fault", fault)
+            # The driver hears of it by whatever it asks next.
+            self.fails("in the middle of a search", "ST25R3916: ")
+            # It stopped in the middle, where the driver could only find out by what it said next.
+            self.give("nfc", "misuse", "none")
+        file = empty(BLANK)
+        self.hold(described(file))
+        self.same_pages("and then a card is read", self.file_of_card(), file)
+        self.rests()
+
+    def fails(self, what: str, details: str) -> None:
+        now = self.until(lambda now: now.name.startswith("nfc.failed"), "the sentence for it")
+        self.ends()
+        self.rest(SETTLE)
+        self.press("down")
+        after = self.comes("nfc.failed.details")
+        self.give("nfc", "fault", "none")
+        self.tell(what, now.says("NFC does not answer") and after.says(details), f"{now} {after}")
+
+    def ends_at_once(self) -> None:
+        """Back, somebody who drops the job, and a program that wants the hardware: a screen that is at work keeps it, and
+        one that only looks who is there gives it away."""
+        blank = described(file_of("ntag215", BLANK))
+        ways: dict[str, tuple[Callable[[], object], str]] = {
+            "a search": (lambda: self.go_to("Read a card"), "nfc.read"),
+            "a use": (lambda: (self.open("Door"), self.press("ok")), "nfc.use"),
+            "a use of FeliCa": (lambda: (self.open("Lite"), self.press("ok")), "nfc.use"),
+            "a use of ISO15693": (lambda: (self.open("Label"), self.press("ok")), "nfc.use"),
+            "a look for a tag": (lambda: self.open_more("Door", "Copy"), "nfc.copy.ready"),
+        }
+        others: dict[str, tuple[Callable[[], object], int]] = {
+            "Back": (lambda: self.press("back"), STOPPED),
+            "a drop": (lambda: self.wish(A_DROP), DROPPED),
+            "a program": (lambda: self.begins("page_read", _1=4), STOPPED),
+        }
+        for what, (begin, name) in ways.items():
+            print(f" {what}", flush=True)
+            for who, (end, how) in others.items():
+                self.go_home()
+                self.hold(blank) if name == "nfc.copy.ready" else self.take_away()
+                begin()
+                self.comes(name)
+                over = self.report().over
+                end()
+                if who == "a program" and not self.report().is_job:
+                    now = self.rest(100)
+                    self.tell("a program hears that it is busy, and it goes on", now.found == "Busy" and now.over == over)
+                    continue
+                self.until(lambda now, over=over: now.over > over and now.ending, "the end of the job")
+                self.is_over_at_once(who, how)
+
     PARTS: dict[str, Callable[["Device"], None]] = {
         "reads": reads,
         "uses": uses,
+        "wrote": wrote,
+        "copies": copies,
+        "opens": opens,
+        "programs": programs,
+        "hard": is_hard,
+        "broken": is_broken,
+        "ends": ends_at_once,
     }
 
     def try_all(self, parts: list[str]) -> None:
@@ -396,6 +712,44 @@ class Device(Cards):
                 self.tell("all is at rest after it", not now.restless, now.restless or "")
         now = self.report()
         print(f"      the largest future has {now.future} bytes, and {now.stack_left} bytes of the stack were never used")
+
+
+def leaving(said: list[str], at: int) -> list[str]:
+    """A card that is gone before this answer, and stays away."""
+    questions = dict.fromkeys(line.partition(" > ")[0] for line in said)
+    silence = [f"{question} > -" for question in questions]
+    return [*said[:at], *silence * 60, *["a 7 52 > -", "a 7 26 > -"] * SILENT]
+
+
+def checked(command: bytes) -> bytes:
+    import fe_nfc_reader
+
+    return command + fe_nfc_reader.crc_a(command)
+
+
+def pages(file: str) -> dict[int, str]:
+    lines = [line[5:].split(": ") for line in file.splitlines() if line.startswith("Page ")]
+    return {int(number): data for number, data in lines}
+
+
+def empty(uid: str) -> str:
+    """An NTAG215 as it is sold."""
+    import fe_nfc
+
+    # It says its password to nobody, and a reader knows it because all new ones have this one.
+    return with_pages(fe_nfc.nfc_file(fe_nfc.blank("ntag215", bytes.fromhex(uid))), {133: b"\xff" * 4})
+
+
+def with_pages(file: str, new: dict[int, bytes]) -> str:
+    for at, data in new.items():
+        before, _, after = file.partition(f"\nPage {at}: ")
+        file = f"{before}\nPage {at}: {data.hex(' ').upper()}{after[11:]}"
+    return file
+
+
+def password_of_figure(uid: bytes) -> bytes:
+    """As the readers of those figures make it."""
+    return bytes(a ^ b ^ c for a, b, c in zip(uid[1:5], uid[3:7], (0xAA, 0x55, 0xAA, 0x55), strict=True))
 
 
 def field(number: int, value: int | bytes | str) -> bytes:

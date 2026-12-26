@@ -174,8 +174,10 @@ struct Report {
     /// In bytes: the largest future of a job with its drivers, and what nobody ever used of the stack.
     future: AtomicU32,
     stack_left: AtomicU32,
-    /// How many questions of a program were taken.
+    /// How many questions of a program were heard, and whether the last one was taken as a job. If not, what the program is
+    /// told is there already.
     answered: AtomicU32,
+    is_job: AtomicU32,
     /// What run.py wants: 0 is nothing, 1 is what is in the letter, and 2 is that the job is dropped.
     wish: AtomicU32,
     letter_length: AtomicU32,
@@ -199,6 +201,7 @@ static REPORT: Report = Report {
     future: AtomicU32::new(0),
     stack_left: AtomicU32::new(0),
     answered: AtomicU32::new(0),
+    is_job: AtomicU32::new(0),
     wish: AtomicU32::new(0),
     letter_length: AtomicU32::new(0),
     letter: [const { AtomicU8::new(0) }; 640],
@@ -536,6 +539,7 @@ fn ask(shell: &mut Shell<System>, number: &mut u32) -> Option<Order<Work>> {
         },
     };
     REPORT.wish.store(0, Relaxed);
+    REPORT.is_job.store(order.is_some().into(), Relaxed);
     REPORT.answered.fetch_add(1, Relaxed);
     order
 }

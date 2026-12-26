@@ -77,11 +77,13 @@ impl<'a> Writing<'a> {
         self.written
     }
 
-    /// The page that it is at, to show how far it is.
+    /// The page that it is at, to show how far it is. The tag took those before it, or let them stay as they were.
     pub fn at(&self) -> u16 {
         match self.stage {
             Stage::Find(_) => 0,
-            Stage::Look(at) | Stage::Write { at, .. } | Stage::LookAgain { at, .. } => at,
+            Stage::Look(at) => at,
+            Stage::Write { at, left, .. } => at + left.trailing_zeros() as u16,
+            Stage::LookAgain { at, all } => at + (u8::BITS - all.leading_zeros()) as u16,
             Stage::Over => self.card.model().pages(),
         }
     }

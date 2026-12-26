@@ -196,7 +196,9 @@ pub(super) async fn copy<N: Near>(
             let has_password = card.model().settings().is_some();
             let copied = match result {
                 Err(Loss::OtherKind) => Copied::Another,
-                Err(_) if written > 0 => Copied::Cut(Some(Copied::last(Copied::done(writing.at())))),
+                Err(_) if Copied::done(writing.at()) > 0 => {
+                    Copied::Cut(Some(Copied::last(Copied::done(writing.at()))))
+                }
                 Err(_) => Copied::NotTaken,
                 Ok(()) => match (stayed.count, written) {
                     (0, 0) => Copied::Same,
