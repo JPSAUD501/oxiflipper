@@ -23,7 +23,10 @@ use embassy_futures::select::{Either4, select, select4};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_design::Turn;
-use oxiflipper_kit::{BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, NoRandom, Order, Rgb};
+use oxiflipper_calls::LONGEST_NAME;
+use oxiflipper_kit::{
+    BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, NoRandom, Order, Rgb, Units, bluetooth::Name,
+};
 use oxiflipper_ports::{
     Clock,
     mods::{Refusal, Trouble},
@@ -65,6 +68,9 @@ pub struct Likes {
     pub turn: Turn,
     pub hours: Hours,
     pub order: Order,
+    pub units: Units,
+    /// What the device is called.
+    pub name: Name<LONGEST_NAME>,
 }
 
 /// Where the one app is that can be open. A reference to it is the [`Door`] for the shell, too.
@@ -277,6 +283,14 @@ impl World for Outside<'_> {
 
     fn battery(&self) -> Battery {
         (self.around.battery)()
+    }
+
+    fn units(&self) -> Units {
+        (self.around.likes)().units
+    }
+
+    fn name(&self) -> Name<LONGEST_NAME> {
+        (self.around.likes)().name
     }
 
     fn until(&self, moment: u32) -> impl Future<Output = ()> {

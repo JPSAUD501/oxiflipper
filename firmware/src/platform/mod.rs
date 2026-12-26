@@ -5,3 +5,6 @@
 pub mod app;
 pub mod card;
 pub mod comfort;
+pub mod condition;
+#[expect(dead_code, reason = "nobody lets their screens come yet")]
+pub mod notices;

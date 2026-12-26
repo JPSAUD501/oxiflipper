@@ -12,7 +12,6 @@
 use core::{
     ops::ControlFlow,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
-    task::{Context, Poll},
 };
 
 use cortex_m::asm;
@@ -20,10 +19,10 @@ use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
-use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_card::{Outside, Seen};
-use oxiflipper_ports::{Card, Clock, Files, Folder, Path};
-use oxiflipper_storage::{Error, Place, Stamp};
+use embassy_time::{Instant, Timer};
+use oxiflipper_card::Seen;
+use oxiflipper_ports::{Card, Files, Folder, Path};
+use oxiflipper_storage::{Error, Place};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -77,12 +76,16 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
-#[path = "../src/platform/mod.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
-mod platform;
-#[path = "../src/ports/mod.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
-mod ports;
+#[path = "../src/platform"]
+mod platform {
+    pub mod card;
+    pub mod condition;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod clock;
+    pub mod files;
+}
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod power;
@@ -227,8 +230,9 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, listening, asked, beacon, guest, device } =
-        platform::card::start(tasks, keeper, &Ticks);
-    tasks.spawn(defmt::unwrap!(interface::run(display, panel, &shared.display_and_card, keys)));
+        platform::card::start(tasks, keeper, &ports::clock::Ticking);
+    let wires = interface::Wires { display, panel, bus: &shared.display_and_card, keys };
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
 
     for heard in &REPORT.heard {
         tasks.spawn(defmt::unwrap!(listen(keeper, heard)));
@@ -238,28 +242,6 @@ async fn begin(parts: Parts) {
     }
     tasks.spawn(defmt::unwrap!(change_the_mind(beacon)));
     tasks.spawn(defmt::unwrap!(save_slowly(guest, device)));
-}
-
-struct Ticks;
-
-impl Clock for Ticks {
-    fn now(&self) -> u64 {
-        Instant::now().as_millis()
-    }
-
-    fn date(&self) -> Stamp {
-        card::Device.date()
-    }
-
-    fn poll_until(&self, cx: &mut Context<'_>, moment: u64) -> Poll<()> {
-        if self.now() >= moment {
-            return Poll::Ready(());
-        }
-        // A tick is no whole part of a millisecond, and the one that is right before it still says the one before.
-        let moment = Instant::from_millis(moment) + Duration::from_ticks(1);
-        embassy_time_driver::schedule_wake(moment.as_ticks(), cx.waker());
-        Poll::Pending
-    }
 }
 
 #[embassy_executor::task(pool_size = 2)]

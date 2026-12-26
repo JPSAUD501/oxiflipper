@@ -16,21 +16,14 @@ use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex,
     mutex::{Mutex, MutexGuard},
 };
+pub use oxiflipper_ports::{Block, Direction, KeySlot as Slot};
 use oxiflipper_second_core::system::System;
 
-use crate::second_core::{Fault, SecondCore};
-
-pub type Block = [u8; 16];
-
-/// One of the places for a key, which hold 32 bytes each.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, defmt::Format)]
-pub struct Slot(u8);
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, defmt::Format)]
-pub enum Direction {
-    Encrypt,
-    Decrypt,
-}
+use crate::{
+    held::Held,
+    second_core::{Fault, SecondCore},
+    sleep,
+};
 
 pub struct Secrets(Mutex<CriticalSectionRawMutex, Aes>);
 
@@ -38,12 +31,6 @@ struct Aes {
     part: Peri<'static, AES1>,
     /// The key of this one may still be there.
     loaded: Option<Slot>,
-}
-
-impl Slot {
-    pub const fn new(number: u8) -> Option<Self> {
-        if matches!(number, 1..=100) { Some(Self(number)) } else { None }
-    }
 }
 
 impl Secrets {
@@ -61,9 +48,10 @@ impl Secrets {
         start: &Block,
     ) -> Result<Cipher<'s>, Fault> {
         let mut aes = self.0.lock().await;
+        let awake = sleep::stay_awake();
         aes.empty(core).await?;
         rcc::enable_and_reset::<AES1>();
-        let mut cipher = Cipher { aes, core };
+        let mut cipher = Cipher { aes, core, _awake: awake };
         pac::AES1.cr().write(|w| {
             // Each word is a number that begins with its first byte, as in the standard.
             w.set_datatype(Datatype::None);
@@ -74,7 +62,7 @@ impl Secrets {
             pac::AES1.ivr(3 - at).write_value(word);
         }
         cipher.aes.loaded = Some(slot);
-        core.line().await.ask(System::LoadKey(slot.0)).await?;
+        core.line().await.ask(System::LoadKey(slot.number())).await?;
         if direction == Direction::Decrypt {
             // The last keys of the rounds come first, and the chip makes them from the one that it has.
             pac::AES1.cr().modify(|w| w.set_mode(Mode::KeyDerivation));
@@ -103,7 +91,7 @@ impl Aes {
     /// Whoever used a key before may have been dropped with it inside.
     async fn empty(&mut self, core: &SecondCore) -> Result<(), Fault> {
         if let Some(slot) = self.loaded {
-            match core.line().await.ask(System::UnloadKey(slot.0)).await {
+            match core.line().await.ask(System::UnloadKey(slot.number())).await {
                 // It has none when it started over since, or when loading was refused.
                 Ok(()) | Err(Fault::Refused(_) | Fault::Off) => self.loaded = None,
                 Err(fault) => return Err(fault),
@@ -117,6 +105,8 @@ impl Aes {
 pub struct Cipher<'s> {
     aes: MutexGuard<'s, CriticalSectionRawMutex, Aes>,
     core: &'s SecondCore,
+    /// AES1 needs its clock.
+    _awake: Held,
 }
 
 impl Cipher<'_> {

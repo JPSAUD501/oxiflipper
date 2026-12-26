@@ -74,11 +74,7 @@ pub struct SubReader<'b> {
     header: Header<()>,
     has_header: bool,
     line: u32,
-    frequency: Option<u32>,
-    preset: Option<Result<Preset, Error>>,
-    registers: Option<([u8; Registers::LONGEST], usize)>,
-    latitude: Option<Decimal>,
-    longitude: Option<Decimal>,
+    radio: RadioReader,
     named: Option<Named>,
     recording: Option<Place>,
     /// With its line, for when the protocol has no such codes.
@@ -107,6 +103,63 @@ enum Either {
     Bytes(u64),
 }
 
+/// Reads the [`Radio`] of any file that has one, among fields that belong to someone else.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct RadioReader {
+    frequency: Option<u32>,
+    preset: Option<Result<Preset, Error>>,
+    registers: Option<([u8; Registers::LONGEST], usize)>,
+    latitude: Option<Decimal>,
+    longitude: Option<Decimal>,
+}
+
+impl RadioReader {
+    /// Whether the field was one about the radio.
+    pub fn read(&mut self, part: &Part<'_>) -> Result<bool, Error> {
+        let Some(Field { key, value }) = part.field else { return Ok(false) };
+        match key {
+            "Frequency" => first(&mut self.frequency, value.numbers().one()?),
+            "Preset" => {
+                let preset = match value.text()? {
+                    // Its registers may come before it or after it.
+                    preset::CUSTOM => Err(value.error(Fault::Missing("Custom_preset_data"))),
+                    name => Ok(Preset::named(name).ok_or(value.error(Fault::Unknown))?),
+                };
+                first(&mut self.preset, preset);
+            }
+            "Custom_preset_data" => {
+                let (bytes, count) = self.registers.get_or_insert(([0; Registers::LONGEST], 0));
+                collect(part, value, bytes, count)?;
+            }
+            // The other two are how upstream wrote them once.
+            "Lat" | "Latitute" => self.latitude = self.latitude.or(value.decimals().one()?),
+            "Lon" | "Longitude" => self.longitude = self.longitude.or(value.decimals().one()?),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// What it was, once all of the file was read. A field that is missing is an error of its last line.
+    pub fn finish(&self, line: u32) -> Result<Radio, Error> {
+        let missing = |key| Error { line, fault: Fault::Missing(key) };
+        let frequency = self.frequency.ok_or(missing("Frequency"))?;
+        let preset = match (self.preset.ok_or(missing("Preset"))?, self.registers) {
+            (Err(Error { fault: Fault::Missing(_), line }), Some((bytes, count))) => {
+                Preset::Custom(Registers::new(&bytes[..count]).map_err(|fault| Error { line, fault })?)
+            }
+            (preset, _) => preset?,
+        };
+        // A place in the sea south of Ghana is where a file goes that did not know better.
+        let is_known =
+            self.latitude.unwrap_or_default() != Decimal(0) || self.longitude.unwrap_or_default() != Decimal(0);
+        let position = match (self.latitude, self.longitude) {
+            (Some(latitude), Some(longitude)) if is_known => Some(Position { latitude, longitude }),
+            _ => None,
+        };
+        Ok(Radio { frequency, preset, position })
+    }
+}
+
 impl<'b> SubReader<'b> {
     /// Blocks of bits go to `bin_raw`, because few files have them and they need much room.
     pub fn new(bin_raw: &'b mut BinRaw) -> Self {
@@ -116,11 +169,7 @@ impl<'b> SubReader<'b> {
             header: Header::new(KINDS),
             has_header: false,
             line: 1,
-            frequency: None,
-            preset: None,
-            registers: None,
-            latitude: None,
-            longitude: None,
+            radio: RadioReader::default(),
             named: None,
             recording: None,
             bits: None,
@@ -156,24 +205,11 @@ impl<'b> SubReader<'b> {
             self.has_header = self.header.read(part)?.is_some();
             return Ok(false);
         }
+        if self.radio.read(part)? {
+            return Ok(false);
+        }
         let Some(Field { key, value }) = part.field else { return Ok(false) };
         match key {
-            "Frequency" => first(&mut self.frequency, value.numbers().one()?),
-            "Preset" => {
-                let preset = match value.text()? {
-                    // Its registers may come before it or after it.
-                    preset::CUSTOM => Err(value.error(Fault::Missing("Custom_preset_data"))),
-                    name => Ok(Preset::named(name).ok_or(value.error(Fault::Unknown))?),
-                };
-                first(&mut self.preset, preset);
-            }
-            "Custom_preset_data" => {
-                let (bytes, count) = self.registers.get_or_insert(([0; Registers::LONGEST], 0));
-                collect(part, value, bytes, count)?;
-            }
-            // The other two are how upstream wrote them once.
-            "Lat" | "Latitute" => self.latitude = self.latitude.or(value.decimals().one()?),
-            "Lon" | "Longitude" => self.longitude = self.longitude.or(value.decimals().one()?),
             "Protocol" => {
                 let named = match value.text()? {
                     "RAW" => Named::Raw,
@@ -231,20 +267,7 @@ impl<'b> SubReader<'b> {
         if let Some(error) = self.error.or(self.header.missing().map(|fault| Error { line, fault })) {
             return Err(error);
         }
-        let frequency = self.frequency.ok_or(missing("Frequency"))?;
-        let preset = match (self.preset.ok_or(missing("Preset"))?, self.registers) {
-            (Err(Error { fault: Fault::Missing(_), line }), Some((bytes, count))) => {
-                Preset::Custom(Registers::new(&bytes[..count]).map_err(|fault| Error { line, fault })?)
-            }
-            (preset, _) => preset?,
-        };
-        // A place in the sea south of Ghana is where a file goes that did not know better.
-        let is_known =
-            self.latitude.unwrap_or_default() != Decimal(0) || self.longitude.unwrap_or_default() != Decimal(0);
-        let position = match (self.latitude, self.longitude) {
-            (Some(latitude), Some(longitude)) if is_known => Some(Position { latitude, longitude }),
-            _ => None,
-        };
+        let radio = self.radio.finish(line)?;
         let signal = match self.named.ok_or(missing("Protocol"))? {
             Named::Raw => Signal::Raw(self.recording.ok_or(missing("RAW_Data"))?),
             Named::BinRaw if self.pulse.is_none() => return Err(missing("TE")),
@@ -255,12 +278,7 @@ impl<'b> SubReader<'b> {
             }
             Named::Protocol(protocol) => Signal::Code(self.code(protocol)?),
         };
-        Ok(Saved {
-            radio: Radio { frequency, preset, position },
-            signal,
-            mode: self.mode.unwrap_or(0),
-            repeats: self.repeats,
-        })
+        Ok(Saved { radio, signal, mode: self.mode.unwrap_or(0), repeats: self.repeats })
     }
 
     /// The bytes of the last block have to be there before anything else.
@@ -349,7 +367,8 @@ impl Radio {
         self.settings(RAW_FILE).chain([Line::Field("Protocol", Data::Text("RAW"))])
     }
 
-    fn settings(&self, kind: &'static str) -> impl Iterator<Item = Line<'_>> {
+    /// The start of a file of any kind, in its first version. It has no place for the position.
+    pub fn settings(&self, kind: &'static str) -> impl Iterator<Item = Line<'_>> {
         let custom = match &self.preset {
             Preset::Custom(registers) => [
                 Some(Line::Field("Custom_preset_module", Data::Text("CC1101"))),

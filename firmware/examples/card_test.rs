@@ -15,7 +15,7 @@ use core::{
 
 use cortex_m::asm;
 use defmt_rtt as _;
-use embassy_executor::InterruptExecutor;
+use embassy_executor::{InterruptExecutor, SendSpawner};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, peripherals::PC10};
 use embassy_time::{Instant, Timer};
 use oxiflipper_card::Seen;
@@ -67,6 +67,10 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
+#[path = "../src/platform"]
+mod platform {
+    pub mod condition;
+}
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod power;
@@ -179,7 +183,8 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    start();
+    let (tasks, wires) = start();
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
     loop {
         asm::wfi();
     }
@@ -187,7 +192,7 @@ fn main() -> ! {
 
 /// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
-fn start() {
+fn start() -> (SendSpawner, interface::Wires) {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
@@ -201,10 +206,11 @@ fn start() {
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     // Not Bluetooth and the modules on the header: the files here take their room, and what they leave is for the stack.
     let panel = board.identity.panel;
-    tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
+    let wires = interface::Wires { display: board.display, panel, bus: &shared.display_and_card, keys: board.keys };
 
     tasks.spawn(defmt::unwrap!(count(keeper)));
     tasks.spawn(defmt::unwrap!(go_through(keeper, shared)));
+    (tasks, wires)
 }
 
 #[embassy_executor::task]

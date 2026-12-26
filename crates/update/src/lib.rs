@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 mod archive;
+mod card;
 mod check;
 mod dfu;
 mod files;
@@ -29,9 +30,10 @@ mod tar;
 mod unpack;
 
 pub use archive::{Sink, read_archive};
+pub use card::Files;
 pub use check::{Checked, Device, check};
 pub use dfu::Image;
-pub use files::{STAGING, TRASH, put_files};
+pub use files::{Repaired, STAGING, TRASH, put_files, repair_files};
 pub use install::{Act, Install, Way, write};
 pub use list::{LIST, Line, Lines};
 pub use md5::Md5;

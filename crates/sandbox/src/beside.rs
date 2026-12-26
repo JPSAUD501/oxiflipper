@@ -3,9 +3,10 @@
 use core::cell::Cell;
 
 use oxiflipper_design::{DELAY, Key, REPEAT, Touch};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 use oxiflipper_ui::{
-    App, Change, Device, Favorites, Groups, Guest as Card, Nature, Place, Settings, Shell, Shown, Spot, Told,
+    App, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Nature, Place, SdCard, Settings, Shell,
+    Shown, Spot, Told,
 };
 
 use crate::visit::{News, Visit};
@@ -38,6 +39,11 @@ impl<A: App, D: Door> Beside<A, D> {
     fn front<T>(&self, act: impl FnOnce(&Visit<'_>) -> T) -> Option<T> {
         let is_there = self.at.get().is_some_and(|at| at == self.system.place());
         is_there.then(|| self.door.with(act)).flatten()
+    }
+
+    /// What happened on the screen of the system, which the person does not see while the app is over it.
+    fn unless_under(&self, change: Change) -> Change {
+        if self.front(|_| ()).is_some() { Change::Stay } else { change }
     }
 
     /// Whether each key goes to a game as it is pressed.
@@ -137,8 +143,57 @@ impl<A: App, D: Door> App for Beside<A, D> {
 
     fn heard(&mut self, work: &A::Work, told: Told<A::Found>, device: &mut Device<'_>) -> Change {
         let change = self.system.heard(work, told, device);
-        // The person sees the app, and not the screen under it.
-        if self.front(|_| ()).is_some() { Change::Stay } else { change }
+        self.unless_under(change)
+    }
+
+    fn stopped(&mut self, work: &A::Work, done: u32, device: &mut Device<'_>) -> Change {
+        let change = self.system.stopped(work, done, device);
+        self.unless_under(change)
+    }
+
+    fn beside(&self, beside: Lasting) -> Option<(A::Work, Place)> {
+        self.system.beside(beside)
+    }
+
+    fn lasting(&self, beside: Lasting) -> Option<A::Work> {
+        self.system.lasting(beside)
+    }
+
+    fn begins_beside(&mut self, work: &A::Work, place: Place) {
+        self.system.begins_beside(work, place);
+    }
+
+    fn heard_beside(
+        &mut self,
+        work: &A::Work,
+        place: Option<Place>,
+        told: Told<A::Found>,
+        device: &mut Device<'_>,
+    ) -> Change {
+        let change = self.system.heard_beside(work, place, told, device);
+        self.unless_under(change)
+    }
+
+    /// An app hears of the card from its files.
+    fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
+        let change = self.system.sd_card(card, device);
+        self.unless_under(change)
+    }
+
+    fn lacks(&mut self, bytes: u64) {
+        self.system.lacks(bytes);
+    }
+
+    fn does(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Option<Result<A::Work, ProblemCode>> {
+        self.system.does(request, device)
+    }
+
+    fn gave<'a>(&self, found: &'a A::Found) -> JobFound<'a> {
+        self.system.gave(found)
+    }
+
+    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        self.system.answer(request, now, give)
     }
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {

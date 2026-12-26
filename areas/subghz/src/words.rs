@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What more than one screen says.
+
+use oxiflipper_ui::Both;
+
+pub const SIGNALS: Both = Both("Signals", "Sinais");
+pub const LISTEN: Both = Both("Listen", "Ouvir");
+pub const RECORD: Both = Both("Record", "Gravar");
+pub const SAVED_ONES: Both = Both("Saved", "Salvos");
+pub const RADIO: Both = Both("Sub-GHz", "Sub-GHz");
+
+pub const OPTIONS: Both = Both("Options", "Opções");
+pub const FREQUENCY: Both = Both("Frequency", "Frequência");
+pub const MODULATION: Both = Both("Modulation", "Modulação");
+pub const HOP: Both = Both("Hop", "Varrer");
+pub const UNKNOWN_ONES: Both = Both("Unknown", "Sem tipo");
+pub const UNKNOWN: Both = Both("Unknown", "Desconhecido");
+pub const IGNORE: Both = Both("Ignore", "Ignorar");
+pub const REPEATS: Both = Both("Repeats", "Repetidos");
+pub const ONE_ROW: Both = Both("One row", "Juntos");
+pub const EACH_ONE: Both = Both("Each one", "Todos");
+pub const LIST_FULL: Both = Both("List full", "Lista cheia");
+pub const STOP_THERE: Both = Both("Stop", "Parar");
+pub const REMOVE_OLD: Both = Both("Remove old", "Tirar antigos");
+pub const SAVE_ALL: Both = Both("Save all", "Salvar tudo");
+pub const SOUND: Both = Both("Sound", "Som");
+pub const ABOVE: Both = Both("Above", "Acima de");
+pub const ALL_OF_IT: Both = Both("All", "Tudo");
+pub const OFF: Both = Both("Off", "Não");
+
+pub const OUTSIDE_RADIO: Both = Both("Outside radio", "Rádio externo");
+pub const RECORDING: Both = Both("Recording", "Gravação");
+pub const MODULE: Both = Both("Module", "Módulo");
+pub const MODULE_PIN: Both = Both("Module pin", "Pino CS");
+pub const AUTOMATIC: Both = Both("Automatic", "Automático");
+pub const INSIDE: Both = Both("Inside", "Interno");
+pub const OUTSIDE: Both = Both("Outside", "Externo");
+pub const GPS: Both = Both("GPS", "GPS");
+pub const GPS_PINS: Both = Both("GPS pins", "Pinos GPS");
+pub const COUNTER_STEP: Both = Both("Counter", "Contador");
+pub const TO_THE_TOP: Both = Both("To the top", "Até o fim");
+pub const AT_THE_ENDS: Both = Both("At the ends", "Nas pontas");
+pub const STILL: Both = Both("Still", "Parado");
+pub const TYPE_IN_NAME: Both = Both("Type in name", "Tipo no nome");
+pub const DATA_ON_17: Both = Both("Data on 17", "Dados no 17");
+pub const REGION: Both = Both("Region", "Região");
+pub const BEYOND: Both = Both("Beyond it", "Além dela");
+pub const WIDER: Both = Both("Wider still", "Mais ainda");
+
+pub const SAVE: Both = Both("Save", "Salvar");
+pub const SAVE_AS: Both = Both("Save as", "Salvar como");
+pub const MORE: Both = Both("More", "Mais");
+pub const EDIT: Both = Both("Edit", "Editar");
+pub const DELETE: Both = Both("Delete", "Apagar");
+pub const REMOVE: Both = Both("Remove", "Tirar");
+pub const REMOVED: Both = Both("Removed", "Tirado");
+pub const UNDO: Both = Both("Undo", "Desfazer");
+pub const GOT_IT: Both = Both("Got it", "Entendi");
+pub const COUNTER: Both = Both("Counter", "Contador");
+pub const WHAT_IS_IT: Both = Both("What is it?", "O que é?");
+
+pub const PRESS_OK: Both = Both("Press OK", "Aperte OK");
+pub const SENDING: Both = Both("Sending", "Enviando");
+pub const SENT: Both = Both("Sent", "Enviado");
+pub const NOT_SENT: Both = Both("Not sent", "Não enviou");
+pub const SAVING: Both = Both("Saving", "Salvando");
+pub const SAVED: Both = Both("Saved", "Salvo");
+pub const NOT_SAVED: Both = Both("Not saved", "Não salvou");
+pub const NOTHING_CHANGED: Both = Both("Nothing changed", "Nada mudou");
+pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
+pub const GONE: Both = Both("It is not there any more", "Não está mais lá");
+pub const NAME_TAKEN: Both = Both("That name is taken", "Esse nome já existe");
+pub const DAMAGED: Both = Both("Damaged", "Com defeito");
+pub const UNKNOWN_TYPE: Both = Both("Unknown type", "Tipo desconhecido");
+pub const NUMBERS_WRONG: Both = Both("Its numbers are wrong", "Os números estão errados");
+pub const NO_MODULE: Both = Both("Outside radio not found", "Rádio externo não encontrado");
+pub const NO_KEYS: Both = Both("Its maker needs the SD card", "Este fabricante pede o cartão SD");
+pub const DID_NOT_START: Both = Both("The radio did not start", "O rádio não ligou");
+pub const OUT_OF_REACH: Both = Both("Out of reach", "Fora do alcance");
+pub const OFF_AND_ON: Both = Both("Turn it off and on", "Desligue e ligue");
+pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
+pub const NOTHING: Both = Both("", "");
+pub const BEGIN_WITH: Both = Both("Begin with", "Começar em");

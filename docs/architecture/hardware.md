@@ -7,7 +7,7 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 ## Memory
 
 - **Flash: 860 KB for us, out of 1 MB, and 792 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The last 36 are for a theme, 20 KB at `0x080CE000`, and for what has to outlive an update, 16 KB at `0x080D3000`. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has all of these places, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
-- **RAM: 192 KB for us.** It is in two parts: 56 KB for what is always there, and 136 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
+- **RAM: 192 KB for us.** It is in two parts: 80 KB for what is always there, and 112 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
 ## Clocks
@@ -245,7 +245,7 @@ The Flipper is one thing at a time to a computer: one or two serial ports, a key
 
 ## The NFC chip
 
-The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](../../crates/st25r3916/src/lib.rs). It asks the board for the SPI, the interrupt line with the moment of its rise, and both lines as plain wires. **Read** in its data sheet, DS12484 revision 8, unless it says otherwise:
+The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](../../crates/st25r3916/src/lib.rs). It asks the board for the SPI, the interrupt line with the moment of its rise, and both lines as plain wires. [`radios/nfc.rs`](../../firmware/src/radios/nfc.rs) gives it the first two, so the device can read a card and not be one yet. **Read** in its data sheet, DS12484 revision 8, unless it says otherwise:
 
 - **It can be a card of ISO14443 type A and of FeliCa.** It is one of ISO15693 only as an antenna on two wires, with the coding on us. It cannot be one of type B.
 - **As a card, it keeps the parity to itself.** It only says that one was not the odd one. A MIFARE Classic reader encrypts the parity, so the card cannot check it, and Momentum does not either.

@@ -197,7 +197,7 @@ async fn person(keys: Keys, parts: &'static Parts) {
     let bluetooth = &parts.bluetooth;
     let mut state = defmt::unwrap!(bluetooth.state());
     let mut numbers = [0; 16];
-    parts.random.fill(&mut numbers).await;
+    defmt::unwrap!(parts.random.fill(&mut numbers).await);
     for (to, word) in REPORT.random.iter().zip(numbers.as_chunks().0) {
         to.store(u32::from_le_bytes(*word), Relaxed);
     }
@@ -291,7 +291,7 @@ async fn load_the_file(parts: &Parts) -> RootKeys {
         }
         Err(_) => {
             parts.bluetooth.load(&[]).await;
-            let keys = parts.random.root_keys().await;
+            let keys = defmt::unwrap!(parts.random.root_keys().await);
             keep(&keys, &[]);
             keys
         }

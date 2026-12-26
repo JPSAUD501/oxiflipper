@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::cell::Cell;
+use core::ops::{ControlFlow, Range};
+
+use oxiflipper_app::Tell;
+use oxiflipper_design::{Line, free_name};
+use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
+use oxiflipper_ports::{Files, Folder, Path, Saving, Stopped};
+use oxiflipper_storage::{Error, File, Place as From, Stamp};
+use oxiflipper_subghz::{BinRaw, Cipher, Code, Radio, Refused, Remote, Signal};
+use oxiflipper_ui::Language;
+
+use super::air::go_through;
+use super::{SIGNALS, Trouble, path_of, place, read, secret, update};
+use crate::{
+    Counter, ENDING, Found, Held, Kept, Kind, List, ListEdit, Lists, Opened, What,
+    name::{PROPOSED, moment as named},
+};
+
+/// The frequencies and presets of the person, here and in Momentum.
+pub const LISTS: &str = "/ext/subghz/assets/setting_user";
+const LISTS_KINDS: &[FileKind<()>] = &[FileKind { name: "Flipper SubGhz Setting File", versions: 1..=1, kind: () }];
+const HAS_OURS: &str = "Add_standard_frequencies";
+
+pub fn moment(when: Stamp) -> Line {
+    named(when)
+}
+
+/// The name of a file, from the one that the person knows.
+pub fn file_of(name: &str) -> Line {
+    Line::from_format(format_args!("{name}{ENDING}"))
+}
+
+/// This name, or the next one with a number that no signal in the folder has.
+pub async fn free(files: &mut Files<'_>, folder: Folder, wanted: &str) -> Result<Line, Trouble> {
+    for number in 0..=99 {
+        let asked = Cell::new(0);
+        let name = free_name(wanted, |_| asked.replace(asked.get() + 1) < number).ok_or(Error::BadName)?;
+        match files.stat(folder.path(file_of(name.as_str()).as_str())?).await {
+            Ok(_) => {}
+            Err(Error::NotFound) => return Ok(name),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(Error::Exists.into())
+}
+
+/// Writes something that was heard. It is there once the answer is finished.
+pub async fn write<'f>(
+    files: &'f mut Files<'_>,
+    path: Path<'_>,
+    kept: &Kept<'_>,
+    radio: &Radio,
+) -> Result<Saving<'f>, Error> {
+    let mut saving = files.save(path).await?;
+    match kept {
+        Kept::Code(code) => saving.write_text(radio.lines().chain(code.lines())).await?,
+        Kept::Bits(bits) => saving.write_text(radio.lines().chain(bits.lines())).await?,
+    }
+    Ok(saving)
+}
+
+/// A work that is over once its file is, and does nothing when it is stopped before that.
+pub async fn finish(ready: Result<Result<Saving<'_>, Trouble>, Stopped>) -> Result<Result<(), Trouble>, Stopped> {
+    Ok(match ready? {
+        Ok(saving) => saving.finish().await.map_err(Trouble::Card),
+        Err(trouble) => Err(trouble),
+    })
+}
+
+/// The file of a remote that nobody has yet.
+pub async fn make<'f>(path: &str, radio: &Radio, code: &Code, files: &'f mut Files<'_>) -> Result<Saving<'f>, Trouble> {
+    let to = is_free(path, files).await?;
+    Ok(write(files, to, &Kept::Code(*code), radio).await?)
+}
+
+/// The place for a new file.
+pub async fn is_free<'p>(path: &'p str, files: &mut Files<'_>) -> Result<Path<'p>, Error> {
+    let to = place(path)?;
+    match files.stat(to).await {
+        Ok(_) => Err(Error::Exists),
+        Err(Error::NotFound) => Ok(to),
+        Err(error) => Err(error),
+    }
+}
+
+/// Says which name is free when this one is not.
+pub async fn check_name(name: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    let free = free(files, SIGNALS, name).await?;
+    if free.as_str() == name {
+        return Ok(());
+    }
+    tell.fact(Found::NameTaken(free)).await;
+    Err(Error::Exists.into())
+}
+
+/// The draft has all of it already, so it only gets its name.
+pub async fn name_draft(name: &str, files: &mut Files<'_>) -> Result<(), Trouble> {
+    files.rename(place(crate::DRAFT)?, SIGNALS.path(file_of(name).as_str())?).await?;
+    Ok(())
+}
+
+pub async fn save<'f>(what: &What, name: &str, files: &'f mut Files<'_>, held: &Held) -> Result<Saving<'f>, Trouble> {
+    let file = file_of(name);
+    let to = SIGNALS.path(file.as_str())?;
+    if let What::Heard(at) = what {
+        let (kept, radio, _) = held.get(*at).ok_or(Trouble::Gone)?;
+        return Ok(write(files, to, &kept, &radio).await?);
+    }
+    let mut from = files.open(place(path_of(what).unwrap_or_default())?).await?;
+    let size = from.size();
+    let mut saving = files.save(to).await?;
+    saving.copy(&mut from, 0..size).await?;
+    Ok(saving)
+}
+
+pub async fn open(
+    what: &What,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let mut bits = BinRaw::EMPTY;
+    let (radio, signal, mode, when, file) = match (what, path_of(what)) {
+        (What::Heard(at), _) => {
+            let (kept, radio, when) = held.get(*at).ok_or(Trouble::Gone)?;
+            let signal = match kept {
+                Kept::Code(code) => Signal::Code(code),
+                Kept::Bits(heard) => {
+                    bits = heard.clone();
+                    Signal::BinRaw
+                }
+            };
+            (radio, signal, 0, when, None)
+        }
+        (_, path) => {
+            let path = path.unwrap_or_default();
+            let when = files.stat(place(path)?).await?.modified;
+            let (saved, file) = read(files, path, &mut bits).await?;
+            (saved.radio, saved.signal, saved.mode, when, Some(file))
+        }
+    };
+    let kind = match (signal, file) {
+        (Signal::Code(code), _) => {
+            let (code, secret) = secret(files, cipher, code).await;
+            if let What::Heard(at) = what {
+                held.change(*at, &code);
+            }
+            Kind::Code { code, secret, mode }
+        }
+        (Signal::BinRaw, _) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
+        (Signal::Raw(from), Some(mut file)) => {
+            let mut pulses = 0;
+            let length = go_through(files, &mut file, from, tell, async |_, _| {
+                pulses += 1;
+                ControlFlow::Continue(())
+            })
+            .await?;
+            Kind::Recording { milliseconds: u32::try_from(length / 1_000).unwrap_or(u32::MAX), pulses }
+        }
+        (Signal::Raw(_), None) => return Err(Trouble::Gone),
+    };
+    tell.fact(Found::Opened(Opened { radio, kind, when })).await;
+    Ok(())
+}
+
+pub async fn look_for_names(files: &mut Files<'_>, language: Language, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    let mut taken = 0;
+    for (at, (name, _)) in PROPOSED.iter().enumerate() {
+        match files.stat(SIGNALS.path(file_of(name.of(language)).as_str())?).await {
+            Ok(_) => taken |= 1 << at,
+            Err(Error::NotFound) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    tell.fact(Found::Taken(taken)).await;
+    Ok(())
+}
+
+pub async fn change<'f>(
+    path: &str,
+    to: Counter,
+    files: &'f mut Files<'_>,
+    cipher: &mut dyn Cipher,
+) -> Result<Saving<'f>, Trouble> {
+    let mut bits = BinRaw::EMPTY;
+    let (saved, _) = read(files, path, &mut bits).await?;
+    let Signal::Code(code) = saved.signal else { return Err(Refused::CannotBeSent.into()) };
+    let (code, secret) = secret(files, cipher, code).await;
+    let remote = code.remote(&secret).ok_or(Refused::CannotBeSent)?;
+    let now = remote.counter.ok_or(Refused::NoMaker)?;
+    let counter = Some(match to {
+        Counter::Is(number) => number,
+        Counter::Moves(steps) => now.wrapping_add(steps),
+    });
+    let code = code.with_remote(&Remote { counter, ..remote }, &secret)?;
+    update(files, path, &code).await
+}
+
+pub async fn list(folder: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    /// How many names wait to be told.
+    const AT_ONCE: usize = 4;
+    let folder = SIGNALS.path(folder)?;
+    let mut from = Some(From::default());
+    while let Some(place) = from {
+        let mut names: [Option<(Line, bool)>; AT_ONCE] = [const { None }; AT_ONCE];
+        let mut count = 0;
+        let next = files.list(folder, place, |listed| {
+            let Some(room) = names.get_mut(count) else { return ControlFlow::Break(()) };
+            let is_folder = listed.info.is_folder;
+            let is_ours = if is_folder { listed.name != "assets" } else { is_signal(listed.name) };
+            // The draft is one of the hidden ones.
+            if is_ours && !listed.is_cut && !listed.info.is_hidden && !listed.name.starts_with('.') {
+                *room = Line::whole(listed.name).map(|name| (name, is_folder));
+                count += usize::from(room.is_some());
+            }
+            ControlFlow::Continue(())
+        });
+        from = match next.await {
+            // Nobody saved anything yet.
+            Err(Error::NotFound) if folder.rest().is_empty() => None,
+            next => next?,
+        };
+        for (name, is_folder) in names.into_iter().flatten() {
+            tell.fact(Found::File { name, is_folder }).await;
+        }
+    }
+    Ok(())
+}
+
+fn is_signal(name: &str) -> bool {
+    let start = name.len().saturating_sub(ENDING.len());
+    start > 0 && name.as_bytes()[start..].eq_ignore_ascii_case(ENDING.as_bytes())
+}
+
+const fn key_of(list: List) -> &'static str {
+    match list {
+        List::Mine => "Frequency",
+        List::Hopping => "Hopper_frequency",
+    }
+}
+
+/// The file of the lists. None when the person has none.
+async fn open_lists(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
+    match files.open(place(LISTS)?).await {
+        Ok(file) => Ok(Some(file)),
+        Err(Error::NotFound) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub async fn read_lists(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    let mut lists = Lists::NONE;
+    let mut has_ours = None;
+    if let Some(mut file) = open_lists(files).await? {
+        let mut header = Header::new(LISTS_KINDS);
+        let flow = files.read_text(&mut file, Place::START, |part| {
+            if let Err(error) = header.read(&part) {
+                return ControlFlow::Break(error);
+            }
+            let Some(field) = part.field else { return ControlFlow::Continue(()) };
+            if field.key == HAS_OURS {
+                has_ours = has_ours.or(field.value.switches().one().ok());
+            }
+            for list in [List::Mine, List::Hopping] {
+                if field.key == key_of(list)
+                    && let Ok(frequency) = field.value.numbers().one()
+                {
+                    lists.add(list, frequency);
+                }
+            }
+            ControlFlow::Continue(())
+        });
+        if let ControlFlow::Break(error) = flow.await? {
+            return Err(error.into());
+        }
+    }
+    lists.has_ours = has_ours.unwrap_or(true);
+    tell.fact(Found::Lists(lists)).await;
+    Ok(())
+}
+
+/// Only the line that it is about changes. The rest of the file, with the presets, stays as the person has it.
+pub async fn change_lists<'f>(edit: ListEdit, files: &'f mut Files<'_>) -> Result<Saving<'f>, Trouble> {
+    let path = place(LISTS)?;
+    let (key, value) = match edit {
+        ListEdit::Add(list, frequency) | ListEdit::Remove(list, frequency) => (key_of(list), Data::Number(frequency)),
+        ListEdit::Ours(is_on) => (HAS_OURS, Data::Switch(is_on)),
+    };
+    let line = Written::Field(key, value);
+    let Some(mut file) = open_lists(files).await? else {
+        let mut saving = files.save(path).await?;
+        saving.write_text(header(LISTS_KINDS[0].name, 1)).await?;
+        if !matches!(edit, ListEdit::Remove(..)) {
+            saving.write_text([line]).await?;
+        }
+        return Ok(saving);
+    };
+
+    let mut header = Header::new(LISTS_KINDS);
+    let mut switch = Update::new([(HAS_OURS, Change::Set(value))]);
+    let mut found: Option<Range<u64>> = None;
+    let (mut end, mut is_open) = (0, false);
+    let flow = files.read_text(&mut file, Place::START, |part| {
+        if let Err(error) = header.read(&part) {
+            return ControlFlow::Break(error);
+        }
+        switch.scan(&part);
+        (end, is_open) = (u64::from(part.end()), !part.raw.ends_with(b"\n"));
+        if let (Some(field), ListEdit::Remove(_, frequency)) = (part.field, edit)
+            && field.key == key
+            && field.value.numbers().one() == Ok(frequency)
+        {
+            found.get_or_insert(part.place.offset.into()..part.end().into());
+        }
+        ControlFlow::Continue(())
+    });
+    if let ControlFlow::Break(error) = flow.await? {
+        return Err(error.into());
+    }
+
+    let mut saving = files.save(path).await?;
+    match edit {
+        ListEdit::Ours(_) => saving.write_pieces(&mut file, &mut switch.pieces()).await?,
+        ListEdit::Remove(..) => {
+            let line = found.unwrap_or(end..end);
+            saving.copy(&mut file, 0..line.start).await?;
+            saving.copy(&mut file, line.end..end).await?;
+        }
+        ListEdit::Add(..) => {
+            saving.copy(&mut file, 0..end).await?;
+            if is_open {
+                saving.write(b"\n").await?;
+            }
+            saving.write_text([line]).await?;
+        }
+    }
+    Ok(saving)
+}

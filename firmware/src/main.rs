@@ -33,11 +33,12 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
-#[expect(dead_code, reason = "nothing opens an area yet, and the shell does not apply the settings")]
 mod platform;
-#[expect(dead_code, reason = "nothing opens an area yet")]
+#[expect(dead_code, reason = "no job runs yet")]
 mod ports;
 mod power;
+#[expect(dead_code, reason = "no job runs yet")]
+mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;
@@ -146,7 +147,8 @@ async fn begin(parts: Parts) {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
     tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
-    tasks.spawn(defmt::unwrap!(interface::run(display, identity.panel, &shared.display_and_card, keys)));
+    let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
 }
 
 /// Apart from the first task, which would need the room for a second one on the stack, also under what it calls.

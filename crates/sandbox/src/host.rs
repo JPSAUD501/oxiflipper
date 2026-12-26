@@ -6,9 +6,11 @@ use core::{
 };
 
 use embassy_futures::select::{Either, Either3, select, select3};
-use oxiflipper_calls::{Answer, Event};
+use oxiflipper_calls::{Answer, Event, LONGEST_NAME};
 use oxiflipper_design::{Line, free_name, is_same_name};
-use oxiflipper_kit::{Battery, Clock, Device, End as Typing, Entry, Right, SAMPLES, Sound, Typed, file_named, name_of};
+use oxiflipper_kit::{
+    Battery, Clock, Device, End as Typing, Entry, Right, SAMPLES, Sound, Typed, Units, bluetooth::Name, file_named, name_of,
+};
 
 use crate::{
     apart::apart,
@@ -28,6 +30,9 @@ pub trait World {
     fn time(&self) -> u32;
     fn clock(&self) -> Clock;
     fn battery(&self) -> Battery;
+    fn units(&self) -> Units;
+    /// What the device is called.
+    fn name(&self) -> Name<LONGEST_NAME>;
     fn until(&self, time: u32) -> impl Future<Output = ()>;
     /// Comes back when a stream needs the next samples, with its number.
     fn hungry(&self) -> impl Future<Output = u32>;
@@ -156,8 +161,16 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
     }
 
     fn now(&self) -> Now {
-        let (language, turn) = self.visit.seen();
-        Now { time: self.world.time(), language, turn, clock: self.world.clock(), battery: self.world.battery() }
+        let ((language, turn), world) = (self.visit.seen(), self.world);
+        Now {
+            time: world.time(),
+            language,
+            units: world.units(),
+            name: world.name(),
+            turn,
+            clock: world.clock(),
+            battery: world.battery(),
+        }
     }
 
     async fn tell(&mut self, event: Event<'_>, from: From) -> Result<Next, End> {
