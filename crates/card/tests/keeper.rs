@@ -354,7 +354,8 @@ fn a_format_lets_others_ask_and_does_not_touch_the_next_card() {
         },
         async {
             while !is_over.get() {
-                heard.borrow_mut().push(bench.keeper.files().await.stat("tv.ir").await.err());
+                let error = bench.keeper.files().await.stat("tv.ir").await.err();
+                heard.borrow_mut().push(error);
             }
         },
     ));
