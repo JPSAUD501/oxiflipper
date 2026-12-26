@@ -24,7 +24,7 @@ mod place;
 mod state;
 mod wire;
 
-use core::{cell::RefCell, convert::Infallible, future::Future, future::poll_fn, pin::pin, task::Poll};
+use core::{cell::RefCell, convert::Infallible, future::Future, future::poll_fn, pin::Pin, pin::pin, task::Poll};
 
 use embassy_futures::select::{Either, select};
 use embassy_sync::{
@@ -230,7 +230,7 @@ impl<'m, H: Host> AppCards<'m, H> {
     }
 
     /// Runs what a key began, until it is over or something else should run.
-    async fn run(&self, turn: u32, work: impl Future<Output = Ending>) {
+    async fn run(&self, turn: u32, work: Pin<&mut impl Future<Output = Ending>>) {
         if let Either::Second(how) = select(self.changed(turn), work).await {
             self.with(|state| {
                 if state.turn == turn {

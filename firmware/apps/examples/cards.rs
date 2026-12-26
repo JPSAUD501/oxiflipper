@@ -133,7 +133,8 @@ impl App for Cards {
                 self.say(format_args!("{} {:02X?}", card.protocol().name(), card.data()));
             }
             News::ContactKey(key) => {
-                self.key = Some(key);
+                // The first one goes on the blank that comes after it.
+                self.key.get_or_insert(key);
                 self.say(format_args!("{key:02X?}"));
             }
             News::Pulses(_, pulses) => {

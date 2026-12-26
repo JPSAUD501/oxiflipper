@@ -56,9 +56,8 @@ impl Device {
         Self { name: Holder::of(name), shared, card, rings }
     }
 
-    async fn lend(&self, pin: Wire) -> Result<Loan, Refusal> {
-        let wish =
-            Ask::new(self.name.as_str(), Parts::pin(pin)).lend().map_err(|taken| Refusal::InUse(who(&taken.by)))?;
+    async fn lend(&self, parts: Parts) -> Result<Loan, Refusal> {
+        let wish = Ask::new(self.name.as_str(), parts).lend().map_err(|taken| Refusal::InUse(who(&taken.by)))?;
         match with_timeout(PATIENCE, wish).await {
             Ok(Ok(loan)) => Ok(loan),
             _ => Err(Refusal::InUse(By::Other)),
@@ -154,7 +153,7 @@ impl Host for Device {
 
     async fn open(&self, pin: Pin, bench: Option<OnBench>) -> Result<Asking, Refusal> {
         let pin = wired(pin);
-        let loan = self.lend(pin).await?;
+        let loan = self.lend(Parts::pin(pin)).await?;
         // SAFETY: what is made with it is in the same struct, and dropped before it.
         let bench = bench.map(|OnBench { turn, .. }| unsafe { HeldBench::new(turn) });
         let header = bench.as_ref().map_or(*loan, |bench| loan.with(bench.brings()));
@@ -162,12 +161,14 @@ impl Host for Device {
         Ok(Asking { asks, pin, loan, _bench: bench })
     }
 
-    async fn be(&self, pin: Pin, bench: OnBench, chip: Chip) -> Result<Answering, Refusal> {
+    async fn be(&self, pin: Pin, bench: OnBench, chip: &Chip) -> Result<Answering, Refusal> {
         let pin = wired(pin);
-        let loan = self.lend(pin).await?;
+        // It hears the wire by a line, which another pin may use. That of pin 17 comes with the bench.
+        let line = pin.line().map_or(Parts::NOTHING, Parts::line).without(Parts::BROUGHT);
+        let loan = self.lend(Parts::pin(pin).and(line)).await?;
         // SAFETY: as above.
         let bench = unsafe { HeldBench::new(bench.turn) };
-        let answerer = Answerer::new(&loan.with(bench.brings()), pin, chip).map_err(refused)?;
+        let answerer = Answerer::new(&loan.with(bench.brings()), pin, chip.clone()).map_err(refused)?;
         Ok(Answering { answerer, pin, loan, _bench: bench })
     }
 }

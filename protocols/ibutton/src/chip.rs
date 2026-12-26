@@ -38,6 +38,8 @@ pub struct Chip {
     count: u8,
     says: [u8; Chip::SAYS],
     talk: Talk,
+    /// What the master tells it right now, for [`Talk::Take`].
+    taking: Told,
     /// From the oldest on.
     told: [Told; WAITING],
     waiting: u8,
@@ -55,6 +57,7 @@ struct Known {
     room: u16,
 }
 
+/// It changes with each bit, and at overdrive speed there are 2 us for that. So it is small, and has at hand what comes next.
 #[derive(Clone, Copy, Debug)]
 enum Talk {
     Idle,
@@ -65,13 +68,15 @@ enum Talk {
     },
     Take {
         known: u8,
-        told: Told,
         value: u8,
         count: u8,
     },
     Say {
         known: u8,
+        /// Of the byte that is said now.
         at: u16,
+        /// What is left of that byte, the next bit at the bottom.
+        left: u8,
         bit: u8,
     },
 }
@@ -113,6 +118,7 @@ impl Chip {
             count: 0,
             says: [0; Self::SAYS],
             talk: Talk::Idle,
+            taking: Told::new(0),
             told: [Told::new(0); WAITING],
             waiting: 0,
             has_lost: false,
@@ -171,10 +177,10 @@ impl Chip {
         known.zip(0..).find_map(|(known, at)| (known.code == code).then_some(at))
     }
 
-    fn tell(&mut self, told: Told) {
+    fn tell(&mut self) {
         match self.told.get_mut(usize::from(self.waiting)) {
             Some(place) => {
-                *place = told;
+                *place = self.taking;
                 self.waiting += 1;
             }
             None => self.has_lost = true,
@@ -187,46 +193,45 @@ impl Chip {
             Talk::Idle => Talk::Idle,
             Talk::Command { value, count: 7 } => {
                 let code = with(value);
-                self.find(code).map_or(Talk::Idle, |known| self.go_on(known, Told::new(code)))
+                self.taking = Told::new(code);
+                self.find(code).map_or(Talk::Idle, |known| self.go_on(known))
             }
             Talk::Command { value, count } => Talk::Command { value: with(value), count: count + 1 },
-            Talk::Take { known, mut told, value, count: 7 } => {
-                told.push(with(value));
-                self.go_on(known, told)
+            Talk::Take { known, value, count: 7 } => {
+                self.taking.push(with(value));
+                self.go_on(known)
             }
-            Talk::Take { known, told, value, count } => {
-                Talk::Take { known, told, value: with(value), count: count + 1 }
-            }
-            Talk::Say { known, at, bit: 7 } => Talk::Say { known, at: at.saturating_add(1), bit: 0 },
-            Talk::Say { known, at, bit } => Talk::Say { known, at, bit: bit + 1 },
+            Talk::Take { known, value, count } => Talk::Take { known, value: with(value), count: count + 1 },
+            Talk::Say { known, at, bit: 7, .. } => self.say_byte(known, at.saturating_add(1)),
+            Talk::Say { known, at, left, bit } => Talk::Say { known, at, left: left >> 1, bit: bit + 1 },
         }
     }
 
     /// Takes the next byte of the command, or says what it says when all of them are there.
-    fn go_on(&mut self, at: u8, told: Told) -> Talk {
-        let Some(known) = self.known.get(usize::from(at)).copied() else { return Talk::Idle };
-        if told.count < known.takes {
-            return Talk::Take { known: at, told, value: 0, count: 0 };
+    fn go_on(&mut self, at: u8) -> Talk {
+        let Some(known) = self.known.get(usize::from(at)) else { return Talk::Idle };
+        if self.taking.count < known.takes {
+            return Talk::Take { known: at, value: 0, count: 0 };
         }
-        self.tell(told);
-        let place = match told.bytes {
+        let place = match self.taking.bytes {
             [low, high, ..] if known.is_addressed => u16::from_le_bytes([low, high]),
             _ => 0,
         };
-        Talk::Say { known: at, at: place, bit: 0 }
+        self.tell();
+        self.say_byte(at, place)
     }
 
-    fn bit(&self, known: u8, at: u16, bit: u8) -> bool {
-        let known = self.known.get(usize::from(known)).filter(|known| at < known.length);
-        let byte = known.and_then(|known| self.says.get(usize::from(known.from) + usize::from(at)));
-        byte.is_none_or(|byte| byte >> bit & 1 == 1)
+    fn say_byte(&self, known: u8, at: u16) -> Talk {
+        let place = self.known.get(usize::from(known)).filter(|known| at < known.length);
+        let byte = place.and_then(|known| self.says.get(usize::from(known.from) + usize::from(at)));
+        Talk::Say { known, at, left: byte.copied().unwrap_or(0xFF), bit: 0 }
     }
 }
 
 impl Key for Chip {
     fn answer(&self) -> Option<u32> {
         self.picking.answer(|| match self.talk {
-            Talk::Say { known, at, bit } => self.bit(known, at, bit),
+            Talk::Say { left, .. } => left & 1 == 1,
             Talk::Idle | Talk::Command { .. } | Talk::Take { .. } => true,
         })
     }
@@ -252,8 +257,8 @@ impl Key for Chip {
 
 impl Chip {
     fn stop(&mut self) {
-        if let Talk::Take { told, .. } = self.talk {
-            self.tell(told);
+        if let Talk::Take { .. } = self.talk {
+            self.tell();
         }
         self.talk = Talk::Idle;
     }

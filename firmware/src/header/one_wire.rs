@@ -10,7 +10,11 @@ use embassy_futures::yield_now;
 use embassy_stm32::{
     gpio::{Level, Pull},
     interrupt::typelevel::TIM1_UP_TIM16,
-    pac::{self, exti::regs::Lines},
+    pac::{
+        self,
+        exti::regs::Lines,
+        gpio::{Gpio, regs::Bsrr},
+    },
     peripherals::{PA2, TIM1},
 };
 use embassy_sync::waitqueue::AtomicWaker;
@@ -22,7 +26,8 @@ use oxiflipper_ibutton::Chip;
 use super::{
     Claim, Header, Loose, Refusal,
     answer::{Alarm, Device},
-    edges::{Edges, Line, is_high},
+    edges::Line,
+    port,
 };
 use crate::{interrupts::Direct, turns::hold};
 
@@ -103,15 +108,13 @@ pub struct Answerer<'h> {
 impl<'h> Answerer<'h> {
     /// TX, A6, B3 and C3 have no line of their own, so they are [`Unable`](Refusal::Unable).
     pub fn new(header: &Header<'h>, pin: Pin, chip: Chip) -> Result<Self, Refusal> {
-        if pin.line().is_none() {
-            return Err(Refusal::Unable);
-        }
+        let contact = OnPin::new(pin).ok_or(Refusal::Unable)?;
         let claim = header.claim(Parts::TIMER_1)?;
         let mut wire = header.pin(pin)?;
         // A wire with nobody on it has to be quiet. Pin 17 has a pull of its own.
         wire.drive_open(Level::High, if pin == Pin::OneWire { Pull::None } else { Pull::Up });
         let pull = (pin == Pin::OneWire).then(NoPull::new);
-        let there = There::put(Device::new(chip, OnPin(pin)));
+        let there = There::put(Device::new(chip, contact));
         // SAFETY: the claim to it is there once.
         let timer = unsafe { TIM1::steal() };
         let alarm = Alarm::new(timer, || {
@@ -121,9 +124,7 @@ impl<'h> Answerer<'h> {
                 }
             })
         });
-        let line = Line::urgent(header, pin, Edges::Both, |_, is_high| {
-            There::answer(|device| device.moved(Some(is_high)));
-        })?;
+        let line = Line::urgent(header, pin, || There::answer(Device::moved))?;
         Ok(Self { _line: line, _alarm: alarm, _there: there, _pull: pull, _pin: wire, _timer: claim })
     }
 
@@ -140,19 +141,29 @@ impl<'h> Answerer<'h> {
 
 static TOLD: AtomicWaker = AtomicWaker::new();
 
-/// The wire, by the number of its pin, which already drives.
-struct OnPin(Pin);
+/// The wire, which already drives. A reader at overdrive speed looks 2 us after it asks, so all is worked out before.
+struct OnPin {
+    line: Lines,
+    port: Gpio,
+    pin: u8,
+}
+
+impl OnPin {
+    fn new(pin: Pin) -> Option<Self> {
+        let (port, number) = port(pin);
+        Some(Self { line: Lines(1 << pin.line()?), port, pin: number })
+    }
+}
 
 impl Contact for OnPin {
     fn moved(&mut self) -> Option<bool> {
-        let line = Lines(1 << self.0.line()?);
-        let mut now = None;
+        let mut is_high = None;
         // As with the contact of the iButton.
-        while pac::EXTI.pr(0).read().0 & line.0 != 0 {
-            pac::EXTI.pr(0).write_value(line);
-            now = Some(is_high(self.0));
+        while pac::EXTI.pr(0).read().0 & self.line.0 != 0 {
+            pac::EXTI.pr(0).write_value(self.line);
+            is_high = Some(self.port.idr().read().0 & 1 << self.pin != 0);
         }
-        now
+        is_high
     }
 
     fn now(&mut self) -> u32 {
@@ -160,11 +171,11 @@ impl Contact for OnPin {
     }
 
     fn pull(&mut self) {
-        super::set(self.0, Level::Low);
+        self.port.bsrr().write_value(Bsrr(1 << 16 << self.pin));
     }
 
     fn let_go(&mut self) {
-        super::set(self.0, Level::High);
+        self.port.bsrr().write_value(Bsrr(1 << self.pin));
     }
 }
 

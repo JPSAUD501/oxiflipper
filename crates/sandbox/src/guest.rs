@@ -219,20 +219,21 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
     /// Tells the app what came of the hardware, and says whether such news cross. A long signal takes several turns of the
     /// app, and `hear` hears of each. Whoever has the drivers only gives what the app listens to.
     pub async fn news(&mut self, news: &News<'_>, now: Now, mut hear: impl FnMut(Did<'_>)) -> Result<bool, End> {
-        if let News::Pulses(part, pulses) = *news {
-            for piece in pulses.chunks(TRAIN) {
-                self.learn(Learned::Pulses(part, Many::new(piece)), now, &mut hear).await?;
-            }
-            return Ok(true);
+        let (pulses, other) = match *news {
+            News::Pulses(part, pulses) => (Some((part, pulses)), None),
+            _ => (None, Learned::of(news)),
+        };
+        let is_known = pulses.is_some() || other.is_some();
+        let trains = pulses
+            .into_iter()
+            .flat_map(|(part, pulses)| pulses.chunks(TRAIN).map(move |train| Learned::Pulses(part, Many::new(train))));
+        // One place tells it, whatever it is: each one takes the size of its future from the stack.
+        for learned in trains.chain(other) {
+            let mut room = [0; LONGEST_NEWS];
+            let learned = Packed::new(learned, &mut room).ok_or(End::Nonsense)?;
+            self.tell(Event::News(learned), now, &mut hear).await?;
         }
-        let Some(learned) = Learned::of(news) else { return Ok(false) };
-        self.learn(learned, now, hear).await.map(|()| true)
-    }
-
-    async fn learn(&mut self, learned: Learned<'_>, now: Now, hear: impl FnOnce(Did<'_>)) -> Result<(), End> {
-        let mut room = [0; LONGEST_NEWS];
-        let learned = Packed::new(learned, &mut room).ok_or(End::Nonsense)?;
-        self.tell(Event::News(learned), now, hear).await
+        Ok(is_known)
     }
 
     /// Asks the app for the next samples of its stream, a while before they are heard, and says how many it gave. Fewer than

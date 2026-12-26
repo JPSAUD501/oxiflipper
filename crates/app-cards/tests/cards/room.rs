@@ -104,11 +104,11 @@ impl Host for Things {
         Ok(Wired { on: self.wire.clone(), _bench: bench })
     }
 
-    async fn be(&self, pin: Pin, bench: Bench, chip: Chip) -> Result<Wired, Refusal> {
+    async fn be(&self, pin: Pin, bench: Bench, chip: &Chip) -> Result<Wired, Refusal> {
         if pin == Pin::A6 {
             return Err(Refusal::NotPossible);
         }
-        self.wire.0.borrow_mut().chip = Some(chip);
+        self.wire.0.borrow_mut().chip = Some(chip.clone());
         Ok(Wired { on: self.wire.clone(), _bench: Some(bench) })
     }
 }

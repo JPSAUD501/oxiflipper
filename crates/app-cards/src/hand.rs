@@ -302,9 +302,11 @@ impl<H: Host> Drivers for Hand<'_, '_, H> {
                 return self.ask(async |master| wire::next(master, which, after).await).await.map(WireAnswer::Chip);
             }
             WireUse::Be { pin, number, knows_overdrive, commands } => {
-                let mut room = [Command { code: 0, takes: 0, says: &[], is_addressed: false }; Chip::COMMANDS];
-                let commands = commands.collect(&mut room).ok_or(Refusal::NotPossible)?;
-                let chip = Chip::new(Rom(number), knows_overdrive, commands).ok_or(Refusal::NotPossible)?;
+                let chip = {
+                    let mut room = [Command { code: 0, takes: 0, says: &[], is_addressed: false }; Chip::COMMANDS];
+                    let commands = commands.collect(&mut room).ok_or(Refusal::NotPossible)?;
+                    &Chip::new(Rom(number), knows_overdrive, commands).ok_or(Refusal::NotPossible)?
+                };
                 let make = async |host: &H, bench: Option<H::Bench>| {
                     let bench = bench.ok_or(Refusal::InUse(By::Other))?;
                     Ok(Wire::Chip(host.be(pin, bench, chip).await?))

@@ -4,7 +4,7 @@
 
 pub(crate) mod tape;
 
-use core::{convert::Infallible, future::pending, iter::from_fn};
+use core::{convert::Infallible, future::pending, iter::from_fn, pin::pin};
 
 use embassy_futures::{
     select::{Either, select},
@@ -40,7 +40,7 @@ impl<H: Host> AppCards<'_, H> {
                 Job::Hears(hears) => {
                     select(self.changed(turn), self.hear(coil, hears)).await;
                 }
-                Job::Begun(work, lasts) => self.run(turn, self.do_with(coil, work, lasts)).await,
+                Job::Begun(work, lasts) => self.run(turn, pin!(self.do_with(coil, work, lasts))).await,
             }
         }
     }

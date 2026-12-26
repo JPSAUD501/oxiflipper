@@ -31,7 +31,8 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`. `flash` is what the chip had before, from `off`, and `parts` are options of QEMU.
+    `given` are options of its `run`. `flash` is what the chip had before, from `off`, `parts` are options of QEMU, and
+    `card` is the image of a card that is in it, which may change.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
@@ -44,6 +45,7 @@ class Trial:
         counts: bool = True,
         flash: bytes | None = None,
         parts: tuple[str, ...] = (),
+        card: Path | None = None,
     ):
         if why := complaint(emulator):
             raise NoEmulator(why)
@@ -53,13 +55,17 @@ class Trial:
         self.emulator = emulator
         self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
+        self.device.mkdir(parents=True)
         if flash is not None:
-            self.device.mkdir(parents=True)
             (self.device / "flash.img").write_bytes(flash)
+        if card:
+            (self.device / "sd.img").symlink_to(card.absolute())
+        else:
+            given = "--no-sd", *given
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
         if counts:
             parts = "-icount", "shift=4,sleep=off", *parts
         if parts:

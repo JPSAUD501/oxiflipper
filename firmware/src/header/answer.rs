@@ -79,17 +79,19 @@ impl<K: Key, C: Contact> Device<K, C> {
         self.responder.key()
     }
 
-    /// For the interrupt of the wire. `told` is where that was when somebody else forgot its edge.
-    pub fn moved(&mut self, told: Option<bool>) {
-        let Some(is_high) = self.contact.moved().or(told) else { return };
-        let mut action = self.responder.moved(is_high, self.contact.now());
-        if self.responder.is_fast() {
-            // What rings from here on is not this timer.
-            Alarm::stop();
-            Alarm::forget();
-            action = self.responder.stay(&mut self.contact, action);
+    /// For the interrupt of the wire.
+    pub fn moved(&mut self) {
+        // A reader may leave a microsecond between two edges, which is less than an interrupt needs to begin.
+        while let Some(is_high) = self.contact.moved() {
+            let mut action = self.responder.moved(is_high, self.contact.now());
+            if self.responder.is_fast() {
+                // What rings from here on is not this timer.
+                Alarm::stop();
+                Alarm::forget();
+                action = self.responder.stay(&mut self.contact, action);
+            }
+            self.act(action);
         }
-        self.act(action);
     }
 
     /// For the interrupt of the alarm.

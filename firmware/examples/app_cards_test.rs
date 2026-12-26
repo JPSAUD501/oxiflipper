@@ -15,7 +15,8 @@ use core::{
     alloc::Layout,
     cell::Cell,
     fmt::{self, Write},
-    pin::pin,
+    mem::{self, MaybeUninit},
+    pin::{Pin, pin},
     sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
 };
 
@@ -26,7 +27,7 @@ use embassy_futures::select::{Either, select};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, signal::Signal};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app_cards::{AppCards, Memory, Room};
+use oxiflipper_app_cards::{AppCards, Memory, Room as Heard};
 use oxiflipper_calls::{Did, Event, LONGEST_CARD};
 use oxiflipper_design::{Canvas, Content, Frame, Key, Line, Moment, Touch, Turn};
 use oxiflipper_kit::{
@@ -123,7 +124,7 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-use arena::{Arena, Block};
+use arena::Arena;
 use bench::Bench;
 use board::Board;
 use cage::{Cage, Seat};
@@ -131,7 +132,7 @@ use ports::app_cards::Device;
 use shared::{DisplayAndCard, Shared};
 use turns::Turns;
 
-const SAID: usize = 4096;
+const SAID: usize = 2048;
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
@@ -176,6 +177,9 @@ static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 static KEYS: Channel<CriticalSectionRawMutex, (Key, bool), 8> = Channel::new();
 /// Somebody else needs the antenna.
 static NEEDED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// What the app shows is something else, and then it is on the display.
+static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static SHOWN: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// The longest that a task waited for its turn, and how much of that was a picture, in microseconds.
 static LONGEST: AtomicU32 = AtomicU32::new(0);
 static DREW: AtomicU32 = AtomicU32::new(0);
@@ -195,7 +199,14 @@ fn main() -> ! {
     }
 }
 
+/// The arena, for the tasks.
+struct Theirs(&'static Arena);
+
+// SAFETY: `start` does not touch it any more once the first task has it, and all tasks have one executor.
+unsafe impl Send for Theirs {}
+
 struct Parts {
+    arena: Theirs,
     shared: &'static Shared,
     keeper: &'static card::Keeper,
     display: display::Wires,
@@ -213,10 +224,10 @@ fn start() -> SCB {
     crash::look_back();
     let seat = cage::start(&mut core, memory_protection);
     calendar::start(services.clock, services.saved);
-    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)));
-    let parts = Parts { shared, keeper, display, panel: identity.panel, keys, seat };
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let shared: &Shared = room(arena).write(shared);
+    let keeper: &card::Keeper = room(arena).write(card::keeper(card.detect, shared));
+    let parts = Parts { arena: Theirs(arena), shared, keeper, display, panel: identity.panel, keys, seat };
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
     core
@@ -227,7 +238,7 @@ fn start() -> SCB {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, display, panel, keys, seat } = parts;
+    let Parts { arena: Theirs(arena), shared, keeper, display, panel, keys, seat } = parts;
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
@@ -235,28 +246,26 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(press(keys)));
     tasks.spawn(defmt::unwrap!(tick()));
     tasks.spawn(defmt::unwrap!(need(&shared.bench)));
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let (rings, memory) = memory(arena);
+    // SAFETY: any bits are good numbers, and both have nothing but numbers.
+    let (rings, memory) =
+        unsafe { (room::<ports::app_cards::Memory>(arena).assume_init_mut(), room::<Memory>(arena).assume_init_mut()) };
+    let screen = room(arena).write(Screen::new());
     let guest = defmt::unwrap!(cortex_m::singleton!(: ports::files::OwnDesk = guest));
     let device = Device::new("Cards", shared, guest.card(), rings);
     let display = defmt::unwrap!(display::Display::start(display, &shared.display_and_card, panel).await);
-    let bus = &shared.display_and_card;
-    let place = defmt::unwrap!(
-        cortex_m::singleton!(: Place = Place { arena, seat, screen: Screen::new(), desk: front, display, bus })
-    );
+    tasks.spawn(defmt::unwrap!(show(screen, display, &shared.display_and_card)));
+    let place = Place { arena, seat, screen, desk: front };
     tasks.spawn(defmt::unwrap!(run(place, device, memory)));
 }
 
-/// What takes the most room is in the arena, as long as there is an app that needs it. Here that is for ever.
-fn memory(arena: &'static Arena) -> (&'static mut ports::app_cards::Memory, &'static mut Memory) {
-    let layout = Layout::new::<(ports::app_cards::Memory, Memory)>();
-    let block = defmt::unwrap!(arena.block(layout));
-    let block = defmt::unwrap!(cortex_m::singleton!(: Block<'static> = block));
-    let both = block.bytes().as_mut_ptr().cast::<(ports::app_cards::Memory, Memory)>();
-    // SAFETY: the block is as large as both and starts where they may, any bits are good numbers, and nobody else gets to
-    // it.
-    let (rings, memory) = unsafe { &mut *both };
-    (rings, memory)
+/// Room in the arena, which stays for that. The stack needs what is left beside it.
+fn room<T>(arena: &Arena) -> &mut MaybeUninit<T> {
+    let block = defmt::unwrap!(arena.block(Layout::new::<T>()));
+    let place = block.start().cast::<MaybeUninit<T>>();
+    // Nobody gets this piece of the arena any more.
+    mem::forget(block);
+    // SAFETY: the block is as large as this, starts where it may, and is there as long as the arena.
+    unsafe { &mut *place.as_ptr() }
 }
 
 #[embassy_executor::task]
@@ -305,21 +314,19 @@ async fn need(bench: &'static Turns<Bench>) {
 struct Place {
     arena: &'static Arena,
     seat: Seat,
-    screen: Screen,
+    screen: &'static Screen,
     desk: ports::files::OwnDesk,
-    display: display::Display,
-    bus: &'static Turns<DisplayAndCard>,
 }
 
 #[embassy_executor::task]
-async fn run(place: &'static mut Place, device: Device, memory: &'static mut Memory) {
+async fn run(mut place: Place, device: Device, memory: &'static mut Memory) {
+    let arena = place.arena;
     let cards = AppCards::new(device, memory);
     let keep = pin!(cards.keep());
     say!("{} bytes for all that an app has, and {} for what keeps it", size_of_val(&cards), size_of_val(&*keep));
-    // Both stay where they are made: a future that is moved has its room twice in the task.
-    let apps = pin!(async {
+    let apps = async {
         for name in ["cards", "hostile_cards"].into_iter().cycle() {
-            while let Some(end) = open(place, &cards, name).await {
+            while let Some(end) = open(&mut place, &cards, name).await {
                 say!("{name} is over: {end:?}");
                 Timer::after_millis(20).await;
                 say_what_is_not_at_rest();
@@ -328,8 +335,9 @@ async fn run(place: &'static mut Place, device: Device, memory: &'static mut Mem
             Timer::after_millis(20).await;
             say_what_is_not_at_rest();
         }
-    });
-    select(keep, apps).await;
+    };
+    // SAFETY: it stays in its room for good.
+    select(keep, unsafe { Pin::new_unchecked(room(arena).write(apps)) }).await;
 }
 
 /// A package on the card.
@@ -368,7 +376,7 @@ const PAINT: u8 = 0xa5;
 
 /// Runs an app until it closes, or says why it is over.
 async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) -> Option<End> {
-    let Place { arena, seat, screen, desk, display, bus } = place;
+    let Place { arena, seat, screen, desk } = place;
     let card = desk.card();
     let mut room = [0; LONGEST_CARD];
     // The trial is where it can go wrong, so it says why and does not go on.
@@ -386,7 +394,7 @@ async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) 
     let guest = Guest::new(cage, files, Mute, Mute, screen).with_hardware(cards.hand(), rights, rights);
     LONGEST.store(0, Relaxed);
     say!("{name} opens");
-    let end = play(guest, cards, screen, display, bus).await;
+    let end = play(guest, cards).await;
     // The same memory again, which nobody wrote since.
     let used = arena.block(layout).map(|mut block| {
         let stack = &block.bytes()[stack];
@@ -398,13 +406,7 @@ async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) 
 
 type Open<'a> = Guest<'a, Cage<'a>, Home<'a>, Mute, Mute, oxiflipper_app_cards::Hand<'a, 'static, Device>>;
 
-async fn play(
-    mut guest: Open<'_>,
-    cards: &AppCards<'static, Device>,
-    screen: &Screen,
-    display: &mut display::Display,
-    bus: &Turns<DisplayAndCard>,
-) -> Option<End> {
+async fn play(mut guest: Open<'_>, cards: &AppCards<'static, Device>) -> Option<End> {
     // What the person does while the app is busy waits for it, and Back ends what it sends without it.
     let touches: Channel<CriticalSectionRawMutex, Touch, 8> = Channel::new();
     let hands = async {
@@ -429,8 +431,8 @@ async fn play(
                     has_ended = cards.sending().is_some();
                     if has_ended {
                         cards.leave(Leaves::Back);
-                        Timer::after_millis(20).await;
                         say!("Back ended what was sent");
+                        Timer::after_millis(20).await;
                         say_what_is_not_at_rest();
                     }
                     continue;
@@ -448,18 +450,18 @@ async fn play(
         }
     };
     let app = pin!(async {
-        let mut room = Room::new();
+        let mut room = Heard::new();
         let has_changed = Cell::new(true);
         let hear = |did: Did<'_>| {
             has_changed.set(did != Did::Stay);
             did == Did::Closed
         };
-        let mut last = Line::default();
         let mut event = Event::Open { file: None, random: 1 };
         while !guest.tell(event, now(), hear).await? {
             event = loop {
                 if has_changed.take() {
-                    draw(screen, display, bus, &mut last).await;
+                    CHANGED.signal(());
+                    SHOWN.wait().await;
                 }
                 match select(touches.receive(), cards.next(&mut room)).await {
                     Either::First(Touch::Release(Key::Back)) => break Event::Back,
@@ -476,22 +478,29 @@ async fn play(
     }
 }
 
-/// Shows the app, and tells run.py what it says when that is something else.
-async fn draw(screen: &Screen, display: &mut display::Display, bus: &Turns<DisplayAndCard>, last: &mut Line) {
-    let turn = bus.take().await;
-    let before = Instant::now();
-    let mut frame = Frame::new();
-    screen.show(&mut |view| {
-        view.draw(&mut Canvas::new(&mut frame, Turn::Landscape, Moment::default()));
-        if let Content::Message(message) = &view.content
-            && message.body != last.as_str()
-        {
-            *last = Line::from_format(format_args!("{}", message.body));
-            say!("> {}", message.body);
-        }
-    });
-    defmt::unwrap!(display.show(turn, &frame));
-    DREW.fetch_add(before.elapsed().as_micros() as u32, Relaxed);
+/// Shows the app, and tells run.py what it says when that is something else. It is a task, so that what a picture takes of
+/// the stack does not come on top of what a call of the app takes.
+#[embassy_executor::task]
+async fn show(screen: &'static Screen, mut display: display::Display, bus: &'static Turns<DisplayAndCard>) {
+    let mut last = Line::default();
+    loop {
+        CHANGED.wait().await;
+        let turn = bus.take().await;
+        let before = Instant::now();
+        let mut frame = Frame::new();
+        screen.show(&mut |view| {
+            view.draw(&mut Canvas::new(&mut frame, Turn::Landscape, Moment::default()));
+            if let Content::Message(message) = &view.content
+                && message.body != last.as_str()
+            {
+                last = Line::from_format(format_args!("{}", message.body));
+                say!("> {}", message.body);
+            }
+        });
+        defmt::unwrap!(display.show(turn, &frame));
+        DREW.fetch_add(before.elapsed().as_micros() as u32, Relaxed);
+        SHOWN.signal(());
+    }
 }
 
 fn now() -> Now {

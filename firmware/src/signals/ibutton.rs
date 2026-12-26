@@ -255,7 +255,7 @@ trait Answers {
 
 impl<K: Key> Answers for Device<K, Line<'_>> {
     fn moved(&mut self) {
-        Device::moved(self, None);
+        Device::moved(self);
     }
 
     fn ring(&mut self) {

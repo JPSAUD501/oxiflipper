@@ -8,6 +8,7 @@
 use core::{
     convert::Infallible,
     ops::ControlFlow,
+    pin::pin,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -96,9 +97,9 @@ impl<H: Host> AppCards<'_, H> {
                 Job::Hears(_) => {
                     select(self.changed(turn), self.read_keys(contact)).await;
                 }
-                Job::Begun(Work::Key(role), _) => self.run(turn, self.be_a_key(contact, role)).await,
-                Job::Begun(Work::WriteKey(role), _) => self.run(turn, self.write_a_key(contact, role)).await,
-                Job::Begun(..) => self.run(turn, async { Ending::Refused(Refusal::NotPossible) }).await,
+                Job::Begun(Work::Key(role), _) => self.run(turn, pin!(self.be_a_key(contact, role))).await,
+                Job::Begun(Work::WriteKey(role), _) => self.run(turn, pin!(self.write_a_key(contact, role))).await,
+                Job::Begun(..) => self.run(turn, pin!(async { Ending::Refused(Refusal::NotPossible) })).await,
             }
         }
     }

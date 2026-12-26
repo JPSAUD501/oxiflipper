@@ -45,7 +45,7 @@ pub trait Host {
     fn open(&self, pin: Pin, bench: Option<Self::Bench>) -> impl Future<Output = Result<Self::Master, Refusal>>;
 
     /// Is this chip on a pin. [`Refusal::NotPossible`] is a pin that cannot hear when it falls.
-    fn be(&self, pin: Pin, bench: Self::Bench, chip: Chip) -> impl Future<Output = Result<Self::Chip, Refusal>>;
+    fn be(&self, pin: Pin, bench: Self::Bench, chip: &Chip) -> impl Future<Output = Result<Self::Chip, Refusal>>;
 }
 
 /// Asks the chips on a wire, until it is dropped. Then the wire is let go of.
