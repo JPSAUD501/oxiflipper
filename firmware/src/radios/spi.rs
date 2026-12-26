@@ -6,7 +6,7 @@
 
 use core::{convert::Infallible, marker::PhantomData};
 
-use cortex_m::asm;
+use cortex_m::peripheral::DWT;
 use embassy_stm32::{
     Peri,
     gpio::{self, Output},
@@ -145,13 +145,17 @@ impl InputPin for Ready {
     }
 }
 
+/// By the cycle counter. The loop of `asm::delay` takes two or three times as long as it is asked to, and a driver that waits
+/// for a chip that is gone would keep all others waiting for that.
 pub struct Pause;
 
 impl DelayNs for Pause {
     fn delay_ns(&mut self, time: u32) {
         /// Of the core, in a microsecond.
         const BEATS: u64 = 64;
-        asm::delay((u64::from(time) * BEATS).div_ceil(1_000) as u32);
+        let start = DWT::cycle_count();
+        let beats = (u64::from(time) * BEATS).div_ceil(1_000) as u32;
+        while DWT::cycle_count().wrapping_sub(start) < beats {}
     }
 }
 
