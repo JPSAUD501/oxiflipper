@@ -113,6 +113,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |
+| `ccid talk EVENTS...` | what the reader with a smart card in it, and the card of the app `ccid_test`, answer. An event is `3:insert`, `3:remove`, or `3:62000000...` for a packet, where the number is only its time |
+| `ccid describe` | how the reader describes itself to a computer, and the requests of its class that it answers |
 | `expansion talk opens\|refuses TAKES EVENTS...` | what the Flipper does with a module on the header, from the moment in which its port is open. A session opens or is refused, and takes that many bytes, or all with -1. An event is `500:in:0101` for bytes of the module, `500:noise`, or `500:say:0A..` for what the session says |
 | `expansion settings FILE` | the port that the person chose |
 | `gps hear LINES` | what is known after these lines of a receiver |
@@ -373,6 +375,10 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`ccid/describe`**: the descriptors, and `clocks`, what it says when a computer asks for them. The two other requests of
+  the class are refused, so they have no line.
+- **`ccid/talks`**: `card` is the card that goes in or out, `in` a whole message of the computer, and `out` one packet back,
+  where `nothing` is an empty one. The card is the one of the app `ccid_test`.
 - **`console/shell`**, **`console/device`**, **`console/files`**: what a terminal `send`s, and what it was `said`, until nothing
   more comes for a second. `did` is what the device did. The greeting is left out. The facts of the device are made up,
   the same ones as in `crates/device/tests/asked/fake.rs`.
@@ -897,6 +903,25 @@ with what we answer instead.
 - **Starting over on a channel is refused.** Google's own test of a key asks for it.
 - **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
   `u2f_data_cnt_write` says.
+
+### The smart card reader
+
+Our own code does otherwise in all of these. [Its test](../../protocols/ccid/tests/momentum.rs) has a list of the cases,
+with what we answer instead.
+
+- **A message of an unknown kind gets no answer and stays in the buffer.** The next one goes behind it: `a message that
+  nobody knows, and one more`. Nothing looks if there is room, so a computer can write past the end (Read).
+- **A message that was cut waits for the next one,** and takes it for its own end: `a command that was cut, and one more
+  message`.
+- **A computer that asks for T=1 stops the device.** `SetParameters` ends in a `furi_check`. It has no recorded case,
+  because the oracle stops too.
+- **An empty slot answers as if all went well.** A card can be turned on that is not there, and says hello with nothing.
+- **A card that was turned off stays on.** See `a card is turned off`.
+- **The parameters are not the ones that were set,** and their length is wrong: `the parameters of T=0`.
+- **An error has the data of the answer before in front of it:** `an error after some data`.
+- **A command that wants 256 bytes gets none.** They are written as 0, and it reads that as no room: `instruction 02 with
+  room for 256`. And of data it takes 254 bytes, not 255.
+- **It says that it gives the card no voltage at all.** The 0 was meant to be 5 V.
 
 ### Expansion modules
 
