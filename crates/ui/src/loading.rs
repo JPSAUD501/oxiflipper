@@ -106,6 +106,8 @@ enum Trouble {
     NotRead,
     Missing,
     Damaged,
+    /// Something that is open has to go there first, and does not fit.
+    Full,
     Other,
 }
 
@@ -145,6 +147,7 @@ impl Loading {
             (ProblemCode::NoCard | ProblemCode::CardUnreadable, _) => Trouble::NotRead,
             (ProblemCode::NotFound, _) => Trouble::Missing,
             (ProblemCode::Damaged | ProblemCode::Changed | ProblemCode::Unsupported, _) => Trouble::Damaged,
+            (ProblemCode::Full, _) => Trouble::Full,
             _ => Trouble::Other,
         })
     }
@@ -156,7 +159,7 @@ impl Loading {
             // It goes on by itself as soon as there is one, when somebody says how the card is.
             Trouble::NoCard => card.is_none().then_some(Lead::Again),
             Trouble::Missing | Trouble::Damaged if can_repair => Some(Lead::Repair),
-            Trouble::NotRead | Trouble::Missing | Trouble::Damaged | Trouble::Other => Some(Lead::Again),
+            Trouble::NotRead | Trouble::Missing | Trouble::Damaged | Trouble::Full | Trouble::Other => Some(Lead::Again),
         }
     }
 
@@ -189,6 +192,7 @@ impl Loading {
             Trouble::NotRead => ("not-read", Icon::SdCard, card::NOT_READ, card::TRY_ANOTHER),
             Trouble::Missing => ("missing", Icon::SdCard, PART_MISSING, NOT_ON_IT),
             Trouble::Damaged => ("damaged", Icon::SdCard, PART_DAMAGED, FILE_IS_ON_IT),
+            Trouble::Full => ("full", Icon::SdCard, card::FULL, card::DELETE_FIRST),
             Trouble::Other => ("failed", Icon::Warning, DOES_NOT_OPEN, HAD_PROBLEM),
         };
         let action = self.lead(card, can_repair).map(|lead| match lead {
@@ -212,6 +216,7 @@ impl Loading {
             (Some(ProblemCode::CardUnreadable), READY),
             (Some(ProblemCode::NotFound), READY),
             (Some(ProblemCode::Damaged), READY),
+            (Some(ProblemCode::Full), READY),
             (Some(ProblemCode::Failed), READY),
         ] {
             give(card, Self { part, failed, what: What::Opens { route: Route::to(area) }, since: 0 });

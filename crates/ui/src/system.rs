@@ -556,6 +556,10 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                 Err(Lack::Code) if self.rest() || self.make_room(way) => {}
                 Err(Lack::Room) if self.make_room(way) => {}
                 Err(Lack::Code | Lack::Room) if self.is_in_use => return Err(Lack::Waits),
+                // To go back frees nothing, so nobody is told to.
+                Err(Lack::Code | Lack::Room) if self.rooms.iter().all(Option::is_none) => {
+                    return Err(Lack::Not(ProblemCode::Full));
+                }
                 made => return made,
             }
         }

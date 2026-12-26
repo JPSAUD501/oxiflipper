@@ -116,6 +116,22 @@ fn a_radio_listens_on_under_its_options_and_pauses_behind_the_panel() {
     assert!(matches!(desk.begins()[..], [(_, Does::Gps)]));
 }
 
+/// What it hears goes to the code of its area, and there is only room for that of the one over it.
+#[test]
+fn what_listens_pauses_without_its_code_and_goes_on_later() {
+    let mut desk = Desk::radio("Options");
+    let jobs = desk.begins();
+    desk.device.memory.most_codes(1);
+    desk.device.shell.open("things", None).expect("it is there");
+    desk.device.wait(3000);
+    assert_eq!(desk.screen(), "things");
+    assert_eq!(desk.ends(&jobs), [Does::Listen, Does::Gps]);
+    assert!(desk.begins().is_empty());
+    desk.device.press(Key::Back);
+    assert_eq!(desk.screen(), "radio.options");
+    assert_eq!(desk.begins().len(), 2);
+}
+
 #[test]
 fn a_switch_stays_on_until_the_person_turns_it_off() {
     let mut desk = Desk::radio("5 V");
