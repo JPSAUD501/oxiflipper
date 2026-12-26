@@ -123,6 +123,17 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `packs slides FILE` | the pictures of a slideshow |
 | `packs letters NAME FILE TEXT` | the display with that text in the letters of the file, and its measures. The name is that of the file in a pack, such as `Primary` |
 | `packs home file PATH BYTES... SETTINGS... start EVENTS...` | what the home screen shows, with the time of each change. A setting is a word and its value: `pack`, `speed`, `stay`, `all`, `butthurt`, `level`, `letter`, `tired`, `chance` or `card fine\|missing\|broken`. An event is `wait MS`, `key`, `right`, `check`, `next`, `leave`, `return`, or a setting again |
+| `toolbox sums BYTES` | the MD5 and the CRC-32 of a file |
+| `toolbox squeeze WINDOW AHEAD BYTES` | what the packer makes, with the two sizes of heatshrink in bits |
+| `toolbox stream gzip\|heatshrink [WINDOW AHEAD] FILE STEPS...` | what comes out of a packed stream. A step is `read COUNT`, `seek PLACE` or `rewind` |
+| `toolbox tar STEPS...` | an archive. A step is `folder NAME` or `file NAME BYTES` |
+| `toolbox untar PATH FILE NAMES...` | what is in the archive with that path, and the bytes of these files |
+| `toolbox varint NUMBER`, `toolbox unvarint BYTES` | a number with seven bits in each byte, without a sign and with one |
+| `toolbox without BITS LENGTH EVERY` | the bits, without every so many of them |
+| `toolbox color ONE TWO THREE` | the hue, strength and level of a color, and the color of three such numbers |
+| `toolbox note NAME` | the frequency of a note |
+| `toolbox duration TEXT`, `toolbox quoted TEXT` | how the arguments of a command are read |
+| `toolbox name WORD before\|after YEAR MONTH DAY HOUR MINUTE SECOND` | the name of a new file, with that word before or after the date |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 A frame of NFC is hex with its CRC. `/7` after it says how many bits it has, and `:0110` is a parity bit for each byte, where
@@ -372,6 +383,14 @@ and one digit per pulse that says which value it is.
   there are.
 - **`packs/home`**: the files of a card, where `pictures` is a folder and how many it has, then the `script`. Each `shown` is what the home
   screen shows from that millisecond on: the animation, the picture, and the bubble if there is one.
+- **`toolbox/sums`**, **`toolbox/bits`**, **`toolbox/varints`**, **`toolbox/names`**: as in the table above.
+- **`toolbox/packed`**: a `file` with a stream, and then each `read` of it: the place after it, and the bytes. The first is all of
+  it, the second its start after going back there, and the third its second half after leaving out what was between.
+- **`toolbox/archives`**: a `file` with its `path`, which says how it is packed, if Momentum reads it `whole`, and then its
+  folders and files in order. Those `made by us` come from `crates/archive`.
+- **`toolbox/colors`**: three numbers, then their hue, strength and level, and then the color of the three as such numbers.
+- **`toolbox/notes`**: the frequency in hundredths of a hertz, and the name. Zero is that it is none.
+- **`toolbox/words`**: how long each `duration` is in milliseconds, and the first `word` of a text and the `rest`.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -928,6 +947,18 @@ Momentum's own packer, `scripts/asset_packer.py`, makes both folders out of its 
   `profont11_mr` is `Keyboard`, `profont22_tn` is `BigNumbers` and `5x7_tr` is `BatteryPercent`.
 
 With them it reads 1,562 good pictures, 720 scripts of 60 animations, 1,350 lists, 216 texts and 677 widths, whatever the seed.
+
+### The toolbox
+
+**Read** in its C, and asked where an answer is possible:
+
+- An archive packed with heatshrink that is cut short never ends: `compress_decode_stream_chunk_heatshrink` goes round for
+  ever when nothing more comes.
+- An archive may name a file `../../x`, and it is written there.
+- A name of 100 bytes is read back without its last one. A longer one, which other programs keep in two parts, is read
+  without its first part, so the file is written elsewhere.
+- Numbers with a sign go wrong from half of their range on: twice one of them does not fit in 32 bits.
+- `ab` is inside of the folder `a`, because only the length of the first is compared (`storage_common_is_subdir`).
 
 ### Flipper Format
 
