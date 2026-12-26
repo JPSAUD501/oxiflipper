@@ -2,18 +2,19 @@
 
 use core::{fmt::Write as _, future::Future, ops::ControlFlow};
 
-use oxiflipper_calls::REQUEST;
-use oxiflipper_design::{Line, is_same_name};
-use oxiflipper_kit::{Entry, Over, Right, Rights, Trouble};
-use oxiflipper_ports::{Files as Card, Folder, Path};
-use oxiflipper_storage::{Error, Place};
+use oxiflipper_design::{Line, inside, is_same_name};
+use oxiflipper_kit::{DateTime, Entry, Over, Right, Rights, Space, Trouble};
+use oxiflipper_ports::{Files as Card, Folder, Path, ROOM};
+use oxiflipper_storage::{Error, File, Place, Stamp};
 
 /// The files that an app may have, as it knows them from [`oxiflipper_kit::Files`]. A name that it gives is a text from
 /// anywhere, and whoever has the files decides whether there is something of the app behind it.
 pub trait Files {
+    /// From an [`Entry::place`] on, or from 0.
     fn list(
         &mut self,
         folder: &str,
+        from: u32,
         each: &mut dyn FnMut(Entry<'_>) -> bool,
     ) -> impl Future<Output = Result<(), Trouble>>;
 
@@ -31,14 +32,25 @@ pub trait Files {
     /// Up to 512 bytes, which are there whole or not at all. It makes the file when there is none.
     fn add(&mut self, name: &str, bytes: &[u8]) -> impl Future<Output = Result<(), Trouble>>;
 
-    /// Makes a file of this size, whatever is in it. A name that is taken is refused.
-    fn make(&mut self, name: &str, size: u32) -> impl Future<Output = Result<(), Trouble>>;
+    /// Puts up to `most` bytes of another file at the end of this one, and says how many there were.
+    fn add_from(&mut self, name: &str, from: &str, at: u32, most: u16) -> impl Future<Output = Result<u16, Trouble>>;
+
+    /// Takes away what a file has after this size.
+    fn shorten(&mut self, name: &str, size: u32) -> impl Future<Output = Result<(), Trouble>>;
+
+    /// Does a part of making a file longer, with zeros, up to this size, and says how long it is now.
+    fn lengthen(&mut self, name: &str, size: u32) -> impl Future<Output = Result<u32, Trouble>>;
 
     fn replace(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
 
     fn rename(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
 
     fn delete(&mut self, name: &str) -> impl Future<Output = Result<(), Trouble>>;
+
+    /// With those that it is in. One that is there is fine.
+    fn make_folder(&mut self, name: &str) -> impl Future<Output = Result<(), Trouble>>;
+
+    fn space(&mut self) -> impl Future<Output = Result<Space, Trouble>>;
 }
 
 /// What is saved comes from the app, a piece at a time.
@@ -116,9 +128,7 @@ impl<'c> Home<'c> {
 
     /// Whether this is the folder of the app, or something in it.
     fn is_own(&self, path: &str) -> bool {
-        let own = self.folder.as_str();
-        let parts = path.split_at_checked(own.len());
-        parts.is_some_and(|(start, rest)| is_same_name(start, own) && (rest.is_empty() || rest.starts_with('/')))
+        inside(path, self.folder.as_str()).is_some()
     }
 
     /// The same for something that is read, which the person may have chosen.
@@ -137,6 +147,18 @@ impl<'c> Home<'c> {
         let path = self.place(name, Some(Right::Write), whole)?;
         let is_itself = path.rest().is_empty() || is_same_name(path.rest(), self.folder.as_str());
         if is_itself { Err(Trouble::BadName) } else { Ok(path) }
+    }
+
+    /// Opens a file, or makes one, and says where it ends.
+    async fn open_to_add(&mut self, place: Path<'_>) -> Result<(File, u64), Trouble> {
+        match self.card.open(place).await {
+            Ok(file) => Ok((file, self.card.stat(place).await.map_err(trouble)?.size)),
+            Err(Error::NotFound) => {
+                self.make_way_to(place).await?;
+                Ok((self.card.create(place).await.map_err(trouble)?, 0))
+            }
+            Err(error) => Err(trouble(error)),
+        }
     }
 
     async fn is_free(&mut self, place: Path<'_>) -> Result<(), Trouble> {
@@ -166,8 +188,13 @@ impl<'c> Home<'c> {
 
 impl Home<'_> {
     /// The same as [`Files::list`], for the person: what they see to choose from does not depend on what the app may do.
-    pub(crate) async fn look(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        self.list_for(folder, None, each).await
+    pub(crate) async fn look(
+        &mut self,
+        folder: &str,
+        from: u32,
+        each: &mut dyn FnMut(Entry<'_>) -> bool,
+    ) -> Result<(), Trouble> {
+        self.list_for(folder, None, from, each).await
     }
 
     /// Whether there is something with this name of the app.
@@ -184,16 +211,19 @@ impl Home<'_> {
         &mut self,
         folder: &str,
         right: Option<Right>,
+        from: u32,
         each: &mut dyn FnMut(Entry<'_>) -> bool,
     ) -> Result<(), Trouble> {
         let mut whole = Line::default();
         let place = self.place(folder, right, &mut whole)?;
         let is_home = is_same_name(place.rest(), self.folder.as_str());
-        let found = self.card.list(place, Place::START, |listed| {
+        let found = self.card.list(place, Place::at(from), |listed| {
             let entry = Entry {
                 name: listed.name,
                 is_folder: listed.info.is_folder,
                 size: u32::try_from(listed.info.size).unwrap_or(u32::MAX),
+                changed: date(listed.info.modified),
+                place: listed.place.number(),
             };
             if each(entry) { ControlFlow::Continue(()) } else { ControlFlow::Break(()) }
         });
@@ -206,8 +236,8 @@ impl Home<'_> {
 }
 
 impl Files for Home<'_> {
-    async fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        self.list_for(folder, Some(Right::AllFiles), each).await
+    async fn list(&mut self, folder: &str, from: u32, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        self.list_for(folder, Some(Right::AllFiles), from, each).await
     }
 
     async fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
@@ -253,31 +283,50 @@ impl Files for Home<'_> {
     async fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Trouble> {
         let mut whole = Line::default();
         let place = self.place_to_change(name, &mut whole)?;
-        let (mut file, end) = match self.card.open(place).await {
-            Ok(file) => (file, self.card.stat(place).await.map_err(trouble)?.size),
-            Err(Error::NotFound) => {
-                self.make_way_to(place).await?;
-                (self.card.create(place).await.map_err(trouble)?, 0)
-            }
-            Err(error) => return Err(trouble(error)),
-        };
+        let (mut file, end) = self.open_to_add(place).await?;
         self.card.write(&mut file, end, bytes).await.map_err(trouble)
     }
 
-    async fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+    async fn add_from(&mut self, name: &str, from: &str, at: u32, most: u16) -> Result<u16, Trouble> {
         let mut whole = Line::default();
+        let mut other = self.card.open(self.place_to_read(from, &mut whole)?).await.map_err(trouble)?;
         let place = self.place_to_change(name, &mut whole)?;
-        self.is_free(place).await?;
-        self.make_way_to(place).await?;
-        let mut saving = self.card.save(place).await.map_err(trouble)?;
-        // The card gives no room without writing in it yet, so a large file takes a while.
-        let (zeros, mut left) = ([0; REQUEST], size);
-        while left > 0 {
-            let count = zeros.len().min(usize::try_from(left).unwrap_or(usize::MAX));
-            saving.write(&zeros[..count]).await.map_err(trouble)?;
-            left -= count as u32;
+        let (mut file, end) = self.open_to_add(place).await?;
+        let (mut piece, mut done) = ([0; ROOM], 0);
+        while done < usize::from(most) {
+            let room = piece.len().min(usize::from(most) - done);
+            let from = u64::from(at) + done as u64;
+            let count = self.card.read(&mut other, from, &mut piece[..room]).await.map_err(trouble)?;
+            self.card.write(&mut file, end + done as u64, &piece[..count]).await.map_err(trouble)?;
+            done += count;
+            if count < room {
+                break;
+            }
         }
-        saving.finish().await.map_err(trouble)
+        // It is never more than `most`.
+        Ok(done as u16)
+    }
+
+    async fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        let mut file = self.card.open(self.place_to_change(name, &mut whole)?).await.map_err(trouble)?;
+        self.card.shorten(&mut file, size.into()).await.map_err(trouble)
+    }
+
+    async fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        /// To find the end of a large file takes a while, so that is not done for each part of 8 KB. These take a third
+        /// of a second or so, and others have the card between them.
+        const PARTS: u32 = 32;
+        let mut whole = Line::default();
+        let mut file = self.card.open(self.place_to_change(name, &mut whole)?).await.map_err(trouble)?;
+        let mut length = 0;
+        for _ in 0..PARTS {
+            length = self.card.lengthen(&mut file, size.into()).await.map_err(trouble)?;
+            if length >= size.into() {
+                break;
+            }
+        }
+        Ok(u32::try_from(length).unwrap_or(u32::MAX))
     }
 
     async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
@@ -297,6 +346,32 @@ impl Files for Home<'_> {
         let place = self.place_to_change(name, &mut whole)?;
         self.card.delete(place).await.map_err(trouble)
     }
+
+    async fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        // Its own folder may be missing too.
+        let place = self.place(name, Some(Right::Write), &mut whole)?;
+        if place.rest().is_empty() {
+            return Ok(());
+        }
+        self.make_way_to(place).await?;
+        match self.card.make_folder(place).await {
+            Err(Error::Exists) if self.card.stat(place).await.is_ok_and(|info| info.is_folder) => Ok(()),
+            made => made.map_err(trouble),
+        }
+    }
+
+    async fn space(&mut self) -> Result<Space, Trouble> {
+        let found = self.card.space().await.map_err(trouble)?;
+        Ok(Space { total: found.total, free: found.free })
+    }
+}
+
+/// None is what a file gets when nobody knows the time, or a date that no calendar has.
+fn date(stamp: Stamp) -> Option<DateTime> {
+    let Stamp { year, month, day, hour, minute, second } = stamp;
+    let date = DateTime::new([year, month.into(), day.into()], [hour, minute, second]);
+    date.filter(|_| stamp != Stamp::EARLIEST)
 }
 
 fn trouble(error: Error) -> Trouble {
@@ -307,7 +382,7 @@ fn trouble(error: Error) -> Trouble {
         Error::NotFound | Error::Changed => Trouble::Gone,
         Error::Protected | Error::NotEmpty => Trouble::Protected,
         Error::BadName | Error::NotAFolder | Error::IsAFolder | Error::Inside => Trouble::BadName,
-        // What the person reads is that the card did not do what was asked.
-        Error::Damaged | Error::Corrupt | Error::InUse => Trouble::Damaged,
+        Error::Damaged | Error::Corrupt => Trouble::Damaged,
+        Error::InUse | Error::Unfinished => Trouble::InUse,
     }
 }

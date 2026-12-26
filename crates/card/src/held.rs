@@ -65,14 +65,21 @@ impl<M: RawMutex, S: Slot, O: Outside> Held<'_, M, S, O> {
     }
 
     /// Writes all of it, as [`Storage::write_over`](oxiflipper_storage::Storage::write_over) does. It can end after some of
-    /// the blocks, when the card is pulled out or this is dropped.
+    /// the blocks, when the card is pulled out or this is dropped. When all before it was not written yet, that becomes zeros
+    /// first, and the others have the card in between.
     pub async fn write(&mut self, at: u64, bytes: &[u8]) -> Result<(), Error> {
-        let mut files = self.keeper.files().await;
         let (mut at, mut bytes) = (at, bytes);
         while !bytes.is_empty() {
-            let count = files.write_over(&mut self.file, at, bytes).await?;
-            at += count as u64;
-            bytes = bytes.get(count..).unwrap_or_default();
+            let mut files = self.keeper.files().await;
+            files.in_pieces(true);
+            while !bytes.is_empty() {
+                let count = match files.write_over(&mut self.file, at, bytes).await {
+                    Err(Error::Unfinished) => break,
+                    result => result?,
+                };
+                at += count as u64;
+                bytes = bytes.get(count..).unwrap_or_default();
+            }
         }
         Ok(())
     }

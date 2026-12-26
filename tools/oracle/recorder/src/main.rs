@@ -36,6 +36,7 @@ mod subghz;
 mod subghz_engine;
 mod subghz_raw;
 mod subghz_use;
+mod toolbox;
 mod u2f;
 
 use std::path::{Path, PathBuf};
@@ -72,6 +73,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("u2f", &[u2f::record]),
     ("packs", &[packs::record]),
     ("old-settings", &[old_settings::record]),
+    ("toolbox", &[toolbox::record]),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.

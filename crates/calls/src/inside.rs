@@ -5,11 +5,12 @@ use core::{cell::RefCell, fmt::Write as _};
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoHardware, NoRandom, Note,
-    Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Over, Random, Rgb, SAMPLES, STROKES, Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries, read_reply,
+    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, NO_MORE, REQUEST, Request, Tune, Wish, entries,
+    read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -52,7 +53,7 @@ impl<A: App> Inside<A> {
         let called: Called<'_> =
             desk.get(..length).ok_or(TooMuch).and_then(|bytes| Reader::new(bytes).take().map_err(|Bad| TooMuch))?;
         let event = called.event.keep(&mut word)?;
-        let Called { now, language, units, name, turn, clock, battery, reached, .. } = called;
+        let Called { now, language, units, name, turn, clock, battery, naming, reached, .. } = called;
         let name = &Name::<LONGEST_NAME>::new(name);
         if matches!(event, Kept::Secret) {
             desk[..length].fill(0);
@@ -75,8 +76,21 @@ impl<A: App> Inside<A> {
         // Each part of it needs requests of its own, and a driver in the firmware that answers them.
         let hardware = &mut NoHardware;
         let name = name.as_str();
-        let with =
-            &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
+        let with = &mut With {
+            now,
+            language,
+            units,
+            name,
+            turn,
+            clock,
+            battery,
+            naming,
+            random,
+            files,
+            sound,
+            device,
+            hardware,
+        };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
                 (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
@@ -308,21 +322,23 @@ impl Card<'_, '_> {
 
 impl Files for Card<'_, '_> {
     fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        let mut firmware = self.0.borrow_mut();
-        let mut from = 0;
+        self.list_from(folder, 0, each)
+    }
+
+    fn list_from(&mut self, folder: &str, from: u32, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        let (mut firmware, mut from) = (self.0.borrow_mut(), from);
         loop {
             let mut answer = ask(&mut **firmware, Request::List { folder, from })?;
-            let is_all = answer.take().map_err(odd)?;
-            let before = from;
+            let next = answer.take().map_err(odd)?;
             for entry in entries(&mut answer) {
-                from += 1;
                 if !each(entry.map_err(odd)?) {
                     return Ok(());
                 }
             }
-            if is_all || from == before {
+            if next == NO_MORE || next == from {
                 return Ok(());
             }
+            from = next;
         }
     }
 
@@ -390,8 +406,28 @@ impl Files for Card<'_, '_> {
         others.chunks(BLOCK).try_for_each(|bytes| self.act(Request::Add { name, bytes }))
     }
 
-    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
-        self.act(Request::Make { name, size })
+    fn add_from(&mut self, name: &str, from: &str, at: u32, most: u32) -> Result<u32, Trouble> {
+        let mut done = 0;
+        while done < most
+            && let Some(at) = at.checked_add(done)
+        {
+            let most = u16::try_from(most - done).unwrap_or(u16::MAX);
+            let mut firmware = self.0.borrow_mut();
+            let count: u16 = ask(&mut **firmware, Request::AddFrom { name, from, at, most })?.take().map_err(odd)?;
+            done += u32::from(count.min(most));
+            if count < most {
+                break;
+            }
+        }
+        Ok(done)
+    }
+
+    fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.act(Request::Shorten { name, size })
+    }
+
+    fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        ask(&mut **self.0.borrow_mut(), Request::Lengthen { name, size })?.take().map_err(odd)
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
@@ -404,6 +440,14 @@ impl Files for Card<'_, '_> {
 
     fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         self.act(Request::Delete { name })
+    }
+
+    fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
+        self.act(Request::MakeFolder { name })
+    }
+
+    fn space(&mut self) -> Result<Space, Trouble> {
+        ask(&mut **self.0.borrow_mut(), Request::Space)?.take().map_err(odd)
     }
 }
 

@@ -15,7 +15,7 @@ use core::{
     ops::{Deref, DerefMut},
     pin::Pin,
     ptr::NonNull,
-    sync::atomic::AtomicU16,
+    sync::atomic::{AtomicU16, Ordering::Relaxed},
 };
 
 use embassy_executor::Spawner;
@@ -25,7 +25,7 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_calls::LONGEST_NAME;
 use oxiflipper_design::Turn;
 use oxiflipper_kit::{
-    BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, NoRandom, Order, Rgb, Units, bluetooth::Name,
+    BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, Naming, NoRandom, Order, Rgb, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{
     Clock,
@@ -73,6 +73,7 @@ pub struct Likes {
     pub units: Units,
     /// What the device is called.
     pub name: Name<LONGEST_NAME>,
+    pub naming: Naming,
 }
 
 /// Where the one app is that can be open. A reference to it is the [`Door`] for the shell, too.
@@ -155,6 +156,7 @@ struct Opened(&'static Host);
 
 impl Opened {
     fn new(host: &'static Host, visit: &Kept<Visit<'static>>) -> Self {
+        host.shared.has_open_app.store(true, Relaxed);
         host.visit.set(Some(visit.place));
         Self(host)
     }
@@ -164,6 +166,7 @@ impl Drop for Opened {
     fn drop(&mut self) {
         self.0.visit.set(None);
         self.0.bell.ring();
+        self.0.shared.has_open_app.store(false, Relaxed);
         light::lend(NO_GUEST);
     }
 }
@@ -309,6 +312,10 @@ impl World for Outside<'_> {
 
     fn name(&self) -> Name<LONGEST_NAME> {
         (self.around.likes)().name
+    }
+
+    fn naming(&self) -> Naming {
+        (self.around.likes)().naming
     }
 
     fn until(&self, moment: u32) -> impl Future<Output = ()> {

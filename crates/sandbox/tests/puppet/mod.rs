@@ -8,7 +8,8 @@ use std::{cell::Cell, future::pending};
 
 use oxiflipper_calls::{Call, Called, Crosses, DESK, Did, Event, LONGEST_NAME, Reader, Request, Writer};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, NoRandom, Note, Order, Rgb, Sound, Units, bluetooth::Name,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Naming, NoRandom, Note, Order, Rgb, Sound, Units,
+    bluetooth::Name,
 };
 use oxiflipper_pretend::Clock as Hand;
 use oxiflipper_sandbox::{Cage, Left, World};
@@ -153,6 +154,10 @@ impl World for Outside<'_> {
     fn battery(&self) -> Battery {
         Battery::default()
     }
+    fn naming(&self) -> Naming {
+        Naming::default()
+    }
+
     fn units(&self) -> Units {
         Units::Metric
     }

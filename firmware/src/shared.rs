@@ -4,6 +4,8 @@
 
 #![expect(dead_code, reason = "no driver yet for the radios and the header")]
 
+use core::sync::atomic::AtomicBool;
+
 use embassy_stm32::{
     Peri,
     gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pin, Pull, Speed},
@@ -42,6 +44,8 @@ pub struct Shared {
     /// Apart, because it is most of what has to be moved to its place while the device starts.
     pub bluetooth: &'static Bluetooth,
     pub bus: Bus,
+    /// It is true from before the app or the script can write a file, until it can write no more.
+    pub has_open_app: AtomicBool,
 }
 
 /// The pins of the header that no serial port and no probe has, by the names that are printed on the device, and what only

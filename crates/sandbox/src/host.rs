@@ -9,8 +9,8 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use oxiflipper_calls::{Answer, Event, LONGEST_NAME};
 use oxiflipper_design::{Line, free_name, is_same_name};
 use oxiflipper_kit::{
-    Battery, Clock, Device, End as Typing, Entry, Right, SAMPLES, Sound, Typed, Units, bluetooth::Name, file_named,
-    name_of,
+    Battery, Clock, Device, End as Typing, Entry, Naming, Right, SAMPLES, Sound, Typed, Units, bluetooth::Name,
+    file_named, name_of,
 };
 
 use crate::{
@@ -34,6 +34,8 @@ pub trait World {
     fn units(&self) -> Units;
     /// What the device is called.
     fn name(&self) -> Name<LONGEST_NAME>;
+    /// How new files are called.
+    fn naming(&self) -> Naming;
     fn until(&self, time: u32) -> impl Future<Output = ()>;
     /// Comes back when a stream needs the next samples, with its number.
     fn hungry(&self) -> impl Future<Output = u32>;
@@ -172,6 +174,7 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
             turn,
             clock: world.clock(),
             battery: world.battery(),
+            naming: world.naming(),
         }
     }
 
@@ -208,7 +211,7 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
                 let path = self.visit.folder(|folder| folder.begin());
                 let visit = self.visit;
                 let mut each = |entry: Entry<'_>| visit.folder(|folder| folder.take(entry));
-                let end = self.guest.files().look(path.as_str(), &mut each).await;
+                let end = self.guest.files().look(path.as_str(), 0, &mut each).await;
                 self.visit.listed(end);
             }
             Job::CheckName => {

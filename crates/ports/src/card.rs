@@ -36,7 +36,6 @@ pub enum Ask<'a> {
     Write { file: &'a mut File, at: u64, fill: &'a mut dyn FnMut(&mut [u8]) -> usize },
     Shorten { file: &'a mut File, size: u64 },
     Lengthen { file: &'a mut File, size: u64 },
-    LayImage { file: &'a mut File, serial: u32, done: u32 },
     MakeFolder(Path<'a>),
     Delete(Path<'a>),
     Rename { from: Path<'a>, to: Path<'a> },
@@ -57,8 +56,6 @@ pub enum Answer {
     Info(Info),
     /// How many bytes were read.
     Count(usize),
-    /// How far an image is, until it is ready.
-    Laid(Option<u32>),
     /// Where the list goes on.
     Next(Option<Place>),
     System(System),

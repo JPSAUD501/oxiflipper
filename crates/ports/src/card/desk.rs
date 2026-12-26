@@ -20,6 +20,8 @@ pub struct Desk {
     step: Cell<Step>,
     /// Since when the question waits, once [`refuse_late`] saw it.
     waits_since: Cell<Option<u64>>,
+    /// How many parts of the question are done.
+    parts: Cell<u16>,
     /// Nobody waits for what is being done, or finishes what is being saved.
     is_given_up: Cell<bool>,
     is_saving: Cell<bool>,
@@ -58,7 +60,6 @@ enum Wish {
     Write { file: File, at: u64 },
     Shorten { file: File, size: u64 },
     Lengthen { file: File, size: u64 },
-    LayImage { file: File, serial: u32, done: u32 },
     MakeFolder,
     Delete,
     Rename,
@@ -83,6 +84,7 @@ impl Desk {
         Self {
             step: Cell::new(Step::Free),
             waits_since: Cell::new(None),
+            parts: Cell::new(0),
             is_given_up: Cell::new(false),
             is_saving: Cell::new(false),
             paper: RefCell::new(Paper {
@@ -108,6 +110,14 @@ impl Desk {
             work.as_mut().poll(cx).map(Some)
         })
         .await
+    }
+
+    /// Leaves the question on the desk, for its next part. Others have their turn before that.
+    fn ask_again(&self) {
+        self.parts.set(self.parts.get().saturating_add(1));
+        self.waits_since.set(None);
+        self.step.set(Step::Asked);
+        self.server.wake();
     }
 
     /// Lets go of the question, with an answer if somebody waits for it.
@@ -137,7 +147,10 @@ impl Desk {
         }
         let answer = self.unless_given_up(|| paper.answer(storage)).await;
         drop(paper);
-        self.answer(answer);
+        match answer {
+            Some(Err(Error::Unfinished)) => self.ask_again(),
+            answer => self.answer(answer),
+        }
     }
 
     /// Stays with whoever saves, until the file is finished or given up. The others wait, as nobody else can use the
@@ -147,6 +160,7 @@ impl Desk {
         let Ok(path) = path else { return self.answer(Some(Err(Error::BadName))) };
         let mut save = match self.unless_given_up(|| storage.save(path)).await {
             Some(Ok(save)) => save,
+            Some(Err(Error::Unfinished)) => return self.ask_again(),
             other => return self.answer(other.map(|result| result.map(|_| Answer::Done))),
         };
         self.is_saving.set(true);
@@ -196,6 +210,7 @@ impl Card for Desk {
                 self.paper.borrow_mut().put(ask);
                 self.step.set(Step::Asked);
                 self.waits_since.set(None);
+                self.parts.set(0);
                 self.server.wake();
             }
             // Also when it still is about a question that was given up.
@@ -250,7 +265,6 @@ impl Paper {
             }
             Ask::Shorten { file, size } => Wish::Shorten { file: file.clone(), size: *size },
             Ask::Lengthen { file, size } => Wish::Lengthen { file: file.clone(), size: *size },
-            Ask::LayImage { file, serial, done } => Wish::LayImage { file: file.clone(), serial: *serial, done: *done },
             Ask::Copy { file, range } => Wish::Copy { file: file.clone(), range: range.clone() },
             Ask::Finish => Wish::Finish,
             Ask::Mount => Wish::Mount,
@@ -280,7 +294,6 @@ impl Paper {
             (_, Ask::Write { file, .. }, Wish::Write { file: now, .. })
             | (_, Ask::Shorten { file, .. }, Wish::Shorten { file: now, .. })
             | (_, Ask::Lengthen { file, .. }, Wish::Lengthen { file: now, .. })
-            | (_, Ask::LayImage { file, .. }, Wish::LayImage { file: now, .. })
             | (_, Ask::Copy { file, .. }, Wish::Copy { file: now, .. }) => file.clone_from(now),
             (Answer::Next(_), Ask::List { each, .. }, _) => {
                 let mut entries = self.bytes.get(self.paths[0]..self.length).unwrap_or_default();
@@ -332,10 +345,7 @@ impl Paper {
                 }
             }
             Wish::Shorten { file, size } => storage.shorten(file, *size).await?,
-            Wish::Lengthen { file, size } => storage.lengthen(file, *size).await?,
-            Wish::LayImage { file, serial, done } => {
-                return storage.lay_image(file, *serial, *done).await.map(Answer::Laid);
-            }
+            Wish::Lengthen { file, size } => _ = storage.lengthen(file, *size).await?,
             Wish::MakeFolder => storage.make_folder(path).await?,
             Wish::Delete => storage.delete(path).await?,
             wish @ (Wish::Rename | Wish::Replace) => {
@@ -448,8 +458,9 @@ fn unpack<'a>(entries: &mut &'a [u8]) -> Option<Listed<'a>> {
 }
 
 /// Answers the desks, one question after the other, for as long as it is polled. It borrows the card for each one, so
-/// that whoever has it can look after it in between, and puts the date on what changes. When nobody asked for a while,
-/// the card gets what makes its next start faster.
+/// that whoever has it can look after it in between, and puts the date on what changes. A question that takes long is
+/// done in [pieces](Storage::in_pieces), and the others are answered between them. When nobody asks, what a call left to do
+/// is done, and after a while the card gets what makes its next start faster.
 pub async fn serve<B, L>(lend: impl AsyncFn() -> L, desks: &[&Desk], clock: &dyn Clock) -> !
 where
     B: Blocks,
@@ -457,9 +468,13 @@ where
 {
     /// In milliseconds. A starting point.
     const IDLE: u64 = 2000;
+    /// What others do can make a part start over, so after so many a question is done in one piece. The longest that is
+    /// needed, a folder on a card with clusters of 32 MB, has 4096.
+    const PARTS: u16 = 5000;
 
     let mut turn = 0;
     let mut rests_at = None;
+    let mut has_more = false;
     // Whoever comes after the one that was served last goes first.
     let next = |turn: usize| {
         let mut asking = (0..desks.len()).filter(|at| desks[*at].step.get() == Step::Asked);
@@ -470,6 +485,7 @@ where
             desks.iter().for_each(|desk| desk.server.register(cx.waker()));
             match (next(turn), rests_at) {
                 (Some(_), _) => Poll::Ready(false),
+                (None, _) if has_more => Poll::Ready(false),
                 (None, Some(moment)) => clock.poll_until(cx, moment).map(|()| true),
                 (None, None) => Poll::Pending,
             }
@@ -480,13 +496,20 @@ where
         // desks now counts.
         if let Some(at) = next(turn) {
             storage.set_now(clock.date());
+            storage.in_pieces(desks[at].parts.get() < PARTS);
             desks[at].serve(&mut *storage).await;
+            has_more = storage.has_more();
             turn = at + 1;
             rests_at = Some(clock.now().saturating_add(IDLE));
-        } else if is_idle {
+        } else if has_more {
+            storage.in_pieces(true);
             // Whatever is wrong with the card, the next one who asks is told.
-            let _ = storage.rest().await;
-            rests_at = None;
+            has_more = storage.tidy().await.is_ok() && storage.has_more();
+        } else if is_idle {
+            storage.in_pieces(true);
+            if storage.rest().await != Err(Error::Unfinished) {
+                rests_at = None;
+            }
         }
     }
 }

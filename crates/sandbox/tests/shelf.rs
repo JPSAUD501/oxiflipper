@@ -130,7 +130,7 @@ impl Machine for Fake<'_> {
         let mut memory = vec![0; opening.memory().size()];
         opening.load(&mut memory, 0x2001_0000).await?;
         let mut home = opening.home()?;
-        let may = home.list("/ext/nfc", &mut |_| true).await.is_ok();
+        let may = home.list("/ext/nfc", 0, &mut |_| true).await.is_ok();
         self.log.borrow_mut().push(format!("opens, and reads all: {may}"));
         home.save("it.txt", oxiflipper_kit::Over::Itself, &mut Once(Some(b"it"))).await.expect("it has room");
         let visit = Rc::new(Visit::new(self.shell, Language::English, Turn::Landscape));

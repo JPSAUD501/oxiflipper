@@ -41,7 +41,7 @@ RESIDENT, FIRMWARE = 6 * PAGE, 8 * PAGE
 WRITING, TRYING = 1, 3
 """What the journal says while the firmware is not whole, and until it said that it works."""
 ST = range(0x1FFF_0000, 0x1FFF_7000)
-BLUE, PURPLE, RED = "0000ff", "ff00ff", "ff0000"
+OFF, BLUE, PURPLE, RED = "000000", "0000ff", "ff00ff", "ff0000"
 
 MODE, UPDATE = 0x10F1, 3 << 16
 """The two words beside the clock with which a firmware asks for an update."""

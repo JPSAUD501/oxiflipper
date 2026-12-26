@@ -4,12 +4,13 @@
 
 mod card;
 mod look;
+mod pieces;
 
 use std::{collections::BTreeSet, ops::ControlFlow};
 
 use card::{Image, Ram, run, run_for};
 use look::{Look, View, look};
-use oxiflipper_storage::{Error, Fault, Place, Storage, System};
+use oxiflipper_storage::{Blank, Error, Fault, Place, Storage, System};
 
 type Files = Storage<Ram>;
 
@@ -138,7 +139,6 @@ enum Change {
     Empty,
     SaveNew,
     SaveOver,
-    Reserve,
     Rename,
     MoveLong,
     MoveFolder,
@@ -149,7 +149,7 @@ enum Change {
     Label,
 }
 
-const CHANGES: [Change; 18] = [
+const CHANGES: [Change; 17] = [
     Change::Create,
     Change::CreateLong,
     Change::Append,
@@ -159,7 +159,6 @@ const CHANGES: [Change; 18] = [
     Change::Empty,
     Change::SaveNew,
     Change::SaveOver,
-    Change::Reserve,
     Change::Rename,
     Change::MoveLong,
     Change::MoveFolder,
@@ -209,7 +208,6 @@ impl Change {
             }
             Self::SaveNew => save(files, "empty/another long name for a file.sub", &text(23, 6000)).await,
             Self::SaveOver => save(files, REMOTE, &text(24, 6000)).await,
-            Self::Reserve => files.reserve("dir/a disk.img", 9000).await.map(|_| ()),
             Self::Rename => files.rename("keep.txt", "Keep.TXT").await,
             Self::MoveLong => files.rename(REMOTE, LONG).await,
             Self::MoveFolder => files.rename("dir/uma pasta com nome bem longo", "empty/it").await,
@@ -238,7 +236,6 @@ impl Change {
             Self::Empty => _ = put("/pieces b.bin", vec![]),
             Self::SaveNew => _ = put("/empty/another long name for a file.sub", text(23, 6000)),
             Self::SaveOver => _ = put(REMOTE, text(24, 6000)),
-            Self::Reserve => _ = put("/dir/a disk.img", vec![0; 9000]),
             Self::Rename => rename(view, "/keep.txt", "/Keep.TXT"),
             Self::MoveLong => rename(view, REMOTE, LONG),
             Self::MoveFolder => rename(view, "/dir/uma pasta com nome bem longo", "/empty/it"),
@@ -367,7 +364,7 @@ fn a_file_that_somebody_holds_is_of_nobody_else() {
                 files.read(&mut before, 0, &mut [0; 10]).await.map(|_| ()),
                 files.write(&mut before, 0, b"mine").await.map(|_| ()),
                 files.shorten(&mut before, 0).await,
-                files.lengthen(&mut before, 9000).await,
+                files.lengthen(&mut before, 9000).await.map(|_| ()),
                 files.delete("keep.txt").await,
                 files.rename("keep.txt", "dir/other.txt").await,
                 files.replace("keep.txt", "last.txt").await,
@@ -402,50 +399,6 @@ fn a_file_that_somebody_holds_is_of_nobody_else() {
             files.rest().await.unwrap();
         });
         clean(&ram, name);
-    }
-}
-
-/// On a card that is full of what was there before. Every block that a card of that size would have written is there.
-#[test]
-fn an_image_is_as_a_card_that_was_formatted() {
-    // The last one is so large that it gets exFAT, and lies on it.
-    for (on, sizes) in [(0x2_0000, &[320, 5000, 0x9000][..]), (0x0a00_0000, &[0x0410_0000])] {
-        let mut image = Image::empty(on);
-        image.blocks.extend((0..0x2_0000).map(|number| (number, [0x5a; 512])));
-        let mut files = Storage::new(Ram::new(image));
-        run(files.format("", 1, &mut |_| {})).unwrap();
-        for &blocks in sizes {
-            let made = Ram::new(Image::empty(blocks));
-            let system = run(Storage::new(made.clone()).format("", 7, &mut |_| {})).unwrap();
-            run(async {
-                let mut file = files.create("disk.img").await.unwrap();
-                files.lengthen(&mut file, u64::from(blocks) * 512 + 100).await.unwrap();
-                let mut done = Some(0);
-                while let Some(now) = done {
-                    done = files.lay_image(&mut file, 7, now).await.unwrap();
-                }
-                for (number, block) in made.image().blocks {
-                    let mut found = [0; 512];
-                    files.read(&mut file, u64::from(number) * 512, &mut found).await.unwrap();
-                    assert!(found == block, "{system:?}, block {number}");
-                }
-                if blocks < 0x1_0000 {
-                    let mut bytes = vec![0; blocks as usize * 512];
-                    files.read(&mut file, 0, &mut bytes).await.unwrap();
-                    let filled = bytes.as_chunks().0.iter().copied().enumerate();
-                    let blocks = filled.map(|(number, block)| (number as u32, block)).collect();
-                    let look = look(&Image { blocks, count: made.image().count }).unwrap();
-                    assert!(look.view.is_empty(), "{system:?}");
-                }
-                files.delete("disk.img").await.unwrap();
-            });
-        }
-        let small = run(async {
-            let mut file = files.create("small.img").await?;
-            files.lengthen(&mut file, 319 * 512).await?;
-            files.lay_image(&mut file, 7, 0).await
-        });
-        assert_eq!(small, Err(Error::Unknown));
     }
 }
 
@@ -1391,32 +1344,6 @@ fn a_full_card_loses_nothing() {
 }
 
 #[test]
-fn a_reserved_file_is_in_one_piece_or_is_not_there() {
-    for (name, image) in cards().filter(|(name, _)| *name != "fat32") {
-        let (ram, mut files) = mounted(image);
-        let bytes = text(30, 200_000);
-        let mut kept = 0;
-        while run(save(&mut files, &format!("fill {kept}"), &bytes)).is_ok() {
-            kept += 1;
-        }
-        for number in (0..kept - 1).step_by(2) {
-            run(files.delete(&format!("fill {number}"))).unwrap();
-        }
-        let before = seen(&mut files);
-        let free = run(files.space()).unwrap().free;
-        assert!(free > 300_000, "{name}: {free}");
-        assert_eq!(run(files.reserve("disk.img", 300_000)).err(), Some(Error::Full), "{name}");
-        assert_eq!(apart(&seen(&mut files), &before), "", "{name}");
-
-        run(files.reserve("disk.img", 150_001)).unwrap();
-        run(files.rest()).unwrap();
-        let look = clean(&ram, name);
-        assert!(look.view["/disk.img"] == Some(vec![0; 150_001]), "{name}");
-        assert_eq!(look.pieces["/disk.img"], 1, "{name}");
-    }
-}
-
-#[test]
 fn a_folder_takes_as_many_files_as_it_can() {
     for (name, image) in cards() {
         let (ram, mut files) = mounted(image);
@@ -1465,6 +1392,35 @@ fn formats_a_card_of_any_size() {
 }
 
 #[test]
+fn an_empty_disk_needs_no_more_than_its_blocks() {
+    for (count, system) in [
+        (Blank::LEAST, System::Fat12),
+        (2880, System::Fat12),
+        (64 * 2048, System::Fat16),
+        (2048 * 2048, System::Fat16),
+        (4095 * 2048, System::Fat32),
+    ] {
+        let blank = Blank::new(count, "Flipper", 0x1234_5678).unwrap();
+        let ram = Ram::new(Image::empty(count));
+        let mut files = Storage::new(ram.clone());
+        for (block, bytes) in blank.blocks() {
+            assert_eq!(run(files.mount()), Err(Error::Unknown), "{count}: it counts before block {block}");
+            ram.0.borrow_mut().image.blocks.insert(block, bytes);
+        }
+        assert_eq!(run(files.mount()), Ok(system), "{count}");
+        assert_eq!(run(files.label()).unwrap().to_string(), "FLIPPER");
+        clean(&ram, "new");
+        let kept = text(1, 20_000);
+        run(files.make_folder("dir")).unwrap();
+        run(save(&mut files, "dir/日本語.txt", &kept)).unwrap();
+        run(files.rest()).unwrap();
+        assert_eq!(clean(&ram, "used").view["/dir/日本語.txt"], Some(kept), "{count}");
+    }
+    assert_eq!(Blank::new(Blank::LEAST - 1, "", 1), Err(Error::Unknown));
+    assert_eq!(Blank::new(64_000 * 2048, "", 1), Err(Error::Unknown));
+}
+
+#[test]
 fn a_format_does_not_go_on_with_another_card() {
     let ram = Ram::new(Image::load(CARDS[1].1));
     let mut files = Storage::new(ram.clone());
@@ -1485,11 +1441,11 @@ fn a_format_goes_on_whoever_looks_at_the_card_meanwhile() {
         let mut format = run(files.start_format("", 1)).unwrap();
         let mut pieces = 0;
         loop {
-            assert_eq!(run(files.stat("")), Err(Error::Gone));
-            assert_eq!(run(files.space()), Err(Error::Gone));
-            assert_eq!(run(files.make_folder("dir")), Err(Error::Gone));
-            assert_eq!(run(files.delete("keep.txt")), Err(Error::Gone));
-            assert_eq!(run(files.rest()), Err(Error::Gone));
+            assert_eq!(run(files.stat("")), Err(Error::InUse));
+            assert_eq!(run(files.space()), Err(Error::InUse));
+            assert_eq!(run(files.make_folder("dir")), Err(Error::InUse));
+            assert_eq!(run(files.delete("keep.txt")), Err(Error::InUse));
+            assert_eq!(run(files.rest()), Err(Error::InUse));
             pieces += 1;
             if run(files.go_on_formatting(&mut format)).unwrap().1.is_some() {
                 break;

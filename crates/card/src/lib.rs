@@ -5,7 +5,8 @@
 //!
 //! [`Keeper::files`] gives the whole [`Storage`] until it is dropped, so a turn is for one call or a few, and not for as
 //! long as a file is used: a [`File`](oxiflipper_storage::File) stays good from one turn to the next, and so many can be
-//! open. Only a [`Save`](oxiflipper_storage::Save) keeps its turn until it is finished.
+//! open. A [`Save`](oxiflipper_storage::Save) keeps its turn until it is finished, and so does [`Keeper::measure`]. A
+//! format does not: whoever asks meanwhile hears [`Error::InUse`].
 //!
 //! [`Keeper::hold`] gives one file for longer than a turn. While somebody has it, everybody else hears that it is
 //! [in use](Error::InUse), whichever way they get to the files.
@@ -15,10 +16,15 @@
 //! When that turn ends, the card is mounted again.
 //!
 //! Any call can be dropped. What it left halfway is put right by the next one, or by [`Keeper::run`] when there is none.
+//!
+//! A card that comes can have [drafts](oxiflipper_storage::is_draft) from before it was pulled out or the power went. Those
+//! in the root go before anybody has the files, so none of them is being written. Those of the apps go after that, one app
+//! at a time and only while no app is open: one that is can go on with its own.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod drafts;
 mod held;
 mod news;
 mod speed;
@@ -35,7 +41,7 @@ use embassy_sync::{
     watch::Watch,
 };
 use oxiflipper_storage::{
-    Error, Stamp, Storage, System,
+    Error, Place, Stamp, Storage, System,
     sd::{Card, Identity, Slot},
 };
 use oxiflipper_turns::{Rest, Turn, Turns};
@@ -56,6 +62,8 @@ pub trait Outside {
     /// The date that files get.
     fn date(&self) -> Stamp;
     async fn wait(&self, millis: u32);
+    /// Whether an app is open. It says so before the app writes anything, and until it can write no more.
+    fn has_open_app(&self) -> bool;
 }
 
 /// All that is known of the card. [`Seen`] is what most have to know of it.
@@ -119,8 +127,10 @@ pub struct Keeper<M: RawMutex, S, O> {
 
 struct Part<S> {
     storage: Storage<Card<S>>,
-    /// The file of a measurement that did not end, which is still on the card.
-    test_file: Option<&'static str>,
+    /// The file of a measurement that did not end is still on the card.
+    has_test_file: bool,
+    /// The next app whose drafts of before go.
+    apps: Option<Place>,
 }
 
 impl<S> Rest for Part<S> {
@@ -157,7 +167,7 @@ impl<M: RawMutex, S> Drop for Files<'_, M, S> {
 impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     pub fn new(slot: S, outside: O) -> Self {
         Self {
-            part: Turns::new(Part { storage: Storage::new(Card::new(slot)), test_file: None }),
+            part: Turns::new(Part { storage: Storage::new(Card::new(slot)), has_test_file: false, apps: None }),
             outside,
             state: Watch::new(),
             work: Signal::new(),
@@ -193,16 +203,29 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
 
     fn lend<'k>(&'k self, mut part: Turn<'k, M, Part<S>>) -> Files<'k, M, S> {
         part.storage.set_now(self.outside.date());
+        part.storage.in_pieces(false);
         if self.hold.lock(|hold| hold.is_over()) {
             part.storage.let_go();
         }
         Files { part, work: &self.work }
     }
 
+    /// As [`Keeper::files`], and it waits for a format to end, which others only hear of.
+    async fn files_after_a_format(&self) -> Files<'_, M, S> {
+        loop {
+            let files = self.files().await;
+            if self.state() != State::Formatting {
+                return files;
+            }
+            drop(files);
+            self.outside.wait(BOUNCE).await;
+        }
+    }
+
     /// Lets go of the card, for the person to take it out, or for the device to turn off. It waits for whoever has the
     /// files. When this gives an error, the card is let go of too.
     pub async fn release(&self) -> Result<(), Error> {
-        let mut files = self.files().await;
+        let mut files = self.files_after_a_format().await;
         if self.state() == State::Empty {
             return Err(Error::Gone);
         }
@@ -213,7 +236,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
 
     /// Prepares a card that was released, or that could not be read.
     pub async fn use_again(&self) -> Result<System, Error> {
-        let mut files = self.files().await;
+        let mut files = self.files_after_a_format().await;
         if let (State::Ready { system, .. }, Some(_)) = (self.state(), files.system()) {
             return Ok(system);
         }
@@ -221,30 +244,51 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         self.mount(&mut files.part).await
     }
 
-    /// Deletes everything on the card, and makes it ready for files. `progress` gets how much is done, up to 100. It is
-    /// refused while somebody [holds](Self::hold) a file.
+    /// Deletes everything on the card, and makes it ready for files. `progress` gets how much is done, up to 100. It takes
+    /// a turn for each piece. When it is dropped, the card is mounted again, with what is left on it. It is refused while
+    /// somebody [holds](Self::hold) a file.
     pub async fn format(&self, progress: &mut dyn FnMut(u8)) -> Result<System, Error> {
-        let mut files = self.files().await;
+        let mut files = self.files_after_a_format().await;
         if files.is_held() {
             return Err(Error::InUse);
         }
         self.begin(State::Formatting)?;
+        let _begun = Begun(self);
         // Two cards should not get the same one, and hardly can: it is made of the day and the microsecond.
         let date = self.outside.date();
         let day = u32::from(date.year) << 9 | u32::from(date.month) << 5 | u32::from(date.day);
         let serial = day.rotate_right(16) ^ self.outside.now();
-        let result = files.format(LABEL, serial, progress).await;
-        self.conclude(self.outcome(&mut files, result));
+        let mut result = files.start_format(LABEL, serial).await.map(|format| (format, None));
+        while let Ok((format, None)) = &mut result {
+            drop(files);
+            files = self.files().await;
+            files.in_pieces(true);
+            match files.go_on_formatting(format).await {
+                Ok((percent, system)) => {
+                    progress(percent);
+                    if let Ok((_, done)) = &mut result {
+                        *done = system;
+                    }
+                }
+                Err(error) => result = Err(error),
+            }
+        }
+        let result = result.and_then(|(_, system)| system.ok_or(Error::Gone));
+        match self.state() {
+            State::Formatting => self.say(self.outcome(&mut files, result)),
+            // It is out, or it was and is prepared again.
+            _ => return result.or(Err(Error::Gone)),
+        }
         result
     }
 
     /// Measures how fast files are written and read, in pieces of each of the [`SIZES`]. `each` gets one after the other.
-    /// It takes a name that nothing on the card has, and nothing of it stays, unless the card is pulled out meanwhile.
-    /// Whoever asks lends the `piece`, whatever is in it.
+    /// Nothing of it stays. When the card is pulled out meanwhile, it goes when it comes again. Whoever asks lends the
+    /// `piece`, whatever is in it.
     pub async fn measure(&self, piece: &mut Piece, each: &mut dyn FnMut(Speed)) -> Result<(), Error> {
-        let files = &mut self.files().await;
-        let Part { storage, test_file } = &mut *files.part;
-        speed::measure(storage, test_file, piece, &|| self.outside.now(), each).await
+        let files = &mut self.files_after_a_format().await;
+        let Part { storage, has_test_file, .. } = &mut *files.part;
+        speed::measure(storage, has_test_file, piece, &|| self.outside.now(), each).await
     }
 
     /// Notices the cards that go in and out, and looks after the one that is there. Nothing works without it.
@@ -299,8 +343,11 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
 
     async fn look_after_the_card(&self) -> ! {
         let mut was_used = false;
+        let mut has_more = false;
         loop {
-            let is_idle = if was_used {
+            let is_idle = if has_more {
+                true
+            } else if was_used {
                 matches!(select(self.work.wait(), self.outside.wait(IDLE)).await, Either::Second(()))
             } else {
                 self.work.wait().await;
@@ -309,17 +356,37 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
             // Not as files, or it would give itself work.
             let part = &mut self.part.take().await;
             part.storage.set_now(self.outside.date());
+            part.storage.in_pieces(false);
+            has_more = false;
             // Whatever is wrong with the card, the next one who asks is told.
             match (self.state(), part.storage.system()) {
-                (State::Empty | State::Released, Some(_)) => _ = part.storage.unmount().await,
-                (State::Starting | State::Formatting, _) | (State::Ready { .. }, None) => {
+                // Also when it was pulled out in the middle of a format.
+                (State::Empty | State::Released, _) => _ = part.storage.unmount().await,
+                (State::Starting, _) | (State::Ready { .. }, None) => {
                     self.say(State::Starting);
-                    _ = self.mount(part).await;
+                    has_more = self.mount(part).await.is_ok();
                 }
-                (State::Ready { .. }, Some(_)) if let Some(name) = part.test_file.take() => {
-                    _ = part.storage.delete(name).await;
+                (State::Ready { .. }, Some(_)) if part.has_test_file => {
+                    part.has_test_file = false;
+                    _ = part.storage.delete(speed::NAME).await;
                 }
-                (State::Ready { .. }, Some(_)) if is_idle => _ = part.storage.rest().await,
+                (State::Ready { .. }, Some(_))
+                    if let Some(place) = part.apps
+                        && !self.outside.has_open_app() =>
+                {
+                    part.storage.in_pieces(true);
+                    match drafts::clear_app(&mut part.storage, place).await {
+                        Ok(next) => part.apps = next,
+                        Err(Error::Unfinished) => {}
+                        Err(_) => part.apps = None,
+                    }
+                    (has_more, was_used) = (part.apps.is_some(), true);
+                    continue;
+                }
+                (State::Ready { .. }, Some(_)) if is_idle => {
+                    part.storage.in_pieces(true);
+                    has_more = part.storage.rest().await == Err(Error::Unfinished);
+                }
                 _ => {}
             }
             was_used = !is_idle && matches!(self.state(), State::Ready { .. });
@@ -336,7 +403,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 
     async fn mount(&self, part: &mut Part<S>) -> Result<System, Error> {
-        part.test_file = None;
+        (part.has_test_file, part.apps) = (false, None);
         let mut result = part.storage.mount().await;
         for _ in 1..TRIES {
             // Trying again finds no file system where there is none.
@@ -346,6 +413,11 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
             }
             self.outside.wait(PAUSE).await;
             result = part.storage.mount().await;
+        }
+        if result.is_ok() {
+            // A card that no longer takes a write is still good to read from.
+            _ = drafts::clear(&mut part.storage, "").await;
+            part.apps = Some(Place::START);
         }
         self.conclude(self.outcome(&mut part.storage, result));
         result
@@ -375,5 +447,16 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
             *now = Some(state);
             is_new
         });
+    }
+}
+
+/// A format that goes on. Whoever drops it leaves a card to be looked at.
+struct Begun<'k, M: RawMutex, S: Slot, O: Outside>(&'k Keeper<M, S, O>);
+
+impl<M: RawMutex, S: Slot, O: Outside> Drop for Begun<'_, M, S, O> {
+    fn drop(&mut self) {
+        if self.0.state() == State::Formatting {
+            self.0.notice(true);
+        }
     }
 }

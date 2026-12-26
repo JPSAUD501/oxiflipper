@@ -145,7 +145,7 @@ macro_rules! numbers {
     )+};
 }
 
-numbers!(u8 u16 u32 i16 i32);
+numbers!(u8 u16 u32 u64 i16 i32);
 
 impl Crosses<'_> for bool {
     fn write(&self, to: &mut Writer<'_>) {

@@ -105,7 +105,7 @@ mod tests {
 
     use std::vec::Vec;
 
-    use oxiflipper_kit::{Entry, Over};
+    use oxiflipper_kit::{Entry, Over, Space};
 
     use super::*;
 
@@ -138,7 +138,7 @@ mod tests {
         fn add(&mut self, _: &str, _: &[u8]) -> Result<(), Trouble> {
             Err(Trouble::Gone)
         }
-        fn make(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+        fn lengthen(&mut self, _: &str, _: u32) -> Result<u32, Trouble> {
             Err(Trouble::Gone)
         }
         fn replace(&mut self, _: &str, _: &str) -> Result<(), Trouble> {
@@ -148,6 +148,15 @@ mod tests {
             Err(Trouble::Gone)
         }
         fn delete(&mut self, _: &str) -> Result<(), Trouble> {
+            Err(Trouble::Gone)
+        }
+        fn shorten(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+            Err(Trouble::Gone)
+        }
+        fn make_folder(&mut self, _: &str) -> Result<(), Trouble> {
+            Err(Trouble::Gone)
+        }
+        fn space(&mut self) -> Result<Space, Trouble> {
             Err(Trouble::Gone)
         }
     }

@@ -23,7 +23,7 @@ use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
 use oxiflipper_design::{HOLD, Key as Button, Text, Turn};
-use oxiflipper_kit::{Battery, Hours, Language, Order, Units, bluetooth::Name};
+use oxiflipper_kit::{Battery, Hours, Language, Naming, Order, Units, bluetooth::Name};
 use oxiflipper_parts::{identity::Panel, light::ADDRESS};
 use oxiflipper_ports::{
     Clock, Files, Path,
@@ -190,6 +190,7 @@ async fn begin(parts: Parts) {
             order: Order::DayMonthYear,
             units: Units::Metric,
             name: Name::new("Flipper"),
+            naming: Naming::default(),
         },
         battery: &|| Battery { percent: Some(80), is_charging: false },
         did: &|_| _ = DEEDS.fetch_add(1, Relaxed),

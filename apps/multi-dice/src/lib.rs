@@ -282,7 +282,7 @@ const UNSAVED: &[Step] = &[RIGHT, RIGHT, OK, OK, OK, RIGHT, BACK, DOWN, DOWN, DO
 mod tests {
     use super::*;
     use oxiflipper_design::{Fit, Frame, Moment, Turn};
-    use oxiflipper_kit::{Battery, Hours, NoHardware, Random, Units};
+    use oxiflipper_kit::{Battery, Hours, Naming, NoHardware, Random, Units};
     use oxiflipper_stage::{CLOCK, Silence, Slot, Still};
 
     /// Chance decides which of the words there are, so no picture of a scene shows that all of them fit.
@@ -298,6 +298,7 @@ mod tests {
             turn,
             clock: CLOCK,
             battery: Battery::default(),
+            naming: Naming::default(),
             random: &mut random,
             files: &mut slot,
             sound: &mut Silence,
