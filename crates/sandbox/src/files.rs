@@ -98,7 +98,7 @@ impl<'c> Home<'c> {
             let rest = name.strip_prefix(TOP).ok_or(Trouble::BadName)?;
             let inner = if rest.is_empty() { rest } else { rest.strip_prefix('/').ok_or(Trouble::BadName)? };
             whole.write_str(inner).map_err(|_| Trouble::BadName)?;
-            let path = Folder::CARD.path(whole.as_str()).map_err(trouble)?;
+            let path = on_card(whole)?;
             let is_own = self.is_own(path.rest());
             return if is_own || self.rights.has(right) { Ok(path) } else { Err(Trouble::NotAllowed) };
         }
@@ -106,7 +106,7 @@ impl<'c> Home<'c> {
         // It has to be a path by itself. Behind the folder, one that starts with a `/` would only look like it.
         Folder::CARD.path(name).map_err(trouble)?;
         write!(whole, "{}{between}{name}", self.folder.as_str()).map_err(|_| Trouble::BadName)?;
-        Folder::CARD.path(whole.as_str()).map_err(trouble)
+        on_card(whole)
     }
 
     /// Whether this is the folder of the app, or something in it.
@@ -122,7 +122,7 @@ impl<'c> Home<'c> {
             *whole = Line::default();
             let path = name.strip_prefix(TOP).and_then(|name| name.strip_prefix('/')).ok_or(Trouble::BadName)?;
             whole.write_str(path).map_err(|_| Trouble::BadName)?;
-            return Folder::CARD.path(whole.as_str()).map_err(trouble);
+            return on_card(whole);
         }
         self.place(name, Right::AllFiles, whole)
     }
@@ -266,6 +266,26 @@ impl Files for Home<'_> {
         let place = self.place_to_change(name, &mut whole)?;
         self.card.delete(place).await.map_err(trouble)
     }
+}
+
+/// A place on the card, unless there are keys of the person's phones and computers. No right opens those.
+fn on_card(path: &Line) -> Result<Path<'_>, Trouble> {
+    let path = Folder::CARD.path(path.as_str()).map_err(trouble)?;
+    if has_pairings(path.rest()) { Err(Trouble::NotAllowed) } else { Ok(path) }
+}
+
+/// Whether this is a file of pairings, as Momentum and we name them, or in the folder of the system. FAT gives each file a
+/// short name too, such as `BT_HID~1.KEY`.
+fn has_pairings(path: &str) -> bool {
+    let begins = |name: &str, with: &str| name.get(..with.len()).is_some_and(|start| start.eq_ignore_ascii_case(with));
+    let ends = |name: &str, with: &str| {
+        name.len().checked_sub(with.len()).and_then(|at| name.get(at..)).is_some_and(|end| end.eq_ignore_ascii_case(with))
+    };
+    let top = path.split('/').next().unwrap_or_default();
+    let name = path.rsplit('/').next().unwrap_or_default().trim_start_matches('.');
+    let is_short = name.contains('~') && (ends(name, ".key") || ends(name, ".bad"));
+    let is_keys = ends(name, ".keys") || ends(name, ".keys.bad") || is_short;
+    top.eq_ignore_ascii_case(".int") || begins(top, "int~") || begins(name, "bt") && is_keys
 }
 
 fn trouble(error: Error) -> Trouble {

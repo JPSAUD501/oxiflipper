@@ -23,8 +23,9 @@ pub struct Joiner {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Joined<'j> {
-    Whole(u8, &'j [u8]),
+pub enum Joined {
+    /// This was the last piece, and [`Joiner::whole`] has all of it.
+    Whole(u8),
     /// More of it is to come.
     Piece,
     /// Its start is missing, or it is too long.
@@ -61,7 +62,7 @@ impl Joiner {
         Self { bytes: [0; Layout::LONGEST_VALUE], length: 0, channel: None }
     }
 
-    pub fn add(&mut self, head: Head, piece: &[u8]) -> Joined<'_> {
+    pub fn add(&mut self, head: Head, piece: &[u8]) -> Joined {
         if head.starts {
             (self.channel, self.length) = (Some(head.channel), 0);
         }
@@ -77,7 +78,12 @@ impl Joiner {
             return Joined::Piece;
         }
         self.channel = None;
-        Joined::Whole(head.channel, self.bytes.get(..end).unwrap_or_default())
+        Joined::Whole(head.channel)
+    }
+
+    /// The packet after [`Joined::Whole`], until something is added.
+    pub fn whole(&self) -> &[u8] {
+        self.bytes.get(..self.length).unwrap_or_default()
     }
 }
 

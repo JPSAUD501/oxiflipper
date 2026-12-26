@@ -28,6 +28,7 @@ embassy-time = { workspace = true, features = ["defmt", "tick-hz-32_768"] }
 embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
+oxiflipper-app-bluetooth.workspace = true
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
@@ -37,6 +38,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-parts.workspace = true
@@ -65,7 +67,6 @@ oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
-oxiflipper-kit.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-slix = { path = "../protocols/slix" }
 oxiflipper-st25tb = { path = "../protocols/st25tb" }

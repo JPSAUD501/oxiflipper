@@ -24,7 +24,7 @@ use embassy_sync::{
     watch::{Receiver, Watch},
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use oxiflipper_bluetooth::{Beacon, RootKeys, serial};
+use oxiflipper_bluetooth::{Beacon, Characteristic, RootKeys, serial};
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_second_core::{
     Code, Device, Found, Head, Host, Kind, Layout, News, Refusal, Role, Test, Unfit, Why, system::SystemEvent,
@@ -142,6 +142,8 @@ pub struct Bluetooth {
     /// Somebody took bytes out of `from_phone`. More may have come since.
     was_read: Signal<Raw, ()>,
     to_phone: Pipe<Raw, TO_PHONE>,
+    /// A value of an app is out of `to_phone`.
+    was_taken: Signal<Raw, ()>,
     reports: Channel<Raw, Report, 1>,
     /// Whether the last of them is on its way.
     reported: Signal<Raw, bool>,
@@ -174,6 +176,7 @@ impl Bluetooth {
             from_phone: Pipe::new(),
             was_read: Signal::new(),
             to_phone: Pipe::new(),
+            was_taken: Signal::new(),
             reports: Channel::new(),
             reported: Signal::new(),
             lamps: Signal::new(),
@@ -285,10 +288,20 @@ impl Bluetooth {
         self.layout.lock(|room| room.borrow_mut().clone_from(layout));
     }
 
+    /// What was [set](Bluetooth::set_layout) for this channel.
+    pub fn part(&self, channel: u8) -> Option<Characteristic> {
+        self.layout.lock(|layout| layout.borrow().part(channel).copied())
+    }
+
     /// The value of a channel of [`Role::Own`] from now on, whoever is there. False when there is no room for it yet.
     pub fn try_set(&self, channel: u8, value: &[u8]) -> bool {
         let head = Head { channel, length: value.len() as u16, starts: true, goes_on: false };
         put(&self.to_phone, head, value)
+    }
+
+    /// Something left since [`Bluetooth::try_set`] had no room.
+    pub fn poll_room(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.was_taken.poll_wait(cx)
     }
 
     /// A piece of what the other device wrote to an app. What it wrote just before it left is still here after that.
@@ -625,6 +638,7 @@ impl Driver {
                 Either::Second(Either4::Third(out)) => match out {
                     Out::Message(length) => _ = host.send(message.get(..length).unwrap_or(&[])),
                     Out::Value(Head { channel, length, .. }) => {
+                        bluetooth.was_taken.signal(());
                         if !host.set(channel, message.get(..length.into()).unwrap_or(&[])) {
                             bluetooth.lose(channel);
                         }

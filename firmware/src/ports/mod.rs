@@ -2,6 +2,7 @@
 
 //! What a job may ask of the device, over the drivers. Each file is one port of `crates/ports`.
 
+pub mod app_bluetooth;
 pub mod battery;
 pub mod beacons;
 pub mod cipher;

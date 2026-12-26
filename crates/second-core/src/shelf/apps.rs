@@ -146,6 +146,10 @@ impl Shelf<'_> {
     #[inline(never)]
     fn empty_app(&self, folder: &AppFolder) -> Result<(), Unkept> {
         let nothing = RootKeys { encryption: [0; 16], identity: [0; 16] };
+        // An app may ask for this again and again, and each time would wear the flash.
+        if records(self.store).any(|record| record.folder == *folder && record.count == 0) {
+            return Ok(());
+        }
         self.put_app_first(folder, nothing, &[], &mut [0; Self::LONGEST_APPS])
     }
 

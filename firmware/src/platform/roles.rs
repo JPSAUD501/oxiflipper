@@ -184,7 +184,7 @@ impl Roles {
 
     /// Ready when [`Roles::silent`] is another than `known`.
     pub fn poll_silent(&self, cx: &mut Context<'_>, of: BeaconOf, known: Option<Silent>) -> Poll<Option<Silent>> {
-        self.wait(cx);
+        self.wake_me(cx);
         let silent = self.silent(of);
         if silent == known { Poll::Pending } else { Poll::Ready(silent) }
     }
@@ -237,7 +237,7 @@ impl Roles {
     /// It is called again with the same until it is ready. Whoever stops to do so finds it done all the same, once it
     /// has begun.
     pub fn poll_forget(&self, cx: &mut Context<'_>, which: Which) -> Poll<Result<(), LinkTrouble>> {
-        self.wait(cx);
+        self.wake_me(cx);
         self.look(|now| match now.errand {
             Errand::Done(done, result) if done == which => {
                 now.errand = Errand::Nothing;
@@ -284,7 +284,8 @@ impl Roles {
         result
     }
 
-    fn wait(&self, cx: &Context<'_>) {
+    /// Once something here is another way than now, also the [`State`].
+    pub fn wake_me(&self, cx: &Context<'_>) {
         self.waiting.lock(|waiting| waiting.borrow_mut().register(cx.waker()));
     }
 
@@ -310,7 +311,7 @@ impl Hold<'_> {
 
     /// Ready when it is another one than `known`.
     pub fn poll_standing(&self, cx: &mut Context<'_>, known: Standing) -> Poll<Standing> {
-        self.roles.wait(cx);
+        self.roles.wake_me(cx);
         let standing = self.standing();
         if standing == known { Poll::Pending } else { Poll::Ready(standing) }
     }

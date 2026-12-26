@@ -112,7 +112,7 @@ fn joined(joiner: &mut Joiner, news: Option<News<'_>>) -> Option<(u8, Vec<u8>)> 
     let head = Head { channel, length: bytes.len() as u16, starts, goes_on };
     assert_eq!(Head::read(head.bytes()), head);
     match joiner.add(head, bytes) {
-        Joined::Whole(channel, bytes) => Some((channel, bytes.to_vec())),
+        Joined::Whole(channel) => Some((channel, joiner.whole().to_vec())),
         Joined::Piece => None,
         Joined::Broken(channel) => Some((channel, b"broken".to_vec())),
     }
