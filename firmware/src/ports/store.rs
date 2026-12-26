@@ -227,6 +227,11 @@ impl Store {
         self.until(limit, || self.clearing.get() != Clearing::Asked).await && self.clearing.get() == Clearing::No
     }
 
+    /// How many bytes there are for more, without what still waits to be written.
+    pub async fn free(&self) -> usize {
+        kept::Store::open(&KeptPages).free(&KeptPages).await
+    }
+
     async fn until(&self, limit: Duration, is_over: impl Fn() -> bool) -> bool {
         let over = poll_fn(|cx| {
             if is_over() {

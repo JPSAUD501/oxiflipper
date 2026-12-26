@@ -41,11 +41,7 @@ impl From<Error> for Fault {
 /// All that it knows about the battery, together with what the charger just said.
 pub async fn read(bus: &Bus, charger: State) -> Result<Reading, Error> {
     const WHAT: [u8; 10] = [CHARGE, HEALTH, VOLTAGE, CURRENT, TEMPERATURE, LEFT, FITS, UNTIL_EMPTY, UNTIL_FULL, FLAGS];
-    let mut words = [0; WHAT.len()];
-    // In one place, because each place that waits for the bus takes 300 bytes.
-    for (to, register) in words.iter_mut().zip(WHAT) {
-        *to = word(bus, register).await?;
-    }
+    let words = words(bus, WHAT).await?;
     let [level, health, millivolts, current, temperature, left, fits, until_empty, until_full, flags] = words;
     let milliamperes = current.cast_signed();
     Ok(Reading {
@@ -60,6 +56,16 @@ pub async fn read(bus: &Bus, charger: State) -> Result<Reading, Error> {
         is_empty: Flags(flags).is_empty(),
         charger,
     })
+}
+
+/// What these registers have.
+pub async fn words<const COUNT: usize>(bus: &Bus, registers: [u8; COUNT]) -> Result<[u16; COUNT], Error> {
+    let mut words = [0; COUNT];
+    // In one place, because each place that waits for the bus takes 300 bytes.
+    for (to, register) in words.iter_mut().zip(registers) {
+        *to = word(bus, register).await?;
+    }
+    Ok(words)
 }
 
 /// Makes sure that it knows the battery. It nearly always does, because it stays on with the device off.

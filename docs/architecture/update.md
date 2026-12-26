@@ -8,9 +8,9 @@ How a firmware takes the place of another one, and what the device does when tha
 | --- | --- | --- |
 | 0 to 5, 24 KB | The **resident part**. It runs first, every time, and starts the firmware, the updater of the card or the recovery | Only an installation that comes from another firmware |
 | 6 and 7 | The **journal**: what was being done to the firmware | The resident part and the updater |
-| 8 to 205, 792 KB | The firmware | The updater |
-| 206 to 210, 20 KB | The letters and icons that the person chose | Nobody yet |
-| 211 to 214, 16 KB | The [store](#the-store), with what has to outlive a restart and an update | The firmware, and no update of ours |
+| 8 to 203, 784 KB | The firmware | The updater |
+| 204 to 208, 20 KB | The letters and icons that the person chose | Nobody yet |
+| 209 to 214, 24 KB | The [store](#the-store), with what has to outlive a restart and an update | The firmware, and no update of ours |
 | 215 and up | ST's radio stack, and what ST keeps there | Nobody here |
 
 **The resident part is why an update cannot leave the device without a way on.** Momentum's firmware fills all of its 860 KB and writes over itself from RAM, so a loss of power on the way leaves nothing that starts, and a computer has to help. Ours costs 32 KB, and as long as it is there the device goes on by itself. An update of ours never erases it, so what is wrong in it stays wrong until somebody installs all of the flash. That is the reason to keep it small and to put nothing in it that can wait.
@@ -28,11 +28,11 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 **It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not.
 
-**It stops both radio chips before anything else.** A restart of the processor does not reach them, so one that was sending when a firmware hung goes on with that (**Read** in the wiring, not seen on a device). It tells them over plain pins, in 0.5 KB, and the updater does the same, because another firmware can have started it.
+**It stops both radio chips before anything else.** A restart of the processor does not reach them, so one that was sending when a firmware hung goes on with that (**Read** in the wiring, not seen on a device). It tells them over plain pins, in 0.5 KB, and the updater does the same, because another firmware can have started it. A start gets 3 to 4 ms longer by it, or 28 to 45 with a CC1101 that never says that it is ready, by the instructions that ran in the emulator and what the manual of the core says of each.
 
 ## The store
 
-**The settings are in the flash and not on the card,** because the lock, the alarms and the pairings have to be there without one. [`oxiflipper-kept`](../../crates/kept/src/lib.rs) keeps small values there, each under its name, and says how they lie in the pages. [`store.rs`](../../firmware/src/ports/store.rs) of the firmware is the way there for everything else, and [its table](../../firmware/src/ports/store/table.rs) has a line for each value. The firmware starts it, and nobody keeps anything there yet but an example, in the emulator.
+**The settings are in the flash and not on the card,** because the lock, the alarms and the pairings have to be there without one. [`oxiflipper-kept`](../../crates/kept/src/lib.rs) keeps small values there, each under its name, and says how they lie in the pages. [`store.rs`](../../firmware/src/ports/store.rs) of the firmware is the way there for everything else, and [its table](../../firmware/src/ports/store/table.rs) has a line for each value. The firmware starts it, and nobody keeps anything there yet but the examples, in the emulator.
 
 - **The store and the theme have the last pages that are ours,** and [`Page`](../../crates/rescue/src/flash.rs) has their numbers. A place right behind the firmware would move with each build, and a larger one would write over it.
 - **An update writes only the pages that its package has.** So the store stays as long as no firmware of ours has any of these pages, and one that would does not link: `memory.x` ends the firmware before them. The updater refuses a package that says it is ours and reaches them.
@@ -41,6 +41,20 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 - **A value that cannot be used is left out alone.** The log says which one, that area starts as if the person had never set anything there, and the others are as they were. Only the lock does not take a value that is damaged or missing for none: then [nothing opens the device](../design/shell.md). Every store gets its value first, so only an empty store has no lock.
 - **Another firmware takes them.** Momentum fills all of its 860 KB, and whoever comes back from it finds an empty store, or one from before if its pages were not written. Then the copy of the settings on the card is what brings them back.
 - **What lies there is not locked.** The passcode, the pairings of phones and the secrets of paired programs are there as plain bytes. Whoever opens the device, or reads its flash over the pins for debugging or with ST's bootloader, has all of them. The lock keeps out someone who picks the device up, and not someone who takes it to a computer.
+
+## What a card brings
+
+[`crates/choices`](../../crates/choices/src/lib.rs) stands between the shell, the store and the card, and [`settings.rs`](../../firmware/src/platform/settings.rs) reads each card with it.
+
+- **The settings of Momentum are taken over once.** What a person chose there counts here, and a number that is no choice here becomes the closest one. A setting that is as on a new Momentum was no choice, and neither is one here that is as on a new device. What was chosen here stays. The files stay as they are, for the day when the person goes back.
+- **That it was done is in the same text as the settings,** so a lost battery cannot leave one without the other. After that no card is asked again, whoever had it. After a reset of the settings the mark has to be there too, or the next start would bring the old ones back. Whoever clears the store writes it.
+- **A restore counts more than what was chosen here,** because the person asked for it. But an update puts the same files back each time, so what was taken over before is known by its sum and not taken again.
+- **Two files are of both firmwares,** the options of BadUSB and the name of the remote, because a person can use both. The side that changed since they were the same counts, and when both did, the one here. A layout that is not on the card is the usual one, as in Momentum.
+- **Anybody can write a file,** so a setting that only the person may change is not taken from one. The device asks them, once for all of them, and a restart in between does not lose the question. A locked device takes nothing at all until it is open.
+- **A file that is damaged gets another name beside its own,** `.old1` to `.old9`, and the person hears of it. One of another kind or version may be right for another firmware, so it stays, and only the log says so.
+- **Files under the names of older firmwares get those of today,** also from Xtreme and Unleashed. When both are there, the old one stays where it is.
+
+What this build has no setting for is left out and not asked for again. The two screens, for the question and for a damaged file, are not here yet.
 
 ## The updater
 
@@ -124,6 +138,6 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 ## How it is tested
 
 - **On the computer,** against a pretend chip and a pretend card. The power goes at every write and at every erase, with the piece untouched, torn or weak, and after each the device has to start something. The packages of the tests were made by Momentum's scripts and by ours.
-- **In the emulator,** [`run.py`](../../scripts/update-test/run.py) goes through whole updates with the battery taken out on the way, through the recovery with its keys and its light, and to a release of Momentum and back. [Another one](../../scripts/store-test/run.py) takes the battery out while the store is written, and puts torn pieces in it. [`lock-test`](../../scripts/lock-test/run.py) does both to the lock, between wrong passcodes and while everything is deleted.
+- **In the emulator,** [`run.py`](../../scripts/update-test/run.py) goes through whole updates with the battery taken out on the way, through the recovery with its keys and its light, and to a release of Momentum and back. It hears what both programs tell the radio chips before anything else, bit by bit, with a CC1101 that answers and with one that never does. A step that fails says what it waited for, what the light did meanwhile, and where the firmware stopped. [Another one](../../scripts/store-test/run.py) takes the battery out while the store is written, and puts torn pieces in it. [`lock-test`](../../scripts/lock-test/run.py) does both to the lock, between wrong passcodes and while everything is deleted.
 
-**What the emulator cannot say:** it takes a write whole or not at all, so a torn piece is only there where a test puts one, and the error that comes with it is as the manual says and not as a chip did it. Its models of the radio chips hear SPI1 and not plain pins, so nobody has seen them stop. It does not look for an empty flash, so what the chip does then was not seen. ST's bootloader is only a place where it stops. It says nothing of how long a flash takes to erase, and nothing of a real card. Assumed until a device says so are the wait of 20 ms for the keys, and that the words beside the clock can be read before the slow crystal runs.
+**What the emulator cannot say:** it takes a write whole or not at all, so a torn piece is only there where a test puts one, and the error that comes with it is as the manual says and not as a chip did it. Its radio chips sleep after what they were told, but none was sending, and the way that they hear plain pins is ours ([patch 30](emulator.md#what-our-patches-assume)). It does not look for an empty flash, so what the chip does then was not seen. ST's bootloader is only a place where it stops. It says nothing of how long a flash takes to erase, and nothing of a real card. Assumed until a device says so are the wait of 20 ms for the keys, and that the words beside the clock can be read before the slow crystal runs.

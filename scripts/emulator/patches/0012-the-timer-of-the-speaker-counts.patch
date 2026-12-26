@@ -1,0 +1,123 @@
+TIM: the timer of the speaker counts too, and asks DMA for its samples.
+
+TIM16 was a block of registers that could only be read back, which is enough for tones: the board works out what is heard
+from them. A stream of samples needs it to go around, with its repetition counter, and to ask DMA for the next width of
+its pulse each time that is up (RM0434, TIM16/TIM17, and the table of the DMAMUX for the number 34). It is the same model
+as TIM17 now. Its interrupt is TIM1's. OXIFLIPPER_TIMER_TRACE writes it down as well, by its number.
+
+--- a/qemu/hw/arm/flipper/flipper_zero.c
++++ b/qemu/hw/arm/flipper/flipper_zero.c
+@@ -430,7 +430,7 @@
+ static void flipper_tim16_changed(void *opaque)
+ {
+     FlipperZeroState *s = opaque;
+-    const uint32_t *r = s->soc.tim16->regs;
++    const uint32_t *r = s->soc.tim16.regs;
+     uint32_t psc = r[0x28 / 4] & 0xFFFF, arr = r[0x2C / 4] & 0xFFFF;
+     uint32_t ccr1 = r[0x34 / 4] & 0xFFFF, ccmr1 = r[0x18 / 4];
+     int oc1m = ((ccmr1 >> 4) & 7) | ((ccmr1 >> 13) & 8);
+@@ -2811,8 +2811,8 @@
+     object_property_add_child(OBJECT(machine), "speaker", OBJECT(dev));
+     qdev_realize_and_unref(dev, NULL, &error_fatal);
+     s->speaker = FLIPPER_SPEAKER(dev);
+-    s->soc.tim16->changed = flipper_tim16_changed;
+-    s->soc.tim16->changed_opaque = s;
++    s->soc.tim16.changed = flipper_tim16_changed;
++    s->soc.tim16.changed_opaque = s;
+ 
+     /* ---- the front panel on a link: a window's view of all of the above */
+     dev = qdev_new(TYPE_FLIPPER_PANEL);
+--- a/qemu/hw/arm/flipper/stm32wb55_soc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_soc.c
+@@ -367,6 +367,8 @@
+     object_initialize_child(obj, "usb", &s->usb, TYPE_WB55_USB);
+     object_initialize_child(obj, "tim1", &s->tim1, TYPE_WB55_TIM);
+     object_initialize_child(obj, "tim2", &s->tim2, TYPE_WB55_TIM);
++    object_initialize_child(obj, "tim16", &s->tim16, TYPE_WB55_TIM);
++    object_initialize_child(obj, "tim16-or", &s->tim16_or, TYPE_OR_IRQ);
+     object_initialize_child(obj, "tim17", &s->tim17, TYPE_WB55_TIM);
+     object_initialize_child(obj, "tim17-or", &s->tim17_or, TYPE_OR_IRQ);
+     object_initialize_child(obj, "comp", &s->comp, TYPE_WB55_COMP);
+@@ -661,7 +663,14 @@
+     qdev_prop_set_uint32(dev, "rcr-bits", 16);
+     qdev_connect_clock_in(dev, "clk", hclk);
+     soc_map(SYS_BUS_DEVICE(dev), 0x40012C00, errp);
+-    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 1, NVIC(WB55_IRQ_TIM1_UP_TIM16));
++    /* TIM1's update and all of TIM16 share one vector */
++    object_property_set_int(OBJECT(&s->tim16_or), "num-lines", 2, &error_abort);
++    if (!qdev_realize(DEVICE(&s->tim16_or), NULL, errp)) {
++        return;
++    }
++    qdev_connect_gpio_out(DEVICE(&s->tim16_or), 0, NVIC(WB55_IRQ_TIM1_UP_TIM16));
++    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 1,
++                       qdev_get_gpio_in(DEVICE(&s->tim16_or), 0));
+     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 2, NVIC(WB55_IRQ_TIM1_CC));
+     /* TIM1 trigger/commutation and all of TIM17 share one vector */
+     object_property_set_int(OBJECT(&s->tim17_or), "num-lines", 2, &error_abort);
+@@ -708,9 +717,16 @@
+     s->tim2.dma_ready = soc_tim2_dma_ready;
+     s->tim2.dma_ready_opaque = s;
+     wb55_rcc_add_reset_hook(&s->rcc, WB55_RCC_APB1RSTR1, 0, dev);
+-    dev = soc_regfile("tim16", 0x40014400, 0x400, WB55_RF_TIM);
++    /* TIM16: the speaker, whose samples come by update DMA to CCR1 */
++    dev = DEVICE(&s->tim16);
++    qdev_prop_set_uint32(dev, "rcr-bits", 8);
++    qdev_connect_clock_in(dev, "clk", hclk);
++    soc_map(SYS_BUS_DEVICE(dev), 0x40014400, errp);
++    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
++                       qdev_get_gpio_in(DEVICE(&s->tim16_or), 1));
++    qdev_connect_gpio_out_named(dev, "dma-up", 0, DREQ(WB55_DREQ_TIM16_UP));
++    wb55_dma_set_pulse(&s->dma, WB55_DREQ_TIM16_UP);
+     wb55_rcc_add_reset_hook(&s->rcc, WB55_RCC_APB2RSTR, 17, dev);
+-    s->tim16 = WB55_REGFILE(dev);
+     /* TIM17: NFC block-TX timer (one-pulse, update interrupt); an external
+      * CC1101's capture clock and transmitter (update DMA to ARR and to
+      * GPIOB's BSRR) */
+--- a/qemu/hw/arm/flipper/stm32wb55_tim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_tim.c
+@@ -95,8 +95,8 @@
+     if (!file) {
+         return;
+     }
+-    fprintf(file, "%d %c %" PRId64, s->width == 32 ? 2 : s->rcr_bits == 16 ? 1 : 17,
+-            what, when);
++    fprintf(file, "%s %c %" PRId64,
++            object_get_canonical_path_component(OBJECT(s)) + strlen("tim"), what, when);
+     for (int i = 0; i < ARRAY_SIZE(shown); i++) {
+         fprintf(file, " %x", REG(s, shown[i]));
+     }
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -75,7 +75,7 @@
+     WB55_DREQ_TIM1_CH1 = 21,    /* ... CH4 = 24 */
+     WB55_DREQ_TIM2_CH1 = 28,    /* ... CH4 = 31 */
+     WB55_DREQ_TIM1_UP = 25, WB55_DREQ_TIM2_UP = 32, WB55_DREQ_TIM16_CH1 = 33,
+-    WB55_DREQ_TIM17_UP = 36,
++    WB55_DREQ_TIM16_UP = 34, WB55_DREQ_TIM17_UP = 36,
+     WB55_DREQ_NUM = 41,
+ };
+ 
+@@ -1058,6 +1058,7 @@
+     WB55UsbState usb;
+     WB55TimState tim1;               /* RFID carrier, IR transmit */
+     WB55TimState tim2;               /* IR receive, Sub-GHz async RX capture */
++    WB55TimState tim16;              /* speaker PWM (TIM16 CH1 on PB8) */
+     WB55TimState tim17;              /* NFC block-TX timer */
+     WB55CompState comp;              /* COMP1: 125 kHz RFID demodulator */
+     WB55AdcState adc;                /* ADC1: six pins of the GPIO header */
+@@ -1065,14 +1066,13 @@
+     Stm32l4x5UsartBaseState usart1;
+     Stm32l4x5UsartBaseState lpuart1;
+     OrIRQState exti_or[3];           /* EXTI9_5, EXTI15_10, COMP */
++    OrIRQState tim16_or;             /* TIM1_UP_TIM16 vector */
+     OrIRQState tim17_or;             /* TIM1_TRG_COM_TIM17 vector */
+ 
+     MemoryRegion sram1, sram2a, sram2b;
+     MemoryRegion sram2a_alias, sram2b_alias;
+     MemoryRegion boot_flash, boot_sysmem, boot_sram1;
+ 
+-    WB55RegfileState *tim16;         /* speaker PWM (TIM16 CH1 on PB8) */
+-
+     qemu_irq *gpio_tap;
+     qemu_irq gpio_out[WB55_PINS];    /* pin levels for board devices */
+     /* board hooks for bit-banged buses, from an overlay on each GPIO port

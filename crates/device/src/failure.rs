@@ -7,6 +7,8 @@ use oxiflipper_storage::Error;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     NotReady,
+    /// Somebody else has the card.
+    InUse,
     Exists,
     NotFound,
     /// It is only for reading, or a folder that is not empty.
@@ -24,6 +26,7 @@ impl Failure {
     pub const fn text(self) -> &'static str {
         match self {
             Self::NotReady => "filesystem not ready",
+            Self::InUse => "file is already open",
             Self::Exists => "file/dir already exist",
             Self::NotFound => "file/dir not exist",
             Self::Denied | Self::NotEmpty => "access denied",
@@ -37,6 +40,7 @@ impl Failure {
     pub const fn status(self) -> CommandStatus {
         match self {
             Self::NotReady => CommandStatus::ErrorStorageNotReady,
+            Self::InUse => CommandStatus::ErrorStorageAlreadyOpen,
             Self::Exists => CommandStatus::ErrorStorageExist,
             Self::NotFound => CommandStatus::ErrorStorageNotExist,
             Self::Denied => CommandStatus::ErrorStorageDenied,
@@ -52,7 +56,8 @@ impl Failure {
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
         match error {
-            Error::Gone | Error::Unknown | Error::InUse => Self::NotReady,
+            Error::Gone | Error::Unknown => Self::NotReady,
+            Error::InUse => Self::InUse,
             Error::Exists => Self::Exists,
             // Where a file is wanted, upstream does not see a folder, and the other way round.
             Error::NotFound | Error::NotAFolder | Error::IsAFolder => Self::NotFound,

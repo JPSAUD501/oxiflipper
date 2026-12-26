@@ -17,6 +17,8 @@ use crate::{
 };
 
 const OURS: &str = "oxiflipper/home.txt";
+/// What the menu was before it was reset, with each of its rows in our words.
+pub const OLD_MENU: &str = "oxiflipper/menu.old.txt";
 const FAVORITES: &str = "favorites.txt";
 const THEIR_MENU: &str = ".int/.mainmenu_apps.txt";
 const ARROWS: &str = ".int/.desktop_keybinds.txt";
@@ -95,7 +97,7 @@ impl List {
     }
 
     fn row(self, target: &Target, at: At) -> Row {
-        Row { id: target.id(), at, is_shared: self.as_theirs(target).is_some() }
+        Row::new(target.id(), at, self.as_theirs(target).is_some())
     }
 
     /// What it has before anybody touched it.
@@ -221,12 +223,17 @@ struct Loaded {
 }
 
 impl Loaded {
-    async fn new(files: &mut Files<'_>, list: List) -> Result<Self, Error> {
-        let mut ours = open(files, OURS).await?;
-        let mut theirs = open(files, list.theirs()).await?;
-        let mut rows = Rows::default();
-        let mut is_own = list == List::Favorites;
-        if let Some(file) = &mut ours {
+    fn new(list: List) -> Self {
+        Self { list, ours: None, theirs: None, rows: Rows::default() }
+    }
+
+    /// Into its own place, because whoever hands over a list has it twice.
+    async fn read(&mut self, files: &mut Files<'_>) -> Result<(), Error> {
+        let Self { list, ours, theirs, rows } = self;
+        *ours = open(files, OURS).await?;
+        *theirs = open(files, list.theirs()).await?;
+        let mut is_own = *list == List::Favorites;
+        if let Some(file) = ours {
             let mut lines = Lines::from(0);
             while lines.next(files, file).await? {
                 is_own |= lines.text() == OWN_MENU;
@@ -236,9 +243,9 @@ impl Loaded {
             }
         }
         if !is_own {
-            rows = list.first();
+            *rows = list.first();
         }
-        if let Some(file) = &mut theirs {
+        if let Some(file) = theirs {
             let mut their_rows = Rows::default();
             let mut lines = Lines::from(0);
             while lines.next(files, file).await? {
@@ -246,9 +253,9 @@ impl Loaded {
                     their_rows.push(list.row(&target, At::Theirs(lines.at)));
                 }
             }
-            rows = rows.after(&their_rows);
+            *rows = rows.after(&their_rows);
         }
-        Ok(Self { list, ours, theirs, rows })
+        Ok(())
     }
 
     async fn target(&mut self, card: &mut impl Reads, at: At) -> Result<Option<Target>, Error> {
@@ -269,28 +276,44 @@ impl Loaded {
         })
     }
 
+    /// The rows as they are after it. It says whether their file is to be written too.
+    fn change(&mut self, edit: &Edit) -> bool {
+        let before = self.rows.clone();
+        let added = match edit {
+            Edit::Add { target, .. } => Some(self.list.row(target, At::New)),
+            Edit::Remove { .. } | Edit::Shift { .. } | Edit::Moved { .. } | Edit::Reset => None,
+        };
+        self.rows.edit(edit, added);
+        self.theirs.is_none() || matches!(edit, Edit::Moved { .. }) || !before.shares_with(&self.rows)
+    }
+
     /// Writes our file with these rows in it, and then theirs, which then has the same order.
-    async fn save(mut self, files: &mut Files<'_>, edit: Option<&Edit>, is_shared: bool) -> Result<(), Error> {
+    async fn save(&mut self, files: &mut Files<'_>, edit: Option<&Edit>, is_shared: bool) -> Result<(), Error> {
         let section = Section::List(self.list);
         let mut saving = files.save(path(OURS)?).await?;
         write_others(&mut saving, self.ours.as_mut(), section).await?;
+        self.write(&mut saving, edit).await?;
+        saving.finish().await?;
+        if is_shared { write_theirs(files, self.list).await } else { Ok(()) }
+    }
+
+    async fn write(&mut self, saving: &mut Saving<'_>, edit: Option<&Edit>) -> Result<(), Error> {
         if self.list == List::Menu {
-            write_line(&mut saving, &[OWN_MENU]).await?;
+            write_line(saving, &[OWN_MENU]).await?;
         }
         for at in 0..self.rows.all().len() {
-            let target = match (self.rows.all()[at].at, edit) {
+            let target = match (self.rows.all()[at].at(), edit) {
                 (At::New, Some(Edit::Add { target, .. })) => Some(target.clone()),
-                (at, _) => self.target(&mut saving, at).await?,
+                (at, _) => self.target(saving, at).await?,
             };
             let Some(mut target) = target else { continue };
             if let Some(Edit::Moved { from, to }) = edit {
                 target = target.moved(from.as_str(), to.as_str()).unwrap_or(target);
             }
             let (kind, to) = target.parts();
-            write_line(&mut saving, &[self.list.key(), ": ", kind, " ", to]).await?;
+            write_line(saving, &[self.list.key(), ": ", kind, " ", to]).await?;
         }
-        saving.finish().await?;
-        if is_shared { write_theirs(files, self.list).await } else { Ok(()) }
+        Ok(())
     }
 }
 
@@ -332,11 +355,25 @@ pub struct Reading {
 impl Reading {
     /// The menu without a file, or without a card, is as it comes.
     pub async fn new(files: &mut Files<'_>, list: List) -> Result<Self, Error> {
-        let loaded = match Loaded::new(files, list).await {
-            Err(Error::Gone) if list == List::Menu => Loaded { list, ours: None, theirs: None, rows: list.first() },
-            loaded => loaded?,
-        };
-        Ok(Self { loaded, next: 0 })
+        let mut reading = Self::of(list);
+        reading.read(files).await?;
+        Ok(reading)
+    }
+
+    fn of(list: List) -> Self {
+        Self { loaded: Loaded::new(list), next: 0 }
+    }
+
+    async fn read(&mut self, files: &mut Files<'_>) -> Result<(), Error> {
+        let Loaded { list, .. } = self.loaded;
+        match self.loaded.read(files).await {
+            Err(Error::Gone) if list == List::Menu => {
+                (self.loaded.ours, self.loaded.theirs) = (None, None);
+                self.loaded.rows = list.first();
+                Ok(())
+            }
+            read => read,
+        }
     }
 
     /// The next row, with its place in the list.
@@ -344,7 +381,7 @@ impl Reading {
         while let Some(row) = self.loaded.rows.all().get(self.next).copied() {
             let at = self.next;
             self.next += 1;
-            if let Some(target) = self.loaded.target(files, row.at).await? {
+            if let Some(target) = self.loaded.target(files, row.at()).await? {
                 return Ok(Some((at, target)));
             }
         }
@@ -358,7 +395,9 @@ pub async fn each(
     list: List,
     mut each: impl FnMut(usize, Target) -> ControlFlow<()>,
 ) -> Result<(), Error> {
-    let mut reading = Reading::new(files, list).await?;
+    // Read where it stays, because what goes from place to place is on the stack twice.
+    let mut reading = Reading::of(list);
+    reading.read(files).await?;
     while let Some((at, target)) = reading.next(files).await? {
         if each(at, target).is_break() {
             break;
@@ -369,21 +408,26 @@ pub async fn each(
 
 /// Does to the files what was done on the device. After an [`Edit::Moved`] the list is to be read again.
 pub async fn edit(files: &mut Files<'_>, list: List, edit: &Edit) -> Result<(), Error> {
-    let mut loaded = Loaded::new(files, list).await?;
-    let before = loaded.rows.clone();
-    let added = match edit {
-        Edit::Add { target, .. } => Some(list.row(target, At::New)),
-        Edit::Remove { .. } | Edit::Shift { .. } | Edit::Moved { .. } => None,
-    };
-    loaded.rows.edit(edit, added);
-    let is_shared = loaded.theirs.is_none() || matches!(edit, Edit::Moved { .. }) || !before.shares_with(&loaded.rows);
+    let mut loaded = Loaded::new(list);
+    loaded.read(files).await?;
+    if *edit == Edit::Reset {
+        return reset(files, &mut loaded).await;
+    }
+    let is_shared = loaded.change(edit);
     loaded.save(files, Some(edit), is_shared).await
 }
 
-/// The menu as it came, for both firmwares.
-pub async fn reset_menu(files: &mut Files<'_>) -> Result<(), Error> {
-    let mut loaded = Loaded::new(files, List::Menu).await?;
-    loaded.rows = List::Menu.first();
+/// The list as it came, for both firmwares. What the person had made of the menu stays in [`OLD_MENU`], and one that is as
+/// it came does not take its place.
+async fn reset(files: &mut Files<'_>, loaded: &mut Loaded) -> Result<(), Error> {
+    let list = loaded.list;
+    if list == List::Menu && !loaded.rows.is_like(&list.first()) {
+        let mut saving = files.save(path(OLD_MENU)?).await?;
+        write_others(&mut saving, None, Section::List(list)).await?;
+        loaded.write(&mut saving, None).await?;
+        saving.finish().await?;
+    }
+    loaded.rows = list.first();
     loaded.save(files, None, true).await
 }
 
@@ -397,11 +441,22 @@ pub struct Brought {
 
 /// Reads what the other firmware left, from wherever its versions kept it.
 pub async fn bring(files: &mut Files<'_>) -> Result<Brought, Error> {
+    let mut arrows = Arrows::default();
+    let dolphin = bring_each(files, |arrow, target| arrows.bring(arrow, target)).await?;
+    Ok(Brought { arrows, dolphin })
+}
+
+/// The same for whoever has a place for the arrows, which is as they come before this.
+pub(crate) async fn bring_each(
+    files: &mut Files<'_>,
+    arrow: impl FnMut(Arrow, Option<Target>),
+) -> Result<Option<Dolphin>, Error> {
     for (from, to) in MOVED {
         take_over(files, from, to).await?;
     }
     turn_old_arrows(files).await?;
-    Ok(Brought { arrows: arrows(files).await?, dolphin: dolphin(files).await? })
+    arrows(files, arrow).await?;
+    dolphin(files).await
 }
 
 /// The one of today stays, and the older one is then only out of the way.
@@ -448,8 +503,7 @@ fn arrow_of(line: &str) -> Option<(usize, &str)> {
 }
 
 /// Theirs count, but for those where we have something that they have no words for.
-async fn arrows(files: &mut Files<'_>) -> Result<Arrows, Error> {
-    let mut arrows = Arrows::default();
+async fn arrows(files: &mut Files<'_>, mut bring: impl FnMut(Arrow, Option<Target>)) -> Result<(), Error> {
     let mut is_ours = [false; Arrow::ALL.len()];
     if let Some(mut file) = open(files, OURS).await? {
         let mut lines = Lines::from(0);
@@ -461,7 +515,7 @@ async fn arrows(files: &mut Files<'_>) -> Result<Arrows, Error> {
                 _ => continue,
             };
             is_ours[at] = momentum::as_arrow(target.as_ref()).is_none();
-            arrows.bring(Arrow::ALL[at], target);
+            bring(Arrow::ALL[at], target);
         }
     }
     if let Some(mut file) = open(files, ARROWS).await? {
@@ -471,21 +525,26 @@ async fn arrows(files: &mut Files<'_>) -> Result<Arrows, Error> {
                 && !is_ours[at]
                 && let Some(target) = momentum::arrow(words)
             {
-                arrows.bring(Arrow::ALL[at], target);
+                bring(Arrow::ALL[at], target);
             }
         }
     }
-    Ok(arrows)
+    Ok(())
 }
 
 /// Writes the arrows. What the other firmware has no words for is in our file only, and it keeps what it had there.
 pub async fn keep_arrows(files: &mut Files<'_>, arrows: &Arrows) -> Result<(), Error> {
+    keep_each_arrow(files, |arrow| arrows.get(arrow).cloned()).await
+}
+
+/// The same for whoever has them somewhere else, one at a time.
+pub(crate) async fn keep_each_arrow(files: &mut Files<'_>, get: impl Fn(Arrow) -> Option<Target>) -> Result<(), Error> {
     let mut ours = open(files, OURS).await?;
     let mut saving = files.save(path(OURS)?).await?;
     write_others(&mut saving, ours.as_mut(), Section::Arrows).await?;
     for arrow in Arrow::ALL {
         let key = momentum::key(arrow);
-        match arrows.get(arrow).map(Target::parts) {
+        match get(arrow).as_ref().map(Target::parts) {
             Some((kind, to)) => write_line(&mut saving, &[key, ": ", kind, " ", to]).await?,
             None => write_line(&mut saving, &[key, ": nothing"]).await?,
         }
@@ -494,10 +553,10 @@ pub async fn keep_arrows(files: &mut Files<'_>, arrows: &Arrows) -> Result<(), E
 
     let mut theirs = open(files, ARROWS).await?;
     let mut saving = files.save(path(ARROWS)?).await?;
-    let first = Arrows::default();
     for (at, arrow) in Arrow::ALL.into_iter().enumerate() {
         let mut lines = Lines::from(0);
-        let words = match momentum::as_arrow(arrows.get(arrow)) {
+        let (target, first) = (get(arrow), Arrows::default().get(arrow).cloned());
+        let words = match momentum::as_arrow(target.as_ref()) {
             Some(words) => words,
             None => match &mut theirs {
                 Some(file) => loop {
@@ -510,7 +569,7 @@ pub async fn keep_arrows(files: &mut Files<'_>, arrows: &Arrows) -> Result<(), E
                 },
                 None => None,
             }
-            .or_else(|| momentum::as_arrow(first.get(arrow)))
+            .or_else(|| momentum::as_arrow(first.as_ref()))
             .unwrap_or_default(),
         };
         write_line(&mut saving, &[momentum::key(arrow), ": ", words]).await?;

@@ -11,7 +11,8 @@ use oxiflipper_area_pins::{self as pins, Parts, perform};
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{
-    self as ports, BridgeNews, Computer, Desk, DoorCode, Drives, Fault, Files, Holder, Passed, Pin, Slot, Taken, serve,
+    self as ports, BridgeNews, Computer, Connected, Desk, DoorCode, Drives, Fault, Files, Holder, Passed, Pin, Slot,
+    Taken, serve,
 };
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
@@ -409,7 +410,7 @@ fn a_program_reads_what_is_wired() {
     header.wires.plug(0x3C, vec![7; 16]);
     header.wires.plug(0x57, (0..512).map(|at| at as u8 ^ 0x55).collect::<Vec<u8>>());
     header.pins.set_volts(165);
-    header.modules.connect(true);
+    header.modules.connect(Connected { speed: 230_400, since: room.device.clock.time() });
 
     let (done, found) = stage.answer(&Request::ChipsFind);
     assert_eq!((done, found.contains("count: 2, addresses: \"3C 57\"")), (Ok(()), true), "{found}");

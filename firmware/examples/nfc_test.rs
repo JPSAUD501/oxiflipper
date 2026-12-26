@@ -99,7 +99,7 @@ use bench::Bench;
 use board::Board;
 use keys::Keys;
 use ports::near::Antenna;
-use radios::nfc::Parts;
+use radios::{nfc::Parts, spi::Wires};
 use shared::{DisplayAndCard, Shared};
 use turns::Turns;
 
@@ -224,10 +224,12 @@ async fn answer(bench: &'static Turns<Bench>) {
         let mut turn = bench.take().await;
         let bench = &mut *turn;
         let mut near = Antenna::new(Parts {
-            spi: bench.spi.reborrow(),
-            spi_clock: bench.spi_clock.reborrow(),
-            spi_in: bench.spi_in.reborrow(),
-            spi_out: bench.spi_out.reborrow(),
+            wires: Wires {
+                spi: bench.spi.reborrow(),
+                clock: bench.spi_clock.reborrow(),
+                input: bench.spi_in.reborrow(),
+                output: bench.spi_out.reborrow(),
+            },
             select: &mut bench.nfc_select,
             interrupt: bench.nfc_or_rfid.reborrow(),
             line: bench.line_2.reborrow(),

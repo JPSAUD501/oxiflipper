@@ -89,6 +89,20 @@ impl Kind {
             other => Self::Other(other),
         }
     }
+
+    /// ST's number for it.
+    pub const fn number(self) -> u8 {
+        match self {
+            Self::Full => 1,
+            Self::Hci => 2,
+            Self::Light => 3,
+            Self::Beacon => 4,
+            Self::Basic => 5,
+            Self::FullExtended => 6,
+            Self::HciExtended => 7,
+            Self::Other(number) => number,
+        }
+    }
 }
 
 /// The letters that upstream writes after the version, or the number of one that has none.

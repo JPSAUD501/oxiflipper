@@ -6,7 +6,7 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 
 ## Memory
 
-- **Flash: 860 KB for us, out of 1 MB, and 792 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The last 36 are for a theme, 20 KB at `0x080CE000`, and for what has to outlive an update, 16 KB at `0x080D3000`. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has all of these places, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
+- **Flash: 860 KB for us, out of 1 MB, and 784 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The last 44 are for a theme, 20 KB at `0x080CC000`, and for what has to outlive an update, 24 KB at `0x080D1000`. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has all of these places, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
 - **RAM: 192 KB for us.** It is in two parts: 80 KB for what is always there, and 112 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
@@ -61,20 +61,26 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 
 ## The second core
 
-[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) is what the rest of the firmware sees.
+[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) has what a session needs. Who wants the radio asks its one owner, [`platform/roles.rs`](../../firmware/src/platform/roles.rs).
 
 - **We take its program as it is.** Nothing here installs, updates or removes one. It has to be the light or the full stack, 1.12.0 or later, as upstream asks. With another, or with none, everything but Bluetooth works, the keys too. With the extended one nobody can ask for a key either, because it leaves too little memory for the question. Below 1.20.0 the second core does not change the clocks for us, which the deep sleep has to know.
 - **It starts over between two roles.** A role is what others see: a device for phones, a keyboard, or nobody. ST has no command that takes a service away, so upstream starts the core over too. The answers that somebody waits for on its other channel, such as a key, come first.
-- **Nothing is in the air until somebody gives it a role,** and a beacon waits for one.
+- **One owner gives the roles, one after the other,** and by its types nobody else can. It ends the role, keeps who paired, opens the pairings of the next, and only then begins it, because the second core reads them just once. The last wish counts, however many came meanwhile.
+- **Whoever takes the radio comes before the phones,** and the phones come back by themselves after it. What the person opens takes it from another without a question. What a program starts does not, and hears who has it. An update closes all of it.
+- **Nothing is in the air until somebody wants it.** A beacon goes out beside any role. When there is none, it goes out alone, and nobody can find the device or connect to it.
+- **The beacon for finding the device comes back after a restart,** when the person left it on. [`platform/beacon.rs`](../../firmware/src/platform/beacon.rs) keeps it in the store of the device as it goes out, so it needs no card, and goes out before one is read. That of an app goes first, because the second core sends one, and ends with the app. What a program turned on ends with a restart.
 - **It can stop by a mistake of its own,** and then answers nothing any more. It leaves a mark at the start of the shared memory (**Read** in AN5289), and we look for it every five seconds. There is no Bluetooth then until the device starts again. Upstream crashes on purpose.
-- **We keep all of the memory that its pairings are in,** 2,028 bytes, in `.bt.keys`. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
+- **The phones, the remote and the scripts each have their own pairings,** as in Momentum, because each is another device to a computer. They are plain bytes in the memory of the device, so Bluetooth is the same without a card. The card has them too, where Momentum has them: `.int/.bt.keys`, and `.bt_hid.keys` in `apps_data/hid_ble` and `apps_data/bad_kb`.
+- **A file on the card counts when we did not write it.** We keep the sum of what we wrote last, so a file with another sum is of another firmware. It is taken then, and until it is, it is never written over. One that cannot be read stays beside, with `.bad` at the end of its name. Nothing of this happens while the device is locked, so nobody gets in with a card of their own.
+- **To forget one device, the radio stops for a moment.** Only the second core can take it out, and only from the pairings that it runs with. So the owner opens them with nobody able to connect, and then goes on with what was there.
+- **We keep all of the memory that its pairings are in,** 2,028 bytes. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
 - **ST's installer can run in its place,** after an update that did not end, or when it was asked for its state twice (**Read** in AN5185, 2.3). We say so and stay there. Upstream leaves it by itself, which restarts the whole chip.
 - **The installer writes 52 bytes about itself** where the radio stack writes 32 (**Read** in ST's `mbox_def.h`, and seen in the emulator).
 - **When its room for paired devices is full, it forgets all of them** and keeps only the new one (**Read** in AN5270, 2.5.20). It does so by itself.
 - **Some of what we ask is not in ST's list** (**Read** in AN5270 rev 36, written for 1.25.0). The light stack has no way to send twice as fast, and we go on without it when it says no. The strength of the air in a test is listed for no stack at all, and upstream asks for it too.
 - **What nobody has seen on a chip,** in the order to look at it: that it starts and says 1.20.0. That a phone pairs, and pairs again after the role changed. That the root keys of an upstream `.bt.keys` and its devices are taken, because the bytes of the devices are ST's own and no document has them. That a page of the flash is written while a phone sends. Then the power and the pace that it really sends with, against a receiver.
 
-**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). [`momentum.py`](../../scripts/bluetooth-test/momentum.py) gives the `.bt.keys` of that test to Momentum, and gets one back for ours. Run both when anything here changes.
+**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). [`momentum.py`](../../scripts/bluetooth-test/momentum.py) gives the `.bt.keys` of that test to Momentum, and gets one back for ours. [Another one](../../scripts/beacon-test/run.py) tests whose beacon goes out, and which one comes back. Run all three when anything here changes.
 
 ## Who is on each bus
 
@@ -169,7 +175,7 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **In: TIM2 runs on without a stop, and DMA takes down when the pin rose and when it fell,** each in a ring of its own. A length is the difference of two times, so it is right whatever the core did meanwhile. Upstream has an interrupt for every edge, and the shortest pulse that it can hear depends on what else runs.
 - **Out: each time that the timer goes around, DMA gives it the next time and the next level,** in two rings. Behind the last entry there is always one with the pin at rest. So a source that is late leaves a silence and hears that it was late, and nothing old is sent again.
 - **Whoever listens too late hears `Lost`,** once, and then what follows. No pulse is ever made up of two.
-- **All of them share two rings of 512 entries, 4 KB,** because only one of them has the bench. A card that turns the phase needs an entry every 16 µs. Half a ring is then 4 ms, and the display keeps the others waiting for up to 3 ms with a picture.
+- **The two rings are as large as the job says,** and it brings the memory for them: 512 entries for infrared, which are 4 KB, and 1,024 for a card that turns the phase, which needs an entry every 16 µs. What a job can count on, and what the capture with DMA rests on, is in [Pulses in and out](signals.md).
 - **A carrier is switched in whole waves,** so an edge can be off by half of one, 13 µs at 38 kHz. That does not add up over a signal. Upstream rounds in the same way.
 - **The antenna is compared with 0.6 V.** Upstream's name for it in ST's library is `1_2VREFINT`, which is one half of the reference and not 1.2 V (**Read** in RM0434, on `INMSEL`).
 - **What comes from the Sub-GHz chip goes through a filter of 16 µs in the timer,** as upstream has it, and then pulses under 30 µs are joined to the one before. Both ends of a pulse are late by the same, so its length is right.
@@ -206,6 +212,7 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 - **Pulses are as fast as the timers go:** 32 MHz, one tick high and one low. The fewer ticks a period has, the fewer steps its duty has, and at 32 MHz only half is left.
 - **A clock on TX** stops in the deep sleep, and so do the pulses and the serial ports with the clocks that they have here (**Read** in RM0434). So the chip may not sleep that deep while a job has one.
 - **A debug probe for another device** needs two pins of ours that it can read and write within a microsecond, and nothing else. `Loose` gives that, on any two pins.
+- **A reader of doors has no pull from us** on D0 and D1, as in upstream. Many readers hold their wires at 5 V, and a pin with its pull on may not see more than its supply (**Read** in DS11929). That A4 and A7 bear 5 V without one is **Assumed**. A reader that only pulls its wires low needs a resistor on each. [`door.rs`](../../firmware/src/header/door.rs) goes by the time of each fall, which the interrupt takes. So bits that were lost, or two readers at once, are told from a code by their times. Two readers half a beat apart are not, unless no code has as many bits.
 
 ### Who has a serial port
 
@@ -230,6 +237,7 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 - **A key that we pretend to be,** with a real reader. The answer to a bit has to start within a few microseconds, and at overdrive speed within one or two. The emulator does not measure that.
 - **5 V with too much on them,** and a cable that goes in and out meanwhile. The emulator's charger knows no fault.
 - **The converter,** against a meter. Its noise with the converter of the core voltage running is unknown, as is whether the trim of the reference is read from the right place.
+- **A reader of doors,** of each kind: whether its bits keep their time as closely as we expect (a gap that is 1.75 times the shortest one is a lost bit, when the others are all within a quarter of it), and whether 3.3 V or 5 V are on its wires.
 
 ## On the internal I2C
 
@@ -243,16 +251,31 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 The Flipper is one thing at a time to a computer: one or two serial ports, a keyboard with a mouse, a security key, a disk, a reader with a smart card in it, or nothing. The roles are in [`oxiflipper-usb`](../../crates/usb/src/lib.rs), which builds on a computer, and [`usb.rs`](../../firmware/src/usb.rs) gives them the chip. All of it ran in the emulator, and none of it on a device.
 
 - **A computer reads of us what it reads of Momentum,** byte for byte, because programs find the Flipper by it. qFlipper looks for 0483:5740 and the maker `Flipper Devices Inc.`, and takes the port with the same serial number (**Read** in its source). Its udev rules for Linux want the same numbers and maker. Upstream's scripts look for `flip_` in the serial number (**Read**). That lab.flipper.net asks the browser for those two numbers is **Assumed**. Two roles are different on purpose. The keyboard says that it can wake the computer, and its map has the keys from F13 to F24. The card reader says that it gives 5 V, where upstream's says that it gives none, and has no serial number, where upstream's names one that cannot be read.
-- **The command line is the usual role.** A job that needs another one borrows the cable, and when it ends, or is dropped, the command line comes back by itself. While the device is locked the cable can be closed, and then a computer sees nothing. A job that the person had started goes on, but one that keeps the command line on its first port, such as the bridge to a UART, has to close that port by itself.
+- **One task has the wires, and everybody else has a name.** [`platform/cable.rs`](../../firmware/src/platform/cable.rs) plays one role at a time, and [`Users`](../../crates/usb/src/users.rs) says which, for whom, and whether the computer sees it. The command line is the usual role. A job that needs another one claims the cable, and when the job ends, or is dropped, the command line comes back by itself. The firmware does not start this task yet.
+- **What the person opens always gets the cable,** and a program gets it only when nobody uses it. The newest claim counts and nobody waits in a line, so a job that lost the cable knows it at once. A role that is recalled has 1 s to let go of what it holds. The command line needs 100 ms at most, so that what it wrote still arrives.
+- **While the device is locked the command line can be closed,** and then a computer sees nothing. A job that the person had started goes on, but one that keeps the command line on its first port, such as the bridge to a UART, has to close that port by itself.
+- **The memory of a role comes from the arena,** and goes back with the role: 2 to 5 KB, by its buffers. When there is none, the owner tries again every second.
 - **Between two roles a computer sees nothing for 500 ms,** or it can take the second for the first (**Read** in upstream).
-- **A cable that is out looks like a computer that sleeps:** the bus is silent. So the roles treat both the same, and the serial port goes on where it was when a computer wakes up.
+- **A cable that is out looks like a computer that sleeps:** the bus is silent. So the roles treat both the same, and the serial port goes on where it was when a computer wakes up. Only the charger knows the difference. [`plug.rs`](../../firmware/src/platform/plug.rs) has it asked every 2 s, and at once when the bus falls silent, so a cable that comes back is known as another one, and may lead to another computer. One that is swapped faster than the charger is asked, while the bus is silent anyway, passes for the same.
 - **Embassy keeps in a static that the computer asked something.** A role that is dropped before it takes the question leaves it there, and the next one looks for it without end, so no task runs any more. Each role takes it before it goes. Without that, the emulator stands still within a few changes of role.
-- **The block needs its 48 MHz,** so there can be no deep sleep while a computer sees a role (**Read** in upstream). A role holds `sleep::stay_awake` for as long as it is there. The command line is there without a cable too, so who starts it in `main` has to do that only while there is one.
+- **The block needs its 48 MHz,** so there can be no deep sleep while a computer sees a role (**Read** in upstream). A role holds `sleep::stay_awake` for as long as it is there. Without a cable there is no role, not even the command line.
 - **A computer that resets the bus and then never asks what is there** gets the device anew after 2.5 s, as upstream does.
+
+## The keyboard
+
+A script and a remote type on the same keyboard, by the cable or by Bluetooth. [`oxiflipper-typist`](../../crates/typist/src/lib.rs) decides who has it and builds on a computer, and [`ports/keyboard.rs`](../../firmware/src/ports/keyboard.rs) gets the cable and the radio for it from their owners.
+
+- **There is one keyboard at a time.** A script comes first. A remote that is open meanwhile says that its way is in use, and goes on by itself after the script. Only the person's own script takes the keyboard from a remote that is in use.
+- **No key stays down.** A computer that comes, or comes back, first hears that nothing is pressed, because it may have missed that before. A job that ends lets go, however it ended, and so does a keyboard that has to leave the cable. By Bluetooth a keyboard that is taken away just leaves, and a computer lets go of the keys of one that left (**Assumed**, for all systems).
+- **A script goes on when its report is on its way.** At the cable that is when the computer took the one before it, and by Bluetooth when the second core has it. Nothing waits in a line, so a script knows where it was when the computer went away. One or two of the last reports can still be lost then, because no computer says what it read.
+- **A script never goes on by itself after somebody else had its way,** because the rest of its text would land anywhere. A remote does, half a second after the way is free.
+- **A remote that leaves the way open takes the cable** when a computer is there that no program talks to, and Bluetooth if not. While nobody is there by Bluetooth, it looks every half a second whether a computer came to the cable.
+
+**[`run.py`](../../scripts/keyboard-test/run.py) tests it** in the [emulator](emulator.md), with a computer that the script plays on both ways.
 
 ## The NFC chip
 
-The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](../../crates/st25r3916/src/lib.rs). It asks the board for the SPI, the interrupt line with the moment of its rise, and both lines as plain wires. **Read** in its data sheet, DS12484 revision 8, unless it says otherwise:
+The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](../../crates/st25r3916/src/lib.rs). It asks the board for the SPI, the interrupt line with the moment of its rise, and both lines as plain wires. [`radios/nfc.rs`](../../firmware/src/radios/nfc.rs) gives it the first two, so the device can read a card and not be one yet. **Read** in its data sheet, DS12484 revision 8, unless it says otherwise:
 
 - **It can be a card of ISO14443 type A and of FeliCa.** It is one of ISO15693 only as an antenna on two wires, with the coding on us. It cannot be one of type B.
 - **As a card, it keeps the parity to itself.** It only says that one was not the odd one. A MIFARE Classic reader encrypts the parity, so the card cannot check it, and Momentum does not either.
@@ -292,12 +315,14 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and [`Mode`](../../crates/rescue/src/boot.rs) writes how to start. So the person finds these settings in either firmware. Upstream uses the first eight. The seventeenth counts the starts of [a new firmware](update.md#a-cut-at-any-moment), and the eighteenth says [how an erase went](../../crates/whole/src/wiped.rs). We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
 
-**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
+**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start puts it in the log and gives it its date. [`home.rs`](../../firmware/src/platform/home.rs) writes it to `oxiflipper/crashes` on the card, tells the person once, and only then is it gone from memory. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
 - **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
 - **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.
-- **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
+- **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and the record says no more than that.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.
+- **Without a card the record waits for one,** also over more restarts. Turning the device off loses it, and a crash after it takes its place.
+- **A loss of power is not told.** After it the chip starts as after being turned off, and nothing on the device knows which of the two it was.
 - **With a probe attached the chip stops instead,** so that somebody can look, and the watchdog stands still.
 
 ## Secrets
@@ -306,15 +331,18 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **What upstream closed with them has each four bytes the other way round** from what the AES standard says, because it hands the chip numbers as they lie in memory (**Read** in `furi_hal_crypto.c`). The driver keeps the order of the standard, and who reads such a file turns the bytes. If this is wrong, no security key of upstream opens here, so it is the first thing to try on a device that has one.
 
-**A signature with P-256 will be made in software.** The security key needs two things of the curve: the public key of a private one, and a signature.
+**A signature with P-256 is made in software.** The security key needs two things of the curve: the public key of a private one, and a signature. The arithmetic is that of P256-Cortex-M4, and [`curve`](../../firmware/src/curve/mod.rs) joins it.
 
 | Way | Flash | Time at 64 MHz | Same time for every key |
 | --- | --- | --- | --- |
-| [P256-Cortex-M4](https://github.com/Emill/P256-Cortex-M4), assembly, MIT | 6.5 KB | about 4 ms | Yes, by design. Its count of instructions was the same for all keys tried |
+| [P256-Cortex-M4](https://github.com/Emill/P256-Cortex-M4), assembly, MIT | 7 KB | about 5 ms | Yes, by design. Its count of instructions was the same for all keys tried |
 | `p256` of RustCrypto, Apache 2.0 or MIT | 31 KB | about 200 ms | Yes, by design, and the same count too |
 | The accelerator of the chip (PKA) | Almost none | About 82 ms on average, with the CPU free | No |
 
-The first is the one to take. The times of the two are instructions counted in an emulator, at one cycle each, so a device needs longer (**Assumed**). Those of the accelerator are **Read** in RM0434, tables 152 and 153. It says there that they depend on how many ones the secret number has, and a computer that measures many signatures learns from that. The second core uses the accelerator too, for pairing, so it would have to be asked for with a semaphore.
+The times of the first two are instructions counted in an emulator, at one cycle each, so a device needs longer (**Assumed**). The authors of the first measured 5.9 ms for a signature on another Cortex-M4 at 64 MHz (**Read** in its README). Those of the accelerator are **Read** in RM0434, tables 152 and 153. It says there that they depend on how many ones the secret number has, and a computer that measures many signatures learns from that. The second core uses the accelerator too, for pairing, so it would have to be asked for with a semaphore.
+
+- **The work gives way about 35 times in a signature,** so the display and the keys go on meanwhile. The longest piece of the curve is an inversion, with less than 1 ms. What the security key hashes for a signature is longer, 3.5 ms in one piece, and one answer has several of these.
+- **The numbers of the chip can run out for a moment.** Then a site gets no key, and never one that is made of zeros.
 
 ## Traps
 

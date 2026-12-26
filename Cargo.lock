@@ -2303,6 +2303,23 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+ "oxiflipper-protocol",
+]
+
+[[package]]
+name = "oxiflipper-choices"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-hid",
+ "oxiflipper-old-settings",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -2387,6 +2404,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-client",
  "oxiflipper-console",
+ "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-link",
  "oxiflipper-protocol",
@@ -2506,6 +2524,7 @@ dependencies = [
  "cortex-m-rt",
  "defmt",
  "defmt-rtt",
+ "ecdsa",
  "embassy-executor",
  "embassy-futures",
  "embassy-stm32",
@@ -2522,9 +2541,12 @@ dependencies = [
  "oxiflipper-card",
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
+ "oxiflipper-choices",
+ "oxiflipper-console",
  "oxiflipper-counter",
  "oxiflipper-desfire",
  "oxiflipper-design",
+ "oxiflipper-device",
  "oxiflipper-edges",
  "oxiflipper-expansion",
  "oxiflipper-felica",
@@ -2532,21 +2554,26 @@ dependencies = [
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
  "oxiflipper-kept",
  "oxiflipper-kit",
+ "oxiflipper-link",
  "oxiflipper-modules",
  "oxiflipper-nfc",
  "oxiflipper-parts",
  "oxiflipper-ports",
+ "oxiflipper-protocol",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-services",
+ "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-slix",
+ "oxiflipper-speaker",
  "oxiflipper-st25r3916",
  "oxiflipper-st25tb",
  "oxiflipper-storage",
@@ -2554,10 +2581,13 @@ dependencies = [
  "oxiflipper-tetris",
  "oxiflipper-turns",
  "oxiflipper-type4",
+ "oxiflipper-typist",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-usb",
  "oxiflipper-whole",
+ "p256",
  "panic-probe",
 ]
 
@@ -3376,9 +3406,14 @@ name = "oxiflipper-second-core"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-parts",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
 ]
 
 [[package]]
@@ -3395,10 +3430,12 @@ dependencies = [
 name = "oxiflipper-shortcuts"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-services",
  "oxiflipper-storage",
  "oxiflipper-ui",
 ]
@@ -3479,6 +3516,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-speaker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-kit",
+ "oxiflipper-signal",
+ "proptest",
 ]
 
 [[package]]
@@ -3683,6 +3729,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-typist"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-hid",
+ "oxiflipper-ports",
+]
+
+[[package]]
 name = "oxiflipper-u2f"
 version = "0.1.0"
 dependencies = [
@@ -3751,7 +3811,6 @@ dependencies = [
  "embassy-time",
  "embassy-usb",
  "oxiflipper-hid",
- "oxiflipper-turns",
  "oxiflipper-u2f",
 ]
 

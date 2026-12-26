@@ -55,7 +55,7 @@ struct Going {
 }
 
 impl World {
-    fn begin(&self, number: u32, work: Work, permit: Option<Permit>) -> Going {
+    fn begin(&self, number: u32, work: Work, by: By, permit: Option<Permit>) -> Going {
         let Work::Computer(work) = work else { panic!("nothing else has any work") };
         let (stop, told) = (Rc::new(Stop::new()), Rc::new(RefCell::new(VecDeque::new())));
         let (parts, layout) = (self.parts.clone(), self.layout.clone());
@@ -66,6 +66,7 @@ impl World {
                 clock: &parts.clock,
                 random: &parts.random,
                 layout: &layout,
+                by,
                 stop: &stops,
             };
             computer::work(&work, permit.as_ref(), tools, &|told| tells.borrow_mut().push_back(told)).await
@@ -83,7 +84,7 @@ impl World {
                     Some(self.jobs)
                 };
                 let Some(order) = device.order(begin) else { return };
-                self.going = Some(self.begin(order.number, order.work, order.permit));
+                self.going = Some(self.begin(order.number, order.work, order.by, order.permit));
                 continue;
             };
             if !device.shell.wants(going.number) {
@@ -185,7 +186,7 @@ impl Port {
             let ended = before.future.as_mut().poll(&mut Context::from_waker(Waker::noop()));
             assert!(ended.is_ready(), "it only listened");
         }
-        self.world.going = Some(self.world.begin(number, order.work, order.permit));
+        self.world.going = Some(self.world.begin(number, order.work, order.by, order.permit));
         self.run();
         Ok(number)
     }

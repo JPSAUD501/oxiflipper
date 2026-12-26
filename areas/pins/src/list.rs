@@ -90,7 +90,7 @@ impl Tool for Header {
             return Change::Stay.into();
         }
         if is_ok {
-            if let Some(pin) = Pin::numbered(self.number().into()) {
+            if let Some(pin) = Pin::numbered(self.number().into()).filter(|pin| !pin.is_reserved()) {
                 return Went::Open(Place::Pin(pin));
             }
             self.about = Some(Scroll::default());

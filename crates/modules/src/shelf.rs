@@ -51,6 +51,17 @@ impl<const MOST: usize> Shelf<MOST> {
         self.whole.len() - self.taken().iter().map(Range::len).sum::<usize>()
     }
 
+    pub fn size(&self) -> usize {
+        self.whole.len()
+    }
+
+    /// Where there is something free, the lowest first.
+    pub fn gaps(&self) -> impl Iterator<Item = Range<usize>> {
+        let starts = core::iter::once(self.whole.start).chain(self.taken().iter().map(|range| range.end));
+        let ends = self.taken().iter().map(|range| range.start).chain([self.whole.end]);
+        starts.zip(ends).map(|(start, end)| start..end).filter(|gap| !gap.is_empty())
+    }
+
     fn taken(&self) -> &[Range<usize>] {
         &self.taken[..self.count]
     }

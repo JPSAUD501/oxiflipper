@@ -80,7 +80,13 @@ mod watch;
 
 /// There is no date here that could be too old after a sleep.
 mod calendar {
+    use oxiflipper_services::calendar::{Stamp, at};
+
     pub fn slept() {}
+
+    pub fn now() -> Stamp {
+        at(0)
+    }
 }
 
 use arena::Arena;
@@ -274,7 +280,7 @@ impl Crash {
     }
 
     fn is_told_right(self) -> bool {
-        let Some((Last::Crash, Some(record))) = crash::last() else { return false };
+        let (Some(Last::Crash), Some((record, _))) = (crash::last(), crash::waiting()) else { return false };
         let wrong = Cause::Fault(record::Fault { status: 0x82, address: Some(NOWHERE) });
         let (cause, place) = match self {
             Self::HangBesideAnApp => (Cause::Hang, hang as fn() as usize),
@@ -571,9 +577,9 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Fin
     found.is("it closes by itself", left == Ok(true) && guest.tell(OK, at(60), |_| ()).await == Err(End::Stopped));
 }
 
-/// The longest that a picture of an app may keep everything else waiting, in milliseconds. The two are the hardest ones for
-/// what draws them, which was looked for among the texts that a message has room for.
-const LONGEST_WAIT: u32 = 130;
+/// The longest that a task which sleeps for 10 ms may wait for its turn beside a picture of an app, in milliseconds. The two
+/// are among the hardest ones for what draws them, which was looked for among the texts that a message has room for.
+const LONGEST_WAIT: u32 = 30;
 
 async fn hold(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Findings) {
     for (file, what) in [

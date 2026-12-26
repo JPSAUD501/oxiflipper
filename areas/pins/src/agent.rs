@@ -24,7 +24,7 @@ use crate::{
     options::{Format, Lines, Listen, Options, Port, Speed},
     serial::Serial,
     sfp::Sfp,
-    work::{ChipPart, Computer, Drive, Fault, Few, Input, Pin, Pull, Register, Supply, Until, Use, Wave},
+    work::{ChipPart, Computer, Drive, Fault, Few, Input, Pin, PinSet, Pull, Register, Supply, Until, Use, Wave},
 };
 
 pub(crate) const OPERATIONS: &[Operation] = &[
@@ -62,7 +62,7 @@ pub(crate) fn open(request: &Request<'_>, options: &Options) -> Result<(Current,
         Request::PinsSet(set) => (Current::Control(Control::driving(drives(set)?)), lasts(set.for_ms)),
         Request::PinsPower(power) => (Current::Home(Home::turning(power.is_on)), Until::Stopped),
         Request::PinsWatch(PinsWatch { pin, pull, for_ms }) => {
-            let pin = Pin::numbered(*pin).ok_or(ProblemCode::Invalid)?;
+            let pin = numbered(*pin).ok_or(ProblemCode::Invalid)?;
             let pull = match pull {
                 PinsWatchPull::None => Pull::None,
                 PinsWatchPull::Up => Pull::Up,
@@ -94,10 +94,15 @@ pub(crate) fn open(request: &Request<'_>, options: &Options) -> Result<(Current,
     })
 }
 
+/// Those that the device uses itself are for nobody.
+fn numbered(number: u32) -> Option<Pin> {
+    Pin::numbered(number).filter(|pin| !pin.is_reserved())
+}
+
 /// Pins by their numbers. Each is there once.
-fn pins(numbers: &str) -> Option<u8> {
+fn pins(numbers: &str) -> Option<PinSet> {
     numbers.split_ascii_whitespace().try_fold(0, |pins, number| {
-        let pin = Pin::numbered(number.parse().ok()?)?.bit();
+        let pin = numbered(number.parse().ok()?)?.bit();
         (pins & pin == 0).then_some(pins | pin)
     })
 }
@@ -109,7 +114,7 @@ fn drives(set: &PinsSet<'_>) -> Result<Drive, ProblemCode> {
     let wave = match set.wave {
         0 => None,
         number => {
-            let pin = Pin::numbered(number).filter(|pin| pin.makes_waves());
+            let pin = self::numbered(number).filter(|pin| pin.makes_waves());
             let pulse = u8::try_from(pulse).ok().filter(|pulse| (1..=99).contains(pulse));
             let (Some(pin), Some(pulse), true) = (pin, pulse, HERTZ.contains(&set.hertz)) else {
                 return Err(ProblemCode::Invalid);

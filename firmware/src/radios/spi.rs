@@ -23,9 +23,11 @@ use embedded_hal::{
     spi::{ErrorType, Operation, SpiBus, SpiDevice},
 };
 
+use crate::turns::reset;
+
 /// The bus has 4 MHz and 8, and the CC1101 takes 6.5 at most.
 const SUBGHZ: Hertz = Hertz(4_000_000);
-/// As upstream has it.
+/// The ST25R3916 takes 10 MHz, and this is the next lower one that comes out of 64 MHz.
 const NFC: Hertz = Hertz(8_000_000);
 
 pub struct Wires<'b> {
@@ -44,7 +46,9 @@ impl<'b> Wires<'b> {
         self.open(spi::MODE_1, NFC)
     }
 
-    fn open(self, mode: spi::Mode, frequency: Hertz) -> Bus<'b> {
+    fn open(mut self, mode: spi::Mode, frequency: Hertz) -> Bus<'b> {
+        // Whoever had it before may have left it on.
+        reset(&mut self.spi);
         let mut config = spi::Config::default();
         config.mode = mode;
         config.frequency = frequency;

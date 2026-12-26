@@ -5,7 +5,9 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use oxiflipper_hid::{Keyboard, Lamps, Mouse, Name, Report};
-use oxiflipper_ports::computer::{self as ports, Down, Gone, LEAVES_AFTER, LETS_GO_AFTER, Link, Role, State, Way};
+use oxiflipper_ports::computer::{
+    self as ports, Asker, Down, Gone, LEAVES_AFTER, LETS_GO_AFTER, Link, Role, State, Way,
+};
 use oxiflipper_ports::{Clock as _, WakerSlot};
 
 use crate::Clock;
@@ -21,11 +23,20 @@ pub struct Told {
     pub report: Report,
 }
 
+/// What else in the device has the cable and the radio.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Other {
+    /// It ends when the person opens a remote.
+    GivesWay,
+    /// It cannot be ended without damage.
+    Stays,
+}
+
 struct Inside {
     clock: Clock,
     role: Cell<Option<Role>>,
     there: Cell<Option<Way>>,
-    is_in_use: Cell<bool>,
+    other: Cell<Option<Other>>,
     lamps: Cell<Lamps>,
     down: Cell<Down>,
     /// Since when no job has it.
@@ -40,7 +51,7 @@ impl Computer {
             clock,
             role: Cell::default(),
             there: Cell::default(),
-            is_in_use: Cell::default(),
+            other: Cell::default(),
             lamps: Cell::default(),
             down: Cell::default(),
             rested: Cell::default(),
@@ -63,9 +74,8 @@ impl Computer {
         self.0.waiting.wake();
     }
 
-    /// Whether something else in the device has the cable and the radio.
-    pub fn set_in_use(&self, is_in_use: bool) {
-        self.0.is_in_use.set(is_in_use);
+    pub fn set_other(&self, other: Option<Other>) {
+        self.0.other.set(other);
         self.0.waiting.wake();
     }
 
@@ -122,7 +132,7 @@ impl Computer {
         let chosen = self.0.role.get().and_then(|role| role.way);
         let there = self.0.there.get().filter(|there| chosen.is_none_or(|way| way == *there));
         let link = match there {
-            _ if self.0.is_in_use.get() => Link::InUse,
+            _ if self.0.other.get().is_some() => Link::InUse,
             Some(way) => Link::Here(way),
             None => Link::Waits(chosen.unwrap_or(Way::Bluetooth)),
         };
@@ -132,11 +142,18 @@ impl Computer {
 }
 
 impl ports::Computer for Computer {
-    fn join(&self, role: &Role) {
+    fn join(&self, role: &Role, by: Asker) {
         self.settle();
         self.0.rested.take();
         let before = self.0.role.get().filter(|before| role.way.is_none() && Role { way: None, ..*before } == *role);
         self.0.role.set(before.or(Some(*role)));
+        let stays = |other: &Other| by == Asker::Program || *other == Other::Stays;
+        self.0.other.set(self.0.other.get().filter(stays));
+    }
+
+    fn now(&self) -> Option<State> {
+        self.settle();
+        (self.0.role.get().is_some() || self.0.other.get().is_some()).then(|| self.state())
     }
 
     fn poll_state(&self, cx: &mut Context<'_>, known: Option<State>) -> Poll<State> {

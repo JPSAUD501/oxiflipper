@@ -11,10 +11,10 @@ use oxiflipper_badusb::Layout;
 use oxiflipper_hid::{Buttons, Modifiers};
 use oxiflipper_ports::{
     Clock, Permit, Random, Stop,
-    computer::{Computer, Down, Gone, Hands, Link, Remote},
+    computer::{Asker, Computer, Down, Gone, Hands, Link, Remote},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Ending, Told};
+use oxiflipper_ui::{By, Ending, Told};
 
 use crate::work::{Along, Does, Every, Finger, Found, Held, Keeps, Known, Most, Press, Speed, Then, Work};
 
@@ -26,6 +26,8 @@ pub struct Tools<'p> {
     pub random: &'p dyn Random,
     /// The keyboard that the computer takes the device for. It is a setting of the person.
     pub layout: &'p Layout,
+    /// Whose work it is, as its [`Order`](oxiflipper_ui::Order) says.
+    pub by: By,
     /// Letting go ends what a key holds, and stopping ends anything.
     pub stop: &'p Stop,
 }
@@ -71,7 +73,8 @@ pub async fn work(work: &Work, permit: Option<&impl Permit>, tools: Tools<'_>, t
     if let Does::Waits { .. } | Does::Connects = work.does {
         tell(Told::Found(Found::Known(known)));
     }
-    let remote = Remote::new(tools.computer, &work.role);
+    let by = if tools.by == By::Person { Asker::Person } else { Asker::Program };
+    let remote = Remote::new(tools.computer, &work.role, by);
     let ended = match (&work.does, permit) {
         (Does::Waits { keeps }, _) => {
             let waits = pin!(waits(&remote, *keeps, tell));

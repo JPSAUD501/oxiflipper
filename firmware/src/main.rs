@@ -22,6 +22,8 @@ mod calendar;
 mod card;
 mod clock;
 mod crash;
+#[expect(dead_code, reason = "no job runs yet")]
+mod curve;
 mod display;
 mod feedback;
 #[expect(dead_code, reason = "nobody writes it yet")]
@@ -34,11 +36,12 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "no role is on the cable yet")]
+mod placed;
 mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
 mod ports;
 mod power;
-#[expect(dead_code, reason = "no job runs yet")]
 mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
@@ -58,6 +61,7 @@ mod trial;
 mod turns;
 #[expect(dead_code, reason = "no command line, script, security key or disk yet")]
 mod usb;
+mod voice;
 mod watch;
 
 use board::Board;
@@ -66,6 +70,7 @@ use header::{modules, serial::Which};
 use oxiflipper_header::Line;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_services::{glow::Comfort, kept::LogPort, log::Level};
+use platform::cable::Users;
 use ports::store::{self, Store};
 use shared::Shared;
 
@@ -143,6 +148,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(platform::plug::run(users_of_the_cable())));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     let keeper = card_keeper(card, shared);
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
@@ -167,6 +173,12 @@ fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Kee
 #[inline(never)]
 fn the_store(shared: &'static Shared) -> &'static Store {
     defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)))
+}
+
+/// As with the card.
+#[inline(never)]
+fn users_of_the_cable() -> &'static Users {
+    defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()))
 }
 
 /// What the person chose in either firmware, as far as it is kept with the date.

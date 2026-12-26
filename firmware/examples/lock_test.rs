@@ -67,10 +67,20 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
-#[path = "../src/platform/mod.rs"]
-mod platform;
-#[path = "../src/ports/mod.rs"]
-mod ports;
+#[path = "../src/platform"]
+mod platform {
+    pub mod condition;
+    pub mod ending;
+    pub mod lock;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod built;
+    pub mod clock;
+    pub mod files;
+    pub mod machine;
+    pub mod store;
+}
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -87,6 +97,8 @@ mod secrets;
 mod semaphore;
 #[path = "../src/shared.rs"]
 mod shared;
+#[path = "../src/signals/mod.rs"]
+mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
 #[path = "../src/speaker.rs"]
@@ -274,8 +286,9 @@ async fn begin(parts: Parts, place: Place) {
     let Parts { shared, keeper, identity, mailbox } = parts;
     let Place { arena, shell } = place;
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
-    let machine: &Machine =
-        defmt::unwrap!(cortex_m::singleton!(: Machine = Machine::new(identity, keeper, &shared.bluetooth, arena)));
+    let machine: &Machine = defmt::unwrap!(
+        cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, &shared.bluetooth, arena))
+    );
     let lock: &Lock = defmt::unwrap!(cortex_m::singleton!(: Lock = Lock::new(store, machine)));
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));

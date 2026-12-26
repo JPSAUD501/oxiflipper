@@ -1,6 +1,6 @@
 /* The flash has 1 MB, but the radio stack that comes on the Flipper starts at 0x080D7000. A firmware that would run into
    what comes before that fails to link. The first 32 KB are of the part that starts it, which `cargo bundle` puts before
-   it: then build.rs moves the start by as much. The last nine pages are THEME, with the letters and icons that the person
+   it: then build.rs moves the start by as much. The last eleven pages are THEME, with the letters and icons that the person
    chose, and STORE, with what has to outlive a restart and an update. They are where they are for good: a firmware that
    had them elsewhere would not find what the one before it kept. See docs/architecture/update.md.
 
@@ -9,9 +9,9 @@
    end is also the stack of crash.rs, when nothing else goes on any more. */
 MEMORY
 {
-  FLASH : ORIGIN = 0x08000000, LENGTH = 792K
-  THEME : ORIGIN = 0x080CE000, LENGTH = 20K
-  STORE : ORIGIN = 0x080D3000, LENGTH = 16K
+  FLASH : ORIGIN = 0x08000000, LENGTH = 784K
+  THEME : ORIGIN = 0x080CC000, LENGTH = 20K
+  STORE : ORIGIN = 0x080D1000, LENGTH = 24K
   RAM   : ORIGIN = 0x20000000, LENGTH = 80K
   ARENA : ORIGIN = 0x20014000, LENGTH = 112K
   /* What both cores see. The second one looks for its first word, and keeps what comes after this, how much depends on
