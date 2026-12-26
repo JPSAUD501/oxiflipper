@@ -88,6 +88,12 @@ enum Note {
     SignedAlone(Site),
 }
 
+impl Default for Login {
+    fn default() -> Self {
+        Self::new(Screen::Opening)
+    }
+}
+
 impl Login {
     const fn new(screen: Screen) -> Self {
         Self {
@@ -301,13 +307,13 @@ impl Area for Login {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let is_here = match to {
             To::Screen(At { entry, .. }) => entry.is_empty(),
             To::File(path) => path.eq_ignore_ascii_case(KEY_FILE),
             To::Use(_) | To::Errand(_) => false,
         };
-        is_here.then(|| Self::new(Screen::Opening))
+        is_here.then_some(())
     }
 
     fn nature(&self) -> Nature {
@@ -504,9 +510,9 @@ impl Area for Login {
     }
 
     /// It opens as for the person. Whatever is wrong is on its screen, and in what `login.read` says.
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         match request {
-            Request::LoginOpen => Ok(Self::new(Screen::Opening)),
+            Request::LoginOpen => Ok(()),
             _ => Err(ProblemCode::Unsupported),
         }
     }

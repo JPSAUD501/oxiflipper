@@ -165,19 +165,26 @@ enum Does {
     ShowsAll,
 }
 
+impl Default for Infrared {
+    fn default() -> Self {
+        Self::new(Self::listen(0), Keys::Learned(Learned::new(Kind::Tv)))
+    }
+}
+
 impl Infrared {
     const fn new(screen: Screen, keys: Keys) -> Self {
         Self { screen, keys, kinds: None }
     }
 
-    fn kinds(kind: Kind) -> Self {
-        let selected = Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0);
-        Self { screen: Screen::Kinds { selected }, kinds: Some(kind), ..Self::learn(kind) }
+    fn choose(&mut self, kind: Kind) {
+        self.learn(kind);
+        self.screen = Screen::Kinds { selected: Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0) };
+        self.kinds = Some(kind);
     }
 
-    fn learn(kind: Kind) -> Self {
-        let keys = Keys::Learned(Learned::new(kind));
-        Self::new(Self::listen(0), keys)
+    fn learn(&mut self, kind: Kind) {
+        self.keys = Keys::Learned(Learned::new(kind));
+        self.screen = Self::listen(0);
     }
 
     const fn listen(selected: usize) -> Screen {
@@ -255,7 +262,7 @@ impl Infrared {
         let Some(kind) = self.kinds.filter(|_| !matches!(self.screen, Screen::Kinds { .. })) else {
             return Step::Leave;
         };
-        *self = Self::kinds(kind);
+        self.choose(kind);
         Change::Returned.into()
     }
 
@@ -431,24 +438,24 @@ impl Area for Infrared {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let kind = around.options.kind;
         match to {
             To::Screen(At { entry: "", about: "", row }) => {
-                let mut area = Self::kinds(kind);
-                if let (Screen::Kinds { selected }, Some(row)) = (&mut area.screen, row) {
+                self.choose(kind);
+                if let (Screen::Kinds { selected }, Some(row)) = (&mut self.screen, row) {
                     *selected = row.min(Kind::ALL.len());
                 }
-                Some(area)
             }
-            To::Screen(At { entry: "learn", .. }) => Some(Self::learn(kind)),
+            To::Screen(At { entry: "learn", .. }) => self.learn(kind),
             To::File(path) | To::Screen(At { entry: "", about: path, .. }) => {
-                let keys = Keys::Saved(Saved::new(Line::whole(path)?));
-                Some(Self::new(Screen::Opening, keys))
+                self.keys = Keys::Saved(Saved::new(Line::whole(path)?));
+                self.screen = Screen::Opening;
             }
             // A remote has many buttons, so none is meant.
-            To::Screen(_) | To::Use(_) | To::Errand(_) => None,
+            To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
         }
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -574,7 +581,8 @@ impl Area for Infrared {
                     return Step::Go(Route::Errand(Errand::Pick(pick)));
                 };
                 around.options.kind = kind;
-                *self = Self { kinds: Some(kind), ..Self::learn(kind) };
+                self.learn(kind);
+                self.kinds = Some(kind);
                 Change::Opened.into()
             }
             Screen::Learned { selected: 0 } if is_ok => {
@@ -769,12 +777,12 @@ impl Area for Infrared {
         }
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
         let Request::SignalSend(request) = request else { return Err(ProblemCode::Unsupported) };
-        let path = Line::whole(request.path).ok_or(ProblemCode::Invalid)?;
+        self.keys = Keys::Saved(Saved::new(Line::whole(request.path).ok_or(ProblemCode::Invalid)?));
         let name = Text::whole(request.button).ok_or(ProblemCode::NotFound)?;
-        let screen = Screen::Sending { name, times: request.times.max(1), sent: 0 };
-        Ok(Self::new(screen, Keys::Saved(Saved::new(path))))
+        self.screen = Screen::Sending { name, times: request.times.max(1), sent: 0 };
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -814,8 +822,8 @@ impl Area for Infrared {
         };
         let nothing = Sent::Nothing;
 
-        give("", Self::kinds(Kind::Tv));
-        give("", Self::learn(Kind::Tv));
+        give("", Self { screen: Screen::Kinds { selected: 0 }, kinds: Some(Kind::Tv), ..Self::default() });
+        give("", Self::default());
         for (words, kind, count, selected) in [
             ("some", Kind::Tv, 3, 3),
             ("other", Kind::Any, 2, 2),

@@ -171,6 +171,12 @@ const SOME_IS_LEFT: &str = "some";
 const NAME_LENGTH: usize = 8;
 const YEARS: core::ops::RangeInclusive<u16> = 2000..=2099;
 
+impl Default for Settings {
+    fn default() -> Self {
+        Self::new(Screen::About(Scroll::default()))
+    }
+}
+
 impl Settings {
     fn new(screen: Screen) -> Self {
         Self {
@@ -194,13 +200,13 @@ impl Settings {
         (self.rests, self.is_gone) = (false, false);
     }
 
-    fn open(&mut self, screen: Screen) -> Step {
+    fn show_next(&mut self, screen: Screen) -> Step {
         self.go(screen);
         Change::Opened.into()
     }
 
     fn open_page(&mut self, page: Page, settings: &Device) -> Step {
-        self.open(Screen::List(page, page.first(settings)))
+        self.show_next(Screen::List(page, page.first(settings)))
     }
 
     fn begin(&mut self, screen: Screen, work: Work) -> Step {
@@ -406,12 +412,12 @@ impl Settings {
                     settings.turn_with(if steps < 0 { Key::Left } else { Key::Ok });
                     Change::Moved.into()
                 }
-                Item::Person(Named::LockUsb) if !settings.lock.usb => self.open(Screen::Asks(Asks::Usb, 0)),
+                Item::Person(Named::LockUsb) if !settings.lock.usb => self.show_next(Screen::Asks(Asks::Usb, 0)),
                 Item::Person(Named::LockBluetooth) if !settings.lock.bluetooth => {
-                    self.open(Screen::Asks(Asks::Bluetooth, 0))
+                    self.show_next(Screen::Asks(Asks::Bluetooth, 0))
                 }
                 Item::Person(Named::LockEraseAfterTen) if !settings.lock.erase_after_ten => {
-                    self.open(Screen::Asks(Asks::EraseAfterTen, 0))
+                    self.show_next(Screen::Asks(Asks::EraseAfterTen, 0))
                 }
                 Item::Set(name) | Item::Person(name) => {
                     rows::change(settings, name.name(), steps);
@@ -444,7 +450,7 @@ impl Settings {
         match item {
             Item::Open(page) => return self.open_page(page, around.settings()),
             Item::Area(area) => return Step::Go(Route::to(area.name())),
-            Item::About => return self.open(Screen::About(top())),
+            Item::About => return self.show_next(Screen::About(top())),
             Item::Language(language) => {
                 around.change_device().language = language;
                 return self.back(around.settings());
@@ -454,7 +460,7 @@ impl Settings {
                 let began = self.known.now.and_then(|now| Alarm::at(now.hour, now.minute));
                 let at = began.unwrap_or(Alarm::FIRST);
                 let dial = show::dial(at.hour(), at.minute(), around.settings());
-                return self.open(Screen::Time { dial, began, what: What::Clock });
+                return self.show_next(Screen::Time { dial, began, what: What::Clock });
             }
             Item::Date => {
                 self.day = None;
@@ -468,22 +474,22 @@ impl Settings {
                 let at = (item == Item::AlarmTime).then_some(self.alarm);
                 let alarm = at.and_then(|at| self.alarms.get(at)).unwrap_or(Alarm::FIRST);
                 let dial = show::dial(alarm.hour(), alarm.minute(), around.settings());
-                return self.open(Screen::Time { dial, began: None, what: What::Alarm(at) });
+                return self.show_next(Screen::Time { dial, began: None, what: What::Alarm(at) });
             }
             Item::Repeats => return self.open_page(Page::Days, around.settings()),
-            Item::DeleteAlarm => return self.open(Screen::Asks(Asks::DeleteAlarm, 0)),
-            Item::Charge => return self.open(Screen::Battery(top())),
+            Item::DeleteAlarm => return self.show_next(Screen::Asks(Asks::DeleteAlarm, 0)),
+            Item::Charge => return self.show_next(Screen::Battery(top())),
             Item::Restart => return self.begin(Screen::Goes(Does::Restart, 0), Work::Restart(Start::Again)),
             Item::Recovery => return self.begin(Screen::Goes(Does::Restart, 0), Work::Restart(Start::Recovery)),
             Item::TurnOff => around.asks(Wish::TurnOff),
             Item::LockKeys => around.asks(Wish::LockKeys),
             Item::LockAndTurnOff => around.asks(Wish::LockAndTurnOff),
-            Item::FreeSpace => return self.open(Screen::Card(top())),
+            Item::FreeSpace => return self.show_next(Screen::Card(top())),
             // The page stays until it is done, which takes a moment only while a file is still open.
             Item::TakeOut => self.doing = Some(Work::Release),
             Item::UseCard => self.doing = Some(Work::TakeBack),
             Item::Speed => return self.begin(Screen::Speed(Some(0)), Work::Measure),
-            Item::Format | Item::NotRead => return self.open(Screen::Asks(Asks::Format, 0)),
+            Item::Format | Item::NotRead => return self.show_next(Screen::Asks(Asks::Format, 0)),
             Item::RealName => {
                 around.change_device().identity.name = OwnName::default();
                 around.change_device().identity.address = false;
@@ -491,24 +497,24 @@ impl Settings {
             Item::TypeName => {
                 let name = Text::<NAME_LENGTH>::of(rows::name(around.settings(), &self.known));
                 let empty = || Keyboard::new(Alphabet::Plain, NAME_LENGTH);
-                return self.open(Screen::Typing(empty().with_text(name.as_str()).unwrap_or_else(empty)));
+                return self.show_next(Screen::Typing(empty().with_text(name.as_str()).unwrap_or_else(empty)));
             }
-            Item::Reset => return self.open(Screen::Asks(Asks::Reset, 0)),
-            Item::Wipe => return self.open(Screen::Asks(Asks::Wipe, 0)),
+            Item::Reset => return self.show_next(Screen::Asks(Asks::Reset, 0)),
+            Item::Wipe => return self.show_next(Screen::Asks(Asks::Wipe, 0)),
             Item::Passcode if around.settings().code.is_some() => {
                 return self.open_page(Page::Passcode, around.settings());
             }
-            Item::Passcode => return self.open(Screen::Guide(top())),
+            Item::Passcode => return self.show_next(Screen::Guide(top())),
             Item::NewPasscode => {
-                return self.open(Screen::Code(Asking::current(After::New, around.settings(), around.now)));
+                return self.show_next(Screen::Code(Asking::current(After::New, around.settings(), around.now)));
             }
             Item::RemovePasscode => {
-                return self.open(Screen::Code(Asking::current(After::Remove, around.settings(), around.now)));
+                return self.show_next(Screen::Code(Asking::current(After::Remove, around.settings(), around.now)));
             }
-            Item::Steps(length) => return self.open(Screen::Code(Asking::chosen(length))),
+            Item::Steps(length) => return self.show_next(Screen::Code(Asking::chosen(length))),
             Item::Points => {
                 let dial = Dial::new(short!("{:04}", around.home().dolphin.points()).as_str());
-                return self.open(Screen::Points(dial));
+                return self.show_next(Screen::Points(dial));
             }
             Item::Set(_)
             | Item::Person(_)
@@ -673,7 +679,7 @@ impl Settings {
                 let (asks, is_yes) = (*asks, *selected == 1);
                 if is_yes { self.agree(asks, around) } else { self.back(around.settings()) }
             }
-            Screen::Trouble(Does::Format, _) if is_ok => self.open(Screen::Asks(Asks::Format, 0)),
+            Screen::Trouble(Does::Format, _) if is_ok => self.show_next(Screen::Asks(Asks::Format, 0)),
             Screen::Trouble(Does::Measure, _) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
             Screen::Saved if is_ok => self.back(around.settings()),
             Screen::Code(asking) => match asking.touch(touch, around.now, around.change_device()) {
@@ -681,9 +687,9 @@ impl Settings {
                 Given::Right(After::New) => self.open_page(Page::Length, around.settings()),
                 Given::Right(After::Remove) => {
                     around.change_device().code = None;
-                    self.open(Screen::Removed)
+                    self.show_next(Screen::Removed)
                 }
-                Given::Saved => self.open(Screen::Saved),
+                Given::Saved => self.show_next(Screen::Saved),
             },
             Screen::Out
             | Screen::Speed(_)
@@ -757,7 +763,7 @@ impl Settings {
 
     fn fail(&mut self, does: Does) -> Step {
         let trouble = self.trouble.take().unwrap_or(Trouble::Failed);
-        self.open(Screen::Trouble(does, trouble))
+        self.show_next(Screen::Trouble(does, trouble))
     }
 
     /// What a key began is over.
@@ -767,7 +773,7 @@ impl Settings {
         match work {
             Work::Watch(..) | Work::Read(_) | Work::SetTime { .. } | Work::SetDate { .. } => Change::Stay.into(),
             Work::Release if is_done => {
-                let step = self.open(Screen::Out);
+                let step = self.show_next(Screen::Out);
                 self.known.card = Some(CardIs::Released);
                 step
             }
@@ -776,10 +782,10 @@ impl Settings {
                 Change::Returned.into()
             }
             Work::Release | Work::TakeBack => match self.trouble.take() {
-                Some(Trouble::InUse) => self.open(Screen::Trouble(Does::Card, Trouble::InUse)),
+                Some(Trouble::InUse) => self.show_next(Screen::Trouble(Does::Card, Trouble::InUse)),
                 Some(trouble) if work == Work::TakeBack && trouble != Trouble::NoCard => {
                     self.known.card = Some(CardIs::NotRead);
-                    self.open(Screen::Out)
+                    self.show_next(Screen::Out)
                 }
                 _ => {
                     self.note = Some(common::FAILED.into());
@@ -788,15 +794,15 @@ impl Settings {
             },
             // The speeds are on the display already.
             Work::Measure if is_done && !matches!(self.screen, Screen::Speed(_)) => Change::Stay.into(),
-            Work::Measure if is_done || ending == Ending::Stopped => self.open(Screen::Speed(None)),
+            Work::Measure if is_done || ending == Ending::Stopped => self.show_next(Screen::Speed(None)),
             Work::Measure if matches!(self.trouble, Some(Trouble::NoCard | Trouble::OtherCard)) => {
                 self.trouble = None;
-                let step = self.open(Screen::Speed(None));
+                let step = self.show_next(Screen::Speed(None));
                 (self.known.card, self.is_gone) = (Some(CardIs::None), true);
                 step
             }
             Work::Measure => self.fail(Does::Measure),
-            Work::Format { .. } if is_done => self.open(Screen::Ready),
+            Work::Format { .. } if is_done => self.show_next(Screen::Ready),
             Work::Format { .. } => self.fail(Does::Format),
             // The device is about to start again, and this is the last thing that it shows.
             Work::Restart(_) | Work::Reset | Work::Wipe if is_done => Change::Stay.into(),
@@ -857,10 +863,10 @@ impl Area for Settings {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_>) -> Option<()> {
         let To::Screen(At { entry, about, row }) = to else { return None };
         let settings = around.settings();
-        let mut area = Self::new(match entry {
+        self.screen = match entry {
             "battery.details" => Screen::Battery(Scroll::default()),
             "card.details" => Screen::Card(Scroll::default()),
             "card.speed" => Screen::Speed(None),
@@ -874,11 +880,11 @@ impl Area for Settings {
                 let item = row.and_then(|row| page.items(settings.clock.date).get(row).copied());
                 Screen::List(page, item.unwrap_or(page.first(settings)))
             }
-        });
-        area.alarms = settings.alarms;
-        let place = area.place();
-        area.entered = (LEAVES.contains(&place) && about != FROM_INSIDE).then(|| Text::of(place));
-        Some(area)
+        };
+        self.alarms = settings.alarms;
+        let place = self.place();
+        self.entered = (LEAVES.contains(&place) && about != FROM_INSIDE).then(|| Text::of(place));
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -1001,8 +1007,8 @@ impl Area for Settings {
         Change::Returned.into()
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_>) -> Result<Self, ProblemCode> {
-        Self::for_program(request, around.settings())
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_>) -> Result<(), ProblemCode> {
+        self.ask_for(request, around.settings())
     }
 
     fn found(&self) -> JobFound<'_> {

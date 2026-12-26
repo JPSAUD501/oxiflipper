@@ -7,7 +7,7 @@ use core::{
     alloc::Layout,
     convert::Infallible,
     marker::PhantomData,
-    mem::needs_drop,
+    mem::{MaybeUninit, needs_drop},
     ops::{Deref, DerefMut},
 };
 
@@ -40,6 +40,12 @@ impl<T> DerefMut for Room<T> {
     }
 }
 
+/// Most values are written in place, but some are on the stack for a moment. So each type has a frame of its own.
+#[inline(never)]
+fn fill<T: Default>(place: &mut MaybeUninit<T>) {
+    place.write(T::default());
+}
+
 impl Memory for Rooms {
     type Place<T: Stays> = Room<T>;
     type Away<T: Stays> = Infallible;
@@ -49,7 +55,7 @@ impl Memory for Rooms {
         const { assert!(!needs_drop::<T>(), "nothing would drop it") }
         let block = self.0.block(Layout::new::<T>())?;
         // SAFETY: the block has the size and the alignment of `T`, and nobody else has an address of it.
-        unsafe { block.start().cast().write(T::default()) };
+        fill(unsafe { block.start().cast::<MaybeUninit<T>>().as_mut() });
         Some(Room { block, _value: PhantomData })
     }
 

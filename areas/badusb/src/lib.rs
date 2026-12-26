@@ -52,6 +52,13 @@ pub struct Badusb {
     has_list: bool,
 }
 
+impl Default for Badusb {
+    fn default() -> Self {
+        let script = Script::new(What::default(), Keys::default());
+        Self { screen: Screen::Opening, script, going: None, has_list: false }
+    }
+}
+
 /// The one that is open.
 #[derive(Stays)]
 struct Script {
@@ -158,14 +165,6 @@ impl Script {
 }
 
 impl Badusb {
-    fn new(screen: Screen, script: Script) -> Self {
-        Self { screen, script, going: None, has_list: false }
-    }
-
-    fn list(selected: usize) -> Self {
-        Self { has_list: true, ..Self::new(Screen::Start { selected }, Script::new(What::default(), Keys::default())) }
-    }
-
     fn paused(&self) -> Option<&Going> {
         self.going.as_ref().filter(|_| !matches!(self.screen, Screen::Running))
     }
@@ -377,20 +376,26 @@ impl Area for Badusb {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
-        let choosing = |choosing| Self::new(Screen::Choosing(choosing), Script::new(What::default(), Keys::default()));
-        match to {
-            To::Screen(At { entry: "", about: "", row }) => Some(Self::list(within(row.unwrap_or(0), 2))),
-            To::Screen(At { entry: "options", row, .. }) => {
-                Some(choosing(Choosing::options(within(row.unwrap_or(0), Setting::all(around.options.by).len()))))
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
+        self.screen = match to {
+            To::Screen(At { entry: "", about: "", row }) => {
+                self.has_list = true;
+                Screen::Start { selected: within(row.unwrap_or(0), 2) }
             }
-            To::Screen(At { entry: "layout", .. }) => Some(choosing(Choosing::layouts(false))),
+            To::Screen(At { entry: "options", row, .. }) => {
+                let row = within(row.unwrap_or(0), Setting::all(around.options.by).len());
+                Screen::Choosing(Choosing::options(row))
+            }
+            To::Screen(At { entry: "layout", .. }) => Screen::Choosing(Choosing::layouts(false)),
             To::File(path) | To::Screen(At { entry: "", about: path, .. }) if is_script(path) => {
-                Some(Self::new(Screen::Opening, Script::new(What::File(Line::whole(path)?), usual(around.options))))
+                self.script.what = What::File(Line::whole(path)?);
+                self.script.keys = usual(around.options);
+                Screen::Opening
             }
             // Its text is there before it runs.
-            To::File(_) | To::Screen(_) | To::Use(_) | To::Errand(_) => None,
-        }
+            To::File(_) | To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
+        };
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -672,27 +677,29 @@ impl Area for Badusb {
         self.paused().is_some() && !matches!(self.screen, Screen::Stopped | Screen::Done | Screen::Lost(_))
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let layout = |name| LayoutName::whole(name).ok_or(ProblemCode::Invalid);
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        let keys = |name| {
+            let by_hand = LayoutName::whole(name).ok_or(ProblemCode::Invalid)?;
+            Ok(Keys { by_hand, ..usual(around.options) })
+        };
         let text = |text| Line::whole(text).map(What::Text).ok_or(ProblemCode::TooLong);
         match request {
             Request::BadusbCheck(request) => {
-                let what = match request.path {
+                self.script.what = match request.path {
                     "" => text(request.text)?,
                     path if is_script(path) => What::File(Line::whole(path).ok_or(ProblemCode::NotFound)?),
                     _ => return Err(ProblemCode::NotFound),
                 };
-                let keys = Keys { by_hand: layout(request.layout)?, ..usual(around.options) };
-                Ok(Self::new(Screen::Opening, Script::new(what, keys)))
+                self.script.keys = keys(request.layout)?;
+                self.screen = Screen::Opening;
             }
             Request::BadusbType(request) => {
-                let what = text(request.text)?;
-                let keys = Keys { by_hand: layout(request.layout)?, ..usual(around.options) };
-                let script = Script { is_asked: true, ..Script::new(what.clone(), keys.clone()) };
-                let mut area = Self::new(Screen::Running, script);
-                area.start(Order {
-                    what,
-                    keys,
+                self.script.what = text(request.text)?;
+                self.script.keys = keys(request.layout)?;
+                self.script.is_asked = true;
+                self.start(Order {
+                    what: self.script.what.clone(),
+                    keys: self.script.keys.clone(),
                     way: match request.by {
                         BadusbTypeBy::Usual => None,
                         BadusbTypeBy::Cable => Some(Way::Cable),
@@ -704,13 +711,11 @@ impl Area for Badusb {
                     begins: Begins::Start,
                     turn: 0,
                 });
-                Ok(area)
             }
-            Request::BadusbLayouts => {
-                Ok(Self::new(Screen::Choosing(Choosing::layouts(false)), Script::new(What::default(), Keys::default())))
-            }
-            _ => Err(ProblemCode::Unsupported),
+            Request::BadusbLayouts => self.screen = Screen::Choosing(Choosing::layouts(false)),
+            _ => return Err(ProblemCode::Unsupported),
         }
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {

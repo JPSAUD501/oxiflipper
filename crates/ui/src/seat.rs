@@ -43,14 +43,14 @@ type OptionsOf<R, const LINE: usize> = <AreaOf<R, LINE> as Area>::Options;
 /// code comes and goes, and all of it [stays](Stays).
 #[derive(Stays)]
 pub struct Room<A: Area> {
-    area: Option<A>,
+    area: A,
     works: Works<<A as Area>::Work>,
     rests: Option<Rests>,
 }
 
 impl<A: Area> Default for Room<A> {
     fn default() -> Self {
-        Self { area: None, works: Works::default(), rests: None }
+        Self { area: A::default(), works: Works::default(), rests: None }
     }
 }
 
@@ -114,13 +114,13 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
     /// With one of the [scenes](Area::scenes) of the area, or none where there is no memory for it.
     pub fn of_scene(area: AreaOf<R, LINE>, memory: &mut M) -> Option<Self> {
         let mut seat = Self::make(area.part(), memory).ok()?;
-        seat.room.area = Some(area);
+        seat.room.area = area;
         Some(seat)
     }
 
     /// Whether the code that is there is that of the screen that is on.
     fn is_awake(&self) -> bool {
-        self.code.is_some() && self.room.area.as_ref().is_none_or(|area| area.part() == self.part)
+        self.code.is_some() && self.room.area.part() == self.part
     }
 
     /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there
@@ -130,7 +130,7 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
             return Ok(());
         }
         self.code = None;
-        self.part = self.room.area.as_ref().map_or(self.part, Area::part);
+        self.part = self.room.area.part();
         self.code = Some(load(LINE as u8, self.part, memory)?);
         Ok(())
     }
@@ -139,11 +139,8 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
     pub fn rest(&mut self) -> bool {
         let Some(code) = &self.code else { return false };
         let room = &mut *self.room;
-        room.rests = room.area.as_ref().map(|area| Rests {
-            spot: code.fold(area),
-            is_unsaved: code.is_unsaved(area),
-            has_card_news: false,
-        });
+        let (spot, is_unsaved) = (code.fold(&room.area), code.is_unsaved(&room.area));
+        room.rests = Some(Rests { spot, is_unsaved, has_card_news: false });
         self.code = None;
         true
     }
@@ -180,7 +177,7 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
     /// What there is to do a thing in the area with, or nothing while its code is not there.
     fn at_work(&mut self) -> Option<AtWork<'_, AreaOf<R, LINE>>> {
         let Room { area, works, .. } = &mut *self.room;
-        Some((self.code.as_deref()?, area.as_mut()?, works))
+        Some((self.code.as_deref()?, area, works))
     }
 
     fn does(
@@ -193,7 +190,7 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
     }
 
     fn there(&self) -> Option<(&dyn Door<AreaOf<R, LINE>>, &AreaOf<R, LINE>)> {
-        Some((self.code.as_deref()?, self.room.area.as_ref()?))
+        Some((self.code.as_deref()?, &self.room.area))
     }
 }
 
@@ -201,7 +198,7 @@ impl<R: OnLine<LINE>, const LINE: usize> Seat<R, LINE, Inline> {
     /// The first screen of the device, which is one part.
     pub fn inline(area: AreaOf<R, LINE>) -> Self {
         const { assert!(<AreaOf<R, LINE> as Area>::PARTS == 1) }
-        let room = Room { area: Some(area), ..Room::default() };
+        let room = Room { area, ..Room::default() };
         Self { room: Own::new(room), held: None, code: Some(<AreaOf<R, LINE> as Area>::code(0)), part: 0 }
     }
 }
@@ -232,8 +229,7 @@ fn own<'a, R: OnLine<LINE>, const LINE: usize>(
 /// An area that is open, as the [`System`](crate::System) uses it, whichever it is. While its code is not there it says
 /// nothing, does nothing and wants nothing.
 pub trait Screens<R: Registry> {
-    /// Says whether the area has this.
-    fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> bool;
+    fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> Option<()>;
     fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode>;
     fn card(&self) -> &'static Card;
     /// The one that has the screen that is on.
@@ -268,15 +264,13 @@ pub trait Screens<R: Registry> {
 }
 
 impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE, M> {
-    fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> bool {
-        let Some(code) = &self.code else { return false };
-        code.open(to, &mut self.room.area, &mut with.around(<R as OnLine<LINE>>::options_mut));
-        self.room.area.is_some()
+    fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> Option<()> {
+        self.code.as_ref()?.open(&mut self.room.area, to, &mut with.around(<R as OnLine<LINE>>::options_mut))
     }
 
     fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode> {
         let code = self.code.as_ref().ok_or(ProblemCode::Unsupported)?;
-        code.ask(request, &mut self.room.area, &mut with.around(<R as OnLine<LINE>>::options_mut))
+        code.ask(&mut self.room.area, request, &mut with.around(<R as OnLine<LINE>>::options_mut))
     }
 
     fn card(&self) -> &'static Card {

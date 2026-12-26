@@ -77,12 +77,18 @@ impl Item {
     }
 }
 
+/// As a call of its own it is written where it goes. Within [`Held::default`] it would be on the stack once more.
+#[inline(never)]
+fn nothing<T: Copy, const COUNT: usize>() -> [Option<T>; COUNT] {
+    [None; COUNT]
+}
+
 impl Default for Held {
     fn default() -> Self {
         Self {
-            items: [None; Rows::MOST],
-            makers: [None; Self::MAKERS],
-            tunings: [None; Self::TUNINGS],
+            items: nothing(),
+            makers: nothing(),
+            tunings: nothing(),
             bits: BinRaw::EMPTY,
             last: 0,
         }

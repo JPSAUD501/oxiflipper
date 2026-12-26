@@ -322,6 +322,12 @@ impl Typed {
     }
 }
 
+impl Default for Find {
+    fn default() -> Self {
+        Self::new(Screen::Rows { selected: Item::Active, turns: None })
+    }
+}
+
 impl Find {
     fn new(screen: Screen) -> Self {
         Self { screen, standing: None, is_told: true, row: None, typed: None, file: Line::default(), is_typed: false }
@@ -589,10 +595,10 @@ impl Area for Find {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
         let To::Screen(At { entry: "", row, .. }) = to else { return None };
-        let row = Some(row.unwrap_or(0));
-        Some(Self { row, ..Self::new(Screen::Rows { selected: Item::Active, turns: None }) })
+        self.row = Some(row.unwrap_or(0));
+        Some(())
     }
 
     fn nature(&self) -> Nature {

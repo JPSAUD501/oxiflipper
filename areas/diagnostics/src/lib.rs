@@ -224,12 +224,14 @@ fn why(code: ProblemCode) -> Both {
     }
 }
 
-impl Diagnostics {
-    fn at(place: Place, row: Option<usize>, about: &str, around: &Around<'_, '_, Options>) -> Self {
-        let screen = place.screen(row.unwrap_or(0), about, around);
+impl Default for Diagnostics {
+    fn default() -> Self {
+        let (place, screen) = (Place::Start, Screen::Start(start::Start::new(0)));
         Self { place, root: place, screen, limit: None, is_over: false, problem: None }
     }
+}
 
+impl Diagnostics {
     fn go(&mut self, place: Place, row: usize, around: &Around<'_, '_, Options>) {
         self.screen = place.screen(row, "", around);
         (self.place, self.limit, self.is_over) = (place, None, false);
@@ -309,9 +311,12 @@ impl Area for Diagnostics {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let To::Screen(At { entry, about, row }) = to else { return None };
-        Some(Self::at(Place::named(entry)?, row, about, around))
+        self.place = Place::named(entry)?;
+        self.root = self.place;
+        self.screen = self.place.screen(row.unwrap_or(0), about, around);
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -414,9 +419,10 @@ impl Area for Diagnostics {
         false
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let (place, screen, limit) = ask::screen(request, around)?;
-        Ok(Self { place, root: place, screen, limit, is_over: false, problem: None })
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        (self.place, self.screen, self.limit) = ask::screen(request, around)?;
+        self.root = self.place;
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {

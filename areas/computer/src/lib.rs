@@ -165,11 +165,13 @@ enum Before {
     Favorites(usize),
 }
 
-impl Computer {
-    const fn new(screen: Screen) -> Self {
-        Self { screen, known: None, is_from_list: true }
+impl Default for Computer {
+    fn default() -> Self {
+        Self { screen: Screen::List { selected: 0 }, known: None, is_from_list: true }
     }
+}
 
+impl Computer {
     fn naming(&self, options: &Options) -> Keyboard {
         let mut keyboard = Keyboard::new(Alphabet::Name, 19);
         let usual = self.known.map(|known| known.usual);
@@ -248,21 +250,19 @@ impl Area for Computer {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let To::Screen(At { entry, about, row }) = to else { return None };
         let remote = |name: &str| Remote::ALL.iter().copied().find(|remote| remote.key() == name);
-        Some(match entry {
-            "" => match remote(about) {
-                Some(remote) => Self::new(Screen::On(On::new(remote, around.options))),
-                None if about == "options" => Self::new(Screen::Options { selected: row.unwrap_or(0) }),
-                None => Self::new(Screen::List { selected: row.unwrap_or(around.options.last as usize) }),
+        self.is_from_list = entry.is_empty();
+        self.screen = match (entry, about) {
+            ("", "options") | ("options", _) => Screen::Options { selected: row.unwrap_or(0) },
+            ("", about) => match remote(about) {
+                Some(remote) => Screen::On(On::new(remote, around.options)),
+                None => Screen::List { selected: row.unwrap_or(around.options.last as usize) },
             },
-            "options" => {
-                let screen = Screen::Options { selected: row.unwrap_or(0) };
-                Self { is_from_list: false, ..Self::new(screen) }
-            }
-            name => Self { is_from_list: false, ..Self::new(Screen::On(On::new(remote(name)?, around.options))) },
-        })
+            (name, _) => Screen::On(On::new(remote(name)?, around.options)),
+        };
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -506,9 +506,10 @@ impl Area for Computer {
         matches!(self.screen, Screen::Naming { .. })
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let acting = Acting::new(request, around.options)?;
-        Ok(Self { is_from_list: false, ..Self::new(Screen::Acting(acting)) })
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        self.screen = Screen::Acting(Acting::new(request, around.options)?);
+        self.is_from_list = false;
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -522,7 +523,7 @@ impl Area for Computer {
         let options = Options::default();
         let name = oxiflipper_hid::Name::new("Control Abcde");
         let known = Some(Known { name, usual: name, signs: 0 });
-        let mut give = |words, screen| give(words, Self { known, ..Self::new(screen) });
+        let mut give = |words, screen| give(words, Self { screen, known, ..Self::default() });
         give("", Screen::List { selected: 0 });
         on::scenes(&options, &mut |words, on| give(words, Screen::On(on)));
         give("", Screen::Options { selected: 0 });
