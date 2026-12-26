@@ -148,6 +148,19 @@ message SerialOpenResult {
   bool is_open = 4;
 }
 
+// Sends bytes to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the
+// Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go
+// out, and NOT_FOUND when no program has a port open.
+message SerialWrite {
+  option (operation) = {effect: SENDS, tool: SEND, is_planned: true};
+  bytes data = 1 [(size) = {bytes: 64, is_required: true}];
+}
+
+message SerialWriteResult {
+  // The number of that `serial.open`.
+  uint32 job = 1;
+}
+
 // Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.
 message ChipsFind {
   option (operation) = {effect: LISTENS, is_job: true, longest_ms: 10000, tool: LISTEN, is_planned: true};

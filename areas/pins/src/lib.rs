@@ -54,8 +54,8 @@ use sfp::Sfp;
 pub use sfp::{Live, Module};
 use tool::{Place, Tool, Went, is_back, is_move};
 pub use work::{
-    Bridge, Broken, ChipPart, Computer, Does, Drive, Fault, Few, Found, Holder, Input, Keep, Look, NoModule, Passed,
-    Pin, Pull, Reading, Register, SerialLine, Supply, Taken, Until, Use, Wave, Work,
+    Bridge, Broken, ChipPart, Computer, Does, Drive, Fault, Few, Found, Holder, Input, Keep, Look, NoModule, Outgoing,
+    Passed, Pin, Pull, Reading, Register, SerialLine, Supply, Taken, Until, Use, Wave, Work,
 };
 
 #[derive(Stays)]
@@ -418,6 +418,13 @@ impl Area for Pins {
         (self.tool, self.until) = agent::open(request, around.options)?;
         (self.is_direct, self.asked) = (true, request.operation().map(Asked::new));
         Ok(())
+    }
+
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        match (request, &mut self.tool) {
+            (Request::SerialWrite(write), Current::Serial(serial)) => Some(serial.say(write.data)),
+            _ => None,
+        }
     }
 
     fn found(&self) -> JobFound<'_> {

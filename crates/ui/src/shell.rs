@@ -438,10 +438,10 @@ impl<A: App> Shell<A> {
 
     /// Does something in the app, with what it may change of the device.
     fn with<T>(&mut self, act: impl FnOnce(&mut A, &mut Device<'_>) -> T) -> T {
-        let (goes, card) = (self.goes(), self.card);
+        let (goes, card, taken) = (self.goes(), self.card, self.kept_from_program());
         let Self { app, settings, favorites, home, condition, now, wish, said_to_work, turns, .. } = self;
         let (condition, now, lets) = (condition.as_ref(), *now, said_to_work);
-        act(app, &mut Device { settings, favorites, home, condition, card, now, wish, lets, turns, goes })
+        act(app, &mut Device { settings, favorites, home, condition, card, now, wish, lets, turns, goes, taken })
     }
 
     /// Whether there is nothing left to show, so that the power can go.

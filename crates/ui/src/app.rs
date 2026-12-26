@@ -2,6 +2,7 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
+use oxiflipper_app::Needs;
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
@@ -34,6 +35,8 @@ pub struct Device<'a> {
     /// What somebody turns on or off that lasts.
     pub(crate) turns: &'a mut Option<(Beside, bool)>,
     pub(crate) goes: Goes,
+    /// What goes on beside the screen uses and does not give to a program.
+    pub(crate) taken: Needs,
 }
 
 impl Device<'_> {
@@ -202,6 +205,11 @@ pub trait App {
     }
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
+        None
+    }
+
+    /// Takes what a program brings for the work that it asked for and that goes on. [`App::work`] has it from then on.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
         None
     }
 

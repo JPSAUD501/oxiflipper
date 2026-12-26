@@ -1378,6 +1378,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::PinsLook
             | Request::PinsSet(_)
             | Request::PinsPower(_)
+            | Request::SerialWrite(_)
             | Request::PinsWatch(_)
             | Request::SerialOpen(_)
             | Request::ChipsFind

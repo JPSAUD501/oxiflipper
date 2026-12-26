@@ -77,6 +77,10 @@ pub trait Door<A: Area> {
         Change::Returned.into()
     }
 
+    fn takes(&self, _: &mut A, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        None
+    }
+
     fn fold(&self, _: &A) -> Option<Spot> {
         None
     }
@@ -165,6 +169,10 @@ impl<A: Area> Door<A> for Whole {
 
     fn returned(&self, area: &mut A, with: Returned<'_>, around: &mut Around<'_, '_, A::Options>) -> Step {
         area.returned(with, around)
+    }
+
+    fn takes(&self, area: &mut A, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        area.takes(request)
     }
 
     fn fold(&self, area: &A) -> Option<Spot> {

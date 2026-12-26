@@ -82,6 +82,13 @@ impl Device {
         self.shell.whole(order).expect("its screen is on")
     }
 
+    /// What this job is to go on with by now.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn change(&mut self, number: u32) -> Option<Order<Work>> {
+        let order = self.shell.change(number)?;
+        Some(self.whole(order))
+    }
+
     /// The link takes what a program asks for.
     #[allow(dead_code, reason = "see `order`")]
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<Work>, ProblemCode> {

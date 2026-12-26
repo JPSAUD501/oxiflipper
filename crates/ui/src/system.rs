@@ -998,8 +998,19 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             self.clear();
             return Ok(self.done(Change::Opened, device));
         }
-        let opened = self.open_with(part, true, |here, with| here.ask(request, with), device);
+        let ask = |here: &mut dyn Screens<R>, with: &mut With<'_, '_, R>| {
+            here.ask(request, with)?;
+            // Nobody saw it yet, so there is nothing to undo.
+            here.needs().and(with.device.taken).map(|_| ()).ok_or(ProblemCode::Busy)
+        };
+        let opened = self.open_with(part, true, ask, device);
         self.opened_for_program(opened, part, device)
+    }
+
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        let taken = self.top_mut().0.takes(request);
+        self.renew();
+        taken
     }
 
     fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {

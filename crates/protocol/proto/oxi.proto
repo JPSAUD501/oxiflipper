@@ -126,6 +126,7 @@ message Request {
     SfpRead sfp_read = 248;
     DoorRead door_read = 249;
     ModulesLook modules_look = 250;
+    SerialWrite serial_write = 251;
     SettingsList settings_list = 260;
     SettingsGet settings_get = 261;
     SettingsSet settings_set = 262;
@@ -228,6 +229,7 @@ message Reply {
     FindState find_save = 143;
     LoginResult login_read = 160;
     LoginResult login_open = 161;
+    SerialWriteResult serial_write = 251;
     SettingsListResult settings_list = 260;
     SettingsGetResult settings_get = 261;
     SettingsSetResult settings_set = 262;

@@ -3,6 +3,7 @@
 //! The adapter from a serial port to USB: what goes through is on the same screen as what can be changed.
 
 use oxiflipper_design::{Action, Content, Detail, Line, List, Name, Row, Signal, Text, Touch, View, leap};
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
@@ -10,7 +11,7 @@ use crate::{
     options::{COMPUTER, Lines, Options, Port, SPEEDS, Speed, Usb, same, turned},
     tool::{Near, Tool, Went, change, guarded, is_back, is_move, size, turn},
     words,
-    work::{Bridge, Computer, Does, Found, Passed},
+    work::{Bridge, Computer, Does, Few, Found, Outgoing, Passed},
 };
 
 const ON_FIRST: Both = Both("On 13, 14", "Em 13, 14");
@@ -49,6 +50,10 @@ pub(crate) struct Serial {
     typing: Option<Typing>,
     passed: Passed,
     computer: Computer,
+    /// From a program, until it went out.
+    sends: Option<Outgoing>,
+    /// How many of these there were.
+    count: u32,
 }
 
 /// The rows, in their order.
@@ -99,6 +104,8 @@ impl Serial {
             typing: None,
             passed: Passed::default(),
             computer: Computer::default(),
+            sends: None,
+            count: 0,
         }
     }
 
@@ -106,6 +113,20 @@ impl Serial {
     pub fn with(options: Options) -> Self {
         let started = Self::started(&options);
         Self { asked: Some(options), ..started }
+    }
+
+    /// A program has bytes for the pin. One waits at a time, so they go out in their order.
+    pub fn say(&mut self, bytes: &[u8]) -> Result<(), ProblemCode> {
+        let (few, taken) = Few::new(bytes);
+        if taken == 0 || taken != bytes.len() {
+            return Err(ProblemCode::Invalid);
+        }
+        if self.sends.is_some() {
+            return Err(ProblemCode::Busy);
+        }
+        self.count = self.count.wrapping_add(1);
+        self.sends = Some(Outgoing { number: self.count, bytes: few });
+        Ok(())
     }
 
     pub const fn passed(&self) -> Passed {
@@ -305,7 +326,7 @@ impl Tool for Serial {
     }
 
     fn does(&self) -> Option<Does> {
-        self.is_on.then_some(Does::Bridge(self.how))
+        self.is_on.then_some(Does::Bridge { how: self.how, sends: self.sends })
     }
 
     fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
@@ -326,8 +347,12 @@ impl Tool for Serial {
                 self.computer = computer;
                 Change::Stay.into()
             }
+            Told::Found(Found::Sent(number)) => {
+                self.sends = self.sends.filter(|sends| sends.number != number);
+                Change::Stay.into()
+            }
             Told::Over(_) => {
-                self.is_on = false;
+                (self.is_on, self.sends) = (false, None);
                 Change::Returned.into()
             }
             _ => Change::Stay.into(),

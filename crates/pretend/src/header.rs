@@ -293,6 +293,7 @@ struct Adapter {
     place: Place,
     how: Cell<Option<ports::Bridge>>,
     news: Queue<BridgeNews>,
+    sent: RefCell<Vec<u8>>,
 }
 
 impl Bridge {
@@ -303,6 +304,11 @@ impl Bridge {
     /// Something went through, or the computer changed.
     pub fn say(&self, news: BridgeNews) {
         self.0.news.put(news);
+    }
+
+    /// All that the device itself sent to the pin.
+    pub fn sent(&self) -> Vec<u8> {
+        self.0.sent.borrow().clone()
     }
 
     /// How it works, while it does.
@@ -320,6 +326,13 @@ impl ports::SerialBridge for Bridge {
 
     fn poll_news(&mut self, cx: &mut Context<'_>) -> Poll<BridgeNews> {
         self.0.news.poll(cx)
+    }
+
+    /// It takes a few at a time, as a real one does.
+    fn poll_send(&mut self, _: &mut Context<'_>, bytes: &[u8]) -> Poll<usize> {
+        let count = bytes.len().min(16);
+        self.0.sent.borrow_mut().extend(&bytes[..count]);
+        Poll::Ready(count)
     }
 
     fn rest(&mut self) {

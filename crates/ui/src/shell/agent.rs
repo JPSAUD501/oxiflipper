@@ -184,6 +184,23 @@ impl<A: App> Shell<A> {
         Ok(order)
     }
 
+    /// Brings something to the job in front that a program asked for by name, such as the bytes of `serial.write` to the
+    /// port of `serial.open`, and gives the number of that job. It is on its way once whoever does the job has it from
+    /// [`Shell::change`]. Nobody brings anything to what a person began.
+    pub fn bring(&mut self, request: &Request<'_>) -> Result<u32, ProblemCode> {
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        if self.is_locked() && !self.lets_programs() {
+            return Err(ProblemCode::Locked);
+        }
+        let asked = self.given.as_ref().filter(|given| given.is_by_name).map(|given| given.number);
+        let number = asked.filter(|number| self.wants(*number)).ok_or(ProblemCode::NotFound)?;
+        self.app.takes(request).ok_or(ProblemCode::NotFound)??;
+        self.acts();
+        Ok(number)
+    }
+
     /// Opens a screen by its name, or the one for a file, without going through the menus. Nothing is sent by it. What it
     /// wants to read or to listen to comes from [`Shell::order`].
     pub fn open(&mut self, name: &str, file: Option<&str>) -> Result<(), ProblemCode> {

@@ -5836,6 +5836,34 @@ pub mod oxi {
         }
     }
 
+    /// Sends bytes to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go out, and NOT_FOUND when no program has a port open.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialWrite<'a> {
+        pub data: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for SerialWrite<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.data = value.bytes(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SerialWriteResult {
+        /// The number of that `serial.open`.
+        pub job: u32,
+    }
+
+    impl Write for SerialWriteResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.job));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ChipsFindResult<'a> {
         /// How many answered.
@@ -7597,6 +7625,7 @@ pub mod oxi {
         SfpRead,
         DoorRead,
         ModulesLook,
+        SerialWrite(SerialWrite<'a>),
         SettingsList(SettingsList<'a>),
         SettingsGet(SettingsGet<'a>),
         SettingsSet(SettingsSet<'a>),
@@ -7797,6 +7826,7 @@ pub mod oxi {
                     value.nothing()?;
                     Self::ModulesLook
                 }
+                251 => Self::SerialWrite(value.message()?),
                 260 => Self::SettingsList(value.message()?),
                 261 => Self::SettingsGet(value.message()?),
                 262 => Self::SettingsSet(value.message()?),
@@ -7973,6 +8003,7 @@ pub mod oxi {
         FindSave(FindState<'a>),
         LoginRead(LoginResult<'a>),
         LoginOpen(LoginResult<'a>),
+        SerialWrite(SerialWriteResult),
         SettingsList(SettingsListResult<'a>),
         SettingsGet(SettingsGetResult<'a>),
         SettingsSet(SettingsSetResult<'a>),
@@ -8038,6 +8069,7 @@ pub mod oxi {
                 Self::FindSave(message) => (143, message),
                 Self::LoginRead(message) => (160, message),
                 Self::LoginOpen(message) => (161, message),
+                Self::SerialWrite(message) => (251, message),
                 Self::SettingsList(message) => (260, message),
                 Self::SettingsGet(message) => (261, message),
                 Self::SettingsSet(message) => (262, message),
@@ -9004,6 +9036,7 @@ pub mod oxi {
         SfpRead,
         DoorRead,
         ModulesLook,
+        SerialWrite,
         SettingsList,
         SettingsGet,
         SettingsSet,
@@ -9154,6 +9187,7 @@ pub mod oxi {
                 Self::SfpRead => "sfp.read",
                 Self::DoorRead => "door.read",
                 Self::ModulesLook => "modules.look",
+                Self::SerialWrite => "serial.write",
                 Self::SettingsList => "settings.list",
                 Self::SettingsGet => "settings.get",
                 Self::SettingsSet => "settings.set",
@@ -9366,6 +9400,7 @@ pub mod oxi {
                 | Self::PinsPower
                 | Self::SerialOpen
                 | Self::ChipsWrite
+                | Self::SerialWrite
                 | Self::TagUse
                 | Self::RadioSend
                 | Self::InfraredTest
@@ -9550,6 +9585,7 @@ pub mod oxi {
                 Self::SfpRead => Operation::SfpRead,
                 Self::DoorRead => Operation::DoorRead,
                 Self::ModulesLook => Operation::ModulesLook,
+                Self::SerialWrite(_) => Operation::SerialWrite,
                 Self::SettingsList(_) => Operation::SettingsList,
                 Self::SettingsGet(_) => Operation::SettingsGet,
                 Self::SettingsSet(_) => Operation::SettingsSet,
