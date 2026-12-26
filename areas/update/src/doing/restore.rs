@@ -3,10 +3,10 @@
 //! Puts back the settings of a copy.
 
 use oxiflipper_app::Tell;
+use oxiflipper_packages::{OnCard, Place};
 use oxiflipper_ports::Stop;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
-use oxiflipper_packages::{OnCard, Place};
 use oxiflipper_update::{Files as _, Workspace, check_settings, restore_settings};
 
 use super::{Asker, Ports, code_of, save, until};

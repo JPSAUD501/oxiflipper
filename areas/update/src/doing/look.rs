@@ -8,7 +8,8 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_files::Place as Start;
 use oxiflipper_packages::{
-    self as packages, OnCard, Place, Settings, Walk, beside, described, is_file, news_in, news_of, pictures, told, untold,
+    self as packages, OnCard, Place, Settings, Walk, beside, described, is_file, news_in, news_of, pictures, told,
+    untold,
 };
 use oxiflipper_packs::{PictureReader, Size, Slides};
 use oxiflipper_ports::Stop;
@@ -27,6 +28,11 @@ pub async fn look(work: &Work, ports: Ports<'_>, asker: Asker<'_>, stop: &Stop, 
 async fn begin(work: &Work, ports: Ports<'_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
     let card = &mut OnCard::new(ports.card, None);
     match work {
+        Work::WaitForCable => {
+            while !ports.battery.charge().is_charging {
+                ports.clock.sleep(500).await;
+            }
+        }
         Work::Look => find(card, ports, tell).await?,
         Work::Describe { place } => {
             let (package, _) = described(card, place, ports.machine.chip()).await.map_err(card_code)?;
@@ -52,9 +58,7 @@ async fn find(card: &mut OnCard<'_, '_>, ports: Ports<'_>, tell: &Tell<'_, Found
     let mut walk = Walk::START;
     while let Some(place) = walk.next(card).await.map_err(card_code)? {
         let found = match place {
-            Some(place) => {
-                Found::Package(described(card, &place, ports.machine.chip()).await.map_err(card_code)?.0)
-            }
+            Some(place) => Found::Package(described(card, &place, ports.machine.chip()).await.map_err(card_code)?.0),
             None => Found::Unnamed,
         };
         tell.fact(found).await;

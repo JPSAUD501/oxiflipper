@@ -245,10 +245,7 @@ impl Update {
             }
             Screen::Bluetooth => {
                 let action = Some(Action::press(say(INSTALL)).commits());
-                let is_known = matches!(
-                    package,
-                    Some(Package { radio: RadioStack::Stays { there: Some(_), .. }, .. })
-                );
+                let is_known = matches!(package, Some(Package { radio: RadioStack::Stays { there: Some(_), .. }, .. }));
                 let body = say(if is_known { OTHER_BLUETOOTH } else { UNKNOWN_BLUETOOTH });
                 let view = view(Picture::Icon(Icon::Bluetooth), BLUETOOTH, body);
                 to.view("bluetooth", &View { action, ..view });

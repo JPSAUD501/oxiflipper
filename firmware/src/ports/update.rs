@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Updates from the card. What speaks against a package, and how one gets to the updater, is in `crates/packages`. Here is
-//! what that needs of this device, with the memory to unpack an archive, which is only lent while a package is read.
+//! What an update needs of this device, with the memory to unpack an archive, which is only lent while a package is read.
+//! What speaks against a package, and how one gets to the updater, is in `crates/packages`.
 //!
 //! Nothing here writes to the flash. The updater does that, after the device ended as it always does.
 
-use core::{alloc::Layout, mem::MaybeUninit};
+use core::{
+    alloc::Layout,
+    mem::MaybeUninit,
+    ops::{Deref, DerefMut},
+    ptr::NonNull,
+};
 
-use oxiflipper_packages::{Last, OnCard, Place, Ports, Stayed, Weighed, Yes, hand_over, told, untold, weigh};
+use oxiflipper_packages::{OnCard, Ports, Settings, screen_after, untold};
 use oxiflipper_ports::Card;
 use oxiflipper_storage::Error;
 use oxiflipper_update::Workspace;
 
-use super::{battery::Kept, clock::Ticking, machine::Machine};
-use crate::arena::Arena;
+use super::{battery::Kept, clock::Ticking, machine::Machine, store::Store};
+use crate::arena::{Arena, Block};
 
 /// As the [`Machine`], it is for one job at a time.
 pub struct Updates {
@@ -21,13 +26,26 @@ pub struct Updates {
     arena: &'static Arena,
 }
 
-/// Why nobody knows whether a package is good.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Unweighed {
-    /// The card is not read any more, or there is no package.
-    Card(Error),
-    /// Something else has the 37 KB that this needs.
-    NoMemory,
+/// The 37 KB to read a package or a copy of the settings, until this is dropped.
+pub struct Space<'a> {
+    place: NonNull<Workspace>,
+    _block: Block<'a>,
+}
+
+impl Deref for Space<'_> {
+    type Target = Workspace;
+
+    fn deref(&self) -> &Workspace {
+        // SAFETY: `Updates::space` made it there, and the block is nobody else's until this is dropped.
+        unsafe { self.place.as_ref() }
+    }
+}
+
+impl DerefMut for Space<'_> {
+    fn deref_mut(&mut self) -> &mut Workspace {
+        // SAFETY: as above, and who has this alone has the block alone.
+        unsafe { self.place.as_mut() }
+    }
 }
 
 impl Updates {
@@ -35,32 +53,28 @@ impl Updates {
         Self { machine, arena }
     }
 
-    /// For what `crates/packages` does without the memory, such as finding the packages.
     pub fn ports<'p>(&self, card: &'p dyn Card) -> Ports<'p> {
         Ports { card, clock: &Ticking, battery: &Kept, machine: self.machine }
     }
 
-    /// Reads all of a package, and writes nothing. It tells how many kilobytes it read, and of how many.
-    pub async fn weigh(&self, card: &dyn Card, place: &Place, tell: &dyn Fn(u32, u32)) -> Result<Weighed, Unweighed> {
-        let block = self.arena.block(Layout::new::<Workspace>()).ok_or(Unweighed::NoMemory)?;
-        // SAFETY: the block is as large and as aligned as this, and nobody else's until it is dropped, which is after the
-        // last use of this.
-        let work = unsafe { block.start().cast::<MaybeUninit<Workspace>>().as_mut() }.write(const { Workspace::new() });
-        weigh(&mut OnCard::new(card, Some(tell)), self.ports(card), place, work).await.map_err(Unweighed::Card)
+    /// None while something else has the memory.
+    pub fn space(&self) -> Option<Space<'_>> {
+        let block = self.arena.block(Layout::new::<Workspace>())?;
+        let mut place = block.start().cast::<MaybeUninit<Workspace>>();
+        // SAFETY: the block is as large and as aligned as this, any bits are a place that nobody wrote to, and nobody else
+        // has it.
+        let place = NonNull::from(unsafe { place.as_mut() }.write(const { Workspace::new() }));
+        Some(Space { place, _block: block })
     }
 
-    /// Leaves the word for the updater, ends the device and starts it. It only comes back when that did not begin.
-    pub async fn hand_over(&self, card: &dyn Card, weighed: &Weighed, yes: Yes<'_>) -> Stayed {
-        hand_over(self.ports(card), weighed, yes).await
-    }
-
-    /// How the last update ended, when nobody told the person yet.
-    pub async fn untold(&self, card: &dyn Card) -> Result<Option<Last>, Error> {
-        untold(&mut OnCard::new(card, None)).await
-    }
-
-    /// The person knows it now.
-    pub async fn told(&self, card: &dyn Card) -> Result<(), Error> {
-        told(&mut OnCard::new(card, None)).await
+    /// The screen that says how the last update ended, when the person did not see that yet. Whoever has the card asks once
+    /// it is there, and the shell shows it as soon as it can: `Shell::says_after_start`. Opening it is what makes it told.
+    pub async fn screen_after(&self, card: &dyn Card, store: &Store) -> Result<Option<&'static str>, Error> {
+        let settings = if store.has_lost() { Settings::Lost } else { Settings::Kept };
+        let card = &mut OnCard::new(card, None);
+        if untold(card, settings).await?.is_none() {
+            return Ok(None);
+        }
+        screen_after(card).await.map(Some)
     }
 }

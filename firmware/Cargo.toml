@@ -62,6 +62,10 @@ oxiflipper-whole.workspace = true
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
 heapless = "0.9.4"
+oxiflipper-app.workspace = true
+oxiflipper-area-home = { path = "../areas/home" }
+oxiflipper-area-settings = { path = "../areas/settings" }
+oxiflipper-area-update = { path = "../areas/update" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }

@@ -139,8 +139,7 @@ async fn read(
     loop {
         let count = card.read(&mut file, at, &mut text).await?;
         if count == 0 {
-            let has_other_options =
-                there.zip(reader.options()).is_some_and(|(there, options)| !options.fit(there));
+            let has_other_options = there.zip(reader.options()).is_some_and(|(there, options)| !options.fit(there));
             return Ok(reader.finish().map(|package| (package, has_other_options)).map_err(Reason::from));
         }
         if let Err(unread) = reader.read(&text[..count]) {

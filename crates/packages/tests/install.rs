@@ -11,7 +11,8 @@ use std::task::{Context, Poll};
 
 use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_packages::{
-    Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Settings, Stayed, Weighed, Yes, hand_over, told, untold, weigh,
+    Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Settings, Stayed, Weighed, Yes, hand_over, told, untold,
+    weigh,
 };
 use oxiflipper_ports::{
     Charge, Desk, Permit, Slot,
@@ -108,7 +109,10 @@ impl Room {
 
     /// None when the device ended.
     fn hand_over(&self, weighed: &Weighed, agreed: Agreed) -> Option<Stayed> {
-        self.run(async |ports| hand_over(ports, weighed, Yes { permit: &Given, agreed, by_program: false, reader: Reader::default() }).await)
+        self.run(async |ports| {
+            hand_over(ports, weighed, Yes { permit: &Given, agreed, by_program: false, reader: Reader::default() })
+                .await
+        })
     }
 
     /// What the person is told at a start, who then knows it.

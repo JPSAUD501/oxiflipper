@@ -10,7 +10,9 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Drawing, Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
-use oxiflipper_packages::{Against, Agreed, Last, Outcome, Package, Packages, Place, RadioStack, VERSION, Version, news_in, version};
+use oxiflipper_packages::{
+    Against, Agreed, Last, Outcome, Package, Packages, Place, RadioStack, VERSION, Version, news_in, version,
+};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestoreResult, SettingsSaveResult, UpdateCheckResult,
     UpdateInstallResult, UpdateLastResult, UpdateListResult, UpdateProblem, UpdateRepairResult,
@@ -29,7 +31,7 @@ mod words;
 mod work;
 
 use doing::MOST_CHANGED;
-pub use doing::{Asker, Ports, install, look, repair, restore, work};
+pub use doing::{Asker, Ports, install, look, recover, repair, restore, work};
 pub use work::{Found, Recovery, Work};
 
 pub struct Update {
@@ -834,6 +836,15 @@ impl Update {
         {
             return Step::Card(trouble);
         }
+        // Other things have the memory. Only the person can close them.
+        if code == ProblemCode::TooManyOpen {
+            self.not_opened = Some(code);
+            return match work {
+                Work::Restore { .. } => self.back_to(Screen::backups()),
+                Work::Repair { .. } => self.back_to(Screen::Repair),
+                _ => self.back_to_package(),
+            };
+        }
         let screen = match (work, code) {
             (Work::Describe { .. } | Work::Check { .. } | Work::Install { .. }, ProblemCode::NotFound) => {
                 Screen::Refused(description(Reason::NotWhole).into())
@@ -1219,10 +1230,9 @@ impl Area for Update {
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
         let place = |path| place(path).ok_or(ProblemCode::Invalid);
         let update = match request {
-            Request::UpdateList(asked) => Self {
-                newest: version(asked.newest),
-                ..Self::new(Screen::Look { for_versions: false }, true)
-            },
+            Request::UpdateList(asked) => {
+                Self { newest: version(asked.newest), ..Self::new(Screen::Look { for_versions: false }, true) }
+            }
             Request::UpdateCheck(asked) => Self::about(place(asked.path)?, Screen::Check { percent: 0 }),
             Request::UpdateInstall(asked) => {
                 // The answer to the check says which options the package expects.

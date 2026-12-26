@@ -21,7 +21,6 @@ use crate::work::{Found, Recovery, Work};
 enum Next {
     Nothing,
     HandOver(Weighed, Agreed, Reader),
-    Restart(Restart),
 }
 
 pub async fn install(
@@ -50,13 +49,22 @@ pub async fn install(
             tell.fact(found).await;
             Ending::Done
         }
-        Next::Restart(start) => {
-            tell.fact(Found::Installing).await;
-            let whole = Whole::new(ports.machine);
-            restart(ports.card, ports.clock, whole.ask(Ask::Restart(start), &mut |_, _| {})).await;
-            Ending::Failed(ProblemCode::Failed)
-        }
     }
+}
+
+/// Restarts the device without its firmware. It only comes back when that did not begin.
+pub async fn recover(which: Recovery, ports: Ports<'_>, asker: Asker<'_>, tell: &Tell<'_, Found>) -> Ending {
+    if asker.permit.is_none() {
+        return Ending::Failed(ProblemCode::Refused);
+    }
+    let start = match which {
+        Recovery::Chip => Restart::Recovery,
+        Recovery::Ours => Restart::OwnRecovery,
+    };
+    tell.fact(Found::Installing).await;
+    let whole = Whole::new(ports.machine);
+    restart(ports.card, ports.clock, whole.ask(Ask::Restart(start), &mut |_, _| {})).await;
+    Ending::Failed(ProblemCode::Failed)
 }
 
 async fn begin(
@@ -66,12 +74,9 @@ async fn begin(
     tell: &Tell<'_, Found>,
 ) -> Result<Next, ProblemCode> {
     match work {
-        Work::WaitForCable => {
-            while !ports.battery.charge().is_charging {
-                ports.clock.sleep(500).await;
-            }
+        Work::Check { place } => {
+            _ = look_at(place, Agreed { unsigned: true, other_options: true }, ports, space, tell).await?
         }
-        Work::Check { place } => _ = look_at(place, Agreed { unsigned: true, other_options: true }, ports, space, tell).await?,
         Work::Install { place, agreed, reader } => {
             // Nobody signs a package yet, so all of them need a yes.
             if !agreed.unsigned {
@@ -81,8 +86,6 @@ async fn begin(
                 return Ok(Next::HandOver(weighed, *agreed, *reader));
             }
         }
-        Work::Recovery(Recovery::Chip) => return Ok(Next::Restart(Restart::Recovery)),
-        Work::Recovery(Recovery::Ours) => return Ok(Next::Restart(Restart::OwnRecovery)),
         _ => return Err(ProblemCode::Unsupported),
     }
     Ok(Next::Nothing)

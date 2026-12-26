@@ -12,7 +12,7 @@ use oxiflipper_design::{
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
-use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
@@ -400,6 +400,23 @@ impl<A: App> Shell<A> {
         {
             self.follow(Change::Opened);
         }
+    }
+
+    /// The device has something to say by itself after a start, such as how an update ended, and this is the screen for it.
+    /// False while the person could not see it or is busy with something else: then it is to be asked again.
+    pub fn says_after_start(&mut self, name: &'static str) -> bool {
+        if self.is_covered() || self.guests.is_on() || self.fingers.is_any_down() || self.nature().goes_on() {
+            return false;
+        }
+        let mut is_there = true;
+        self.go_on_with(|app, device| match app.go(&Spot::new(name), device) {
+            Ok(change) => change,
+            Err(problem) => {
+                is_there = problem != ProblemCode::TooManyOpen;
+                Change::Stay
+            }
+        });
+        is_there
     }
 
     /// A mod with this name opens. Nothing goes on behind that, and Back stops it: see [`Shell::said`].
