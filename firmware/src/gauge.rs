@@ -6,8 +6,8 @@
 use embassy_stm32::i2c::Error;
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_parts::gauge::{
-    ADDRESS, Access, BATTERY, CHARGE, CONTROL, DATA, Entry, NUMBER, OPERATION, Operation, SELECT, is_first_battery,
-    order,
+    self, ADDRESS, Access, BATTERY, CHARGE, CONTROL, DATA, Entry, HEALTH, NUMBER, OPERATION, Operation, SELECT,
+    is_first_battery, order,
 };
 
 use crate::bus::Bus;
@@ -35,6 +35,11 @@ impl From<Error> for Fault {
 /// How full the battery is, from 0 to 100.
 pub async fn level(bus: &Bus) -> Result<u8, Error> {
     Ok(word(bus, CHARGE).await?.min(100) as u8)
+}
+
+/// Whether the battery is worn out.
+pub async fn is_tired(bus: &Bus) -> Result<bool, Error> {
+    Ok(gauge::is_tired(word(bus, HEALTH).await?))
 }
 
 /// Makes sure that it knows the battery. It nearly always does, because it stays on with the device off.

@@ -13,6 +13,7 @@ pub struct Battery {
     /// From 0 to 100.
     pub level: u8,
     pub is_charging: bool,
+    pub is_tired: bool,
 }
 
 static NEWEST: Signal<CriticalSectionRawMutex, Option<Battery>> = Signal::new();
@@ -64,6 +65,7 @@ async fn start_charger(bus: &Bus) -> Result<(), Error> {
 
 async fn read(bus: &Bus) -> Result<Battery, Error> {
     let level = gauge::level(bus).await?;
+    let is_tired = gauge::is_tired(bus).await?;
     let [status] = bus.read(ADDRESS, charger::STATUS).await?;
-    Ok(Battery { level, is_charging: charger::is_charging(status) })
+    Ok(Battery { level, is_charging: charger::is_charging(status), is_tired })
 }

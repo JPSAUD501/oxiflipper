@@ -69,11 +69,11 @@ Momentum wants the lines of both text files in one order, and drops the rest of 
 
 ## Which animation plays
 
-An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. Two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
+An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. Two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. The gauge says how much the battery still holds of what it held when it was new, and at 70% or less it is worn out. **Read** in upstream, `POWER_HEALTH_LOW_THRESHOLD`. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
 
 [`Tally`](../../crates/packs/src/choice.rs) goes through the list twice, adding up and then finding, so the list stays on the card. Each animation comes as often as in Momentum. For the same number of chance it is another one, because Momentum goes through its list from the end.
 
-Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, and that a new card works. The first three stay for as long as they are true, and the last goes by itself. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up.
+Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, that the files of this version are not on it, and that a new card works. The first three stay for as long as they are true, and the last goes by itself. With files missing, OK opens their repair. OK is also the way to the menu, so after any key it is silent about them until a card goes in again. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up. A paired program reads what is in the bubble. The words of an animation come and go by themselves, so they do not make another screen for it.
 
 A person chooses how long an animation stays: as its file says, for ever, or any time up to a day.
 

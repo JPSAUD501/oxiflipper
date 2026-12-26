@@ -27,6 +27,7 @@ mod problem;
 mod run;
 mod settings;
 mod tar;
+mod there;
 mod unpack;
 
 pub use archive::{Sink, read_archive};
@@ -41,4 +42,5 @@ pub use problem::{Part, Problem, Reason, Step};
 pub use run::{End, LAST, run};
 pub use settings::{BACKUP, SETTINGS, restore_settings, save_settings};
 pub use tar::{Event, Tar, header};
+pub use there::has_files;
 pub use unpack::{Damaged, Unpacker, Workspace};

@@ -35,6 +35,7 @@ use rows::Rows;
 use start::Start;
 use tabs::Tab;
 
+pub use dolphin::SAYS_FOR;
 pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, NO_POWER, Notice, OTHER_VERSION, crash};
 pub use record::Fact;
 pub use work::{Edge, Found, Shelf, Work, run};
@@ -75,6 +76,7 @@ const CELEBRATES: u32 = 3_000;
 const ALARM_PAGE: &str = "settings.clock";
 const PASSCODE_PAGE: &str = "settings.lock.passcode";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
+const REPAIR_PAGE: &str = "update.repair";
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
 pub struct Home {
@@ -318,6 +320,10 @@ impl Home {
 
     fn touch_dolphin(&mut self, touch: Touch, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let (key, is_held) = match touch {
+            Touch::Press(Key::Ok) if self.stage.lacks_files(around.condition()) && around.has(REPAIR_PAGE) => {
+                self.stage.press();
+                return Step::Go(Route::to(REPAIR_PAGE));
+            }
             Touch::Press(Key::Ok) => {
                 match menu::style(around.settings().look.menu) {
                     Some(style) => self.open_menu(style),

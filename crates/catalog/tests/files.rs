@@ -319,6 +319,7 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     let mut delete = |path| {
         let number = port.world.jobs + 1;
         let request = Request::FileDelete(FileDelete { path, for_good: false });
+        port.device.shell.acts_for("Claude");
         let order = port.device.shell.ask(number, &request, None)?;
         port.world.jobs = number;
         port.world.going = Some(order);
@@ -333,4 +334,7 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     assert_eq!(delete("/ext"), Err(ProblemCode::Protected));
     assert!(port.names("nfc").is_empty());
     assert!(port.names(".trash").contains(&id.to_string()));
+    let records = port.names(".trash").into_iter().filter(|name| name.contains("."));
+    let mut records = records.filter_map(|name| port.world.hardware.card.file(&format!(".trash/{name}")));
+    assert!(records.any(|record| String::from_utf8_lossy(&record).contains("Who: Claude")));
 }

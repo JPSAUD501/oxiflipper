@@ -2575,6 +2575,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "oxiflipper-bundle",
  "oxiflipper-files",
+ "oxiflipper-modules",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-storage",

@@ -9,7 +9,8 @@ use oxiflipper_animations::Piece;
 use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
-use oxiflipper_packs::{Stay, Stood};
+use oxiflipper_files::Place;
+use oxiflipper_packs::{Bubble, Stay, Stood};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::ScreenContent;
@@ -257,4 +258,54 @@ fn the_dolphin_plays_from_the_card_and_goes_on_where_it_stood() {
     device.shell.sd_card(ready);
     let (_, new) = play(device.shell.order(|_| Some(3))).expect("there is a card");
     assert_eq!(new.goes_on, None);
+}
+
+/// What the bubble of the dolphin says, line by line.
+fn bubble(device: &mut Device) -> Vec<(String, bool)> {
+    device.shell.look(0).lend(|screen| match screen.content {
+        ScreenContent::Lines(said) => {
+            said.lines.iter().map(|line| (line.text.to_owned(), line.is_from_outside)).collect()
+        }
+        _ => Vec::new(),
+    })
+}
+
+#[test]
+fn the_dolphin_says_that_our_files_are_missing_and_ok_goes_to_put_them_back() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    let home = &mut device.shell.settings.home;
+    (home.opens_on, home.knows_arrows) = (OpensOn::Dolphin, true);
+    let ready = SdCard::Ready { serial: 1, has_trash: false };
+    device.shell.sd_card(ready);
+    device.shell.condition.as_mut().expect("it is known").has_our_files = Some(false);
+    let said = [("Files", false), ("missing", false), ("OK repairs", false)].map(|(line, is)| (line.to_owned(), is));
+    assert_eq!(bubble(&mut device), said);
+    device.press_for(Key::Ok, 50, &mut |_| {});
+    assert_eq!(device.screen(), "update.repair");
+    // It was said, so OK is for the menu again until another card goes in.
+    device.press_for(Key::Back, 50, &mut |_| {});
+    assert_eq!((device.screen().as_str(), bubble(&mut device)), ("home.dolphin", Vec::new()));
+    device.shell.sd_card(SdCard::Missing);
+    device.shell.sd_card(ready);
+    device.wait_and(home::SAYS_FOR + 100, &mut |_| {});
+    assert_eq!(bubble(&mut device), said);
+}
+
+#[test]
+fn a_program_reads_the_bubble_of_an_animation_which_makes_no_other_screen() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    let home = &mut device.shell.settings.home;
+    (home.opens_on, home.knows_arrows) = (OpensOn::Dolphin, true);
+    device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    device.press_for(Key::Back, 50, &mut |_| {});
+    let order = device.shell.order(|_| Some(1)).expect("there is a card");
+    let revision = device.shell.revision();
+    let text = oxiflipper_packs::Text::new("Hi!\nI swim").expect("it has room");
+    let bubble_of = Bubble { slot: 0, x: 0, y: 0, text, tail: None, first: 0, last: 0, next: Place::START };
+    let shows = Piece::Shows { is_other: false, speaks: true, stood: Stood::default() };
+    for piece in [Piece::Bubble(Some(bubble_of)), shows] {
+        device.shell.tell(order.number, Told::Found(Found::Home(piece.into())));
+    }
+    assert_eq!(bubble(&mut device), [("Hi!".to_owned(), true), ("I swim".to_owned(), true)]);
+    assert_eq!(device.shell.revision(), revision);
 }

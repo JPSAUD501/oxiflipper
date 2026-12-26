@@ -222,7 +222,7 @@ impl<A: App> Shell<A> {
             Some(false) => Lets::No,
             Some(true) => {
                 answered.is_let = true;
-                Lets::Yes(Permit::new(By::Person, effect))
+                Lets::Yes(Permit::new(By::Person, effect, &self.program))
             }
         }
     }

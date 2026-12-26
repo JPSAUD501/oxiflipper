@@ -12,6 +12,8 @@ pub const NUMBER: u16 = 0x0220;
 pub const CONTROL: u8 = 0x00;
 /// How full the battery is, in percent.
 pub const CHARGE: u8 = 0x2c;
+/// How much the battery still holds of what it held when it was new, in percent.
+pub const HEALTH: u8 = 0x2e;
 /// An [`Operation`].
 pub const OPERATION: u8 = 0x3a;
 /// The address of what to read or write in its memory.
@@ -29,6 +31,12 @@ pub mod order {
     pub const END_UPDATE: u16 = 0x0091;
     pub const UNSEAL: [u16; 2] = [0x0414, 0x3672];
     pub const OPEN_ALL: [u16; 2] = [0xffff, 0xffff];
+}
+
+/// Whether a battery with this [`HEALTH`] is worn out. The limit is upstream's, `POWER_HEALTH_LOW_THRESHOLD` in
+/// `power_service/power.c`.
+pub const fn is_tired(health: u16) -> bool {
+    health <= 70
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
