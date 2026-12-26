@@ -22,20 +22,18 @@ use embassy_time::Instant;
 use oxiflipper_services::{
     Text,
     log::Level,
-    record::{Cause, Fault, Last, Record, Registers, WORDS, trail},
+    record::{self, Cause, Fault, GUARD, Last, Record, Registers, WORDS, trail},
 };
 
 use crate::log;
 
-/// Nothing sets these to zero at the start.
+/// Nothing sets it to zero at the start.
 #[unsafe(link_section = ".uninit.crash")]
 static mut RECORD: MaybeUninit<[u32; WORDS]> = MaybeUninit::uninit();
-/// The stack of who writes the record, because the other one may be what broke.
-#[unsafe(link_section = ".uninit.crash")]
-static mut SPARE: MaybeUninit<[u64; SPARE_BYTES / 8]> = MaybeUninit::uninit();
-const SPARE_BYTES: usize = 3072;
 
 unsafe extern "C" {
+    // From memory.x.
+    static _arena_end: u32;
     // From the linker script of cortex-m-rt.
     static __sheap: u32;
     static _stack_start: u32;
@@ -43,13 +41,8 @@ unsafe extern "C" {
     static __etext: u32;
 }
 
-/// How much lies between the stack and the rest, and may not be touched. A call that takes more than this at once can
-/// still jump over it.
-const GUARD: u32 = 1024;
-
 fn guard() -> Range<u32> {
-    let start = (addr_of!(__sheap) as u32).next_multiple_of(GUARD);
-    start..start + GUARD
+    record::guard(addr_of!(__sheap) as u32)
 }
 
 /// Nothing may touch what lies right below the stack, and the null pointer with what is near it. The other regions are
@@ -75,7 +68,7 @@ pub fn protect(mpu: &mut MPU) {
 
 static BEFORE: CriticalSectionMutex<Option<(Last, Option<Record>)>> = CriticalSectionMutex::new(None);
 
-/// Finds out how the last run ended, and writes it to the log. Only the first call after a start finds anything.
+/// Finds out how the last run ended. Only the first call after a start finds anything.
 #[inline(never)] // Or what the record says about the stack stays in the frame of `main`, and gets into the next one.
 pub fn look_back() {
     // SAFETY: only this and `keep` touch it, and nothing runs any more after that one. Any bits are good numbers.
@@ -87,7 +80,12 @@ pub fn look_back() {
     let last = Last::from_flags(flags.0, record.is_some());
     let record = record.filter(|_| last == Last::Crash);
     BEFORE.lock(|before| *before = Some((last, record)));
+}
 
+/// Writes it to the log. It takes more of the stack than a start has to spare, so it is for a task.
+#[inline(never)]
+pub fn tell() {
+    let Some((last, record)) = BEFORE.lock(|before| *before) else { return };
     let level = if matches!(last, Last::Crash | Last::Hang) { Level::Error } else { Level::Info };
     log::say!(level, "start", "{} {}, after {:?}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), last);
     for line in record.iter().flat_map(Record::lines) {
@@ -162,10 +160,13 @@ fn panic(info: &PanicInfo) -> ! {
     keep(Cause::Panic, registers, place, Text::from_format(format_args!("{}", info.message())))
 }
 
-/// Where every fault, every interrupt that nobody handles and a hang end up. The stack may be what broke, so nothing goes
-/// on it.
+/// Where every fault of the firmware, every interrupt that nobody handles and a hang end up. The faults come from
+/// `cage.rs`, which keeps those of an app.
+///
+/// The stack may be what broke, so nothing goes on it. The end of the arena is the stack from here on, whatever is there,
+/// because nobody goes on after this. An app may have made it read-only, and DMA may still write there, so both end first.
 #[unsafe(naked)]
-#[unsafe(export_name = "HardFault")]
+#[unsafe(export_name = "DefaultHandler")]
 unsafe extern "C" fn fault() {
     naked_asm!(
         "cpsid i",
@@ -174,22 +175,35 @@ unsafe extern "C" fn fault() {
         "ite eq",
         "mrseq r0, msp",
         "mrsne r0, psp",
-        "movw r1, #:lower16:{spare} + {size}",
-        "movt r1, #:upper16:{spare} + {size}",
+        "movs r2, #0",
+        "movw r1, #:lower16:{protection}",
+        "movt r1, #:upper16:{protection}",
+        "str r2, [r1]",
+        // The register that turns a channel on, of each one that both controllers have.
+        "movw r1, #:lower16:{first}",
+        "movt r1, #:upper16:{first}",
+        "movs r3, #{channels}",
+        "2:",
+        "str r2, [r1, #{second}]",
+        "str r2, [r1], #{next}",
+        "subs r3, #1",
+        "bne 2b",
+        "dsb",
+        "isb",
+        "movw r1, #:lower16:{spare}",
+        "movt r1, #:upper16:{spare}",
         "mov sp, r1",
         "push {{r4-r11}}",
         "mov r1, sp",
         "bl {stopped}",
-        spare = sym SPARE,
-        size = const SPARE_BYTES,
+        protection = const 0xE000_ED94_u32, // MPU_CTRL
+        first = const 0x4002_0008_u32, // DMA1_CCR1
+        second = const 0x400, // from there to the same register of DMA2
+        next = const 0x14, // and to the one of the next channel
+        channels = const 7,
+        spare = sym _arena_end,
         stopped = sym stopped,
     )
-}
-
-#[unsafe(naked)]
-#[unsafe(export_name = "DefaultHandler")]
-unsafe extern "C" fn unhandled() {
-    naked_asm!("b {all}", all = sym fault)
 }
 
 /// The peripheral of this interrupt is off. `watch.rs` asks for it when the tasks hang.

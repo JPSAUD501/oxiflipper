@@ -9,7 +9,9 @@ use core::task::Poll;
 use oxiflipper_app::Tell;
 use oxiflipper_badusb::{self as language, BuiltIn, Check, Doubt, Fault, Layout, Problem, Run, Step, Trouble};
 use oxiflipper_hid::Lamps;
-use oxiflipper_ports::{Clock, Files, Folder, Keyboard, Me, NotReady, Path, Permit, Random, Stop, Stopped, Typing};
+use oxiflipper_ports::{
+    Clock, Files, Folder, Keyboard, Me, NoneLeft, NotReady, Path, Permit, Random, Stop, Stopped, Typing,
+};
 use oxiflipper_protocol::oxi::{BadusbTrouble, ProblemCode};
 use oxiflipper_storage::{Error, File, Place, Stamp};
 use oxiflipper_ui::card_code;
@@ -77,7 +79,7 @@ pub async fn work(
         Work::Layouts => stop.race(|| list(files, tell)).await,
         Work::Shuffle => {
             let mut bytes = [0; 6];
-            random.fill(&mut bytes);
+            random.fill(&mut bytes).map_err(|NoneLeft| ProblemCode::Failed)?;
             tell.fact(Found::Random(bytes)).await;
             Ok(Ok(()))
         }

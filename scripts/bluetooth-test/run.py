@@ -65,6 +65,7 @@ class Report(NamedTuple):
 
 
 REPORT = struct.Struct("<12I32s16sI")
+LONGEST_FILE = 40 + 507 * 4
 
 
 class Flipper(Program):
@@ -88,13 +89,19 @@ class Flipper(Program):
 
     def file(self) -> bytes:
         """The pairings as our firmware keeps them."""
+        return self.files()[0]
+
+    def files(self) -> tuple[bytes, bytes]:
+        """The pairings of the phones and those of the remote."""
         _, there = self.memory()
-        length = Report(*REPORT.unpack_from(there)).file_length
-        return there[REPORT.size : REPORT.size + length]
+        starts = REPORT.size, REPORT.size + LONGEST_FILE + 4
+        phones, remote = (there[at : at + int.from_bytes(there[at - 4 : at], "little")] for at in starts)
+        return phones, remote
 
     def give_file(self, data: bytes) -> None:
-        """Leaves the pairings of another firmware where ours looks for them."""
+        """Leaves the pairings of another firmware for ours, which puts them in its store."""
         at, _ = self.memory()
+        at += 2 * (LONGEST_FILE + 4)
         path = Path(self.scratch.name) / "gdb"
         self.ask(f'gdbserver "unix:{path},server=on,wait=off"')
         with socket.socket(socket.AF_UNIX) as debugger:
@@ -112,6 +119,7 @@ class Flipper(Program):
                 debugger.sendall(b"+")
         self.ask("gdbserver none")
         self.ask("cont")
+        self.wait(lambda _: self.file() == data)
 
     def second_core(self) -> dict:
         """What the model says of itself."""
@@ -386,7 +394,8 @@ def beacon(trial: Trial) -> None:
         flipper.wait(lambda now: now.state == RESTING)
         flipper.press("right")
         time.sleep(1)
-        check("a beacon waits for a role", not flipper.second_core().get("beacon"), flipper.second_core())
+        core = flipper.second_core()
+        check("a beacon goes out alone, and nobody finds the device", core.get("beacon") and not core.get("advertising"), core)
         flipper.press("up")
         flipper.wait(lambda now: now.state == ALONE)
         time.sleep(1)
@@ -412,6 +421,78 @@ def beacon(trial: Trial) -> None:
         time.sleep(1)
         core = flipper.second_core()
         check("nothing is in the air while it rests", not core.get("beacon") and not core.get("advertising"), core)
+
+
+def owner(trial: Trial) -> None:
+    check = trial.check
+    with trial.flipper() as flipper, flipper.phone() as other:
+        flipper.wait(lambda now: now.state == RESTING)
+
+        def find(name: str) -> None:
+            end = time.monotonic() + PATIENCE
+            while ((seen := other.adv) is None or seen["name"] != name) and time.monotonic() < end:
+                other.pump(0.05)
+            check(f"it is {name} again", seen is not None and seen["name"] == name, seen)
+
+        def is_known() -> bool:
+            other.connect()
+            try:
+                return other.encrypt().get("bonded") == "1"
+            except fe_ble.EncryptionFailed:
+                other.wait_disconnected()
+                return False
+
+        flipper.press("up")
+        pair(flipper, other)
+        flipper.wait(lambda now: now.state == PAIRED)
+        flipper.press("down")
+        check("whoever takes the radio ends the session of the phone", other.wait_disconnected()[0] == "flipper")
+        find("Control Oxi")
+        check("the remote does not know the phone", not is_known())
+        other.connect()
+
+        def confirm(_: str) -> bool:
+            flipper.wait(lambda now: now.state == COMPARES_CODES)
+            flipper.press("ok")
+            return True
+
+        other.pair(confirm=confirm, io="yesno")
+        flipper.wait(lambda now: now.state == PAIRED)
+        flipper.press("up")
+        other.wait_disconnected()
+        find("Oxi")
+        check("the phone needs no code after the remote", is_known())
+        flipper.press("down")
+        other.wait_disconnected()
+        find("Control Oxi")
+        check("nor the computer after the phone", is_known())
+        flipper.press("up")
+        other.wait_disconnected()
+        find("Oxi")
+
+        phones, remote = flipper.files()
+        check("each has a file with keys of its own", len(phones) == len(remote) and phones[8:40] != remote[8:40], (phones[:40], remote[:40]))
+        both = [sum(file[8:]) % 256 == file[2] and file[:2] == bytes([0x18, 1]) for file in (phones, remote)]
+        check("and both are files that Momentum takes", all(both), both)
+
+        for key in ("down", "up") * 3 + ("down",):
+            flipper.ask(f"sendkey {KEYS[key]} 40")
+            time.sleep(0.08)
+        find("Control Oxi")
+        time.sleep(2)
+        other.pump()
+        seen, now = other.adv, flipper.report()
+        check("after many changes in a row it is what was wanted last", seen and seen["name"] == "Control Oxi" and now.state == ALONE, (seen, now))
+
+        flipper.press("back")
+        find("Control Oxi")
+        flipper.wait(lambda _: flipper.files()[1][8:40] not in (b"", remote[8:40]))
+        check("nobody is known after all were forgotten", not is_known())
+        flipper.press("up")
+        find("Oxi")
+        check("nor by the phones' side", not is_known())
+        after = flipper.files()
+        check("the keys are new", after[0][8:40] != phones[8:40] and after[1][8:40] != remote[8:40], after)
 
 
 def stacks(trial: Trial) -> None:
@@ -466,7 +547,7 @@ def known(trial: Trial) -> None:
         check("the keys that all its pairings come from stay the same", same, (file[:40].hex(), after[:40].hex()))
 
 
-TRIALS = {trial.__name__: trial for trial in (phone, keyboard, beacon, stacks, known)}
+TRIALS = {trial.__name__: trial for trial in (phone, keyboard, beacon, owner, stacks, known)}
 
 
 def main() -> int:

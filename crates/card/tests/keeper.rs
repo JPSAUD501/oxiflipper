@@ -11,8 +11,10 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
-use oxiflipper_card::{Keeper, Outside, SIZES, State, Step};
+use oxiflipper_card::{Keeper, Outside, SIZES, Seen, State, Step};
+use oxiflipper_ports::{Clock, Desk, Files, Folder, serve};
 use oxiflipper_storage::{Blocks, Error, Stamp, Storage, System, sd};
 
 #[path = "../../storage/tests/fake_card/mod.rs"]
@@ -45,6 +47,20 @@ impl Outside for World {
     async fn wait(&self, millis: u32) {
         let end = self.now.get() + millis * 1000;
         poll_fn(|_| if self.now.get() >= end { Poll::Ready(()) } else { Poll::Pending }).await;
+    }
+}
+
+impl Clock for World {
+    fn now(&self) -> u64 {
+        u64::from(self.now.get() / 1000)
+    }
+
+    fn date(&self) -> Stamp {
+        Outside::date(self)
+    }
+
+    fn poll_until(&self, _: &mut Context<'_>, moment: u64) -> Poll<()> {
+        if Clock::now(self) >= moment { Poll::Ready(()) } else { Poll::Pending }
     }
 }
 
@@ -126,16 +142,49 @@ fn a_card_is_there_when_it_is_put_in_and_only_then() {
     bench.pull_out();
     bench.pass(1000);
     assert_eq!((bench.keeper.state(), bench.has("tv.ir")), (State::Empty, Err(Error::Gone)));
-    let mut changes = bench.keeper.changes().unwrap();
     for _ in 0..2 {
         bench.put_in();
-        let states = bench.run(async { [changes.changed().await, changes.changed().await] });
-        assert!(matches!(states, [State::Starting, State::Ready { identity, .. }] if identity.serial() == 7));
+        bench.pass(1000);
         assert_eq!(bench.has("tv.ir"), Ok(()));
         bench.pull_out();
-        assert_eq!(bench.run(changes.changed()), State::Empty);
+        bench.pass(1000);
         assert_eq!(bench.has("tv.ir"), Err(Error::Gone));
     }
+}
+
+#[test]
+fn whoever_asks_when_the_device_starts_waits_for_the_card() {
+    assert_eq!(Bench::new().has("tv.ir"), Ok(()));
+}
+
+#[test]
+fn each_change_of_the_card_is_heard_once_by_all() {
+    let bench = Bench::new();
+    let mut listeners = [(); 2].map(|()| bench.keeper.listen().unwrap());
+    let mut heard = |millis: u32| {
+        listeners.each_mut().map(|listener| {
+            let seen = RefCell::new(Vec::new());
+            bench.run_for(millis, async {
+                loop {
+                    let next = listener.next().await;
+                    seen.borrow_mut().push(next);
+                }
+            });
+            seen.into_inner()
+        })
+    };
+    const READY: Seen = Seen::Ready { serial: 7 };
+    // The second one was not there until it was over.
+    assert_eq!(heard(1000), [vec![Seen::Reading, READY], vec![READY]]);
+    bench.run(bench.keeper.release()).unwrap();
+    assert_eq!(heard(1000), [[Seen::Missing], [Seen::Missing]]);
+    // It is out for them already.
+    bench.pull_out();
+    assert_eq!(heard(1000), [[], []]);
+    bench.put_in();
+    assert_eq!(heard(1000), [vec![Seen::Reading, READY], vec![READY]]);
+    bench.run(bench.keeper.format(&mut |_| {})).unwrap();
+    assert_eq!(heard(5000), [[], []]);
 }
 
 #[test]
@@ -168,6 +217,53 @@ fn a_card_pulled_out_in_the_middle_of_a_save_keeps_what_was() {
             files.save("tv.ir").await.unwrap().finish().await.unwrap();
         });
     }
+}
+
+const AREA: Folder = Folder::new("infrared");
+
+/// A job at each of two desks, with the keeper that the device has.
+fn at_desks<T>(bench: &Bench, work: impl AsyncFnOnce([Files<'_>; 2]) -> T) -> T {
+    let desks = [Desk::new(), Desk::new()];
+    let [first, second] = &desks;
+    let all = [first, second];
+    bench.run(async {
+        match select(
+            work(all.map(|desk| Files::new(desk))),
+            serve(async || bench.keeper.files().await, &all, &bench.world),
+        )
+        .await
+        {
+            Either::First(value) => value,
+            Either::Second(_) => unreachable!(),
+        }
+    })
+}
+
+#[test]
+fn a_job_hears_that_its_card_is_out_and_goes_on_with_it_later() {
+    let bench = Bench::new();
+    let path = AREA.path("tv.ir").unwrap();
+    let write = async |files: &mut Files<'_>, byte: u8, parts: u8| {
+        let mut saving = files.save(path).await?;
+        for _ in 0..parts {
+            saving.write(&[byte; 900]).await?;
+        }
+        saving.finish().await
+    };
+    at_desks(&bench, async |[mut files, mut others]| {
+        write(&mut files, 1, 2).await.unwrap();
+        let now = bench.world.card.borrow().bytes;
+        bench.world.card.borrow_mut().faults.gone_after = Some(now + 20_000);
+        assert_eq!(write(&mut files, 2, 40).await, Err(Error::Gone));
+        bench.pull_out();
+        <dyn Clock>::sleep(&bench.world, 1000).await;
+        assert_eq!(others.stat(path).await, Err(Error::Gone));
+        bench.put_in();
+        <dyn Clock>::sleep(&bench.world, 1000).await;
+        assert_eq!(others.stat(path).await.unwrap().size, 1800);
+        write(&mut files, 3, 3).await.unwrap();
+        assert_eq!(others.stat(path).await.unwrap().size, 2700);
+    });
 }
 
 /// It lost its power, or hangs, and nobody touched it.

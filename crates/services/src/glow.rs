@@ -4,8 +4,9 @@
 //! wants it.
 
 use oxiflipper_design::Color;
+use oxiflipper_parts::light;
 
-use crate::battery::Use;
+use crate::{battery::Use, colors::Rgb};
 
 /// How the person likes light, vibration and sound. All of them from 0 to 100.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -49,8 +50,13 @@ impl Comfort {
     /// How long the speaker pushes in each wave, where `most` is half a wave, and the loudest. The cube is upstream's:
     /// the steps sound even that way.
     pub fn push(&self, most: u16) -> u16 {
-        let volume = u64::from(self.volume.min(100));
-        (volume.pow(3) * u64::from(most) / 1_000_000) as u16
+        self.push_part(1000, most)
+    }
+
+    /// The same for something that is less loud than the person allows, in thousandths of that.
+    pub fn push_part(&self, strength: u16, most: u16) -> u16 {
+        let volume = u64::from(self.volume.min(100)) * u64::from(strength.min(1000)) / 100;
+        (volume.pow(3) * u64::from(most) / 1_000_000_000) as u16
     }
 }
 
@@ -70,6 +76,7 @@ pub struct Layers {
     /// What the screen says.
     pub screen: Option<Color>,
     pub is_display_lit: bool,
+    pub guest: Guest,
     pub battery: Option<Use>,
     /// Whether the lights of a ringing alarm are on right now.
     pub alarm: Option<bool>,
@@ -77,11 +84,23 @@ pub struct Layers {
     pub is_dark: bool,
 }
 
+/// How an app sets both lights while it is on the screen, or a test of them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Guest {
+    /// It covers what the battery says, and what the screen says covers it.
+    pub color: Option<Rgb>,
+    /// How bright the display is, from 0 to 255 of what the person chose.
+    pub display: Option<u8>,
+    /// Nobody else says anything meanwhile, and what the person chose does not count.
+    pub is_alone: bool,
+}
+
 /// What both lights show.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Shown {
-    pub color: Option<Color>,
-    pub is_display_lit: bool,
+    pub color: Rgb,
+    /// From 0 to 255 of what the person chose.
+    pub display: u8,
     /// As bright as they get, whatever the person chose.
     pub is_forced: bool,
 }
@@ -89,17 +108,34 @@ pub struct Shown {
 impl Layers {
     /// What a screen says covers what the battery says, which comes back after it.
     pub fn shown(&self) -> Shown {
+        const FULL: u8 = u8::MAX;
         if self.is_dark {
-            return Shown { color: None, is_display_lit: false, is_forced: false };
+            return Shown { color: Rgb::default(), display: 0, is_forced: false };
+        }
+        let Guest { color: guest, display, is_alone } = self.guest;
+        if is_alone && self.alarm.is_none() {
+            return Shown { color: guest.unwrap_or_default(), display: display.unwrap_or(FULL), is_forced: true };
         }
         let battery = match self.battery {
             Some(Use::Charging) => Some(Color::Red),
             Some(Use::Full) => Some(Color::Green),
             _ => None,
         };
+        let says = |color| Rgb::from(light::mix(color));
+        let display = match self.alarm {
+            Some(is_lit) => {
+                if is_lit {
+                    FULL
+                } else {
+                    0
+                }
+            }
+            None if self.is_display_lit => display.unwrap_or(FULL),
+            None => 0,
+        };
         Shown {
-            color: self.screen.or(battery),
-            is_display_lit: self.alarm.unwrap_or(self.is_display_lit),
+            color: self.screen.map(says).or(guest).or(battery.map(says)).unwrap_or_default(),
+            display,
             is_forced: self.alarm.is_some(),
         }
     }

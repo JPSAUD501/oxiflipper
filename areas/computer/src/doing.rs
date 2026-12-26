@@ -417,7 +417,8 @@ impl Doing<'_> {
     /// From one to the other, with both.
     fn random(&self, least: u32, most: u32) -> u32 {
         let mut bytes = [0; 4];
-        self.tools.random.fill(&mut bytes);
+        // With none left it is the least, which is as good a number for a rest or a step of the mouse.
+        let _ = self.tools.random.fill(&mut bytes);
         let count = u64::from(most.saturating_sub(least)) + 1;
         // Not all of them are quite as likely, by one in thousands.
         least + u32::try_from((u64::from(u32::from_le_bytes(bytes)) * count) >> 32).unwrap_or(0)

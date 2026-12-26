@@ -3,7 +3,7 @@
 //! What is kept when the firmware stops by mistake, and told after the start. It lies in memory that a restart does not
 //! touch, as plain words, because what is there after the power was gone can be anything.
 
-use core::fmt;
+use core::{fmt, ops::Range};
 
 use crate::Text;
 
@@ -22,6 +22,16 @@ const BODY: usize = SUM + 1;
 const VERSION: usize = 16;
 const PLACE: usize = 48;
 const MESSAGE: usize = 96;
+
+/// How much lies between the stack and the rest of the memory, and may not be touched. A call that takes more than this at
+/// once can still jump over it.
+pub const GUARD: u32 = 1024;
+
+/// Where that is, when the rest ends at this address. The memory protection wants a multiple of its size as its start.
+pub const fn guard(end: u32) -> Range<u32> {
+    let start = end.next_multiple_of(GUARD);
+    start..start + GUARD
+}
 
 /// Why it stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

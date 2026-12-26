@@ -43,7 +43,9 @@ pub fn chip(world: &Shared) -> Door {
 }
 
 pub fn started(door: &Door) -> Radio<Door, Door> {
-    run(&door.world, pin!(Radio::start(door.clone(), door.clone())), &mut []).expect("it starts")
+    let mut radio = Radio::new(door.clone(), door.clone());
+    run(&door.world, pin!(radio.start()), &mut []).expect("it starts");
+    radio
 }
 
 impl Door {

@@ -393,7 +393,7 @@ impl About<'_> {
         let most = (area.height / LINE - words - by).max(1);
         let thing = Label::from(self.thing);
         let weight = thing.weight(area.width, most);
-        let lines = thing.lines(area.width, weight).min(most);
+        let lines = thing.lines_up_to(most, area.width, weight);
         let left = area.height - (lines + words + by) * LINE;
         if portrait && left >= 2 * Icon::SIZE + 8 {
             let air = (left - 2 * Icon::SIZE - 4) / 2;
