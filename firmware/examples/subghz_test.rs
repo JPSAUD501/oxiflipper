@@ -18,6 +18,7 @@ use embassy_time::Timer;
 use oxiflipper_cc1101::{Airtime, Failed, Frequency, Place, Preset, Range, Refusal, Rules, Trouble};
 use oxiflipper_design::Key;
 use oxiflipper_parts::{identity, keys::Contacts};
+use oxiflipper_services::log::{LONGEST, Level as LogLevel, Read};
 use oxiflipper_signal::{Level, Pulse};
 use panic_probe as _;
 
@@ -87,7 +88,7 @@ mod watch;
 use bench::Bench;
 use board::Board;
 use keys::Keys;
-use radios::subghz::{Data, Inside, Wires, airtime, inside, region};
+use radios::subghz::{Data, Inside, Wires, airtime, inside, region, tell};
 use report::Findings;
 use shared::Shared;
 use signals::{Dma, subghz::Standby};

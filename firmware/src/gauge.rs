@@ -8,9 +8,9 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_parts::{
     charger::State,
     gauge::{
-        ADDRESS, Access, BATTERY, CHARGE, CONTROL, CURRENT, DATA, Entry, FITS, FLAGS, Flags, Gauging, HEALTH, LEFT, NEVER,
-        NUMBER, OPERATION, Operation, SELECT, TEMPERATURE, UNTIL_EMPTY, UNTIL_FULL, VOLTAGE, celsius, is_first_battery,
-        order,
+        ADDRESS, Access, BATTERY, CHARGE, CONTROL, CURRENT, DATA, Entry, FITS, FLAGS, Flags, Gauging, HEALTH, LEFT,
+        NEVER, NUMBER, OPERATION, Operation, SELECT, TEMPERATURE, UNTIL_EMPTY, UNTIL_FULL, VOLTAGE, celsius,
+        is_first_battery, order,
     },
 };
 use oxiflipper_services::{battery::Reading, log::Level};
