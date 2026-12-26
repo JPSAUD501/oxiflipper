@@ -138,6 +138,10 @@ impl<A: App> Shell<A> {
             let change = self.with(A::stop);
             self.follow(change);
         }
+        if self.app.has_mod() {
+            // Its sound, its light and its game are for its own screen.
+            self.with(A::end);
+        }
         (self.allowed, self.pending) = (None, None);
         self.guests.open(number, self.now);
         self.lit = Some(self.now);

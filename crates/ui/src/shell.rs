@@ -87,6 +87,7 @@ enum Quick {
     Light,
     Settings,
     Bluetooth,
+    Close,
     Off,
 }
 
@@ -896,6 +897,17 @@ impl<A: App> Shell<A> {
         self.go_on_with(|app, _| event(app));
     }
 
+    /// What a key of the person did, by a program that takes its time to say so. The key is followed as if it was heard at
+    /// once, and what they press next is for the picture that it brings.
+    pub fn answered(&mut self, event: impl FnOnce(&mut A) -> Change) {
+        if self.is_covered() || self.guests.is_on() {
+            return self.went_on(event);
+        }
+        let change = self.with(|app, _| event(app));
+        self.take_back(change);
+        self.follow(change);
+    }
+
     fn go_on_with(&mut self, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) {
         if !self.is_covered() && !self.guests.is_on() {
             let change = self.change_by_itself(event);
@@ -1403,11 +1415,12 @@ impl<A: App> Shell<A> {
     }
 
     fn quick(&self) -> impl Iterator<Item = Quick> + use<A> {
-        use Quick::{Bluetooth, Light, Lock, Off, Settings, Sound, Turn, Volume};
+        use Quick::{Bluetooth, Close, Light, Lock, Off, Settings, Sound, Turn, Volume};
         let Has { volume, light, bluetooth, turn_off } = self.has;
         let has_sound = self.settings.sound.is_some();
-        let has = [true, has_sound, volume, true, light, self.app.has(SETTINGS), bluetooth, turn_off];
-        let rows = [Lock, Sound, Volume, Turn, Light, Settings, Bluetooth, Off];
+        let (settings, close) = (self.app.has(SETTINGS), self.app.has_mod());
+        let has = [true, has_sound, volume, true, light, settings, bluetooth, close, turn_off];
+        let rows = [Lock, Sound, Volume, Turn, Light, Settings, Bluetooth, Close, Off];
         rows.into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
     }
 
@@ -1439,6 +1452,10 @@ impl<A: App> Shell<A> {
             (_, Some(Quick::Settings)) if is_ok => self.go_from_panel(SETTINGS),
             (_, Some(Quick::Bluetooth)) if is_ok || is_sideways => {
                 self.settings.connection.bluetooth = !self.settings.connection.bluetooth;
+            }
+            (_, Some(Quick::Close)) if is_ok => {
+                self.app.close_mod();
+                self.uncover();
             }
             (_, Some(Quick::Off)) if is_ok => self.turn_off(),
             (_, Some(Quick::Turn)) if is_ok => {
@@ -1601,6 +1618,7 @@ impl<A: App> Shell<A> {
                             .detail(Detail::Switch(is_on)),
                     );
                 }
+                Quick::Close => show(Row::of(Action::press(say(words::CLOSE))).icon(Icon::Cross)),
                 // The panel does not ask again, so this takes more than a press.
                 Quick::Off => show(Row::of(Action::hold(say(words::TURN_OFF))).icon(Icon::Power)),
             }
