@@ -34,6 +34,8 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "no role is on the cable yet")]
+mod placed;
 mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
 mod ports;
