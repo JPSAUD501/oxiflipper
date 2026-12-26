@@ -163,6 +163,8 @@ pub(crate) enum Screen {
     },
     Lists,
     Own(List),
+    /// One of them.
+    OwnFrequency(List, u32),
     ChangingLists(ListEdit),
     RemovedFrequency(List, u32),
 

@@ -112,11 +112,11 @@ impl Subghz {
         match self.screen() {
             Screen::Analyzer { is_on: true } => STAY,
             Screen::Analyzer { .. } => match self.finder.now {
-                Some(now) => self.listen_there(now.hertz, options),
+                Some(now) => self.take_it(now.hertz, options),
                 None => self.search_on(),
             },
             Screen::Others => match self.finder.finds().nth(self.row()) {
-                Some(find) => self.listen_there(find.hertz, options),
+                Some(find) => self.take_it(find.hertz, options),
                 None => STAY,
             },
             _ => self.change_finder(Key::Right, true, options),
@@ -128,7 +128,7 @@ impl Subghz {
         self.way.back().find_map(|place| if let Screen::Frequency(of) = place.screen { Some(of) } else { None })
     }
 
-    fn listen_there(&mut self, hertz: u32, options: &mut Options) -> Step {
+    fn take_it(&mut self, hertz: u32, options: &mut Options) -> Step {
         if let Some(brand) = self.unsure_of() {
             return self.is_at(brand, hertz);
         }
@@ -139,6 +139,10 @@ impl Subghz {
             }
             return self.choose(of, hertz, options);
         }
+        self.listen_there(hertz, options)
+    }
+
+    pub(crate) fn listen_there(&mut self, hertz: Hertz, options: &mut Options) -> Step {
         (options.frequency, options.hop) = (hertz, Loud::OFF);
         self.used_now(hertz);
         if self.way.pop_to(|screen| matches!(screen, Screen::Listen { .. })) {

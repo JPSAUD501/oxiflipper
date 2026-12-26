@@ -34,6 +34,7 @@ const LISTENING: Both = Both("Listening", "Ouvindo");
 const RECORDING: Both = Both("Recording", "Gravando");
 const RECORDED: Both = Both("Recorded", "Gravado");
 const READ: Both = Both("Read", "Lido");
+const NOTHING_HEARD: Both = Both("Nothing heard", "Nada ouvido");
 
 pub(crate) const OPERATIONS: &[Operation] = &[
     Operation::SignalSend,
@@ -712,7 +713,7 @@ impl Subghz {
                 let said = match asked {
                     Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat => sight.say(words::SENT),
                     Asked::Listen => self.signal().map_or(sight.say(READ), |signal| signal.protocol),
-                    Asked::Find => found.as_ref().map_or(sight.say(finder::NOTHING_YET), Line::as_str),
+                    Asked::Find => found.as_ref().map_or(sight.say(NOTHING_HEARD), Line::as_str),
                     Asked::Facts
                     | Asked::Decode { .. }
                     | Asked::Frequencies(None)
@@ -728,7 +729,8 @@ impl Subghz {
                     | Asked::Create { .. }
                     | Asked::Encrypt { .. } => sight.say(words::SAVED),
                 };
-                message(Picture::Icon(Icon::Check), said, None)
+                let is_nothing = asked == Asked::Find && found.is_none();
+                message(Picture::Icon(if is_nothing { Icon::Info } else { Icon::Check }), said, None)
             }
             _ => return,
         };

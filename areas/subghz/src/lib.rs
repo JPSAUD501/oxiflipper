@@ -390,6 +390,7 @@ impl Subghz {
             Screen::Radio => self.radio_options().count(),
             Screen::Region => pages::RegionRow::ALL.len(),
             Screen::Lists => 4,
+            Screen::OwnFrequency(..) => pages::OWN,
             Screen::Own(list) => 1 + self.sheet.lists().map_or(0, |lists| lists.of(list).len()),
             _ => 0,
         }
@@ -437,6 +438,7 @@ impl Subghz {
             | Screen::Allow { .. }
             | Screen::Lists
             | Screen::Own(_)
+            | Screen::OwnFrequency(..)
             | Screen::RemovedFrequency(..) => self.press_page(around),
             Screen::Refused | Screen::Broken | Screen::Problem => self.press_trouble(around.options),
             Screen::Saving(_)
@@ -457,6 +459,11 @@ impl Subghz {
         let is_press = matches!(touch, Touch::Press(_));
         match (self.screen(), key) {
             (Screen::Listen { is_on: true }, _) if self.rows.count(Of::Air) == 0 => match key {
+                // Whoever comes back listens anew, and has the options again.
+                Key::Down if is_press && self.is_quiet => {
+                    self.is_quiet = false;
+                    Some(self.go(Screen::Analyzer { is_on: true }))
+                }
                 Key::Down if is_press => Some(self.go(Screen::Options)),
                 Key::Right if is_press => Some(self.go_record()),
                 _ => Some(Change::Stay.into()),
@@ -844,6 +851,7 @@ impl Area for Subghz {
             | Screen::Allow { .. }
             | Screen::Lists
             | Screen::Own(_)
+            | Screen::OwnFrequency(..)
             | Screen::ChangingLists(_)
             | Screen::RemovedFrequency(..) => self.show_page(to, sight),
             Screen::Broken | Screen::Fault | Screen::Refused | Screen::Problem => self.show_trouble(to, sight),

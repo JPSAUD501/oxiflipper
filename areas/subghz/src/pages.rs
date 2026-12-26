@@ -41,6 +41,9 @@ const MINE: Both = Both("Mine", "Minhas");
 const FOR_HOPPING: Both = Both("For scanning", "Para várias");
 const OURS_TOO: Both = Both("Ours too", "De fábrica");
 const NONE: Both = Both("None", "Nenhuma");
+const USE_NOW: Both = Both("Use now", "Usar agora");
+/// How many things can be done with a frequency of the person.
+pub(crate) const OWN: usize = 2;
 const NO_MODULE: Both = Both("No module", "Sem módulo");
 const GPS_NOW: Both = Both("GPS now", "GPS agora");
 
@@ -367,7 +370,15 @@ impl Subghz {
                 };
                 let hertz = self.lists().of(list).nth(at);
                 let Some(hertz) = hertz else { return Change::Stay.into() };
-                return self.go(Screen::ChangingLists(ListEdit::Remove(list, hertz)));
+                return self.go(Screen::OwnFrequency(list, hertz));
+            }
+            Screen::OwnFrequency(_, hertz) if row == 0 => {
+                let Some(hertz) = Hertz::new(hertz) else { return Change::Stay.into() };
+                return self.listen_there(hertz, options);
+            }
+            Screen::OwnFrequency(list, hertz) => {
+                self.way.replace(Screen::ChangingLists(ListEdit::Remove(list, hertz)));
+                return Change::Opened.into();
             }
             Screen::RemovedFrequency(list, hertz) => {
                 self.way.replace(Screen::ChangingLists(ListEdit::Add(list, hertz)));
@@ -472,6 +483,16 @@ impl Subghz {
             }
             Screen::Lists => self.show_lists(to, sight),
             Screen::Own(list) => self.show_own(list, to, sight),
+            Screen::OwnFrequency(_, hertz) => {
+                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    show(Row::of(match at {
+                        0 => Action::press(sight.say(USE_NOW)),
+                        _ => Action::press(sight.say(words::REMOVE)).commits(),
+                    }));
+                };
+                let list = Rows { count: OWN, selected: self.row(), row: &row, empty: None };
+                to.view("lists.one", &View::new(Name(long(hertz).as_str()), Content::Menu(list)));
+            }
             Screen::RemovedFrequency(_, hertz) => {
                 let name = long(hertz);
                 let message = Message {
@@ -687,9 +708,8 @@ impl Subghz {
             let Some(hertz) = lists.of(of).nth(at) else { return };
             let times = lists.of(of).filter(|other| *other == hertz).count();
             let times = Text::<8>::from_format(format_args!("{times}x"));
-            let remove = Action::press(sight.say(words::REMOVE)).commits();
             let name = long(hertz);
-            let row = Row::new(name.as_str(), remove);
+            let row = Row::new(name.as_str(), Action::press(sight.say(common::OPEN)));
             show(if times.as_str() == "1x" { row } else { row.detail(Detail::Text(times.as_str().into())) });
         };
         let title = if of == List::Mine { MINE } else { FOR_HOPPING };

@@ -2,7 +2,15 @@
 
 //! What more than one screen says.
 
-use oxiflipper_ui::Both;
+use oxiflipper_design::Text;
+use oxiflipper_ui::{Both, Language};
+
+/// "3 times".
+pub fn times(times: impl Into<u32>, language: Language) -> Text<16> {
+    let times = times.into();
+    let word = if times == 1 { Both("time", "vez") } else { Both("times", "vezes") };
+    Text::from_format(format_args!("{times} {}", word.of(language)))
+}
 
 pub const SIGNALS: Both = Both("Signals", "Sinais");
 pub const LISTEN: Both = Both("Listen", "Ouvir");

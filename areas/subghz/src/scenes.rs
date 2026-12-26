@@ -634,6 +634,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("", listed(blank(Screen::Lists)));
     give("", on_row(listed(blank(Screen::Own(List::Mine))), 1));
     give("hopping", on_row(listed(blank(Screen::Own(List::Hopping))), 2));
+    give("", listed(blank(Screen::OwnFrequency(List::Mine, 433_075_000))));
     let nothing = Sheet::Frequencies { lists: Some(Lists::NONE), dial: None };
     give("empty", with(blank(Screen::Own(List::Mine)), nothing));
     give("", listed(blank(Screen::RemovedFrequency(List::Mine, 433_075_000))));

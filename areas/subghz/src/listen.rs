@@ -3,24 +3,25 @@
 //! What is heard, as a list of remotes, and what can be done with one of them.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Found as Choices, Icon, Key, Line, List, Message, Name, Picture, Progress, Row, Signal,
-    Text, Touch, View,
+    Action, Battery, Content, Detail, Found as Choices, Gauge, Icon, Key, Line, List, Mark, Message, Name, Picture,
+    Progress, Row, Signal, Status, Text, Touch, View,
 };
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, words::common};
 
 use crate::{
-    About, Chosen, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, Samples, Screen, Sky, Subghz, What,
+    About, Chosen, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, Samples, Screen, Subghz, What,
     heard, make::NEW, record::seconds, words,
 };
 
 const UNSAVED: Both = Both("Unsaved", "Não salvos");
-const UNSAVED_CLIP: Both = Both("Unsaved clip", "Gravação solta");
+/// A recording without a name.
+const DRAFT: Both = Both("Draft", "Rascunho");
 const FULL: Both = Both("List is full", "Lista cheia");
 const HOPPING: Both = Both("Scanning", "Ouvindo várias");
 const PRESS: Both = Both("Press the remote", "Aperte o controle");
 const CLOSE: Both = Both("Close to here", "Aqui perto");
 const UNKNOWN_TOO: Both = Both("Close to here. Unknown ones too", "Aqui perto. Desconhecidos também");
-const QUIET: Both = Both("Nothing? See Options", "Nada? Veja Opções");
+const QUIET: Both = Both("Try another frequency", "Tente outra frequência");
 const LISTEN_MORE: Both = Both("Listen more", "Ouvir mais");
 const SIGNAL_HEARD: Both = Both("Signal heard", "Sinal ouvido");
 const LOOKING: Both = Both("Looking inside", "Procurando");
@@ -66,7 +67,7 @@ impl Signals {
             Self::Repeater => (words::REPEATER, Icon::Turn),
             Self::Radio => (words::SETTINGS, Icon::Settings),
             Self::Heard => (UNSAVED, Icon::Radio),
-            Self::Recording => (UNSAVED_CLIP, Icon::Sound),
+            Self::Recording => (DRAFT, Icon::Sound),
         }
     }
 }
@@ -229,6 +230,7 @@ impl Subghz {
                     return self.go(Screen::Found);
                 }
                 match row.checked_sub(count) {
+                    _ if screen == Screen::Repeated => self.repeat_again(),
                     // A look into a recording that found nothing.
                     _ if screen == (Screen::Decode { is_on: false }) => self.leave(),
                     Some(0) => {
@@ -313,33 +315,29 @@ impl Subghz {
             progress: None,
         };
         let back = is_on.then(|| sight.say(common::STOP));
+        // Where each one was heard is kept with it.
+        let has_place = is_on && self.radio.gps != Gps::Off && self.here().is_some();
+        let battery = Battery { gauge: Gauge::Hidden, ..Battery::default() };
+        let status = has_place.then_some(Status { battery, marks: &[Mark::Gps], ..Status::default() });
         if heard == 0 && is_on {
-            let more = Some(sight.say(words::OPTIONS));
+            let more = Some(sight.say(if self.is_quiet { words::FIND } else { words::OPTIONS }));
             let right = Some(Action::press(sight.say(words::RECORD)));
-            return to
-                .view("listen", &View { back, more, right, ..View::new(title.as_str(), Content::Message(empty)) });
+            let view = View::new(title.as_str(), Content::Message(empty));
+            return to.view("listen", &View { back, more, right, status, ..view });
         }
         let list = List { count: self.count(), selected: self.row(), row: &row, empty: Some(empty) };
-        to.view("listen", &View { back, ..View::new(title.as_str(), Content::List(list)) });
+        to.view("listen", &View { back, status, ..View::new(title.as_str(), Content::List(list)) });
     }
 
     fn show_what_is_not_usual(&self, sight: &Sight<'_, Options>) -> Line {
         let modulation = &sight.options.modulation;
         let name = modulation.as_str();
         let outside = sight.say(Both("outside", "externo"));
-        let gps = match (self.radio.gps, &self.sky) {
-            (Gps::Off, _) | (_, Some(Sky::Speaks { place: Some(_), satellites: None, .. })) => None,
-            (_, Some(Sky::Speaks { place: Some(_), .. })) => self.gps_now(sight),
-            _ => Some(Text::of(sight.say(words::NO_PLACE))),
-        };
         if self.hears_from == HearsFrom::InsideAgain {
             return Line::of(sight.say(words::NO_MODULE));
         }
         if self.is_quiet {
             return Line::of(sight.say(QUIET));
-        }
-        if let Some(gps) = gps {
-            return Line::of(gps.as_str());
         }
         match (*modulation == Chosen::Ours(Modulation::Am650), self.hears_from == HearsFrom::Outside) {
             (true, true) => Line::of(sight.say(words::OUTSIDE_RADIO)),
