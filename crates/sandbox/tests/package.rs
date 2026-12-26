@@ -52,6 +52,7 @@ fn card() -> Vec<u8> {
     to.put(Rights::NONE.with(Right::Pins).with(Right::Keyboard).bits());
     to.put(None::<u8>);
     to.put(0_u16);
+    to.put(".wav\nsubghz/playlist/*.txt");
     let length = to.finish().expect("it is short");
     bytes[..length].to_vec()
 }

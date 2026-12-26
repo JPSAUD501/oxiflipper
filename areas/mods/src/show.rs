@@ -32,7 +32,9 @@ impl Mods {
                 };
                 to.view("find", &View::new(sight.say(FIND), Content::Keyboard { keyboard, words }));
             }
-            Screen::Opening { .. } => self.show_opening("opening", to, sight),
+            Screen::Opening { .. } | Screen::Leads { .. } | Screen::Led { .. } => {
+                self.show_opening("opening", to, sight)
+            }
             Screen::Unknown { selected, .. } => {
                 let version = self.known.as_ref().map_or("", |known| known.about.version.as_str());
                 let thing = Line::from_format(format_args!("{} {version}", self.name.as_str()));

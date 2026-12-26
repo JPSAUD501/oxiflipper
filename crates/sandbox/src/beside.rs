@@ -51,7 +51,7 @@ impl<A: App, D: Door> Beside<A, D> {
         self.front(|visit| visit.is_playing()) == Some(true)
     }
 
-    /// The clock was set, or the person wants to read it in another way.
+    /// The clock was set. That the person writes the time in another way now the app hears from the settings.
     pub fn clock_set(&self) {
         self.door.with(|visit| visit.clock_set());
     }
@@ -174,8 +174,8 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.unless_under(change)
     }
 
-    /// An app hears of the card from its files.
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
+        self.door.with(|visit| visit.card_changed());
         let change = self.system.sd_card(card, device);
         self.unless_under(change)
     }

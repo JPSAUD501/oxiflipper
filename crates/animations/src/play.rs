@@ -114,7 +114,8 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
 
     fn chance(&self) -> [u8; 4] {
         let mut bytes = [0; 4];
-        self.tools.random.fill(&mut bytes);
+        // With no number it is the first one.
+        let _ = self.tools.random.fill(&mut bytes);
         bytes
     }
 

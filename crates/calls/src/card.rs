@@ -10,6 +10,8 @@ use crate::wire::{Bad, Reader, crosses_as};
 pub const LONGEST_CARD: usize = 1024;
 /// The name goes into the question whether an app may do something, and there it has to fit whole.
 const LONGEST_NAME: usize = 30;
+/// How long all that an app opens can be together, in bytes, with one between two of them.
+pub const LONGEST_OPENS: usize = 96;
 
 /// What a package says about its app: all that the list of apps shows, before any of its code is read.
 #[derive(Clone, Copy)]
@@ -38,6 +40,8 @@ pub struct Card<'a> {
     pub icon: Option<Drawing<'a>>,
     /// The kinds of cards of 13.56 MHz of which it says what is on them. It is [`App::EXPLAINS`].
     pub explains: Families,
+    /// The files that it opens, one kind in each line. It is [`App::OPENS`].
+    pub opens: &'a str,
 }
 
 /// A [`Card`] as the packer finds it in the program: the compiler wrote it.
@@ -79,7 +83,7 @@ impl Written {
             }
         };
         let [low, high] = Families::of(A::EXPLAINS).bits().to_le_bytes();
-        card.byte(low).byte(high)
+        card.byte(low).byte(high).lines(A::OPENS)
     }
 
     const fn byte(mut self, byte: u8) -> Self {
@@ -94,6 +98,31 @@ impl Written {
         let mut at = 0;
         while at < bytes.len() {
             card = card.byte(bytes[at]);
+            at += 1;
+        }
+        card
+    }
+
+    const fn lines(self, lines: &[&str]) -> Self {
+        let (mut at, mut length) = (0, 0);
+        while at < lines.len() {
+            assert!(is_kind(lines[at].as_bytes()), "it names no files");
+            length += lines[at].len() + (at > 0) as usize;
+            at += 1;
+        }
+        assert!(length <= LONGEST_OPENS, "it opens too many kinds of files");
+        let [low, high] = (length as u16).to_le_bytes();
+        let mut card = self.byte(low).byte(high);
+        at = 0;
+        while at < lines.len() {
+            if at > 0 {
+                card = card.byte(b'\n');
+            }
+            let (line, mut place) = (lines[at].as_bytes(), 0);
+            while place < line.len() {
+                card = card.byte(line[place]);
+                place += 1;
+            }
             at += 1;
         }
         card
@@ -164,6 +193,33 @@ const fn is_path(path: &str) -> bool {
 /// Whether it names a file or a folder and nothing else, on any card.
 const fn is_plain(name: &str) -> bool {
     is_plain_part(name.as_bytes())
+}
+
+/// Whether it is the end of the name of a file, or a folder of the card and such an end.
+const fn is_kind(kind: &[u8]) -> bool {
+    let mut at = 0;
+    while at < kind.len() && kind[at] != b'*' {
+        at += 1;
+    }
+    let has_folder = at < kind.len();
+    let (folder, end) = kind.split_at(if has_folder { at } else { 0 });
+    let is_there = match folder {
+        [] => !has_folder,
+        [inner @ .., b'/'] => match core::str::from_utf8(inner) {
+            Ok(inner) => is_path(inner),
+            Err(_) => false,
+        },
+        _ => false,
+    };
+    let end = if has_folder { end.split_at(1).1 } else { end };
+    let mut at = 1;
+    while at < end.len() {
+        if !(end[at].is_ascii_alphanumeric() || matches!(end[at], b'_' | b'-' | b'.')) {
+            return false;
+        }
+        at += 1;
+    }
+    is_there && end.len() > 1 && end[0] == b'.'
 }
 
 const fn is_plain_part(bytes: &[u8]) -> bool {
@@ -244,12 +300,15 @@ impl<'a> Card<'a> {
             rights: Rights::from_bits(from.take()?).ok_or(Bad)?,
             icon: from.take()?,
             explains: from.take()?,
+            opens: from.take()?,
         };
         from.finish()?;
         let is_icon = card.icon.is_none_or(|icon| (icon.width(), icon.height()) == (ICON, ICON));
         let is_right = [card.name.english, card.name.portuguese].into_iter().all(is_name)
             && [card.id, card.folder].into_iter().all(is_plain)
             && card.old_file.is_none_or(|(from, to)| is_path(from) && is_path(to))
+            && (card.opens.is_empty() || card.opens.split('\n').all(|kind| is_kind(kind.as_bytes())))
+            && card.opens.len() <= LONGEST_OPENS
             && is_icon;
         if is_right { Ok(card) } else { Err(Bad) }
     }

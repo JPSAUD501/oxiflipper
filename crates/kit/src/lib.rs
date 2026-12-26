@@ -31,6 +31,7 @@ mod shipped;
 mod sound;
 mod time;
 mod typing;
+mod when;
 mod words;
 
 pub use about::{About, Group, License, Origin};
@@ -77,6 +78,7 @@ pub use shipped::{Shipped, shipped_name};
 pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
 pub use time::{Clock, DateTime, Hours, Order, Weekday};
 pub use typing::{End, STROKES, Stroke, Through, Typed};
+pub use when::When;
 pub use words::{Both, Language, Units};
 
 /// The families of 13.56 MHz of which an app may want more than the file that [`Nfc::read`] makes: with a password or a key

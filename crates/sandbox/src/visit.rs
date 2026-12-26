@@ -9,9 +9,12 @@ use core::{
 use embassy_futures::select::{Either, select};
 use oxiflipper_calls::Did;
 use oxiflipper_design::{Content, Key, Line, Signal, Touch, Turn, View};
-use oxiflipper_kit::{Language, Trouble};
+use oxiflipper_kit::{Clock, Language, Next, Trouble};
 use oxiflipper_ports::WakerSlot;
-use oxiflipper_ui::{Change, Device, End as Until, Language as Spoken, Nature, Says, Settings, Shown};
+use oxiflipper_ui::{
+    Change, Device, End as Until, Language as Spoken, Nature, Says, Settings, Shown,
+    settings::{DateOrder, Hours, Midnight},
+};
 
 use crate::{
     ask::{Asking, Folder, Given, Kind, Refused},
@@ -58,10 +61,13 @@ struct State {
     must_pause: bool,
     must_look: bool,
     must_read_clock: bool,
+    must_look_at_card: bool,
     /// When to say that it may not type.
     refusal: Option<u32>,
     language: Language,
     turn: Turn,
+    /// How the person writes the time. None is that nobody saw the screen yet.
+    writes: Option<(Hours, Midnight, DateOrder)>,
     asking: Option<Asking>,
     folder: Folder,
     news: News,
@@ -112,6 +118,7 @@ pub(crate) enum Job {
     Back,
     Look,
     ReadClock,
+    LookAtCard,
     List,
     CheckName,
 }
@@ -141,9 +148,11 @@ impl<'w> Visit<'w> {
                 must_pause: false,
                 must_look: false,
                 must_read_clock: false,
+                must_look_at_card: false,
                 refusal: None,
                 language,
                 turn,
+                writes: None,
                 asking: None,
                 folder: Folder::EMPTY,
                 news: News { change: None, is_answer: false, is_first: false, said: None },
@@ -189,6 +198,11 @@ impl<'w> Visit<'w> {
         self.change(|state| state.must_read_clock = true);
     }
 
+    /// The card was taken out, or it is another one.
+    pub fn card_changed(&self) {
+        self.change(|state| state.must_look_at_card = true);
+    }
+
     /// Something of the shell is over the screen now.
     pub fn cover(&self) {
         self.change(|state| {
@@ -209,6 +223,7 @@ impl<'w> Visit<'w> {
         let is_other = {
             let state = self.state.borrow();
             let seen = (state.language, state.turn) == (language(settings.language), settings.turn);
+            let seen = seen && state.writes == Some(writes(settings));
             state.is_covered || state.unheard.is_some() || !seen
         };
         if is_other {
@@ -353,6 +368,9 @@ impl<'w> Visit<'w> {
         if core::mem::take(&mut state.must_read_clock) {
             return Some(Job::ReadClock);
         }
+        if core::mem::take(&mut state.must_look_at_card) {
+            return Some(Job::LookAtCard);
+        }
         let asking = state.asking.as_mut()?;
         if asking.has_files() && state.folder.wants_more() {
             return Some(Job::List);
@@ -361,17 +379,26 @@ impl<'w> Visit<'w> {
     }
 
     /// What the app did. It says whether it closed, and whether it was moved by what it felt.
-    pub(crate) fn hear(&self, did: Did<'_>, from: From, now: u32) -> Heard {
+    pub(crate) fn hear(&self, did: Did<'_>, from: From, now: u32, clock: &Clock) -> Heard {
         let state = &mut *self.state.borrow_mut();
         let is_first = !core::mem::replace(&mut state.is_open, true);
+        let mut is_corrected = false;
         if from == From::Answer {
-            (state.asking, state.back) = (None, None);
+            state.back = None;
+            is_corrected = match (did, &mut state.asking) {
+                (Did::Refused(why), Some(asking)) => asking.refuse(why),
+                _ => false,
+            };
+            if !is_corrected {
+                state.asking = None;
+            }
         }
-        let mut heard = Heard { is_closed: false, is_felt: false };
+        let mut heard = Heard { is_closed: did.has_closed(), is_felt: false, next: None };
         let is_asking = state.asking.is_some();
         let change = match did {
-            Did::Closed => {
-                heard.is_closed = true;
+            Did::Closed => Change::Stay,
+            Did::Open { file, comes_back } => {
+                heard.next = Line::whole(file).map(|file| Next { file, comes_back });
                 Change::Stay
             }
             Did::Says(signal) if state.is_covered => {
@@ -385,10 +412,11 @@ impl<'w> Visit<'w> {
                 Change::Stay
             }
             Did::Ask(wish) => {
-                state.asking = Asking::new(wish, &mut state.folder);
+                state.asking = Asking::new(wish, &mut state.folder, clock);
                 state.refusal = state.asking.is_none().then(|| now.wrapping_add(REFUSAL));
                 if state.asking.is_some() { Change::Opened } else { Change::Returned }
             }
+            Did::Refused(_) if is_corrected => Change::Corrected,
             // The person sees the question.
             _ if is_asking => Change::Stay,
             Did::Felt => {
@@ -400,7 +428,7 @@ impl<'w> Visit<'w> {
             Did::Moved => Change::Moved,
             Did::Keys => Change::Keys,
             Did::Opened => Change::Opened,
-            Did::Returned => Change::Returned,
+            Did::Returned | Did::Refused(_) => Change::Returned,
         };
         let change = match (from, change) {
             _ if heard.is_closed => Change::Stay,
@@ -420,11 +448,11 @@ impl<'w> Visit<'w> {
     }
 
     /// The last one is the one that counts, so nobody has to see a screen for each.
-    pub(crate) fn hear_one_of(&self, did: Did<'_>, left: u16, now: u32) -> Heard {
-        if left == 0 || did == Did::Closed {
-            return self.hear(did, From::Answer, now);
+    pub(crate) fn hear_one_of(&self, did: Did<'_>, left: u16, now: u32, clock: &Clock) -> Heard {
+        if left == 0 || did.has_closed() {
+            return self.hear(did, From::Answer, now, clock);
         }
-        Heard { is_closed: false, is_felt: false }
+        Heard { is_closed: false, is_felt: false, next: None }
     }
 
     pub(crate) fn answered_back(&self) {
@@ -446,10 +474,9 @@ impl<'w> Visit<'w> {
         self.state.borrow_mut().refusal = None;
     }
 
-    /// What was typed, once, with what it is for.
+    /// What was typed, with what it is for.
     pub(crate) fn typed(&self, with: impl FnOnce(&Kind)) -> Line {
-        let state = &mut *self.state.borrow_mut();
-        match state.asking.as_mut().and_then(Asking::take_typed) {
+        match self.state.borrow().asking.as_ref().and_then(Asking::typed) {
             Some((text, kind)) => {
                 with(kind);
                 text
@@ -498,6 +525,8 @@ pub(crate) struct Heard {
     pub is_closed: bool,
     /// The person is to feel it.
     pub is_felt: bool,
+    /// What opens after it.
+    pub next: Option<Next>,
 }
 
 impl State {
@@ -507,6 +536,8 @@ impl State {
         let seen = (language(settings.language), settings.turn);
         self.must_look |= (self.language, self.turn) != seen;
         (self.language, self.turn) = seen;
+        let writes = writes(settings);
+        self.must_read_clock |= self.writes.replace(writes).is_some_and(|before| before != writes);
     }
 }
 
@@ -551,6 +582,10 @@ impl Keys {
         self.all = [None; _];
         self.all[..count].fill(Some(Pressed::Back));
     }
+}
+
+fn writes(settings: &Settings) -> (Hours, Midnight, DateOrder) {
+    (settings.clock.hours, settings.clock.midnight, settings.clock.date)
 }
 
 fn language(spoken: Spoken) -> Language {

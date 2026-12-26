@@ -2,7 +2,10 @@
 
 //! The date, the registers that are kept with it while the device is off, and the alarm, which also turns the device on.
 
-use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use core::{
+    convert::Infallible,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 use embassy_futures::select::select;
 use embassy_stm32::{
@@ -37,6 +40,8 @@ const LINE: usize = 17;
 /// The chip slept, and the copy of the date that a program reads is from before that.
 static IS_STALE: AtomicBool = AtomicBool::new(false);
 static RANG_OR_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// For the app that is open.
+static SET: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
     alarms: Alarms::new([None; COUNT], 0),
     bell: Bell::Quiet,
@@ -192,7 +197,17 @@ pub fn set(stamp: Stamp) -> bool {
         state.armed = None;
     });
     RANG_OR_CHANGED.signal(());
+    SET.signal(());
     true
+}
+
+/// Does this each time that somebody sets the clock from here on.
+pub async fn when_set(act: impl Fn()) -> Infallible {
+    SET.reset();
+    loop {
+        SET.wait().await;
+        act();
+    }
 }
 
 fn put(stamp: Option<Stamp>) {

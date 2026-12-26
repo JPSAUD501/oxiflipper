@@ -72,17 +72,29 @@ impl fmt::Display for Line<'_> {
     }
 }
 
-/// The lines, in a ring of this many bytes.
+/// The lines. Those of the firmware and those of the apps are each in a ring of this many bytes, so an app that says the
+/// same for ever pushes out only what apps said. Whoever reads has them in one row, by their time.
 pub struct Log<const SIZE: usize> {
-    ring: [u8; SIZE],
-    /// Where the oldest line starts and where the next one goes. They only grow, and go around with the numbers.
-    oldest: Reader,
-    next: Reader,
+    own: Ring<SIZE>,
+    apps: Ring<SIZE>,
 }
 
 /// Where somebody is in the log.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Reader {
+    own: Place,
+    apps: Place,
+}
+
+struct Ring<const SIZE: usize> {
+    ring: [u8; SIZE],
+    /// Where the oldest line starts and where the next one goes. They only grow, and go around with the numbers.
+    oldest: Place,
+    next: Place,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Place {
     offset: u32,
     /// How many lines came before this one.
     number: u32,
@@ -97,17 +109,46 @@ pub enum Read<'l> {
 
 impl<const SIZE: usize> Log<SIZE> {
     pub const fn new() -> Self {
-        const { assert!(SIZE.is_power_of_two() && SIZE >= 2 * (HEAD + LONGEST)) };
-        let start = Reader { offset: 0, number: 0 };
-        Self { ring: [0; SIZE], oldest: start, next: start }
+        Self { own: Ring::new(), apps: Ring::new() }
     }
 
     /// For one that reads from the oldest line on.
     pub const fn reader(&self) -> Reader {
-        self.oldest
+        Reader { own: self.own.oldest, apps: self.apps.oldest }
     }
 
     pub fn push(&mut self, line: Line<'_>) {
+        self.own.push(line);
+    }
+
+    /// The same for what an app says.
+    pub fn push_of_app(&mut self, line: Line<'_>) {
+        self.apps.push(line);
+    }
+
+    /// Whether [`read`](Self::read) has something for this reader.
+    pub const fn has_more(&self, reader: &Reader) -> bool {
+        self.own.has_more(&reader.own) || self.apps.has_more(&reader.apps)
+    }
+
+    /// The next line for this reader, or nothing while there is no new one.
+    pub fn read<'l>(&self, reader: &mut Reader, room: &'l mut [u8; LONGEST]) -> Option<Read<'l>> {
+        let is_app = match (self.own.time(&reader.own), self.apps.time(&reader.apps)) {
+            (Some(own), Some(app)) => (app.wrapping_sub(own) as i32) < 0,
+            (own, _) => own.is_none(),
+        };
+        if is_app { self.apps.read(&mut reader.apps, room) } else { self.own.read(&mut reader.own, room) }
+    }
+}
+
+impl<const SIZE: usize> Ring<SIZE> {
+    const fn new() -> Self {
+        const { assert!(SIZE.is_power_of_two() && SIZE >= 2 * (HEAD + LONGEST)) };
+        let start = Place { offset: 0, number: 0 };
+        Self { ring: [0; SIZE], oldest: start, next: start }
+    }
+
+    fn push(&mut self, line: Line<'_>) {
         let tag = &line.tag[..line.tag.floor_char_boundary(LONGEST / 4)];
         let text = &line.text[..line.text.floor_char_boundary(LONGEST - tag.len())];
         let length = (tag.len() + text.len()) as u8;
@@ -124,19 +165,33 @@ impl<const SIZE: usize> Log<SIZE> {
             self.ring[..part.len() - first].copy_from_slice(&part[first..]);
             at = at.wrapping_add(part.len() as u32);
         }
-        self.next = Reader { offset: at, number: self.next.number.wrapping_add(1) };
+        self.next = Place { offset: at, number: self.next.number.wrapping_add(1) };
     }
 
-    /// Whether [`read`](Self::read) has something for this reader.
-    pub const fn has_more(&self, reader: &Reader) -> bool {
+    const fn has_more(&self, reader: &Place) -> bool {
         reader.number != self.next.number
     }
 
-    /// The next line for this reader, or nothing while there is no new one.
-    pub fn read<'l>(&self, reader: &mut Reader, room: &'l mut [u8; LONGEST]) -> Option<Read<'l>> {
+    /// How many were pushed out before this one could read them.
+    fn lost(&self, reader: &Place) -> u32 {
         // Pushed out, it is behind the oldest one.
         let lost = self.oldest.number.wrapping_sub(reader.number);
-        if lost != 0 && lost <= self.next.number.wrapping_sub(reader.number) {
+        if lost <= self.next.number.wrapping_sub(reader.number) { lost } else { 0 }
+    }
+
+    /// When the next line for this one was said.
+    fn time(&self, reader: &Place) -> Option<u32> {
+        let next = if self.lost(reader) > 0 { &self.oldest } else { reader };
+        self.has_more(next).then(|| {
+            let mut time = [0; 4];
+            self.copy(next.offset.wrapping_add(2), &mut time);
+            u32::from_le_bytes(time)
+        })
+    }
+
+    fn read<'l>(&self, reader: &mut Place, room: &'l mut [u8; LONGEST]) -> Option<Read<'l>> {
+        let lost = self.lost(reader);
+        if lost > 0 {
             *reader = self.oldest;
             return Some(Read::Lost(lost));
         }
@@ -158,9 +213,9 @@ impl<const SIZE: usize> Log<SIZE> {
         }))
     }
 
-    fn after(&self, reader: Reader) -> Reader {
+    fn after(&self, reader: Place) -> Place {
         let length = HEAD as u32 + u32::from(self.ring[reader.offset as usize % SIZE]);
-        Reader { offset: reader.offset.wrapping_add(length), number: reader.number.wrapping_add(1) }
+        Place { offset: reader.offset.wrapping_add(length), number: reader.number.wrapping_add(1) }
     }
 
     fn copy(&self, from: u32, to: &mut [u8]) {

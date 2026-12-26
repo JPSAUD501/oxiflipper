@@ -9,6 +9,7 @@ mod grants;
 mod index;
 mod old;
 mod record;
+mod vault;
 mod work;
 
 use core::{alloc::Layout, future::Future, future::pending, ops::DerefMut, pin::pin};
@@ -16,15 +17,16 @@ use core::{alloc::Layout, future::Future, future::pending, ops::DerefMut, pin::p
 use embassy_futures::select::{Either, Either3, select, select3};
 use oxiflipper_calls::LONGEST_CARD;
 use oxiflipper_design::Line;
-use oxiflipper_kit::Language;
+use oxiflipper_kit::{Language, Rights};
 use oxiflipper_ports::{
     Card, Clock, Files, Path,
-    mods::{Answer, Key, Refusal, Trouble},
+    mods::{Answer, Key, Next, Refusal, Trouble},
 };
 use oxiflipper_storage::Error;
 
 pub use counter::{Counter, Counters};
 pub use index::Sorter;
+pub use vault::Vault;
 
 use crate::{
     apart::apart,
@@ -32,6 +34,7 @@ use crate::{
     cage::Placed,
     files::Home,
     package::{Allowed, Package, load},
+    shipped,
 };
 use counter::Question;
 use grants::{Grants, HomeName};
@@ -60,23 +63,42 @@ pub trait Machine: Door {
     /// In milliseconds, from the clock of the shell.
     fn time(&self) -> u32;
 
-    /// Opens it, and is over when it closed. [`Door`] leads to it from when it shows something. Dropping this ends it.
-    fn run(&self, opening: Opening<'_>) -> impl Future<Output = Result<(), Trouble>>;
+    /// Opens it, and is over when it closed, with what is to open after it. [`Door`] leads to it from when it shows
+    /// something. Dropping this ends it.
+    fn run(&self, opening: Opening<'_>) -> impl Future<Output = Result<Option<Next>, Trouble>>;
 }
 
 /// A mod that the person allowed, and that opens now.
 pub struct Opening<'a> {
     card: &'a dyn Card,
+    id: &'a str,
     path: &'a str,
     folder: &'a HomeName,
     allowed: Allowed,
     memory: Layout,
+    file: Option<&'a str>,
+    shelf: Option<&'a shipped::Shelf>,
 }
 
 impl<'a> Opening<'a> {
     /// What it takes while it is open.
     pub fn memory(&self) -> Layout {
         self.memory
+    }
+
+    /// Which one it is, for the log.
+    pub fn id(&self) -> &'a str {
+        self.id
+    }
+
+    /// What the person allowed it.
+    pub fn rights(&self) -> Rights {
+        self.allowed.rights()
+    }
+
+    /// The one that the person chose to open with it.
+    pub fn file(&self) -> Option<&'a str> {
+        self.file
     }
 
     /// Puts it in memory, of which this is all and `base` the address.
@@ -86,9 +108,13 @@ impl<'a> Opening<'a> {
         load(&mut file, &self.allowed, into, base).await.map_err(file::refused)
     }
 
-    /// Its files, and the rest of the card as far as the person allowed it.
+    /// Its files, those that came with it, and the rest of the card as far as the person allowed it.
     pub fn home(&self) -> Result<Home<'a>, Trouble> {
-        let home = Home::new(Files::new(self.card), self.folder.as_str(), self.allowed.rights(), None);
+        let home = Home::new(Files::new(self.card), self.folder.as_str(), self.allowed.rights(), self.file);
+        let home = home.and_then(|home| match self.shelf {
+            Some(shelf) => home.with_shipped(self.path, shelf.clone()),
+            None => Some(home),
+        });
         home.ok_or(Trouble::Refused(Refusal::Damaged))
     }
 }
@@ -103,12 +129,18 @@ pub struct Keeper<'a, M> {
     counters: &'a Counters,
     card: &'a dyn Card,
     clock: &'a dyn Clock,
-    grants: Grants,
+    grants: Grants<'a>,
     machine: M,
     index: Index,
     /// How the last one ended while nobody waited for it. Whoever asks for the same one hears this, and does not open it
     /// again.
-    ended: Option<(Key, Result<(), Trouble>)>,
+    ended: Option<Ended>,
+}
+
+struct Ended {
+    key: Key,
+    file: Option<Line>,
+    end: Result<Option<Next>, Trouble>,
 }
 
 /// What is read of a mod before it opens.
@@ -117,19 +149,19 @@ struct Prepared {
     folder: HomeName,
     allowed: Allowed,
     memory: Layout,
+    shelf: Option<shipped::Shelf>,
 }
 
 impl<'a, M: Machine> Keeper<'a, M> {
-    /// `secret` is a random number that the device made once and keeps on itself. With another one, all that the person
-    /// allowed is asked again. `card` is the desk of the mods and of what is open, and nobody else's.
+    /// `card` is the desk of the mods and of what is open, and nobody else's.
     pub const fn new(
         counters: &'a Counters,
         card: &'a dyn Card,
         clock: &'a dyn Clock,
-        secret: [u8; 32],
+        vault: Vault<'a>,
         machine: M,
     ) -> Self {
-        Self { counters, card, clock, grants: Grants::new(secret), machine, index: Index::new(), ended: None }
+        Self { counters, card, clock, grants: Grants::new(vault), machine, index: Index::new(), ended: None }
     }
 
     /// Answers until nobody asks any more. What it needs for that is only there meanwhile, and is about 7 KB: whoever has
@@ -137,8 +169,8 @@ impl<'a, M: Machine> Keeper<'a, M> {
     pub async fn serve(&mut self) {
         let mut waits = None;
         while let Some((counter, question)) = waits.take().or_else(|| self.counters.question()) {
-            if let Question::Open(key) = question {
-                waits = apart(|| self.open(counter, key)).await;
+            if let Question::Open { key, file } = question {
+                waits = apart(|| self.open(counter, key, file)).await;
                 continue;
             }
             self.ended = None;
@@ -159,9 +191,9 @@ impl<'a, M: Machine> Keeper<'a, M> {
     }
 
     /// Gives the question that comes next, when the mod had to close for it.
-    async fn open(&mut self, counter: &'a Counter, key: Key) -> Option<(&'a Counter, Question)> {
-        if let Some((_, end)) = self.ended.take_if(|(ended, _)| *ended == key) {
-            counter.finish(end.map(|()| Answer::Done));
+    async fn open(&mut self, counter: &'a Counter, key: Key, file: Option<Line>) -> Option<(&'a Counter, Question)> {
+        if let Some(Ended { end, .. }) = self.ended.take_if(|ended| ended.key == key && ended.file == file) {
+            counter.finish(answer(end));
             return None;
         }
         self.ended = None;
@@ -176,8 +208,22 @@ impl<'a, M: Machine> Keeper<'a, M> {
                 return None;
             }
         };
-        let Prepared { path, folder, allowed, memory } = &prepared;
-        let opening = Opening { card: self.card, path: path.as_str(), folder, allowed: *allowed, memory: *memory };
+        let Prepared { path, folder, allowed, memory, shelf } = &prepared;
+        let opened = key.clone();
+        let id = match &opened {
+            Key::Mod(id) => id.as_str(),
+            Key::Script(path) => path.as_str(),
+        };
+        let opening = Opening {
+            card: self.card,
+            id,
+            path: path.as_str(),
+            folder,
+            allowed: *allowed,
+            memory: *memory,
+            file: file.as_ref().map(Line::as_str),
+            shelf: shelf.as_ref(),
+        };
         let mut running = pin!(apart(|| self.machine.run(opening)));
         let mut waits = Some(counter);
         let mut next = None;
@@ -191,8 +237,8 @@ impl<'a, M: Machine> Keeper<'a, M> {
             match select3(running.as_mut(), self.counters.next(), has_gone).await {
                 Either3::First(end) => {
                     match waits {
-                        Some(counter) => counter.finish(end.map(|()| Answer::Done)),
-                        None if next.is_none() => self.ended = Some((key, end)),
+                        Some(counter) => counter.finish(answer(end)),
+                        None if next.is_none() => self.ended = Some(Ended { key, file: file.clone(), end }),
                         None => {}
                     }
                     // It may have changed what is on the card.
@@ -200,7 +246,11 @@ impl<'a, M: Machine> Keeper<'a, M> {
                     return next;
                 }
                 Either3::Second((other, question)) => match question {
-                    Question::Open(wanted) if wanted == key && waits.is_none() && next.is_none() => waits = Some(other),
+                    Question::Open { key: wanted, file: with }
+                        if wanted == key && with == file && waits.is_none() && next.is_none() =>
+                    {
+                        waits = Some(other);
+                    }
                     question if self.counters.is_front(other) => {
                         self.machine.with(|visit| visit.close(self.machine.time()));
                         next = Some((other, question));
@@ -239,7 +289,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
         let allowed = known.allowed.filter(|allowed| package.is(allowed)).ok_or(Trouble::Unsigned)?;
         let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
         old::take_over(&mut files, &package.card, &folder).await.map_err(file::trouble)?;
-        Ok(Prepared { path: whole, folder, allowed, memory: package.memory() })
+        Ok(Prepared { path: whole, folder, allowed, memory: package.memory(), shelf: package.shelf() })
     }
 
     /// Where the file of this one is, from `/ext` on.
@@ -253,4 +303,8 @@ impl<'a, M: Machine> Keeper<'a, M> {
         let Self { index, card, machine, .. } = self;
         apart(|| index.count(*card, machine.language(), || machine.room())).await
     }
+}
+
+fn answer(end: Result<Option<Next>, Trouble>) -> Result<Answer, Trouble> {
+    end.map(|next| next.map_or(Answer::Done, Answer::Next))
 }

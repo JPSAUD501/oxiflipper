@@ -14,6 +14,8 @@ pub(super) struct Record {
     pub purpose: Text<96>,
     /// In `apps_data`. Empty when it has none.
     pub folder: Text<48>,
+    /// The kinds of files that it opens, one in each line.
+    pub opens: Text<96>,
     pub icon: Option<Dots>,
     pub bytes: u32,
     pub refused: Option<Refusal>,
@@ -37,7 +39,7 @@ const REFUSALS: [Refusal; 12] = [
 ];
 
 impl Record {
-    pub const LENGTH: usize = 129 + 41 + 33 + 97 + 49 + 19 + 4 + 1 + 1;
+    pub const LENGTH: usize = 129 + 41 + 33 + 97 + 49 + 97 + 19 + 4 + 1 + 1;
 
     /// The folder of `apps` that it is in, or nothing.
     pub fn group(&self) -> &str {
@@ -68,6 +70,7 @@ impl Record {
             (self.id.as_str(), 32),
             (self.purpose.as_str(), 96),
             (self.folder.as_str(), 48),
+            (self.opens.as_str(), 96),
         ];
         for (text, room) in texts {
             put(&[text.len() as u8], 1);
@@ -95,7 +98,7 @@ impl Record {
             str::from_utf8(next(room)?.get(..length)?).ok()
         };
         let (path, name, id) = (Text::whole(text(128)?)?, Text::whole(text(40)?)?, Text::whole(text(32)?)?);
-        let (purpose, folder) = (Text::whole(text(96)?)?, Text::whole(text(48)?)?);
+        let (purpose, folder, opens) = (Text::whole(text(96)?)?, Text::whole(text(48)?)?, Text::whole(text(96)?)?);
         let has_icon = next(1)? != [0];
         let icon: Dots = next(18)?.try_into().ok()?;
         let bytes = u32::from_le_bytes(next(4)?.try_into().ok()?);
@@ -105,6 +108,7 @@ impl Record {
             None => None,
         };
         let is_first = next(1)? != [0];
-        Some(Self { path, name, id, purpose, folder, icon: has_icon.then_some(icon), bytes, refused, is_first })
+        let icon = has_icon.then_some(icon);
+        Some(Self { path, name, id, purpose, folder, opens, icon, bytes, refused, is_first })
     }
 }

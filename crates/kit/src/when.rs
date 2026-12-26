@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Dial, Key, Line};
-use oxiflipper_kit::{Answer, Clock, DateTime, Hours, Order, is_day};
+
+use crate::{Answer, Clock, DateTime, Hours, Order, is_day};
 
 const HALVES: [&str; 2] = ["AM", "PM"];
 
-/// A day, or a time of the day, that is set digit by digit as the person writes it.
+/// A day, or a time of the day, that is set digit by digit as the person writes it. It is what whoever runs an app shows for
+/// [`Ask::Date`](crate::Ask::Date) and [`Ask::Time`](crate::Ask::Time), and nothing for an app itself.
 pub struct When {
     dial: Dial<'static>,
     kind: Kind,

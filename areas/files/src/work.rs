@@ -85,6 +85,8 @@ pub enum Work {
     ToTrash {
         path: Line,
         parts: Parts,
+        /// What goes with it from another place.
+        with: Option<Line>,
         favorite: Option<u32>,
     },
     Restore {
@@ -93,6 +95,7 @@ pub enum Work {
     Delete {
         path: Line,
         parts: Parts,
+        with: Option<Line>,
     },
     /// One thing in the trash, for good.
     Remove {

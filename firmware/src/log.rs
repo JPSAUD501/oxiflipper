@@ -17,7 +17,7 @@ use oxiflipper_services::{
     log::{LONGEST, Level, Line, Log, Read, Reader},
 };
 
-/// About thirty lines.
+/// About thirty lines of the firmware, and as many of the apps.
 const SIZE: usize = 2048;
 /// How many can wait for a line: two serial ports, a console on the cable and one over Bluetooth, a program and a screen.
 /// One more would only wake the others too often.
@@ -47,14 +47,28 @@ pub fn take_up_to(level: u8) {
     MOST.store(if level == 0 { Level::Info as u8 } else { level }, Relaxed);
 }
 
+/// Whether a line that matters this much gets in.
+pub fn takes(level: Level) -> bool {
+    level as u8 <= MOST.load(Relaxed)
+}
+
 pub fn push(level: Level, tag: &str, text: Arguments<'_>) {
-    if level as u8 > MOST.load(Relaxed) {
+    put(level, tag, text, Log::push);
+}
+
+/// The same for what an app says. It pushes out only what apps said before.
+pub fn push_of_app(level: Level, tag: &str, text: Arguments<'_>) {
+    put(level, tag, text, Log::push_of_app);
+}
+
+fn put(level: Level, tag: &str, text: Arguments<'_>, into: fn(&mut Log<SIZE>, Line<'_>)) {
+    if !takes(level) {
         return;
     }
     let text = Text::<LONGEST>::from_format(text);
     let line = Line { level, time: Instant::now().as_millis() as u32, tag, text: text.as_str() };
     LOG.lock(|log| {
-        log.lines.push(line);
+        into(&mut log.lines, line);
         log.waiting.wake();
     });
     // Not by the levels of defmt, which are chosen when the firmware is built.

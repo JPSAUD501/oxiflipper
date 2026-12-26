@@ -93,6 +93,8 @@ enum Why {
     /// Something of another area, by the name that the person knows.
     Errand {
         name: Line,
+        /// What goes with it from another place.
+        with: Option<Line>,
     },
     /// A program asked for one thing.
     Program,
@@ -1208,10 +1210,15 @@ impl Area for Files {
                 Self { folder, ..Self::new(Why::Pick(pick.clone()), Begin::Item, CARD, screen) }
             }
             To::Errand(
-                errand @ (Errand::Delete(thing) | Errand::Name(thing) | Errand::Place(thing) | Errand::Details(thing)),
+                errand @ (Errand::Delete(thing)
+                | Errand::DeleteWith(thing, _)
+                | Errand::Name(thing)
+                | Errand::Place(thing)
+                | Errand::Details(thing)),
             ) => {
                 let Thing { path, name, parts } = thing;
-                let why = Why::Errand { name: name.clone() };
+                let with = if let Errand::DeleteWith(_, with) = errand { Some(with.clone()) } else { None };
+                let why = Why::Errand { name: name.clone(), with };
                 let mut area = Self { parts, ..Self::new(why, Begin::Item, path.as_str(), Screen::Weighing) };
                 match errand {
                     Errand::Name(_) => area.type_name(Naming::Rename, split(path.as_str()).1),
@@ -1384,12 +1391,15 @@ impl Area for Files {
             Screen::Typing { naming, keyboard, is_saving: true, .. } => {
                 let path = self.typed(*naming, keyboard.text())?;
                 match naming {
-                    Naming::Rename => Job::new(Task::Rename, path).work(&self.path, self.parts),
+                    Naming::Rename => Job::new(Task::Rename, path).work(&self.path, self.parts, None),
                     _ => Some(Work::MakeFolder { path }),
                 }
             }
             Screen::Weighing => Some(Work::Weigh { path: self.path.clone() }),
-            Screen::Job(job) => job.work(&self.path, self.parts),
+            Screen::Job(job) => {
+                let with = if let Why::Errand { with, .. } = &self.why { with.as_ref() } else { None };
+                job.work(&self.path, self.parts, with)
+            }
             Screen::Reader(reader) => reader.work(&self.path),
             Screen::Details(Known { end: None, .. }) => {
                 let id = if let Source::Trash { id, .. } = self.source { Some(id) } else { None };

@@ -10,7 +10,7 @@ use core::{
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{
     WakerSlot,
-    mods::{About, Among, Answer, Ask, Delete, Key, Listed, Right, Shelf, Trouble, Which},
+    mods::{About, Among, Answer, Ask, Delete, Key, Listed, Right, Shelf, Trouble, Which, is_for},
 };
 
 use super::record::Record;
@@ -60,7 +60,7 @@ pub(super) enum Question {
     About(Target),
     Trust(Key),
     Allow { key: Key, right: Right, is_allowed: bool },
-    Open(Key),
+    Open { key: Key, file: Option<Line> },
     EndScript,
     Install { from: Line, folder: Text<32>, is_unsigned: bool },
     Delete { key: Key, how: Delete },
@@ -101,7 +101,13 @@ impl Question {
             Ask::Allow { key, right, is_allowed } => {
                 Self::Allow { key: (*key).clone(), right: *right, is_allowed: *is_allowed }
             }
-            Ask::Open(key) => Self::Open((*key).clone()),
+            Ask::Open { key, file } => {
+                let file = match file {
+                    Some(file) => Some(Line::whole(file)?),
+                    None => None,
+                };
+                Self::Open { key: (*key).clone(), file }
+            }
             Ask::EndScript => Self::EndScript,
             Ask::Install { from, folder, is_unsigned, .. } => {
                 Self::Install { from: Line::whole(from)?, folder: Text::whole(folder)?, is_unsigned: *is_unsigned }
@@ -140,6 +146,8 @@ fn is_among(of: &Among<'_>, record: &Record) -> bool {
         Among::All => true,
         Among::Folders(folders) => folders.iter().any(|folder| folder.eq_ignore_ascii_case(record.group())),
         Among::With(word) => has_word(record.name.as_str(), word) || has_word(record.purpose.as_str(), word),
+        Among::Keys(keys) => record.key().is_some_and(|key| keys.contains(&key)),
+        Among::Opening(path) => record.opens.as_str().lines().any(|files| is_for(files, path)),
     }
 }
 

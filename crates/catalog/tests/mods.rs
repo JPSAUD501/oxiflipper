@@ -6,10 +6,10 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_catalog::{Found, System, Work};
-use oxiflipper_design::{Key as Button, Text, Turn};
+use oxiflipper_design::{Key as Button, Line, Text, Turn};
 use oxiflipper_ports::{
     Permit,
-    mods::{Mods, Refusal, Right, Trust},
+    mods::{Mods, Next, Refusal, Right, Trust},
 };
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Target, Told};
@@ -18,7 +18,7 @@ mod device;
 mod shelf;
 
 use device::Device;
-use shelf::Pretend;
+use shelf::{Item, Pretend, item};
 
 /// Whoever runs the work, and asks after every key.
 struct Port {
@@ -144,6 +144,31 @@ fn what_nobody_signed_opens_after_one_yes_and_not_after_a_no() {
     assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 1));
     port.press(&[Button::Ok]);
     assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 2));
+}
+
+/// Another mod plays the file that the first one leads to. It is as good as any screen that opens a file.
+#[test]
+fn a_mod_that_leads_to_a_file_is_there_again_only_when_it_wants_to_be() {
+    let next = |comes_back| Some(Next { file: Line::of("/ext/som.wav"), comes_back });
+    for (comes_back, opened) in [
+        (true, &["Game 00", "Player with /ext/som.wav", "Game 00"][..]),
+        (false, &["Game 00", "Player with /ext/som.wav"][..]),
+    ] {
+        let mut port = Port::in_games();
+        port.shelf.items.borrow_mut().push(Item { files: &[".wav"], ..item("Media", "Player") });
+        port.shelf.next.replace(next(comes_back));
+        port.press(&[Button::Ok]);
+        assert_eq!(*port.shelf.opened.borrow(), opened);
+        assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.list", "Game 00"));
+    }
+
+    // Nothing opens it, and that is said over the list.
+    let mut port = Port::in_games();
+    port.shelf.next.replace(next(false));
+    port.press(&[Button::Ok]);
+    assert_eq!(port.screen(), "mods.not-done");
+    port.press(&[Button::Back]);
+    assert_eq!(port.screen(), "mods.list");
 }
 
 #[test]

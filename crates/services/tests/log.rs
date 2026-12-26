@@ -41,6 +41,23 @@ proptest! {
     }
 }
 
+/// What the firmware said is there however much an app says, and both are in one row.
+#[test]
+fn an_app_pushes_out_only_what_apps_said() {
+    let mut log = Log::<512>::new();
+    let line = |time, tag| Line { level: Level::Info, time, tag, text: "a line of twenty" };
+    log.push(line(0, "start"));
+    (1..500).for_each(|time| log.push_of_app(line(time, "app")));
+    log.push(line(500, "radio"));
+    let (mut reader, mut room, mut last) = (log.reader(), [0; LONGEST], None);
+    let mut own = 0;
+    while let Some(Read::Line(line)) = log.read(&mut reader, &mut room) {
+        assert!(last < Some(line.time));
+        (last, own) = (Some(line.time), own + u32::from(line.tag != "app"));
+    }
+    assert_eq!((last, own), (Some(500), 2));
+}
+
 /// Upstream writes `"%lu %s[%s][%s] " _FURI_LOG_CLR_RESET` and then the text, in `furi_log_print_format`.
 #[test]
 fn a_line_looks_as_upstreams() {

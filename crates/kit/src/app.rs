@@ -16,6 +16,10 @@ pub trait App: Sized {
     const RIGHTS: Rights = Rights::NONE;
     /// Its picture in the list of apps, 9 by 9 dots. Without one it has that of its [`Group`](crate::Group).
     const ICON: Option<Drawing<'static>> = None;
+    /// The files that the person can open with it: `.wav` for all that end so, or `subghz/playlist/*.txt` for those in this
+    /// folder of the card and in its folders. Files and the areas offer the app for them, and it gets the one that was
+    /// chosen in [`App::open`].
+    const OPENS: &'static [&'static str] = &[];
     /// A file of Momentum's app from before it had a folder.
     const OLD_FILE: Option<OldFile> = None;
     /// Every screen it has, and each one again when it is empty, too full or went wrong.

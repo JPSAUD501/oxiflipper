@@ -8,7 +8,8 @@ use std::{cell::Cell, future::pending};
 
 use oxiflipper_calls::{Call, Called, Crosses, DESK, Did, Event, LONGEST_NAME, Reader, Request, Writer};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, NoRandom, Note, Order, Rgb, Sound, Units, bluetooth::Name,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, LogLevel, Naming, NoRandom, Note, Order, Rgb, Sound,
+    Units, bluetooth::Name,
 };
 use oxiflipper_pretend::Clock as Hand;
 use oxiflipper_sandbox::{Cage, Left, World};
@@ -135,6 +136,13 @@ impl kit::Device for Mute {
         Err(NoRandom)
     }
     fn did(&mut self, _: Deed) {}
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+    fn log(&mut self, _: LogLevel, _: &str) {}
+    fn micros(&mut self) -> u32 {
+        0
+    }
 }
 
 pub struct Outside<'a> {
@@ -158,6 +166,9 @@ impl World for Outside<'_> {
     }
     fn name(&self) -> Name<LONGEST_NAME> {
         Name::new("Flipper")
+    }
+    fn naming(&self) -> Naming {
+        Naming::default()
     }
     async fn until(&self, time: u32) {
         let clock: &dyn oxiflipper_ports::Clock = self.clock;

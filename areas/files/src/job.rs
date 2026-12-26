@@ -164,7 +164,7 @@ impl Job {
         Self { task, to, on_taken, favorite: None, state, number: 0, bytes: 0, now: None }
     }
 
-    pub fn work(&self, path: &Line, parts: Parts) -> Option<Work> {
+    pub fn work(&self, path: &Line, parts: Parts, with: Option<&Line>) -> Option<Work> {
         if !matches!(self.state, State::Going { .. }) {
             return None;
         }
@@ -174,8 +174,8 @@ impl Job {
             Task::Move { merges } => Work::Move { from: path, to, parts, on_taken, merges },
             Task::Rename => Work::Move { from: path, to, parts, on_taken, merges: false },
             Task::Unpack => Work::Unpack { from: path, to },
-            Task::ToTrash => Work::ToTrash { path, parts, favorite: self.favorite },
-            Task::Delete => Work::Delete { path, parts },
+            Task::ToTrash => Work::ToTrash { path, parts, with: with.cloned(), favorite: self.favorite },
+            Task::Delete => Work::Delete { path, parts, with: with.cloned() },
             Task::Remove(id) => Work::Remove { id },
             Task::Restore(id) => Work::Restore { id },
             Task::Empty => Work::Empty,

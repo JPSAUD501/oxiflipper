@@ -6,10 +6,11 @@ use core::{
 };
 
 use embassy_futures::select::{Either, Either3, select, select3};
-use oxiflipper_calls::{Answer, Event, LONGEST_NAME};
+use oxiflipper_calls::{Answer, Did, Event, LONGEST_NAME};
 use oxiflipper_design::{Line, free_name, is_same_name};
 use oxiflipper_kit::{
-    Battery, Clock, Device, End as Typing, Entry, Right, SAMPLES, Sound, Typed, Units, bluetooth::Name, file_named, name_of,
+    Battery, Clock, Device, End as Typing, Entry, Naming, Next as Opens, Right, SAMPLES, Sound, Trouble, Typed, Units,
+    bluetooth::Name, file_named, name_of, shipped_name,
 };
 
 use crate::{
@@ -33,6 +34,7 @@ pub trait World {
     fn units(&self) -> Units;
     /// What the device is called.
     fn name(&self) -> Name<LONGEST_NAME>;
+    fn naming(&self) -> Naming;
     fn until(&self, time: u32) -> impl Future<Output = ()>;
     /// Comes back when a stream needs the next samples, with its number.
     fn hungry(&self) -> impl Future<Output = u32>;
@@ -51,20 +53,21 @@ pub trait World {
 /// keys, and then what it only asked to be told. The card has the same order: what the app reads and saves while it does one
 /// of those, and between them the files of a question.
 ///
-/// `file` is what the person opened it with, and `random` where its numbers start.
+/// `file` is what the person opened it with, and `random` where its numbers start. What comes back is what the app wants to
+/// have opened after it, with its whole path: a file that it may read itself, and that may be gone.
 pub async fn run<C: Cage, S: Sound, D: Device>(
     guest: &mut Guest<'_, C, Home<'_>, S, D>,
     visit: &Visit<'_>,
     world: &impl World,
     file: Option<&str>,
     random: u32,
-) -> Result<(), End> {
+) -> Result<Option<Opens>, End> {
     let watch = visit.watch(|is_on| world.lend(is_on), |time| world.until(time));
     let host = Host { guest, visit, world, lit: Cell::new(world.time()) };
     let end = match select(watch, host.run(file, random)).await {
-        Either::First(()) => Ok(()),
+        Either::First(()) => Ok(None),
         // The person wanted it to be over, and it is.
-        Either::Second(_) if visit.is_closing() => Ok(()),
+        Either::Second(_) if visit.is_closing() => Ok(None),
         Either::Second(end) => end,
     };
     world.lend(false);
@@ -79,10 +82,11 @@ struct Host<'a, 's, 'c, 'w, C, S, D, W> {
 }
 
 /// Whether it goes on.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
+#[expect(clippy::large_enum_variant, reason = "there is no heap")]
 enum Next {
     GoesOn,
-    Closed,
+    Closed(Option<Opens>),
 }
 
 enum Due {
@@ -92,9 +96,12 @@ enum Due {
 }
 
 impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
-    async fn run(mut self, file: Option<&str>, random: u32) -> Result<(), End> {
+    async fn run(mut self, file: Option<&str>, random: u32) -> Result<Option<Opens>, End> {
         let mut next = self.tell(Event::Open { file, random }, From::Itself).await?;
-        while next == Next::GoesOn {
+        loop {
+            if let Next::Closed(opens) = next {
+                return Ok(opens.and_then(|opens| self.whole(opens)));
+            }
             let due = self.wait().await;
             next = match due {
                 Due::Job(job) => apart(|| self.act(job)).await?,
@@ -110,7 +117,15 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
                 Due::Time => apart(|| self.go_on()).await?,
             };
         }
-        Ok(())
+    }
+
+    /// None is for what the app may not read, and for what is in its package, which nobody else opens.
+    fn whole(&mut self, opens: Opens) -> Option<Opens> {
+        let whole = match shipped_name(opens.file.as_str()) {
+            None => self.guest.files().whole(opens.file.as_str()),
+            Some(_) => Err(Trouble::Protected),
+        };
+        whole.ok().map(|file| Opens { file, ..opens })
     }
 
     async fn wait(&self) -> Due {
@@ -170,24 +185,26 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
             turn,
             clock: world.clock(),
             battery: world.battery(),
+            naming: world.naming(),
         }
     }
 
     async fn tell(&mut self, event: Event<'_>, from: From) -> Result<Next, End> {
         self.visit.lend(|is_on| self.world.lend(is_on));
         let (visit, world, now) = (self.visit, self.world, self.now());
-        let heard = apart(|| self.guest.tell(event, now, |did| visit.hear(did, from, world.time()))).await?;
+        let heard =
+            apart(|| self.guest.tell(event, now, |did| visit.hear(did, from, world.time(), &now.clock))).await?;
         if heard.is_felt {
             world.felt();
         }
-        Ok(if heard.is_closed { Next::Closed } else { Next::GoesOn })
+        Ok(if heard.is_closed { Next::Closed(heard.next) } else { Next::GoesOn })
     }
 
     async fn act(&mut self, job: Job) -> Result<Next, End> {
         match job {
             Job::Leave => {
                 self.tell(Event::Leave, From::Itself).await?;
-                return Ok(Next::Closed);
+                return Ok(Next::Closed(None));
             }
             Job::Answer(given) => return apart(|| self.answer(given)).await,
             Job::Pause => return self.tell(Event::Pause, From::Itself).await,
@@ -202,6 +219,7 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
             }
             Job::Look => return self.tell(Event::Look, From::Itself).await,
             Job::ReadClock => return self.tell(Event::ClockSet, From::Itself).await,
+            Job::LookAtCard => return self.tell(Event::CardChanged, From::Itself).await,
             Job::List => {
                 let path = self.visit.folder(|folder| folder.begin());
                 let visit = self.visit;
@@ -223,6 +241,8 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
         let answer = match given {
             Given::Nothing => Answer::Nothing,
             Given::Number(number) => Answer::Number(number),
+            Given::Date(date) => Answer::Date(date),
+            Given::Time(time) => Answer::Time(time),
             Given::Typed => return self.answer_typed().await,
             Given::Several => return self.hand_over().await,
             Given::File => {
@@ -270,9 +290,10 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
             self.visit.lend(|is_on| self.world.lend(is_on));
             let (visit, world, now) = (self.visit, self.world, self.now());
             let event = Event::Answered(Answer::OneOf { file: file.as_str(), left });
-            let heard = apart(|| self.guest.tell(event, now, |did| visit.hear_one_of(did, left, world.time()))).await?;
+            let hear = |did: Did<'_>| visit.hear_one_of(did, left, world.time(), &now.clock);
+            let heard = apart(|| self.guest.tell(event, now, hear)).await?;
             if heard.is_closed {
-                return Ok(Next::Closed);
+                return Ok(Next::Closed(heard.next));
             }
             if heard.is_felt {
                 world.felt();

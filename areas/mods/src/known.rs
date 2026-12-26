@@ -75,8 +75,7 @@ impl Known {
 
     /// The folder with its files, when it has any.
     pub fn files(&self) -> Option<Line> {
-        let Key::Mod(id) = &self.about.key else { return None };
-        self.about.file_bytes.map(|_| Line::from_format(format_args!("{DATA}/{}", id.as_str())))
+        self.about.file_bytes.map(|_| Line::from_format(format_args!("{DATA}/{}", self.about.folder.as_str())))
     }
 
     /// The mod and what goes with it when it is deleted: "Snake, 12 KB of files".

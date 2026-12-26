@@ -453,7 +453,13 @@ impl<R: Registry> System<R> {
     }
 
     fn follow(&mut self, step: Step, device: &mut Device<'_>) -> Change {
-        let Step::Go(route) = step else { return self.follow_here(step, device) };
+        match step {
+            Step::Go(route) => self.go(route, device),
+            step => self.follow_here(step, device),
+        }
+    }
+
+    fn go(&mut self, route: Route, device: &mut Device<'_>) -> Change {
         let opened = match &route {
             Route::Spot(Spot { screen, about, row }) => {
                 let (area, entry) = parts(screen);
@@ -475,6 +481,7 @@ impl<R: Registry> System<R> {
             // What is under it did not ask for what a program opened.
             Step::NotOpened(_) if self.is_asked => self.leave(Returned::Left, device),
             Step::NotOpened(code) => self.leave(Returned::NotOpened(code), device),
+            Step::Led(route) => self.go(route, device),
             Step::Card(mut trouble) => {
                 if let CardTrouble { problem: CardProblem::Full(bytes), .. } = &mut trouble {
                     *bytes = bytes.or(self.lacks);

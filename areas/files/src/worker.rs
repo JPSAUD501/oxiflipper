@@ -93,8 +93,9 @@ impl Worker<'_> {
                 self.copy(files, (from.as_str(), to.as_str()), parts, *on_taken, permit).await
             }
             Work::Unpack { from, to } => self.unpack(files, from.as_str(), to.as_str()).await,
-            Work::ToTrash { path, parts, favorite } => {
-                let id = self.to_trash(files, path.as_str(), parts, *favorite, permit).await?;
+            Work::ToTrash { path, parts, with, favorite } => {
+                let with = with.as_ref().map(Line::as_str);
+                let id = self.to_trash(files, (path.as_str(), parts, with), *favorite, permit).await?;
                 self.tell.fact(Found::Trashed(id)).await;
                 Ok(())
             }
@@ -104,7 +105,9 @@ impl Worker<'_> {
                 self.tell.fact(now).await;
                 Ok(())
             }
-            Work::Delete { path, parts } => self.delete(files, path.as_str(), parts).await,
+            Work::Delete { path, parts, with } => {
+                self.delete(files, path.as_str(), parts, with.as_ref().map(Line::as_str)).await
+            }
             Work::Remove { id } => {
                 let before = trash::totals(files).await?.bytes;
                 trash::remove(files, *id, &mut |gone| self.tell.progress(gone, 0)).await?;
@@ -414,7 +417,7 @@ impl Worker<'_> {
             }
             OnTaken::Replace => {
                 if trash::is_taken(files, to, &[]).await? {
-                    self.to_trash(files, to, parts, None, permit).await?;
+                    self.to_trash(files, (to, parts, None), None, permit).await?;
                 }
             }
         }
@@ -512,6 +515,23 @@ impl Worker<'_> {
         Ok(all)
     }
 
+    /// With what goes with it.
+    async fn measure_all(
+        &self,
+        files: &mut Files<'_>,
+        path: &str,
+        parts: Parts,
+        with: Option<&str>,
+    ) -> Result<Measured, Cut> {
+        let mut all = self.measure(files, path, parts).await?;
+        if let Some(with) = with {
+            let one = self.measure(files, with, &[]).await?;
+            all.bytes = all.bytes.saturating_add(one.bytes);
+            (all.files, all.folders) = (all.files + one.files, all.folders + one.folders);
+        }
+        Ok(all)
+    }
+
     async fn check_room(&self, bytes: u64) -> Done {
         let free = self.space().await?.free;
         if bytes <= free {
@@ -524,15 +544,14 @@ impl Worker<'_> {
     async fn to_trash(
         &self,
         files: &mut Files<'_>,
-        path: &str,
-        parts: Parts,
+        (path, parts, with): (&str, Parts, Option<&str>),
         favorite: Option<u32>,
         permit: &Permit,
     ) -> Result<u32, Cut> {
-        let bytes = self.measure(files, path, parts).await?.bytes;
+        let bytes = self.measure_all(files, path, parts, with).await?.bytes;
         let room = trash::room(self.space().await?.total);
         let who = permit.program().map_or(Who::Person, |name| Who::Program(name.clone()));
-        let thing = Put { path, parts, who: &who, when: self.clock.date(), bytes, favorite };
+        let thing = Put { path, parts, with, who: &who, when: self.clock.date(), bytes, favorite };
         match trash::put(files, thing, room).await {
             // The trash cannot take this one, whatever is done.
             Err(Error::TooLarge | Error::Protected) => Err(Cut::Failed(ProblemCode::Unsupported)),
@@ -547,10 +566,10 @@ impl Worker<'_> {
         Ok(())
     }
 
-    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: Parts) -> Done {
-        let all = self.measure(files, path, parts).await?;
+    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: Parts, with: Option<&str>) -> Done {
+        let all = self.measure_all(files, path, parts, with).await?;
         let mut before = 0;
-        for (at, part) in trash::family(path, parts).enumerate() {
+        for (at, part) in trash::family(path, parts).chain(with.map(Line::whole)).enumerate() {
             let part = part.ok_or(Error::BadName)?;
             let mut gone = 0;
             let mut each = |count| {

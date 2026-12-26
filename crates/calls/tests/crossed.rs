@@ -338,6 +338,7 @@ impl<A: App> App for Crossed<A> {
     const SCENES: &'static [Scene] = A::SCENES;
     const EXPLAINS: &'static [Family] = A::EXPLAINS;
     const FILES: &'static [Shipped] = A::FILES;
+    const OPENS: &'static [&'static str] = A::OPENS;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
         let mut app = Self::new();

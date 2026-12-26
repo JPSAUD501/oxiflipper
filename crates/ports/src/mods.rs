@@ -6,7 +6,7 @@ use core::future::poll_fn;
 use core::ops::ControlFlow;
 use core::task::{Context, Poll};
 
-use oxiflipper_design::{Drawing, Text};
+use oxiflipper_design::{Drawing, Line, Text};
 
 use crate::Permit;
 
@@ -34,9 +34,21 @@ pub enum Ask<'a> {
     Delete { key: &'a Key, how: Delete, permit: &'a dyn Permit, progress: &'a mut dyn FnMut(u32, u32) },
 }
 
+/// What a mod wants to have opened after it, as the person would in Files.
 #[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Next {
+    /// From `/ext` on. The mod may read it, and it may be gone.
+    pub file: Line,
+    /// Whether the mod opens again when the person comes back from there, or when the file does not open.
+    pub comes_back: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum Answer {
     Done,
+    /// It closed, and this is to open now.
+    Next(Next),
     /// How many there are in all.
     Count(u16),
     Installed(Installed),
@@ -123,6 +135,8 @@ pub struct About {
     pub bytes: u32,
     /// In its folder in `apps_data`. None when there is no such folder, or nothing in it.
     pub file_bytes: Option<u32>,
+    /// What that folder is called.
+    pub folder: Text<48>,
     pub rights: Rights,
     pub wiring: Wiring,
     /// The version of Oxiflipper that it is for, and the one that is here.
@@ -313,9 +327,13 @@ impl<'p> Mods<'p> {
     }
 
     /// Opens it, and is over when it closed. While it is open it has the display. `file` is one of the person's, from
-    /// `/ext` on, that it opens with, and that it may read although it is not in its own folder.
-    pub async fn open(&mut self, key: &Key, file: Option<&str>) -> Result<(), Trouble> {
-        self.ask(Ask::Open { key, file }).await.map(drop)
+    /// `/ext` on, that it opens with, and that it may read although it is not in its own folder. It gives what is to open
+    /// after it.
+    pub async fn open(&mut self, key: &Key, file: Option<&str>) -> Result<Option<Next>, Trouble> {
+        Ok(match self.ask(Ask::Open { key, file }).await? {
+            Answer::Next(next) => Some(next),
+            _ => None,
+        })
     }
 
     /// Ends the script that waits, as the person would there.

@@ -37,7 +37,7 @@ impl Files {
     /// What the person calls it.
     pub(crate) fn name(&self) -> &str {
         match &self.why {
-            Why::Errand { name } if !name.as_str().is_empty() => name.as_str(),
+            Why::Errand { name, .. } if !name.as_str().is_empty() => name.as_str(),
             _ => split(self.path.as_str()).1,
         }
     }

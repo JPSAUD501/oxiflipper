@@ -52,7 +52,7 @@ impl Room {
 }
 
 fn thing<'a>(path: &'a str, parts: &'a [&'a str], bytes: u64) -> Put<'a> {
-    Put { path, parts, who: &Who::Person, when: NOW, bytes, favorite: Some(3) }
+    Put { path, parts, with: None, who: &Who::Person, when: NOW, bytes, favorite: Some(3) }
 }
 
 fn ids(room: &Room) -> Vec<u32> {
@@ -80,6 +80,22 @@ fn a_thing_with_two_files_comes_back_whole_beside_the_one_that_took_its_name() {
     assert_eq!((path.as_str(), favorite), ("/ext/nfc/home/Casa 2.nfc", Some(3)));
     assert_eq!(room.names("nfc/home"), ["Casa 2.nfc", "Casa 2.shd", "casa.shd"]);
     assert_eq!(room.device.card.file("nfc/home/Casa 2.shd").as_deref(), Some(&b"shadow"[..]));
+    assert_eq!(room.names(".trash"), [""; 0]);
+}
+
+#[test]
+fn what_goes_with_a_thing_comes_back_to_its_own_place() {
+    let room = Room::new(&[("apps/Games/snake.oxa", b"mod"), ("apps_data/snake/best.txt", b"40")]);
+    room.run(async |files| {
+        let whole = Put { with: Some("/ext/apps_data/snake"), ..thing("/ext/apps/Games/snake.oxa", &[], 5) };
+        // Nothing goes when a part of it cannot.
+        assert_eq!(put(files, Put { with: Some("/ext/.trash"), ..whole }, ROOM).await, Err(Error::Protected));
+        let id = put(files, whole, ROOM).await.expect("room");
+        assert_eq!(totals(files).await.expect("a trash").things, 1);
+        assert_eq!(restore(files, id).await.expect("it is there").path.as_str(), "/ext/apps/Games/snake.oxa");
+    });
+    assert_eq!(room.names("apps/Games"), ["snake.oxa"]);
+    assert_eq!(room.device.card.file("apps_data/snake/best.txt").as_deref(), Some(&b"40"[..]));
     assert_eq!(room.names(".trash"), [""; 0]);
 }
 

@@ -19,22 +19,24 @@ use core::{
 };
 
 use embassy_executor::Spawner;
-use embassy_futures::select::{Either4, select, select4};
+use embassy_futures::select::{Either, Either4, select, select4};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::Turn;
 use oxiflipper_calls::LONGEST_NAME;
+use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, NoRandom, Order, Rgb, Units, bluetooth::Name,
+    BEATS, Battery, BatteryDetails, DateTime, Deed, Device, Fact, Glow, Hours, Language, LogLevel, Modules, Naming,
+    NoRandom, Order, Rgb, Rights, Units, bluetooth::Name,
 };
+use oxiflipper_parts::identity::Serial;
 use oxiflipper_ports::{
-    Clock,
-    mods::{Refusal, Trouble},
+    Clock, Store,
+    mods::{Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Sorter, Visit, World, apart, run,
+    Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Sorter, Vault, Visit, World, apart, run,
 };
-use oxiflipper_services::{colors, glow, log::Level};
+use oxiflipper_services::{battery::Reading, colors, glow, log::Level};
 
 use crate::{
     arena::{Arena, Block},
@@ -59,6 +61,7 @@ pub struct Around {
     pub battery: &'static dyn Fn() -> Battery,
     /// Tells the dolphin what the person did in the app.
     pub did: &'static dyn Fn(Deed),
+    pub serial: Serial,
 }
 
 /// What the person chose, that an app needs to know.
@@ -71,6 +74,9 @@ pub struct Likes {
     pub units: Units,
     /// What the device is called.
     pub name: Name<LONGEST_NAME>,
+    pub naming: Naming,
+    /// Where the boards on the header are.
+    pub modules: Modules,
 }
 
 /// Where the one app is that can be open. A reference to it is the [`Door`] for the shell, too.
@@ -97,16 +103,17 @@ impl Host {
     }
 }
 
-/// Answers all who ask for mods from here on, with the desk of what is open. `secret` is what [`Keeper::new`] says.
+/// Answers all who ask for mods from here on, with the desk of what is open. What the person allowed is only believed as far
+/// as `store` knows of it.
 pub fn start(
     tasks: Spawner,
     host: &'static Host,
     desk: OwnDesk,
     clock: &'static dyn Clock,
-    secret: [u8; 32],
+    store: &'static dyn Store,
 ) -> Shelves {
     let (shelves, counters) = shelves();
-    tasks.spawn(defmt::unwrap!(keep(counters, host, desk, clock, secret)));
+    tasks.spawn(defmt::unwrap!(keep(counters, host, desk, clock, store)));
     shelves
 }
 
@@ -116,10 +123,11 @@ async fn keep(
     host: &'static Host,
     desk: OwnDesk,
     clock: &'static dyn Clock,
-    secret: [u8; 32],
+    store: &'static dyn Store,
 ) {
-    let mut desk = desk;
-    let mut keeper = Keeper::new(counters, desk.card(), clock, secret, host);
+    let (mut desk, mut random) = (desk, [0; 32]);
+    host.shared.random.fill(&mut random).await;
+    let mut keeper = Keeper::new(counters, desk.card(), clock, Vault::open(store, random), host);
     loop {
         counters.wanted().await;
         match Kept::new(host.arena, || keeper.serve()) {
@@ -220,7 +228,7 @@ impl Machine for &'static Host {
         time()
     }
 
-    async fn run(&self, opening: Opening<'_>) -> Result<(), Trouble> {
+    async fn run(&self, opening: Opening<'_>) -> Result<Option<Next>, Trouble> {
         const TOO_BIG: Trouble = Trouble::Refused(Refusal::TooBig);
         let host = *self;
         let mut seat = host.seat.lock().await;
@@ -239,19 +247,24 @@ impl Machine for &'static Host {
                 .ok_or(TOO_BIG)?;
         let Sounds { voice, samples } = &*sounds;
         let body = Body::new(host);
-        let hands = Hands { body: &body, numbers: Numbers::new(seed) };
+        let (id, rights) = (opening.id(), opening.rights());
+        let hands = Hands { around: &host.around, body: &body, numbers: Numbers::new(seed), id, rights };
         let home = opening.home()?;
         let mut guest =
             Kept::new(host.arena, || Guest::new(cage, home, voice, hands, visit.screen())).ok_or(TOO_BIG)?;
         let _opened = Opened::new(host, &visit);
         let world = Outside { around: &host.around, voice, body: &body };
-        let app = apart(|| run(&mut guest, &visit, &world, None, u32::from_le_bytes(start)));
+        let app = apart(|| run(&mut guest, &visit, &world, opening.file(), u32::from_le_bytes(start)));
+        let app = select(app, calendar::when_set(|| visit.clock_set()));
         match select4(app, voice.run(&host.shared.speaker, samples), body.blink(), body.vibrate()).await {
-            Either4::First(Ok(())) => Ok(()),
-            Either4::First(Err(end)) => {
-                log::say!(Level::Warning, "mods", "one ended by itself: {end:?}");
+            Either4::First(Either::First(Ok(next))) => {
+                Ok(next.map(|next| Next { file: next.file, comes_back: next.comes_back }))
+            }
+            Either4::First(Either::First(Err(end))) => {
+                log::say!(Level::Warning, "mods", "{id} ended by itself: {end:?}");
                 Err(Trouble::Refused(Refusal::Broke))
             }
+            Either4::First(Either::Second(never)) => match never {},
             Either4::Second(never) | Either4::Third(never) | Either4::Fourth(never) => match never {},
         }
     }
@@ -291,6 +304,10 @@ impl World for Outside<'_> {
 
     fn name(&self) -> Name<LONGEST_NAME> {
         (self.around.likes)().name
+    }
+
+    fn naming(&self) -> Naming {
+        (self.around.likes)().naming
     }
 
     fn until(&self, moment: u32) -> impl Future<Output = ()> {
@@ -416,8 +433,12 @@ impl Body {
 }
 
 struct Hands<'a> {
+    around: &'a Around,
     body: &'a Body,
     numbers: Numbers,
+    /// Who says what it writes in the log.
+    id: &'a str,
+    rights: Rights,
 }
 
 impl Device for Hands<'_> {
@@ -450,5 +471,50 @@ impl Device for Hands<'_> {
 
     fn did(&mut self, deed: Deed) {
         (self.body.did)(deed);
+    }
+
+    fn fact(&mut self, fact: Fact) -> Option<Line> {
+        if fact.right().is_some_and(|right| !self.rights.has(right)) {
+            return None;
+        }
+        Some(match fact {
+            Fact::Firmware => Line::of("Oxiflipper"),
+            Fact::Version => Line::of(env!("CARGO_PKG_VERSION")),
+            Fact::Chip => Line::from_format(format_args!("{}", self.around.serial)),
+        })
+    }
+
+    fn battery_details(&mut self) -> Option<BatteryDetails> {
+        let (reading, _) = power::known().battery?;
+        let Reading { millivolts, milliamperes, temperature, left, fits, health, .. } = reading;
+        Some(BatteryDetails { millivolts, milliamperes, temperature, left, fits, health })
+    }
+
+    fn modules(&mut self) -> Modules {
+        (self.around.likes)().modules
+    }
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        const ALL: [LogLevel; 5] =
+            [LogLevel::Trace, LogLevel::Debug, LogLevel::Info, LogLevel::Warning, LogLevel::Error];
+        ALL.into_iter().find(|most| log::takes(level(*most)))
+    }
+
+    fn log(&mut self, most: LogLevel, text: &str) {
+        log::push_of_app(level(most), self.id, format_args!("{text}"));
+    }
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
+}
+
+fn level(level: LogLevel) -> Level {
+    match level {
+        LogLevel::Error => Level::Error,
+        LogLevel::Warning => Level::Warning,
+        LogLevel::Info => Level::Info,
+        LogLevel::Debug => Level::Debug,
+        LogLevel::Trace => Level::Trace,
     }
 }

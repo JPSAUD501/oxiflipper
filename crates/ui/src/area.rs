@@ -139,6 +139,9 @@ pub enum Errand {
     /// Asks before it does it, and then says how it went: [`Answer::Trashed`], [`Answer::Deleted`] or
     /// [`Answer::NotDone`]. So the area that wants it has no question and no result of its own.
     Delete(Thing),
+    /// The same for a thing that has more in another place, such as a mod with the folder of its files. They go together,
+    /// and are one thing in the trash.
+    DeleteWith(Thing, Line),
     /// Gives it another name: [`Answer::Path`] is the new one.
     Name(Thing),
     /// Puts it in another folder: [`Answer::Path`] is where it is now.
@@ -404,6 +407,9 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
+    /// The same for what comes by itself, and only from an area that gave its display away, once whoever had it says where
+    /// the person goes from there. It is their key that ends a mod with another screen after it.
+    Led(Route),
     /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
     /// the card is there again or the person leaves. See [`CardTrouble::of`].
     Card(CardTrouble),

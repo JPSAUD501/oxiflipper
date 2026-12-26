@@ -15,7 +15,6 @@ mod computer;
 mod host;
 mod slot;
 mod speaker;
-mod when;
 
 use host::{Host, World};
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
