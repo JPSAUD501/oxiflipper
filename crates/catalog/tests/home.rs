@@ -3,7 +3,7 @@
 //! The first screen with a card, from the key to the file. The card is a pretend one, and all else is what runs on the
 //! device.
 
-use std::{cell::Cell, future::Future, ops::ControlFlow};
+use std::{cell::Cell, collections::HashSet, future::Future, ops::ControlFlow};
 
 use oxiflipper_animations::Piece;
 use oxiflipper_area_home as home;
@@ -422,6 +422,33 @@ fn a_program_reads_the_records_of_problems_and_puts_one_in_the_trash() {
 }
 
 /// A page of the style with the most names, and the places at both ends of a window that is read again.
+/// Holding OK is only to look at the dolphin, so the words are as they were when the thumb lets go.
+#[test]
+fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    device.shell.open("home.passport", None).expect("a screen");
+    device.wait_and(500, &mut |_| {});
+    let points = |device: &mut Device| {
+        device.shell.look(0).lend(|screen| {
+            let ScreenContent::Lines(lines) = screen.content else { panic!("{} has no lines", screen.name) };
+            lines.lines.iter().map(|line| line.text.to_owned()).collect::<Vec<_>>()
+        })
+    };
+    let of_level = points(&mut device);
+    let mut pictures = HashSet::new();
+    device.press_for(Key::Ok, HOLD + 1_000, &mut |device| {
+        if let Some(frame) = device.shell.picture() {
+            // The left part has the dolphin, and the bar with its glint is under it.
+            let dots = (16..44).flat_map(|y| (0..36).map(move |x| (x, y)));
+            pictures.insert(dots.map(|(x, y)| frame.is_dark(x, y)).collect::<Vec<_>>());
+        }
+    });
+    assert!(pictures.len() > 5, "{}", pictures.len());
+    assert_eq!(points(&mut device), of_level);
+    device.press_for(Key::Ok, 50, &mut |_| {});
+    assert_ne!(points(&mut device), of_level);
+}
+
 #[test]
 fn each_place_of_a_long_menu_opens_what_it_says() {
     const ROWS: usize = 41;
