@@ -38,7 +38,8 @@ impl Page {
     /// The letters and icons that the person chose. The firmware ends before these, and an update of ours leaves them
     /// and the next ones alone. Another firmware takes them as its own.
     pub const THEME: Range<u8> = map::THEME;
-    /// What has to outlive a restart and an update. These are the last ones that are ours.
+    /// Where the firmware keeps its settings, with `crates/kept`: what has to outlive a restart and an update. These are
+    /// the last ones that are ours.
     pub const STORE: Range<u8> = map::STORE;
 
     pub const FIRST: Self = Self(0);
