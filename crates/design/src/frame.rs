@@ -3,6 +3,7 @@
 use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
     keys::{Key, Touch},
+    scene::Past,
 };
 
 /// The display as it is built, whichever way it is held.
@@ -44,6 +45,8 @@ pub struct Frame {
     /// OK answers or types here, and does not only open something.
     is_answered: bool,
     are_arrows_held: bool,
+    next_in: Option<u32>,
+    past: Past,
 }
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
@@ -118,7 +121,28 @@ impl Frame {
             title: 0,
             is_answered: false,
             are_arrows_held: false,
+            next_in: None,
+            past: Past::NOTHING,
         }
+    }
+
+    /// When a scene on it looks different again, in milliseconds. Without one, nothing of a scene moves until something
+    /// happens.
+    pub const fn next_in(&self) -> Option<u32> {
+        self.next_in
+    }
+
+    pub(crate) fn moves(&mut self, every: u32) {
+        self.next_in = Some(self.next_in.map_or(every, |next| next.min(every)));
+    }
+
+    /// What it showed, for the next [`Moment`](crate::Moment).
+    pub const fn past(&self) -> Past {
+        self.past
+    }
+
+    pub(crate) const fn pass_on(&mut self, past: Past) {
+        self.past = past;
     }
 
     pub fn fit(&self) -> Fit {

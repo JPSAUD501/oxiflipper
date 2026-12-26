@@ -7,6 +7,7 @@ use crate::{
     keys::{Key, Turn},
     letters::Weight,
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+    scene::Past,
 };
 
 /// A rectangle, in dots.
@@ -79,6 +80,15 @@ impl Area {
     }
 }
 
+/// How much moves, as the person set it.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Motion {
+    #[default]
+    Full,
+    /// Only what says that something goes on, and in large steps.
+    Less,
+}
+
 /// The time, as a picture needs it. All in milliseconds.
 #[derive(Clone, Copy, Default)]
 pub struct Moment {
@@ -100,6 +110,9 @@ pub struct Moment {
     pub too_early: [bool; 6],
     /// The key that is down for what is done as it comes up.
     pub armed: Option<Key>,
+    pub motion: Motion,
+    /// What the picture before this one showed, so that an end comes out of what went on: see [`Frame::past`].
+    pub past: Past,
 }
 
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
@@ -212,6 +225,16 @@ impl<'f> Canvas<'f> {
     /// A name that has to be told apart before OK does anything.
     pub(crate) fn add_name(&mut self, name: &str) {
         self.frame.add_name(name);
+    }
+
+    /// Something moves here, so the next picture is due after this many milliseconds: see [`Frame::next_in`].
+    pub(crate) fn moves(&mut self, every: u32) {
+        self.frame.moves(every);
+    }
+
+    /// What is shown here, for the next picture.
+    pub(crate) const fn pass_on(&mut self, past: Past) {
+        self.frame.pass_on(past);
     }
 
     /// All of a long name went by.

@@ -9,6 +9,7 @@
 mod action;
 pub mod brand;
 mod canvas;
+mod curve;
 mod drawing;
 mod frame;
 mod icons;
@@ -25,6 +26,7 @@ mod pad;
 mod page;
 mod panel;
 mod pins;
+mod scene;
 mod signal;
 mod status;
 mod steps;
@@ -34,7 +36,7 @@ mod value;
 mod view;
 
 pub use action::{Action, Meaning, Needs, ROW, Takes};
-pub use canvas::{Area, Canvas, Moment};
+pub use canvas::{Area, Canvas, Moment, Motion};
 pub use drawing::Drawing;
 #[doc(hidden)]
 pub use drawing::pack;
@@ -51,6 +53,7 @@ pub use numerals::{NUMERAL_HEIGHT, numerals_width};
 pub use pad::{Axis, Pad, Side};
 pub use page::{Bytes, Page, Reading};
 pub use panel::{Button, Fixture, Panel};
+pub use scene::{Ending, Past, Scene};
 pub use signal::{Color, Light, Pattern, Rhythm, Signal};
 pub use status::{Battery, Gauge, Ground, Mark, Status};
 pub use typewriter::{Cap, Does, Modifier, Modifiers, Typewriter, TypewriterWords};

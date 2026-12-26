@@ -22,11 +22,13 @@ mod draw;
 mod guests;
 mod pieces;
 mod poses;
+mod scenes;
 
 pub use child::Child;
 use draw::Drawing;
 pub use pieces::PIECES;
 pub use poses::{EXTREMES, Extreme, MOTIONS, Pose, SCREENS};
+pub use scenes::{Played, SCENES};
 
 const fn say(language: Language, english: &'static str, portuguese: &'static str) -> &'static str {
     match language {

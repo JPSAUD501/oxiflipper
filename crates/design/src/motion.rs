@@ -1,23 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What moves, and how. The display takes a moment to change a dot, so everything goes in few and large steps. None of
-//! it keeps a key waiting: whatever is on its way when a key goes down gives way to what the key does.
+//! What moves, and how. The display takes a moment to change a dot, so what moves is large or stays on each dot for a
+//! while. None of it keeps a key waiting: whatever is on its way when a key goes down gives way to what the key does.
 
 use crate::{
     Drawing,
     brand::{MARK, WORDMARK},
-    canvas::{Area, Canvas},
+    canvas::{Area, Canvas, Motion},
+    curve::{WHOLE, mix, part},
     drawing,
     frame::Ink,
 };
 
-/// How long one step of anything that moves takes, in milliseconds. The shell draws the picture again as often.
+/// How long there is between two pictures of what moves fast, in milliseconds.
+pub(crate) const FRAME: u32 = 33;
+/// How long one step of a slow scene takes, in milliseconds.
 pub(crate) const STEP: u32 = 80;
 
 /// How long the start takes, in milliseconds.
 pub const START: u32 = 19 * STEP;
 /// How long the picture takes to close when the device goes off, in milliseconds.
 pub const CLOSING: u32 = 6 * STEP;
+
+/// Notes that this moves, and gives its age: in large steps where the person wants less motion.
+pub(crate) fn moving(canvas: &mut Canvas<'_>, age: u32) -> u32 {
+    let (every, age) = match canvas.moment().motion {
+        Motion::Full => (FRAME, age),
+        Motion::Less => (STEP, age / STEP * STEP),
+    };
+    canvas.moves(every);
+    age
+}
 
 /// The dolphin on its way up, over the top and down again.
 #[rustfmt::skip]
@@ -308,9 +321,6 @@ struct Leap<'a> {
     height: i32,
 }
 
-/// How much of a leap there is, whatever its length.
-const WHOLE: i32 = 1024;
-
 impl Leap<'_> {
     /// How far under the water its middle is when nothing of it can be seen.
     const DEEP: i32 = 14;
@@ -374,11 +384,12 @@ fn splash(canvas: &mut Canvas<'_>, x: i32, sea: i32, step: i32) {
 /// The device starts: the dolphin leaps over the sea, and leaves the name behind it.
 pub(crate) fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
     const LEAP: u32 = 12;
+    let age = moving(canvas, age);
     let step = age / STEP;
     let portrait = canvas.is_portrait();
     let (width, sea_row) = (canvas.width(), canvas.height() - if portrait { 26 } else { 10 });
     let leap = Leap { dolphin: &LARGE, from: -4, to: width + 4, sea: sea_row, height: if portrait { 50 } else { 38 } };
-    let at = (step.min(LEAP) * WHOLE as u32 / LEAP) as i32;
+    let at = part(age, 0, LEAP * STEP);
     let seen = if step >= LEAP { width } else { leap.middle(at).0 - LARGE[2].width() / 2 };
     // In portrait it takes two lines: "Oxi" and "flipper".
     const FIRST: i32 = 23;
@@ -428,11 +439,17 @@ pub(crate) fn close(canvas: &mut Canvas<'_>, age: u32) {
 }
 
 /// The dolphin of the brand goes around its circle once, from the tail to the nose.
-pub(crate) fn draw_mark(canvas: &mut Canvas<'_>, x: i32, y: i32, age: u32) {
-    const STEPS: i32 = 5;
-    let seen = 1 + (age / STEP).min(STEPS as u32) as i32;
+pub(crate) fn draw_mark(canvas: &mut Canvas<'_>, x: i32, y: i32) {
+    const TAKES: u32 = 400;
+    let moment = canvas.moment();
+    let is_there = moment.reads_all || moment.motion == Motion::Less || moment.age >= TAKES;
+    if is_there {
+        return canvas.draw(&MARK, x, y);
+    }
+    canvas.moves(FRAME);
+    let seen = mix(WHOLE / 6, WHOLE, part(moment.age, 0, TAKES));
     for (column, row) in MARK.dots() {
-        if seen > STEPS || way_around(column - MARK.width() / 2, row - MARK.height() / 2) * (STEPS + 1) < seen * WHOLE {
+        if way_around(column - MARK.width() / 2, row - MARK.height() / 2) < seen {
             canvas.dot(x + column, y + row, Ink::Dark);
         }
     }
@@ -459,9 +476,10 @@ fn way_around(x: i32, y: i32) -> i32 {
 pub(crate) fn swim(canvas: &mut Canvas<'_>, age: u32) {
     const PACE: i32 = 5;
     let (width, water) = (canvas.width(), canvas.height() - 2);
+    let age = moving(canvas, age);
     let step = (age / STEP) as i32;
     let way = width + 2 * FIN.width();
-    let x = step * PACE % way - FIN.width() / 2;
+    let x = (age * PACE as u32 / STEP) as i32 % way - FIN.width() / 2;
     // It comes up at one end, and goes down at the other.
     let to_end = x.min(width - FIN.width() - x);
     let under = (4 - to_end).clamp(0, FIN.height());
@@ -484,6 +502,7 @@ pub(crate) fn travel(canvas: &mut Canvas<'_>, percent: u8, age: u32) {
     const DEPTH: i32 = 6;
     let (width, sea_row) = (canvas.width(), canvas.height() - DEPTH);
     let done = width * i32::from(percent.min(100)) / 100;
+    let age = moving(canvas, age);
     let step = age / STEP;
     // It goes forward by itself as well, so that it leaps from behind its place to over it.
     let reach = (width / 6).min(20);
@@ -492,7 +511,7 @@ pub(crate) fn travel(canvas: &mut Canvas<'_>, percent: u8, age: u32) {
     let leap = Leap { dolphin: &SMALL, from, to: from + 2 * reach, sea: sea_row, height };
     let turn = step % (LEAP + UNDER);
     if turn < LEAP {
-        leap.draw(canvas, (turn * WHOLE as u32 / (LEAP - 1)) as i32);
+        leap.draw(canvas, part(age % ((LEAP + UNDER) * STEP), 0, (LEAP - 1) * STEP));
     }
     let out = LEAP - 1 - (leap.crossing() as u32 * LEAP / WHOLE as u32);
     splash(canvas, leap.to - reach * leap.crossing() / WHOLE, sea_row, turn as i32 - out as i32);

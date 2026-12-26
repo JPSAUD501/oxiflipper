@@ -4,7 +4,8 @@
 
 use oxiflipper_design::{
     Action, Alphabet, Axis, Canvas, Commands, Content, Detail, Details, Fact, Icon, Journey, Key, Keyboard, Line, List,
-    Message, Moment, Name, NamesRead, Pad, Picture, Progress, Question, Row, Scroll, Side, Touch, Turn, Value, View,
+    Message, Moment, Name, NamesRead, Pad, Past, Picture, Progress, Question, Row, Scroll, Side, Touch, Turn, Value,
+    View,
     system::{Passcode, Prompt, Who},
 };
 use oxiflipper_ui::{Change, Language, settings::LockAfter};
@@ -277,6 +278,8 @@ const fn after(age: u32) -> Moment {
         hides_hold: false,
         too_early: [false; 6],
         armed: None,
+        motion: oxiflipper_design::Motion::Full,
+        past: Past::NOTHING,
     }
 }
 

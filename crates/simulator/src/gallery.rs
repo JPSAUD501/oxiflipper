@@ -4,8 +4,8 @@
 
 use std::{error::Error, path::Path};
 
-use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Turn, Weight};
-use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, PIECES, Pose, SCREENS};
+use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Motion, Turn, Weight};
+use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, PIECES, Pose, SCENES, SCREENS};
 use oxiflipper_ui::Language;
 
 use crate::sheet::Sheet;
@@ -46,6 +46,20 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
             }
         }
         Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("motion.{name}.png")))?;
+        let mut frames = Vec::new();
+        for played in SCENES {
+            for language in [Language::Portuguese, Language::English] {
+                let ages = (0..MOMENTS as u32).map(|at| at * played.apart);
+                let scene = played.draw(turn, language, Motion::Full, ages);
+                for frame in &scene {
+                    check(&format!("{} in {name}, as it goes on", played.name), frame, Fit::Whole)?;
+                }
+                if language == Language::English {
+                    frames.extend(scene);
+                }
+            }
+        }
+        Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("scenes.{name}.png")))?;
     }
     let letters = REGULAR.map(|lines| letters(Weight::Regular, lines)).into_iter();
     let frames = letters.chain(BOLD.map(|lines| self::letters(Weight::Bold, lines))).chain([icons(), large_icons()]);
