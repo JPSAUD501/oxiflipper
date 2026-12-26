@@ -142,6 +142,16 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **The cycle counter goes on while the core sleeps** only because [`clock.rs`](../../firmware/src/clock.rs) leaves the debugger's clocks on in sleep. A key of 1-Wire and the search for a reader of RFID measure with it. Whoever turns that off to save power has to give them another clock.
 - **The 5 V of the header are not turned on here.** Infrared modules and some keys need them, and the services own that switch.
 
+## Proving a 125 kHz card without changing it
+
+A blank never says whether it took a write, so a copy is judged by reading the card back. Two other questions are asked in a way that changes nothing, so the screen says only what is true. The reads are in [`protocols/rfid`](../../protocols/rfid), and a pretend chip in [`crates/pretend`](../../crates/pretend) answers them from these same facts.
+
+- **A locked T5577 keeps sending its number.** The password gates writing, not reading, unless the answer-on-request bit is also set (**Read** in the ATA5577C data sheet, DS70005357B, section 5). So hearing the number after a password proves nothing: the card said it before, too.
+- **The direct read of block 0 is the proof.** It is six bits (`1 0` and the three address bits, with the password bit at zero). A chip with no password answers with that block alone, again and again; one with a password treats a command that carries none as wrong and goes back to sending its card (**Read**, sections 4.11.2 and 5). No write has so few bits, so the question can never change a card. Unlock sends it after each password and opens the card only when it is answered; a card that answers it before anything was tried already has no password. **Never** read with a password to prove anything: those thirty-eight bits are a write for a chip that has none (**Read**, table 5-1).
+- **Nothing proves a locked T5577 from a card no write reaches.** Both stay silent to the direct read. So a copy that does not take says "locked, or not made for it", and claims a password only for the chip below.
+- **An EM4305 says whether a write needs a login.** The read of word 4, its configuration word, comes back with an acknowledged preamble (`00001010`) and the word's parities, and the write-login bit says whether a word is taken only after a login (**Read** in the EM4205/4305 data sheet, version 6.0, "Word 4" and "Read Word Command"). A reply that passes the preamble and every parity is the chip's, not noise. Where it says a login is needed, the copy says the blank is locked.
+- **The reply comes once, right after the question, in the chip's own encoding** (**Read**, "Commands"). The field is held on from the question into the listening so it is not missed, and a phase-coded card is read back in the weaker field that it needs, while the write itself always goes out at 125 kHz. How long a chip stays busy after a command before it answers is **Assumed** from the field-on times the data sheets give, not measured on a device.
+
 ## Interrupts
 
 Each one is bound in the file of its driver, also when what it drives takes turns, such as the serial ports. Only the ones that more than one driver needs are in [`interrupts.rs`](../../firmware/src/interrupts.rs), because each can only be bound once: those of the bench, of SPI2 and of the lines that the keys are on.

@@ -93,48 +93,47 @@ async fn one_turn(
     None
 }
 
-/// Says what is on the back, again and again, and writes nothing. What it said stays until another card is heard, or
-/// nothing is for a while.
+/// Says what is on the back, again and again, and writes nothing. What it said stays until another card is heard, or the
+/// way that heard it has run a whole turn without it. So a card that answers only one way is not lost while the other way
+/// has its turn.
 pub async fn look(coil: &mut dyn Coil, clock: &dyn Clock, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     let ways = [Demodulation::Ask, Demodulation::Psk];
-    let patience = u64::from(Reader::PATIENCE);
     let mut at = 0;
-    let mut said: Option<Card> = None;
-    let mut last = clock.now();
+    // The card that is believed, and which way last heard it.
+    let mut said: Option<(Card, usize)> = None;
     loop {
-        let demod = ways[at % 2];
+        let way = at % ways.len();
+        let demod = ways[way];
         at += 1;
         let mut reading = Reading::new(coil, demod.field());
         let mut reader = Reader::new(demod);
         let mut buffer = [Pulse::low(0); ROOM];
         let start = clock.now();
-        let deadline = start + u64::from(Reader::SETTLE) + patience;
+        let deadline = start + u64::from(Reader::SETTLE) + u64::from(Reader::PATIENCE);
+        let mut heard_now = false;
         loop {
             let now = clock.now();
             let settled = now.saturating_sub(start) >= u64::from(Reader::SETTLE);
             let Some(heard) = clock.within(deadline.saturating_sub(now), || reading.hear(&mut buffer)).await else {
                 break;
             };
-            match decode(heard, &buffer, &mut reader, settled) {
-                Some(card) => {
-                    last = clock.now();
-                    if said != Some(card) {
-                        said = Some(card);
-                        tell.fact(Found::There(Some(card))).await;
-                    }
+            if let Some(card) = decode(heard, &buffer, &mut reader, settled) {
+                heard_now = true;
+                if said.map(|(believed, _)| believed) != Some(card) {
+                    tell.fact(Found::There(Some(card))).await;
                 }
-                None if said.is_some() && clock.now().saturating_sub(last) >= patience => {
-                    said = None;
-                    tell.fact(Found::There(None)).await;
-                }
-                None => {}
+                said = Some((card, way));
             }
             if heard == Heard::Silence {
                 reader = Reader::new(demod);
             }
         }
         drop(reading);
-        if said.is_some() && clock.now().saturating_sub(last) >= patience {
+        // It is gone only once the way that heard it last has had a whole turn without it.
+        if let Some((_, heard_way)) = said
+            && heard_way == way
+            && !heard_now
+        {
             said = None;
             tell.fact(Found::There(None)).await;
         }

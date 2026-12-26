@@ -304,12 +304,15 @@ impl Rfid {
     fn touch_ok(&mut self, place: Place, around: &mut Around<'_, '_, Options>) -> Step {
         match place {
             Place::Home(row) => match Home::ALL.get(row) {
-                Some(Home::Read) | None => {
+                Some(Home::Read) => {
                     self.listen = Listen::Turns;
                     self.go(Place::Read)
                 }
                 Some(Home::Saved) => pick_card(),
                 Some(Home::Tools) => self.go(Place::Doors(Doors::Tools, 0)),
+                // The last row, when a card was read and not saved: it waits here, and OK opens it again.
+                None if self.waits() => self.go(Place::Found(0)),
+                None => Change::Stay.into(),
             },
             Place::Found(0) => self.go(Place::Naming),
             Place::Found(1) | Place::Ready => {
@@ -363,7 +366,7 @@ impl Rfid {
     fn select(&self, place: Place, touch: Touch, around: &Around<'_, '_, Options>) -> Option<Place> {
         let menu = |menu| self.hand.card().map_or(0, |hand| Menus::of(hand, menu).count());
         Some(match place {
-            Place::Home(row) => Place::Home(step(row, Home::ALL.len(), touch)),
+            Place::Home(row) => Place::Home(step(row, self.home_rows(), touch)),
             Place::Found(row) => Place::Found(step(row, 3, touch)),
             Place::More(row) => Place::More(step(row, menu(Menu::Found), touch)),
             Place::Edit(row) => Place::Edit(step(row, menu(Menu::Saved), touch)),
@@ -380,6 +383,17 @@ impl Rfid {
     /// Whether the numbers of the draft go into a file at once.
     fn is_saved(&self) -> bool {
         self.hand.card().is_some_and(|hand| hand.path.is_some())
+    }
+
+    /// Whether a card was read or typed and not saved, so it waits as the last row of the first screen. Back there never
+    /// drops it without a word.
+    fn waits(&self) -> bool {
+        self.hand.card().is_some_and(|hand| hand.path.is_none())
+    }
+
+    /// The rows of the first screen, with the one for a card that waits when there is one.
+    fn home_rows(&self) -> usize {
+        Home::ALL.len() + usize::from(self.waits())
     }
 
     fn touch_numbers(&mut self, selected: usize) -> Step {
@@ -432,7 +446,12 @@ impl Rfid {
 
     /// The end of a copy.
     fn copied(&mut self, copied: Copied) -> Step {
-        if let (Copied::Done { password: password @ Some(_), .. }, Hand::Card(hand)) = (copied, &mut self.hand) {
+        let password = match copied {
+            Copied::Done { password, .. } => password,
+            Copied::WriteDown { password, .. } => Some(password),
+            _ => None,
+        };
+        if let (Some(_), Hand::Card(hand)) = (password, &mut self.hand) {
             hand.password = password;
         }
         let Screen::Copying { there, .. } = self.screen else { return Change::Stay.into() };
@@ -514,8 +533,11 @@ impl Rfid {
             Found::Copied(Copied::Done { chip, password }) => {
                 (written.end, written.blank, written.password) = (TagCopyResultEnd::Copied, Some(chip), password);
             }
+            Found::Copied(Copied::WriteDown { chip, password }) => {
+                (written.end, written.blank, written.password) = (TagCopyResultEnd::Copied, Some(chip), Some(password));
+            }
             Found::Copied(Copied::Same) => written.end = TagCopyResultEnd::Same,
-            Found::Copied(Copied::NoChange) => written.end = TagCopyResultEnd::NoChange,
+            Found::Copied(Copied::NoChange | Copied::Locked) => written.end = TagCopyResultEnd::NoChange,
             Found::Copied(Copied::NoneThere) => written.end = TagCopyResultEnd::NoCardThere,
             Found::Copied(Copied::Never) => written.end = TagCopyResultEnd::OtherKind,
             _ => return,
@@ -532,6 +554,9 @@ impl Rfid {
                 written.kept_number = !is_empty;
                 written.password = Some(password);
                 self.opened = Some(password.to_be_bytes());
+            }
+            Found::Unlocked(Unlocked::Already) => {
+                (written.end, written.kept_number) = (TagCopyResultEnd::Same, true);
             }
             Found::Unlocked(Unlocked::NoneThere) => written.end = TagCopyResultEnd::NoCardThere,
             Found::Unlocked(Unlocked::Another) => written.end = TagCopyResultEnd::OtherCard,
@@ -694,8 +719,11 @@ impl Area for Rfid {
             | Screen::Saved { problem: None, .. }
             | Screen::Recorded { problem: None }
             | Screen::Copying { copying: Copying::Over(Copied::Done { .. }), .. }
-            | Screen::Unlocked(Unlocked::Opened { .. }) => signal(Signal::Done),
-            Screen::Copying { copying: Copying::Over(Copied::NoChange | Copied::NoneThere), .. }
+            | Screen::Unlocked(Unlocked::Opened { .. } | Unlocked::Already) => signal(Signal::Done),
+            Screen::Copying {
+                copying: Copying::Over(Copied::NoChange | Copied::Locked | Copied::WriteDown { .. } | Copied::NoneThere),
+                ..
+            }
             | Screen::CopyReady { ready: Ready { there: There::Another, .. }, .. }
             | Screen::Unlocked(Unlocked::NoneThere | Unlocked::Another)
             | Screen::NoCard => signal(Signal::Attention),
@@ -824,7 +852,7 @@ impl Area for Rfid {
                     Change::Opened.into()
                 }
                 Screen::Copying { copying: Copying::Over(copied), .. } => {
-                    if matches!(copied, Copied::Done { .. }) {
+                    if matches!(copied, Copied::Done { .. } | Copied::WriteDown { .. }) {
                         self.old = None;
                     }
                     self.ask_to_copy()
@@ -844,7 +872,7 @@ impl Area for Rfid {
                     self.screen = Screen::Unlocking { there, last, done: 0, total: 0 };
                     Change::Opened.into()
                 }
-                Screen::Unlocked(Unlocked::Opened { .. }) => pick_card(),
+                Screen::Unlocked(Unlocked::Opened { .. } | Unlocked::Already) => pick_card(),
                 Screen::Unlocked(Unlocked::NoneOpened) => self.ask_password(Purpose::Unlock),
                 Screen::Unlocked(_) => self.turn(Place::UnlockReady),
                 Screen::Recordings(recordings) => match recordings.selected.checked_sub(1) {
@@ -879,7 +907,7 @@ impl Area for Rfid {
                     self.enter(Place::Details);
                     return Change::Opened.into();
                 }
-                Screen::Copying { copying: Copying::Over(Copied::NoChange), .. } => {
+                Screen::Copying { copying: Copying::Over(Copied::NoChange | Copied::Locked), .. } => {
                     return self.ask_password(Purpose::Copy);
                 }
                 Screen::UnlockReady { .. } => return self.ask_password(Purpose::Unlock),
