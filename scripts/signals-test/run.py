@@ -208,6 +208,14 @@ class Signals(Trial):
         self.ask(f"sendkey {({'ok': 'ret', 'back': 'backspace'}).get(key, key)} {hold}")
         self.keys_end = max(self.keys_end, self.report().millis) + 2 * hold
 
+    def touch_others(self, *keys: str) -> Report:
+        """Keys that no trial wants, once the emulator is through with those before, so that none has to wait long."""
+        now = self.report()
+        if now.millis >= self.keys_end:
+            for key in keys:
+                self.touch(key)
+        return now
+
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
         start = self.report().millis
@@ -238,10 +246,7 @@ class Signals(Trial):
         self.touch(key)
         time.sleep(0.05)
         while True:
-            now = self.report()
-            if now.millis >= self.keys_end:
-                for other in ("up", "left", "down"):
-                    self.touch(other)
+            now = self.touch_others("up", "left", "down")
             if now.done > before.done:
                 return now, now.said(before.said_length)
             self.check()
@@ -288,7 +293,7 @@ class Signals(Trial):
         before = self.report()
         self.give(part, "rx", ",".join(map(str, pulses)))
         while self.look_at(part, "rx"):
-            self.touch("up")
+            self.touch_others("up")
         after = self.pass_time(millis)
         return after.heard(before.heard_length), after.said(before.said_length)
 
@@ -385,6 +390,7 @@ class Signals(Trial):
     def hear_cards(self, demodulation: str) -> None:
         self.trace_starts = self.trace.stat().st_size
         self.touch("ok")
+        self.until(lambda _: self.played(1), "the field")
         start = self.pass_time(100)
         hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
         field, wave = self.look_at("rfid", "field"), self.played(1)[-1]
@@ -485,7 +491,7 @@ class Signals(Trial):
             start = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
             while (said := self.look_at("ibutton", "line")) == "busy":
-                self.touch("up")
+                self.touch_others("up")
             self.tell_load(start, self.pass_time(50))
             moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
             pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]
