@@ -6,8 +6,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod agent;
+mod crashes;
 mod edit;
 mod guests;
+mod news;
 mod record;
 mod rows;
 mod start;
@@ -34,7 +37,10 @@ use rows::Rows;
 use start::Start;
 use tabs::Tab;
 
+pub use agent::{Known, Lists, answer, read};
+pub use crashes::name_at as crash_name;
 pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, NO_POWER, Notice, OTHER_VERSION, crash};
+pub use news::{Changed, News};
 pub use record::Fact;
 pub use work::{Edge, Found, Shelf, Waits, Work, run};
 
@@ -258,7 +264,7 @@ impl Home {
             _ if is_out => return trouble_with(target, CardProblem::Unusable.into(), around.settings().language),
             Target::Thing(path) | Target::File(path) => Route::File(path.clone()),
             Target::Folder(path) => Route::Spot(Spot::new("files").about(path.clone())),
-            Target::Mod(name) => Route::Spot(Spot::new("mods").about(Line::of(name.as_str()))),
+            Target::Mod(name) => Route::Spot(Spot::new("mods.open").about(Line::of(name.as_str()))),
         };
         self.led = Some(target.clone());
         Step::Go(route)
@@ -653,6 +659,15 @@ impl Area for Home {
         self.waits.looks_again();
         if let Screen::Start(start) = &mut self.screen {
             start.looks_again();
+        }
+        Change::Moved.into()
+    }
+
+    /// What the person was about to do with a row could be for another one by now.
+    fn lists_changed(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.rows.read_again();
+        if matches!(self.screen, Screen::Edit(Page::Item { .. } | Page::Carries { .. })) {
+            return self.back_to(Under::Editor);
         }
         Change::Moved.into()
     }

@@ -5,21 +5,18 @@
 use core::{cmp::Ordering, ops::ControlFlow};
 
 use oxiflipper_design::{Line, Text};
-use oxiflipper_files::Place as TextPlace;
 use oxiflipper_ports::{Files, Folder, Listed};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_shortcuts::{KINDS, List, Reading, find};
 use oxiflipper_storage::{Error, Place};
 use oxiflipper_ui::{Target, card_code};
 
-use crate::{record::Fact, rows::WINDOW};
+use crate::{crashes, record::Fact, rows::WINDOW};
 
 /// What a path on the card begins with.
-const CARD: &str = "/ext/";
+pub(crate) const CARD: &str = "/ext/";
 /// In bytes, for a [`Line`].
 const LONGEST: usize = 256;
-/// Where whoever starts the device leaves the record of what made it start again.
-const RECORDS: Folder = Folder::new("oxiflipper/crashes");
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
@@ -228,7 +225,7 @@ async fn rows(
 }
 
 /// Whether a mod is there is for the list of mods to say, when it opens.
-async fn is_there(files: &mut Files<'_>, target: &Target) -> Result<bool, Error> {
+pub(crate) async fn is_there(files: &mut Files<'_>, target: &Target) -> Result<bool, Error> {
     let (Target::Thing(path) | Target::File(path) | Target::Folder(path)) = target else { return Ok(true) };
     let Some(Ok(path)) = path.as_str().strip_prefix(CARD).map(|path| Folder::CARD.path(path)) else { return Ok(false) };
     match files.stat(path).await {
@@ -398,29 +395,11 @@ async fn things(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<()
     Ok(())
 }
 
-/// The names are dates, so the last one is the one of now.
+/// The last one is the one of now.
 async fn record(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<(), Error> {
-    let mut last: Text<64> = Text::default();
-    each(files, RECORDS, |listed| {
-        if listed.name > last.as_str()
-            && let Some(name) = Text::whole(listed.name).filter(|_| has_end(listed.name, ".txt"))
-        {
-            last = name;
-        }
-        ControlFlow::Continue(())
-    })
-    .await?;
-    if last.as_str().is_empty() {
+    let mut last = [crashes::Name::default()];
+    if crashes::before(files, None, &mut last).await? == 0 {
         return Err(Error::NotFound);
     }
-    let mut file = files.open(RECORDS.path(last.as_str())?).await?;
-    let read = files.read_text(&mut file, TextPlace::START, |part| {
-        if let Some(field) = part.field.filter(|_| part.is_first)
-            && let Some(fact) = Fact::of(field.key)
-        {
-            tell(Found::Fact(fact, Text::of(field.value.beginning())));
-        }
-        ControlFlow::<()>::Continue(())
-    });
-    read.await.map(drop)
+    crashes::read(files, last[0].as_str(), &mut |fact, value| tell(Found::Fact(fact, Text::of(value)))).await
 }

@@ -42,7 +42,7 @@ impl<A: App> Shell<A> {
     /// on there goes on, unless it sends: see [`Rank`]. [`Shell::reply`] has what the person said. When too many wait
     /// already it is [`ProblemCode::Busy`].
     pub fn come(&mut self, arrival: Arrival) -> Result<u32, ProblemCode> {
-        let number = self.guests.add(arrival)?;
+        let number = self.guests.add(arrival, self.now)?;
         if self.is_locked() {
             self.guests.lock();
         }

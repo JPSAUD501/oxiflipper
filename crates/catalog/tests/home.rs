@@ -10,14 +10,20 @@ use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{HOLD, Key, Text, Turn};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
-use oxiflipper_protocol::oxi::ScreenContent;
+use oxiflipper_protocol::oxi::{
+    ArrowKey, ArrowsSet, CrashDelete, CrashList, CrashRead, DolphinSet, DolphinSetWhat, FavoritesAdd, FavoritesList,
+    FavoritesMove, FavoritesRemove, HomeOpen, LockNow, MenuList, MenuReset, ProblemCode, Reply, Request, ScreenContent,
+    ShortcutKind,
+};
 use oxiflipper_shortcuts::{List, OLD_MENU, each, edit};
-use oxiflipper_storage::Storage;
+use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{Ending, Favorites, Language, Order, SdCard, Target, Told};
 
 mod device;
 
 use device::Device;
+
+const NOW: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 32, second: 8 };
 
 struct Card {
     chip: Chip,
@@ -89,6 +95,45 @@ impl Card {
         }
         device.wait_and(500, &mut |device| self.serve(device));
         device
+    }
+
+    /// What a paired program gets, by the same way as on the device: the card first, and then the shell.
+    fn ask(
+        &mut self,
+        device: &mut Device,
+        request: &Request<'_>,
+        give: &mut dyn FnMut(Reply<'_>),
+    ) -> Result<(), ProblemCode> {
+        let known = home::Known {
+            lists: home::Lists::of(&device.shell),
+            language: Language::English,
+            has: &System::has_screen,
+            who: "Claude",
+            when: NOW,
+            room: 1 << 20,
+        };
+        if !self.run(home::read(&mut self.files(), request, &known, give))? {
+            home::answer(&mut device.shell, request, &System::has_screen, give)?;
+        }
+        device.wait_and(500, &mut |device| self.serve(device));
+        Ok(())
+    }
+
+    /// The names in a list, a few at a time, with its number.
+    fn list(&mut self, device: &mut Device) -> (Vec<String>, u32) {
+        let (mut names, mut after, mut number) = (Vec::new(), 0, 0);
+        loop {
+            let request = Request::FavoritesList(FavoritesList { after });
+            let give = &mut |reply: Reply<'_>| {
+                let Reply::FavoritesList(list) = reply else { panic!("{reply:?}") };
+                names.extend(list.entries.iter().map(|entry| entry.name.to_owned()));
+                (after, number) = (list.next, list.revision);
+            };
+            self.ask(device, &request, give).expect("a list");
+            if after == 0 {
+                return (names, number);
+            }
+        }
     }
 
     fn press(&mut self, device: &mut Device, keys: &[Key]) {
@@ -223,4 +268,150 @@ fn favorites_that_need_no_card_are_there_without_one() {
     assert_eq!((device.screen().as_str(), rows), ("home.favorites", vec!["Clock".into(), "Files".into()]));
     device.press_for(Key::Ok, 50, &mut |_| {});
     assert_eq!(device.screen(), "home.clock");
+}
+
+#[test]
+fn a_program_puts_the_favorites_in_order_and_the_person_sees_it() {
+    let paths = ["infrared/TV.ir", "nfc/Office.nfc", "subghz/Gate.sub", "infrared/Fan.ir"];
+    let mut card = Card::with(paths.map(String::from).into_iter());
+    card.chip.card.put("favorites.txt", b"/ext/infrared/TV.ir\n/ext/nfc/Office.nfc\n/ext/subghz/Gate.sub\n");
+    let mut device = card.device();
+    let nothing = &mut |_: Reply<'_>| {};
+    let (names, before) = card.list(&mut device);
+    assert_eq!(names, ["TV", "Office", "Gate"]);
+
+    let add = |to| Request::FavoritesAdd(FavoritesAdd { kind: ShortcutKind::Thing, to, at: 1 });
+    assert_eq!(card.ask(&mut device, &add("/ext/infrared/None.ir"), nothing), Err(ProblemCode::NotFound));
+    assert_eq!(card.ask(&mut device, &add("infrared/Fan.ir"), nothing), Err(ProblemCode::Invalid));
+    card.ask(&mut device, &add("/ext/infrared/Fan.ir"), nothing).expect("room");
+    let shift = |revision| Request::FavoritesMove(FavoritesMove { id: 3, to_id: 0, revision });
+    assert_eq!(card.ask(&mut device, &shift(before), nothing), Err(ProblemCode::Changed));
+    let (names, now) = card.list(&mut device);
+    assert_eq!(names, ["Fan", "TV", "Office", "Gate"]);
+    card.ask(&mut device, &shift(now), nothing).expect("it is there");
+    let (_, now) = card.list(&mut device);
+    let remove = Request::FavoritesRemove(FavoritesRemove { id: 2, revision: now });
+    card.ask(&mut device, &remove, nothing).expect("it is there");
+
+    let rows: Vec<_> = device.rows().into_iter().map(|(name, _)| name).collect();
+    assert_eq!(
+        (device.screen().as_str(), rows),
+        ("home.favorites", ["Gate", "Fan", "Office"].map(String::from).into())
+    );
+    let theirs = card.chip.card.file("favorites.txt").expect("it is there");
+    assert_eq!(theirs, b"/ext/subghz/Gate.sub\n/ext/infrared/Fan.ir\n/ext/nfc/Office.nfc\n");
+}
+
+/// The menu is there without a card, and stays as it is.
+#[test]
+fn a_program_can_read_the_menu_without_a_card_and_not_change_it() {
+    let mut card = Card::with(core::iter::empty());
+    let mut device = card.device();
+    device.shell.home.menu.forget();
+    let mut menu = (Vec::new(), 0);
+    let list = Request::MenuList(MenuList { after: 6 });
+    let give = &mut |reply: Reply<'_>| {
+        let Reply::MenuList(list) = reply else { panic!("{reply:?}") };
+        menu = (list.entries.iter().map(|entry| entry.to.to_owned()).collect(), list.revision);
+        assert_eq!(list.next, 0);
+    };
+    card.ask(&mut device, &list, give).expect("a menu");
+    assert_eq!(menu.0, ["pins", "login", "settings"]);
+    let reset = Request::MenuReset(MenuReset { revision: menu.1 });
+    assert_eq!(card.ask(&mut device, &reset, &mut |_| {}), Err(ProblemCode::NoCard));
+}
+
+#[test]
+fn a_program_opens_things_and_sends_nothing() {
+    let mut card = Card::with(["subghz/Gate.sub", "infrared/TV.ir"].map(String::from).into_iter());
+    let mut device = card.device();
+    let mut open = |kind, to: &str| {
+        let mut screen = String::new();
+        let give = &mut |reply: Reply<'_>| {
+            let Reply::HomeOpen(result) = reply else { panic!("{reply:?}") };
+            screen = result.screen.to_owned();
+        };
+        card.ask(&mut device, &Request::HomeOpen(HomeOpen { kind, to }), give)?;
+        assert!(!device.shell.may_send(), "{to}");
+        Ok(screen)
+    };
+    assert_eq!(open(ShortcutKind::Place, "home.cards").as_deref(), Ok("home.cards"));
+    assert_eq!(open(ShortcutKind::Action, "clock").as_deref(), Ok("home.clock"));
+    assert!(open(ShortcutKind::Thing, "/ext/subghz/Gate.sub").is_ok_and(|screen| screen.starts_with("subghz.")));
+    assert!(open(ShortcutKind::Folder, "/ext/infrared").is_ok_and(|screen| screen.starts_with("files")));
+    assert_eq!(open(ShortcutKind::Action, "lock"), Err(ProblemCode::Invalid));
+    assert_eq!(open(ShortcutKind::Place, "nowhere"), Err(ProblemCode::NotFound));
+}
+
+#[test]
+fn a_program_locks_sets_an_arrow_and_the_dolphin() {
+    let mut card = Card::with(core::iter::empty());
+    let mut device = card.device();
+    let nothing = &mut |_: Reply<'_>| {};
+    let arrow = ArrowsSet { key: ArrowKey::Down, is_held: true, kind: ShortcutKind::Action, to: "clock" };
+    card.ask(&mut device, &Request::ArrowsSet(arrow), nothing).expect("it is one");
+    device.shell.open("home.dolphin", None).expect("a screen");
+    device.wait_and(500, &mut |_| {});
+    device.press_for(Key::Down, HOLD, &mut |_| {});
+    assert_eq!(device.screen(), "home.clock");
+
+    // At the end of its level it waits.
+    let points = Request::DolphinSet(DolphinSet { what: DolphinSetWhat::Points, number: 200 });
+    card.ask(&mut device, &points, nothing).expect("as many as it can have");
+    let give = &mut |reply: Reply<'_>| {
+        let Reply::DolphinGoUp(dolphin) = reply else { panic!("{reply:?}") };
+        assert_eq!((dolphin.level, dolphin.points), (3, 201));
+    };
+    card.ask(&mut device, &Request::DolphinGoUp, give).expect("it is ready");
+    assert_eq!(card.ask(&mut device, &Request::DolphinGoUp, nothing), Err(ProblemCode::Invalid));
+
+    // Nobody chose a passcode.
+    let lock = |keys_only| Request::LockNow(LockNow { keys_only, turn_off: false });
+    assert_eq!(card.ask(&mut device, &lock(false), nothing), Err(ProblemCode::Invalid));
+    card.ask(&mut device, &lock(true), nothing).expect("its keys");
+    assert!(device.shell.is_locked());
+    assert_eq!(card.ask(&mut device, &points, nothing), Err(ProblemCode::Locked));
+    card.ask(&mut device, &Request::LockOpen, nothing).expect("the link let it come this far");
+    assert!(!device.shell.is_locked());
+}
+
+#[test]
+fn a_program_reads_the_records_of_problems_and_puts_one_in_the_trash() {
+    let mut card = Card::with(core::iter::empty());
+    let registers = "20001F40 00000000 0801A2C4 00000001 20003A10 00000000 00000004 00000000 00000000 20003A58";
+    for day in 1..=15 {
+        let name = home::crash_name(Stamp { day, ..NOW });
+        let text = format!("Reason: stack {day}\nRegisters: {registers}\n");
+        card.chip.card.put(&format!("oxiflipper/crashes/{}", name.as_str()), text.as_bytes());
+    }
+    let mut device = card.device();
+    let (mut dates, mut after) = (Vec::new(), 0);
+    loop {
+        let list = Request::CrashList(CrashList { after });
+        let give = &mut |reply: Reply<'_>| {
+            let Reply::CrashList(list) = reply else { panic!("{reply:?}") };
+            dates.extend(list.crashes.iter().map(|crash| (crash.number, crash.date.to_owned())));
+            after = list.next;
+        };
+        card.ask(&mut device, &list, give).expect("a card");
+        if after == 0 {
+            break;
+        }
+    }
+    let all: Vec<_> = (1..=15).map(|number| (number, format!("2026-12-{:02} 14:32", 16 - number))).collect();
+    assert_eq!(dates, all);
+
+    let mut facts = Vec::new();
+    let give = &mut |reply: Reply<'_>| {
+        let Reply::CrashRead(read) = reply else { panic!("{reply:?}") };
+        facts = read.facts.iter().map(|fact| (fact.name.to_owned(), fact.value.to_owned())).collect();
+    };
+    card.ask(&mut device, &Request::CrashRead(CrashRead { number: 8 }), give).expect("it is there");
+    assert_eq!(facts[0], ("Reason".to_owned(), "stack 8".to_owned()));
+    let whole: Vec<_> = facts[1..].iter().map(|(_, value)| value.as_str()).collect();
+    assert_eq!(whole.join(" "), registers);
+
+    let delete = Request::CrashDelete(CrashDelete { number: 15 });
+    card.ask(&mut device, &delete, &mut |_| {}).expect("it is there");
+    assert_eq!(card.ask(&mut device, &delete, &mut |_| {}), Err(ProblemCode::NotFound));
 }
