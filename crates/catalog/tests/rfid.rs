@@ -12,7 +12,10 @@ use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{self as ports, Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Pretend, Tasks};
-use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_protocol::oxi::{
+    Effect, JobFound, ProblemCode, Request, RfidRecord, RfidSend, RfidUnlock, TagCopy, TagCopyPart, TagCopyResultEnd,
+    TagEdit, TagRead, TagReadTechnology, TagReadWay, TagSave, TagSaveOnTaken, TagUse,
+};
 use oxiflipper_rfid::{Card, Encoder, Protocol};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Storage;
@@ -353,4 +356,139 @@ fn a_recording_stopped_in_the_second_half_keeps_nothing() {
     assert!(!port.has("lfrfid/Record 1.ask.raw"), "the first half is taken away");
     assert!(!port.has("lfrfid/Record 1.psk.raw"), "the second half is taken away");
     assert_eq!(port.screen(), "rfid.record.ready", "it goes back to the ready screen: {}", port.screen());
+}
+
+impl Port {
+    /// A paired program asks for an operation and waits for it to end, then reads its result before the screen it opened
+    /// goes. It drives the device until the job is over, up to `max_ms`.
+    fn ask(&mut self, request: &Request<'_>, max_ms: u32) -> Result<JobFound<'_>, ProblemCode> {
+        self.world.jobs += 1;
+        let order = self.device.shell.ask(self.world.jobs, request, None)?;
+        self.world.begin(order);
+        let step = 100;
+        for _ in 0..max_ms / step {
+            self.wait(step);
+            if self.world.going.is_none() {
+                break;
+            }
+        }
+        Ok(self.device.shell.found())
+    }
+}
+
+const NUMBER: [u8; 5] = [0x12, 0x34, 0x56, 0x78, 0x9A];
+const SOURCE: &str = "Filetype: Flipper RFID key\nVersion: 1\nKey type: EM4100\nData: 12 34 56 78 9A\n";
+
+#[test]
+fn a_program_reads_the_card_on_the_coil() {
+    let mut port = Port::new();
+    port.world.hold(a_card(), false);
+    let request = Request::TagRead(TagRead { technology: TagReadTechnology::Rfid, way: TagReadWay::AnyWay });
+    let JobFound::TagRead(result) = port.ask(&request, 6000).expect("it reads") else { panic!("not a read") };
+    assert_eq!(result.id, "123456789A");
+    assert_eq!(result.kind, "EM4100");
+}
+
+#[test]
+fn a_program_saves_a_card_to_a_file() {
+    let mut port = Port::new();
+    let request = Request::TagSave(TagSave {
+        path: "/ext/lfrfid/Agent.rfid",
+        kind: "EM4100",
+        number: &NUMBER,
+        as_typed: false,
+        on_taken: TagSaveOnTaken::Refuse,
+    });
+    let JobFound::TagSave(result) = port.ask(&request, 3000).expect("it saves") else { panic!("not a save") };
+    assert_eq!(result.path, "/ext/lfrfid/Agent.rfid");
+    assert!(port.has("lfrfid/Agent.rfid"), "the file is on the card");
+}
+
+#[test]
+fn a_program_takes_a_free_number_when_the_name_is_taken() {
+    let mut port = Port::new();
+    port.world.put("lfrfid/Agent.rfid", SOURCE);
+    let request = Request::TagSave(TagSave {
+        path: "/ext/lfrfid/Agent.rfid",
+        kind: "EM4100",
+        number: &NUMBER,
+        as_typed: false,
+        on_taken: TagSaveOnTaken::Number,
+    });
+    let JobFound::TagSave(result) = port.ask(&request, 3000).expect("it saves") else { panic!("not a save") };
+    assert_eq!(result.path, "/ext/lfrfid/Agent 2.rfid", "it is the next free name");
+    assert!(port.has("lfrfid/Agent 2.rfid"));
+}
+
+#[test]
+fn a_program_edits_the_number_of_a_saved_card() {
+    let mut port = Port::new();
+    port.world.put("lfrfid/Source.rfid", SOURCE);
+    let number = [0xAA, 0xBB, 0xCC, 0xDD, 0xEE];
+    let request = Request::TagEdit(TagEdit {
+        path: "/ext/lfrfid/Source.rfid",
+        revision: 0,
+        number: &number,
+        as_typed: true,
+        from: 0,
+        contents: &[],
+    });
+    let JobFound::TagEdit(result) = port.ask(&request, 3000).expect("it edits") else { panic!("not an edit") };
+    assert_eq!(result.number, &number);
+    let file = port.file("lfrfid/Source.rfid").expect("still there");
+    assert!(file.contains("Data: AA BB CC DD EE"), "{file}");
+}
+
+#[test]
+fn a_program_copies_a_card_to_a_blank() {
+    let mut port = Port::new();
+    port.world.hold(a_card(), true);
+    let request = Request::TagCopy(TagCopy {
+        path: "",
+        kind: "EM4100",
+        number: &NUMBER,
+        part: TagCopyPart::Number,
+        over: &[],
+        password: &[],
+        lock: &[],
+    });
+    let JobFound::TagCopy(result) = port.ask(&request, 10000).expect("it copies") else { panic!("not a copy") };
+    assert_eq!(result.end, TagCopyResultEnd::Copied);
+    assert!(!port.world.room.pretend.coil.writes().is_empty(), "a write went out");
+}
+
+#[test]
+fn a_program_counts_a_reader_while_it_is_a_card() {
+    let mut port = Port::new();
+    port.world.room.pretend.coil.set_reader(true);
+    let request = Request::TagUse(TagUse { path: "", kind: "EM4100", number: &NUMBER, seconds: 1 });
+    let JobFound::TagUse(result) = port.ask(&request, 3000).expect("it is a card") else { panic!("not a use") };
+    assert_eq!(result.asked, 1, "the reader was felt once");
+}
+
+#[test]
+fn a_program_unlock_finds_no_card() {
+    let mut port = Port::new();
+    let request = Request::RfidUnlock(RfidUnlock { passwords: &[], and_known: false, over: &[] });
+    let JobFound::RfidUnlock(result) = port.ask(&request, 4000).expect("it answers") else { panic!("not an unlock") };
+    assert_eq!(result.end, TagCopyResultEnd::NoCardThere);
+}
+
+#[test]
+fn a_program_records_and_sends_a_recording() {
+    let mut port = Port::new();
+    port.world.hold(a_card(), false);
+    let record = Request::RfidRecord(RfidRecord { path: "", seconds: 2, way: TagReadWay::Most });
+    let JobFound::RfidRecord(result) = port.ask(&record, 9000).expect("it records") else { panic!("not a record") };
+    assert_eq!(result.path, "/ext/lfrfid/Record 1");
+    assert!(result.pulses > 0, "it kept some waves");
+    assert!(port.has("lfrfid/Record 1.ask.raw"), "the file is on the card");
+    // Let the record screen go before the next operation opens over it.
+    port.wait(1500);
+
+    // A reader's field is there to receive what is sent, so the pulses go out and the time passes.
+    port.world.room.pretend.coil.set_reader(true);
+    let send = Request::RfidSend(RfidSend { path: "/ext/lfrfid/Record 1.ask.raw", seconds: 1 });
+    let JobFound::RfidSend(result) = port.ask(&send, 4000).expect("it sends") else { panic!("not a send") };
+    assert!(result.played > 0, "it played for a while");
 }
