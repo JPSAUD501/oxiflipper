@@ -314,6 +314,19 @@ impl<B: Blocks> Storage<B> {
         Ok((first, count))
     }
 
+    /// Takes all of the clusters in one row, with nothing loose before, and gives the first of them.
+    pub(crate) async fn take_row(&mut self, shape: &Shape, wanted: u32) -> Result<u32, Error> {
+        let mut row = 0;
+        for cluster in 2..shape.clusters + 2 {
+            row = if self.is_free(shape, cluster).await? { row + 1 } else { 0 };
+            if row == wanted {
+                self.near = cluster + 1 - wanted;
+                return Ok(self.take(shape, 0, wanted).await?.0);
+            }
+        }
+        Err(Error::Full)
+    }
+
     /// Gives back only what a dropped call was taking, so that what was loose before it is whole again.
     pub(crate) async fn mend(&mut self, shape: &Shape) -> Result<(), Error> {
         let Loose { chain, last, taking: Some((first, count)) } = self.loose else { return Ok(()) };

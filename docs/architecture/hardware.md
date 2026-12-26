@@ -308,6 +308,8 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and writes only how to start. So the person finds these settings in either firmware. We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
 
+**Three of upstream's flags in there mean nothing to us,** and stay as they are for the day the person goes back. *Lock* locks the next start, and here the person's setting for that decides, so a restart is no way around the code. *Format internal* erases a folder that we do not have. *C2 update* says that the installation of a radio stack goes on after the restart, and we never install one.
+
 **What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
 - **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
@@ -315,6 +317,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 - **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.
 - **With a probe attached the chip stops instead,** so that somebody can look, and the watchdog stands still.
+- **The four comparators of the core are left to the probe,** which finds who writes to an address with them, at any size and with nothing built in. A debugger expects them all to be its own, so a program that set one would lose it or break a breakpoint. Without a probe, the memory protection stops what this chip can stop by itself. Upstream has functions for them that nothing calls.
 
 ## Secrets
 

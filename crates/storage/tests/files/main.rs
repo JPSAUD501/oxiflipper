@@ -138,6 +138,7 @@ enum Change {
     Empty,
     SaveNew,
     SaveOver,
+    Reserve,
     Rename,
     MoveLong,
     MoveFolder,
@@ -148,7 +149,7 @@ enum Change {
     Label,
 }
 
-const CHANGES: [Change; 17] = [
+const CHANGES: [Change; 18] = [
     Change::Create,
     Change::CreateLong,
     Change::Append,
@@ -158,6 +159,7 @@ const CHANGES: [Change; 17] = [
     Change::Empty,
     Change::SaveNew,
     Change::SaveOver,
+    Change::Reserve,
     Change::Rename,
     Change::MoveLong,
     Change::MoveFolder,
@@ -207,6 +209,7 @@ impl Change {
             }
             Self::SaveNew => save(files, "empty/another long name for a file.sub", &text(23, 6000)).await,
             Self::SaveOver => save(files, REMOTE, &text(24, 6000)).await,
+            Self::Reserve => files.reserve("dir/a disk.img", 9000).await.map(|_| ()),
             Self::Rename => files.rename("keep.txt", "Keep.TXT").await,
             Self::MoveLong => files.rename(REMOTE, LONG).await,
             Self::MoveFolder => files.rename("dir/uma pasta com nome bem longo", "empty/it").await,
@@ -235,6 +238,7 @@ impl Change {
             Self::Empty => _ = put("/pieces b.bin", vec![]),
             Self::SaveNew => _ = put("/empty/another long name for a file.sub", text(23, 6000)),
             Self::SaveOver => _ = put(REMOTE, text(24, 6000)),
+            Self::Reserve => _ = put("/dir/a disk.img", vec![0; 9000]),
             Self::Rename => rename(view, "/keep.txt", "/Keep.TXT"),
             Self::MoveLong => rename(view, REMOTE, LONG),
             Self::MoveFolder => rename(view, "/dir/uma pasta com nome bem longo", "/empty/it"),
@@ -1287,6 +1291,32 @@ fn a_full_card_loses_nothing() {
         assert_eq!(look.view.len(), written().len() + usize::from(kept), "{name}");
         run(files.delete("fill 0")).unwrap();
         run(save(&mut files, "fill again", &bytes)).unwrap();
+    }
+}
+
+#[test]
+fn a_reserved_file_is_in_one_piece_or_is_not_there() {
+    for (name, image) in cards().filter(|(name, _)| *name != "fat32") {
+        let (ram, mut files) = mounted(image);
+        let bytes = text(30, 200_000);
+        let mut kept = 0;
+        while run(save(&mut files, &format!("fill {kept}"), &bytes)).is_ok() {
+            kept += 1;
+        }
+        for number in (0..kept - 1).step_by(2) {
+            run(files.delete(&format!("fill {number}"))).unwrap();
+        }
+        let before = seen(&mut files);
+        let free = run(files.space()).unwrap().free;
+        assert!(free > 300_000, "{name}: {free}");
+        assert_eq!(run(files.reserve("disk.img", 300_000)).err(), Some(Error::Full), "{name}");
+        assert_eq!(apart(&seen(&mut files), &before), "", "{name}");
+
+        run(files.reserve("disk.img", 150_001)).unwrap();
+        run(files.rest()).unwrap();
+        let look = clean(&ram, name);
+        assert!(look.view["/disk.img"] == Some(vec![0; 150_001]), "{name}");
+        assert_eq!(look.pieces["/disk.img"], 1, "{name}");
     }
 }
 
