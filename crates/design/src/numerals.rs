@@ -2,7 +2,12 @@
 
 //! Large digits, for the one number a screen is about.
 
-use crate::{Drawing, canvas::Canvas, drawing, frame::Fit};
+use crate::{
+    Drawing,
+    canvas::{Area, Canvas},
+    drawing,
+    frame::{Fit, Ink},
+};
 
 pub const NUMERAL_HEIGHT: i32 = 14;
 const GAP: i32 = 2;
@@ -369,6 +374,26 @@ impl Canvas<'_> {
             };
             drawing.dots().for_each(|(column, row)| self.letter_dot(left + column, y + row));
             left += drawing.width() + GAP;
+        }
+    }
+
+    /// The same digits in the same place, hollow: a line around each of them. The lines of two of them are one.
+    pub(crate) fn outline_numerals(&mut self, text: &str, x: i32, y: i32) {
+        self.write_numerals(text, x, y);
+        for ink in [Ink::Dark, Ink::Clear] {
+            let mut left = x;
+            for drawing in text.chars().filter_map(numeral) {
+                for (column, row) in drawing.dots() {
+                    let (x, y) = (left + column, y + row);
+                    if ink == Ink::Dark {
+                        self.fill(Area::new(x - 1, y, 3, 1), ink);
+                        self.fill(Area::new(x, y - 1, 1, 3), ink);
+                    } else {
+                        self.dot(x, y, ink);
+                    }
+                }
+                left += drawing.width() + GAP;
+            }
         }
     }
 }

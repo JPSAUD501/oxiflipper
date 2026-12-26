@@ -23,6 +23,7 @@ pub enum Axis<'a> {
 pub struct Side<'a> {
     words: &'a str,
     does: Does,
+    is_bare: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,28 +37,38 @@ enum Does {
 impl<'a> Side<'a> {
     /// It sends once, however long the key is down: Power, which would turn the thing on and off again.
     pub const fn once(words: &'a str) -> Self {
-        Self { words, does: Does::Sends }
+        Self { words, does: Does::Sends, is_bare: false }
     }
 
     /// It sends again and again while the key is down: an arrow that goes through a menu.
     pub const fn repeated(words: &'a str) -> Self {
-        Self { words, does: Does::Repeats }
+        Self { words, does: Does::Repeats, is_bare: false }
     }
 
     /// It acts for as long as the key is down, and two of them act together: the pointer of a computer, or a key that
     /// the computer itself repeats. The screen gets a [`Touch::Hold`](crate::Touch::Hold) and a
     /// [`Touch::Release`](crate::Touch::Release).
     pub const fn held(words: &'a str) -> Self {
-        Self { words, does: Does::Holds }
+        Self { words, does: Does::Holds, is_bare: false }
     }
 
     /// It only brings up other keys, and sends nothing.
     pub const fn shows(words: &'a str) -> Self {
-        Self { words, does: Does::Shows }
+        Self { words, does: Does::Shows, is_bare: false }
+    }
+
+    /// The arrow says all of it: Up is the up of the remote. The word is only for whoever reads the screen another way.
+    /// When all of them are like this they are around the center, and that is large.
+    pub const fn bare(self) -> Self {
+        Self { is_bare: true, ..self }
     }
 
     pub const fn words(&self) -> &'a str {
         self.words
+    }
+
+    const fn shown(&self) -> &'a str {
+        if self.is_bare { "" } else { self.words }
     }
 
     /// Whether the key sends, and does not only bring up other keys.
@@ -102,7 +113,11 @@ impl Pad<'_> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let (width, height) = (canvas.width(), canvas.height());
         let (x, y) = (width / 2, height / 2);
-        let button = canvas.area().center((Weight::Regular.width(self.center.label) + 9).max(15), 15);
+        let is_bare = self.is_bare();
+        let button = match is_bare {
+            true => canvas.area().center((Weight::Bold.width(self.center.label) + 9).max(33), 21),
+            false => canvas.area().center((Weight::Regular.width(self.center.label) + 9).max(15), 15),
+        };
 
         for name in [self.vertical, self.horizontal].into_iter().flat_map(Axis::names).flatten() {
             canvas.need_words(name);
@@ -119,11 +134,18 @@ impl Pad<'_> {
                 _ => None,
             };
             if let Some(side) = side {
-                canvas.draw_arrow(key, x, y, side.sends(words));
+                canvas.draw_arrow(key, x, y, side.sends(if side.is_bare { side.words } else { words }));
+                if side.is_bare && self.pressed == Some(key) {
+                    canvas.select(match key {
+                        Key::Up | Key::Down => Area::new(x - 3, y - 2, 11, 7),
+                        _ => Area::new(x - 2, y - 3, 7, 11),
+                    });
+                }
             }
         };
-        arrow(canvas, Key::Up, x - 2, 1, &words.0);
-        arrow(canvas, Key::Down, x - 2, height - 4, &words.1);
+        let (top, bottom) = if is_bare { (button.y - 8, button.bottom() + 5) } else { (1, height - 4) };
+        arrow(canvas, Key::Up, x - 2, top, &words.0);
+        arrow(canvas, Key::Down, x - 2, bottom, &words.1);
 
         // How much there is for words beside the center, in landscape. With a name over its arrow, both are in the
         // middle.
@@ -140,8 +162,9 @@ impl Pad<'_> {
             }
             _ => (side_y, side_y),
         };
-        arrow(canvas, Key::Left, 2, left_y - 2, &aside.0);
-        arrow(canvas, Key::Right, width - 5, right_y - 2, &aside.1);
+        let (left_x, right_x) = if is_bare { (button.x - 8, button.right() + 5) } else { (2, width - 5) };
+        arrow(canvas, Key::Left, left_x, left_y - 2, &aside.0);
+        arrow(canvas, Key::Right, right_x, right_y - 2, &aside.1);
 
         let across = canvas.area().inset(EDGE, 0);
         let (up, down) = match (self.vertical, words) {
@@ -218,8 +241,9 @@ impl Pad<'_> {
     /// Last, because everything else decides whether OK may send. Until it may, how much of the name went by is there.
     fn draw_center(&self, canvas: &mut Canvas<'_>, button: Area) {
         canvas.outline(button);
-        let (x, y) = (canvas.width() / 2, button.y + 5);
-        canvas.write(self.center.label, x, y, Align::Center, Weight::Regular);
+        let (x, y) = (canvas.width() / 2, button.y + (button.height - 5) / 2);
+        let weight = if self.is_bare() { Weight::Bold } else { Weight::Regular };
+        canvas.write(self.center.label, x, y, Align::Center, weight);
         // It has no mark to say so.
         if self.center.is_held() || self.center.commits {
             canvas.worsen(Fit::Broken);
@@ -263,8 +287,17 @@ impl Pad<'_> {
         }
     }
 
+    /// Whether no key has a word of its own.
+    fn is_bare(&self) -> bool {
+        let sides = || [self.vertical, self.horizontal].into_iter().flat_map(Axis::sides).flatten();
+        sides().next().is_some() && sides().all(|side| side.is_bare)
+    }
+
     /// In the middle of the height of its place, on as many lines as it takes.
     fn label(&self, canvas: &mut Canvas<'_>, key: Key, words: &str, area: Area, align: Align) {
+        if words.is_empty() {
+            return;
+        }
         let lines = || wrap(words, area.width, Weight::Regular);
         let widest = lines().map(|line| Weight::Regular.width(line)).max().unwrap_or(0);
         let tall = tall(words, area.width);
@@ -286,7 +319,15 @@ impl<'a> Axis<'a> {
     fn names(self) -> [Option<&'a str>; 2] {
         match self {
             Self::Adjust(name) => [Some(name), None],
-            Self::Pair(one, other) => [one, other].map(|side| side.map(|side| side.words)),
+            Self::Pair(..) => self.sides().map(|side| side.map(|side| side.words)),
+        }
+    }
+
+    /// More and less always say what of.
+    fn sides(self) -> [Option<Side<'a>>; 2] {
+        match self {
+            Self::Adjust(name) => [Some(Side::repeated(name)); 2],
+            Self::Pair(one, other) => [one, other],
         }
     }
 
@@ -298,7 +339,7 @@ impl<'a> Axis<'a> {
                 if is_vertical { (more, less) } else { (less, more) }
             }
             Self::Pair(one, other) => {
-                let [one, other] = [one, other].map(|side| side.map_or("", |side| side.words));
+                let [one, other] = [one, other].map(|side| side.map_or("", |side| side.shown()));
                 (Line::from_format(format_args!("{one}")), Line::from_format(format_args!("{other}")))
             }
         }

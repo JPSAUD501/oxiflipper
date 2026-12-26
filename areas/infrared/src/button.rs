@@ -232,15 +232,6 @@ impl Button {
         }
     }
 
-    /// Whether it turns an air conditioner on or off. None when nobody can say.
-    pub const fn turns_on(self) -> Option<bool> {
-        match self {
-            Self::Off | Self::TurnOff => Some(false),
-            Self::TurnOn | Self::Coldest | Self::Cool | Self::Hottest | Self::Heat | Self::Dry => Some(true),
-            _ => None,
-        }
-    }
-
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|button| button.names().iter().any(|own| own.eq_ignore_ascii_case(name)))
     }

@@ -74,7 +74,7 @@ pub enum Screen {
     /// Of an air conditioner: the climate that was sent last, or would be the first.
     Climate {
         at: usize,
-        pressed: Option<Key>,
+        pressed: Option<Pressed>,
     },
     Details {
         scroll: Scroll,

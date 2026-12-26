@@ -42,6 +42,11 @@ pub(crate) trait Scenes {
     fn arrow(area: &mut Infrared, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step;
     fn ok(area: &mut Infrared, around: &mut Around<'_, '_, Options>) -> Step;
 
+    /// OK was held, where that is a key of its own.
+    fn held(area: &mut Infrared, around: &mut Around<'_, '_, Options>) -> Step {
+        Self::ok(area, around)
+    }
+
     /// What a key does on the keyboard. A part without one says nothing here, and has none of its code.
     fn types(_: &mut Infrared, _: Touch, _: bool, _: &Around<'_, '_, Options>) -> Option<Step> {
         None
@@ -234,6 +239,8 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
             step
         } else if touch == Touch::Press(Key::Back) {
             area.back()
+        } else if is_ok && touch == Touch::Hold(Key::Ok) {
+            S::held(area, around)
         } else if is_ok {
             S::ok(area, around)
         } else {

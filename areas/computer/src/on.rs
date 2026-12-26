@@ -301,6 +301,7 @@ impl On {
                     number: number.as_str(),
                     facts: &[Fact::new(sight.say(crate::A_SECOND), ""), Fact { sideways: true, ..button }],
                     state: sight.say(state),
+                    is_off: false,
                     sends: *is_on,
                     pressed: *pressed,
                 };

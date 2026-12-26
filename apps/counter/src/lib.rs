@@ -68,7 +68,14 @@ impl App for Counter {
         let number = Line::from_format(format_args!("{}", self.count));
         let vibrates = if self.vibrates { words.on } else { words.off };
         let facts = [Fact { sideways: true, ..Fact::new(words.vibrate, vibrates) }];
-        let value = Value { number: number.as_str(), facts: &facts, state: "", sends: false, pressed: self.pressed };
+        let value = Value {
+            number: number.as_str(),
+            facts: &facts,
+            state: "",
+            is_off: false,
+            sends: false,
+            pressed: self.pressed,
+        };
         let action = (self.count != 0).then_some(Action::hold(words.zero));
         show(&View { action, ..View::new(words.title, Content::Value(value)) });
     }

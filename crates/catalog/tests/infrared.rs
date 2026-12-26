@@ -669,12 +669,30 @@ fn an_air_conditioner_is_a_number_that_goes_up_and_down() {
     port.wait(3000);
     assert!(port.device.screen() == "infrared.remote.air" && port.read().contains("64°"), "{}", port.read());
     port.press(&[Key::Up]);
-    assert!(port.read().contains("73°") && port.read().contains("Sent: on"), "{}", port.read());
-    // The first thing that is there to choose is how to turn it off.
-    port.press(&[Key::Ok, Key::Ok, Key::Back]);
+    assert!(port.read().contains("73°") && port.read().contains("Sent"), "{}", port.read());
+    // It is turned off once, however long OK is down.
+    port.press_for(Key::Ok, 5000);
     assert!(port.read().contains("73°") && port.read().contains("Sent: off"), "{}", port.read());
     port.press(&[Key::Right]);
     assert_eq!(port.messages(), [0x17, 0x01, 0x27].map(nec));
+}
+
+/// A lamp has both on its arrows already.
+#[test]
+fn a_held_ok_turns_off_what_no_arrow_does() {
+    for (names, sent) in
+        [(["Vol_up", "Power"], Some(1)), (["Vol_up", "Off"], Some(1)), (["Power_on", "Power_off"], None)]
+    {
+        let mut port = Port::new();
+        let one = |(at, name): (usize, &str)| {
+            format!("#\nname: {name}\ntype: parsed\nprotocol: NEC\naddress: 04 00 00 00\ncommand: 0{at} 00 00 00\n")
+        };
+        let all: String = names.into_iter().enumerate().map(one).collect();
+        port.world.put(ON_CARD, &format!("Filetype: IR signals file\nVersion: 1\n{all}"));
+        open(&mut port);
+        port.press_for(Key::Ok, 3000);
+        assert_eq!(port.messages(), sent.map(nec).into_iter().collect::<Vec<_>>(), "{names:?}");
+    }
 }
 
 /// Power is one press away for whoever turned the TV on before.

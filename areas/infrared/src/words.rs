@@ -83,8 +83,8 @@ pub const LEARN_FIRST: Both = Both("Learn the first one", "Aprenda o primeiro");
 pub const LEARN: Both = Both("Learn", "Aprender");
 
 pub const MODE: Both = Both("Mode", "Modo");
-pub const SENT_ON: Both = Both("Sent: on", "Enviado: ligar");
-pub const SENT_OFF: Both = Both("Sent: off", "Enviado: desl.");
+pub const PRESS_AN_ARROW: Both = Both("Press an arrow", "Aperte uma seta");
+pub const SENT_OFF: Both = Both("Sent: off", "Enviado: desligar");
 /// The keys of the pad that a remote opens on.
 pub const OPENS_ON: Both = Both("Opens on", "Abre em");
 

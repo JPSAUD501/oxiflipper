@@ -254,10 +254,10 @@ impl Drawing<'_> {
                 ];
                 let state = match self.flows.air {
                     Air::Nothing => "",
-                    Air::On => self.say("Sent: on", "Enviado: ligar"),
-                    Air::Off => self.say("Sent: off", "Enviado: desl."),
+                    Air::On => self.say("Sent", "Enviado"),
+                    Air::Off => self.say("Sent: off", "Enviado: desligar"),
                 };
-                let value = Value { number: number.as_str(), facts: &facts, state, sends: true, pressed: *pressed };
+                let value = Value { number: number.as_str(), facts: &facts, state, is_off: matches!(self.flows.air, Air::Off), sends: true, pressed: *pressed };
                 View { action: keep(self.say("More", "Mais")), ..named(self.name(About::Thing(*thing)).as_str(), Content::Value(value)) }
                     .show(to);
             }

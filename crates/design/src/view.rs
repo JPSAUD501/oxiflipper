@@ -42,9 +42,9 @@ pub struct View<'a> {
     pub right: Option<Action<'a>>,
     /// The same for Left, on a [`Content::Message`] alone: the first of the three answers that a script gives.
     pub left: Option<Action<'a>>,
-    /// What OK does when it is held, beside what a press of it does. On a [`Content::Pad`], where the arrows have
-    /// something else to do: "Buttons" of the pointer of a computer. In a list each row has its own: see
-    /// [`Row::held`](crate::Row::held).
+    /// What OK does when it is held, beside what a press of it does. On a [`Content::Pad`] or a [`Content::Value`],
+    /// where the arrows have something else to do: "Power" of a remote, or "Buttons" of the pointer of a computer. In a
+    /// list each row has its own: see [`Row::held`](crate::Row::held).
     pub held: Option<Action<'a>>,
 }
 
@@ -148,7 +148,7 @@ impl<'a> View<'a> {
             canvas.worsen(Fit::Broken);
         }
         if self.left.is_some() && !matches!(content, Content::Message(_))
-            || self.held.is_some() && !matches!(content, Content::Pad(_))
+            || self.held.is_some() && !matches!(content, Content::Pad(_) | Content::Value(_))
         {
             canvas.worsen(Fit::Broken);
         }
@@ -171,7 +171,7 @@ impl<'a> View<'a> {
                     Pad::draw_held(part, held);
                 }
             }
-            Content::Value(value) => value.draw(part),
+            Content::Value(value) => value.draw(part, self.held.is_some()),
             Content::Dial(dialing) => dialing.draw(part),
             Content::Details(details) => details.draw(part, is_target),
             Content::Page(page) => page.draw(part, is_target),
@@ -195,7 +195,8 @@ impl<'a> View<'a> {
     /// Gives the foot of this screen to whoever draws it.
     fn foot(&self, content: &Content<'_>, portrait: bool, show: &mut dyn FnMut(Foot<'_>)) {
         let state = match content {
-            Content::Value(value) => value.state,
+            // In portrait it is under the number, and beside it when OK takes all of the foot.
+            Content::Value(value) if !portrait && self.held.is_none() => value.state,
             Content::Dial(dialing) => dialing.note,
             Content::Page(page) => page.state,
             _ => "",
@@ -215,7 +216,7 @@ impl<'a> View<'a> {
                 None => show(None, None),
             },
             // A pad has it in its corner when the display lies down.
-            None => show(self.action, self.held.filter(|_| portrait)),
+            None => show(self.action, self.held.filter(|_| portrait || !matches!(content, Content::Pad(_)))),
         }
     }
 
@@ -452,7 +453,14 @@ mod tests {
                 View::new(title, Content::Question(question)).draw(canvas);
             }),
             ("value", 4, |canvas, [title, number, name, value]| {
-                let value = Value { number, facts: &[Fact::new(name, value)], state: "", sends: false, pressed: None };
+                let value = Value {
+                    number,
+                    facts: &[Fact::new(name, value)],
+                    state: "",
+                    is_off: false,
+                    sends: false,
+                    pressed: None,
+                };
                 view(title, Content::Value(value)).draw(canvas);
             }),
             ("dial", 3, |canvas, [title, number, unit, _]| {
@@ -505,7 +513,7 @@ mod tests {
     fn an_arrow_says_which_remote_it_is_for() {
         fn draw(title: Label<'_>, turn: Turn) -> Frame {
             let facts = [Fact { sideways: true, ..Fact::new("Vento", "Forte") }];
-            let value = Value { number: "23°", facts: &facts, state: "", sends: true, pressed: None };
+            let value = Value { number: "23°", facts: &facts, state: "", is_off: false, sends: true, pressed: None };
             let mut frame = Frame::new();
             let action = Some(Action::press("Mais"));
             let canvas = &mut Canvas::new(&mut frame, turn, Moment::default());
@@ -518,7 +526,7 @@ mod tests {
             assert!(one.is_some() && other.is_some() && one != other, "{turn:?}");
             let number = |number, fact| {
                 let facts = [Fact::new(fact, "1 h")];
-                let value = Value { number, facts: &facts, state: "", sends: true, pressed: None };
+                let value = Value { number, facts: &facts, state: "", is_off: false, sends: true, pressed: None };
                 let mut frame = Frame::new();
                 let action = Some(Action::press("Enviar").sends());
                 let canvas = &mut Canvas::new(&mut frame, turn, Moment::default());
@@ -646,8 +654,14 @@ mod tests {
                     let value = VALUES[pick / VALUES.len().pow(at as u32) % VALUES.len()];
                     Fact { sideways: at == sideways, ..Fact::new(names[at], value) }
                 });
-                let value =
-                    Value { number: "23°", facts: &facts[..count], state: "Enviado", sends: true, pressed: None };
+                let value = Value {
+                    number: "23°",
+                    facts: &facts[..count],
+                    state: "Enviado",
+                    is_off: false,
+                    sends: true,
+                    pressed: None,
+                };
                 let action = Some(Action::press("Mais"));
                 let mut frame = Frame::new();
                 let canvas = &mut Canvas::new(&mut frame, turn, Moment::default());
@@ -667,7 +681,8 @@ mod tests {
                 Fact { sideways: true, ..Fact::new("Ventilação", value) },
                 Fact::new("Aletas", "Para cima e para baixo"),
             ];
-            let value = Value { number: "23°", facts: &facts, state: "Enviado", sends: true, pressed: None };
+            let value =
+                Value { number: "23°", facts: &facts, state: "Enviado", is_off: false, sends: true, pressed: None };
             let mut frame = Frame::new();
             let action = Some(Action::press("Mais"));
             let canvas = &mut Canvas::new(&mut frame, turn, Moment::default());
@@ -789,7 +804,14 @@ mod tests {
     fn a_held_action_is_there_whatever_the_name_is() {
         let message = |heading, body, progress| Message { picture: Picture::Icon(Icon::Card), heading, body, progress };
         let facts = [Fact::new("Modo", "Frio"), Fact { sideways: true, ..Fact::new("Vento", "Forte") }];
-        let value = Value { number: "23°", facts: &facts, state: "Enviado: desligar", sends: true, pressed: None };
+        let value = Value {
+            number: "23°",
+            facts: &facts,
+            state: "Enviado: desligar",
+            is_off: false,
+            sends: true,
+            pressed: None,
+        };
         let (dial, scroll) = (Dial::new("433.920"), Scroll::default());
         let contents = [
             Content::Invite(message("Segure OK", "Encoste o cartão e segure até o fim", None)),

@@ -165,6 +165,21 @@ impl Infrared {
         }
     }
 
+    /// What a held OK sends: how to turn it off, which is what most people take a remote for. A lamp has that on an
+    /// arrow, and so do the other pages of a pad.
+    pub fn turns_off(&self) -> Option<(Button, usize)> {
+        let all = match &self.screen {
+            Screen::Climate { .. } => [Button::Off, Button::TurnOff, Button::Power],
+            Screen::Pad { layer: Layer::First, .. }
+                if self.keys.first(HORIZONTAL).is_none_or(|[one, _]| one != Button::TurnOff) =>
+            {
+                [Button::Power, Button::Off, Button::TurnOff]
+            }
+            _ => return None,
+        };
+        all.into_iter().find_map(|button| Some((button, self.keys.find(button)?)))
+    }
+
     /// Goes to a screen from before.
     pub fn go(&mut self, goal: Goal) -> Step {
         let nothing = Sent::Nothing;
@@ -606,7 +621,7 @@ impl Infrared {
     fn sends_again(&mut self, key: Key, at: usize) -> Step {
         match &mut self.screen {
             Screen::Pad { pressed, .. } => *pressed = Some(Pressed { key, at, is_held: false }),
-            Screen::Climate { at: now, pressed } => (*now, *pressed) = (at, Some(key)),
+            Screen::Climate { pressed, .. } => *pressed = Some(Pressed { key, at, is_held: false }),
             _ => return Change::Returned.into(),
         }
         self.used.button = Some(at);
@@ -881,10 +896,11 @@ impl Infrared {
         let heading = at.filter(|_| is_broken).map_or(Heading::Words(words.into()), Heading::Damaged);
         // What goes out for as long as OK is down is not begun from here: nobody would hold it.
         let again = match (&self.screen, trouble.reason) {
-            (Screen::Pad { pressed: Some(Pressed { key, at, .. }), .. }, Reason::Late) => {
-                Some(Again::Send { key: *key, at: *at })
-            }
-            (Screen::Climate { at, pressed: Some(key) }, Reason::Late) => Some(Again::Send { key: *key, at: *at }),
+            (
+                Screen::Pad { pressed: Some(Pressed { key, at, .. }), .. }
+                | Screen::Climate { pressed: Some(Pressed { key, at, .. }), .. },
+                Reason::Late,
+            ) => Some(Again::Send { key: *key, at: *at }),
             _ => None,
         };
         self.opened(Screen::Problem { heading, trouble, before, again })
