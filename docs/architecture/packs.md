@@ -18,7 +18,7 @@ What is written here was **read** in Momentum and compared with its own code on 
 /ext/dolphin/                  the original animations, as in Anims
 ```
 
-- **Every part can be missing,** and then ours stays. With a `manifest.txt` the animations are those of the pack alone, and without one the original ones. A folder whose name starts with a dot is not a pack.
+- **Every part can be missing,** and then ours stays. With a `manifest.txt` the animations are those of the pack alone, without one the original ones, and without those [ours](#the-one-that-is-ours). A folder whose name starts with a dot is not a pack.
 - **Packs of the first versions** were in `/ext/dolphin_custom`. Each moves to the new place at the start. One whose name is taken there stays where it is, whole, and is not in the list until a person renames it. This rule is ours. [`move_old`](../../areas/look/src/prepare.rs) does it, and the firmware does not call it yet. Momentum puts the two folders together and gives a number to each file whose name is taken, so nothing asks for it, and what one pack does not have comes from the other.
 - **A picture** (`.bm`) is one byte that says if it is packed, and the dots: a row starts on a byte, and its first dot is the lowest bit. A packed one has a byte that means nothing and its length in two bytes, and then heatshrink with a window of 8 bits and a length of 4. It does not say its own size. An icon has it before the picture, in two numbers of four bytes, and the pictures of an animation have the size in their text file.
 - **The pictures of an animation are `frame_0.bm`, and those of an icon `frame_00.bm`.** Momentum's document has the first for both, and its packer makes the right ones. So a pack made by hand can have the other, and [`Frame`](../../crates/packs/src/folder.rs) can name both.
@@ -57,7 +57,9 @@ Where Momentum's packer goes wrong, ours does not follow:
 - `.PNG` is a picture too.
 - Everything that cannot be read is listed at once. There the first one ends it all.
 
-A firmware with themes in its package needs no other tool: `oxi theme pack THEMES FILES/asset_packs`, and then `cargo bundle --files FILES`.
+## The one that is ours
+
+`cargo bundle --files FILES` packs every theme of [`themes`](../../themes) into the package, beside `FILES`. There is one, `Oxi`, with [our own dolphin](../design/brand.md#the-dolphin-that-moves), and `cargo dolphin` draws it. It is in the list as any other, and it also plays by itself on a card that has no original animations. It never goes to `/ext/dolphin`, because those files belong to the other firmware, which reads them too.
 
 ## What is too large, or damaged
 
@@ -82,11 +84,11 @@ Momentum wants the lines of both text files in one order, and drops the rest of 
 
 ## Which animation plays
 
-An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. Two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
+An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. In Momentum two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. Here the dolphin of the firmware tells both, as said below. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
 
 [`Tally`](../../crates/packs/src/choice.rs) goes through the list twice, adding up and then finding, so the list stays on the card. Each animation comes as often as in Momentum. For the same number of chance it is another one, because Momentum goes through its list from the end.
 
-Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, and that a new card works. The first three stay for as long as they are true, and the last goes by itself. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up.
+Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, that a new card works, and that the battery holds 70 percent or less of what it once did. When no list of animations is on the card, it says that files are missing. A new level stays for as long as it is there to take. What is wrong is said again at each key, and after twelve seconds the dolphin rests, and then sleeps. The battery is said once after each start. That a card works goes by itself. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up.
 
 A person chooses how long an animation stays: as its file says, for ever, or any time up to a day.
 
