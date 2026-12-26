@@ -54,7 +54,7 @@ const PLACES: [Both; NAMES - 1] =
 pub(crate) const TYPE_IT: Both = Both("Type it", "Digitar");
 pub(crate) const NAME: Both = Both("Name", "Nome");
 pub(crate) const SAVING: Both = Both("Saving", "Salvando");
-pub(crate) const SAVED: Both = Both("Saved", "Salvo");
+pub(crate) const SAVED: Both = Both("Saved", "Salva");
 pub(crate) const IN_CARDS: Both = Both("It is in Cards", "Está em Cartões");
 pub(crate) const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 pub(crate) const CHANGED: Both = Both("It changed. Open it again", "Mudou. Abra de novo");
@@ -120,7 +120,7 @@ pub(crate) const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 pub(crate) const DAMAGED: Both = Both("Damaged", "Com defeito");
 pub(crate) const UNKNOWN_TYPE: Both = Both("Unknown type", "Tipo desconhecido");
 const NEWER: Both = Both("Made by a newer version", "De uma versão mais nova");
-const NO_CARD_FILE: Both = Both("Not a card file", "Não é de cartão");
+const NO_KEY_FILE: Both = Both("Not a key file", "Não é de chave");
 pub(crate) const GONE: Both = Both("It was deleted or moved", "Foi apagado ou movido");
 pub(crate) const NOTHING: Both = Both("", "");
 
@@ -301,7 +301,7 @@ pub(crate) fn line_at(at: usize, language: Language) -> Line {
 /// Why a file does not open, in a few words.
 pub(crate) const fn why_broken(wrong: &Wrong) -> Both {
     match wrong.flaw {
-        Flaw::OtherKind => NO_CARD_FILE,
+        Flaw::OtherKind => NO_KEY_FILE,
         // There are two versions, and what the first one cannot have is a defect.
         Flaw::OtherVersion(3..) => NEWER,
         Flaw::Unknown => UNKNOWN_TYPE,

@@ -119,12 +119,7 @@ impl Ibutton {
             Screen::Types { selected, .. } => {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(kind) = Kind::ALL.get(at).copied() else { return };
-                    let family = kind.family().map(|family| w::hex(&[family])).unwrap_or_default();
-                    let row = Row::new(sight.say(kind.words()), Action::press(sight.say(w::CHOOSE))).icon(Icon::Contact);
-                    give(match family.as_str() {
-                        "" => row,
-                        family => row.detail(Detail::Text(family.into())),
-                    });
+                    give(Row::new(sight.say(kind.words()), Action::press(sight.say(w::CHOOSE))));
                 };
                 let list = List { count: Kind::ALL.len(), selected: *selected, row: &row, empty: None };
                 to.view("add", &View::new(sight.say(w::NEW_KEY), Content::List(list)));
