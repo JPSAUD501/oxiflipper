@@ -246,17 +246,19 @@ impl Home {
             give(words, home);
         }
         // The first one brought a picture, and the second one did not.
-        for (words, style) in [("mods-in-list", Style::List), ("mods-in-dsi", Style::Dsi), ("mods-in-ps4", Style::Ps4)] {
+        for (words, style) in [("mods-in-list", Style::List), ("mods-in-dsi", Style::Dsi), ("mods-in-ps4", Style::Ps4)]
+        {
             let mut home = Self::at(Tab::More, 0);
             home.open_menu(style);
             let mods = [("tetris", "Tetris"), ("counter", "Counter")].into_iter().zip([Some(TETRIS), None]);
-            for (index, ((id, name), icon)) in mods.enumerate() {
+            home.rows.put(Entry::new(0, Target::Place(Text::of("files")), true));
+            for (index, ((id, name), icon)) in (1..).zip(mods) {
                 home.rows.put(Entry::new(index, Target::Mod(Text::of(id)), true));
                 home.rows.put_its(index, Its { name: Text::of(name), icon });
             }
-            home.rows.put(Entry::new(2, Target::Place(Text::of("mods")), true));
-            home.rows.is_read(3);
-            home.on_menu = PLACES.len();
+            home.rows.put(Entry::new(3, Target::Place(Text::of("mods")), true));
+            home.rows.is_read(4);
+            home.on_menu = PLACES.len() + 1;
             give(words, home);
         }
     }

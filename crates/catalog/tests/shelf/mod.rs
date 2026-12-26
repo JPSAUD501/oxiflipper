@@ -8,8 +8,8 @@ use std::task::{Context, Poll};
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::mods::{
-    About, Among, Answer, Ask, Dots, Installed, Key, Listed, Right, Rights, Shelf, Trouble, Trust, Which,
-    Wiring, is_for,
+    About, Among, Answer, Ask, Dots, Installed, Key, Listed, Right, Rights, Shelf, Trouble, Trust, Which, Wiring,
+    is_for,
 };
 
 pub struct Item {

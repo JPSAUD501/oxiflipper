@@ -72,9 +72,17 @@ pub(crate) enum Seen<'a> {
     Prompt(&'a Prompt<'a>),
     Lock(&'a Lock<'a>),
     Passcode(&'a Passcode<'a>),
-    Launcher { title: &'a str, launcher: &'a Launcher<'a>, turn: Turn },
+    Launcher {
+        title: &'a str,
+        launcher: &'a Launcher<'a>,
+        turn: Turn,
+    },
     /// A picture with words in it, which nobody could read from the picture.
-    Speaking { view: &'a View<'a>, words: Label<'a>, passes: bool },
+    Speaking {
+        view: &'a View<'a>,
+        words: Label<'a>,
+        passes: bool,
+    },
 }
 
 /// Whoever looks at it.

@@ -78,7 +78,8 @@ pub enum Among<'a> {
 /// card with an end, `subghz/playlist/*.txt`, which are the files in it and in its folders.
 pub fn is_for(files: &str, path: &str) -> bool {
     let (folder, end) = files.split_once('*').unwrap_or(("", files));
-    let (path, folder, end) = (path.strip_prefix("/ext/").unwrap_or(path).as_bytes(), folder.as_bytes(), end.as_bytes());
+    let (path, folder, end) =
+        (path.strip_prefix("/ext/").unwrap_or(path).as_bytes(), folder.as_bytes(), end.as_bytes());
     let has_room = path.len() > folder.len() + end.len() && !end.is_empty();
     has_room
         && path[..folder.len()].eq_ignore_ascii_case(folder)

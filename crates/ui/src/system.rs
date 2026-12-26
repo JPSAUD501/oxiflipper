@@ -401,7 +401,8 @@ impl<R: Registry> System<R> {
         let with = &mut With { options: &mut self.options, device };
         let here = { cards }.find_map(|card| R::Here::open(card.name, to, with)).or_else(|| {
             let To::File(_) = to else { return None };
-            let mut finds = Self::cards().filter(|card| card.finds_who_opens() && (area.is_empty() || card.name == area));
+            let mut finds =
+                Self::cards().filter(|card| card.finds_who_opens() && (area.is_empty() || card.name == area));
             finds.find_map(|card| R::Here::open(card.name, to, with))
         });
         Ok(self.put(room, here.ok_or(ProblemCode::NotFound)?, is_asking))
