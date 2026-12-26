@@ -4,8 +4,9 @@
 //! played again and again. Being a card never writes a blank, so it rests at once when it is stopped.
 
 use oxiflipper_app::Tell;
+use oxiflipper_files::Fault;
 use oxiflipper_ports::{Clock, Coil, Files, Loading, Path, Permit, Stop};
-use oxiflipper_rfid::RawReader;
+use oxiflipper_rfid::{RawError, RawReader};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Error;
 
@@ -99,9 +100,21 @@ async fn validate(path: Path<'_>, files: &mut Files<'_>) -> Result<(), Trouble> 
     let mut bytes = [0; 20];
     let read = files.read(&mut file, 0, &mut bytes).await?;
     for byte in bytes.get(..read).unwrap_or_default() {
-        raw.feed(*byte).map_err(|_| Trouble::Card(Error::Corrupt))?;
+        raw.feed(*byte).map_err(trouble_of)?;
     }
     raw.header().map(drop).ok_or(Trouble::Card(Error::Corrupt))
+}
+
+/// A `.raw` of another kind or version says so plainly, so the person is not told the SD card is at fault for a file
+/// that is simply not a 125 kHz recording. What is truly truncated or malformed stays a card error.
+fn trouble_of(error: RawError) -> Trouble {
+    match error {
+        RawError::OtherKind => Trouble::File(oxiflipper_files::Error { line: 0, fault: Fault::OtherKind }),
+        RawError::OtherVersion(version) => {
+            Trouble::File(oxiflipper_files::Error { line: 0, fault: Fault::OtherVersion(version) })
+        }
+        RawError::TooLong | RawError::Cut | RawError::OutOfRange => Trouble::Card(Error::Corrupt),
+    }
 }
 
 /// Loads the whole recording once, reading it from the SD card as it goes, and stops between flushes when the time is up.
