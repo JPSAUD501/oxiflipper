@@ -10,13 +10,27 @@ use oxiflipper_rescue::{Crc, PAGE};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Damaged;
 
-/// The memory that an update needs, about 50 KB. There is one, and it is made to live in a `static`.
+/// The memory to unpack an archive, about 45 KB. There is one, and it is made to live in a `static`.
 pub struct Workspace {
-    /// What was unpacked last. Both formats copy from it, and gzip up to 32 KB back.
-    pub(crate) window: [u8; WINDOW],
+    /// What was unpacked last. Both formats copy from it, and gzip up to 32 KB back. Between two archives it is a
+    /// [`Desk`].
+    window: [[u8; PAGE]; WINDOW / PAGE],
     inflate: Inflate,
-    pub(crate) input: [u8; INPUT],
-    pub(crate) page: [u8; PAGE],
+    input: [u8; INPUT],
+}
+
+/// The memory to read, check and copy whatever is not packed.
+pub struct Desk<'r> {
+    pub(crate) input: &'r mut [u8; PAGE],
+    pub(crate) page: &'r mut [u8; PAGE],
+}
+
+impl<'r> Desk<'r> {
+    pub const ROOM: [[u8; PAGE]; 2] = [[0; PAGE]; 2];
+
+    pub const fn new([input, page]: &'r mut [[u8; PAGE]; 2]) -> Self {
+        Self { input, page }
+    }
 }
 
 /// All of a [`Workspace`] is zeros before it is used, so the updater does not have to bring it along.
@@ -27,8 +41,8 @@ enum Inflate {
     Now(DecompressorOxide),
 }
 
-pub(crate) const WINDOW: usize = 32 * 1024;
-const INPUT: usize = 4096;
+const WINDOW: usize = 32 * 1024;
+const INPUT: usize = 2048;
 /// The most that comes out at once, so that a file is written while the next bytes come.
 const AT_ONCE: usize = 8 * 1024;
 
@@ -40,7 +54,7 @@ impl Default for Workspace {
 
 impl Workspace {
     pub const fn new() -> Self {
-        Self { window: [0; WINDOW], inflate: Inflate::Later, input: [0; INPUT], page: [0; PAGE] }
+        Self { window: [[0; PAGE]; WINDOW / PAGE], inflate: Inflate::Later, input: [0; INPUT] }
     }
 }
 
@@ -124,7 +138,7 @@ impl Unpacker {
     pub(crate) fn next<'w>(
         &mut self,
         input: &mut &[u8],
-        window: &'w mut [u8; WINDOW],
+        window: &'w mut [u8],
         inflate: &mut DecompressorOxide,
     ) -> Result<&'w [u8], Damaged> {
         let at = self.at;
@@ -157,11 +171,17 @@ impl Unpacker {
 impl Workspace {
     /// The next bytes that an archive has for these.
     pub fn unpack<'w>(&'w mut self, unpacker: &mut Unpacker, input: &mut &[u8]) -> Result<&'w [u8], Damaged> {
-        unpacker.next(input, &mut self.window, self.inflate.get())
+        unpacker.next(input, self.window.as_flattened_mut(), self.inflate.get())
     }
 
-    pub(crate) fn parts(&mut self) -> (&mut [u8; INPUT], &mut [u8; WINDOW], &mut DecompressorOxide) {
-        (&mut self.input, &mut self.window, self.inflate.get())
+    pub(crate) fn parts(&mut self) -> (&mut [u8; INPUT], &mut [u8], &mut DecompressorOxide) {
+        (&mut self.input, self.window.as_flattened_mut(), self.inflate.get())
+    }
+
+    /// For what comes before an archive is unpacked, or after it.
+    pub const fn desk(&mut self) -> Desk<'_> {
+        let [input, page, ..] = &mut self.window;
+        Desk { input, page }
     }
 
     /// Without this it is done when the first archive comes, and takes 10 KB of the stack while there is less left.
@@ -188,7 +208,7 @@ impl Gzip {
     fn next(
         &mut self,
         input: &mut &[u8],
-        window: &mut [u8; WINDOW],
+        window: &mut [u8],
         at: usize,
         inflate: &mut DecompressorOxide,
     ) -> Result<usize, Damaged> {
@@ -261,7 +281,7 @@ impl Gzip {
 }
 
 impl Heatshrink {
-    fn next(&mut self, input: &mut &[u8], window: &mut [u8; WINDOW], at: usize) -> Result<usize, Damaged> {
+    fn next(&mut self, input: &mut &[u8], window: &mut [u8], at: usize) -> Result<usize, Damaged> {
         while self.count < self.head.len() {
             let Some((byte, rest)) = input.split_first() else { return Ok(0) };
             *input = rest;

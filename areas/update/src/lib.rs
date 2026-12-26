@@ -28,7 +28,7 @@ mod words;
 mod work;
 
 use doing::MOST_CHANGED;
-pub use doing::{Asker, Ports, work};
+pub use doing::{Asker, Ports, install, look, put_back, work};
 pub use packages::{Package, Packages, Place, Radios, Version};
 pub use work::{Asked, Found, Last, Outcome, Work};
 

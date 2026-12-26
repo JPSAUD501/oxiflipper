@@ -32,7 +32,7 @@ pub use find::{find_updater, on_card};
 pub use flash::{Flash, NotWritten, PAGE, PIECES, Page, Piece, Torn, Vectors};
 pub use journal::{Journal, Path, State};
 pub use package::{Options, Package, PackageReader, Radio, Unread};
-pub use program::Program;
+pub use program::{Marked, Program};
 pub use text::Text;
 pub use wait::finish;
 

@@ -5,7 +5,7 @@
 use oxiflipper_rescue::{Crc, PAGE, Page};
 use oxiflipper_storage::File;
 
-use crate::{Files, Reason, Workspace};
+use crate::{Files, Reason};
 
 /// Where each page of a firmware is in its file. Only [`Image::read`] makes one, after it read all of the file, so every
 /// page in it is one that may be written.
@@ -49,7 +49,7 @@ impl Image {
         files: &mut F,
         file: &mut File,
         end: u8,
-        work: &mut Workspace,
+        room: &mut [u8],
     ) -> Result<Self, Reason> {
         let size = u32::try_from(file.size()).map_err(|_| Reason::NotWhole)?;
         let last = size.checked_sub(SUFFIX as u32).filter(|last| *last >= PREFIX as u32).ok_or(Reason::NotWhole)?;
@@ -91,11 +91,11 @@ impl Image {
         let mut sum = Crc::new();
         let mut at = 0;
         while at < size {
-            let count = files.read(file, at.into(), &mut work.input).await.map_err(Reason::reading)?;
+            let count = files.read(file, at.into(), room).await.map_err(Reason::reading)?;
             if count == 0 {
                 return Err(Reason::CardRead);
             }
-            sum.add(&work.input[..count]);
+            sum.add(&room[..count]);
             at += count as u32;
         }
         if sum.sum() == u32::MAX { Ok(image) } else { Err(Reason::Damaged) }

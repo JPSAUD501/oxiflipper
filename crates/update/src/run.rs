@@ -9,7 +9,8 @@ use oxiflipper_rescue::{
 use oxiflipper_storage::{Blocks, Error, Place, Storage};
 
 use crate::{
-    BACKUP, Checked, Device, Install, Part, Problem, Reason, Step, Way, Workspace, check, put_files, save_settings,
+    BACKUP, Checked, Device, Install, Part, Problem, Reason, Step, Way, Workspace, check, check_files, put_files,
+    save_settings,
     settings::{append, remove},
     write,
 };
@@ -60,7 +61,7 @@ pub fn run<B: Blocks, F: Flash>(
     // The update does not fail because nobody can be told how it went.
     let (name, folder) =
         package.as_ref().map_or(("", ""), |checked: &Checked| (&*checked.package.info, &*checked.folder));
-    _ = remember(files, name, folder, &end, thrown, &mut work.input);
+    _ = remember(files, name, folder, &end, thrown, work.desk().input);
     _ = finish(files.unmount());
     end
 }
@@ -101,15 +102,15 @@ fn install<B: Blocks, F: Flash>(
                 return Err(saving(Reason::NoRoom(missing.div_ceil(1024) as u32)));
             }
         }
-        leave_a_copy(files, myself, work).map_err(saving)?;
-        save(files, &checked.path(BACKUP).map_err(saving)?, work).map_err(saving)?;
+        leave_a_copy(files, myself, work.desk().input).map_err(saving)?;
+        save(files, &checked.path(BACKUP).map_err(saving)?, work.desk().input).map_err(saving)?;
         if !checked.is_ours {
             let pointer = Path::of(&["/ext/", &path]).ok_or(saving(Reason::CardWrite))?;
             store(files, POINTER, pointer.as_bytes()).map_err(saving)?;
         }
         if let Some(image) = &checked.image {
             let order = Install::new(way, path, image.end());
-            write(files, checked, flash, journal, order, work, tell)?;
+            write(files, checked, flash, journal, order, work.desk().page, tell)?;
         }
     }
     if !checked.is_ours {
@@ -212,8 +213,8 @@ fn put<B: Blocks>(
 }
 
 #[inline(never)]
-fn save<B: Blocks>(files: &mut Storage<B>, to: &str, work: &mut Workspace) -> Result<u64, Reason> {
-    finish(pin!(save_settings(files, to, |_| false, work)))
+fn save<B: Blocks>(files: &mut Storage<B>, to: &str, room: &mut [u8]) -> Result<u64, Reason> {
+    finish(pin!(save_settings(files, to, |_| false, room)))
 }
 
 /// Whether the package has a firmware of ours.
@@ -226,7 +227,8 @@ fn look<B: Blocks>(
     package: &mut Option<Checked>,
 ) -> Result<bool, Problem> {
     *package = None;
-    let checked = package.insert(finish(pin!(check(files, path, device, work)))?);
+    let checked = package.insert(finish(pin!(check(files, path, device, &mut work.desk())))?);
+    finish(pin!(check_files(files, checked, work)))?;
     Ok(checked.is_ours && checked.image.is_some())
 }
 
@@ -238,15 +240,15 @@ fn pointer<B: Blocks>(files: &mut Storage<B>) -> Option<Path> {
     Path::of(&[on_card(str::from_utf8(&text[..count]).ok()?.trim_end())?])
 }
 
-fn leave_a_copy<B: Blocks>(files: &mut Storage<B>, myself: &[u8], work: &mut Workspace) -> Result<(), Reason> {
+fn leave_a_copy<B: Blocks>(files: &mut Storage<B>, myself: &[u8], room: &mut [u8]) -> Result<(), Reason> {
     if let Ok(mut file) = finish(files.open(SPARE))
         && file.size() == myself.len() as u64
     {
         let mut is_same = true;
-        for (at, part) in myself.chunks(work.input.len()).enumerate() {
-            let from = (at * work.input.len()) as u64;
-            let count = finish(files.read(&mut file, from, &mut work.input)).map_err(Reason::reading)?;
-            is_same &= work.input[..count] == *part;
+        for (at, part) in myself.chunks(room.len()).enumerate() {
+            let from = (at * room.len()) as u64;
+            let count = finish(files.read(&mut file, from, room)).map_err(Reason::reading)?;
+            is_same &= room[..count] == *part;
         }
         if is_same {
             return Ok(());

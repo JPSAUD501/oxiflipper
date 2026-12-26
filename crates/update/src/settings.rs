@@ -18,12 +18,12 @@ const ONCE_WITHOUT_A_DOT: [&str; 6] =
     [".bt.settings", ".bt.keys", ".desktop.settings", ".notification.settings", ".slideshow", ".dolphin.state"];
 
 /// Writes the settings to an archive that Momentum takes back, and gives its size. What `leave_out` says yes to is not
-/// in it. The file is there whole or not at all.
+/// in it. The file is there whole or not at all. Each file goes through `room`.
 pub async fn save_settings<F: Files>(
     files: &mut F,
     to: &str,
     leave_out: impl Fn(&str) -> bool,
-    work: &mut Workspace,
+    room: &mut [u8],
 ) -> Result<u64, Reason> {
     const NEW: &str = ".new";
     let new = Path::of(&[to, NEW]).ok_or(Reason::CardWrite)?;
@@ -56,11 +56,11 @@ pub async fn save_settings<F: Files>(
         let mut file = files.open(&path).await.map_err(Reason::reading)?;
         let mut from = 0;
         while from < info.size {
-            let count = files.read(&mut file, from, &mut work.input).await.map_err(Reason::reading)?;
+            let count = files.read(&mut file, from, room).await.map_err(Reason::reading)?;
             if count == 0 {
                 return Err(Reason::CardRead);
             }
-            append(files, &mut copy, &mut at, &work.input[..count]).await?;
+            append(files, &mut copy, &mut at, &room[..count]).await?;
             from += count as u64;
         }
         let filling = (info.size.next_multiple_of(BLOCK as u64) - info.size) as usize;

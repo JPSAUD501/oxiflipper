@@ -39,7 +39,7 @@ pub async fn put_files<F: Files>(
     let mut lines = Lines::open(files, &new_list).await.map_err(unpacking)?;
     while let Some(line) = lines.next(files).await.map_err(unpacking)? {
         if let Line::File { sum, size, name } = line {
-            let there = sum_of(files, &staged(name).map_err(unpacking)?, work).await.map_err(unpacking)?;
+            let there = sum_of(files, &staged(name).map_err(unpacking)?, work.desk().input).await.map_err(unpacking)?;
             if there != Some((sum, size)) {
                 return Err(unpacking(Reason::Damaged));
             }
@@ -56,7 +56,9 @@ pub async fn put_files<F: Files>(
     if let Some(mut lines) = old {
         while let Some(line) = lines.next(files).await.map_err(cleaning)? {
             match line {
-                Line::File { sum, name, .. } => kept += clean(files, name, sum, work).await.map_err(cleaning)?,
+                Line::File { sum, name, .. } => {
+                    kept += clean(files, name, sum, work.desk().input).await.map_err(cleaning)?
+                }
                 Line::Folder(name) => delete_empty(files, name).await.map_err(cleaning)?,
                 Line::Version(_) | Line::Time(_) => {}
             }
@@ -72,7 +74,7 @@ pub async fn put_files<F: Files>(
                 make_folder(files, name).await.map_err(unpacking)?;
             }
             Line::File { sum, name, .. } => {
-                match sum_of(files, name, work).await.map_err(unpacking)? {
+                match sum_of(files, name, work.desk().input).await.map_err(unpacking)? {
                     Some((there, _)) if there == sum => continue,
                     // The person had a file there, and no list ever said that it was ours.
                     Some(_) => {
@@ -121,7 +123,7 @@ pub async fn repair_files<F: Files>(
     let mut lines = Lines::open(files, LIST).await.map_err(failed)?;
     while let Some(line) = lines.next(files).await.map_err(failed)? {
         let Line::File { sum, name, .. } = line else { continue };
-        if sum_of(files, name, work).await.map_err(failed)?.is_none_or(|(there, _)| there == sum) {
+        if sum_of(files, name, work.desk().input).await.map_err(failed)?.is_none_or(|(there, _)| there == sum) {
             continue;
         }
         changed(name);
@@ -198,9 +200,9 @@ fn staged(name: &str) -> Result<Path, Reason> {
 
 /// Takes away a file of the version before. One that the new version has too stays until its turn, as it can be the same.
 /// Gives how many went to the trash.
-async fn clean<F: Files>(files: &mut F, name: &str, old: [u8; 16], work: &mut Workspace) -> Result<u32, Reason> {
-    let Some((there, _)) = sum_of(files, name, work).await? else { return Ok(0) };
-    let new = sum_of(files, &staged(name)?, work).await?.map(|(sum, _)| sum);
+async fn clean<F: Files>(files: &mut F, name: &str, old: [u8; 16], room: &mut [u8]) -> Result<u32, Reason> {
+    let Some((there, _)) = sum_of(files, name, room).await? else { return Ok(0) };
+    let new = sum_of(files, &staged(name)?, room).await?.map(|(sum, _)| sum);
     if new == Some(there) {
         return Ok(0);
     }
@@ -220,7 +222,7 @@ async fn throw_away<F: Files>(files: &mut F, name: &str) -> Result<(), Reason> {
 }
 
 /// The sum and the size of a file. None when there is none.
-async fn sum_of<F: Files>(files: &mut F, path: &str, work: &mut Workspace) -> Result<Option<([u8; 16], u64)>, Reason> {
+async fn sum_of<F: Files>(files: &mut F, path: &str, room: &mut [u8]) -> Result<Option<([u8; 16], u64)>, Reason> {
     let mut file = match files.open(path).await {
         Ok(file) => file,
         Err(Error::NotFound | Error::NotAFolder | Error::IsAFolder) => return Ok(None),
@@ -228,11 +230,11 @@ async fn sum_of<F: Files>(files: &mut F, path: &str, work: &mut Workspace) -> Re
     };
     let (mut sum, mut at) = (Md5::new(), 0);
     loop {
-        let count = files.read(&mut file, at, &mut work.input).await.map_err(Reason::reading)?;
+        let count = files.read(&mut file, at, room).await.map_err(Reason::reading)?;
         if count == 0 {
             return Ok(Some((sum.sum(), at)));
         }
-        sum.add(&work.input[..count]);
+        sum.add(&room[..count]);
         at += count as u64;
     }
 }
