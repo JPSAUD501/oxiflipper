@@ -4,7 +4,7 @@ use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
     Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request,
-    Said, Tune, Wired, Writer, put_answer, put_entry, put_reply, read_samples, read_strokes, show,
+    Rest, Said, Told, Tune, Wired, Writer, put_answer, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Scroll, Signal, Turn, View};
 use oxiflipper_kit::{
@@ -183,7 +183,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, W: Wires> Guest<'_, C, F, S, D, W> 
     }
 
     /// Under the lock the app gets nothing on the pins, and what a key began there is over but for the 5 V. Whoever has the
-    /// drivers ends it there, and the app hears of it with an [`Event::Told`].
+    /// drivers ends it there, and the app hears of it with [`news`](Self::news).
     pub const fn lock(&mut self, is_locked: bool) {
         self.guard.lock(is_locked);
     }
@@ -196,7 +196,18 @@ impl<C: Cage, F: Files, S: Sound, D: Device, W: Wires> Guest<'_, C, F, S, D, W> 
     /// Tells the app what happened, and `hear` what it did. Everything else goes on meanwhile. When this is dropped before
     /// it is over, so is the app.
     pub async fn tell<T>(&mut self, event: Event<'_>, now: Now, hear: impl FnOnce(Did<'_>) -> T) -> Result<T, End> {
-        let length = self.answer(event, now).await?;
+        let length = self.answer(event, None, now).await?;
+        self.hear(length, now, hear)
+    }
+
+    /// The same for what came of the pins and the buses.
+    pub async fn news<T>(&mut self, told: Told<'_>, now: Now, hear: impl FnOnce(Did<'_>) -> T) -> Result<T, End> {
+        self.guard.told(&told);
+        let length = self.answer(Event::Told(Rest::FOLLOWS), Some(told), now).await?;
+        self.hear(length, now, hear)
+    }
+
+    fn hear<T>(&mut self, length: usize, now: Now, hear: impl FnOnce(Did<'_>) -> T) -> Result<T, End> {
         let mut last = self.screen.0.borrow_mut();
         let taken = last.take(&mut self.cage, length, now.time);
         let has_closed = taken.inspect_err(|end| last.end = Some(*end))?;
@@ -209,7 +220,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, W: Wires> Guest<'_, C, F, S, D, W> 
     /// Asks the app for the next samples of its stream, a while before they are heard, and says how many it gave. Fewer than
     /// there is room for is the end of the stream. Its screen stays as it is.
     pub async fn samples(&mut self, now: Now, into: &mut [i16; SAMPLES]) -> Result<usize, End> {
-        let length = self.answer(Event::Samples, now).await?;
+        let length = self.answer(Event::Samples, None, now).await?;
         let mut bytes = [0; LONGEST_SAMPLES];
         let given = copy(&mut self.cage, &mut bytes, length);
         let count = given.and_then(|bytes| read_samples(bytes, into).map_err(|Bad| End::Nonsense));
@@ -221,7 +232,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, W: Wires> Guest<'_, C, F, S, D, W> 
     pub async fn strokes<'i>(&mut self, now: Now, from: u32, into: &'i mut [Stroke]) -> Result<&'i [Stroke], End> {
         // One more than it has room for is no answer.
         let most = into.len().min(STROKES) as u8;
-        let length = self.answer(Event::Strokes { from, most }, now).await?;
+        let length = self.answer(Event::Strokes { from, most }, None, now).await?;
         let mut bytes = [0; LONGEST_STROKES];
         let given = copy(&mut self.cage, &mut bytes, length);
         let strokes = given.and_then(|bytes| read_strokes(bytes, into).map_err(|Bad| End::Nonsense));
@@ -229,7 +240,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, W: Wires> Guest<'_, C, F, S, D, W> 
     }
 
     /// How long its answer is, which is on the desk now.
-    async fn answer(&mut self, event: Event<'_>, now: Now) -> Result<usize, End> {
+    async fn answer(&mut self, event: Event<'_>, told: Option<Told<'_>>, now: Now) -> Result<usize, End> {
         {
             let mut last = self.screen.0.borrow_mut();
             let is_dropped = core::mem::replace(&mut last.is_at_work, true);
@@ -237,10 +248,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, W: Wires> Guest<'_, C, F, S, D, W> 
                 return Err(end);
             }
         }
-        if let Event::Told(told) = &event {
-            self.guard.told(told);
-        }
-        let answer = self.talk(event, now).await;
+        let answer = self.talk(event, told, now).await;
         self.guard.is_over();
         let mut last = self.screen.0.borrow_mut();
         last.is_at_work = false;
@@ -258,7 +266,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, W: Wires> Guest<'_, C, F, S, D, W> 
         })
     }
 
-    async fn talk(&mut self, event: Event<'_>, now: Now) -> Result<usize, Quit> {
+    async fn talk(&mut self, event: Event<'_>, told: Option<Told<'_>>, now: Now) -> Result<usize, Quit> {
         let Now { time, language, units, name, turn, clock, battery } = now;
         let reached = {
             let last = self.screen.0.borrow();
@@ -267,6 +275,9 @@ impl<C: Cage, F: Files, S: Sound, D: Device, W: Wires> Guest<'_, C, F, S, D, W> 
         };
         let mut to = Writer::new(self.cage.desk());
         to.put(Called { now: time, language, units, name: name.as_str(), turn, clock, battery, reached, event });
+        if let Some(told) = told {
+            to.put(told);
+        }
         // Only a name that is longer than the card can have would not fit.
         let length = to.finish().ok_or(End::Nonsense)?;
         let mut left = self.cage.call(length).await;
@@ -276,7 +287,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, W: Wires> Guest<'_, C, F, S, D, W> 
                 Wants::Next(length) => return Ok(length),
                 Wants::Answer(length) => {
                     let request = asked(copy(&mut self.cage, &mut request, length)?)?;
-                    let length = if let Some(asked) = Asks::of(request) {
+                    let length = if let Some(asked) = Asks::of(request)? {
                         wire(&mut self.cage, &mut self.wires, &mut self.guard, asked).await
                     } else if let Some(heard) = hear(&mut self.sound, request) {
                         heard.answer(&mut self.cage)
@@ -347,12 +358,12 @@ enum Asks<'a> {
 }
 
 impl<'a> Asks<'a> {
-    fn of(request: Request<'a>) -> Option<Self> {
-        match request {
+    fn of(request: Request<'a>) -> Result<Option<Self>, End> {
+        Ok(match request {
             Request::Stop(part) => Some(Self::Stop(part)),
-            Request::Wired(wired) => Some(Self::Wired(wired)),
+            Request::Wired(wired) => Some(Self::Wired(wired.open().map_err(|Bad| End::Nonsense)?)),
             _ => None,
-        }
+        })
     }
 }
 

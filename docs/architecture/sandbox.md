@@ -73,6 +73,8 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 **A long thing crosses in pieces.** A row of pulses or bits is longer than the desk between the two sides. The app sends it 512 bytes at a time, each with whether more follow, and the driver begins only with the last one. An app that leaves its row unfinished began nothing.
 
+**An app has no code for hardware that it never names.** Both messages carry what they are about as a [`Rest`](../../crates/calls/src/hardware.rs), which nobody reads who does not want it. As plain cases of `Request` and `Event` they put up to 7 KB in the package of an app that has no right to any. Whatever else crosses for one part of the hardware does it the same way.
+
 **There is no right to send.** An app that listens to a radio says so with a right, and one that sends gets a key of the person for each signal. The firmware makes the event of a key, so it knows whether the person just pressed one, on which screen, and that it is not used up. The answer to a request to send has to go by that, and a setting for one yes for a session belongs in the same place. An app that says that it is sending is not believed either: the light for that only comes from whoever sends.
 
 **What a person allowed is one file,** by its hash, with the rights that they gave. It is compared again while the app is loaded, and not a byte of it runs before all of them are right. A new version of an app is another file and another question.

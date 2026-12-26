@@ -15,6 +15,7 @@ use crate::{
     read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
+    wires::Told,
 };
 
 /// The firmware, as an app sees it.
@@ -238,7 +239,9 @@ fn told<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shar
     // Out of the desk, because the app may ask for something while it is at it.
     bytes.copy_from_slice(&firmware.borrow_mut().desk()[..length]);
     match Reader::new(bytes).take::<Called<'_>>() {
-        Ok(Called { event: Event::Told(told), .. }) => Ok(told.tell(|news| app.news(news, with))),
+        Ok(Called { event: Event::Told(told), .. }) => {
+            Ok(told.open::<Told<'_>>().map_err(|Bad| TooMuch)?.tell(|news| app.news(news, with)))
+        }
         _ => Err(TooMuch),
     }
 }

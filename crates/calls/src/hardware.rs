@@ -81,6 +81,33 @@ pub fn read_answer(from: &mut Reader<'_>) -> Result<Result<(), Refusal>, Bad> {
     Ok(from.take::<Option<Refusal>>()?.map_or(Ok(()), Err))
 }
 
+/// The end of a message, as it came. It is only read by whoever wants to know, so what can be in there takes no room in an
+/// app that never uses it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Rest<'a>(&'a [u8]);
+
+impl<'a> Rest<'a> {
+    /// Whoever writes the message puts it right after this.
+    pub const FOLLOWS: Self = Self(&[]);
+
+    pub fn open<T: Crosses<'a>>(self) -> Result<T, Bad> {
+        let mut from = Reader::new(self.0);
+        let value = from.take()?;
+        from.finish()?;
+        Ok(value)
+    }
+}
+
+impl<'a> Crosses<'a> for Rest<'a> {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.raw(self.0);
+    }
+
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        from.raw(from.rest().len()).map(Self)
+    }
+}
+
 /// How many bytes of a row cross at once. What is longer goes in pieces.
 pub const ROW: usize = 512;
 

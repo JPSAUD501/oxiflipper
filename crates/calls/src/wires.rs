@@ -21,6 +21,8 @@ use crate::{
 /// [`OneWire`](oxiflipper_kit::OneWire) or [`Power`](oxiflipper_kit::Power). The answer has nothing more where nothing is
 /// said here.
 ///
+/// It goes right after a [`Request::Wired`](crate::Request::Wired).
+///
 /// What is longer than [`ROW`](crate::ROW) comes in pieces, and all but the last have `goes_on`. One that is about
 /// something else, or that never comes, ends what the pieces before it began.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -176,7 +178,7 @@ impl<'a> Crosses<'a> for Steps<'a> {
     }
 }
 
-/// What comes of the pins and the buses, as [`News`] has it.
+/// What comes of the pins and the buses, as [`News`] has it. It goes right after an [`Event::Told`](crate::Event::Told).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Told<'a> {
     Ended(Part, Ending),

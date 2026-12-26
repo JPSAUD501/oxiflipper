@@ -7,7 +7,11 @@ use oxiflipper_kit::{Ban, By, Missing, Right};
 use proptest::prelude::*;
 
 use super::*;
-use crate::{DESK, Request, hardware::ROW, put_answer, read_answer};
+use crate::{
+    DESK, Request,
+    hardware::{ROW, Rest},
+    put_answer, read_answer,
+};
 
 fn as_bytes<'a>(value: impl Crosses<'a>) -> Vec<u8> {
     let mut desk = [0; DESK];
@@ -17,9 +21,14 @@ fn as_bytes<'a>(value: impl Crosses<'a>) -> Vec<u8> {
     desk[..length].to_vec()
 }
 
+fn open(request: &[u8]) -> Option<Wired<'_>> {
+    let Ok(Request::Wired(wired)) = Reader::new(request).take() else { return None };
+    wired.open().ok()
+}
+
 const PULSES: [Pulse; 3] = [Pulse::high(10), Pulse::low(0), Pulse::high(Pulse::LONGEST)];
 
-fn each_ask(each: &mut dyn FnMut(Request<'_>)) {
+fn each_ask(each: &mut dyn FnMut(Wired<'_>)) {
     let shifts = [
         Shift { beats: 32, write: [Some((Pin::A6, u32::MAX)), None], read: Some(Pin::B3) },
         Shift { beats: 1, write: [None, Some((Pin::Sio, 1))], read: None },
@@ -78,7 +87,7 @@ fn each_ask(each: &mut dyn FnMut(Request<'_>)) {
         Wired::RestartPower { off: 500 },
         Wired::IsPowerOn,
     ];
-    asks.into_iter().map(Request::Wired).chain([Request::Stop(Part::OneWire)]).for_each(each);
+    asks.into_iter().for_each(each);
 }
 
 fn each_told(each: &mut dyn FnMut(Told<'_>)) {
@@ -126,11 +135,12 @@ const REFUSALS: [Refusal; 9] = [
 #[test]
 fn what_the_pins_say_crosses_and_stays_as_it_is() {
     let (mut asked, mut heard, mut refused) = (Vec::new(), Vec::new(), Vec::new());
-    each_ask(&mut |request| {
-        let bytes = as_bytes(request);
-        assert_eq!(Reader::new(&bytes).take(), Ok(request));
+    each_ask(&mut |wired| {
+        let bytes = [as_bytes(Request::Wired(Rest::FOLLOWS)), as_bytes(wired)].concat();
+        assert_eq!(open(&bytes), Some(wired));
         asked.push(bytes);
     });
+    asked.push(as_bytes(Request::Stop(Part::OneWire)));
     each_told(&mut |told| {
         let bytes = as_bytes(told);
         assert_eq!(Reader::new(&bytes).take(), Ok(told));
@@ -168,7 +178,7 @@ fn a_row_never_has_more_than_there_is_room_for() {
 #[test]
 fn no_bytes_from_an_app_are_more_than_they_say() {
     let mut messages = vec![];
-    each_ask(&mut |request| messages.push(as_bytes(request)));
+    each_ask(&mut |wired| messages.push(as_bytes(wired)));
     let changes = prop::collection::vec((0_usize..40, any::<u8>()), 0..6);
     proptest!(|(at in any::<prop::sample::Index>(), changes in changes, cut in 0_usize..60)| {
         let mut bytes = at.get(&messages).clone();
@@ -180,10 +190,10 @@ fn no_bytes_from_an_app_are_more_than_they_say() {
         if cut < 30 {
             bytes.truncate(cut);
         }
-        if let Ok(request) = Reader::new(&bytes).take::<Request<'_>>() {
+        if let Ok(wired) = Reader::new(&bytes).take::<Wired<'_>>() {
             // It is one that an app could have written.
-            let again = as_bytes(request);
-            prop_assert_eq!(Reader::new(&again).take(), Ok(request));
+            let again = as_bytes(wired);
+            prop_assert_eq!(Reader::new(&again).take(), Ok(wired));
         }
     });
 }

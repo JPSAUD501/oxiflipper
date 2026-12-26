@@ -2,7 +2,7 @@
 
 //! What an app from the card may do with the pins. The app here says anything, so only the guard stands before the driver.
 
-use oxiflipper_calls::{I2cAsk, Request, Row, Steps, Told, Ways, Wired, Writer, read_answer};
+use oxiflipper_calls::{I2cAsk, Request, Rest, Row, Steps, Told, Ways, Wired, Writer, read_answer};
 use oxiflipper_kit::{
     Ban, By, Drive, Ending, I2cAddress, Part, Pin, Pull, Refusal, Right, Rights, SerialPort, SerialSettings, Shift,
     SpiMode, SpiSettings, signal::Level,
@@ -44,29 +44,45 @@ const HEAR: Wired<'static> = Wired::OpenSerial(SerialPort::Main, Ways::Hears, Se
 const WRITE: Wired<'static> = Wired::Write(SerialPort::Main, b"?");
 const NO_KEY: Result<(), Refusal> = Err(Refusal::NotAllowed(Ban::Key));
 
+#[derive(Clone, Copy, Debug)]
+enum Ask {
+    Stop(Part),
+    Wired(Wired<'static>),
+}
+
 /// What the app asks for during one event, and the answer that it gets to each.
-type Asked = Vec<(Request<'static>, Result<(), Refusal>)>;
+type Asked = Vec<(Ask, Result<(), Refusal>)>;
 
 fn wired(asked: &[(Wired<'static>, Result<(), Refusal>)]) -> Asked {
-    asked.iter().map(|(wired, answer)| (Request::Wired(*wired), *answer)).collect()
+    asked.iter().map(|(wired, answer)| (Ask::Wired(*wired), *answer)).collect()
 }
 
 /// An app that asks for all of this and then shows its word.
 fn during(asked: Asked) -> Vec<Step> {
     let mut steps: Vec<Step> = Vec::new();
     let mut before = None;
-    for (request, answer) in asked {
-        steps.push(expects(before, asks(request)));
-        before = Some((request, answer));
+    for (ask, answer) in asked {
+        let step: Step = match ask {
+            Ask::Stop(part) => asks(Request::Stop(part)),
+            Ask::Wired(wired) => Box::new(move |desk, _| {
+                let length = write(desk, |to| {
+                    to.put(Request::Wired(Rest::FOLLOWS));
+                    to.put(wired);
+                });
+                left(Call::Ask, length)
+            }),
+        };
+        steps.push(expects(before, step));
+        before = Some((ask, answer));
     }
     steps.push(expects(before, says(Did::Stay, None)));
     steps
 }
 
-fn expects(before: Option<(Request<'static>, Result<(), Refusal>)>, mut then: Step) -> Step {
+fn expects(before: Option<(Ask, Result<(), Refusal>)>, mut then: Step) -> Step {
     Box::new(move |desk, length| {
-        if let Some((request, answer)) = before {
-            assert_eq!(read_answer(&mut Reader::new(&desk[..length])), Ok(answer), "{request:?}");
+        if let Some((ask, answer)) = before {
+            assert_eq!(read_answer(&mut Reader::new(&desk[..length])), Ok(answer), "{ask:?}");
         }
         then(desk, length)
     })
@@ -81,37 +97,47 @@ enum Then {
     Locks(bool),
 }
 
+enum Hears {
+    Key,
+    Timer,
+    News(Told<'static>),
+}
+
 /// Goes through all of it with one app, and gives what got to the driver.
 fn play(rights: Rights, driver: Driver, all: Vec<Then>) -> Vec<String> {
     let (room, screen, driver) = (Room::new(), Screen::new(), RefCell::new(driver));
     let mut steps = Vec::new();
     let mut events = Vec::new();
     for then in all {
-        let (event, is_key, asked) = match then {
-            Then::Key(asked) => (Ok(Event::Wake), true, asked),
-            Then::Timer(asked) => (Ok(Event::Wake), false, asked),
-            Then::Tells(told, asked) => (Ok(Event::Told(told)), false, asked),
+        let (hears, asked) = match then {
+            Then::Key(asked) => (Hears::Key, asked),
+            Then::Timer(asked) => (Hears::Timer, asked),
+            Then::Tells(told, asked) => (Hears::News(told), asked),
             Then::Locks(is_locked) => {
-                events.push((Err(is_locked), false));
+                events.push(Err(is_locked));
                 continue;
             }
         };
-        events.push((event, is_key));
+        events.push(Ok(hears));
         steps.extend(during(asked));
     }
     let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
     let mut guest = guest.with_wires(Lent(&driver), rights);
     room.run(async {
-        for (event, is_key) in events {
-            match event {
-                Err(is_locked) => guest.lock(is_locked),
-                Ok(event) => {
-                    if is_key {
-                        guest.key_sends();
-                    }
-                    assert_eq!(guest.tell(event, NOW, |_| ()).await, Ok(()));
+        for event in events {
+            let heard = match event {
+                Err(is_locked) => {
+                    guest.lock(is_locked);
+                    continue;
                 }
-            }
+                Ok(Hears::Key) => {
+                    guest.key_sends();
+                    guest.tell(Event::Wake, NOW, |_| ()).await
+                }
+                Ok(Hears::Timer) => guest.tell(Event::Wake, NOW, |_| ()).await,
+                Ok(Hears::News(told)) => guest.news(told, NOW, |_| ()).await,
+            };
+            assert_eq!(heard, Ok(()));
         }
     });
     driver.into_inner().done
@@ -132,7 +158,7 @@ fn an_app_drives_a_pin_only_after_a_key_that_says_so() {
 
 #[test]
 fn what_the_app_stopped_takes_a_key_again() {
-    let stop = (Request::Stop(Part::Pins), Ok(()));
+    let stop = (Ask::Stop(Part::Pins), Ok(()));
     let mut asked = wired(&[(DRIVE, Ok(())), (TALK, Ok(())), (WRITE, Ok(()))]);
     asked.push(stop);
     let close = Wired::Close(SerialPort::Main);

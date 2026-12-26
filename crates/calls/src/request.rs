@@ -3,9 +3,9 @@
 use oxiflipper_kit::{Deed, Entry, Glow, Over, Part, Rgb, Trouble};
 
 use crate::device::Beats;
+use crate::hardware::Rest;
 use crate::sound::Tune;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
-use crate::wires::Wired;
 
 /// What an app asks for while it works, and waits for. A name is as [`Files`](oxiflipper_kit::Files) has it. A new area
 /// brings a new case, and [`VERSION`](crate::VERSION) goes up with it.
@@ -91,7 +91,8 @@ pub enum Request<'a> {
     /// Ends all that the app does with this part of the hardware. This one and the one after it are answered with
     /// [`put_answer`](crate::put_answer).
     Stop(Part),
-    Wired(Wired<'a>),
+    /// It has a [`Wired`](crate::Wired).
+    Wired(Rest<'a>),
 }
 
 /// How the answer to each of them starts, but for those of the hardware.

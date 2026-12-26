@@ -31,7 +31,7 @@ mod wires;
 pub use card::{Card, LONGEST_CARD, Written};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
 pub use event::{Answer, Called, Event, LONGEST_NAME};
-pub use hardware::{Item, ROW, Row, put_answer, read_answer};
+pub use hardware::{Item, ROW, Rest, Row, put_answer, read_answer};
 pub use inside::{Firmware, Inside, TooMuch};
 pub use request::{Reply, Request, entries, put_entry, put_reply, read_reply};
 pub use said::{Did, Ends, Said, Wish};

@@ -12,7 +12,7 @@ use oxiflipper_kit::{
 use super::{Firmware, Shared};
 use crate::{
     REQUEST, Request,
-    hardware::{Item, ROW, Row, pieces, read_answer},
+    hardware::{Item, ROW, Rest, Row, pieces, read_answer},
     wire::{Bad, Crosses, Reader, Writer},
     wires::{I2cAsk, Steps, Ways, Wired},
 };
@@ -34,7 +34,7 @@ impl<'a, 'f, A> Outer<'a, 'f, A> {
 impl<A: App> Hardware for Outer<'_, '_, A> {
     fn stop(&mut self, part: Part) {
         if A::RIGHTS.has(Right::Pins) {
-            self.header.act(Request::Stop(part)).ok();
+            self.header.ask(Asked::Stop(part), |_| Ok(())).ok();
         }
     }
 
@@ -102,15 +102,26 @@ impl<A: App> Hardware for Outer<'_, '_, A> {
 /// The pins on top, what is on them, and the 5 V.
 struct Header<'a, 'f>(&'a Shared<'f>);
 
+enum Asked<'a> {
+    Stop(Part),
+    Wired(Wired<'a>),
+}
+
 /// No answer is like this.
 fn odd(_: Bad) -> Refusal {
     Refusal::Damaged
 }
 
 /// Gives what the firmware wrote after the start of its answer.
-fn ask<'d>(firmware: &'d mut dyn Firmware, request: Request<'_>) -> Result<Reader<'d>, Refusal> {
+fn ask<'d>(firmware: &'d mut dyn Firmware, asked: Asked<'_>) -> Result<Reader<'d>, Refusal> {
     let mut to = Writer::new(&mut firmware.desk()[..REQUEST]);
-    to.put(request);
+    match asked {
+        Asked::Stop(part) => to.put(Request::Stop(part)),
+        Asked::Wired(wired) => {
+            to.put(Request::Wired(Rest::FOLLOWS));
+            to.put(wired);
+        }
+    }
     let length = to.finish().ok_or(Refusal::NotPossible)?;
     let length = firmware.ask(length);
     let mut from = Reader::new(firmware.desk().get(..length).ok_or(Refusal::Damaged)?);
@@ -121,30 +132,22 @@ fn ask<'d>(firmware: &'d mut dyn Firmware, request: Request<'_>) -> Result<Reade
 impl Header<'_, '_> {
     /// Asks, and lets `hear` have the answer. Nothing comes of it while a call of [`Files`](oxiflipper_kit::Files) runs:
     /// the desk has what that one is about.
-    fn ask<T>(
-        &mut self,
-        request: Request<'_>,
-        hear: impl FnOnce(&mut Reader<'_>) -> Result<T, Bad>,
-    ) -> Result<T, Refusal> {
+    fn ask<T>(&mut self, asked: Asked<'_>, hear: impl FnOnce(&mut Reader<'_>) -> Result<T, Bad>) -> Result<T, Refusal> {
         let mut firmware = self.0.try_borrow_mut().map_err(|_| Refusal::InUse(By::Other))?;
-        let mut answer = ask(&mut **firmware, request)?;
+        let mut answer = ask(&mut **firmware, asked)?;
         hear(&mut answer).map_err(odd)
     }
 
-    fn act(&mut self, request: Request<'_>) -> Result<(), Refusal> {
-        self.ask(request, |_| Ok(()))
-    }
-
     fn wire(&mut self, wired: Wired<'_>) -> Result<(), Refusal> {
-        self.act(Request::Wired(wired))
+        self.ask(Asked::Wired(wired), |_| Ok(()))
     }
 
     fn find<T: for<'r> Crosses<'r>>(&mut self, wired: Wired<'_>) -> Result<T, Refusal> {
-        self.ask(Request::Wired(wired), |answer| answer.take())
+        self.ask(Asked::Wired(wired), |answer| answer.take())
     }
 
     fn read(&mut self, wired: Wired<'_>, into: &mut [u8]) -> Result<(), Refusal> {
-        self.ask(Request::Wired(wired), |answer| {
+        self.ask(Asked::Wired(wired), |answer| {
             into.copy_from_slice(answer.raw(into.len())?);
             Ok(())
         })
@@ -235,7 +238,7 @@ impl Pins for Header<'_, '_> {
         let mut read = read.iter_mut();
         pieces(steps, Shift::MOST).try_for_each(|(piece, _)| {
             let shift = Wired::Shift { clock, speed, steps: row(piece)? };
-            self.ask(Request::Wired(shift), |answer| {
+            self.ask(Asked::Wired(shift), |answer| {
                 read.by_ref().take(words(piece)).try_for_each(|word| answer.take().map(|new| *word = new))
             })
         })
@@ -275,7 +278,7 @@ impl I2c for Header<'_, '_> {
         }
         let asked = Steps::new(asked.into_iter().take(steps.len())).ok_or(Refusal::NotPossible)?;
         let mut firmware = self.0.try_borrow_mut().map_err(|_| Refusal::InUse(By::Other))?;
-        let mut answer = ask(&mut **firmware, Request::Wired(Wired::I2c { address, steps: asked }))?;
+        let mut answer = ask(&mut **firmware, Asked::Wired(Wired::I2c { address, steps: asked }))?;
         for step in steps {
             if let I2cStep::Read(into) = step {
                 into.copy_from_slice(answer.raw(into.len()).map_err(odd)?);
@@ -315,7 +318,7 @@ impl Spi for Header<'_, '_> {
         while let Some(piece) = all.next() {
             let goes_on = all.peek().is_some();
             let mut firmware = self.0.try_borrow_mut().map_err(|_| Refusal::InUse(By::Other))?;
-            let mut answer = ask(&mut **firmware, Request::Wired(Wired::Transfer { bytes: piece, goes_on }))?;
+            let mut answer = ask(&mut **firmware, Asked::Wired(Wired::Transfer { bytes: piece, goes_on }))?;
             piece.copy_from_slice(answer.raw(piece.len()).map_err(odd)?);
         }
         Ok(())

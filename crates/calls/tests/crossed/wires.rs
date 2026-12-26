@@ -31,7 +31,7 @@ pub fn answer(request: Request<'_>, begun: &mut Begun, hardware: &mut dyn Hardwa
             hardware.stop(part);
             Ok(())
         }
-        Request::Wired(wired) => act(wired, begun, hardware, &mut more),
+        Request::Wired(wired) => act(wired.open().expect("the app follows the rules"), begun, hardware, &mut more),
         _ => panic!("it is not for the hardware"),
     };
     put_answer(to, done);
@@ -377,9 +377,8 @@ impl Firmware for Memory {
 
     fn ask(&mut self, length: usize) -> usize {
         let request = self.desk[..length].to_vec();
-        let Ok(Request::Wired(Wired::Spi { write, read, goes_on })) = Reader::new(&request).take() else {
-            panic!("it only talks on SPI")
-        };
+        let Ok(Request::Wired(wired)) = Reader::new(&request).take() else { panic!("it only talks on SPI") };
+        let Ok(Wired::Spi { write, read, goes_on }) = wired.open() else { panic!("it only talks on SPI") };
         self.written.extend(write);
         let mut to = Writer::new(&mut self.desk);
         put_answer(&mut to, Ok(()));
