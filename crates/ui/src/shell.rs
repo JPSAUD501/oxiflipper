@@ -744,6 +744,7 @@ impl<A: App> Shell<A> {
         let after = self.settings.dolphin.angrier_after.seconds().filter(|_| !self.settings.dolphin.always_happy);
         self.home.dolphin.passes(after, self.condition.as_ref().map_or(0, |condition| condition.clock));
         if let Some(locked) = &mut self.locked {
+            self.is_stale |= locked.stops_refusing(now);
             if locked.tick(&self.settings.tries, now) {
                 (self.lit, self.is_stale) = (None, true);
             }

@@ -242,6 +242,7 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 | ↩ | Back does this |
 | ◂ ▸ or ▴ ▾ around something | Those keys change it |
 | ▸ at the end of a row | It opens another list |
+| The arrow of Back with a track beside it, on the lock | Back has to stay down for it |
 | ▾ before a word at the foot | Down does it: most of the time it opens the details |
 | ▸ before a word at the foot | Right does it: it goes on with what stopped, or pauses it |
 | A line that grows over dots, where the action would be | OK waits until all of a long name went by |
@@ -324,7 +325,7 @@ A mod can draw a picture of anything, so what protects the person is not how a s
 - **A permission is given by the firmware,** on a screen of its own, with the mod stopped. It takes a held key pressed after the question came up, or a press for what is asked again each time, such as a login. Back is always no. The firmware writes the sentence, which says "always" when it is for good, and says who asks, with a picture of its own for each: the name of the mod, or the address of the site. So a mod called "github.com" still looks like a mod. While either cannot be read whole, or has letters or spaces that could be taken for others, there is no way to say yes. So a mod has a name of at most 30 letters, and such a sentence is at most 40.
 - **A mod asks for a signal to be sent, and the person sends it,** with OK on the firmware's screen.
 
-The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was. While the passcode is typed, Back takes one step of it away, and leaves when none is left. With a passcode, Back held on the lock opens a small panel, for turning the device off and for silence.
+The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The foot says which of the two it is, and gets dark for a moment when another key is pressed on a lit display, so the wrong key also teaches. The person finds the screen as it was. While the passcode is typed, Back takes one step of it away, and leaves when none is left. With a passcode, Back held on the lock opens a small panel, for turning the device off and for silence.
 
 If the person chose it, ten wrong passcodes in a row delete everything. The lock says so before the tenth, shows how far it is, and says at the end what is gone, until somebody reads it.
 

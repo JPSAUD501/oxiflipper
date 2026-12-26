@@ -93,7 +93,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 22] = [
+const POSES: [Pose; 24] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -105,6 +105,11 @@ const POSES: [Pose; 22] = [
         hand.press(Key::Back, HOLD);
     }),
     ("", true, |hand| hand.shell.lock()),
+    ("with-a-passcode", true, |hand| hand.lock_with_code()),
+    ("without-the-time", true, |hand| {
+        hand.shell.settings.lock_shows.time = false;
+        hand.shell.lock();
+    }),
     ("", true, |hand| {
         hand.lock_with_code();
         hand.press(Key::Back, TAP);

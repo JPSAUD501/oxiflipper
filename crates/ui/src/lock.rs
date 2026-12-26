@@ -23,6 +23,8 @@ const WAIT: u32 = 30_000;
 const MOST_TIMES_LONGER: u32 = 3;
 /// After so many wrong ones everything is deleted, when the person wants that.
 const LAST: u8 = 10;
+/// How long the lock shows which key opens it after another one was pressed, in milliseconds.
+const REFUSING: u32 = 300;
 /// How long the steps that were given stay without another one, in milliseconds.
 const PATIENCE: u32 = 10_000;
 
@@ -355,6 +357,8 @@ pub(crate) struct Locked {
     screen: Screen,
     /// When the last key was, or when one began to count again.
     touched: u32,
+    /// When a key was pressed that does not open it.
+    refused_key: Option<u32>,
 }
 
 impl Locked {
@@ -370,6 +374,7 @@ impl Locked {
             (Screen::Erased(_), Touch::Press(Key::Back), _) => return Did::HasRead,
             (Screen::Erased(_), ..) if is_ok => return Did::HasRead,
             (Screen::Closed, Touch::Hold(Key::Back), None) => return Did::Opens,
+            (Screen::Closed, Touch::Press(key), _) if key != Key::Back => self.refused_key = Some(now),
             (Screen::Closed, Touch::Press(Key::Back), Some(_)) => self.screen = Screen::Asks(Steps::default()),
             (Screen::Closed, Touch::Hold(Key::Back), Some(_)) => {
                 let has_rows = quick(settings, turns_off).next().is_some();
@@ -430,6 +435,11 @@ impl Locked {
 
     pub const fn has_erased(&mut self, what: Erased) {
         self.screen = Screen::Erased(what);
+    }
+
+    /// Whether it stops to say now that another key opens it.
+    pub fn stops_refusing(&mut self, now: u32) -> bool {
+        self.refused_key.take_if(|since| now.wrapping_sub(*since) >= REFUSING).is_some()
     }
 
     /// A passcode that somebody began and left is not there for the next one to end. It says so when that happens.
@@ -500,14 +510,16 @@ impl Locked {
             if shows.seconds { Line::from_format(format_args!("{time}:{:02}", known.seconds)) } else { Line::of(time) }
         });
         let date = known.and_then(|known| known.date).filter(|_| shows.date).map(|date| date.say(settings.language));
-        let (hint, down_for) =
-            if self.code.is_some() { (words::PRESS_BACK, 0) } else { (words::HOLD_BACK, state.down_for) };
+        let is_held = self.code.is_none();
+        let (hint, down_for) = if is_held { (common::OPEN, state.down_for) } else { (words::PASSCODE, 0) };
         let lock = Lock {
             time: time.as_ref().map_or("", Line::as_str),
             half: known.filter(|_| time.is_some()).map_or("", Condition::half),
             date: date.as_ref().map_or("", Line::as_str),
             note: if state.is_waiting { say(words::WAITING) } else { "" },
             hint: if shows.hint { say(hint) } else { "" },
+            is_held,
+            is_refusing: self.refused_key.is_some(),
             down_for,
             ..Lock::default()
         };

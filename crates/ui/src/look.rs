@@ -106,7 +106,7 @@ fn say(seen: Seen<'_>, window: Window, each: Each<'_>) {
             each(Said::Line(3, (*half).into()));
             each(Said::Line(4, (*date).into()));
             each(Said::Line(1, (*note).into()));
-            each(Said::Line(2, (*hint).into()));
+            each(Said::Back(hint));
         }
         // How much of it was given is for nobody else.
         Seen::Passcode(Passcode { heading, hint, .. }) => say_lines([(*heading).into(), (*hint).into()], each),

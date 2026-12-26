@@ -13,7 +13,7 @@ use crate::{
     frame::{Fit, Ink},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
     motion::{self, STEP},
-    numerals::{NUMERAL_HEIGHT, numerals_width},
+    numerals::{NUMERAL_HEIGHT, Size, numerals_width},
     signal::{Color, Light, Pattern},
     status::Status,
 };
@@ -169,8 +169,13 @@ pub struct Lock<'a> {
     pub date: &'a str,
     /// What the person should know before opening it, without what it is about: anyone can read it. Empty for nothing.
     pub note: &'a str,
-    /// How to open it. Empty where nothing opens it from here, and where the person knows.
+    /// What Back does, which is the only key that does something. Empty where nothing opens it from here, and where the
+    /// person knows.
     pub hint: &'a str,
+    /// Back has to stay down for that.
+    pub is_held: bool,
+    /// Another key was pressed a moment ago, so the hint is dark: this is the one that opens it.
+    pub is_refusing: bool,
     pub status: Option<Status<'a>>,
     /// What goes on behind the words, over the whole display. The dolphin is there without it.
     pub behind: Option<&'a dyn Fn(&mut Canvas<'_>)>,
@@ -178,35 +183,50 @@ pub struct Lock<'a> {
     pub down_for: u32,
 }
 
+/// Beside the mark of Back, for one that has to stay down: the track of a held OK.
+const TRACK: Drawing = drawing!("#####" "#...#" "#####");
+
 impl Lock<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        /// Between the time and the words.
+        const AIR: i32 = 5;
         let portrait = canvas.is_portrait();
         let whole = canvas.area();
         let mut area = whole;
         if self.status.is_some() {
             area.take_top(LINE);
         }
-        // "AM" is after the time, or under it when there is no room for that.
-        let (time, half) = (numerals_width(self.time), Weight::Bold.width(self.half));
-        let is_beside = time + 3 + half <= whole.width - 2;
-        let time = if is_beside && !self.half.is_empty() { time + 3 + half } else { time };
-        let clock = if self.time.is_empty() { 0 } else { NUMERAL_HEIGHT + 5 + if is_beside { 0 } else { LINE } };
+        let foot = (!self.hint.is_empty()).then(|| area.take_bottom(1 + ROW));
+        let (plain, half) = (numerals_width(self.time), Weight::Bold.width(self.half));
         if !portrait {
             // A time with its seconds needs more room than the dolphin does.
+            let is_beside = plain + 3 + half <= whole.width - 2 && !self.half.is_empty();
+            let time = if is_beside { plain + 3 + half } else { plain };
             area.take_left(56.min(whole.width - time - 2));
         }
-        let words = [(self.date, Weight::Regular), (self.note, Weight::Bold), (self.hint, Weight::Regular)];
+        let words = [(self.date, Weight::Regular), (self.note, Weight::Bold)];
         // Over a picture they have a line around them.
         let edge = if self.behind.is_some() { 4 } else { 0 };
-        let heights = words.map(|(words, weight)| count_lines(words, area.width - 2, weight) * LINE);
-        // What the person should know, and how to open it, come before the date.
-        let heights = match heights {
-            [date, note, hint] if clock + date + note + hint > area.height - edge => [0, note, hint],
-            heights => heights,
+        let [date, note] = words.map(|(words, weight)| count_lines(words, area.width - 2, weight) * LINE);
+        // Upright, the time is as large as it can be, because it is what is read from afar. A picture behind it needs
+        // that room to be seen.
+        let size = if portrait && self.behind.is_none() {
+            let under = if self.half.is_empty() { 0 } else { LINE };
+            Size::for_room(self.time, area.width - 2, area.height - AIR - under - note)
+        } else {
+            Size::Plain
         };
-        let tall = clock + heights.iter().sum::<i32>();
+        let (_, digits) = size.of(self.time);
+        // "AM" is after the time, or under it when there is no room for that.
+        let is_beside = size == Size::Plain && plain + 3 + half <= whole.width - 2;
+        let time = if is_beside && !self.half.is_empty() { plain + 3 + half } else { plain };
+        let under = if is_beside || self.half.is_empty() { 0 } else { LINE };
+        let clock = if self.time.is_empty() { 0 } else { digits + under + AIR };
+        // What the person should know comes before the date.
+        let date = if clock + date + note > area.height - edge { 0 } else { date };
+        let tall = clock + date + note;
         let y = if portrait {
-            76.min(whole.height - tall - edge.min(1))
+            76.min(area.bottom() - tall - 1 - edge.min(1))
         } else {
             area.y + edge.min(3) + (area.height - edge - tall) / 2
         };
@@ -217,27 +237,62 @@ impl Lock<'_> {
             canvas.fill(ground, Ink::Clear);
             canvas.outline(ground);
         } else {
-            let picture = if portrait { Area { height: y, ..whole } } else { Area { width: 56, ..whole } };
-            let mark = picture.center(MARK.width(), MARK.height());
-            canvas.draw(&MARK, if portrait { mark.x } else { mark.x.min(area.x - MARK.width()) }, mark.y);
+            let picture = if portrait {
+                Area { height: y - area.y, ..area }
+            } else {
+                Area { y: 0, width: area.x, height: area.bottom(), x: 0 }
+            };
+            if picture.height >= MARK.height() {
+                let mark = picture.center(MARK.width(), MARK.height());
+                canvas.draw(&MARK, if portrait { mark.x } else { mark.x.min(area.x - MARK.width()) }, mark.y);
+            } else {
+                let place = picture.center(2 * Icon::SIZE, 2 * Icon::SIZE);
+                canvas.draw_large(Icon::Dolphin.drawing(), place.x, place.y);
+            }
         }
         if let Some(status) = &self.status {
             status.draw_over(canvas);
         }
-        let left = place.x + (place.width - time) / 2;
-        canvas.write_numerals(self.time, left, y);
-        if !self.time.is_empty() && is_beside {
-            canvas.write(self.half, left + time, y + NUMERAL_HEIGHT - 7, Align::Right, Weight::Bold);
-        } else if !self.time.is_empty() {
-            canvas.write(self.half, whole.width / 2, y + NUMERAL_HEIGHT + 3, Align::Center, Weight::Bold);
+        if size == Size::Plain {
+            let left = place.x + (place.width - time) / 2;
+            canvas.write_numerals(self.time, left, y);
+            if !self.time.is_empty() && is_beside {
+                canvas.write(self.half, left + time, y + digits - 7, Align::Right, Weight::Bold);
+            }
+        } else {
+            canvas.write_number(self.time, size, whole.width, y);
+        }
+        if !self.time.is_empty() && !is_beside {
+            canvas.write(self.half, whole.width / 2, y + digits + 3, Align::Center, Weight::Bold);
         }
         place.take_top(clock);
-        for ((words, weight), height) in words.into_iter().zip(heights).filter(|(_, height)| *height > 0) {
+        for ((words, weight), height) in words.into_iter().zip([date, note]).filter(|(_, height)| *height > 0) {
             canvas.write_lines(words, place.take_top(height).inset(1, 0), Align::Center, weight);
         }
-        let width = Weight::Regular.width(self.hint) + 4;
-        let hint = Area::new(area.x + (area.width - width) / 2, y + tall - LINE - 1, width, ROW);
-        canvas.select(Area { width: filled(width, self.down_for), ..hint });
+        if let Some(foot) = foot {
+            self.draw_foot(&mut canvas.part(foot));
+        }
+    }
+
+    /// How to open it, where every other screen says what its keys do.
+    fn draw_foot(&self, canvas: &mut Canvas<'_>) {
+        let whole = canvas.area();
+        canvas.fill(whole, Ink::Clear);
+        canvas.rule(0);
+        let track = if self.is_held { 2 + TRACK.width() } else { 0 };
+        let marks = Icon::BACK.width() + track + 3;
+        let width = marks + Weight::Regular.width(self.hint);
+        let x = if canvas.is_portrait() { (whole.width - width) / 2 } else { 2 };
+        canvas.draw(&Icon::BACK, x, 3);
+        if self.is_held {
+            canvas.draw(&TRACK, x + Icon::BACK.width() + 2, 5);
+        }
+        canvas.write(self.hint, x + marks, 3, Align::Left, Weight::Regular);
+        if self.is_refusing {
+            canvas.select(Area::new(0, 1, whole.width, ROW));
+        } else {
+            canvas.select(Area::new(x - 2, 1, filled(width + 4, self.down_for), ROW));
+        }
     }
 }
 
