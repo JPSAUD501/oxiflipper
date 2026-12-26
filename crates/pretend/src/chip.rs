@@ -4,9 +4,11 @@
 //! EM4205/4305 (version 6.0). They follow the gaps in the field and nothing else, and are written from those pages and not
 //! from the crate that writes to them, so that a mistake there is not repeated here.
 //!
-//! What is left out: of the T5577 the sequence terminator, the late start, the one-time bit and the test mode; of the
-//! EM4305 the pigeon mode, the late modulation and the command that disables it. Whether the field is strong enough to
-//! keep a block is for a test to say.
+//! What is left out: of the T5577 the start marker of its extended mode, the late start, the one-time bit and the test
+//! mode; of the EM4305 the pigeon mode, the late modulation and the command that disables it. Whether the field is strong
+//! enough to keep a block is for a test to say.
+//!
+//! The T5577 and the EM4305 of the emulator do the same, for the firmware: `scripts/emulator/patches`.
 
 use std::collections::VecDeque;
 
@@ -94,6 +96,7 @@ pub struct T5577 {
 impl T5577 {
     const PASSWORD: u32 = 1 << 4;
     const ANSWERS_ON_REQUEST: u32 = 1 << 9;
+    const TERMINATOR: u32 = 1 << 3;
 
     /// One with these eight blocks. The first one says how it sends, and the last one is the password when that says so.
     pub fn new(blocks: [u32; 8]) -> Self {
@@ -238,7 +241,8 @@ impl T5577 {
         };
         let bits = words.iter().flat_map(|word| (0..32).rev().map(move |at| word >> at & 1 == 1)).collect();
         // Whenever it begins, the first bit is a zero.
-        Sends::new(code, cycles, vec![false], bits)
+        let has_mark = !is_extended && config & Self::TERMINATOR != 0;
+        Sends { has_mark, ..Sends::new(code, cycles, vec![false], bits) }
     }
 }
 
@@ -433,6 +437,8 @@ pub(crate) struct Sends {
     /// What comes once, before the rest again and again.
     first: VecDeque<bool>,
     bits: Vec<bool>,
+    /// There is a mark before each round of them.
+    has_mark: bool,
     at: usize,
     /// The last level, the last bit, and how far a wave reached into the bit that is next.
     level: bool,
@@ -447,6 +453,7 @@ impl Sends {
         cycles: 0,
         first: VecDeque::new(),
         bits: Vec::new(),
+        has_mark: false,
         at: 0,
         level: false,
         before: false,
@@ -464,6 +471,9 @@ impl Sends {
                 Some(bit) => bit,
                 None => {
                     let bit = *self.bits.get(self.at)?;
+                    if self.at == 0 && self.has_mark {
+                        self.mark();
+                    }
                     self.at = (self.at + 1) % self.bits.len();
                     bit
                 }
@@ -471,6 +481,20 @@ impl Sends {
             self.send(bit);
         }
         self.steps.pop_front()
+    }
+
+    /// The sequence terminator (4.7, and figures 4-10 and 4-11): twice a one and then as long without modulation, which for
+    /// Manchester is a field that is loaded all the time.
+    fn mark(&mut self) {
+        let rests = match self.code {
+            Coding::Manchester => true,
+            Coding::Fsk2a => false,
+            _ => return,
+        };
+        for _ in 0..2 {
+            self.send(true);
+            self.steps.push_back((rests, self.cycles));
+        }
     }
 
     fn send(&mut self, bit: bool) {
