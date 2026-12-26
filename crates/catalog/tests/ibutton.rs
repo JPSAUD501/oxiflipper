@@ -517,7 +517,7 @@ fn a_program_does_the_same_by_the_names_of_the_operations() {
     let mut there: Vec<_> = all.numbers.chunks(8).collect();
     there.sort_unstable();
     assert_eq!((there.as_slice(), all.wrong), (&[&GATE.0[..], &large.0.0[..]][..], 0));
-    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Ibutton });
+    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Ibutton, ..TagRead::default() });
     let Ok(JobFound::TagRead(one)) = port.ask(&read, 500) else { panic!("it is read") };
     assert_eq!((one.count, one.is_wrong), (2, false));
 }

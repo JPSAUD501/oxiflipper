@@ -14,7 +14,7 @@ use core::mem;
 use oxiflipper_design::{
     Alphabet, Icon, Key as Button, Keyboard, LONGEST, Line, Scroll, Signal, Text, Touch, Turn, Typing, leap,
 };
-use oxiflipper_ibutton::{Dallas, Key, Protocol, Rom};
+use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagReadTechnology};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Door, Ending, Entry, Errand, Kinds, Language,
@@ -901,8 +901,19 @@ impl Area for Ibutton {
         guests: &[],
     };
     const PARTS: u8 = 2;
-    const LEADS: &'static [(Lead, u8)] =
-        &[(Lead::Tag(TagReadTechnology::Ibutton), 0), (Lead::Operation(Operation::TagCopy), 1)];
+    const LEADS: &'static [(Lead, u8)] = &[
+        (Lead::Tag(TagReadTechnology::Ibutton), 0),
+        (Lead::Operation(Operation::TagCopy), 1),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1990).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1992).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1996).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1971).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1420).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Generic).name()), 0),
+        (Lead::Kind(subject::DALLAS), 0),
+        (Lead::Kind(Protocol::Cyfral.name()), 0),
+        (Lead::Kind(Protocol::Metakom.name()), 0),
+    ];
     type Options = Options;
     type Work = Work;
     type Found = Found;

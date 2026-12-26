@@ -146,6 +146,11 @@ message Request {
     TagCopy tag_copy = 285;
     IbuttonKinds ibutton_kinds = 286;
     IbuttonSearch ibutton_search = 287;
+    RfidKinds rfid_kinds = 288;
+    RfidUnlock rfid_unlock = 289;
+    RfidRecord rfid_record = 290;
+    RfidSend rfid_send = 291;
+    RfidAnalyze rfid_analyze = 292;
     SubghzListen subghz_listen = 300;
     SubghzFacts subghz_facts = 301;
     SubghzSave subghz_save = 302;
@@ -486,6 +491,11 @@ message Job {
       TagCopyResult tag_copy = 285;
       IbuttonKindsResult ibutton_kinds = 286;
       IbuttonSearchResult ibutton_search = 287;
+      RfidKindsResult rfid_kinds = 288;
+      RfidUnlockResult rfid_unlock = 289;
+      RfidRecordResult rfid_record = 290;
+      RfidSendResult rfid_send = 291;
+      RfidAnalyzeResult rfid_analyze = 292;
       SubghzListenResult subghz_listen = 300;
       SubghzFactsResult subghz_facts = 301;
       SubghzSaveResult subghz_save = 302;
