@@ -434,7 +434,8 @@ impl Play {
                 12..=13 => self.let_go(),
                 14 => {
                     self.shell.lock();
-                    self.is_asked = false;
+                    // What breaks when it stops halfway keeps its screen.
+                    self.is_asked &= !self.shell.is_locked();
                     self.run();
                 }
                 15 => {

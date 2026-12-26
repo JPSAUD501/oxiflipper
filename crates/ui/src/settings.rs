@@ -35,10 +35,25 @@ macro_rules! choice {
     };
 }
 
+/// Makes enums whose values are a [`Choice`]: the key and the words of each.
+macro_rules! choices {
+    ($($(#[$note:meta])* $name:ident { $($(#[$about:meta])* $one:ident = $key:literal $words:expr,)* })*) => {$(
+        $(#[$note])*
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub enum $name {
+            $($(#[$about])* $one,)*
+        }
+
+        choice!($name { $($one = $key $words,)* });
+    )*};
+}
+
 mod alarms;
+mod look;
 mod pages;
 
 pub use alarms::{Alarm, Alarms, Days};
+pub use look::{Every, Look, Menu, NextOne, Rainbow};
 pub use pages::{
     Advanced, AngrierAfter, CaseColor, Clock, DateOrder, Dolphin, Home, Hours, Identity, KEYS_VIBRATE, KeysWhen,
     LockShows, LongNames, Midnight, Names, NamesBy, OffAfter, OpensOn, OwnName, Power, StatusLine, StaysLit, Units,
@@ -78,6 +93,7 @@ pub struct Settings {
     pub files: Files,
     pub system: System,
     pub log: Log,
+    pub look: Look,
 }
 
 impl Default for Settings {
@@ -115,6 +131,7 @@ impl Settings {
             files: Files::default(),
             system: System::default(),
             log: Log::default(),
+            look: Look::default(),
         }
     }
 
@@ -498,6 +515,7 @@ impl Groups for Settings {
         self.files.each(&mut |setting| to("files", setting));
         self.system.each(&mut |setting| to("system", setting));
         self.log.each(&mut |setting| to("log", setting));
+        self.look.each(&mut |setting| to("look", setting));
     }
 
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
@@ -522,6 +540,7 @@ impl Groups for Settings {
             Some(("files", key)) => self.files.set(key, to, by),
             Some(("system", key)) => self.system.set(key, to, by),
             Some(("log", key)) => self.log.set(key, to, by),
+            Some(("look", key)) => self.look.set(key, to, by),
             _ => Err(Unset::NotFound),
         }
     }

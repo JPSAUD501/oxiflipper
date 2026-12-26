@@ -166,19 +166,6 @@ impl Value for OwnName {
     }
 }
 
-/// Makes an enum whose values are a [`Choice`]: the key and the words of each.
-macro_rules! choices {
-    ($($(#[$note:meta])* $name:ident { $($(#[$about:meta])* $one:ident = $key:literal $words:expr,)* })*) => {$(
-        $(#[$note])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-        pub enum $name {
-            $($(#[$about])* $one,)*
-        }
-
-        choice!($name { $($one = $key $words,)* });
-    )*};
-}
-
 choices! {
     /// How long the display stays lit without a key.
     StaysLit {

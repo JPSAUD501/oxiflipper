@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 mod asking;
+mod backlight;
 mod beacon;
 pub mod bench;
 mod card;
@@ -38,6 +39,7 @@ mod waker;
 mod wires;
 
 pub use asking::Asking;
+pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, serve};
 pub use clock::Clock;

@@ -1393,7 +1393,10 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::FileDelete(_)
             | Request::TrashList(_)
             | Request::TrashRestore(_)
-            | Request::TrashEmpty(_) => {
+            | Request::TrashEmpty(_)
+            | Request::LookThemes(_)
+            | Request::LookCheck(_)
+            | Request::LookUse(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

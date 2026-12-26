@@ -40,7 +40,7 @@ pub use computer::Computer;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use machine::Machine;
 pub use tasks::{Pause, Tasks, run};
-pub use things::{Battery, Beacons, Person, Random, Said, Store};
+pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
 #[derive(Clone)]
@@ -58,6 +58,7 @@ pub struct Device {
     pub machine: Machine,
     pub beacons: Beacons,
     pub header: Header,
+    pub backlight: Backlight,
 }
 
 impl Device {
@@ -76,6 +77,7 @@ impl Device {
             machine: Machine::new(clock.clone()),
             beacons: Beacons::new(),
             header: Header::default(),
+            backlight: Backlight::new(),
             clock,
         }
     }

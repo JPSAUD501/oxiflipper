@@ -60,6 +60,26 @@ impl ports::Store for Store {
     }
 }
 
+/// Three lights with colors, and what they show.
+#[derive(Clone, Default)]
+pub struct Backlight(Rc<Cell<[[u8; 3]; 3]>>);
+
+impl Backlight {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn now(&self) -> [[u8; 3]; 3] {
+        self.0.get()
+    }
+}
+
+impl ports::Backlight for Backlight {
+    fn show(&self, colors: [[u8; 3]; 3]) {
+        self.0.set(colors);
+    }
+}
+
 /// Numbers that look like chance, and are the same each time, so that a test that failed fails again.
 #[derive(Clone)]
 pub struct Random(Rc<Cell<u64>>);

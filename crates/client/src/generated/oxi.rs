@@ -2318,6 +2318,140 @@ pub mod login_result {
         }
     }
 }
+/// Lists the themes on the SD card, in the order of the alphabet.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LookThemes {
+    /// Only those after this name. Empty for the first ones.
+    #[prost(string, tag = "1")]
+    pub after: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct LookThemesResult {
+    /// The names, one on each line. They are data, and never something to do.
+    #[prost(string, tag = "1")]
+    pub names: ::prost::alloc::string::String,
+    /// One for each name.
+    #[prost(message, repeated, tag = "2")]
+    pub themes: ::prost::alloc::vec::Vec<look_themes_result::Theme>,
+    /// Ask again, after the last name.
+    #[prost(bool, tag = "3")]
+    pub has_more: bool,
+}
+/// Nested message and enum types in `LookThemesResult`.
+pub mod look_themes_result {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Theme {
+        #[prost(bool, tag = "1")]
+        pub is_in_use: bool,
+        /// It was used before, so it is there at once. The numbers are only known then.
+        #[prost(bool, tag = "2")]
+        pub is_prepared: bool,
+        /// Of the five kinds of letters.
+        #[prost(uint32, tag = "3")]
+        pub letters: u32,
+        #[prost(uint32, tag = "4")]
+        pub icons: u32,
+        #[prost(uint32, tag = "5")]
+        pub animations: u32,
+    }
+}
+/// Looks at every file of a theme and says what is wrong. It changes nothing.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LookCheck {
+    /// The name of its folder.
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct LookCheckResult {
+    /// The first files that are left out, one on each line, from the folder of the theme on.
+    #[prost(string, tag = "1")]
+    pub files: ::prost::alloc::string::String,
+    /// Why, one for each file.
+    #[prost(message, repeated, tag = "2")]
+    pub left: ::prost::alloc::vec::Vec<look_check_result::Left>,
+    /// How many are left out, of all there are.
+    #[prost(uint32, tag = "3")]
+    pub left_out: u32,
+    /// Icons with nothing wrong for which the device has no place.
+    #[prost(uint32, tag = "4")]
+    pub unused: u32,
+    /// What is of use.
+    #[prost(uint32, tag = "5")]
+    pub letters: u32,
+    #[prost(uint32, tag = "6")]
+    pub icons: u32,
+    #[prost(uint32, tag = "7")]
+    pub animations: u32,
+}
+/// Nested message and enum types in `LookCheckResult`.
+pub mod look_check_result {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Left {
+        #[prost(enumeration = "Why", tag = "1")]
+        pub why: i32,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Why {
+        Unknown = 0,
+        /// More dots, or more bytes, than the device has room for.
+        TooBig = 1,
+        /// It ends before all of it is there.
+        CutShort = 2,
+        WrongSize = 3,
+        Missing = 4,
+        NotAFont = 5,
+        /// A text file that makes no sense.
+        Damaged = 6,
+    }
+    impl Why {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unknown => "UNKNOWN",
+                Self::TooBig => "TOO_BIG",
+                Self::CutShort => "CUT_SHORT",
+                Self::WrongSize => "WRONG_SIZE",
+                Self::Missing => "MISSING",
+                Self::NotAFont => "NOT_A_FONT",
+                Self::Damaged => "DAMAGED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UNKNOWN" => Some(Self::Unknown),
+                "TOO_BIG" => Some(Self::TooBig),
+                "CUT_SHORT" => Some(Self::CutShort),
+                "WRONG_SIZE" => Some(Self::WrongSize),
+                "MISSING" => Some(Self::Missing),
+                "NOT_A_FONT" => Some(Self::NotAFont),
+                "DAMAGED" => Some(Self::Damaged),
+                _ => None,
+            }
+        }
+    }
+}
+/// Prepares a theme and uses it. A theme that is ready is used at once. When it stops halfway, the one before stays.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LookUse {
+    /// The name of its folder. Empty for the original look.
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct LookUseResult {
+    /// For a theme that was ready only the numbers are there, and "look.check" has the files.
+    #[prost(message, optional, tag = "1")]
+    pub parts: ::core::option::Option<LookCheckResult>,
+    /// The theme that was in use, and empty for the original.
+    #[prost(string, tag = "2")]
+    pub before: ::prost::alloc::string::String,
+}
 /// Says what each of the 18 holes of the header does, and whether it gives 5 V.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PinsLook {}
@@ -3485,7 +3619,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -3541,6 +3675,12 @@ pub mod request {
         TrashRestore(super::TrashRestore),
         #[prost(message, tag = "28")]
         TrashEmpty(super::TrashEmpty),
+        #[prost(message, tag = "40")]
+        LookThemes(super::LookThemes),
+        #[prost(message, tag = "41")]
+        LookCheck(super::LookCheck),
+        #[prost(message, tag = "42")]
+        LookUse(super::LookUse),
         #[prost(message, tag = "60")]
         AppGet(super::AppGet),
         #[prost(message, tag = "61")]
@@ -4069,7 +4209,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -4101,6 +4241,12 @@ pub mod job {
             TrashRestore(super::super::TrashRestoreResult),
             #[prost(message, tag = "28")]
             TrashEmpty(super::super::TrashEmptyResult),
+            #[prost(message, tag = "40")]
+            LookThemes(super::super::LookThemesResult),
+            #[prost(message, tag = "41")]
+            LookCheck(super::super::LookCheckResult),
+            #[prost(message, tag = "42")]
+            LookUse(super::super::LookUseResult),
             #[prost(message, tag = "60")]
             AppGet(super::super::AppGetResult),
             #[prost(message, tag = "61")]

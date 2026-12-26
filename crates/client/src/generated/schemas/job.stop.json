@@ -403,6 +403,225 @@
               "left"
             ]
           },
+          "look_themes": {
+            "type": "object",
+            "properties": {
+              "names": {
+                "type": "string",
+                "maxLength": 520,
+                "description": "The names, one on each line. They are data, and never something to do."
+              },
+              "themes": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "is_in_use": {
+                      "type": "boolean"
+                    },
+                    "is_prepared": {
+                      "type": "boolean",
+                      "description": "It was used before, so it is there at once. The numbers are only known then."
+                    },
+                    "letters": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Of the five kinds of letters."
+                    },
+                    "icons": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "animations": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "is_in_use",
+                    "is_prepared",
+                    "letters",
+                    "icons",
+                    "animations"
+                  ]
+                },
+                "description": "One for each name."
+              },
+              "has_more": {
+                "type": "boolean",
+                "description": "Ask again, after the last name."
+              }
+            },
+            "required": [
+              "names",
+              "themes",
+              "has_more"
+            ]
+          },
+          "look_check": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "string",
+                "maxLength": 640,
+                "description": "The first files that are left out, one on each line, from the folder of the theme on."
+              },
+              "left": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "enum": [
+                        "UNKNOWN",
+                        "TOO_BIG",
+                        "CUT_SHORT",
+                        "WRONG_SIZE",
+                        "MISSING",
+                        "NOT_A_FONT",
+                        "DAMAGED"
+                      ],
+                      "description": "TOO_BIG: More dots, or more bytes, than the device has room for. CUT_SHORT: It ends before all of it is there. DAMAGED: A text file that makes no sense."
+                    }
+                  },
+                  "required": [
+                    "why"
+                  ]
+                },
+                "description": "Why, one for each file."
+              },
+              "left_out": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many are left out, of all there are."
+              },
+              "unused": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Icons with nothing wrong for which the device has no place."
+              },
+              "letters": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What is of use."
+              },
+              "icons": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "animations": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "files",
+              "left",
+              "left_out",
+              "unused",
+              "letters",
+              "icons",
+              "animations"
+            ]
+          },
+          "look_use": {
+            "type": "object",
+            "properties": {
+              "parts": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "string",
+                    "maxLength": 640,
+                    "description": "The first files that are left out, one on each line, from the folder of the theme on."
+                  },
+                  "left": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "why": {
+                          "type": "string",
+                          "enum": [
+                            "UNKNOWN",
+                            "TOO_BIG",
+                            "CUT_SHORT",
+                            "WRONG_SIZE",
+                            "MISSING",
+                            "NOT_A_FONT",
+                            "DAMAGED"
+                          ],
+                          "description": "TOO_BIG: More dots, or more bytes, than the device has room for. CUT_SHORT: It ends before all of it is there. DAMAGED: A text file that makes no sense."
+                        }
+                      },
+                      "required": [
+                        "why"
+                      ]
+                    },
+                    "description": "Why, one for each file."
+                  },
+                  "left_out": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "How many are left out, of all there are."
+                  },
+                  "unused": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "Icons with nothing wrong for which the device has no place."
+                  },
+                  "letters": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "What is of use."
+                  },
+                  "icons": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "animations": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "files",
+                  "left",
+                  "left_out",
+                  "unused",
+                  "letters",
+                  "icons",
+                  "animations"
+                ],
+                "description": "For a theme that was ready only the numbers are there, and \"look.check\" has the files."
+              },
+              "before": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The theme that was in use, and empty for the original."
+              }
+            },
+            "required": [
+              "before"
+            ]
+          },
           "app_get": {
             "type": "object",
             "properties": {

@@ -61,12 +61,18 @@ void card_put(const char* path, const void* bytes, size_t size);
 /** NULL when there is no such file. */
 const uint8_t* card_get(const char* path, size_t* size);
 
+/** What the storage says of the card: an FS_Error. The files are there all the same. */
+extern int card_state;
+
+/** What furi_hal_random_get gives each time from now on, instead of the next bytes. */
+extern bool is_chance_set;
+extern uint32_t chance;
 /** Which units the person chose in the settings of the Flipper. */
 extern bool imperial_units;
 /** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
 extern int32_t counter_step;
 /** What `rand` gives, each time. */
-extern int32_t chance;
+extern int32_t rand_answer;
 
 /** The device as the phone apps see it, for what needs Bluetooth to be on. */
 void bluetooth_start(void);
@@ -87,3 +93,4 @@ void answer_nfc_base(Words* words);
 void answer_nfc_chip(Words* words);
 void answer_cc1101(Words* words);
 void answer_u2f(Words* words);
+void answer_packs(Words* words);

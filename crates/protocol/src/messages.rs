@@ -4080,6 +4080,188 @@ pub mod oxi {
         }
     }
 
+    /// Lists the themes on the SD card, in the order of the alphabet.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookThemes<'a> {
+        /// Only those after this name. Empty for the first ones.
+        pub after: &'a str,
+    }
+
+    impl<'a> Read<'a> for LookThemes<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.after = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookThemesResult<'a> {
+        /// The names, one on each line. They are data, and never something to do.
+        pub names: &'a str,
+        /// One for each name.
+        pub themes: &'a [LookThemesResultTheme],
+        /// Ask again, after the last name.
+        pub has_more: bool,
+    }
+
+    impl Write for LookThemesResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.names, 520);
+            for item in self.themes.iter().take(8) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.has_more));
+        }
+    }
+
+    /// Looks at every file of a theme and says what is wrong. It changes nothing.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookCheck<'a> {
+        /// The name of its folder.
+        pub name: &'a str,
+    }
+
+    impl<'a> Read<'a> for LookCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.name = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookCheckResult<'a> {
+        /// The first files that are left out, one on each line, from the folder of the theme on.
+        pub files: &'a str,
+        /// Why, one for each file.
+        pub left: &'a [LookCheckResultLeft],
+        /// How many are left out, of all there are.
+        pub left_out: u32,
+        /// Icons with nothing wrong for which the device has no place.
+        pub unused: u32,
+        /// What is of use.
+        pub letters: u32,
+        pub icons: u32,
+        pub animations: u32,
+    }
+
+    impl Write for LookCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.files, 640);
+            for item in self.left.iter().take(8) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.left_out));
+            to.number(4, u64::from(self.unused));
+            to.number(5, u64::from(self.letters));
+            to.number(6, u64::from(self.icons));
+            to.number(7, u64::from(self.animations));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum LookCheckResultWhy {
+        #[default]
+        Unknown = 0,
+        /// More dots, or more bytes, than the device has room for.
+        TooBig = 1,
+        /// It ends before all of it is there.
+        CutShort = 2,
+        WrongSize = 3,
+        Missing = 4,
+        NotAFont = 5,
+        /// A text file that makes no sense.
+        Damaged = 6,
+    }
+
+    impl TryFrom<Value<'_>> for LookCheckResultWhy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::TooBig,
+                2 => Self::CutShort,
+                3 => Self::WrongSize,
+                4 => Self::Missing,
+                5 => Self::NotAFont,
+                6 => Self::Damaged,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Prepares a theme and uses it. A theme that is ready is used at once. When it stops halfway, the one before stays.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookUse<'a> {
+        /// The name of its folder. Empty for the original look.
+        pub name: &'a str,
+    }
+
+    impl<'a> Read<'a> for LookUse<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.name = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookUseResult<'a> {
+        /// For a theme that was ready only the numbers are there, and "look.check" has the files.
+        pub parts: Option<LookCheckResult<'a>>,
+        /// The theme that was in use, and empty for the original.
+        pub before: &'a str,
+    }
+
+    impl Write for LookUseResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.parts {
+                to.message(1, message);
+            }
+            to.text(2, self.before, 64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookThemesResultTheme {
+        pub is_in_use: bool,
+        /// It was used before, so it is there at once. The numbers are only known then.
+        pub is_prepared: bool,
+        /// Of the five kinds of letters.
+        pub letters: u32,
+        pub icons: u32,
+        pub animations: u32,
+    }
+
+    impl Write for LookThemesResultTheme {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_in_use));
+            to.number(2, u64::from(self.is_prepared));
+            to.number(3, u64::from(self.letters));
+            to.number(4, u64::from(self.icons));
+            to.number(5, u64::from(self.animations));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookCheckResultLeft {
+        pub why: LookCheckResultWhy,
+    }
+
+    impl Write for LookCheckResultLeft {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.why as u64);
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PinsLookResult<'a> {
         pub holes: &'a [PinsLookResultHole],
@@ -5461,6 +5643,9 @@ pub mod oxi {
         TrashList(TrashList),
         TrashRestore(TrashRestore),
         TrashEmpty(TrashEmpty),
+        LookThemes(LookThemes<'a>),
+        LookCheck(LookCheck<'a>),
+        LookUse(LookUse<'a>),
         AppGet(AppGet<'a>),
         AppInstall(AppInstall<'a>),
         AppDelete(AppDelete<'a>),
@@ -5564,6 +5749,9 @@ pub mod oxi {
                 26 => Self::TrashList(value.message()?),
                 27 => Self::TrashRestore(value.message()?),
                 28 => Self::TrashEmpty(value.message()?),
+                40 => Self::LookThemes(value.message()?),
+                41 => Self::LookCheck(value.message()?),
+                42 => Self::LookUse(value.message()?),
                 60 => Self::AppGet(value.message()?),
                 61 => Self::AppInstall(value.message()?),
                 62 => Self::AppDelete(value.message()?),
@@ -6289,6 +6477,9 @@ pub mod oxi {
         TrashList(FileRows<'a>),
         TrashRestore(TrashRestoreResult<'a>),
         TrashEmpty(TrashEmptyResult),
+        LookThemes(LookThemesResult<'a>),
+        LookCheck(LookCheckResult<'a>),
+        LookUse(LookUseResult<'a>),
         AppGet(AppGetResult<'a>),
         AppInstall(AppInstallResult<'a>),
         AppDelete(AppDeleteResult),
@@ -6356,6 +6547,9 @@ pub mod oxi {
                 Self::TrashList(message) => (26, message),
                 Self::TrashRestore(message) => (27, message),
                 Self::TrashEmpty(message) => (28, message),
+                Self::LookThemes(message) => (40, message),
+                Self::LookCheck(message) => (41, message),
+                Self::LookUse(message) => (42, message),
                 Self::AppGet(message) => (60, message),
                 Self::AppInstall(message) => (61, message),
                 Self::AppDelete(message) => (62, message),
@@ -6520,6 +6714,9 @@ pub mod oxi {
         TrashList,
         TrashRestore,
         TrashEmpty,
+        LookThemes,
+        LookCheck,
+        LookUse,
         AppGet,
         AppInstall,
         AppDelete,
@@ -6615,6 +6812,9 @@ pub mod oxi {
                 Self::TrashList => "trash.list",
                 Self::TrashRestore => "trash.restore",
                 Self::TrashEmpty => "trash.empty",
+                Self::LookThemes => "look.themes",
+                Self::LookCheck => "look.check",
+                Self::LookUse => "look.use",
                 Self::AppGet => "app.get",
                 Self::AppInstall => "app.install",
                 Self::AppDelete => "app.delete",
@@ -6695,6 +6895,8 @@ pub mod oxi {
                 | Self::FileFind
                 | Self::FileTree
                 | Self::TrashList
+                | Self::LookThemes
+                | Self::LookCheck
                 | Self::AppGet
                 | Self::ConnectionList
                 | Self::UpdateList
@@ -6730,6 +6932,7 @@ pub mod oxi {
                 | Self::FileMove
                 | Self::FileUnpack
                 | Self::TrashRestore
+                | Self::LookUse
                 | Self::AppInstall
                 | Self::ConnectionLeave
                 | Self::SettingsSave
@@ -6789,6 +6992,9 @@ pub mod oxi {
                 Self::TrashList => Some(60000),
                 Self::TrashRestore => Some(60000),
                 Self::TrashEmpty => Some(1800000),
+                Self::LookThemes => Some(60000),
+                Self::LookCheck => Some(600000),
+                Self::LookUse => Some(600000),
                 Self::AppGet => Some(10000),
                 Self::AppInstall => Some(600000),
                 Self::AppDelete => Some(600000),
@@ -6876,6 +7082,9 @@ pub mod oxi {
                 Self::TrashList(_) => Operation::TrashList,
                 Self::TrashRestore(_) => Operation::TrashRestore,
                 Self::TrashEmpty(_) => Operation::TrashEmpty,
+                Self::LookThemes(_) => Operation::LookThemes,
+                Self::LookCheck(_) => Operation::LookCheck,
+                Self::LookUse(_) => Operation::LookUse,
                 Self::AppGet(_) => Operation::AppGet,
                 Self::AppInstall(_) => Operation::AppInstall,
                 Self::AppDelete(_) => Operation::AppDelete,
@@ -6953,6 +7162,8 @@ pub mod oxi {
                 Self::FileMove(request) => request.path,
                 Self::FileUnpack(request) => request.path,
                 Self::FileDelete(request) => request.path,
+                Self::LookCheck(request) => request.name,
+                Self::LookUse(request) => request.name,
                 Self::UpdateCheck(request) => request.path,
                 Self::UpdateInstall(request) => request.path,
                 Self::FindSave(request) => request.path,

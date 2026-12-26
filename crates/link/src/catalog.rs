@@ -55,6 +55,7 @@ pub enum Area {
     Typing,
     /// What is inside, and a test for each part of the device.
     Diagnostics,
+    Look,
 }
 
 /// The areas that this device has.
@@ -229,6 +230,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::TrashList(_)
         | Request::TrashRestore(_)
         | Request::TrashEmpty(_) => Area::Files,
+        Request::LookThemes(_) | Request::LookCheck(_) | Request::LookUse(_) => Area::Look,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

@@ -30,6 +30,7 @@ import "oxi_device.proto";
 import "oxi_files.proto";
 import "oxi_find.proto";
 import "oxi_login.proto";
+import "oxi_look.proto";
 import "oxi_options.proto";
 import "oxi_pins.proto";
 import "oxi_screen.proto";
@@ -74,6 +75,9 @@ message Request {
     TrashList trash_list = 26;
     TrashRestore trash_restore = 27;
     TrashEmpty trash_empty = 28;
+    LookThemes look_themes = 40;
+    LookCheck look_check = 41;
+    LookUse look_use = 42;
     AppGet app_get = 60;
     AppInstall app_install = 61;
     AppDelete app_delete = 62;
@@ -348,6 +352,9 @@ message Job {
       FileRows trash_list = 26;
       TrashRestoreResult trash_restore = 27;
       TrashEmptyResult trash_empty = 28;
+      LookThemesResult look_themes = 40;
+      LookCheckResult look_check = 41;
+      LookUseResult look_use = 42;
       AppGetResult app_get = 60;
       AppInstallResult app_install = 61;
       AppDeleteResult app_delete = 62;
