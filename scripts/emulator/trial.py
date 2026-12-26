@@ -28,12 +28,14 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`.
+    `given` are options of its `run`, and `card` an image with a file system, which the program may change.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
 
-    def __init__(self, firmware: Path, emulator: Path, *given: str, counts: bool = True):
+    def __init__(
+        self, firmware: Path, emulator: Path, *given: str, card: Path | None = None, counts: bool = True
+    ):
         sys.path.insert(0, str(emulator / "scripts"))
         # Short, because the path of a socket has at most 107 bytes.
         self.name = f"trial-{os.getpid()}"
@@ -43,7 +45,12 @@ class Trial:
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
+        if card:
+            self.device.mkdir(parents=True)
+            (self.device / "sd.img").symlink_to(card.absolute())
+        else:
+            given = "--no-sd", *given
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
         if counts:
             call += ["--", "-icount", "shift=4,sleep=off"]
         with self.said.open("wb") as output:
@@ -121,7 +128,7 @@ def picture(strips: bytes) -> bytes:
     return b"P1 128 64\n" + b"\n".join(bytes(b"01"[dot] for dot in row) for row in dots) + b"\n"
 
 
-def judge(description: str) -> int:
+def judge(description: str, card: Path | None = None) -> int:
     """Runs the program that the arguments name, and says each thing that it finds."""
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("firmware", type=Path)
@@ -131,7 +138,7 @@ def judge(description: str) -> int:
 
     shown, moved, is_right = 0, time.monotonic(), True
     try:
-        with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
+        with Trial(given.firmware.absolute(), given.emulator.absolute(), card=card) as trial:
             while time.monotonic() < moved + PATIENCE:
                 time.sleep(0.2)
                 memory = trial.after(MARK)

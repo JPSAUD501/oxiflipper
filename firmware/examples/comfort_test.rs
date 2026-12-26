@@ -27,6 +27,8 @@ use oxiflipper_services::{
 use oxiflipper_signal::Pulse;
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -35,8 +37,12 @@ mod bluetooth;
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/cage.rs"]
+mod cage;
 #[path = "../src/calendar.rs"]
 mod calendar;
+#[path = "../src/card.rs"]
+mod card;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/display.rs"]
@@ -45,6 +51,8 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/gauge.rs"]
+mod gauge;
 #[path = "../src/header/mod.rs"]
 mod header;
 #[path = "../src/held.rs"]
@@ -61,6 +69,8 @@ mod log;
 mod platform;
 #[path = "../src/ports/mod.rs"]
 mod ports;
+#[path = "../src/power.rs"]
+mod power;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "trial/report.rs"]

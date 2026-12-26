@@ -85,7 +85,6 @@ pub fn choose(choice: Choice) {
 }
 
 /// The battery does not charge until this is dropped. The charger is a source of noise for a radio.
-#[expect(dead_code, reason = "no radio has a driver yet")]
 pub fn pause_charging() -> Held {
     let held = NO_CHARGING.hold();
     ASKED.signal(());

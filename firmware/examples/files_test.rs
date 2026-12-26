@@ -26,6 +26,9 @@ use oxiflipper_ports::{Card, Clock, Files, Folder, Path};
 use oxiflipper_storage::{Error, Place, Stamp};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -36,6 +39,9 @@ mod bluetooth;
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/cage.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod cage;
 #[path = "../src/calendar.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod calendar;
@@ -44,8 +50,10 @@ mod card;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/display.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod display;
 #[path = "../src/feedback.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod feedback;
 #[path = "../src/flash.rs"]
 #[allow(dead_code, reason = "it has no job here")]
@@ -70,10 +78,13 @@ mod light;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
 #[path = "../src/platform/mod.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod platform;
 #[path = "../src/ports/mod.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod ports;
 #[path = "../src/power.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod power;
 #[path = "../src/random.rs"]
 #[allow(dead_code, reason = "it has no job here")]
@@ -108,6 +119,8 @@ mod turns;
 #[path = "../src/usb.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod usb;
+#[path = "../src/voice.rs"]
+mod voice;
 #[path = "../src/watch.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;

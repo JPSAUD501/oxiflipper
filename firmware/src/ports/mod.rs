@@ -4,4 +4,5 @@
 
 pub mod backlight;
 pub mod files;
+pub mod mods;
 pub mod person;
