@@ -37,7 +37,7 @@ pub struct InsideWire<'b> {
 }
 
 /// In each, what gives the lane back goes last.
-#[expect(clippy::large_enum_variant, reason = "there is no heap, and one job has it")]
+#[allow(clippy::large_enum_variant, reason = "there is no heap, and one job has it")]
 enum Doing<'b> {
     Nothing,
     Listening(Air<'b>, Taken<'b>),

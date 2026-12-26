@@ -2,7 +2,7 @@
 
 A job is what the device does for a person or a program for a while: learn a signal, save a remote, send it for as long as a key is held. [`crates/app`](../../crates/app) runs them, [`crates/ports`](../../crates/ports) is what they may ask of the device, and [`crates/pretend`](../../crates/pretend) is a device in memory to test them on.
 
-Nothing here ran on a device yet, and no driver is behind a port. The firmware does not use these crates so far.
+Nothing here ran on a device yet, and the firmware does not use these crates so far. The jobs of Sub-GHz run over their driver in the emulator: [`run.py`](../../scripts/subghz-jobs/run.py) uses that area as a person does.
 
 ## How a job lives
 

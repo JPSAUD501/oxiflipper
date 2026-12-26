@@ -130,7 +130,7 @@ There are fewer timers than radios, so the bench has what more than one of them 
 | NFC | TIM1, TIM17 | | SPI1, line 2 |
 | NFC as an ISO 14443-3A card | TIM1, TIM17, TIM2 | DMA2 1, 4 | SPI1, with its data pin as a plain output |
 | NFC as an ISO 15693 card | TIM1, TIM17, TIM2, and TIM16 of the speaker | DMA2 1 to 5 | The same |
-| Sub-GHz | TIM2 | DMA2 1, 2 | SPI1. The speaker, while the person hears the signal |
+| Sub-GHz | TIM2 | DMA2 1, 2, and 3, 4 while pin 17 has the signal too | SPI1. The speaker, while the person hears the signal |
 | Sub-GHz with a CC1101 on the header | TIM17 | DMA2 3, 4, 5 | SPI1, line 2, the pins of the header |
 | Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | |
 | SPI on the header | | | SPI1, with A7, A6, B3 and a select |
