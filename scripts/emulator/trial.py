@@ -7,7 +7,6 @@ import os
 import shutil
 import signal
 import struct
-import subprocess
 import sys
 import tempfile
 import time
@@ -16,6 +15,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from built import complaint
+from ends import launch
 
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
 # What firmware/examples/trial/report.rs has in the memory.
@@ -31,7 +31,8 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`. `flash` is what the chip had before, from `off`, and `parts` are options of QEMU.
+    `given` are options of its `run`. `flash` is what the chip had before, from `off`, `card` is the
+    image of an SD card, which keeps what is written to it, and `parts` are options of QEMU.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
@@ -43,6 +44,7 @@ class Trial:
         *given: str,
         counts: bool = True,
         flash: bytes | None = None,
+        card: Path | None = None,
         parts: tuple[str, ...] = (),
     ):
         if why := complaint(emulator):
@@ -53,21 +55,22 @@ class Trial:
         self.emulator = emulator
         self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
+        self.device.mkdir(parents=True)
         if flash is not None:
-            self.device.mkdir(parents=True)
             (self.device / "flash.img").write_bytes(flash)
+        if card:
+            (self.device / "sd.img").symlink_to(card.absolute())
+        else:
+            given = "--no-sd", *given
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
         if counts:
             parts = "-icount", "shift=4,sleep=off", *parts
         if parts:
             call += ["--", *parts]
-        with self.said.open("wb") as output:
-            self.process = subprocess.Popen(
-                call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
-            )
+        self.process = launch(call, self.said)
 
     def launcher(self, *call: str) -> list[str]:
         return [sys.executable, str(self.emulator / "flipperemu"), "--device", self.name, *call]

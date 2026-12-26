@@ -43,9 +43,9 @@ from contextlib import suppress
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
-from typing import NoReturn
 
 from built import complaint
+from ends import launch
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
 EMULATOR = Path(os.environ.get("OXIFLIPPER_EMULATOR") or CACHE / "oxiflipper/emulator").absolute()
@@ -182,10 +182,7 @@ class Flipper:
             (self.folder / "sd.img").symlink_to(card.absolute())
         elif firmware.suffix != ".tgz":
             call.append("--no-sd")
-        with self.said.open("wb") as said:
-            self.process = subprocess.Popen(
-                self.launcher(*call, *options), stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
-            )
+        self.process = launch(self.launcher(*call, *options), self.said)
         self.monitor: Line | None = None
 
     def launcher(self, *call: str) -> list[str]:
@@ -384,13 +381,6 @@ def main() -> int:
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
-    def stop(number: int, _: object) -> NoReturn:
-        signal.signal(number, signal.SIG_IGN)  # `timeout` sends it twice, and the second would cut the end short.
-        sys.exit(128 + number)
-
-    for number in (signal.SIGTERM, signal.SIGHUP):
-        if signal.getsignal(number) != signal.SIG_IGN:  # `nohup` asks to outlive the terminal.
-            signal.signal(number, stop)
     flipper = Flipper(given.firmware, given.card, options, given.patience)
     try:
         code = code_of(lambda: flipper.walk(steps))

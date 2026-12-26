@@ -99,10 +99,12 @@ def last_answer(computer: Computer, back: int, question: bytes, wanted: bytes) -
 
 
 def wait_until_gone(computer: Computer) -> None:
+    end = time.monotonic() + 20
     with suppress(OSError, Refused):
-        while True:
+        while time.monotonic() < end:
             computer.descriptor(1, length=18)
             time.sleep(0.02)
+        raise AssertionError("it is still there")
 
 
 def stays(computer: Computer) -> None:
@@ -297,7 +299,7 @@ def dropped_jobs(flipper: Flipper) -> None:
                 break
             seen.add(product)
             computer.configure()
-            while True:
+            while time.monotonic() < end:
                 computer.descriptor(1, length=18)
                 asked += 1
     print(f"     {asked} questions to {len(seen)} kinds of device", flush=True)

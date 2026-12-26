@@ -33,6 +33,8 @@ MARK = b"oxi signal test2"
 WORDS = ("trial", "done", "millis", "pictures", "longest", "blocks", "keys", "heard_length", "said_length")
 HEARD = SAID = 8192
 SILENCE, LOST = 0, -(1 << 31)
+AT_MOST = 60_000
+"""Milliseconds of the device that one thing may take."""
 BEATS = 64
 """Of the clock, in a microsecond."""
 AHEAD = 40, 50
@@ -179,8 +181,10 @@ class Turn:
 
 
 class Signals(Trial):
-    def __init__(self, firmware: Path, emulator: Path):
-        super().__init__(firmware, emulator)
+    MARK, REPORT = MARK, Report
+
+    def __init__(self, firmware: Path, emulator: Path, **given: object):
+        super().__init__(firmware, emulator, **given)
         self.right = True
         self.trace = Path(os.environ["OXIFLIPPER_TIMER_TRACE"])
 
@@ -190,8 +194,8 @@ class Signals(Trial):
     def until(self, is_so: Callable[[Report], bool], what: str) -> Report:
         end = time.monotonic() + PATIENCE
         while time.monotonic() < end:
-            memory = self.after(MARK)
-            if memory and is_so(report := Report(memory)):
+            memory = self.after(self.MARK)
+            if memory and is_so(report := self.REPORT(memory)):
                 return report
             time.sleep(0.01)
         self.check()
@@ -202,7 +206,24 @@ class Signals(Trial):
             raise Stuck(f"the program stopped: {fault}")
 
     def touch(self, key: str) -> None:
-        self.ask(f"sendkey {'ret' if key == 'ok' else key} 30")
+        # The device has to see it also while a long page goes out. The others only give it something to do.
+        held = 100 if key in ("ok", "right") else 30
+        self.ask(f"sendkey {'ret' if key == 'ok' else key} {held}")
+
+    def meanwhile(self, is_so: Callable[[], bool], what: str, *keys: str) -> None:
+        """Until it is so, with these keys all the time. It has to come in `AT_MOST`, and the device has to go on."""
+        start = last = self.report().millis
+        moved = time.monotonic()
+        while not is_so():
+            for key in keys:
+                self.touch(key)
+            self.check()
+            now = self.report().millis
+            if now != last:
+                last, moved = now, time.monotonic()
+            if now > start + AT_MOST or time.monotonic() > moved + PATIENCE:
+                raise Stuck(f"{what} did not come")
+            time.sleep(0.01)
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
@@ -224,15 +245,9 @@ class Signals(Trial):
         before = self.report()
         self.trace_starts = self.trace.stat().st_size
         self.touch("ok")
-        time.sleep(0.05)
-        while True:
-            for key in ("up", "left", "down"):
-                self.touch(key)
-            now = self.report()
-            if now.done > before.done:
-                break
-            self.check()
-            time.sleep(0.05)
+        self.pass_time(1)
+        self.meanwhile(lambda: self.report().done > before.done, "the end of it", "up", "left", "down")
+        now = self.report()
         self.tell_load(before, now)
         return now, now.said(before.said_length)
 
@@ -274,8 +289,7 @@ class Signals(Trial):
     def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
         before = self.report()
         self.give(part, "rx", ",".join(map(str, pulses)))
-        while self.look_at(part, "rx"):
-            self.touch("up")
+        self.meanwhile(lambda: not self.look_at(part, "rx"), "the end of a signal", "up")
         after = self.pass_time(millis)
         return after.heard(before.heard_length), after.said(before.said_length)
 
@@ -454,8 +468,8 @@ class Signals(Trial):
                 line += [-one, slot - one + gap]
             start = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
-            while (said := self.look_at("ibutton", "line")) == "busy":
-                self.touch("up")
+            self.meanwhile(lambda: self.look_at("ibutton", "line") != "busy", "the end of what a reader does", "up")
+            said = self.look_at("ibutton", "line")
             self.tell_load(start, self.pass_time(50))
             moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
             pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]

@@ -1,0 +1,633 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The jobs of the infrared area over the drivers of the device, begun by the shell as the person gets there with the keys.
+//! The files are those of the card. scripts/infrared-test/run.py runs it in the emulator: it presses the keys, reads what the
+//! screen says, plays remotes to the receiver, and says whether what the light sent is what the area says that it sends.
+//!
+//! It sends nothing by itself. Three pins of the header are for the trial, while they are high: with pin 7 another job takes
+//! pin 2, with pin 6 whatever goes on is dropped where it is, and with pin 5 the charger says that too much is drawn from the
+//! 5 V, which the emulator's cannot.
+
+#![no_std]
+#![no_main]
+#![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
+
+use core::{
+    fmt::{self, Write as _},
+    future::Future,
+    mem::{MaybeUninit, size_of},
+    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+};
+
+use cortex_m::asm;
+use defmt_rtt as _;
+use embassy_executor::{InterruptExecutor, Spawner};
+use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use embassy_time::{Instant, Timer};
+use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_card::Seen;
+use oxiflipper_design::Key;
+use oxiflipper_header::Seen as Charger;
+use oxiflipper_parts::{
+    identity::Panel,
+    keys::{Contacts, Pace},
+};
+use oxiflipper_ports::{Files as Card, Pin, Pins as _, Pull};
+use oxiflipper_ui::{
+    Ending, OPEN, Order, Rooms, SdCard, Settings, Shell, Told, Work as _,
+    oxi::{Effect, ProblemCode, ScreenContent},
+};
+use panic_probe as _;
+
+#[path = "../src/bench.rs"]
+mod bench;
+#[path = "../src/bluetooth.rs"]
+mod bluetooth;
+#[path = "../src/board.rs"]
+mod board;
+#[path = "../src/bus.rs"]
+mod bus;
+#[path = "../src/calendar.rs"]
+mod calendar;
+#[path = "../src/card.rs"]
+mod card;
+#[path = "../src/clock.rs"]
+mod clock;
+#[path = "../src/display.rs"]
+mod display;
+#[path = "../src/feedback.rs"]
+mod feedback;
+#[path = "../src/flash.rs"]
+mod flash;
+#[path = "../src/gauge.rs"]
+mod gauge;
+#[path = "../src/header/mod.rs"]
+mod header;
+#[path = "../src/held.rs"]
+mod held;
+#[path = "../src/interrupts.rs"]
+mod interrupts;
+#[path = "../src/jobs/mod.rs"]
+mod jobs;
+#[path = "../src/keys.rs"]
+mod keys;
+#[path = "../src/light.rs"]
+mod light;
+#[path = "../src/log.rs"]
+mod log;
+#[path = "../src/platform"]
+mod platform {
+    pub mod card;
+    pub mod condition;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod clock;
+    pub mod ear;
+    pub mod emitter;
+    pub mod files;
+    pub mod pins;
+    pub mod power;
+}
+#[path = "../src/power.rs"]
+mod power;
+#[path = "../src/radios/mod.rs"]
+mod radios;
+#[path = "../src/random.rs"]
+mod random;
+#[path = "../src/restart.rs"]
+mod restart;
+#[path = "../src/second_core.rs"]
+mod second_core;
+#[path = "../src/secrets.rs"]
+mod secrets;
+#[path = "../src/semaphore.rs"]
+mod semaphore;
+#[path = "../src/shared.rs"]
+mod shared;
+#[path = "../src/signals/mod.rs"]
+mod signals;
+#[path = "../src/sleep.rs"]
+mod sleep;
+#[path = "../src/speaker.rs"]
+mod speaker;
+#[path = "../src/strip.rs"]
+mod strip;
+#[path = "../src/time.rs"]
+mod time;
+#[path = "../src/turns.rs"]
+mod turns;
+#[path = "../src/usb.rs"]
+mod usb;
+#[path = "../src/watch.rs"]
+mod watch;
+
+use board::Board;
+use display::Display;
+use header::{
+    five_volts,
+    owner::{Ask, Parts as Wanted},
+};
+use keys::Keys;
+use ports::{clock::Ticking, files::OwnDesk, pins::Kept};
+use shared::Shared;
+use signals::Rings;
+
+/// The areas that a person goes through on the way to a remote. In the catalog the infrared one is only begun, so it is not
+/// on the device, and the firmware has no task for its jobs.
+mod areas {
+    oxiflipper_ui::areas! {
+        first home: Home = oxiflipper_area_home::Home;
+        infrared: Infrared = oxiflipper_area_infrared::Infrared;
+        files: Files = oxiflipper_area_files::Files;
+    }
+
+    impl From<oxiflipper_area_home::Found> for Found {
+        fn from(found: oxiflipper_area_home::Found) -> Self {
+            Self::Home(found)
+        }
+    }
+
+    impl From<oxiflipper_area_infrared::Found> for Found {
+        fn from(found: oxiflipper_area_infrared::Found) -> Self {
+            Self::Infrared(found)
+        }
+    }
+
+    impl From<oxiflipper_area_files::Found> for Found {
+        fn from(found: oxiflipper_area_files::Found) -> Self {
+            Self::Files(found)
+        }
+    }
+}
+
+use areas::{Found, Held, System, Work};
+
+const TEXT: usize = 1024;
+
+/// What run.py finds in the memory, by its mark. The order is the one there.
+#[repr(C)]
+struct Report {
+    mark: [u8; 16],
+    /// Since the start, by the clock of the firmware.
+    millis: AtomicU32,
+    pictures: AtomicU32,
+    /// How many jobs began, and how many are over.
+    began: AtomicU32,
+    over: AtomicU32,
+    /// How the last one ended: 1 by itself, 2 because somebody stopped it, 3 with a problem, and 4 was dropped.
+    ending: AtomicU32,
+    /// How many of them left something on, and what the last of these left.
+    restless: AtomicU32,
+    left_on: AtomicU32,
+    /// By the same clock: when Back went down, or something came from outside, and when the last job was at rest.
+    asked: AtomicU32,
+    rested: AtomicU32,
+    /// Whether another job has pin 2, and whether somebody wants the 5 V.
+    has_other: AtomicU32,
+    has_power: AtomicU32,
+    /// In bytes: the largest future of a job with its drivers, and what nobody ever used of the stack.
+    future: AtomicU32,
+    stack_left: AtomicU32,
+    /// The same as `began`, but read before the text.
+    is_written: AtomicU32,
+    length: AtomicU32,
+    /// The name of the screen, its title, and its rows or lines.
+    text: [AtomicU8; TEXT],
+    is_begun: AtomicU32,
+}
+
+static REPORT: Report = Report {
+    mark: *b"oxi infrared 01\0",
+    millis: AtomicU32::new(0),
+    pictures: AtomicU32::new(0),
+    began: AtomicU32::new(0),
+    over: AtomicU32::new(0),
+    ending: AtomicU32::new(0),
+    restless: AtomicU32::new(0),
+    left_on: AtomicU32::new(0),
+    asked: AtomicU32::new(0),
+    rested: AtomicU32::new(0),
+    has_other: AtomicU32::new(0),
+    has_power: AtomicU32::new(0),
+    future: AtomicU32::new(0),
+    stack_left: AtomicU32::new(0),
+    is_written: AtomicU32::new(0),
+    length: AtomicU32::new(0),
+    text: [const { AtomicU8::new(0) }; TEXT],
+    is_begun: AtomicU32::new(0),
+};
+
+/// The jobs of the screen. How a job ended goes beside its news, which only say whether it did.
+static ENDING: Signal<CriticalSectionRawMutex, Option<Ending>> = Signal::new();
+static DROP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static OTHER: Signal<CriticalSectionRawMutex, bool> = Signal::new();
+
+type Jobs = Runner<Order<Work>, Found, 2>;
+
+static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
+
+#[interrupt]
+fn LCD() {
+    // SAFETY: only this interrupt calls it, and it is masked until `start`.
+    unsafe { EXECUTOR.on_interrupt() }
+}
+
+unsafe extern "C" {
+    static mut _arena_start: u8;
+    static mut _arena_end: u8;
+}
+
+type Place = MaybeUninit<Shell<System>>;
+/// What nobody used of the stack yet.
+const PAINT: u32 = 0xcccc_cccc;
+
+/// The shell is at the start of the part of the RAM that is for what comes and goes, and the stack is after it. To make a
+/// shell with these three areas takes 41 KB of the stack, and the rest of the RAM has 20. The firmware makes room for each
+/// part of it instead, but this is one of the infrared area.
+fn stack() -> (*mut u32, *mut u32) {
+    ((&raw mut _arena_start).cast::<Place>().wrapping_add(1).cast(), (&raw mut _arena_end).cast())
+}
+
+#[cortex_m_rt::entry]
+fn main() -> ! {
+    let (end, start) = stack();
+    // SAFETY: nothing has any of it yet, and nobody comes back to what is on the stack until now.
+    unsafe {
+        (0..start.offset_from(end) as usize).for_each(|at| end.add(at).write_volatile(PAINT));
+        asm::bootstrap(start, go as *const u32)
+    }
+}
+
+extern "C" fn go() -> ! {
+    let rooms = rooms();
+    start(rooms);
+    loop {
+        asm::wfi();
+    }
+}
+
+struct Parts {
+    shared: &'static Shared,
+    keeper: &'static card::Keeper,
+    display: display::Wires,
+    panel: Panel,
+    keys: keys::Wires,
+    rooms: &'static mut Rooms<Held, OPEN>,
+}
+
+#[inline(never)]
+fn rooms() -> &'static mut Rooms<Held, OPEN> {
+    defmt::unwrap!(cortex_m::singleton!(: Rooms<Held, OPEN> = Rooms::default()))
+}
+
+/// What this takes of the stack is free again after it, as in the firmware.
+#[inline(never)]
+fn start(rooms: &'static mut Rooms<Held, OPEN>) {
+    let board = Board::take();
+    calendar::start(board.services.clock, board.services.saved);
+    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
+    radios::rest(&mut *defmt::unwrap!(shared.bench.try_take()));
+    let keeper: &card::Keeper =
+        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
+    let parts = Parts { shared, keeper, display: board.display, panel: board.identity.panel, keys: board.keys, rooms };
+    interrupt::LCD.set_priority(interrupts::TASKS);
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+}
+
+/// The first task, which starts the others: what they share is only made for one executor.
+#[embassy_executor::task]
+async fn begin(parts: Parts) {
+    // SAFETY: this is a task, so who asks is its executor.
+    let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let Parts { shared, keeper, display, panel, keys, rooms } = parts;
+    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(card::run(keeper)));
+    let ports::files::Desks { front, .. } = platform::card::start(tasks, keeper, &Ticking);
+    let jobs: &Jobs = defmt::unwrap!(cortex_m::singleton!(: Jobs = Runner::new()));
+    tasks.spawn(defmt::unwrap!(work(jobs, shared, front, rooms)));
+    tasks.spawn(defmt::unwrap!(another()));
+    tasks.spawn(defmt::unwrap!(outside()));
+    tasks.spawn(defmt::unwrap!(interface(jobs, keeper, shared, display, panel, keys)));
+}
+
+/// The task that has the drivers.
+#[embassy_executor::task]
+async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, rooms: &'static mut Rooms<Held, OPEN>) {
+    let mut desk = desk;
+    let memory = cortex_m::singleton!(
+        : [[AtomicU32; jobs::infrared::PLACES]; 2] = [const { [const { AtomicU32::new(0) }; jobs::infrared::PLACES] }; 2]
+    );
+    let mut rings = Rings::new(defmt::unwrap!(memory));
+    loop {
+        let (running, Order { work, permit, place, .. }) = jobs.next().await;
+        DROP.reset();
+        let (stop, clock) = (running.stop(), &Ticking);
+        let ending = match &work {
+            Work::Infrared(work) => {
+                let (held, tell) = (rooms.of(place).infrared(), running.tell());
+                let files = Card::new(desk.card());
+                let job = || {
+                    weighed(jobs::infrared::work(work, permit.as_ref(), shared, &mut rings, files, held, stop, &tell))
+                };
+                match select(running.run(clock, job), DROP.wait()).await {
+                    Either::First(ending) => ending,
+                    Either::Second(()) => None,
+                }
+            }
+            Work::Files(work) => {
+                let (held, tell) = (rooms.of(place).files(), running.tell());
+                let worker = oxiflipper_area_files::Worker { card: desk.card(), clock, stop, tell: &tell };
+                running.run(clock, || worker.run(work, held, permit.as_ref())).await
+            }
+            Work::Home(work) => {
+                let tell = running.tell();
+                let mut found = heapless::Vec::<_, 8>::new();
+                let mut files = Card::new(desk.card());
+                let is_there = |_: &str| true;
+                let done = running
+                    .run(clock, || async {
+                        oxiflipper_area_home::run(&mut files, work, &is_there, &mut |new| _ = found.push(new)).await
+                    })
+                    .await;
+                for found in found {
+                    tell.fact(found).await;
+                }
+                done.map(|done| done.map_or_else(Ending::Failed, |()| Ending::Done))
+            }
+        };
+        ENDING.signal(ending);
+        note_rest();
+        drop(running);
+    }
+}
+
+fn weighed<F: Future>(future: F) -> F {
+    REPORT.future.fetch_max(size_of::<F>() as u32, Relaxed);
+    future
+}
+
+/// Pins, timers and channels, which all have to be as if nobody had used them, but for the pin that another job took.
+fn note_rest() {
+    REPORT.rested.store(millis(Instant::now()), Relaxed);
+    use pac::gpio::vals::{Moder, Odr};
+    let dma = pac::DMA2;
+    let light = pac::GPIOB;
+    let is_dark = light.moder().read().moder(9) == Moder::Output && light.odr().read().odr(9) == Odr::Low;
+    let is_let_go = REPORT.has_other.load(Relaxed) != 0
+        || matches!(pac::GPIOA.moder().read().moder(7), Moder::Analog | Moder::Input);
+    let left_on = [
+        (0..2).any(|channel| dma.ch(channel).cr().read().en()),
+        pac::RCC.apb2enr().read().tim1en(),
+        pac::RCC.apb1enr1().read().tim2en(),
+        !is_dark,
+        !is_let_go,
+    ];
+    let left_on = left_on.into_iter().rev().fold(0, |all, is_on| all << 1 | u32::from(is_on));
+    if left_on != 0 {
+        REPORT.restless.fetch_add(1, Relaxed);
+        REPORT.left_on.store(left_on, Relaxed);
+    }
+}
+
+/// What happens to a job, by the pins of the trial: somebody else wants its pin, it is dropped, the charger says that the
+/// module takes too much, and no task gets its turn for a while.
+#[embassy_executor::task]
+async fn outside() {
+    let kept = Kept::new("Trial", None);
+    let mut pins = &kept;
+    let wires = [Pin::C3, Pin::B2, Pin::B3, Pin::A4];
+    defmt::unwrap!(pins.take(wires.iter().fold(0, |all, pin| all | pin.bit()), false).ok());
+    wires.iter().for_each(|pin| pins.listen(*pin, Pull::Down));
+    let watch = async {
+        let mut were = [false; 4];
+        loop {
+            Timer::after_millis(1).await;
+            let are = wires.map(|pin| pins.is_high(pin));
+            if are != were {
+                REPORT.asked.store(millis(Instant::now()), Relaxed);
+            }
+            if are[0] != were[0] {
+                OTHER.signal(are[0]);
+            }
+            if are[1] && !were[1] {
+                DROP.signal(());
+            }
+            if are[2] && !were[2] {
+                let seen = Charger { feeds: false, has_cable: false, has_fault: true, millivolts: 3_900 };
+                five_volts::look(Some(seen), None);
+                five_volts::look(Some(Charger { has_fault: false, ..seen }), None);
+            }
+            if are[3] && !were[3] {
+                asm::delay(BUSY);
+            }
+            were = are;
+        }
+    };
+    select(watch, kept.keep()).await;
+}
+
+/// In beats of the clock: 150 ms, which is three times as long as the light can go on by itself.
+const BUSY: u32 = 150 * 64_000;
+
+/// Somebody else who has pin 2 for a while, and takes it from whoever has it.
+#[embassy_executor::task]
+async fn another() {
+    loop {
+        while !OTHER.wait().await {}
+        let ask = Ask::new("Logger", Wanted::pin(oxiflipper_header::Pin::A7)).taking_over(true);
+        let loan = defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok());
+        REPORT.has_other.store(1, Relaxed);
+        while OTHER.wait().await {}
+        drop(loan);
+        REPORT.has_other.store(0, Relaxed);
+    }
+}
+
+/// The loop of `interface.rs`, with somebody who does the works.
+#[embassy_executor::task]
+async fn interface(
+    jobs: &'static Jobs,
+    keeper: &'static card::Keeper,
+    shared: &'static Shared,
+    display: display::Wires,
+    panel: Panel,
+    keys: keys::Wires,
+) {
+    let mut display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
+    let (keys, mut contacts, mut pace) = (Keys::new(keys), Contacts::default(), Pace::default());
+    let mut listener = defmt::unwrap!(keeper.listen());
+    let shell = shell();
+    let mut now = Instant::now();
+    shell.start_up(millis(now));
+    let mut number = 0;
+    loop {
+        if shell.is_due() {
+            let turn = shared.display_and_card.take().await;
+            if let Some(picture) = shell.picture() {
+                defmt::unwrap!(display.show(turn, picture));
+                REPORT.pictures.fetch_add(1, Relaxed);
+                // It takes longer than a picture, so nothing else waits for it.
+                write_down(shell);
+            }
+        }
+        REPORT.millis.store(millis(Instant::now()), Relaxed);
+        REPORT.has_power.store((five_volts::state() != oxiflipper_header::State::Off).into(), Relaxed);
+        let next = Timer::at(now + embassy_time::Duration::from_millis(pace.wait(millis(now), true).into()));
+        let news = match select3(next, jobs.news(), listener.next()).await {
+            Either3::First(()) => None,
+            Either3::Second(news) => Some(news),
+            Either3::Third(seen) => {
+                shell.sd_card(match seen {
+                    Seen::Missing => SdCard::Missing,
+                    Seen::Reading => SdCard::Reading,
+                    Seen::Ready { serial } => SdCard::Ready { serial, has_trash: false },
+                    Seen::Bad(_) => SdCard::Missing,
+                });
+                None
+            }
+        };
+        if let Some((number, news)) = news {
+            hear(shell, number, news);
+        }
+        now = Instant::now();
+        match contacts.read(keys.closed()) {
+            Some((key, true)) => {
+                power::used();
+                if key == Key::Back {
+                    REPORT.asked.store(millis(now), Relaxed);
+                }
+                shell.down(key, millis(now));
+            }
+            Some((key, false)) => shell.up(key, millis(now)),
+            None => shell.tick(millis(now)),
+        }
+        go_on(shell, jobs, &mut number);
+    }
+}
+
+fn hear(shell: &mut Shell<System>, number: u32, news: News<Found>) {
+    let told = match news {
+        News::Fact(found) => Told::Found(found),
+        News::Progress(progress) => Told::Progress { done: progress.done, total: progress.total },
+        News::Ended(_) => {
+            let ending = ENDING.try_take().flatten();
+            let ended = match ending {
+                Some(Ending::Done) => 1,
+                Some(Ending::Stopped) => 2,
+                Some(Ending::Failed(_)) => 3,
+                None => 4,
+            };
+            REPORT.ending.store(ended, Relaxed);
+            REPORT.over.fetch_add(1, Relaxed);
+            Told::Over(ending.unwrap_or(Ending::Stopped))
+        }
+    };
+    shell.tell(number, told);
+}
+
+/// Begins what the shell orders, and stops what it does not want any more.
+fn go_on(shell: &mut Shell<System>, jobs: &Jobs, number: &mut u32) {
+    if let Some(going) = jobs.front() {
+        if !shell.wants(going) {
+            // It says no only while this one goes on. A command goes out whole, also when its key is up before that begins.
+            let is_command = SENDS.load(Relaxed) == going;
+            jobs.stop(going, if is_command { Why::LetGo } else { Why::Person });
+        }
+        return;
+    }
+    let next = *number + 1;
+    let Some(order) = shell.order(|_| Some(next)) else { return };
+    *number = next;
+    let effect = order.work.effect();
+    let needs = match &order.work {
+        Work::Infrared(work) => jobs::infrared::needs(work),
+        Work::Home(_) | Work::Files(_) => Needs::NOTHING,
+    };
+    SENDS.store(if effect == Effect::Sends { next } else { 0 }, Relaxed);
+    ENDING.reset();
+    REPORT.began.fetch_add(1, Relaxed);
+    if jobs.start(Job { number: next, effect, needs, work: order }).is_err() {
+        shell.tell(next, Told::Over(Ending::Failed(ProblemCode::Busy)));
+    }
+}
+
+/// The number of the job that sends, if the one in front does.
+static SENDS: AtomicU32 = AtomicU32::new(0);
+
+/// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
+#[inline(never)]
+fn shell() -> &'static mut Shell<System> {
+    // SAFETY: `stack` leaves this place free, it is aligned as a region is, and this runs once.
+    let place = unsafe { &mut *(&raw mut _arena_start).cast::<Place>() };
+    let shell = Shell::new_in(place, System::default, Settings::default());
+    shell.condition = Some(platform::condition::now());
+    shell.sd_card(SdCard::Reading);
+    shell
+}
+
+/// The screen as a program reads it, for whoever presses the keys.
+fn write_down(shell: &mut Shell<System>) {
+    REPORT.stack_left.store(stack_left(), Relaxed);
+    let was = REPORT.is_begun.load(Relaxed);
+    REPORT.is_begun.store(was.wrapping_add(1), Relaxed);
+    let mut pen = Pen(0);
+    let mut first = 0;
+    // An answer has only some of the rows.
+    while let Some(next) = shell.look(first).lend(|screen| {
+        if first == 0 {
+            let title = screen.title.map_or("", |title| title.text);
+            _ = writeln!(pen, "{}\n{title}", screen.name);
+        }
+        match &screen.content {
+            ScreenContent::Rows(rows) => {
+                for row in rows.rows {
+                    let mark = if row.is_selected { '>' } else { ' ' };
+                    let text = row.text.map_or("", |text| text.text);
+                    _ = writeln!(pen, "{mark}{text}|{}", row.value);
+                }
+                let next = first + rows.rows.len();
+                (!rows.rows.is_empty() && next < rows.count as usize).then_some(next)
+            }
+            ScreenContent::Lines(lines) => {
+                for line in lines.lines {
+                    _ = writeln!(pen, "-{}", line.text);
+                }
+                None
+            }
+            ScreenContent::Unknown => None,
+        }
+    }) {
+        first = next;
+    }
+    REPORT.length.store(pen.0 as u32, Relaxed);
+    REPORT.is_written.store(was.wrapping_add(1), Relaxed);
+}
+
+struct Pen(usize);
+
+impl fmt::Write for Pen {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        for byte in text.bytes() {
+            REPORT.text.get(self.0).ok_or(fmt::Error)?.store(byte, Relaxed);
+            self.0 += 1;
+        }
+        Ok(())
+    }
+}
+
+/// How much of the stack was never used, in bytes.
+fn stack_left() -> u32 {
+    let (end, start) = stack();
+    // SAFETY: all of it is memory.
+    let is_free = |at: &usize| unsafe { end.add(*at).read_volatile() } == PAINT;
+    // SAFETY: both are of the same part of the memory.
+    (0..unsafe { start.offset_from(end) } as usize).take_while(is_free).count() as u32 * 4
+}
+
+/// The clock of the interface goes round every 49 days, which it allows for.
+fn millis(now: Instant) -> u32 {
+    now.as_millis() as u32
+}

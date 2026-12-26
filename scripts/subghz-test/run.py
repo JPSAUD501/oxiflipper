@@ -52,10 +52,10 @@ class Chip(Trial):
             file.write_text(CARRIER)
             refused = self.ask(f"qom-set /machine/subghz rx file:{file}").strip()
             assert not refused, refused
-            self.ask("sendkey right 30")
+            self.ask("sendkey right 100")
         elif what == "it waits for OK":
             self.look([])
-            self.ask("sendkey ret 30")
+            self.ask("sendkey ret 100")
 
     def try_all(self) -> None:
         shown, moved = 0, time.monotonic()

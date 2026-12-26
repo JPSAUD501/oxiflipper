@@ -72,7 +72,7 @@ class Cards(Trial):
     def press(self, key: str) -> tuple[Report, Report]:
         """The reports from before it and from after it was answered."""
         before = self.until(lambda report: report.words["pictures"] > 2, "the first picture")
-        self.ask(f"sendkey {key} 30")
+        self.ask(f"sendkey {key} 100")
         after = self.until(lambda report: report.words["done"] > before.words["done"], "the end of a reading")
         if fault := after.words["fault"]:
             raise Stuck(f"the driver gave up: {FAULTS[fault]}")

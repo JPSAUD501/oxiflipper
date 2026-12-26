@@ -34,6 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
 from boot import EMULATOR, Failure, Line, fe_screen
+from ends import launch
 
 START, PAGE, SIZE = 0x0800_0000, 4096, 1 << 20
 RESIDENT, FIRMWARE = 6 * PAGE, 8 * PAGE
@@ -162,10 +163,7 @@ class Flipper:
         call = [sys.executable, str(EMULATOR / "flipperemu"), "--device", self.name, "run", "--headless", "--audio", "none"]
         if not self.has_card:
             call.append("--no-sd")
-        with (self.folder / "said").open("wb") as said:
-            self.process = subprocess.Popen(
-                [*call, "--", *options], stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
-            )
+        self.process = launch([*call, "--", *options], self.folder / "said")
         end = time.monotonic() + 30
         while self.monitor is None:
             if self.process.poll() is not None or time.monotonic() > end:

@@ -122,6 +122,10 @@ opt-level = "z"
 [profile.release.package.oxiflipper-kept]
 opt-level = "z"
 
+# It waits for the card and for the person, and has more to do than any other area.
+[profile.release.package.oxiflipper-area-files]
+opt-level = "z"
+
 # Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.
 [profile.release.package.oxiflipper-flipbip]
 opt-level = "z"

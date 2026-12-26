@@ -2,7 +2,14 @@
 
 //! Does the works of the screens over the ports. It knows no driver, so it runs on a computer too.
 
-use core::{cell::Cell, cmp::Ordering, ops::ControlFlow};
+use core::{
+    cell::Cell,
+    cmp::Ordering,
+    future::{Future, poll_fn},
+    ops::ControlFlow,
+    pin::pin,
+    task::Poll,
+};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text, free_name, is_same_name};
@@ -35,6 +42,8 @@ const FOR: &str = "For: ";
 /// From the start of one signal of a library to the start of the next, in milliseconds. It is time for the person to see
 /// what happened.
 const EACH: u64 = 100;
+/// A signal that began between two jobs that listen says something again in so many milliseconds.
+const LONGEST_GAP: u64 = 30;
 /// Between two presses that a program asked for.
 const APART: u64 = 50;
 
@@ -92,14 +101,17 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
         Work::Draft { session } => stop.race(|| draft(&mut files, *session, held, tell)).await,
         Work::Learn { hear_as, session, most, learned, path } => {
             held.begin(*session);
+            let Some(ear) = ear else { return Ending::Stopped };
+            let mut ear = Hears { listening: Listening::new(ear, SILENCE), pulses: NONE, first: None, clock };
+            // The job before this one listened too, and what is left of the signal that it heard is not another one.
+            let is_over = core::mem::take(&mut held.is_silent);
+            let quiet_at = clock.now() + if is_over { LONGEST_GAP } else { u64::from(SILENCE / 1000) };
+            // The person goes on to the next button meanwhile.
             let is_new = match learned {
-                Some(learned) => keep(&mut files, learned, path.as_str(), held, stop).await,
+                Some(learned) => ear.during(keep(&mut files, learned, path.as_str(), held, stop)).await,
                 None => false,
             };
-            match ear {
-                Some(ear) => stop.race(|| learn(ear, *hear_as, *most, is_new.then_some(clock), held, tell)).await,
-                None => Ok(Err(Failure::Stopped)),
-            }
+            stop.race(|| learn(&mut ear, *hear_as, *most, is_new.then_some(quiet_at), held, tell)).await
         }
         Work::List { path, name, from } => {
             stop.race(|| facts(&mut files, path.as_str(), name.as_str(), *from, held, tell)).await
@@ -812,11 +824,48 @@ async fn recorded<'h>(files: &mut Files<'_>, heard: Heard, held: &'h mut Held) -
 
 /// `clock` is there when something was heard a moment ago. A person holds a button for a while, and what is left of that
 /// began before anybody listened.
+const NONE: [Pulse; 32] = [Pulse::low(0); 32];
+
+/// Listens from the start, also while something else has to be done first.
+struct Hears<'p> {
+    listening: Listening<'p>,
+    pulses: [Pulse; NONE.len()],
+    /// What came while something else was done, and when. The ear keeps what comes after it.
+    first: Option<(Came, u64)>,
+    clock: &'p dyn Clock,
+}
+
+impl Hears<'_> {
+    /// Does it to its end.
+    async fn during<T>(&mut self, work: impl Future<Output = T>) -> T {
+        let Self { listening, pulses, first, clock } = self;
+        let (mut work, mut hear) = (pin!(work), pin!(listening.hear(pulses)));
+        poll_fn(|cx| {
+            if first.is_none()
+                && let Poll::Ready(came) = hear.as_mut().poll(cx)
+            {
+                *first = Some((came, clock.now()));
+            }
+            work.as_mut().poll(cx)
+        })
+        .await
+    }
+
+    /// The pulses, when it is some of them, are at the start of `pulses`.
+    async fn next(&mut self) -> (Came, u64) {
+        match self.first.take() {
+            Some(first) => first,
+            None => (self.listening.hear(&mut self.pulses).await, self.clock.now()),
+        }
+    }
+}
+
+/// What comes before `quiet_at` began before anybody listened.
 async fn learn(
-    ear: &mut dyn Ear,
+    ear: &mut Hears<'_>,
     hear_as: HearAs,
     most: Option<u8>,
-    clock: Option<&dyn Clock>,
+    mut quiet_at: Option<u64>,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<()> {
@@ -829,20 +878,18 @@ async fn learn(
         }
         all.iter().flatten().count() >= usize::from(most)
     };
-    let mut listening = Listening::new(ear, SILENCE);
     let mut hearing = Hearing::new(hear_as);
-    let mut pulses = [Pulse::low(0); 32];
-    let mut quiet_at = clock.map(|clock| (clock, clock.now() + u64::from(SILENCE / 1000)));
     loop {
-        let came = listening.hear(&mut pulses).await;
-        if let (Some((clock, moment)), Came::Pulses(_)) = (quiet_at.take(), came)
-            && clock.now() < moment
+        let (came, now) = ear.next().await;
+        if let (Some(quiet_at), Came::Pulses(_)) = (quiet_at.take(), came)
+            && now < quiet_at
         {
             hearing.skip();
         }
+        held.is_silent = matches!(came, Came::Silence);
         match came {
             Came::Pulses(count) => {
-                for pulse in pulses.iter().take(count) {
+                for pulse in ear.pulses.iter().take(count) {
                     if let Some(found) = hearing.hear(*pulse, held) {
                         let is_last = is_last(&found);
                         tell.fact(found).await;
