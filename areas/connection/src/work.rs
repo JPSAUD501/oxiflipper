@@ -12,7 +12,8 @@ use crate::When;
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "there is one at a time, and there is no heap to put the name in")]
 pub enum Work {
-    /// Gives the [`Found::Stack`], and each one that was let in as [`Found::Thing`].
+    /// Gives the [`Found::Stack`], each one that was let in as [`Found::Thing`], and then [`Found::Things`]. It gives all of
+    /// them again whenever that is something else, and does not end by itself.
     Look,
     /// Gives only the [`Found::Stack`].
     Stack,
@@ -52,7 +53,13 @@ impl oxiflipper_ui::Work for Work {
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the names in")]
 pub enum Found {
     Stack(Stack),
-    Thing(Thing),
+    /// Counted from the first one that was let in.
+    Thing {
+        at: usize,
+        thing: Thing,
+    },
+    /// These were all, so what was there before and did not come again is gone.
+    Things(usize),
     /// How many things programs did.
     Count(u16),
     Did(Did),

@@ -412,7 +412,11 @@ impl Play {
                     _ => vec![0],
                 });
                 let node = if nodes.is_empty() { 0 } else { self.random.one(&nodes) };
-                self.shell.choose(look.revision(), node)
+                let revision = look.revision();
+                let done = self.shell.choose(revision, node);
+                // What it went past on the way is read for it, also when the row is not there in the end.
+                self.is_asked |= self.shell.look(0).revision() != revision;
+                done
             }
             6 => {
                 let asked = self.shell.ask(self.jobs + 1, &Request::TagRead(TagRead::default()), None);

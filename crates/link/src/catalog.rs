@@ -174,6 +174,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
     let area = match request {
         Request::Unknown => return None,
         Request::Hello(_) | Request::Pair(_) | Request::HistoryRead(_) => Area::Link,
+        Request::ConnectionLeave => Area::Link,
         Request::JobGet(_) | Request::JobStop(_) | Request::EventsFollow(_) | Request::EventsLeave => Area::Link,
         Request::Status => Area::Device,
         Request::ScreenLook(_) | Request::ScreenImage | Request::ScreenChoose(_) | Request::ScreenPress(_) => {
@@ -198,7 +199,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzFrequencies(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
-        Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,
+        Request::ConnectionList(_) | Request::ConnectionForget(_) => Area::Connection,
         Request::LoginRead | Request::LoginOpen => Area::Login,
         Request::SettingsList(_) | Request::SettingsGet(_) | Request::SettingsSet(_) => Area::Settings,
         Request::AlarmList | Request::AlarmSave(_) | Request::AlarmDelete(_) | Request::AlarmAnswer(_) => {

@@ -7188,7 +7188,7 @@ pub mod oxi {
         }
     }
 
-    /// Saves a card or a key that nobody read, as a new file.
+    /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagSave<'a> {
         pub path: &'a str,
