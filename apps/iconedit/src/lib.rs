@@ -10,7 +10,6 @@
 
 pub mod album;
 mod draw;
-mod inflate;
 pub mod pen;
 pub mod png;
 pub mod read;

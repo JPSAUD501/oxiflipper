@@ -7,7 +7,7 @@ use core::{fmt, iter::once, ops::Range};
 
 use oxiflipper_archive::squeeze;
 use oxiflipper_design::Line;
-use oxiflipper_hash::Crc32;
+use oxiflipper_hash::{Adler32, Crc32};
 
 use crate::album::{Album, Bitmap};
 
@@ -48,7 +48,7 @@ pub fn png(frame: Bitmap<'_>) -> impl Iterator<Item = u8> {
     // It fits in one block that is not packed: 40 KB for the rows and at most 1 KB for their filters.
     let length = (size.bytes() + usize::from(size.height)) as u16;
     let ([low, high], [not_low, not_high]) = (length.to_le_bytes(), (!length).to_le_bytes());
-    let block = [0x78, 0x01, 1, low, high, not_low, not_high].into_iter().chain(Summed::new(rows, Adler::default()));
+    let block = [0x78, 0x01, 1, low, high, not_low, not_high].into_iter().chain(Summed::new(rows, Adler32::new()));
     b"\x89PNG\r\n\x1a\n"
         .iter()
         .copied()
@@ -68,22 +68,13 @@ pub trait Sum {
     fn end(&self) -> u32;
 }
 
-pub struct Adler(u32, u32);
-
-impl Default for Adler {
-    fn default() -> Self {
-        Self(1, 0)
-    }
-}
-
-impl Sum for Adler {
+impl Sum for Adler32 {
     fn add(&mut self, byte: u8) {
-        self.0 = (self.0 + u32::from(byte)) % 65521;
-        self.1 = (self.1 + self.0) % 65521;
+        self.add(&[byte]);
     }
 
     fn end(&self) -> u32 {
-        self.1 << 16 | self.0
+        self.sum()
     }
 }
 
