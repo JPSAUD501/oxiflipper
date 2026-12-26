@@ -580,7 +580,8 @@ def restart(device: Device) -> None:
         cable.write(b"storage stat /ext/last\r")
         cable.allow(1)
         assert "Directory" in (said := cable.answer()), said
-        device.press("right", 100)
+        # A key that is down when it starts again would count there.
+        time.sleep(1)
         # A script that does not wait for an answer.
         cable.write(b"power reboot\r")
     device.until(lambda report: report.presses == 0)

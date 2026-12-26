@@ -107,12 +107,19 @@ impl Memory {
     }
 }
 
+/// What it takes to answer for the device.
+#[derive(Clone, Copy)]
+pub struct Parts {
+    pub own: &'static Own,
+    pub files: &'static Files,
+    pub random: &'static Random,
+    pub users: &'static Users,
+    /// Of the device.
+    pub name: Option<&'static str>,
+}
+
 pub struct Console {
-    own: &'static Own,
-    files: &'static Files,
-    random: &'static Random,
-    users: &'static Users,
-    name: Option<&'static str>,
+    parts: Parts,
     /// Until [`Console::run`] has it.
     talk: Cell<Option<Talk>>,
     came: &'static Pipe<CriticalSectionRawMutex, 64>,
@@ -190,7 +197,7 @@ struct Left<'c>(&'c Console);
 impl Drop for Left<'_> {
     fn drop(&mut self) {
         // At once, also when the card keeps who puts the rest in order.
-        self.0.own.let_go();
+        self.0.parts.own.let_go();
         self.0.is_open.set(false);
         self.0.turned.signal(());
     }
@@ -200,14 +207,11 @@ impl Console {
     /// `boot` is another number each time that the device starts, and `pairings` are the programs that were accepted before.
     pub fn new(
         memory: &'static mut Memory,
-        own: &'static Own,
-        files: &'static Files,
-        random: &'static Random,
-        users: &'static Users,
-        name: Option<&'static str>,
+        parts: Parts,
         pairings: [Option<Pairing>; MOST_PAIRINGS],
         boot: u32,
     ) -> Self {
+        let Parts { own, files, .. } = parts;
         let talk = Talk {
             shell: memory.shell.write(Shell::new()),
             commands: memory.commands.write((FileCommands::new(files), DeviceCommands::new(Asked(own)))),
@@ -221,11 +225,7 @@ impl Console {
             has_card: false,
         };
         Self {
-            own,
-            files,
-            random,
-            users,
-            name,
+            parts,
             talk: Cell::new(Some(talk)),
             came: &memory.came,
             said: &memory.said,
@@ -282,18 +282,18 @@ impl Console {
     async fn follow_the_cable(&self) -> ! {
         loop {
             let has_cable = power::known().has_cable;
-            self.users.plugged(has_cable);
-            if let Either::Second(()) = select(power::cable(!has_cable), self.users.doubted()).await {
+            self.parts.users.plugged(has_cable);
+            if let Either::Second(()) = select(power::cable(!has_cable), self.parts.users.doubted()).await {
                 power::look();
             }
         }
     }
 
     async fn follow_the_card(&self) -> ! {
-        let mut listener = defmt::unwrap!(self.files.keeper().listen());
+        let mut listener = defmt::unwrap!(self.parts.files.keeper().listen());
         loop {
             listener.next().await;
-            self.files.touch();
+            self.parts.files.touch();
             self.news.signal(());
         }
     }
@@ -337,9 +337,9 @@ impl Console {
             self.ready.reset();
 
             if let Some(chance) = self.chance().await {
-                self.files.take_chance(u32::from_le_bytes(chance));
+                self.parts.files.take_chance(u32::from_le_bytes(chance));
             }
-            let plug = self.users.look().plug;
+            let plug = self.parts.users.look().plug;
             if self.plug.replace(plug) != plug {
                 // Somebody else can be at the other end.
                 self.trust.set(Trust::Asks);
@@ -396,7 +396,7 @@ impl Console {
                 said.at += count;
                 has_moved |= count > 0;
             }
-            if self.own.is_ending() && !round.goes_on && said.is_empty() {
+            if self.parts.own.is_ending() && !round.goes_on && said.is_empty() {
                 self.sent.reset();
                 self.last.signal(());
                 select(self.sent.wait(), Timer::after(LAST_WORDS)).await;
@@ -459,7 +459,7 @@ impl Console {
     async fn chance<const SIZE: usize>(&self) -> Option<[u8; SIZE]> {
         let mut chance = [0; SIZE];
         for _ in 0..TRIES {
-            if self.random.fill(&mut chance).await.is_ok() {
+            if self.parts.random.fill(&mut chance).await.is_ok() {
                 return Some(chance);
             }
             Timer::after(TRIES_AGAIN).await;
@@ -481,9 +481,9 @@ impl Console {
 
     /// Turns off or starts again, when a program asked for that.
     async fn end(&self) {
-        let Some(end) = self.own.take_end() else { return };
+        let Some(end) = self.parts.own.take_end() else { return };
         // A card that is not there, or that cannot be written, keeps nobody from turning the device off.
-        _ = self.files.keeper().release().await;
+        _ = self.parts.files.keeper().release().await;
         match end {
             End::Restart => restart(Boot::Firmware),
             End::Dfu => restart(Boot::Bootloader),
@@ -495,7 +495,9 @@ impl Console {
 impl Role for Console {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         Placed::new(arena, || {
-            usb::command_line(stage, self.name, async |port: &mut Serial<'_>, _: &Guest<'_>| self.serve(port).await)
+            usb::command_line(stage, self.parts.name, async |port: &mut Serial<'_>, _: &Guest<'_>| {
+                self.serve(port).await
+            })
         })
     }
 }
