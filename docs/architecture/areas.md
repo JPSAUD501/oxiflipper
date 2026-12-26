@@ -87,7 +87,7 @@ When the quick panel, the lock or something of an agent comes over a screen, wha
 
 ## A keeper
 
-The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart, and it is older than what goes on [beside the screen](#beside-the-screen). So it does not go through there yet: it has no mark in the status line and no row in the quick panel, and neither have the 5 V of `areas/pins`, which last as long as the work that gives them. What the beacon has is a keeper, a value that the device has one of for as long as it is on, and that knows the ports and no screen. The area only turns it on and off, with works that are over at once, and sees how it is with a work that reads for as long as the screen is there.
+The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart, and it is older than what goes on [beside the screen](#beside-the-screen). So it does not go through there yet: it has no mark in the status line and no row in the quick panel. What the beacon has is a keeper, a value that the device has one of for as long as it is on, and that knows the ports and no screen. The area only turns it on and off, with works that are over at once, and sees how it is with a work that reads for as long as the screen is there.
 
 - A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file.
 - What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device.

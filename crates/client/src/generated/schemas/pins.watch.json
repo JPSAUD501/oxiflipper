@@ -1,6 +1,6 @@
 {
   "name": "pins.watch",
-  "description": "Reads the level of one pin, and its voltage where that can be measured.",
+  "description": "Reads the level of one pin, and its voltage where that can be measured. While it goes on it also says when the level changed.",
   "effect": "LISTENS",
   "longestMs": 600000,
   "isPlanned": true,
@@ -12,7 +12,7 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "2, 3, 4, 5, 6, 7, 15 or 16."
+        "description": "2, 3, 4, 5, 6, 7, 15 or 16, and more in debug mode."
       },
       "pull": {
         "type": "string",
@@ -50,12 +50,31 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "0 also when this pin cannot be measured."
+      },
+      "stays": {
+        "type": "array",
+        "maxItems": 64,
+        "items": {
+          "type": "object",
+          "properties": {
+            "us": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "us"
+          ]
+        },
+        "description": "Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There are fewer than `changes` when some came too fast, or when there were more."
       }
     },
     "required": [
       "is_high",
       "changes",
-      "millivolts"
+      "millivolts",
+      "stays"
     ]
   }
 }
