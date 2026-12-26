@@ -1226,7 +1226,7 @@ pub struct LogRead {
     /// The lines after the one with this number.
     #[prost(uint32, tag = "1")]
     pub after: u32,
-    /// This one, and what matters more.
+    /// This one, and what matters more. While somebody reads down to a level, the device keeps the lines of it too.
     #[prost(enumeration = "log_read::Level", tag = "2")]
     pub level: i32,
     /// Waits so long when there is none yet.
@@ -1238,12 +1238,13 @@ pub mod log_read {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Level {
-        /// All of them.
+        /// All that the device keeps, which the person set.
         Any = 0,
         Error = 1,
         Warning = 2,
         Info = 3,
         Debug = 4,
+        Trace = 5,
     }
     impl Level {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -1257,6 +1258,7 @@ pub mod log_read {
                 Self::Warning => "WARNING",
                 Self::Info => "INFO",
                 Self::Debug => "DEBUG",
+                Self::Trace => "TRACE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1267,6 +1269,7 @@ pub mod log_read {
                 "WARNING" => Some(Self::Warning),
                 "INFO" => Some(Self::Info),
                 "DEBUG" => Some(Self::Debug),
+                "TRACE" => Some(Self::Trace),
                 _ => None,
             }
         }

@@ -2812,7 +2812,7 @@ pub mod oxi {
     pub struct LogRead {
         /// The lines after the one with this number.
         pub after: u32,
-        /// This one, and what matters more.
+        /// This one, and what matters more. While somebody reads down to a level, the device keeps the lines of it too.
         pub level: LogReadLevel,
         /// Waits so long when there is none yet.
         pub wait_ms: u32,
@@ -2832,13 +2832,14 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum LogReadLevel {
-        /// All of them.
+        /// All that the device keeps, which the person set.
         #[default]
         Any = 0,
         Error = 1,
         Warning = 2,
         Info = 3,
         Debug = 4,
+        Trace = 5,
     }
 
     impl TryFrom<Value<'_>> for LogReadLevel {
@@ -2851,6 +2852,7 @@ pub mod oxi {
                 2 => Self::Warning,
                 3 => Self::Info,
                 4 => Self::Debug,
+                5 => Self::Trace,
                 _ => return Err(Broken::Value),
             })
         }

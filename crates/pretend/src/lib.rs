@@ -23,29 +23,35 @@
 #![forbid(unsafe_code)]
 
 mod air;
+mod bench;
 mod cable;
 mod card;
 mod clock;
 mod coil;
 mod computer;
 mod header;
+mod key_chip;
 mod keyboard;
 mod links;
 mod machine;
+mod mods;
 mod radio;
 mod tasks;
 mod things;
 
 pub use air::{Ear, Emitter, Play};
+pub use bench::{Bench, Did};
 pub use cable::Cable;
 pub use card::Card;
 pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Other, Told};
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
+pub use key_chip::KeyChip;
 pub use keyboard::Keyboard;
 pub use links::Links;
 pub use machine::Machine;
+pub use mods::Mods;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};
@@ -71,6 +77,7 @@ pub struct Device {
     pub header: Header,
     pub backlight: Backlight,
     pub links: Links,
+    pub bench: Bench,
 }
 
 impl Device {
@@ -94,6 +101,7 @@ impl Device {
             header: Header::default(),
             backlight: Backlight::new(),
             links: Links::new(),
+            bench: Bench::new(clock.clone()),
             clock,
         }
     }

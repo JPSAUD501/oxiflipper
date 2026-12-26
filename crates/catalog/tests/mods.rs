@@ -2,8 +2,6 @@
 
 //! The mods from the first key to whoever has them, with keys and with a program. Only that one is a pretend one.
 
-use std::cell::{Cell, RefCell};
-use std::ops::ControlFlow;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
@@ -11,11 +9,9 @@ use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key as Button, Text, Turn};
 use oxiflipper_ports::{
     Permit,
-    mods::{
-        About, Among, Answer, Ask, Installed, Key, Listed, Mods, Refusal, Right, Rights, Shelf, Trouble, Trust, Which,
-        Wiring,
-    },
+    mods::{Mods, Refusal, Right, Trust},
 };
+use oxiflipper_pretend::{self as pretend, Card};
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Target, Told};
 
@@ -23,136 +19,19 @@ mod device;
 
 use device::Device;
 
-struct Item {
-    folder: &'static str,
-    about: About,
-}
-
-#[derive(Default)]
-struct Pretend {
-    items: RefCell<Vec<Item>>,
-    has_card: Cell<bool>,
-    /// What was opened, one after the other. Each one closes at once.
-    opened: RefCell<Vec<String>>,
-    trashed: RefCell<Vec<String>>,
-}
-
-fn item(folder: &'static str, name: &str) -> Item {
-    let mut rights = Rights::default();
-    rights.set(Right::Radio, true);
-    let about = About {
-        key: Key::Mod(Text::of(&name.to_lowercase())),
-        name: Text::of(name),
-        purpose: Text::of("Something to do"),
-        version: Text::of("1.0"),
-        maker: Text::of("Somebody"),
-        trust: Trust::Checked,
-        bytes: 2048,
-        file_bytes: None,
-        rights,
-        wiring: Wiring::default(),
-        transmits: false,
-        made_for: Text::of("0.1"),
-        here: Text::of("0.1"),
-        license: Text::of("MIT"),
-        path: Text::from_format(format_args!("/ext/apps/{folder}/{name}.oxi")),
-        refused: None,
-    };
-    Item { folder, about }
-}
-
-impl Pretend {
-    fn new() -> Self {
-        let games = (0..40).map(|at| item("Games", &format!("Game {at:02}")));
-        let items = games.chain([item("Da Ana", "Agenda")]).collect();
-        Self { items: RefCell::new(items), has_card: Cell::new(true), ..Self::default() }
-    }
-
-    fn change<T>(&self, key: &Key, with: impl FnOnce(&mut About) -> T) -> Result<T, Trouble> {
-        let mut items = self.items.borrow_mut();
-        let found = items.iter_mut().find(|item| item.about.key == *key);
-        found.map(|item| with(&mut item.about)).ok_or(Trouble::NotFound)
-    }
-
-    fn answer(&self, ask: &mut Ask<'_>) -> Result<Answer, Trouble> {
-        self.has_card.get().then_some(()).ok_or(Trouble::NoCard)?;
-        match ask {
-            Ask::Folders(each) => {
-                let items = self.items.borrow();
-                let mut folders: Vec<_> = items.iter().map(|item| item.folder).collect();
-                folders.dedup();
-                folders.into_iter().for_each(&mut **each);
-                Ok(Answer::Count(items.len() as u16))
-            }
-            Ask::List { of, from, each } => {
-                let items = self.items.borrow();
-                let is_in = |item: &&Item| match of {
-                    Among::All => true,
-                    Among::Folders(folders) => folders.contains(&item.folder),
-                    Among::With(word) => item.about.name.as_str().to_lowercase().contains(&word.to_lowercase()),
-                };
-                let all: Vec<_> = items.iter().filter(is_in).collect();
-                for Item { about, .. } in all.iter().skip((*from).into()) {
-                    let (key, name) = (about.key.clone(), about.name.clone());
-                    let listed = Listed { key, name, icon: None, bytes: about.bytes, refused: about.refused };
-                    if let ControlFlow::Break(()) = each(listed) {
-                        break;
-                    }
-                }
-                Ok(Answer::Count(all.len() as u16))
-            }
-            Ask::About { which, show } => {
-                let items = self.items.borrow();
-                let is_it = |item: &&Item| match which {
-                    Which::Key(key) => item.about.key == **key,
-                    Which::Path(path) => item.about.path.as_str() == *path,
-                };
-                show(items.iter().find(is_it).ok_or(Trouble::NotFound)?.about.clone());
-                Ok(Answer::Done)
-            }
-            Ask::Trust(key) => self.change(key, |about| about.trust = Trust::Accepted).map(|()| Answer::Done),
-            Ask::Allow { key, right, is_allowed } => {
-                self.change(key, |about| about.rights.set(*right, *is_allowed)).map(|()| Answer::Done)
-            }
-            Ask::Open(key) => {
-                let name = self.change(key, |about| about.name.as_str().to_owned())?;
-                self.opened.borrow_mut().push(name);
-                Ok(Answer::Done)
-            }
-            Ask::Install { is_unsigned: false, .. } => Err(Trouble::Unsigned),
-            Ask::Install { from, folder, progress, .. } => {
-                assert_eq!((*from, *folder), ("/ext/Download/Snake.oxi", "Games"));
-                progress(1, 2);
-                let mut snake = item("Games", "Snake");
-                snake.about.trust = Trust::Accepted;
-                self.items.borrow_mut().push(snake);
-                Ok(Answer::Installed(Installed { id: Text::of("snake"), version: Text::of("1.0"), replaced: None }))
-            }
-            Ask::Delete { key, how, progress, .. } => {
-                let name = self.change(key, |about| about.name.as_str().to_owned())?;
-                progress(1, 1);
-                if !how.is_for_good {
-                    self.trashed.borrow_mut().push(name);
-                }
-                self.items.borrow_mut().retain(|item| item.about.key != **key);
-                Ok(Answer::Trashed((!how.is_for_good).then_some(7)))
-            }
-        }
-    }
-}
-
-impl Shelf for Pretend {
-    fn poll_ask(&self, _: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Trouble>> {
-        Poll::Ready(self.answer(ask))
-    }
-
-    fn give_up(&self) {}
+/// More than fit on the display, and one in another folder.
+fn mods(card: &Card) -> pretend::Mods {
+    let mods = pretend::Mods::new(card.clone());
+    (0..40).for_each(|at| mods.put("Games", &format!("Game {at:02}")));
+    mods.put("Da Ana", "Agenda");
+    mods
 }
 
 /// Whoever runs the work, and asks after every key.
 struct Port {
     device: Device,
-    shelf: Pretend,
+    card: Card,
+    shelf: pretend::Mods,
     going: Option<Order<Work>>,
     jobs: u32,
     found: Option<String>,
@@ -161,7 +40,9 @@ struct Port {
 impl Port {
     fn new() -> Self {
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        Self { device, shelf: Pretend::new(), going: None, jobs: 0, found: None }
+        let card = pretend::Device::new().card;
+        let shelf = mods(&card);
+        Self { device, card, shelf, going: None, jobs: 0, found: None }
     }
 
     /// In the list of the games, as a person gets there from the menu.
@@ -256,7 +137,7 @@ fn a_long_list_has_every_mod_on_its_row() {
     port.press(&[Button::Down, Button::Up, Button::Up]);
     assert_eq!(port.device.selected(), "Game 39");
     port.press(&[Button::Ok]);
-    assert_eq!(*port.shelf.opened.borrow(), ["Game 39"]);
+    assert_eq!(port.shelf.opened(), ["Game 39"]);
     // It closed, and the person is where they were.
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.list", "Game 39"));
 }
@@ -264,33 +145,33 @@ fn a_long_list_has_every_mod_on_its_row() {
 #[test]
 fn what_nobody_signed_opens_after_one_yes_and_not_after_a_no() {
     let mut port = Port::in_games();
-    port.shelf.items.borrow_mut()[0].about.trust = Trust::Unknown;
+    port.shelf.at(0, |about| about.trust = Trust::Unknown);
     port.press(&[Button::Ok]);
     assert_eq!(port.screen(), "mods.unknown");
     port.press(&[Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 0));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 0));
     port.press(&[Button::Ok, Button::Down, Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 1));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 1));
     port.press(&[Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 2));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 2));
 }
 
 /// Its page is the yes, each time, and one that nobody signed says both things on one page.
 #[test]
 fn one_that_transmits_says_so_each_time_before_it_opens() {
     let mut port = Port::in_games();
-    port.shelf.items.borrow_mut()[0].about.transmits = true;
+    port.shelf.at(0, |about| about.transmits = true);
     for opened in 0..2 {
         port.press(&[Button::Ok]);
-        assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.transmits", opened));
+        assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.transmits", opened));
         port.press(&[Button::Back]);
-        assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", opened));
+        assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", opened));
         port.press(&[Button::Ok, Button::Ok]);
-        assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", opened + 1));
+        assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", opened + 1));
     }
-    port.shelf.items.borrow_mut()[0].about.trust = Trust::Unknown;
+    port.shelf.at(0, |about| about.trust = Trust::Unknown);
     port.press(&[Button::Ok, Button::Down, Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 3));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 3));
 }
 
 /// The person is asked first, and is then at the one that took its place.
@@ -304,30 +185,30 @@ fn a_mod_goes_to_the_trash_with_its_files() {
     port.press(&[Button::Ok, Button::Down, Button::Ok]);
     port.wait();
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.manage", "Game 02"));
-    assert_eq!(*port.shelf.trashed.borrow(), ["Game 01"]);
+    assert_eq!(port.shelf.trashed(), ["Game 01"]);
 }
 
 #[test]
 fn one_that_does_not_run_says_why() {
     let mut port = Port::in_games();
-    port.shelf.items.borrow_mut()[0].about.refused = Some(Refusal::OtherFirmware);
+    port.shelf.at(0, |about| about.refused = Some(Refusal::OtherFirmware));
     port.press(&[Button::Ok]);
     assert_eq!(port.screen(), "mods.problem");
     port.press(&[Button::Down]);
     assert_eq!(port.screen(), "mods.problem.details");
     port.press(&[Button::Back, Button::Back]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 0));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 0));
 }
 
 #[test]
 fn a_card_that_goes_in_again_brings_the_list_back() {
     let mut port = Port::new();
-    port.shelf.has_card.set(false);
+    port.card.pull_out();
     assert_eq!(port.device.shell.open("mods", None), Ok(()));
     port.device.shell.sd_card(SdCard::Missing);
     port.wait();
     assert_eq!(port.screen(), "sdcard.missing");
-    port.shelf.has_card.set(true);
+    port.card.put_in();
     port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
     port.wait();
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods", "All"));
@@ -339,7 +220,7 @@ fn only_a_key_of_the_device_changes_what_a_mod_may_do() {
     // Manage, the first one, and what it may do.
     port.press(&[Button::Up, Button::Ok, Button::Ok, Button::Down, Button::Ok]);
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.rights", "Radio"));
-    let may = |port: &Port| port.shelf.items.borrow()[0].about.rights.get(Right::Radio);
+    let may = |port: &Port| port.shelf.at(0, |about| about.rights.get(Right::Radio));
     let look = port.device.shell.look(0);
     assert_eq!(port.device.shell.choose(look.revision(), 1), Err(ProblemCode::Refused));
     port.wait();
@@ -353,6 +234,7 @@ fn only_a_key_of_the_device_changes_what_a_mod_may_do() {
 #[test]
 fn a_program_reads_installs_and_deletes_a_mod() {
     let mut port = Port::new();
+    port.card.put("Download/Snake.oxi", b"");
     let install = |may_be_unsigned| {
         Request::AppInstall(AppInstall { path: "/ext/Download/Snake.oxi", group: "Games", may_be_unsigned })
     };

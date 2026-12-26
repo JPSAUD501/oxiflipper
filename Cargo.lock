@@ -2259,8 +2259,6 @@ dependencies = [
 name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
- "aes",
- "ecdsa",
  "oxiflipper-animations",
  "oxiflipper-app",
  "oxiflipper-area-agents",
@@ -2309,7 +2307,6 @@ dependencies = [
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-update",
- "p256",
 ]
 
 [[package]]
@@ -2689,6 +2686,18 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-subghz",
+]
+
+[[package]]
+name = "oxiflipper-foreman"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -3194,7 +3203,10 @@ dependencies = [
 name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "ecdsa",
  "oxiflipper-app",
+ "oxiflipper-area-login",
  "oxiflipper-area-subghz",
  "oxiflipper-bluetooth",
  "oxiflipper-client",
@@ -3210,7 +3222,9 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
+ "p256",
  "prost",
  "serde_json",
 ]
@@ -3725,11 +3739,11 @@ dependencies = [
 name = "oxiflipper-u2f"
 version = "0.1.0"
 dependencies = [
- "aes",
  "ecdsa",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hash",
+ "oxiflipper-pretend",
  "p256",
  "proptest",
  "sha2",

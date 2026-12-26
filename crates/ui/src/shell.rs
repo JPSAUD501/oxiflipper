@@ -943,6 +943,12 @@ impl<A: App> Shell<A> {
         is_wanted
     }
 
+    /// Whether what [nobody wants](Self::wants) any more ends where it is, because the person said no to it. A key that was
+    /// only let go leaves the code that goes out whole.
+    pub fn ends_at_once(&self) -> bool {
+        self.is_locked() || self.fingers.is_down(Key::Back)
+    }
+
     /// Whether the screen that is on wants this done, and nothing keeps it from it.
     fn is_wanted(&self, work: &A::Work) -> bool {
         self.is_there(work) && (work.effect() != Effect::Sends || self.may_send())

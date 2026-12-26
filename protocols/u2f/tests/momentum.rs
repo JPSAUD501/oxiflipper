@@ -5,11 +5,12 @@
 mod support;
 
 use oxiflipper_golden::{Case, Golden, folder};
+use oxiflipper_pretend::KeyChip;
 use oxiflipper_u2f::{File, Hid, LONGEST, Opened, Packet, Received, Reply, Start, Token};
 use p256::ecdsa::signature::hazmat::PrehashVerifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
-use support::{Files, Software, long, run, short};
+use support::{Files, long, run, short};
 
 const DATE: u32 = 1_700_000_000;
 const SITE: [u8; 32] = [0xAA; 32];
@@ -179,7 +180,7 @@ fn is_right(public: &VerifyingKey, signed: &[u8], signature: &[u8]) -> bool {
 
 /// What ours answers to each packet of the talk.
 fn replay(case: &Case, card: &mut Files) -> Vec<Packet> {
-    let mut chip = Software { random: 100, ..Software::default() };
+    let mut chip = KeyChip { random: 100, ..KeyChip::default() };
     let opened = run(Token::open(card, &mut chip, Start::AsItIs, DATE, &mut [0; LONGEST]));
     let Ok(Opened { mut token, .. }) = opened else { return Vec::new() };
     let mut hid = Hid::new(0x0101_0101);
@@ -218,7 +219,7 @@ fn ours() -> (Files, Vec<u8>) {
     let talks = talks();
     let case = &talks.cases()[0];
     let mut card = card(case);
-    let mut chip = Software::default();
+    let mut chip = KeyChip::default();
     let opened = run(Token::open(&mut card, &mut chip, Start::AsItIs, DATE, &mut [0; LONGEST]));
     let mut token = opened.expect("the files are good").token;
     let mut agreed = |command, data: &[&[u8]]| {

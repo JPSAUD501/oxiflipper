@@ -58,6 +58,23 @@ impl<W, F, const FACTS: usize, const SIDES: usize> Runners<W, F, FACTS, SIDES> {
         }
     }
 
+    /// Puts a job in front that gets what it needs from whatever goes on beside it, as what a person opens does. All of
+    /// that is told to give way, and the job begins by itself once it is over. What is [`Effect::Critical`] comes to its
+    /// end first.
+    pub fn start_over(&self, job: Job<W>) -> Result<(), InUse> {
+        let needs = job.needs;
+        self.front.start(job)?;
+        for (side, number) in self.in_the_way(needs) {
+            self.sides[side].stop(number, Why::GaveWay);
+        }
+        Ok(())
+    }
+
+    /// The places beside the front that have something of this now, and the number of the job in each.
+    pub fn in_the_way(&self, needs: Needs) -> impl Iterator<Item = (usize, u32)> {
+        self.sides.iter().enumerate().filter_map(move |(at, side)| Some((at, side.holds(needs)?.0)))
+    }
+
     /// Begins a job in this place beside the front. It takes nothing from anybody.
     pub fn start_beside(&self, side: usize, job: Job<W>) -> Result<(), InUse> {
         if let Some((number, _)) = self.all().find_map(|other| other.holds(job.needs)) {
@@ -106,12 +123,17 @@ impl<W, F, const FACTS: usize, const SIDES: usize> Runners<W, F, FACTS, SIDES> {
         if let Poll::Ready(news) = self.front.poll_news(cx) {
             return Poll::Ready(news);
         }
-        self.sides.iter().map(|side| side.poll_news(cx)).find(Poll::is_ready).unwrap_or(Poll::Pending)
+        let news = self.sides.iter().map(|side| side.poll_news(cx)).find(Poll::is_ready).unwrap_or(Poll::Pending);
+        if let Poll::Ready((_, News::Ended(_))) = news {
+            // It may have been in the way of the job in front.
+            self.front.look_again();
+        }
+        news
     }
 
     /// See [`Runner::next`]. One task takes the jobs in front.
     pub async fn next(&self) -> (Running<'_, W, F, FACTS>, W) {
-        self.front.next().await
+        self.front.next_when(|needs| self.in_the_way(needs).next().is_none()).await
     }
 
     /// The same for this place beside the front, which has a task of its own.

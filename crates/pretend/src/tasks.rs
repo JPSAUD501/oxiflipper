@@ -85,6 +85,21 @@ impl<'a> Tasks<'a> {
         assert!((0..MANY).any(|_| !self.step()), "a task never sleeps");
     }
 
+    /// Does this to its end, at once, while the others go on with what it asks of them. The clock stands still.
+    ///
+    /// # Panics
+    ///
+    /// When it waits for something that none of them brings.
+    pub fn finish<T>(&mut self, work: impl Future<Output = T>) -> T {
+        let mut work = pin!(work);
+        loop {
+            if let Poll::Ready(value) = work.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+                return value;
+            }
+            assert!(self.step(), "it waits for something that never comes");
+        }
+    }
+
     /// Goes on for as many milliseconds. The clock jumps from one moment that somebody waits for to the next.
     pub fn run_for(&mut self, clock: &Clock, milliseconds: u64) {
         let end = clock.time() + milliseconds;

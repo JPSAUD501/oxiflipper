@@ -66,11 +66,12 @@ pub(crate) fn screen(
         }
         Request::LogRead(asked) => {
             let level = match asked.level {
-                LogReadLevel::Any => Level::Trace,
-                LogReadLevel::Error => Level::Error,
-                LogReadLevel::Warning => Level::Warning,
-                LogReadLevel::Info => Level::Info,
-                LogReadLevel::Debug => Level::Debug,
+                LogReadLevel::Any => None,
+                LogReadLevel::Error => Some(Level::Error),
+                LogReadLevel::Warning => Some(Level::Warning),
+                LogReadLevel::Info => Some(Level::Info),
+                LogReadLevel::Debug => Some(Level::Debug),
+                LogReadLevel::Trace => Some(Level::Trace),
             };
             let wait = lasts("wait_ms", asked.wait_ms, ONCE, MINUTE)?;
             (Place::Live, Screen::Live(Live::read(asked.after, level)), wait)
