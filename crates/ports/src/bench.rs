@@ -201,6 +201,9 @@ pub trait Air {
 
     fn sample(&mut self) -> Sample;
 
+    /// Ends the test, and is ready with how many packets there were. Bluetooth only says that then.
+    fn poll_count(&mut self, cx: &mut Context<'_>) -> Poll<u32>;
+
     /// The radio is off, and whoever was connected can connect again.
     fn rest(&mut self);
 }
@@ -297,8 +300,8 @@ pub struct Wrong {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Sample {
     pub dbm: i8,
-    /// That came or went.
-    pub packets: u32,
+    /// That came or went, as far as somebody counts them while the test goes on.
+    pub packets: Option<u32>,
 }
 
 /// The coil for tags, with nothing said on it.

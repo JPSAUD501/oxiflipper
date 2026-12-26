@@ -14,7 +14,7 @@ use oxiflipper_design::{Text, Touch};
 use oxiflipper_infrared::{Decoder, SILENCE};
 use oxiflipper_ports::{
     Card, Clock, Ear, Emitter, Files, Folder, Heard as Hears, Listening, Sender, Stop, Unsent,
-    bench::{Air, Bluetooth, Body, Cable, Coil, Inside, Look, Reader, Refused, Rgb, Subghz, Wave, Wrong},
+    bench::{Air, Bluetooth, Body, Cable, Coil, Inside, Look, Reader, Refused, Rgb, Sample, Says, Subghz, Wave, Wrong},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
@@ -173,6 +173,11 @@ impl Say<'_, '_> {
     }
 }
 
+/// For who could not even get the parts that a work needs: says why, as a work that finds out by itself does.
+pub async fn refuse(why: Refused, inside: &dyn Inside, tell: &Tell<'_, Found>) -> ProblemCode {
+    Say { inside, tell }.refused(why).await
+}
+
 /// Ends when it is done, when its time is over, or when it is stopped. What sends does nothing without a permit for that.
 /// `later` gives what the work became, once each time: see `Changes::take` of the runner.
 pub async fn run(
@@ -197,7 +202,8 @@ pub async fn run(
     let time = Time { clock, ends_at: longest.map(|longest| clock.now().saturating_add(longest.into())) };
     let say = Say { inside: ports.inside, tell };
     let done = match (&work.what, permit) {
-        (What::Send(wave), Some(given)) => stop.race(|| send(ports.air, wave, given, &time, &say)).await,
+        (What::Send(wave), Some(given)) => return on_air(ports.air, wave, Some(given), &time, stop, &say).await,
+        (What::Listen(wave), _) => return on_air(ports.air, wave, None, &time, stop, &say).await,
         (What::Hop { channel, power }, Some(given)) => {
             stop.race(|| hop(ports.air, *channel, *power, given, &time, &say)).await
         }
@@ -362,11 +368,6 @@ async fn look(
             Ok(())
         }
         What::Signals => hear(ports.ear, inside, held, tell).await,
-        What::Listen(wave) => {
-            let mut air = Until { port: ports.air, rest: Air::rest };
-            say.tuned(wave, air.listen(wave)).await?;
-            follow(&mut *air, SOON, time, say).await
-        }
         What::Usb(plug) => {
             let mut cable = Until { port: ports.cable, rest: Cable::rest };
             say.check(cable.set(*plug)).await?;
@@ -379,9 +380,13 @@ async fn look(
             }
         }
         // Each has a way of its own, and most of them would send.
-        What::Keys(_) | What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card { .. } => {
-            Err(ProblemCode::Refused)
-        }
+        What::Keys(_)
+        | What::Listen(_)
+        | What::Send(_)
+        | What::Hop { .. }
+        | What::Bursts
+        | What::Field(_)
+        | What::Card { .. } => Err(ProblemCode::Refused),
     }
 }
 
@@ -434,16 +439,47 @@ async fn follow(air: &mut dyn Air, milliseconds: u64, time: &Time<'_>, say: &Say
     }
 }
 
-async fn send(
+/// Sends with a permit, and listens without one. However it ends, it says how many packets there were.
+async fn on_air(
     air: &mut dyn Air,
     wave: &Wave,
-    given: &Permit,
+    given: Option<&Permit>,
     time: &Time<'_>,
+    stop: &Stop,
     say: &Say<'_, '_>,
 ) -> Result<(), ProblemCode> {
     let mut air = Until { port: air, rest: Air::rest };
-    say.tuned(wave, air.send(wave, given)).await?;
-    follow(&mut *air, 250, time, say).await
+    let done = stop.race(|| test(&mut *air, wave, given, time, say)).await;
+    let is_carrier = matches!(
+        wave,
+        Wave::Subghz { says: Says::Carrier, .. } | Wave::Bluetooth { says: Bluetooth::Carrier { .. }, .. }
+    );
+    if !is_carrier && !matches!(done, Ok(Err(_))) {
+        /// In milliseconds.
+        const COUNTED_WITHIN: u64 = 500;
+        let count = time.clock.within(COUNTED_WITHIN, || poll_fn(|cx| air.poll_count(cx))).await;
+        if let Some(packets) = count {
+            // A screen that stopped it only hears of the progress.
+            say.tell.progress(packets, packets);
+            say.fact(Found::Sample(Sample { packets: Some(packets), ..air.sample() })).await;
+        }
+    }
+    done.unwrap_or(Ok(()))
+}
+
+async fn test(
+    air: &mut dyn Air,
+    wave: &Wave,
+    given: Option<&Permit>,
+    time: &Time<'_>,
+    say: &Say<'_, '_>,
+) -> Result<(), ProblemCode> {
+    let tuned = match given {
+        Some(given) => air.send(wave, given),
+        None => air.listen(wave),
+    };
+    say.tuned(wave, tuned).await?;
+    follow(air, 250, time, say).await
 }
 
 /// A carrier that is on another channel every two seconds, beginning with this one.

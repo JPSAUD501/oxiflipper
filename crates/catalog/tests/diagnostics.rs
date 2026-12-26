@@ -17,8 +17,8 @@ use oxiflipper_infrared::{Encoder, Message, Protocol};
 use oxiflipper_ports::{
     self as ports, Desk, Slot,
     bench::{
-        self, Bluetooth, Charging, Field, Look, Panel, Path, Plug, Refused, Rgb, Role, Sample, Says, Subghz, Wave,
-        Wrong,
+        self, Bluetooth, Charging, Field, Look, Panel, Path, Pattern, Plug, Refused, Rgb, Role, Sample, Says, Subghz,
+        Wave, Wrong,
     },
     serve,
 };
@@ -230,7 +230,11 @@ impl bench::Air for Bench {
     }
 
     fn sample(&mut self) -> Sample {
-        Sample { dbm: -70, packets: 12 }
+        Sample { dbm: -70, packets: None }
+    }
+
+    fn poll_count(&mut self, _: &mut Context<'_>) -> Poll<u32> {
+        Poll::Ready(12)
     }
 
     fn rest(&mut self) {
@@ -487,6 +491,10 @@ const fn channel(channel: u8) -> Wave {
     Wave::Bluetooth { channel, says: Bluetooth::Carrier { power: 0 } }
 }
 
+const fn packets(channel: u8) -> Wave {
+    Wave::Bluetooth { channel, says: Bluetooth::Packets { power: 0, is_fast: false, pattern: Pattern::Prbs9 } }
+}
+
 /// What sends: where it is, the keys that begin it, what that does, and after how many seconds it ends.
 fn senders() -> [(&'static str, &'static [Key], Did, u32); 5] {
     use Key::{Down, Ok};
@@ -566,6 +574,21 @@ fn a_carrier_that_hops_goes_to_the_next_channel_every_two_seconds() {
     assert_eq!(desktop.did(), [19, 20, 21, 22].map(|at| Did::Send(channel(at))));
 }
 
+/// Bluetooth only says it once the test is over, and the person ended that.
+#[test]
+fn how_many_packets_there_were_is_there_after_the_test() {
+    let mut desktop = Desktop::at("diagnostics.bluetooth");
+    // The row of the test, the one of packets, and back to where it listens.
+    desktop.press(&[Key::Down, Key::Down, Key::Down, Key::Right, Key::Right, Key::Up, Key::Up, Key::Up, Key::Ok]);
+    desktop.wait(1000);
+    let shows = |desktop: &mut Desktop| {
+        desktop.device.shell.look(0).lend(|screen| format!("{:?}", screen.content)).contains("12")
+    };
+    assert_eq!((desktop.did(), shows(&mut desktop)), (vec![Did::Listen(packets(19))], false));
+    desktop.press(&[Key::Back]);
+    assert_eq!((desktop.did(), shows(&mut desktop)), (vec![Did::Rest], true));
+}
+
 #[test]
 fn what_the_radio_may_not_send_says_why() {
     let outside = [Key::Up, Key::Right, Key::Down, Key::Down, Key::Ok];
@@ -628,8 +651,9 @@ fn a_part_that_does_not_do_it_says_who_has_it_or_what_it_measured() {
 #[test]
 fn a_program_does_what_the_keys_do() {
     let send = |radio, says| Request::RadioSend(RadioSend { radio, says, longest_ms: 1000, ..RadioSend::default() });
-    let listen = RadioListen { channel: 3, radio: RadioUsed::Bluetooth, longest_ms: 1000, ..RadioListen::default() };
-    let sent = |kilohertz| JobFound::RadioSend(RadioSendResult { kilohertz, packets: 12 });
+    let (radio, longest_ms) = (RadioUsed::Bluetooth, 1000);
+    let listen = RadioListen { channel: 3, radio, longest_ms, counts_packets: true, ..RadioListen::default() };
+    let sent = |kilohertz| JobFound::RadioSend(RadioSendResult { kilohertz, packets: 0 });
     let heard = RadioListenResult { kilohertz: 2_408_000, under_zero: 70, strongest_under_zero: 70, packets: 12 };
     let plug = Plug { role: Role::Keyboard, is_connected: true, starts: 0, takes_over: false };
     let usb = UsbSetResult { role: UsbRole::Keyboard, has_cable: true, is_connected: true, is_seen: true };
@@ -637,7 +661,7 @@ fn a_program_does_what_the_keys_do() {
     let ways = [
         (send(RadioUsed::Subghz, RadioSendSays::Carrier), Did::Send(CARRIER), sent(433_919)),
         (send(RadioUsed::Bluetooth, RadioSendSays::Carrier), Did::Send(channel(0)), sent(2_402_000)),
-        (Request::RadioListen(listen), Did::Listen(channel(3)), JobFound::RadioListen(heard)),
+        (Request::RadioListen(listen), Did::Listen(packets(3)), JobFound::RadioListen(heard)),
         (
             Request::FieldSet(field),
             Did::Field(Field::Rfid { period: 127, pulse: 63 }),

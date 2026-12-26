@@ -429,6 +429,10 @@ impl Area for Diagnostics {
         change.into()
     }
 
+    fn stopped(&mut self, _: &Work, done: u32, _: &mut Around<'_, '_, Options>) -> Step {
+        self.act(|page| page.stopped(done)).into()
+    }
+
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
         if let Returned::NotOpened(code) = with {
             self.problem = Some(Problem { code, refused: None });
