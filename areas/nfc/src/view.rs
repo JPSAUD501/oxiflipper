@@ -55,12 +55,14 @@ const TURN_IT: Both = Both("Turn it or move it a bit", "Vire ou mexa um pouco");
 const NOT_YET: Both = Both("It cannot be read yet", "Ainda não dá para ler");
 
 const PRESS_OK: Both = Both("Press OK", "Aperte OK");
-const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor");
+const THEN_HOLD: Both = Both("Then hold its back to the reader", "E encoste as costas no leitor");
+const ON: Both = Both("On", "Ativo");
+const ITS_BACK: Both = Both("Its back to the reader", "Costas no leitor");
 const ONLY_NUMBER: Both = Both("Only its number", "Só o número");
-const NOT_SAVED_YET: Both = Both("Not saved yet", "Ainda não salvo");
-const TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
+const MAY_NOT_OPEN: Both = Both("It may not open", "Pode não abrir");
 const READER_HERE: Both = Both("A reader is here", "Tem um leitor");
-const READER_ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
+const READER_READ: Both = Both("The reader read it", "O leitor leu");
+const WHEN_OPEN: Both = Both("Take it off once it opens", "Tire quando abrir");
 const READER_WROTE: Both = Both("The reader wrote", "O leitor escreveu");
 const IS_KEPT: Both = Both("It is kept with the card", "Fica com o cartão");
 const LOG: Both = Both("Log", "Log");
@@ -290,7 +292,9 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             to.view("not.yet", &View::new(sight.say(NFC), content));
         }
         Screen::Use { log, shown: Some(scroll), .. } => {
-            show_log(Some(log), scroll, Some(Action::press(sight.say(common::CLOSE))), "use.log", to, sight);
+            let close = Action::press(sight.say(common::CLOSE));
+            // Back is not the way out of the log alone: it ends what sends, here as on the screen under it.
+            show_log(Some(log), scroll, Some(sight.say(common::STOP)), close, "use.log", to, sight);
         }
         Screen::Use { reader, wrote, .. } => show_use(area, *reader, *wrote, name, to, sight),
         Screen::Details { scroll } => {
@@ -305,8 +309,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             show_data(area, *data, window.as_ref(), scroll, *is_text, to, sight);
         }
         Screen::Log { window, scroll } => {
-            let save = Action::press(sight.say(SAVE));
-            show_log(window.as_ref(), scroll, Some(save), "log", to, sight);
+            show_log(window.as_ref(), scroll, None, Action::press(sight.say(SAVE)), "log", to, sight);
         }
         Screen::SaveLog(saving) => {
             let save = Some(Action::press(sight.say(SAVE)).commits());
@@ -535,8 +538,8 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
         }
         Place::Ready => {
             let is_number = area.hand.card().is_some_and(|hand| hand.kind.acts() == Acts::Number);
-            let heading = if is_number { ONLY_NUMBER } else { PRESS_OK };
-            let content = Content::Invite(message(Picture::Icon(Icon::Card), sight.say(heading), sight.say(THEN_HOLD)));
+            let (heading, body) = if is_number { (ONLY_NUMBER, ITS_BACK) } else { (PRESS_OK, THEN_HOLD) };
+            let content = Content::Invite(message(Picture::Icon(Icon::Card), sight.say(heading), sight.say(body)));
             let action = Some(Action::press(sight.say(common::USE)).sends());
             to.view(
                 "ready",
@@ -641,24 +644,19 @@ fn show_found(hand: &InHand, selected: usize, name: &str, to: &mut Shown<'_>, si
 }
 
 fn show_use(area: &Nfc, reader: Reader, wrote: bool, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let hand = area.hand.card();
-    let kind = hand.map(|hand| hand.kind.name(sight.language())).unwrap_or_default();
-    let uid = Line::from_format(format_args!("{}", crate::card::Hex(hand.map_or(&[], |hand| hand.uid.bytes()))));
-    let (heading, body) = match reader {
-        _ if wrote => (sight.say(READER_WROTE), sight.say(IS_KEPT)),
-        Reader::Near => (sight.say(READER_HERE), sight.say(HOLD_STILL)),
-        Reader::Asked => (sight.say(READER_ASKED), sight.say(HOLD_STILL)),
-        Reader::Unknown => match hand {
-            Some(hand) if hand.kind.acts() == Acts::Number => (sight.say(ONLY_NUMBER), uid.as_str()),
-            // Its kind and its number are the title already.
-            Some(hand) if hand.path.is_none() => (sight.say(NOT_SAVED_YET), sight.say(TO_READER)),
-            _ => (kind.as_str(), sight.say(TO_READER)),
-        },
+    let is_number = area.hand.card().is_some_and(|hand| hand.kind.acts() == Acts::Number);
+    let (icon, heading, body) = match reader {
+        _ if wrote => (Icon::Check, READER_WROTE, IS_KEPT),
+        Reader::Unknown if is_number => (Icon::Badge, ONLY_NUMBER, MAY_NOT_OPEN),
+        Reader::Unknown => (Icon::Badge, ON, ITS_BACK),
+        Reader::Near => (Icon::Badge, READER_HERE, HOLD_STILL),
+        // Whether the door opened, only the person sees.
+        Reader::Asked => (Icon::Check, READER_READ, WHEN_OPEN),
     };
-    let content = Content::Message(message(Picture::Emitting(Icon::Badge), heading, body));
-    let action = (reader == Reader::Asked).then(|| Action::press(sight.say(LOG)));
-    let more = Some(sight.say(common::DETAILS));
-    stoppable("use", View { action, more, ..View::new(Name(name), content) }, to, sight);
+    let content = Content::Message(message(Picture::Emitting(icon), sight.say(heading), sight.say(body)));
+    // It is on Down, because a second OK at the door is one press away from the first.
+    let more = (reader == Reader::Asked).then(|| sight.say(LOG));
+    stoppable("use", View { more, ..View::new(Name(name), content) }, to, sight);
 }
 
 fn show_inside(area: &Nfc, selected: usize, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -822,7 +820,8 @@ fn name_of(window: &Window, data: Data, kind: Option<Kind>, at: usize) -> Text<8
 fn show_log(
     window: Option<&LogWindow>,
     scroll: &Scroll,
-    save: Option<Action<'_>>,
+    back: Option<&str>,
+    action: Action<'_>,
     view: &'static str,
     to: &mut Shown<'_>,
     sight: &Sight<'_, NoOptions>,
@@ -833,7 +832,7 @@ fn show_log(
     let title = Text::<24>::from_format(format_args!("{} {frames}", sight.say(LOG)));
     let page =
         Page { before: *before as usize, after: *after as usize, ..Page::of(Shape::Columns(text.as_str()), scroll) };
-    to.view(view, &View { action: save, ..View::new(title.as_str(), Content::Page(page)) });
+    to.view(view, &View { back, action: Some(action), ..View::new(title.as_str(), Content::Page(page)) });
 }
 
 fn show_numbers(area: &Nfc, selected: usize, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {

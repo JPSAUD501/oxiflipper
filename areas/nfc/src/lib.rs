@@ -681,8 +681,8 @@ impl Nfc {
                 Change::Moved.into()
             }
             // The card stays on, which any other change would end.
-            Screen::Use { reader: Reader::Asked, shown, .. } => {
-                *shown = if shown.is_none() { Some(Scroll::end()) } else { None };
+            Screen::Use { shown: shown @ Some(_), .. } => {
+                *shown = None;
                 Change::Progress.into()
             }
             Screen::Details { .. } if self.hand.path().is_some() => self.go(Place::Edit(0)),
@@ -734,7 +734,7 @@ impl Nfc {
         }
     }
 
-    /// Down stops what goes on, and says more of it. None when it is for a list or for a page.
+    /// Down says more of what is on. None when it is for a list or for a page.
     fn touch_down(&mut self) -> Option<Step> {
         Some(match &mut self.screen {
             Screen::Read { .. } => {
@@ -742,7 +742,10 @@ impl Nfc {
                 self.go(Place::Kinds { of_card: false, row })
             }
             Screen::At(Place::Ready) => self.go(Place::Details),
-            Screen::Use { shown: None, .. } if self.hand.card().is_some() => self.turn(Place::Details),
+            Screen::Use { reader: Reader::Asked, shown: shown @ None, .. } => {
+                *shown = Some(Scroll::end());
+                Change::Progress.into()
+            }
             Screen::Copying { over: Some(Copied::Password), .. } => self.type_password(Purpose::Copy),
             Screen::Copying { over: Some(Copied::Partly(_)), .. } => self.turn(Place::Part(Part::Stayed)),
             Screen::Unlocked(Unlocked::All { .. } | Unlocked::Some { .. } | Unlocked::Shown(_)) => {
@@ -934,6 +937,7 @@ impl Nfc {
                     && *reader != Reader::Asked
                 {
                     *reader = Reader::Asked;
+                    return Change::Heard(Signal::Done).into();
                 }
                 Change::Progress.into()
             }

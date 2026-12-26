@@ -135,7 +135,6 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         Screen::Use { reader, wrote, log, shown: None, ends_after: 0, seconds: 0 }
     };
     give("", of(&saved_tag, using(Reader::Unknown, false)));
-    give("new", of(&tag, using(Reader::Unknown, false)));
     give("number", of(&number, using(Reader::Unknown, false)));
     give("near", of(&saved_tag, using(Reader::Near, false)));
     give("asked", of(&saved_tag, using(Reader::Asked, false)));
@@ -293,7 +292,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     }
     give("long", of(&long, copying(Where::Away)));
     let nobody = There { uid: Uid::default(), fits: true };
-    let waits = Screen::Copying { to: nobody, place: Where::Here, done: 0, total: 0, over: None, is_asked: true };
+    let waits = Screen::Copying { to: nobody, place: Where::Here, done: 0, total: 0, over: None, is_asked: false };
     give("wait", of(&saved_tag, waits));
     for (words, copied) in [
         ("", Copied::Done),

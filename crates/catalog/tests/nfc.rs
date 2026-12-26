@@ -292,14 +292,14 @@ fn a_tag_is_read_saved_and_used_and_what_a_reader_wrote_can_be_undone() {
     room.device.near.take_away();
     stage.press(Key::Ok);
     stage.wait(500);
-    stage.is_on("nfc.use", "NTAG213");
+    stage.is_on("nfc.use", "On");
     assert!(room.device.near.is_acting());
     room.device.near.visit(a::Reader::new(Writing::new(Box::leak(Box::new(tag(9))), None)));
     stage.wait(3000);
     // It is on for the next reader too, also while the person looks at what this one said.
-    stage.is_on("nfc.use", "");
-    for screen in ["nfc.use.log", "nfc.use"] {
-        stage.press(Key::Ok);
+    stage.is_on("nfc.use", "wrote");
+    for (key, screen) in [(Key::Ok, "nfc.use"), (Key::Down, "nfc.use.log"), (Key::Ok, "nfc.use")] {
+        stage.press(key);
         stage.wait(100);
         stage.is_on(screen, "");
         assert!(room.device.near.is_acting());
