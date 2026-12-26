@@ -61,20 +61,26 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 
 ## The second core
 
-[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) is what the rest of the firmware sees.
+[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) has what a session needs. Who wants the radio asks its one owner, [`platform/roles.rs`](../../firmware/src/platform/roles.rs).
 
 - **We take its program as it is.** Nothing here installs, updates or removes one. It has to be the light or the full stack, 1.12.0 or later, as upstream asks. With another, or with none, everything but Bluetooth works, the keys too. With the extended one nobody can ask for a key either, because it leaves too little memory for the question. Below 1.20.0 the second core does not change the clocks for us, which the deep sleep has to know.
 - **It starts over between two roles.** A role is what others see: a device for phones, a keyboard, or nobody. ST has no command that takes a service away, so upstream starts the core over too. The answers that somebody waits for on its other channel, such as a key, come first.
-- **Nothing is in the air until somebody gives it a role,** and a beacon waits for one.
+- **One owner gives the roles, one after the other,** and by its types nobody else can. It ends the role, keeps who paired, opens the pairings of the next, and only then begins it, because the second core reads them just once. The last wish counts, however many came meanwhile.
+- **Whoever takes the radio comes before the phones,** and the phones come back by themselves after it. What the person opens takes it from another without a question. What a program starts does not, and hears who has it. An update closes all of it.
+- **Nothing is in the air until somebody wants it.** A beacon goes out beside any role. When there is none, it goes out alone, and nobody can find the device or connect to it.
+- **The beacon for finding the device comes back after a restart,** when the person left it on. [`platform/beacon.rs`](../../firmware/src/platform/beacon.rs) keeps it in the store of the device as it goes out, so it needs no card, and goes out before one is read. That of an app goes first, because the second core sends one, and ends with the app. What a program turned on ends with a restart.
 - **It can stop by a mistake of its own,** and then answers nothing any more. It leaves a mark at the start of the shared memory (**Read** in AN5289), and we look for it every five seconds. There is no Bluetooth then until the device starts again. Upstream crashes on purpose.
-- **We keep all of the memory that its pairings are in,** 2,028 bytes, in `.bt.keys`. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
+- **The phones, the remote and the scripts each have their own pairings,** as in Momentum, because each is another device to a computer. They are plain bytes in the memory of the device, so Bluetooth is the same without a card. The card has them too, where Momentum has them: `.int/.bt.keys`, and `.bt_hid.keys` in `apps_data/hid_ble` and `apps_data/bad_kb`.
+- **A file on the card counts when we did not write it.** We keep the sum of what we wrote last, so a file with another sum is of another firmware. It is taken then, and until it is, it is never written over. One that cannot be read stays beside, with `.bad` at the end of its name. Nothing of this happens while the device is locked, so nobody gets in with a card of their own.
+- **To forget one device, the radio stops for a moment.** Only the second core can take it out, and only from the pairings that it runs with. So the owner opens them with nobody able to connect, and then goes on with what was there.
+- **We keep all of the memory that its pairings are in,** 2,028 bytes. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
 - **ST's installer can run in its place,** after an update that did not end, or when it was asked for its state twice (**Read** in AN5185, 2.3). We say so and stay there. Upstream leaves it by itself, which restarts the whole chip.
 - **The installer writes 52 bytes about itself** where the radio stack writes 32 (**Read** in ST's `mbox_def.h`, and seen in the emulator).
 - **When its room for paired devices is full, it forgets all of them** and keeps only the new one (**Read** in AN5270, 2.5.20). It does so by itself.
 - **Some of what we ask is not in ST's list** (**Read** in AN5270 rev 36, written for 1.25.0). The light stack has no way to send twice as fast, and we go on without it when it says no. The strength of the air in a test is listed for no stack at all, and upstream asks for it too.
 - **What nobody has seen on a chip,** in the order to look at it: that it starts and says 1.20.0. That a phone pairs, and pairs again after the role changed. That the root keys of an upstream `.bt.keys` and its devices are taken, because the bytes of the devices are ST's own and no document has them. That a page of the flash is written while a phone sends. Then the power and the pace that it really sends with, against a receiver.
 
-**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). [`momentum.py`](../../scripts/bluetooth-test/momentum.py) gives the `.bt.keys` of that test to Momentum, and gets one back for ours. Run both when anything here changes.
+**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). [`momentum.py`](../../scripts/bluetooth-test/momentum.py) gives the `.bt.keys` of that test to Momentum, and gets one back for ours. [Another one](../../scripts/beacon-test/run.py) tests whose beacon goes out, and which one comes back. Run all three when anything here changes.
 
 ## Who is on each bus
 
@@ -286,12 +292,14 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and writes only how to start. So the person finds these settings in either firmware. We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
 
-**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
+**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start puts it in the log and gives it its date. [`home.rs`](../../firmware/src/platform/home.rs) writes it to `oxiflipper/crashes` on the card, tells the person once, and only then is it gone from memory. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
 - **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
 - **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.
-- **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
+- **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and the record says no more than that.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.
+- **Without a card the record waits for one,** also over more restarts. Turning the device off loses it, and a crash after it takes its place.
+- **A loss of power is not told.** After it the chip starts as after being turned off, and nothing on the device knows which of the two it was.
 - **With a probe attached the chip stops instead,** so that somebody can look, and the watchdog stands still.
 
 ## Secrets

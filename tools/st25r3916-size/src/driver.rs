@@ -89,7 +89,8 @@ macro_rules! tell_size {
 }
 
 pub fn call_all() {
-    let Some(Ok(mut radio)) = tell_size!(size_of_start, Radio::start(Empty, Empty)) else { return };
+    let mut radio = Radio::new(Empty, Empty);
+    let Some(Ok(())) = tell_size!(size_of_start, radio.start()) else { return };
     #[unsafe(no_mangle)]
     #[inline(never)]
     extern "C" fn size_of_radio(size: usize) -> usize {

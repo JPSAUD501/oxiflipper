@@ -7,7 +7,7 @@ use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
-use oxiflipper_ports::{Asking, Clock, Files, Folder, KeyCable, Path, Permit, Plugged, Random, Stop};
+use oxiflipper_ports::{Asking, Clock, Files, Folder, KeyCable, NoneLeft, Path, Permit, Plugged, Random, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_u2f::{
@@ -81,8 +81,11 @@ async fn go_on<C: Chip>(parts: Parts<'_, C>, insists: bool, tell: &Tell<'_, Foun
             Err(trouble) => trouble,
             Ok((token, certificate)) => {
                 let mut channel = [0; 4];
-                random.fill(&mut channel);
-                hid.restart(u32::from_le_bytes(channel));
+                // It is no secret, only another one than the last time, which the date is too.
+                hid.restart(match random.fill(&mut channel) {
+                    Ok(()) => u32::from_le_bytes(channel),
+                    Err(NoneLeft) => seconds(clock.date()),
+                });
                 let cable = match Plugged::new(cable, insists) {
                     Err(user) => return tell.fact(Found::Taken(user)).await,
                     Ok(cable) => cable,

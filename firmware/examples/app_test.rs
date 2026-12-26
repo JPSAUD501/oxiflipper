@@ -80,7 +80,13 @@ mod watch;
 
 /// There is no date here that could be too old after a sleep.
 mod calendar {
+    use oxiflipper_services::calendar::{Stamp, at};
+
     pub fn slept() {}
+
+    pub fn now() -> Stamp {
+        at(0)
+    }
 }
 
 use arena::Arena;
@@ -275,7 +281,7 @@ impl Crash {
     }
 
     fn is_told_right(self) -> bool {
-        let Some((Last::Crash, Some(record))) = crash::last() else { return false };
+        let (Some(Last::Crash), Some((record, _))) = (crash::last(), crash::waiting()) else { return false };
         let wrong = Cause::Fault(record::Fault { status: 0x82, address: Some(NOWHERE) });
         let (cause, place) = match self {
             Self::HangBesideAnApp => (Cause::Hang, hang as fn() as usize),

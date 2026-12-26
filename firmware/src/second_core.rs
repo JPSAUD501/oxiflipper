@@ -28,9 +28,8 @@ use embassy_sync::{
     mutex::{Mutex, MutexGuard},
 };
 use embassy_time::{Duration, Timer, with_timeout};
-use oxiflipper_bluetooth::Pairings;
 use oxiflipper_second_core::{
-    Found, Packet,
+    Found, Packet, START, Sheet,
     system::{self, System, SystemEvent},
 };
 
@@ -126,8 +125,9 @@ struct Shared {
     /// Nothing goes this way with these stacks, and it has to be there.
     radio_data: Both<[u32; words(LINKS + 5 + 251)]>,
     packets: Both<[u32; PACKETS * words(EVENT)]>,
-    /// The devices that the second core knows. It is the last, so that starting over does not have to clear it.
-    pairings: UnsafeCell<[u8; Pairings::MOST_DEVICE_BYTES]>,
+    /// The devices that the second core knows, after what a file of them begins with. It is the last, so that starting
+    /// over does not have to clear it.
+    pairings: UnsafeCell<Sheet>,
 }
 
 // SAFETY: `pairings` is only touched in `Known`, which has the semaphore for it. The others are above.
@@ -430,12 +430,10 @@ impl Mailbox {
         Ok(())
     }
 
-    /// Starts Bluetooth, with the pairings that [`Known::load`] left there.
+    /// Starts Bluetooth, with the pairings that somebody left in [`Known::sheet`].
     pub async fn start_bluetooth(&mut self) -> Result<(), Fault> {
         let mut line = self.core.line().await;
-        for command in
-            [System::Pairings { address: shared().pairings.get() as u32 }, System::Start, System::AskForTheFlash]
-        {
+        for command in [System::Pairings { address: devices_address() }, System::Start, System::AskForTheFlash] {
             line.ask(command).await?;
         }
         Ok(())
@@ -522,8 +520,7 @@ fn let_it_run() {
     embassy_stm32::pac::PWR.cr4().modify(|w| w.set_c2boot(true));
 }
 
-/// The devices that the second core knows, as only it can read them. The second core waits while somebody has this. There
-/// is nothing in it when what is installed leaves us no room.
+/// The devices that the second core knows, as only it can read them. The second core waits while somebody has this.
 pub struct Known(#[expect(dead_code, reason = "it is given back when this is dropped")] Held);
 
 impl Known {
@@ -536,22 +533,17 @@ impl Known {
         }
     }
 
-    fn bytes(&mut self) -> &mut [u8] {
-        if !has_room() {
-            return &mut [];
-        }
+    /// The open book. The second core reads it when Bluetooth starts, and only then. None when what is installed leaves us
+    /// no room.
+    pub fn sheet(&mut self) -> Option<&mut Sheet> {
         // SAFETY: it is ours. The semaphore keeps the other core out, and there is one of this at a time.
-        unsafe { &mut *shared().pairings.get() }
-    }
-
-    /// Before Bluetooth starts, because it reads them only then.
-    pub fn load(&mut self, devices: &[u8]) {
-        let room = self.bytes();
-        room.fill(0);
-        room.iter_mut().zip(devices).for_each(|(to, from)| *to = *from);
-    }
-
-    pub fn read(&mut self, to: &mut [u8]) {
-        to.iter_mut().zip(self.bytes()).for_each(|(to, from)| *to = *from);
+        has_room().then(|| unsafe { &mut *shared().pairings.get() })
     }
 }
+
+/// Where the second core has the devices.
+fn devices_address() -> u32 {
+    shared().pairings.get() as u32 + START as u32
+}
+
+const _: () = assert!((offset_of!(Shared, pairings) + START).is_multiple_of(4), "the second core reads words there");

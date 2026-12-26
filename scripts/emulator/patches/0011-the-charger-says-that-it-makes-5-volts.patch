@@ -1,0 +1,35 @@
+The charger says when it makes 5 V out of the battery.
+
+It kept the bit that asks for them (OTG_CONFIG of REG03), and its state went on saying that nothing was there. Momentum
+reads back the bit that it wrote, so nobody missed it. Ours asks for the state, because the charger can refuse, and in
+this emulator the 5 V of the header failed after five tries.
+
+VBUS_STAT of REG0B is 0b111 then (Read in upstream's bq25896_reg.h, VBusStatOTG). While a cable is there it says the
+cable, whatever the bit asks for.
+
+This one is assumed: the measured voltage (REG11) is that of the 5 V then, and marked as good, as with a cable. It is the
+harder case for a firmware that has to tell the two apart. Ours looks at the state first, so nothing changes for it if
+this is wrong. Not imitated is the time that they take: they are there at once, and upstream waits 30 ms for them.
+
+diff --git a/qemu/hw/arm/flipper/flipper_power.c b/qemu/hw/arm/flipper/flipper_power.c
+--- a/qemu/hw/arm/flipper/flipper_power.c
++++ b/qemu/hw/arm/flipper/flipper_power.c
+@@ -364,14 +364,16 @@
+ {
+     uint32_t vbat = s->gauge ? s->gauge->voltage_mv : 4000;
+     bool charging = s->vbus && s->gauge && s->gauge->soc < 100;
++    /* REG03 OTG_CONFIG: 5 V out of the battery, while none come in */
++    bool feeds = (s->regs[0x03] & 0x20) && !s->vbus;
+ 
+     /* REG0B: VBUS_STAT, CHRG_STAT, PG_STAT, VSYS_STAT */
+     s->regs[0x0B] = s->vbus ? ((0x2 << 5) | ((charging ? 2 : 3) << 3) | (1 << 2))
+-                            : 0;
++                            : feeds ? 0x7 << 5 : 0;
+     s->regs[0x0E] = vbat > 2304 ? MIN((vbat - 2304) / 20, 127u) : 0;
+     s->regs[0x0F] = vbat > 2304 ? MIN((vbat + 50 - 2304) / 20, 127u) : 0;
+     s->regs[0x10] = 0x4C;                           /* TSPCT ~ room temp */
+-    s->regs[0x11] = s->vbus ? 0x80 | ((5000 - 2600) / 100) : 0;
++    s->regs[0x11] = s->vbus || feeds ? 0x80 | ((5000 - 2600) / 100) : 0;
+     s->regs[0x12] = charging ? 500 / 50 : 0;
+ }
+ 

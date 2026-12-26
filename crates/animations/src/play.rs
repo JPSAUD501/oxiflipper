@@ -9,7 +9,7 @@ use oxiflipper_packs::{
     AnimationReader, Bubble, BubbleReader, Entry, Frame, Home, ManifestReader, Path, PictureReader, Playing, Size,
     Span, Spelling, Tally, Turn,
 };
-use oxiflipper_ports::{Clock, Files, Path as OnCard, Random};
+use oxiflipper_ports::{Clock, Files, NoneLeft, Path as OnCard, Random};
 use oxiflipper_storage::{Error, File};
 
 use crate::{Name, Piece, Play};
@@ -114,8 +114,11 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
 
     fn chance(&self) -> [u8; 4] {
         let mut bytes = [0; 4];
-        self.tools.random.fill(&mut bytes);
-        bytes
+        // It is no secret, so the time is as good.
+        match self.tools.random.fill(&mut bytes) {
+            Ok(()) => bytes,
+            Err(NoneLeft) => self.now().to_le_bytes(),
+        }
     }
 
     async fn says(&self, piece: Piece) {
