@@ -50,12 +50,22 @@ pub struct Known {
     pub battery: Option<(Reading, Use)>,
     /// Power comes from outside. A charger that does not answer any more leaves it as it was.
     pub has_cable: bool,
+    /// The charger answered when it was asked last.
+    pub is_heard: bool,
     /// The person chose that it never charges to its end.
     pub is_limited: bool,
     /// Little was left, and no cable came since then.
     pub is_low: bool,
     /// What to show about an empty battery. While it counts down, it is up to date once a second.
     pub empty: Notice,
+}
+
+impl Known {
+    /// Whether a computer may be there. A role that nobody sees only takes energy, and a cable that does nothing is of no
+    /// use to anyone.
+    fn may_have_cable(&self) -> bool {
+        self.has_cable || !self.is_heard
+    }
 }
 
 /// How many can wait for a cable: whoever has it, a session, and a job of each kind.
@@ -67,7 +77,14 @@ struct Watched {
 }
 
 static KNOWN: CriticalSectionMutex<Watched> = CriticalSectionMutex::new(Watched {
-    known: Known { battery: None, has_cable: false, is_limited: false, is_low: false, empty: Notice::None },
+    known: Known {
+        battery: None,
+        has_cable: false,
+        is_heard: true,
+        is_limited: false,
+        is_low: false,
+        empty: Notice::None,
+    },
     waiting: MultiWakerRegistration::new(),
 });
 static CHOICE: CriticalSectionMutex<Choice> =
@@ -89,9 +106,9 @@ pub fn known() -> Known {
 
 fn learn(change: impl FnOnce(&mut Known)) {
     KNOWN.lock(|state| {
-        let had_cable = state.known.has_cable;
+        let (had_cable, had_plug) = (state.known.has_cable, state.known.may_have_cable());
         change(&mut state.known);
-        if state.known.has_cable != had_cable {
+        if (state.known.has_cable, state.known.may_have_cable()) != (had_cable, had_plug) {
             state.waiting.wake();
         }
     });
@@ -99,7 +116,7 @@ fn learn(change: impl FnOnce(&mut Known)) {
 
 /// Waits until a cable is there, or until none is. The charger is only asked now and then, so this can come two seconds
 /// late.
-#[expect(dead_code, reason = "nobody has the cable yet")]
+#[allow(dead_code, reason = "only the one who has the cable waits for it")]
 pub async fn cable(is_there: bool) {
     poll_fn(|context| {
         KNOWN.lock(|state| {
@@ -111,6 +128,26 @@ pub async fn cable(is_there: bool) {
         })
     })
     .await;
+}
+
+/// Whether a cable may be in, as soon as that is not `known` any more.
+pub async fn may_have_cable(known: Option<bool>) -> bool {
+    poll_fn(|context| {
+        KNOWN.lock(|state| {
+            let may_have = state.known.may_have_cable();
+            if Some(may_have) != known {
+                return Poll::Ready(may_have);
+            }
+            state.waiting.register(context.waker());
+            Poll::Pending
+        })
+    })
+    .await
+}
+
+/// Has the charger asked at once, and not when its time comes.
+pub fn look_again() {
+    ASKED.signal(());
 }
 
 /// What the person says to an empty battery.
@@ -212,7 +249,14 @@ async fn change(bus: &Bus, change: Change) -> Result<(), Error> {
     if new == old { Ok(()) } else { bus.write(ADDRESS, &[change.register, new]).await }
 }
 
-async fn charger(bus: &Bus) -> Result<State, Error> {
+/// Up to which voltage the cable fills the battery, in millivolts.
+#[allow(dead_code, reason = "only a program asks")]
+pub fn charges_up_to() -> u16 {
+    CHOICE.lock(|choice| choice.charge_up_to)
+}
+
+/// What the charger says at this moment.
+pub async fn charger(bus: &Bus) -> Result<State, Error> {
     Ok(State::read(bus.read::<{ State::LENGTH }>(ADDRESS, STATE).await?))
 }
 
@@ -243,7 +287,9 @@ impl Keeper {
     async fn read(&mut self, bus: &Bus) -> Result<Option<(Reading, Use)>, Error> {
         // Until it says something else, nobody knows how the 5 V are.
         self.is_unsure = !five_volts::is_done();
-        let state = charger(bus).await.inspect_err(|_| {
+        let state = charger(bus).await;
+        learn(|known| known.is_heard = state.is_ok());
+        let state = state.inspect_err(|_| {
             if self.is_unsure {
                 five_volts::look(None, None);
             }

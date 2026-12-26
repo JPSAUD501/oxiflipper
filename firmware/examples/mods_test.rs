@@ -79,6 +79,7 @@ mod platform {
 }
 #[path = "../src/ports"]
 mod ports {
+    pub mod clock;
     pub mod files;
     pub mod mods;
     pub mod store;

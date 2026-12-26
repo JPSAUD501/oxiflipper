@@ -9,11 +9,11 @@ use std::{
 };
 
 use oxiflipper_device::{
-    Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Light, LogLevel, Memory, Moment,
-    Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units,
+    Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys, Light, LogLevel, Memory,
+    Moment, Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units,
 };
 use oxiflipper_protocol::gui::{InputKey, InputType};
-use oxiflipper_storage::{Storage, sd};
+use oxiflipper_storage::{Error, Format, Storage, sd};
 
 use crate::card::{Image, Ram, run};
 
@@ -23,6 +23,8 @@ pub struct Files {
     storage: Rc<RefCell<Storage<Ram>>>,
     pub ram: Ram,
     pub changes: Rc<Cell<u32>>,
+    /// Somebody else has the card.
+    pub is_in_use: Rc<Cell<bool>>,
 }
 
 impl Files {
@@ -30,7 +32,7 @@ impl Files {
         let ram = Ram::new(image);
         let mut storage = Storage::new(ram.clone());
         run(storage.mount()).expect("a card");
-        Self { storage: Rc::new(RefCell::new(storage)), ram, changes: Rc::default() }
+        Self { storage: Rc::new(RefCell::new(storage)), ram, changes: Rc::default(), is_in_use: Rc::default() }
     }
 
     pub fn get(&self) -> RefMut<'_, Storage<Ram>> {
@@ -63,9 +65,10 @@ impl Files {
 impl Card for Files {
     type Blocks = Ram;
     type Guard<'a> = RefMut<'a, Storage<Ram>>;
+    type Format = Format;
 
-    async fn storage(&mut self) -> Self::Guard<'_> {
-        self.storage.borrow_mut()
+    async fn storage(&mut self) -> Result<Self::Guard<'_>, Error> {
+        if self.is_in_use.get() { Err(Error::InUse) } else { Ok(self.storage.borrow_mut()) }
     }
 
     fn changed(&mut self) {
@@ -84,8 +87,12 @@ impl Card for Files {
         Some("Lontra")
     }
 
-    fn serial(&mut self) -> u32 {
-        0x1234_5678
+    async fn start_format(&mut self) -> Result<Format, Error> {
+        self.storage().await?.start_format("Flipper SD", 0x1234_5678).await
+    }
+
+    async fn go_on_formatting(&mut self, format: &mut Format) -> Result<bool, Error> {
+        Ok(self.storage().await?.go_on_formatting(format).await?.1.is_some())
     }
 }
 
@@ -167,8 +174,7 @@ impl Device for Fake {
                 ram_1: 0,
                 flash: 33,
                 address: [0x80, 0xe1, 0x26, 0, 0x0a, 0xff],
-                good_keys: 10,
-                has_all_keys: true,
+                keys: Some(Keys { good: 10, is_all: true }),
             }),
             settings: self.settings,
         }
@@ -234,15 +240,16 @@ impl Device for Fake {
         });
     }
 
-    fn end(&mut self, end: End) {
+    fn end(&mut self, end: End) -> bool {
         self.did.borrow_mut().push(format!("{end:?}"));
+        true
     }
 
     fn light(&mut self, light: Light, level: u8) {
         self.did.borrow_mut().push(format!("{light:?} {level}"));
     }
 
-    fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
+    async fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
         if is_on && let Some(still) = self.still {
             return Err(still);
         }

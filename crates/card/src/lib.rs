@@ -41,7 +41,7 @@ use embassy_sync::{
     watch::Watch,
 };
 use oxiflipper_storage::{
-    Error, Place, Stamp, Storage, System,
+    Error, Format, Place, Stamp, Storage, System,
     sd::{Card, Identity, Slot},
 };
 use oxiflipper_turns::{Rest, Turn, Turns};
@@ -248,34 +248,37 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     /// a turn for each piece. When it is dropped, the card is mounted again, with what is left on it. It is refused while
     /// somebody [holds](Self::hold) a file.
     pub async fn format(&self, progress: &mut dyn FnMut(u8)) -> Result<System, Error> {
+        let mut formatting = self.start_format().await?;
+        loop {
+            let (percent, system) = formatting.go_on().await?;
+            progress(percent);
+            if let Some(system) = system {
+                return Ok(system);
+            }
+        }
+    }
+
+    /// The same one piece at a time, for who has something else to do between them.
+    pub async fn start_format(&self) -> Result<Formatting<'_, M, S, O>, Error> {
         let mut files = self.files_after_a_format().await;
         if files.is_held() {
             return Err(Error::InUse);
         }
         self.begin(State::Formatting)?;
-        let _begun = Begun(self);
+        let begun = Begun(self);
         // Two cards should not get the same one, and hardly can: it is made of the day and the microsecond.
         let date = self.outside.date();
         let day = u32::from(date.year) << 9 | u32::from(date.month) << 5 | u32::from(date.day);
         let serial = day.rotate_right(16) ^ self.outside.now();
-        let mut result = files.start_format(LABEL, serial).await.map(|format| (format, None));
-        while let Ok((format, None)) = &mut result {
-            drop(files);
-            files = self.files().await;
-            files.in_pieces(true);
-            match files.go_on_formatting(format).await {
-                Ok((percent, system)) => {
-                    progress(percent);
-                    if let Ok((_, done)) = &mut result {
-                        *done = system;
-                    }
-                }
-                Err(error) => result = Err(error),
-            }
+        match files.start_format(LABEL, serial).await {
+            Ok(format) => Ok(Formatting { begun, format }),
+            Err(error) => Err(self.end_format(&mut files, Err(error)).err().unwrap_or(error)),
         }
-        let result = result.and_then(|(_, system)| system.ok_or(Error::Gone));
+    }
+
+    fn end_format(&self, files: &mut Files<'_, M, S>, result: Result<System, Error>) -> Result<System, Error> {
         match self.state() {
-            State::Formatting => self.say(self.outcome(&mut files, result)),
+            State::Formatting => self.say(self.outcome(files, result)),
             // It is out, or it was and is prepared again.
             _ => return result.or(Err(Error::Gone)),
         }
@@ -450,7 +453,27 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 }
 
-/// A format that goes on. Whoever drops it leaves a card to be looked at.
+/// A format that goes on. When it is dropped before its end, the card is mounted again, with what is left on it.
+pub struct Formatting<'k, M: RawMutex, S: Slot, O: Outside> {
+    begun: Begun<'k, M, S, O>,
+    format: Format,
+}
+
+impl<M: RawMutex, S: Slot, O: Outside> Formatting<'_, M, S, O> {
+    /// Does the next piece, and gives how much is done, up to 100. After the last one there is a file system.
+    pub async fn go_on(&mut self) -> Result<(u8, Option<System>), Error> {
+        let Begun(keeper) = self.begun;
+        let mut files = keeper.files().await;
+        files.in_pieces(true);
+        match files.go_on_formatting(&mut self.format).await {
+            Ok((percent, None)) => Ok((percent, None)),
+            Ok((percent, Some(system))) => Ok((percent, Some(keeper.end_format(&mut files, Ok(system))?))),
+            Err(error) => Err(keeper.end_format(&mut files, Err(error)).err().unwrap_or(error)),
+        }
+    }
+}
+
+/// Whoever drops it leaves a card to be looked at.
 struct Begun<'k, M: RawMutex, S: Slot, O: Outside>(&'k Keeper<M, S, O>);
 
 impl<M: RawMutex, S: Slot, O: Outside> Drop for Begun<'_, M, S, O> {

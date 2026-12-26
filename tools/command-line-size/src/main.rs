@@ -44,7 +44,7 @@ use oxiflipper_protocol::{
     gui::{InputKey, InputType},
     oxi::ActorWay,
 };
-use oxiflipper_storage::{Block, Blocks, Entry, Fault, Place, Storage, sd};
+use oxiflipper_storage::{Block, Blocks, Entry, Fault, Format, Place, Storage, sd};
 
 /// It answers with whatever is there. The compiler does not know what.
 struct Chip;
@@ -87,9 +87,10 @@ impl Card for Files<'_> {
         = RefMut<'a, Storage<Chip>>
     where
         Self: 'a;
+    type Format = Format;
 
-    async fn storage(&mut self) -> Self::Guard<'_> {
-        self.0.borrow_mut()
+    async fn storage(&mut self) -> Result<Self::Guard<'_>, oxiflipper_storage::Error> {
+        self.0.try_borrow_mut().map_err(|_| oxiflipper_storage::Error::InUse)
     }
 
     fn changed(&mut self) {
@@ -108,8 +109,12 @@ impl Card for Files<'_> {
         some(Some("name"))
     }
 
-    fn serial(&mut self) -> u32 {
-        some(1)
+    async fn start_format(&mut self) -> Result<Format, oxiflipper_storage::Error> {
+        self.storage().await?.start_format("Flipper SD", some(1)).await
+    }
+
+    async fn go_on_formatting(&mut self, format: &mut Format) -> Result<bool, oxiflipper_storage::Error> {
+        Ok(self.storage().await?.go_on_formatting(format).await?.1.is_some())
     }
 }
 
@@ -157,15 +162,16 @@ impl Device for Chip {
         some(setting);
     }
 
-    fn end(&mut self, end: End) {
+    fn end(&mut self, end: End) -> bool {
         some(end);
+        some(true)
     }
 
     fn light(&mut self, light: Light, level: u8) {
         some((light, level));
     }
 
-    fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
+    async fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
         some(is_on);
         some(Ok(()))
     }

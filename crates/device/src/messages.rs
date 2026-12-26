@@ -82,6 +82,8 @@ enum Job {
         at: u64,
     },
     Delete(Remove),
+    /// It takes a while to count.
+    Space,
     Sum(Sum),
 }
 
@@ -212,8 +214,11 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         let mut goes_on = false;
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if slot.has_hidden && !matches!(slot.job, Some((_, Job::Write { .. }))) {
-                part::forget(&mut *card.storage().await, hidden(index)).await;
-                slot.has_hidden = false;
+                // Otherwise it goes with the next thing that this program asks for.
+                if let Ok(mut storage) = card.storage().await {
+                    part::forget(&mut *storage, hidden(index)).await;
+                    slot.has_hidden = false;
+                }
             }
             let Some((ticket, job)) = &mut slot.job else { continue };
             let mut way = Way { link, ticket: *ticket, is_full: false };
@@ -286,7 +291,7 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
             return Ok(!matches!(asked, Asked::Property { .. }) || way.say(Fine, SaidMainContent::Empty, false));
         }
         Job::List { from, largest } => {
-            let next = list(&mut *card.storage().await, path, *from, *largest, room, way).await?;
+            let next = list(&mut *card.storage().await?, path, *from, *largest, room, way).await?;
             if let Some(next) = next {
                 *from = next;
                 return Ok(next.is_none());
@@ -297,7 +302,7 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
                 if let Some(going) = sum
                     && !going.is_done
                 {
-                    if going.step(&mut *card.storage().await, room).await.is_err() {
+                    if going.step(&mut *card.storage().await?, room).await.is_err() {
                         *sum = None;
                     }
                     return Ok(false);
@@ -312,7 +317,7 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
                 return Ok(false);
             }
             path.cut(*folder);
-            let mut guard = card.storage().await;
+            let mut guard = card.storage().await?;
             let entry = match *from {
                 Some(from) => path.enter(&mut *guard, from).await?,
                 None => None,
@@ -330,7 +335,7 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
             *from = next;
         }
         Job::Read { file, at } => {
-            let count = card.storage().await.read(file, *at, &mut room[..PART]).await?;
+            let count = card.storage().await?.read(file, *at, &mut room[..PART]).await?;
             let end = *at + count as u64;
             if count < PART && end < file.size() {
                 return Err(Failure::Internal);
@@ -343,8 +348,13 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
                 return Ok(!has_more);
             }
         }
+        Job::Space => {
+            if let Some(space) = part::space(&mut *card.storage().await?).await? {
+                *job = Job::Say(Answer::Space(space));
+            }
+        }
         Job::Delete(remove) => {
-            let result = remove.step(&mut *card.storage().await, path).await;
+            let result = remove.step(&mut *card.storage().await?, path).await;
             card.changed();
             *job = match result {
                 Ok(true) => Job::Say(Answer::Status(CommandStatus::Ok)),
@@ -359,7 +369,7 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
             let content = SaidMainContent::StorageMd5sumResponse(messages::Md5sumResponse { md5sum });
             return Ok(way.say(Fine, content, false));
         }
-        Job::Sum(sum) => sum.step(&mut *card.storage().await, room).await?,
+        Job::Sum(sum) => sum.step(&mut *card.storage().await?, room).await?,
     }
     Ok(false)
 }
@@ -536,7 +546,7 @@ async fn write<C: Card>(
     asked: &messages::WriteRequest<'_>,
     has_more: bool,
 ) -> Result<(), Failure> {
-    let mut guard = card.storage().await;
+    let mut guard = card.storage().await?;
     let storage = &mut *guard;
     if !matches!(job, Job::Write { .. }) {
         path.set(asked.path)?;
@@ -612,11 +622,13 @@ async fn carry_out<C: Card>(
     if let HeardMainContent::StorageTimestampRequest(_) = asked {
         return say(Answer::Time(card.changed_at()));
     }
-    let mut guard = card.storage().await;
+    let mut guard = card.storage().await?;
     let storage = &mut *guard;
     let on_card = path.on_card();
     match asked {
-        HeardMainContent::StorageInfoRequest(_) => return say(Answer::Space(storage.space().await?)),
+        HeardMainContent::StorageInfoRequest(_) => {
+            return Ok(Some(part::space(storage).await?.map_or(Job::Space, |space| Job::Say(Answer::Space(space)))));
+        }
         // Upstream does not know the root of a card as a folder here.
         HeardMainContent::StorageStatRequest(_) if on_card.is_empty() => return Err(Failure::BadName),
         HeardMainContent::StorageStatRequest(_) => return say(Answer::Stat(path.stat(storage).await?)),
@@ -638,9 +650,10 @@ async fn carry_out<C: Card>(
             return Ok(Some(Job::Sum(Sum::new(storage.open(on_card).await?))));
         }
         HeardMainContent::StorageDeleteRequest(asked) => {
-            let remove = Remove::new(path)?;
-            match storage.delete(on_card).await {
-                Ok(()) | Err(Error::NotFound) => {}
+            let remove = Remove::new(path, asked.recursive)?;
+            match part::delete(storage, path).await {
+                Ok(true) | Err(Error::NotFound) => {}
+                Ok(false) => return Ok(Some(Job::Delete(remove))),
                 Err(Error::NotEmpty) if asked.recursive => return Ok(Some(Job::Delete(remove))),
                 Err(error) => return Err(error.into()),
             }
@@ -713,16 +726,21 @@ async fn hear_about_device<D: Device>(device: &mut D, asked: &HeardMainContent<'
             None => status = CommandStatus::ErrorInvalidParameters,
         },
         HeardMainContent::SystemRebootRequest(asked) => {
-            device.end(match asked.mode {
+            let end = match asked.mode {
                 RebootRequestRebootMode::Os => End::Restart,
                 RebootRequestRebootMode::Dfu => End::Dfu,
                 RebootRequestRebootMode::Update => End::Update,
-            });
-            return Some(None);
+            };
+            if device.end(end) {
+                return Some(None);
+            }
+            status = CommandStatus::ErrorNotImplemented;
         }
         HeardMainContent::SystemFactoryResetRequest => {
-            device.end(End::FactoryReset);
-            return Some(None);
+            if device.end(End::FactoryReset) {
+                return Some(None);
+            }
+            status = CommandStatus::ErrorNotImplemented;
         }
         HeardMainContent::SystemPlayAudiovisualAlertRequest => device.alert(),
         HeardMainContent::GuiSendInputEventRequest(event) => device.press(event.key, event.r#type),

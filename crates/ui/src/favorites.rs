@@ -102,6 +102,8 @@ pub enum Edit {
         from: Line,
         to: Line,
     },
+    /// The rows are those that the list came with, and nothing else.
+    Reset,
 }
 
 /// So many edits can wait. Writing one takes less time than the person needs for the next key.
@@ -167,11 +169,20 @@ impl Favorites {
     /// [`Favorites::add`] puts it back there.
     pub fn remove(&mut self, target: &Target) -> Result<Option<usize>, ProblemCode> {
         let Some(at) = self.row(target) else { return Ok(None) };
+        self.remove_row(at)?;
+        Ok(Some(at))
+    }
+
+    /// The same for whoever only knows the row.
+    pub fn remove_row(&mut self, at: usize) -> Result<(), ProblemCode> {
+        if at >= self.count {
+            return Err(ProblemCode::NotFound);
+        }
         self.can_change()?;
         self.ids[at..self.count].rotate_left(1);
         self.count -= 1;
         self.wait_for(Edit::Remove { at });
-        Ok(Some(at))
+        Ok(())
     }
 
     /// Carries a row to another place.
@@ -206,6 +217,15 @@ impl Favorites {
         Ok(())
     }
 
+    /// Gives the list the rows that it came with, which are these.
+    pub fn reset(&mut self, first: impl Iterator<Item = Target>) -> Result<(), ProblemCode> {
+        self.can_change()?;
+        self.count = 0;
+        first.for_each(|target| self.bring(&target));
+        self.wait_for(Edit::Reset);
+        Ok(())
+    }
+
     fn can_change(&self) -> Result<(), ProblemCode> {
         match self.edits.last() {
             _ if !self.is_there => Err(ProblemCode::NoCard),
@@ -233,11 +253,33 @@ impl Favorites {
     /// All that is in the file, in its order, as it is read or read again. More than there is room for stays in the file and
     /// has no row.
     pub fn fill(&mut self, all: impl Iterator<Item = Target>) {
-        *self = Self { is_there: true, ..Self::default() };
-        for (target, place) in all.zip(&mut self.ids) {
+        self.read_again();
+        all.for_each(|target| self.bring(&target));
+        self.is_read();
+    }
+
+    /// The same for whoever reads the file piece by piece: it is read again from its start. Nothing can be changed until
+    /// it is all there.
+    pub fn read_again(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The next row of the file.
+    pub fn bring(&mut self, target: &Target) {
+        if let Some(place) = self.ids.get_mut(self.count) {
             *place = target.id();
             self.count += 1;
         }
+    }
+
+    /// That was all.
+    pub fn is_read(&mut self) {
+        self.is_there = true;
+    }
+
+    /// Whether the file was read, so that there is something to change.
+    pub const fn is_there(&self) -> bool {
+        self.is_there
     }
 
     /// The card is out, or another one is in.

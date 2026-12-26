@@ -657,7 +657,12 @@ impl<S: Slot> Card<S> {
         let mut second = [0];
         line.read(&mut second).await?;
         first?;
-        if second[0] == 0 { Ok(()) } else { Err(Trouble::said(What::Refused, second[0]).of(STATUS)) }
+        match second[0] {
+            0 => Ok(()),
+            // Every error at once is what the wire has when the card was pulled out between the two.
+            0xff => Err(Trouble::said(What::Silent, 0xff).of(STATUS)),
+            errors => Err(Trouble::said(What::Refused, errors).of(STATUS)),
+        }
     }
 
     /// Gets the card ready for the next command, which is about this block and may have been tried before.
@@ -784,7 +789,7 @@ impl<S: Slot> Card<S> {
             self.check(&started, first, from.len(), WRITE)?;
             let (at, range) = (Self::address(&started, first + done), done..from.len().min(done + RUN));
             if let Err(trouble) = self.write_run((started.pace, at), from, range, &mut done).await {
-                self.bear(trouble, &mut tries, first + done)?;
+                self.bear(trouble, &mut tries, first + done).await?;
             }
         }
         Ok(())
@@ -800,7 +805,12 @@ impl<S: Slot> Card<S> {
     }
 
     /// Whether to try again after some trouble with a block.
-    fn bear(&mut self, trouble: Trouble<S::Reason>, tries: &mut Tries<S::Reason>, block: u32) -> Result<(), Fault> {
+    async fn bear(
+        &mut self,
+        trouble: Trouble<S::Reason>,
+        tries: &mut Tries<S::Reason>,
+        block: u32,
+    ) -> Result<(), Fault> {
         tries.last = Some(trouble);
         // The wires can be the reason for anything that goes wrong at the higher speed.
         if let Some(started) = &mut self.started
@@ -810,11 +820,13 @@ impl<S: Slot> Card<S> {
             return Ok(());
         }
         tries.count += 1;
-        if trouble.is(What::Refused) || tries.count == TRIES {
-            self.tell(*tries, Some(block));
-            return Err(Fault::Damaged);
+        if !trouble.is(What::Refused) && tries.count < TRIES {
+            return Ok(());
         }
-        Ok(())
+        // What comes from a card that is on its way out says nothing about the card.
+        self.slot.wait(0).await?;
+        self.tell(*tries, Some(block));
+        Err(Fault::Damaged)
     }
 }
 
@@ -838,7 +850,7 @@ impl<S: Slot> Blocks for Card<S> {
             let at = Self::address(&started, first + done);
             let rest = into[done as usize..].iter_mut().take(RUN as usize);
             if let Err(trouble) = self.read_run((started.pace, at), rest, &mut done).await {
-                self.bear(trouble, &mut tries, first + done)?;
+                self.bear(trouble, &mut tries, first + done).await?;
             }
         }
         Ok(())

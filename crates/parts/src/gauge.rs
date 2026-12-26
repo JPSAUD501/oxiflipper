@@ -35,6 +35,8 @@ pub const HEALTH: u8 = 0x2e;
 pub const OPERATION: u8 = 0x3a;
 /// The address of what to read or write in its memory.
 pub const SELECT: u8 = 0x3e;
+/// How much the battery held when it was new.
+pub const DESIGN: u8 = 0x3c;
 /// What was selected, or the answer to an order.
 pub const DATA: u8 = 0x40;
 

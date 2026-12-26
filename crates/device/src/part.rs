@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_storage::{Blocks, Error, File, Storage};
+use oxiflipper_storage::{Blocks, Error, File, Space, Storage};
 
 use crate::{Failure, Path};
 
@@ -93,5 +93,29 @@ pub(crate) async fn open_or_create<B: Blocks>(storage: &mut Storage<B>, path: &P
     match storage.open(path.on_card()).await {
         Err(Error::NotFound) => Ok(storage.create(path.on_card()).await?),
         file => file.map_err(to_write),
+    }
+}
+
+/// Deletes a file or an empty folder. False when only a part of that is done: then ask again, and others can use the card
+/// in between.
+pub(crate) async fn delete<B: Blocks>(storage: &mut Storage<B>, path: &Path) -> Result<bool, Error> {
+    storage.in_pieces(true);
+    let result = storage.delete(path.on_card()).await;
+    storage.in_pieces(false);
+    Ok(whole(result)?.is_some())
+}
+
+/// None when only a part is counted, as with [`delete`].
+pub(crate) async fn space<B: Blocks>(storage: &mut Storage<B>) -> Result<Option<Space>, Error> {
+    storage.in_pieces(true);
+    let result = storage.space().await;
+    storage.in_pieces(false);
+    whole(result)
+}
+
+fn whole<T>(result: Result<T, Error>) -> Result<Option<T>, Error> {
+    match result {
+        Err(Error::Unfinished) => Ok(None),
+        result => result.map(Some),
     }
 }

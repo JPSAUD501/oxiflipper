@@ -3,7 +3,7 @@
 use core::ops::DerefMut;
 
 use oxiflipper_protocol::gui::{InputKey, InputType};
-use oxiflipper_storage::{Blocks, Storage, sd};
+use oxiflipper_storage::{Blocks, Error, Storage, sd};
 
 /// The files, which the firmware lends to one at a time.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
@@ -12,9 +12,13 @@ pub trait Card {
     type Guard<'a>: DerefMut<Target = Storage<Self::Blocks>>
     where
         Self: 'a;
+    /// A format that goes on. When it is dropped before its end, the card is looked at again.
+    type Format;
 
-    /// It is given back after a short piece of work, so a long one never keeps the card from the rest of the device.
-    async fn storage(&mut self) -> Self::Guard<'_>;
+    /// It is given back after a short piece of work, so a long one never keeps the card from the rest of the device. When
+    /// somebody else has it for too long this is [`Error::InUse`], as a program would take a longer silence for a broken
+    /// link.
+    async fn storage(&mut self) -> Result<Self::Guard<'_>, Error>;
 
     /// A file or folder is not what it was. Whoever else changes one says so to the same place.
     fn changed(&mut self);
@@ -29,8 +33,11 @@ pub trait Card {
     /// The name of the device, which is what the old internal memory is called.
     fn device_name(&self) -> Option<&str>;
 
-    /// A number that another card is not likely to have, out of the hardware's source of chance.
-    fn serial(&mut self) -> u32;
+    /// Deletes everything on the card, and makes it ready for files. It is refused while somebody holds a file.
+    async fn start_format(&mut self) -> Result<Self::Format, Error>;
+
+    /// Does the next piece of it. True after the last one.
+    async fn go_on_formatting(&mut self, format: &mut Self::Format) -> Result<bool, Error>;
 }
 
 /// What the device is, and what it does that has no file. All of it answers at once, except for the chips on a bus.
@@ -51,11 +58,13 @@ pub trait Device {
     fn set_clock(&mut self, now: Moment);
     fn set(&mut self, setting: Setting);
 
-    /// Off, on again, or empty. It happens a moment later, once the answer was sent and the card was unmounted.
-    fn end(&mut self, end: End);
+    /// Off, on again, or empty. It happens a moment later, once the answer was sent and the card was unmounted. False when
+    /// the device cannot do this one, and then nothing happens.
+    fn end(&mut self, end: End) -> bool;
 
     fn light(&mut self, light: Light, level: u8);
-    fn vibrate(&mut self, is_on: bool) -> Result<(), Still>;
+    /// It lasts until it is ended, so it waits for whatever vibrates now.
+    async fn vibrate(&mut self, is_on: bool) -> Result<(), Still>;
     /// "Here I am", with light, sound and vibration.
     fn alert(&mut self);
 
@@ -137,9 +146,16 @@ pub struct Radio {
     pub ram_1: u8,
     pub flash: u8,
     pub address: [u8; 6],
-    /// How many of the keys of the device are good, and whether that is all.
-    pub good_keys: u8,
-    pub has_all_keys: bool,
+    /// None when nobody tried them.
+    pub keys: Option<Keys>,
+}
+
+/// The secret keys that come with the device.
+#[derive(Clone, Copy, Debug)]
+pub struct Keys {
+    pub good: u8,
+    /// All that there have to be.
+    pub is_all: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
