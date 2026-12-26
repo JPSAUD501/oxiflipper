@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The pins on top of the device, for whoever is told which one only while it runs: a script, an agent, the GPIO app. A
-//! driver that knows its pins borrows them from the bench by their fields, and the compiler sees who shares what. Here a
-//! [`Header`] gives them out one by one, and says no to a second one that asks.
+//! The pins on top of the device. [`owner`] says who has each of them. Whoever has a loan takes them out of its [`Header`]
+//! one by one, by a name that is known only while it runs, and a second one that asks hears no.
 //!
 //! All that it gives lets go of its pins when it is dropped, whatever it was in the middle of. A pin that nobody has is
 //! analog, which is how upstream leaves it: nothing holds it, and it takes no current.
@@ -10,24 +9,20 @@
 #![allow(dead_code, reason = "the app, the scripts and the agents that use it are not written yet")]
 
 use core::{
-    cell::Cell,
     marker::PhantomData,
+    mem::ManuallyDrop,
     ops::{Deref, DerefMut},
 };
 
 use cortex_m::peripheral::DWT;
 use embassy_stm32::{
-    gpio::{Flex, Level, Pull, Speed},
+    Peri,
+    gpio::{self, Flex, Level, Pull, Speed},
     pac,
     peripherals::*,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_header::Pin;
-
-use crate::{
-    bench::Bench,
-    shared::{LowPowerSerial, Probe, Serial},
-};
+use oxiflipper_header::{Parts, Pin};
 
 pub mod clock_out;
 pub mod converter;
@@ -35,6 +30,7 @@ pub mod edges;
 pub mod five_volts;
 pub mod modules;
 pub mod one_wire;
+pub mod owner;
 pub mod pulses;
 pub mod serial;
 pub mod wires;
@@ -50,110 +46,101 @@ pub enum Refusal {
     Broken,
 }
 
-/// What of the header this job has, and what of that is given out.
-pub struct Header<'b> {
-    free: Cell<u32>,
-    _parts: PhantomData<&'b mut ()>,
-}
-
-/// One bit for each part. The first ones are the pins, in the order of [`Pin::ALL`].
+/// What of the header a job has. It comes out of its [`owner::Loan`], also with what the job [brings](owner::Loan::with).
 #[derive(Clone, Copy)]
-struct Parts(u32);
-
-impl Parts {
-    const CONVERTER: Self = Self(1 << 16);
-    const TIMER_1: Self = Self(1 << 17);
-    const LOW_POWER_TIMER_2: Self = Self(1 << 18);
-    const SPI: Self = Self(1 << 19);
-    const I2C: Self = Self(1 << 20);
-    const USART: Self = Self(1 << 21);
-    const LPUART: Self = Self(1 << 22);
-    /// The queue of [`edges::Watch`].
-    const CHANGES: Self = Self(1 << 23);
-
-    /// The first of the lines that tell of an edge: 0, 1, 2, 4, 7 and 14.
-    const LINES: u32 = 24;
-
-    const fn pin(pin: Pin) -> Self {
-        Self(1 << pin as u8)
-    }
-
-    const fn line(place: usize) -> Self {
-        Self(1 << (Self::LINES + place as u32))
-    }
-
-    const fn and(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    const fn pins<const COUNT: usize>(pins: [Pin; COUNT]) -> Self {
-        let mut all = Self(0);
-        let mut place = 0;
-        while place < COUNT {
-            all = all.and(Self::pin(pins[place]));
-            place += 1;
-        }
-        all
-    }
+pub struct Header<'b> {
+    number: u32,
+    brings: Parts,
+    _brought: PhantomData<&'b ()>,
 }
 
-/// These are this one's until it is dropped.
+/// These are this one's until it is dropped, also when the loan is gone by then.
 struct Claim<'h> {
-    free: &'h Cell<u32>,
+    number: u32,
     parts: Parts,
+    _brought: PhantomData<&'h ()>,
 }
 
 impl Drop for Claim<'_> {
     fn drop(&mut self) {
-        self.free.set(self.free.get() | self.parts.0);
+        owner::rest(self.parts);
+        owner::with(|lending| lending.put_back(self.number, self.parts));
     }
 }
 
 impl<'b> Header<'b> {
-    /// From the turns that the job has. The pins of the others are in use for it.
-    pub fn new(
-        bench: Option<&'b mut Bench>,
-        serial: Option<&'b mut Serial>,
-        low_power: Option<&'b mut LowPowerSerial>,
-        probe: Option<&'b mut Probe>,
-    ) -> Self {
-        let bench = bench.map_or(Parts(0), |_| {
-            Parts::pins([Pin::A7, Pin::A6, Pin::A4, Pin::B3, Pin::B2, Pin::C3, Pin::OneWire])
-                .and(Parts::CONVERTER)
-                .and(Parts::TIMER_1)
-                .and(Parts::LOW_POWER_TIMER_2)
-                .and(Parts::SPI)
-                .and(Parts::CHANGES)
-                .and(edges::line(2))
-                .and(edges::line(4))
-                .and(edges::line(14))
-        });
-        let serial = serial.map_or(Parts(0), |_| Parts::pins([Pin::Tx, Pin::Rx]).and(Parts::USART).and(edges::line(7)));
-        let low_power = low_power.map_or(Parts(0), |_| {
-            Parts::pins([Pin::C1, Pin::C0]).and(Parts::LPUART).and(Parts::I2C).and(edges::line(0)).and(edges::line(1))
-        });
-        let probe = probe.map_or(Parts(0), |_| Parts::pins([Pin::Swc, Pin::Sio]));
-        let free = bench.and(serial).and(low_power).and(probe);
-        Self { free: Cell::new(free.0), _parts: PhantomData }
-    }
-
-    fn claim(&self, parts: Parts) -> Result<Claim<'_>, Refusal> {
-        let free = self.free.get();
-        if free & parts.0 != parts.0 {
+    fn claim(&self, parts: Parts) -> Result<Claim<'b>, Refusal> {
+        if !owner::with(|lending| lending.take_out(self.number, parts, self.brings)) {
             return Err(Refusal::InUse);
         }
-        self.free.set(free & !parts.0);
-        Ok(Claim { free: &self.free, parts })
+        Ok(Claim { number: self.number, parts, _brought: PhantomData })
     }
 
-    /// Whether nobody has it now.
-    pub fn is_free(&self, pin: Pin) -> bool {
-        self.free.get() & Parts::pin(pin).0 != 0
-    }
-
-    pub fn pin(&self, pin: Pin) -> Result<Loose<'_>, Refusal> {
+    pub fn pin(&self, pin: Pin) -> Result<Loose<'b>, Refusal> {
         let claim = self.claim(Parts::pin(pin))?;
-        Ok(Loose { wire: wire(pin), pin, _claim: claim })
+        Ok(Loose { wire: wire(pin), _claim: claim })
+    }
+
+    /// One for a driver that is written for this pin and no other.
+    pub fn lend<P: Known>(&self) -> Result<Lent<'b, P>, Refusal> {
+        let claim = self.claim(Parts::pin(P::PIN))?;
+        // SAFETY: the claim to it is there once.
+        Ok(Lent { pin: unsafe { P::steal() }, _claim: claim })
+    }
+}
+
+/// A pin that the chip knows by its type. The ones that do not rest analog are not here.
+pub trait Known: gpio::Pin {
+    const PIN: Pin;
+
+    /// # Safety
+    ///
+    /// Whoever calls it has the pin.
+    unsafe fn steal() -> Peri<'static, Self>;
+}
+
+macro_rules! known {
+    ($($name:ident is $pin:ident,)*) => {$(
+        impl Known for $name {
+            const PIN: Pin = Pin::$pin;
+
+            unsafe fn steal() -> Peri<'static, Self> {
+                // SAFETY: whoever calls it has the pin.
+                unsafe { $name::steal() }
+            }
+        }
+    )*};
+}
+
+known! {
+    PA7 is A7,
+    PA6 is A6,
+    PA4 is A4,
+    PB3 is B3,
+    PB2 is B2,
+    PC3 is C3,
+    PB6 is Tx,
+    PB7 is Rx,
+    PC1 is C1,
+    PC0 is C0,
+}
+
+/// It is analog again once this is dropped.
+pub struct Lent<'h, P: Known> {
+    pin: Peri<'static, P>,
+    _claim: Claim<'h>,
+}
+
+impl<P: Known> Lent<'_, P> {
+    pub fn pin(&mut self) -> Peri<'_, P> {
+        self.pin.reborrow()
+    }
+}
+
+impl<P: Known> Drop for Lent<'_, P> {
+    fn drop(&mut self) {
+        // Without a pull, which Embassy would leave.
+        Flex::new(self.pin.reborrow()).set_as_input(Pull::None);
     }
 }
 
@@ -198,6 +185,8 @@ const fn place(pin: Pin) -> u8 {
         Pin::C1 => C + 1,
         Pin::C0 => C,
         Pin::OneWire => B + 14,
+        Pin::Speaker => B + 8,
+        Pin::Light => B + 9,
     }
 }
 
@@ -209,32 +198,46 @@ fn set(pin: Pin, level: Level) {
     port.bsrr().write_value(pac::gpio::regs::Bsrr(1 << (place % 16 + half)));
 }
 
-/// A pin that is analog again, and without a pull, once this is dropped. Embassy leaves the pull, and upstream does not.
-struct Wire(Flex<'static>);
+/// A pin that rests again once this is dropped.
+struct Wire {
+    flex: ManuallyDrop<Flex<'static>>,
+    pin: Pin,
+}
 
 impl Deref for Wire {
     type Target = Flex<'static>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.flex
     }
 }
 
 impl DerefMut for Wire {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+        &mut self.flex
     }
 }
 
 impl Drop for Wire {
     fn drop(&mut self) {
-        self.0.set_as_input(Pull::None);
+        match self.pin {
+            Pin::Swc | Pin::Sio => owner::give_to_the_probe(self.pin),
+            // An open one could turn on what it leads to.
+            Pin::Speaker | Pin::Light => {
+                self.flex.set_low();
+                self.flex.set_as_output(Speed::Low);
+            }
+            _ => {
+                // Embassy leaves the pull, and upstream does not.
+                self.flex.set_as_input(Pull::None);
+                self.flex.set_as_analog();
+            }
+        }
     }
 }
 
 fn wire(pin: Pin) -> Wire {
-    // SAFETY: whoever calls this has the claim to the pin, which is there once, and the header borrows the pin itself from
-    // its turn for as long as it gives claims.
+    // SAFETY: whoever calls this has the claim to the pin, which is there once.
     let flex = unsafe {
         match pin {
             Pin::A7 => Flex::new(PA7::steal()),
@@ -250,24 +253,28 @@ fn wire(pin: Pin) -> Wire {
             Pin::C1 => Flex::new(PC1::steal()),
             Pin::C0 => Flex::new(PC0::steal()),
             Pin::OneWire => Flex::new(PB14::steal()),
+            Pin::Speaker => Flex::new(PB8::steal()),
+            Pin::Light => Flex::new(PB9::steal()),
         }
     };
-    Wire(flex)
+    Wire { flex: ManuallyDrop::new(flex), pin }
 }
 
 /// A pin that does what one tells it.
 pub struct Loose<'h> {
     wire: Wire,
-    pin: Pin,
     _claim: Claim<'h>,
 }
 
 impl Loose<'_> {
     pub const fn pin(&self) -> Pin {
-        self.pin
+        self.wire.pin
     }
 
     pub fn hear(&mut self, pull: Pull) {
+        // An open one could turn on what it leads to.
+        let is_open = pull == Pull::None && matches!(self.wire.pin, Pin::Speaker | Pin::Light);
+        let pull = if is_open { Pull::Down } else { pull };
         self.wire.set_as_input(pull);
     }
 

@@ -122,9 +122,10 @@ impl<const SIZE: usize> Ear<SIZE> {
         self.come(left) > 0 || self.marked > 0 || self.quiet.is_some()
     }
 
-    /// Whether the line went quiet, and nobody was told yet.
-    pub const fn rests(&self) -> bool {
-        self.quiet.is_some()
+    /// Whether there is no reason to gather more before somebody is told: the line went quiet, something went wrong on
+    /// it, or half of the ring is full.
+    pub const fn is_due(&self, left: usize) -> bool {
+        self.quiet.is_some() || self.marked > 0 || self.come(left) >= SIZE as u32 / 2
     }
 
     /// The reader has a copy of these many. It is no good when the DMA ran over them meanwhile, and then the next thing to

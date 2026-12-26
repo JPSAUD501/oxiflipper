@@ -28,6 +28,7 @@ use embassy_stm32::{
     interrupt,
     interrupt::InterruptExt,
     pac,
+    peripherals::PA7,
     spi::{Config, Spi},
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
@@ -102,6 +103,7 @@ mod watch;
 
 use bench::Bench;
 use board::Board;
+use header::owner::{Ask, Parts};
 use interrupts::Interrupts;
 use keys::Keys;
 use shared::{DisplayAndCard, Shared};
@@ -591,8 +593,11 @@ async fn send_infrared(bench: &mut Bench) {
         judge(sent.is_ok());
     }
     OK.wait().await;
-    let has_module = infrared::has_module(bench.header.a7.reborrow()).await;
-    let light = infrared::Light::Module(bench.header.a7.reborrow());
+    let ask = Ask::new("infrared", Parts::pin(oxiflipper_header::Pin::A7));
+    let loan = defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok());
+    let mut a7 = defmt::unwrap!(loan.lend::<PA7>());
+    let has_module = infrared::has_module(a7.pin()).await;
+    let light = infrared::Light::Module(a7.pin());
     let carrier = Carrier { frequency: 38_000, duty: 330_000 };
     let sent =
         infrared::send(bench.timer_1.reborrow(), dma!(bench), light, carrier, &mut Pulses::new(100, 100, 900)).await;
