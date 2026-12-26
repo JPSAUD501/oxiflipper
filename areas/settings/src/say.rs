@@ -165,6 +165,17 @@ pub(crate) const fn repeats(days: Days) -> (Both, Both) {
     }
 }
 
+/// The same beside the hour of an alarm where a row has no room for more.
+pub(crate) const fn repeats_shortly(days: Days) -> Both {
+    match days {
+        Days::NONE => Both("Once", "1 vez"),
+        Days::EVERY => Both("Daily", "Diário"),
+        Days::WEEK => Both("Mon-Fri", "Seg-sex"),
+        Days::WEEKEND => Both("Sat, Sun", "Sáb, dom"),
+        _ => Both("Some", "Alguns"),
+    }
+}
+
 /// The minutes of a day.
 pub(crate) const DAY: u32 = 24 * 60;
 

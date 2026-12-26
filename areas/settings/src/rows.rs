@@ -500,13 +500,13 @@ pub(crate) fn is_number(settings: &Device, name: &str) -> bool {
     is_number
 }
 
-fn number(name: &str, now: i32, language: Language) -> Short {
+fn number(name: &str, now: i32, off: &str, language: Language) -> Short {
     match name {
         CONTRAST if now < 0 => short!("−{}", now.unsigned_abs()),
         CONTRAST if now > 0 => short!("+{now}"),
         CONTRAST => short!("0"),
         KEYS_VIBRATE if now > 0 => short!("{now} {} 9", Both("of", "de").of(language)),
-        _ if now == 0 => Short::of(OFF.of(language)),
+        _ if now == 0 => Short::of(off),
         _ => short!("{now}%"),
     }
 }
@@ -535,6 +535,17 @@ fn short_name(item: Item) -> Option<Both> {
     Some(match item {
         Item::Area("files.options", _) => Both("File list", "Arquivos"),
         Item::Favorite => common::FAVORITE,
+        Item::Set("display.stays_lit") => Both("Lit", "Acesa"),
+        Item::Set("display.light") => Both("Light", "Luz"),
+        Item::Set("display.status_light") => Both("Status", "Aviso"),
+        Item::Set("power.off_after") => Both("By itself", "Sozinho"),
+        Item::Set("power.charge_up_to") => Both("Up to", "Até"),
+        Item::Set("lock.after") => Both("After", "Após"),
+        Item::Set("advanced.units") => Both("Units", "Medidas"),
+        Item::Set("advanced.long_names") => Both("Names", "Nomes"),
+        Item::Set("advanced.case_color") => Both("Case", "Caixa"),
+        Item::Set(DATE_ORDER) => Both("Order", "Ordem"),
+        Item::Person("mods.send") => Both("Mods", "Mods"),
         Item::Set("lock.asks") => Both("Ask for it", "Pedir"),
         Item::Set("lock.waits_for_link") => Both("Stay open", "Aberto"),
         Item::Person("lock.at_start") => Both("At start", "Ao ligar"),
@@ -555,6 +566,21 @@ fn short_name(item: Item) -> Option<Both> {
     })
 }
 
+/// The same for the value of a setting, by its key.
+fn short_value(name: &str, value: &str) -> Option<Both> {
+    Some(match (name, value) {
+        ("mods.send", "each_time") => Both("Ask", "Pede"),
+        ("mods.send", "once") => Both("Once", "1 vez"),
+        ("advanced.units", "metric") => Both("°C", "°C"),
+        ("advanced.units", "imperial") => Both("°F", "°F"),
+        // Only the order is told.
+        (DATE_ORDER, "day_first") => Both("25/12", "25/12"),
+        (DATE_ORDER, "month_first") => Both("12/25", "12/25"),
+        (DATE_ORDER, "year_first") => Both("2026/12", "2026/12"),
+        _ => return None,
+    })
+}
+
 /// Why something of a page did not work, in the place of what its row says.
 pub(crate) type Note = Option<Both>;
 
@@ -568,13 +594,17 @@ pub(crate) struct Rows<'a> {
     pub alarm: usize,
     /// For the row that is selected.
     pub note: Note,
-    /// See [`short_name`].
+    /// See [`short_name`] and [`short_value`].
     pub is_short: bool,
 }
 
 impl Rows<'_> {
     fn is_favorite(&self) -> bool {
         self.sight.favorites.row(&self.page.target()).is_some()
+    }
+
+    fn off(&self) -> &'static str {
+        self.sight.say(if self.is_short { Both("Off", "Não") } else { OFF })
     }
 
     /// What the device is called.
@@ -650,7 +680,9 @@ impl Rows<'_> {
                         again = short!("{} {}", say(Both("Rings", "Toca")), time.as_str());
                         again.as_str()
                     }
-                    None => say(if alarm.is_on { say::repeats(alarm.days).0 } else { OFF }),
+                    None if !alarm.is_on => self.off(),
+                    None if self.is_short => say(say::repeats_shortly(alarm.days)),
+                    None => say(say::repeats(alarm.days).0),
                 };
                 let row = Row::new(text.as_str(), press(common::OPEN)).detail(Detail::Text(when.into()));
                 return self.finish(item, row, show);
@@ -782,7 +814,7 @@ impl Rows<'_> {
                 Kind::Switch if name == VIBRATION && is_idle => {
                     show(Row::fact(words, self.sight.say(Both("Pin in use", "Pino em uso"))));
                 }
-                Kind::Switch if is_idle => show(Row::fact(words, self.sight.say(OFF))),
+                Kind::Switch if is_idle => show(Row::fact(words, self.off())),
                 Kind::Switch => show(change.detail(Detail::Switch(setting.now == "on"))),
                 Kind::Choice(give) => {
                     let value = (0..).map_while(give).find(|(key, _)| *key == setting.now);
@@ -791,10 +823,12 @@ impl Rows<'_> {
                     let today = self.known.now.filter(|_| name == DATE_ORDER);
                     let today = today.map(|now| say::date(now, settings.clock.date));
                     let value = today.as_ref().map_or(value, Short::as_str);
+                    let short = short_value(name, setting.now).filter(|_| self.is_short);
+                    let value = short.map_or(value, |words| words.of(language));
                     show(if is_idle { Row::fact(words, value) } else { change.detail(Detail::Choice(value.into())) });
                 }
                 Kind::Number { .. } => {
-                    let value = number(name, setting.now.parse().unwrap_or(0), language);
+                    let value = number(name, setting.now.parse().unwrap_or(0), self.off(), language);
                     // OK does nothing with it, because there is no next one to go to.
                     let row = Row::fact(words, if is_idle { value.as_str() } else { "" });
                     show(if is_idle { row } else { row.detail(Detail::Choice(value.as_str().into())) });
