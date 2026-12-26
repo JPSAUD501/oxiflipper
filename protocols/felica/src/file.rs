@@ -562,7 +562,7 @@ impl<'a> Loading<'a> {
     /// Not all blocks of a service of this system are there.
     fn leave_unread(&mut self, code: u16) {
         let last = self.card.systems().last();
-        let place = last.and_then(|system| system.place_of(code));
+        let place = last.and_then(|system| system.place_of_read(code));
         if let Some(at) = place {
             self.card.change(at, Record::Service(Service { code, is_read: false }));
         }

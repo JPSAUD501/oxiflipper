@@ -483,6 +483,18 @@ fn a_service_with_more_blocks_than_a_file_can_say_is_not_whole() {
     }
 }
 
+/// No card should have two, and nobody stops one that does.
+#[test]
+fn two_services_with_one_code_stay_two() {
+    let mut file = text(&standard());
+    file = file.replace("Code 1008", "Code 008B");
+    let public = file.find("System 01").expect("it has two");
+    file.insert_str(public, "Services not read: 008B 008B\n");
+    let card = opened(&file);
+    assert_eq!(text(&opened(&text(&card))), text(&card));
+    assert_eq!(card.systems().map(|system| system.unread().count()).collect::<Vec<_>>(), [2, 0]);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
