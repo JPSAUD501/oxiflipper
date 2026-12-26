@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Release oxi
+
+# The program for a computer, for who does not build it. A tag such as oxi-v0.1.0 starts this, and nothing else does. It
+# ends in a draft, which nobody sees until a person looks at it and publishes it.
+on:
+  push:
+    tags: ["oxi-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { runner: macos-15, target: aarch64-apple-darwin }
+          # It is built on a Mac of the other kind, which runs it with Rosetta.
+          - { runner: macos-15, target: x86_64-apple-darwin }
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Installs what rust-toolchain.toml names.
+      - run: rustup toolchain install
+      - run: rustup target add ${{ matrix.target }}
+      - run: python3 scripts/pack-oxi.py ${{ matrix.target }} --tag "$GITHUB_REF_NAME"
+      - name: It starts
+        run: target/${{ matrix.target }}/oxi/oxi --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: target/oxi-release/*
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: oxi
+          merge-multiple: true
+      - name: Check sums
+        working-directory: oxi
+        run: sha256sum oxi-* | tee SHA256SUMS
+      - name: A draft, for a person to publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PAGE: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/tools/oxi/README.md
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "oxi ${GITHUB_REF_NAME#oxi-v}" \
+            --notes "The program for a computer. How to install it: $PAGE" oxi/oxi-* oxi/SHA256SUMS

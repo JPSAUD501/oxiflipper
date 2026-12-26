@@ -124,6 +124,12 @@ opt-level = "z"
 [profile.release.package.k256]
 opt-level = "z"
 
+# The program for a computer, as a person downloads it.
+[profile.oxi]
+inherits = "release"
+debug = false
+strip = true
+
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]
 inherits = "release"

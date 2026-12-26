@@ -87,3 +87,7 @@ rustflags = [
     # SHA-512 in 0.9 kB of flash and not in 27. It takes 1.3 times as many instructions.
     "--cfg", "sha2_backend=\"soft\"", "--cfg", "sha2_backend_soft=\"compact\"",
 ]
+
+# So that oxi runs on a Windows that has no library of Visual C++.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
