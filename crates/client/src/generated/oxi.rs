@@ -1187,7 +1187,8 @@ pub struct VibrationSetResult {}
 /// Plays a tune or a tone. It is refused while a setting keeps the device silent.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SoundPlay {
-    /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone.
+    /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone. One with a mistake makes no sound: the job
+    /// ends as INVALID, and says where it is.
     #[prost(string, tag = "1")]
     pub tune: ::prost::alloc::string::String,
     /// From 100 to 10000.
@@ -1199,10 +1200,15 @@ pub struct SoundPlay {
     #[prost(uint32, tag = "4")]
     pub volume: u32,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SoundPlayResult {
     #[prost(uint32, tag = "1")]
     pub lasts_ms: u32,
+    /// The letter of the tune where its mistake begins, from 1 on, and what is there. 0 is for none.
+    #[prost(uint32, tag = "2")]
+    pub wrong_at: u32,
+    #[prost(string, tag = "3")]
+    pub wrong: ::prost::alloc::string::String,
 }
 /// Says which keys the person presses.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1296,6 +1302,12 @@ pub struct DisplayTest {
     /// 0 is for ten seconds.
     #[prost(uint32, tag = "5")]
     pub lasts_ms: u32,
+    /// Of the regulator, in tenths: from 30 to 65, in steps of 5. 0 leaves it as it is.
+    #[prost(uint32, tag = "6")]
+    pub ratio: u32,
+    /// Of the rows of dots.
+    #[prost(enumeration = "display_test::Bias", tag = "7")]
+    pub bias: i32,
 }
 /// Nested message and enum types in `DisplayTest`.
 pub mod display_test {
@@ -1335,6 +1347,35 @@ pub mod display_test {
                 "BOARD" => Some(Self::Board),
                 "BLOCK" => Some(Self::Block),
                 "SPEED" => Some(Self::Speed),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Bias {
+        AsItIs = 0,
+        Ninth = 1,
+        Seventh = 2,
+    }
+    impl Bias {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::AsItIs => "AS_IT_IS",
+                Self::Ninth => "NINTH",
+                Self::Seventh => "SEVENTH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "AS_IT_IS" => Some(Self::AsItIs),
+                "NINTH" => Some(Self::Ninth),
+                "SEVENTH" => Some(Self::Seventh),
                 _ => None,
             }
         }

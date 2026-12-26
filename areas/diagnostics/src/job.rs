@@ -294,7 +294,7 @@ async fn look(
         }
         What::Play { tune, volume } => {
             let mut body = Until { port: ports.body, rest: Body::rest };
-            play(tune, *volume, &mut *body, ports.card, time.clock, tell).await
+            play(tune, *volume, &mut *body, ports.inside, ports.card, time.clock, tell).await
         }
         What::Panel(panel) => {
             let mut body = Until { port: ports.body, rest: Body::rest };
@@ -506,6 +506,7 @@ async fn play(
     melody: &Melody,
     volume: u8,
     body: &mut dyn Body,
+    inside: &dyn Inside,
     card: &dyn Card,
     clock: &dyn Clock,
     tell: &Tell<'_, Found>,
@@ -529,8 +530,10 @@ async fn play(
                     Ok(Some(note)) => note,
                     Ok(None) => continue,
                     Err(mistake) => {
+                        let (at, letters) = (mistake.at, mistake.letters.as_str());
+                        inside.note(format_args!("sound: a mistake at letter {at}: {letters}"));
                         tell.fact(Found::Mistake(mistake)).await;
-                        return Ok(());
+                        return Err(ProblemCode::Invalid);
                     }
                 };
                 done = done.saturating_add(note.milliseconds);

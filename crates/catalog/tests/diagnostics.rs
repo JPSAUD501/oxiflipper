@@ -23,9 +23,9 @@ use oxiflipper_ports::{
 };
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{
-    CardFollow, DisplayTest, FieldSet, FieldSetResult, InfraredTestResult, JobFound, KeysFollow, LightSet, ProblemCode,
-    RadioListen, RadioListenResult, RadioSend, RadioSendResult, RadioSendSays, RadioUsed, Request, ScreenContent,
-    SoundPlay, UsbRole, UsbSet, UsbSetResult,
+    CardFollow, DisplayTest, DisplayTestBias, FieldSet, FieldSetResult, InfraredTestResult, JobFound, KeysFollow,
+    LightSet, ProblemCode, RadioListen, RadioListenResult, RadioSend, RadioSendResult, RadioSendSays, RadioUsed,
+    Request, ScreenContent, SoundPlay, SoundPlayResult, UsbRole, UsbSet, UsbSetResult,
 };
 use oxiflipper_signal::{Level, Pulse};
 use oxiflipper_storage::Storage;
@@ -41,8 +41,7 @@ enum Did {
     Light(Rgb),
     Motor(bool),
     Tone(Option<(u16, u8)>),
-    /// With this contrast.
-    Panel(u8),
+    Panel(Panel),
     Listen(Wave),
     Send(Wave),
     Field(Field),
@@ -201,7 +200,7 @@ impl bench::Body for Bench {
     }
 
     fn panel(&mut self, panel: Panel) {
-        self.note(Did::Panel(panel.contrast));
+        self.note(Did::Panel(panel));
     }
 
     fn rest(&mut self) {
@@ -621,11 +620,38 @@ fn a_program_cannot_ask_for_more_than_there_is() {
         // Between two of its bands.
         Request::RadioSend(RadioSend { kilohertz: 500_000, ..RadioSend::default() }),
         Request::FieldSet(FieldSet { period: 100, pulse: 101, ..FieldSet::default() }),
-        Request::SoundPlay(SoundPlay { tune: "A:d=4:c,x", ..SoundPlay::default() }),
+        Request::DisplayTest(DisplayTest { ratio: 42, ..DisplayTest::default() }),
     ];
     for request in refused {
         assert_eq!(Desktop::new().ask(&request), Err(ProblemCode::Invalid), "{request:?}");
     }
+}
+
+#[test]
+fn a_program_learns_where_the_mistake_in_its_tune_is() {
+    let mut desktop = Desktop::new();
+    assert_eq!(desktop.ask(&Request::SoundPlay(SoundPlay { tune: "A:d=4:c,x", ..SoundPlay::default() })), Ok(()));
+    desktop.wait(100);
+    let found = JobFound::SoundPlay(SoundPlayResult { lasts_ms: 0, wrong_at: 9, wrong: "x" });
+    assert_eq!((desktop.did(), &desktop.world.gave), (vec![Did::Rest], &vec![format!("{found:?}")]));
+    assert_eq!(desktop.device.screen(), "diagnostics.sound.tune");
+    assert_eq!(desktop.world.bench.0.log.take(), ["sound: a mistake at letter 9: x"]);
+    // The next one is not kept from playing by it.
+    assert_eq!(desktop.ask(&Request::SoundPlay(SoundPlay { hertz: 440, ..SoundPlay::default() })), Ok(()));
+}
+
+/// The way back from a display that nobody can read is the same as with the keys.
+#[test]
+fn a_program_sets_the_voltages_of_the_display_for_the_time_of_the_test() {
+    let mut desktop = Desktop::new();
+    let asked =
+        DisplayTest { contrast: 20, ratio: 40, bias: DisplayTestBias::Seventh, lasts_ms: 1000, ..Default::default() };
+    assert_eq!(desktop.ask(&Request::DisplayTest(asked)), Ok(()));
+    desktop.wait(500);
+    let panel = Panel { contrast: 20, ratio: 2, is_bias_seventh: true };
+    assert_eq!(desktop.did(), [Did::Panel(panel)]);
+    desktop.wait(1000);
+    assert_eq!(desktop.did(), [Did::Rest]);
 }
 
 /// Fifty of 600 us, and between them pauses as long as they are.

@@ -2795,7 +2795,7 @@ pub mod oxi {
     /// Plays a tune or a tone. It is refused while a setting keeps the device silent.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SoundPlay<'a> {
-        /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone.
+        /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone. One with a mistake makes no sound: the job ends as INVALID, and says where it is.
         pub tune: &'a str,
         /// From 100 to 10000.
         pub hertz: u32,
@@ -2818,13 +2818,18 @@ pub mod oxi {
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct SoundPlayResult {
+    pub struct SoundPlayResult<'a> {
         pub lasts_ms: u32,
+        /// The letter of the tune where its mistake begins, from 1 on, and what is there. 0 is for none.
+        pub wrong_at: u32,
+        pub wrong: &'a str,
     }
 
-    impl Write for SoundPlayResult {
+    impl Write for SoundPlayResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.lasts_ms));
+            to.number(2, u64::from(self.wrong_at));
+            to.text(3, self.wrong, 16);
         }
     }
 
@@ -2908,6 +2913,10 @@ pub mod oxi {
         pub contrast: u32,
         /// 0 is for ten seconds.
         pub lasts_ms: u32,
+        /// Of the regulator, in tenths: from 30 to 65, in steps of 5. 0 leaves it as it is.
+        pub ratio: u32,
+        /// Of the rows of dots.
+        pub bias: DisplayTestBias,
     }
 
     impl Read<'_> for DisplayTest {
@@ -2918,6 +2927,8 @@ pub mod oxi {
                 3 => self.is_swapped = value.number()? != 0,
                 4 => self.contrast = value.uint32()?,
                 5 => self.lasts_ms = value.uint32()?,
+                6 => self.ratio = value.uint32()?,
+                7 => self.bias = value.try_into()?,
                 _ => {}
             }
             Ok(())
@@ -2948,6 +2959,27 @@ pub mod oxi {
                 3 => Self::Board,
                 4 => Self::Block,
                 5 => Self::Speed,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum DisplayTestBias {
+        #[default]
+        AsItIs = 0,
+        Ninth = 1,
+        Seventh = 2,
+    }
+
+    impl TryFrom<Value<'_>> for DisplayTestBias {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AsItIs,
+                1 => Self::Ninth,
+                2 => Self::Seventh,
                 _ => return Err(Broken::Value),
             })
         }
@@ -8624,7 +8656,7 @@ pub mod oxi {
         LogRead(LogReadResult<'a>),
         LightSet,
         VibrationSet,
-        SoundPlay(SoundPlayResult),
+        SoundPlay(SoundPlayResult<'a>),
         KeysFollow(KeysFollowResult<'a>),
         DisplayTest(DisplayTestResult),
         RadioListen(RadioListenResult),
