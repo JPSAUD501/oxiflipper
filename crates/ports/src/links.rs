@@ -18,6 +18,10 @@ pub trait Links {
     /// its cable comes out, while there is one.
     fn peer(&self, at: usize) -> Option<Peer>;
 
+    /// Waits until something else than at `seen` is let in, is here, is called or is on the second core, and gives the number
+    /// of that. It is never 0, so with 0 it is ready at once.
+    fn poll_changed(&self, cx: &mut Context<'_>, seen: u32) -> Poll<u32>;
+
     /// The person came to see who is let in, so whoever heard a no may ask once more.
     fn ask_again(&self);
 

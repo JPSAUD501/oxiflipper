@@ -1,0 +1,57 @@
+{
+  "name": "rfid.record",
+  "description": "Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.",
+  "effect": "CHANGES",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Either of its two files, such as `/ext/lfrfid/Gate.ask.raw`: one half ends with `.ask.raw` and the other one with `.psk.raw`. EXISTS when one of them is there already. Empty is the next \"Record 1\" that is free."
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How long each half is, up to 55. 5 when 0."
+      },
+      "way": {
+        "type": "string",
+        "enum": [
+          "ANY_WAY",
+          "MOST",
+          "INDALA"
+        ],
+        "description": "Which halves to make. ANY_WAY is both, one after the other. ANY_WAY: Both, one after the other, until a card begins to answer. MOST: The strength of the field: most cards. INDALA: The phase: Indala and Keri."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Where it was saved, without the end of its name."
+      },
+      "pulses": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept and the answer is TOO_LONG."
+      }
+    },
+    "required": [
+      "path",
+      "pulses"
+    ]
+  }
+}

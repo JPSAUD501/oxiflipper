@@ -162,7 +162,8 @@ pub struct Pick {
     pub files: Kinds,
     /// Whether it can be a folder.
     pub takes_folder: bool,
-    /// Where to begin.
+    /// Where to begin: a folder, which Back leaves, or one of these files. That one is selected in its folder, and Back
+    /// goes up to the folder of its area, such as `/ext/infrared`.
     pub folder: Line,
 }
 
@@ -528,6 +529,12 @@ pub trait Area: Sized {
     /// The card went in or out, on every area that is open. The screens for that come by themselves with [`Step::Card`], so
     /// this is for what the area keeps, such as how much room there was. Under another area only its own state may change.
     fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// A program changed the favorites, the menu or the arrows, on every area that is open. Under another area only its own
+    /// state may change.
+    fn lists_changed(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 

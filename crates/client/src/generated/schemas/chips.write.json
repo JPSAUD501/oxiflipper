@@ -1,6 +1,6 @@
 {
   "name": "chips.write",
-  "description": "Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for.",
+  "description": "Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for. Most memories take no more than one page at a time, often 8 to 64 bytes from a whole number of pages on, and what is more goes to its start again.",
   "effect": "SENDS",
   "longestMs": 5000,
   "isPlanned": true,
@@ -28,7 +28,7 @@
       "data": {
         "type": "string",
         "contentEncoding": "base64",
-        "maxLength": 44
+        "maxLength": 344
       }
     },
     "required": [

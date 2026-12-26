@@ -19,6 +19,7 @@
 //   100 `problem`      200 scripts          300 signals
 //       and `job`                           320 diagnostics
 //                                           340 home
+//                                           380 infrared
 syntax = "proto3";
 package oxi;
 
@@ -32,6 +33,7 @@ import "oxi_device.proto";
 import "oxi_files.proto";
 import "oxi_find.proto";
 import "oxi_home.proto";
+import "oxi_infrared.proto";
 import "oxi_login.proto";
 import "oxi_look.proto";
 import "oxi_options.proto";
@@ -79,6 +81,7 @@ message Request {
     TrashList trash_list = 26;
     TrashRestore trash_restore = 27;
     TrashEmpty trash_empty = 28;
+    FilePack file_pack = 29;
     LookThemes look_themes = 40;
     LookCheck look_check = 41;
     LookUse look_use = 42;
@@ -105,6 +108,8 @@ message Request {
     BadusbCheck badusb_check = 180;
     BadusbType badusb_type = 181;
     BadusbLayouts badusb_layouts = 182;
+    BadusbAssign badusb_assign = 183;
+    BadusbShuffle badusb_shuffle = 184;
     ComputerConnect computer_connect = 220;
     ComputerPress computer_press = 221;
     ComputerType computer_type = 222;
@@ -112,6 +117,8 @@ message Request {
     ComputerClick computer_click = 224;
     ComputerKeepAwake computer_keep_awake = 225;
     MeetingPress meeting_press = 226;
+    ComputerRead computer_read = 227;
+    ComputerLeave computer_leave = 228;
     PinsLook pins_look = 240;
     PinsSet pins_set = 241;
     PinsPower pins_power = 242;
@@ -123,6 +130,8 @@ message Request {
     SfpRead sfp_read = 248;
     DoorRead door_read = 249;
     ModulesLook modules_look = 250;
+    SerialWrite serial_write = 251;
+    SerialRead serial_read = 252;
     SettingsList settings_list = 260;
     SettingsGet settings_get = 261;
     SettingsSet settings_set = 262;
@@ -146,6 +155,11 @@ message Request {
     TagCopy tag_copy = 285;
     IbuttonKinds ibutton_kinds = 286;
     IbuttonSearch ibutton_search = 287;
+    RfidKinds rfid_kinds = 288;
+    RfidUnlock rfid_unlock = 289;
+    RfidRecord rfid_record = 290;
+    RfidSend rfid_send = 291;
+    RfidAnalyze rfid_analyze = 292;
     SubghzListen subghz_listen = 300;
     SubghzFacts subghz_facts = 301;
     SubghzSave subghz_save = 302;
@@ -198,6 +212,13 @@ message Request {
     CrashList crash_list = 366;
     CrashRead crash_read = 367;
     CrashDelete crash_delete = 368;
+    InfraredFacts infrared_facts = 380;
+    InfraredSend infrared_send = 381;
+    InfraredTry infrared_try = 382;
+    InfraredListen infrared_listen = 383;
+    InfraredSave infrared_save = 384;
+    InfraredEdit infrared_edit = 385;
+    InfraredLibraries infrared_libraries = 386;
   }
 }
 
@@ -442,6 +463,7 @@ message Job {
       FileRows trash_list = 26;
       TrashRestoreResult trash_restore = 27;
       TrashEmptyResult trash_empty = 28;
+      FilePackResult file_pack = 29;
       LookThemesResult look_themes = 40;
       LookCheckResult look_check = 41;
       LookUseResult look_use = 42;
@@ -460,6 +482,8 @@ message Job {
       BadusbCheckResult badusb_check = 180;
       BadusbTypeResult badusb_type = 181;
       BadusbLayoutsResult badusb_layouts = 182;
+      BadusbAssignResult badusb_assign = 183;
+      BadusbShuffleResult badusb_shuffle = 184;
       ComputerConnectResult computer_connect = 220;
       ComputerPressResult computer_press = 221;
       ComputerTypeResult computer_type = 222;
@@ -467,6 +491,8 @@ message Job {
       ComputerClickResult computer_click = 224;
       ComputerKeepAwakeResult computer_keep_awake = 225;
       MeetingPressResult meeting_press = 226;
+      ComputerReadResult computer_read = 227;
+      ComputerLeaveResult computer_leave = 228;
       PinsLookResult pins_look = 240;
       PinsSetResult pins_set = 241;
       PinsPowerResult pins_power = 242;
@@ -478,6 +504,8 @@ message Job {
       SfpReadResult sfp_read = 248;
       DoorReadResult door_read = 249;
       ModulesLookResult modules_look = 250;
+      SerialWriteResult serial_write = 251;
+      SerialReadResult serial_read = 252;
       BatteryReadResult battery_read = 268;
       CardReadResult card_read = 269;
       CardReleaseResult card_release = 270;
@@ -493,6 +521,11 @@ message Job {
       TagCopyResult tag_copy = 285;
       IbuttonKindsResult ibutton_kinds = 286;
       IbuttonSearchResult ibutton_search = 287;
+      RfidKindsResult rfid_kinds = 288;
+      RfidUnlockResult rfid_unlock = 289;
+      RfidRecordResult rfid_record = 290;
+      RfidSendResult rfid_send = 291;
+      RfidAnalyzeResult rfid_analyze = 292;
       SubghzListenResult subghz_listen = 300;
       SubghzFactsResult subghz_facts = 301;
       SubghzSaveResult subghz_save = 302;
@@ -517,6 +550,13 @@ message Job {
       UsbSetResult usb_set = 334;
       CardFollowResult card_follow = 335;
       AppStartResult app_start = 355;
+      InfraredSignals infrared_facts = 380;
+      InfraredSendResult infrared_send = 381;
+      InfraredTryResult infrared_try = 382;
+      InfraredSignals infrared_listen = 383;
+      InfraredSaveResult infrared_save = 384;
+      InfraredSignals infrared_edit = 385;
+      InfraredLibrariesResult infrared_libraries = 386;
     }
   }
 
@@ -563,7 +603,7 @@ message Event {
     AppStatusResult.State state = 2;
   }
   message NoticeChanged {
-    // The name of its screen, such as "notice.crash".
+    // The name of its screen, such as "home.notice.crash".
     string name = 1 [(size) = {bytes: 32}];
     bool is_there = 2;
   }

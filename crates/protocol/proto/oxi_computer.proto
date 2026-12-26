@@ -3,7 +3,8 @@
 // The device as the keyboard and the mouse of a computer or a phone, by its cable or by Bluetooth. That is never the
 // computer whose cable the program talks through, because a cable is one of the two.
 //
-// All but the first one need somebody at the other end, and are NOT_FOUND without that. They let go of what they press.
+// What presses, types or points needs somebody at the other end, and is NOT_FOUND without that. It lets go of what it
+// presses. While something of the person has the cable and the radio, it is BUSY.
 syntax = "proto3";
 package oxi;
 
@@ -51,6 +52,8 @@ message ComputerType {
   string text = 1 [(size) = {bytes: 255, is_required: true}];
   // Between two letters. 0 is as fast as most programs take it.
   uint32 gap_ms = 2;
+  // The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+  string layout = 3 [(size) = {bytes: 48}];
 }
 
 message ComputerTypeResult {
@@ -102,10 +105,14 @@ message ComputerClickResult {
 // Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
 message ComputerKeepAwake {
   option (operation) = {effect: SENDS, is_job: true, longest_ms: 43200000, tool: COMPUTER, is_planned: true};
-  // How often. 0 is every 5 seconds.
+  // How often, from 100. 0 is every 5 seconds.
   uint32 every_ms = 1;
   // 0 is until it is stopped, for 12 hours at most.
   uint32 for_ms = 2;
+  // Instead of `every_ms`: another time after each move, from the one to the other, and another way to go. They are from
+  // 100 to 1,800,000.
+  uint32 at_least_ms = 3;
+  uint32 at_most_ms = 4;
 }
 
 message ComputerKeepAwakeResult {
@@ -138,3 +145,41 @@ message MeetingPress {
 }
 
 message MeetingPressResult {}
+
+// Says whether a computer or a phone is connected now, without connecting any. What to type or press can depend on it.
+message ComputerRead {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 5000, tool: LOOK, is_planned: true};
+}
+
+message ComputerReadResult {
+  enum State {
+    // The device is no keyboard right now.
+    NOTHING = 0;
+    // It waits for somebody who chooses it, or for the cable.
+    WAITS = 1;
+    CONNECTED = 2;
+    // Something else in the device has the cable or the radio.
+    IN_USE = 3;
+    NO_BLUETOOTH = 4;
+  }
+  State state = 1;
+  // How it is connected, or how it waits.
+  ComputerConnect.Way way = 2;
+  // The name that has to be chosen in the Bluetooth of the computer or the phone.
+  string name = 3 [(size) = {bytes: 32}];
+  // Only while it is connected. By Bluetooth many computers never say these two.
+  bool num_lock = 4;
+  bool caps_lock = 5;
+  // The program for meetings that the person chose, by the names of "meeting.press". Empty is none yet.
+  string program = 6 [(size) = {bytes: 32}];
+  // What the person says that the computer is.
+  MeetingPress.System system = 7;
+}
+
+// Ends the connection that a program made, and does not wait for its minute to be over. The cable and the radio are again
+// what they were before. It takes up to 6 seconds.
+message ComputerLeave {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 10000, tool: COMPUTER, is_planned: true};
+}
+
+message ComputerLeaveResult {}

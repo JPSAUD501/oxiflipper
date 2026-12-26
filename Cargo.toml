@@ -4,12 +4,12 @@ resolver = "3"
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules", "firmware/rescue",
-    "tools/budget", "tools/bundle", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder",
-    "tools/oxi",
+    "tools/budget", "tools/bundle", "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
+    "tools/oracle/recorder", "tools/oxi",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/modules",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/libraries", "tools/modules",
     "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
 ]
 
@@ -21,6 +21,7 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-animations = { path = "crates/animations" }
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
@@ -62,6 +63,8 @@ oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-synth = { path = "crates/synth" }
 oxiflipper-table = { path = "crates/table" }
+oxiflipper-tags = { path = "crates/tags" }
+oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
 oxiflipper-trash = { path = "crates/trash" }

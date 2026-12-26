@@ -23,7 +23,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, Entry, Nature, Returned, Route, Says, Shown,
+    Area, Around, At, Both, Card, CardTrouble, Change, Choice, Deed, Entry, Nature, Returned, Route, Says, Shown,
     Sight, Spot, Step, Target, Title, To, Told, words::common,
 };
 
@@ -32,7 +32,7 @@ use crate::{acting::Acting, on::On, settings::turned};
 pub use doing::{Tools, work};
 pub use meeting::Program;
 pub use settings::Options;
-pub use work::{Does, Found, Known, Work};
+pub use work::{Does, Found, Known, Now, Work};
 
 const PC_OR_PHONE: Both = Both("PC or phone", "PC ou celular");
 const OPTIONS: Both = Both("Options", "Opções");
@@ -147,13 +147,31 @@ pub struct Computer {
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
 enum Screen {
-    List { selected: usize },
+    List {
+        selected: usize,
+    },
     On(On),
     Acting(Acting),
-    Options { selected: usize },
-    Naming { keyboard: Keyboard, is_too_long: bool },
-    Favorites { selected: usize },
-    Problem { heading: Both, why: Both, before: Before },
+    Options {
+        selected: usize,
+    },
+    /// The name of the person's and the usual one.
+    Names {
+        selected: usize,
+        now: Text<19>,
+    },
+    Naming {
+        keyboard: Keyboard,
+        is_too_long: bool,
+    },
+    Favorites {
+        selected: usize,
+    },
+    Problem {
+        heading: Both,
+        why: Both,
+        before: Before,
+    },
 }
 
 /// Where Back leads from a problem.
@@ -209,6 +227,10 @@ impl Computer {
             (Setting::System, Some(is_back)) => options.system = turned(options.system, is_back),
             (Setting::Speed, Some(is_back)) => options.speed = turned(options.speed, is_back),
             (Setting::Identity, Some(is_back)) => options.identity = turned(options.identity, is_back),
+            (Setting::Name, _) if is_ok && !options.name.as_str().is_empty() => {
+                let now = options.name.clone();
+                return self.opens(Screen::Names { selected: 0, now });
+            }
             (Setting::Name, _) if is_ok => {
                 let keyboard = self.naming(options);
                 return self.opens(Screen::Naming { keyboard, is_too_long: false });
@@ -238,6 +260,8 @@ impl Area for Computer {
             Operation::ComputerClick,
             Operation::ComputerKeepAwake,
             Operation::MeetingPress,
+            Operation::ComputerRead,
+            Operation::ComputerLeave,
         ],
         guests: &[],
     };
@@ -312,6 +336,18 @@ impl Area for Computer {
                 let list = List { count: Setting::ALL.len(), selected: *selected, row: &row, empty: None };
                 to.view("options", &View::new(sight.say(OPTIONS), Content::List(list)));
             }
+            Screen::Names { selected, now } => {
+                let usual = self.known.map(|known| known.usual);
+                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let (name, action) = match at {
+                        0 => (now.as_str(), Both("Edit", "Editar")),
+                        _ => (usual.as_ref().map_or("", |usual| usual.as_str()), common::USE),
+                    };
+                    show(Row::new(Name(name), Action::press(sight.say(action))).detail(Detail::Chosen(at == 0)));
+                };
+                let list = List { count: 2, selected: *selected, row: &row, empty: None };
+                to.view("name.choose", &View::new(sight.say(SHOWN_AS), Content::List(list)));
+            }
             Screen::Naming { keyboard, is_too_long } => {
                 let words = Commands {
                     save: sight.say(Both("Save", "Salvar")),
@@ -364,6 +400,23 @@ impl Area for Computer {
             Screen::Options { selected } => {
                 let at = *selected;
                 self.setting(at, touch, is_ok, around)
+            }
+            Screen::Names { .. } if is_back => {
+                self.screen = Screen::Options { selected: 1 };
+                Change::Returned.into()
+            }
+            Screen::Names { selected: 0, .. } if is_ok => {
+                let keyboard = self.naming(around.options);
+                self.opens(Screen::Naming { keyboard, is_too_long: false })
+            }
+            Screen::Names { .. } if is_ok => {
+                around.options.name = Text::default();
+                self.screen = Screen::Options { selected: 1 };
+                Change::Returned.into()
+            }
+            Screen::Names { selected, .. } => {
+                *selected = step(*selected, 2, touch);
+                Change::Moved.into()
             }
             Screen::Naming { keyboard, is_too_long } => {
                 match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
@@ -471,21 +524,23 @@ impl Area for Computer {
             self.known = Some(known);
         }
         match &mut self.screen {
-            Screen::On(on) => on.heard(work, told, around.options).into(),
+            Screen::On(on) => {
+                let change = on.heard(work, told, around.options);
+                if on.is_first_time() {
+                    around.did(Deed::OpenedMod);
+                }
+                change.into()
+            }
             Screen::Acting(acting) => acting.heard(told),
             _ => Change::Stay.into(),
         }
     }
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
-        let did = match with {
-            Returned::Answer(Answer::Yes) => Ok(true),
-            Returned::Left | Returned::Answer(_) => Ok(false),
-            Returned::NotOpened(code) => Err(code),
-        };
-        match (&mut self.screen, did) {
-            (Screen::On(on), did) => on.returned(did).into(),
-            (Screen::Options { selected }, Err(code)) => {
+        match (&self.screen, with) {
+            // The program went on to something else, and does not wait here any more.
+            (Screen::Acting(_), _) => Step::Leave,
+            (Screen::Options { selected }, Returned::NotOpened(code)) => {
                 let before = Before::Options(*selected);
                 self.opens(Screen::Problem { heading: DOES_NOT_OPEN, why: why(code), before })
             }
@@ -514,6 +569,19 @@ impl Area for Computer {
         Ok(Self { is_from_list: false, ..Self::new(Screen::Acting(acting)) })
     }
 
+    fn does(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {
+        let Request::ComputerRead = request else { return None };
+        let Options { program, system, .. } = *around.options;
+        Some(Ok(Work { role: around.options.role(None), does: Does::Looks { program, system } }))
+    }
+
+    fn gave(found: &Found) -> JobFound<'_> {
+        match found {
+            Found::Now(now) => acting::now(now),
+            _ => JobFound::Unknown,
+        }
+    }
+
     fn found(&self) -> JobFound<'_> {
         match &self.screen {
             Screen::Acting(acting) => acting.found(self.known.as_ref()),
@@ -530,6 +598,7 @@ impl Area for Computer {
         on::scenes(&options, &mut |words, on| give(words, Screen::On(on)));
         give("", Screen::Options { selected: 0 });
         give("name", Screen::Options { selected: 1 });
+        give("", Screen::Names { selected: 0, now: Text::of("Living room") });
         let keyboard = Keyboard::new(Alphabet::Name, 19);
         if let Some(keyboard) = keyboard.with_text(name.as_str()) {
             give("", Screen::Naming { keyboard, is_too_long: false });

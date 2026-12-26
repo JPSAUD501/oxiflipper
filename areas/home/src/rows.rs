@@ -2,6 +2,8 @@
 
 //! The part of a long list that is in memory: the rows around the selected one.
 
+use core::ops::Range;
+
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::List;
 use oxiflipper_ui::Target;
@@ -9,7 +11,8 @@ use oxiflipper_ui::Target;
 use crate::work::{Edge, Shelf, Work};
 
 /// So many rows are read at once. It is more than the display ever shows, so the next one is there when a key goes to it.
-pub const WINDOW: usize = 12;
+/// A page of the main menu has as many, in the style that shows the most.
+pub const WINDOW: usize = 18;
 /// The most that a list shows at once, held upright.
 const SEEN: usize = 8;
 
@@ -67,6 +70,28 @@ impl Rows {
         (self.is_stale, self.asked, self.waits) = (true, None, false);
     }
 
+    /// The person put one more at the end, which is in sight at once.
+    pub fn add(&mut self, entry: Entry) {
+        self.count = Some(entry.index + 1);
+        self.put(entry);
+        self.read_again();
+    }
+
+    /// The person carried this row to another place. It and those in between are in sight there at once.
+    pub fn shift(&mut self, from: usize, to: usize) {
+        let entries = core::mem::replace(&mut self.entries, [const { None }; WINDOW]);
+        for mut entry in entries.into_iter().flatten() {
+            entry.index = match entry.index {
+                index if index == from => to,
+                index if from < index && index <= to => index - 1,
+                index if to <= index && index < from => index + 1,
+                index => index,
+            };
+            self.put(entry);
+        }
+        self.read_again();
+    }
+
     pub fn begins(&mut self, work: &Work) {
         self.asked = Some(work.clone());
     }
@@ -83,18 +108,24 @@ impl Rows {
         self.problem = problem.or(self.problem);
     }
 
-    /// What is to be read for the person who is on this row.
+    /// What is to be read for the person who is on this row of a list.
     pub fn work(&self, source: Source, selected: usize) -> Option<Work> {
+        let first = selected.saturating_sub(SEEN / 2).min(self.count.unwrap_or(0).saturating_sub(SEEN));
+        self.work_to_see(source, first..first + SEEN)
+    }
+
+    /// The same for whoever shows these rows. They are never more than [`WINDOW`].
+    pub fn work_to_see(&self, source: Source, seen: Range<usize>) -> Option<Work> {
         if self.asked.is_some() || self.waits {
             return self.asked.clone();
         }
         let count = self.count.unwrap_or(0);
-        let first = |room: usize| selected.saturating_sub(room / 2).min(count.saturating_sub(room));
-        let seen = first(SEEN)..(first(SEEN) + SEEN).min(count);
+        let seen = seen.start.min(count)..seen.end.min(count);
         if self.count.is_some() && !self.is_stale && seen.clone().all(|index| self.get(index).is_some()) {
             return None;
         }
-        let from = first(WINDOW);
+        let around = WINDOW.saturating_sub(seen.len()) / 2;
+        let from = seen.start.saturating_sub(around).min(count.saturating_sub(WINDOW));
         Some(match source {
             Source::List(list) => Work::Rows { list, from },
             Source::Shelf(shelf) => Work::Files { shelf, from: self.edge(from, count) },
@@ -108,22 +139,19 @@ impl Rows {
         if from + WINDOW >= count {
             return Edge::Last;
         }
-        let path = |entry: &Entry| match &entry.target {
-            Target::Thing(path) => Some(path.clone()),
-            _ => None,
-        };
+        let target = |entry: &Entry| entry.target.clone();
         let entries = || self.entries.iter().flatten();
         let within = entries().filter(|entry| (from..from + WINDOW).contains(&entry.index));
         if self.is_stale
-            && let Some(path) = within.min_by_key(|entry| entry.index).and_then(path)
+            && let Some(first) = within.min_by_key(|entry| entry.index).map(target)
         {
-            return Edge::From(path);
+            return Edge::From(first);
         }
         let before = entries().filter(|entry| entry.index < from).max_by_key(|entry| entry.index);
         let after = entries().filter(|entry| entry.index >= from + WINDOW).min_by_key(|entry| entry.index);
-        match (before.and_then(path), after.and_then(path)) {
-            (Some(path), _) => Edge::After(path),
-            (None, Some(path)) => Edge::Before(path),
+        match (before.map(target), after.map(target)) {
+            (Some(target), _) => Edge::After(target),
+            (None, Some(target)) => Edge::Before(target),
             (None, None) => Edge::First,
         }
     }

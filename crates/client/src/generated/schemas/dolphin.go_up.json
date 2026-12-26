@@ -2,7 +2,6 @@
   "name": "dolphin.go_up",
   "description": "Goes up to the next level, when the dolphin has the points for it.",
   "effect": "CHANGES",
-  "isPlanned": true,
   "tool": "home_change",
   "inputSchema": {
     "type": "object",

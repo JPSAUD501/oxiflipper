@@ -82,6 +82,7 @@ pub trait Screens<R: Registry> {
     /// Whether this kind of work is of this area.
     fn has(&self, work: &R::Work) -> bool;
     fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step;
+    fn lists_changed(&mut self, with: &mut With<'_, '_, R>) -> Step;
     fn again(&mut self, with: &mut With<'_, '_, R>) -> Step;
 }
 
@@ -207,15 +208,17 @@ impl<R: Registry> System<R> {
         });
     }
 
-    /// Of the area that does what a program asks for.
-    fn card_for(request: &Request<'_>) -> Result<&'static Card, ProblemCode> {
+    /// Of the areas that do what a program asks for, in the order of the menu. There is at least one.
+    fn cards_for(request: &Request<'_>) -> Result<impl Iterator<Item = &'static Card>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let target = request.target();
-        let mut cards = Self::cards().filter(|card| card.operations.contains(&operation)).peekable();
+        let mut cards = Self::cards().filter(move |card| card.operations.contains(&operation)).peekable();
         cards.peek().ok_or(ProblemCode::Unsupported)?;
         // Two areas may do the same, each with its own files. One that opens no kind of its own does it with any.
-        let takes = |card: &&Card| target.is_empty() || card.files.is_empty() || card.opens(target);
-        cards.find(takes).ok_or(ProblemCode::Invalid)
+        let takes = move |card: &&Card| target.is_empty() || card.files.is_empty() || card.opens(target);
+        let mut cards = cards.filter(takes).peekable();
+        cards.peek().ok_or(ProblemCode::Invalid)?;
+        Ok(cards)
     }
 
     fn links(&self) -> impl DoubleEndedIterator<Item = Link> {
@@ -250,6 +253,26 @@ impl<R: Registry> System<R> {
             here
         };
         Some((here, &mut self.options))
+    }
+
+    /// Tells something to every area that is open, and gives what the one that is on wants after it.
+    fn tell_all(
+        &mut self,
+        device: &mut Device<'_>,
+        mut tell: impl FnMut(&mut dyn Screens<R>, &mut With<'_, '_, R>) -> Step,
+    ) -> Step {
+        let on = self.place();
+        let mut step = Step::Here(Change::Stay);
+        let mut places = [None; OPEN + 1];
+        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
+        for place in places.into_iter().flatten() {
+            let Some((here, options)) = self.at_mut(place) else { continue };
+            let own = tell(here, &mut With { options, device });
+            if place == on {
+                step = own;
+            }
+        }
+        step
     }
 
     /// What stands in for the screen that is on.
@@ -646,16 +669,7 @@ impl<R: Registry> App for System<R> {
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
         let before = self.card.replace(card);
         let on = self.place();
-        let mut step = Step::Here(Change::Stay);
-        let mut places = [None; OPEN + 1];
-        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
-        for place in places.into_iter().flatten() {
-            let Some((here, options)) = self.at_mut(place) else { continue };
-            let own = here.sd_card(card, &mut With { options, device });
-            if place == on {
-                step = own;
-            }
-        }
+        let step = self.tell_all(device, |here, with| here.sd_card(card, with));
         let mut is_other = false;
         for stood in self.stood.iter_mut().flatten() {
             let is_another = stood.stand.hear(before, card);
@@ -674,12 +688,17 @@ impl<R: Registry> App for System<R> {
         }
     }
 
+    fn lists_changed(&mut self, device: &mut Device<'_>) -> Change {
+        let step = self.tell_all(device, |here, with| here.lists_changed(with));
+        self.follow_here(step, device)
+    }
+
     fn lacks(&mut self, bytes: u64) {
         self.lacks = Some(bytes);
     }
 
     fn does(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Option<Result<R::Work, ProblemCode>> {
-        let card = Self::card_for(request).ok()?;
+        let card = Self::cards_for(request).ok()?.next()?;
         R::does(card.name, request, &mut With { options: &mut self.options, device })
     }
 
@@ -694,7 +713,8 @@ impl<R: Registry> App for System<R> {
     }
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
-        let card = Self::card_for(request)?;
+        let mut cards = Self::cards_for(request)?;
+        let card = cards.next().ok_or(ProblemCode::Unsupported)?;
         if R::CARDS.first().is_some_and(|first| first.name == card.name) {
             let first = R::First::ask(card.name, request, &mut With { options: &mut self.options, device })?;
             self.close(device);
@@ -702,14 +722,27 @@ impl<R: Registry> App for System<R> {
             return Ok(Change::Opened);
         }
         let room = self.room(true)?;
-        let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, device })?;
-        Ok(self.put(room, here, true))
+        let with = &mut With { options: &mut self.options, device };
+        let mut here = R::Here::ask(card.name, request, with);
+        // Not all that is asked for is in a target, such as what sort of card is to be read. The one that it is for
+        // knows best what is wrong with it.
+        while matches!(here, Err(ProblemCode::Unsupported))
+            && let Some(card) = cards.next()
+        {
+            here = R::Here::ask(card.name, request, with);
+        }
+        Ok(self.put(room, here?, true))
     }
 
     fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let (area, entry) = parts(name);
         let to = file.map_or(To::Screen(At::entry(entry)), To::File);
         self.open_in(area, to, true, device)
+    }
+
+    fn open_spot(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        let (area, entry) = parts(spot.screen);
+        self.open_in(area, To::Screen(At { entry, about: spot.about.as_str(), row: spot.row }), true, device)
     }
 
     fn go(&mut self, Spot { screen, about, row }: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
@@ -731,6 +764,10 @@ impl<R: Registry> App for System<R> {
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         Some(&mut self.options)
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.rooms.iter().flatten().any(|(_, here)| here.is_unsaved())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -1126,6 +1163,14 @@ macro_rules! areas {
                 match self {
                     $(Self::$Name(area) => {
                         $crate::Area::sd_card(area, card, &mut with.around(|options| &mut options.$field))
+                    })*
+                }
+            }
+
+            fn lists_changed(&mut self, with: &mut $crate::With<'_, '_, Areas>) -> $crate::Step {
+                match self {
+                    $(Self::$Name(area) => {
+                        $crate::Area::lists_changed(area, &mut with.around(|options| &mut options.$field))
                     })*
                 }
             }

@@ -1,0 +1,49 @@
+{
+  "name": "rfid.send",
+  "description": "Plays a recording to a reader again and again, until it is stopped.",
+  "effect": "SENDS",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "An `.ask.raw` or a `.psk.raw` file."
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 is until somebody stops it."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "played": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it."
+      },
+      "holes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How often there was a hole in it, because the SD card was slow."
+      }
+    },
+    "required": [
+      "played",
+      "holes"
+    ]
+  }
+}

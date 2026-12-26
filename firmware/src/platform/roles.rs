@@ -255,7 +255,8 @@ impl Roles {
         result
     }
 
-    fn wait(&self, cx: &Context<'_>) {
+    /// Wakes this when something is another way.
+    pub fn wait(&self, cx: &Context<'_>) {
         self.waiting.lock(|waiting| waiting.borrow_mut().register(cx.waker()));
     }
 

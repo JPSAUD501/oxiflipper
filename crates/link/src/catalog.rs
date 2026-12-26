@@ -60,6 +60,7 @@ pub enum Area {
     Home,
     /// The device as the keyboard and the mouse of a computer.
     Computer,
+    Infrared,
 }
 
 /// The areas that this device has.
@@ -173,6 +174,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
     let area = match request {
         Request::Unknown => return None,
         Request::Hello(_) | Request::Pair(_) | Request::HistoryRead(_) => Area::Link,
+        Request::ConnectionLeave => Area::Link,
         Request::JobGet(_) | Request::JobStop(_) | Request::EventsFollow(_) | Request::EventsLeave => Area::Link,
         Request::Status => Area::Device,
         Request::ScreenLook(_) | Request::ScreenImage | Request::ScreenChoose(_) | Request::ScreenPress(_) => {
@@ -186,7 +188,12 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::TagUse(_)
         | Request::TagCopy(_)
         | Request::IbuttonKinds
-        | Request::IbuttonSearch(_) => Area::Tags,
+        | Request::IbuttonSearch(_)
+        | Request::RfidKinds(_)
+        | Request::RfidUnlock(_)
+        | Request::RfidRecord(_)
+        | Request::RfidSend(_)
+        | Request::RfidAnalyze(_) => Area::Tags,
         Request::SignalSend(_)
         | Request::SubghzListen(_)
         | Request::SubghzFacts(_)
@@ -197,7 +204,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzFrequencies(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
-        Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,
+        Request::ConnectionList(_) | Request::ConnectionForget(_) => Area::Connection,
         Request::LoginRead | Request::LoginOpen => Area::Login,
         Request::SettingsList(_) | Request::SettingsGet(_) | Request::SettingsSet(_) => Area::Settings,
         Request::AlarmList | Request::AlarmSave(_) | Request::AlarmDelete(_) | Request::AlarmAnswer(_) => {
@@ -221,9 +228,15 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::ChipsRead(_)
         | Request::ChipsWrite(_)
         | Request::SfpRead
-        | Request::DoorRead
-        | Request::ModulesLook => Area::Pins,
-        Request::BadusbCheck(_) | Request::BadusbType(_) | Request::BadusbLayouts => Area::Typing,
+        | Request::DoorRead(_)
+        | Request::ModulesLook
+        | Request::SerialWrite(_)
+        | Request::SerialRead(_) => Area::Pins,
+        Request::BadusbCheck(_)
+        | Request::BadusbType(_)
+        | Request::BadusbLayouts
+        | Request::BadusbAssign(_)
+        | Request::BadusbShuffle => Area::Typing,
         Request::RegistersRead(_)
         | Request::MemoryRead
         | Request::TasksRead(_)
@@ -245,6 +258,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::FileCopy(_)
         | Request::FileMove(_)
         | Request::FileUnpack(_)
+        | Request::FilePack(_)
         | Request::FileDelete(_)
         | Request::TrashList(_)
         | Request::TrashRestore(_)
@@ -283,7 +297,16 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::ComputerPoint(_)
         | Request::ComputerClick(_)
         | Request::ComputerKeepAwake(_)
-        | Request::MeetingPress(_) => Area::Computer,
+        | Request::MeetingPress(_)
+        | Request::ComputerRead
+        | Request::ComputerLeave => Area::Computer,
+        Request::InfraredFacts(_)
+        | Request::InfraredSend(_)
+        | Request::InfraredTry(_)
+        | Request::InfraredListen(_)
+        | Request::InfraredSave(_)
+        | Request::InfraredEdit(_)
+        | Request::InfraredLibraries(_) => Area::Infrared,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

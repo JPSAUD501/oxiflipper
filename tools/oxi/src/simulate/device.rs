@@ -3,30 +3,43 @@
 //! A Flipper with no hardware: the crates that a real one runs, `crates/link` and `crates/ui`, joined as the firmware
 //! will join them. Time and bytes come in as values, and the only one who holds its keys is whoever calls [`Flipper::act`].
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, ops::ControlFlow};
 
-use oxiflipper_catalog::System;
+use oxiflipper_area_connection as connection;
+use oxiflipper_area_home as home;
+use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
-    Ticket,
+    Ticket, problem,
 };
+use oxiflipper_ports::Permit;
 use oxiflipper_protocol::{
+    Kept, LARGEST, Write as _, Writer,
     oxi::{
-        ActorWay, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
+        ActorWay, ConnectionForget, EventHomeChangedList, JobFound, ProblemCode, Reply, Request, ScreenImageResult,
         ScreenImageResultTurn, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
     },
     pb::{CommandStatus as Status, HeardMainContent as Heard, SaidMainContent as Said},
     storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
     system::DeviceInfoResponse,
 };
-use oxiflipper_ui::{Condition, Settings, Shell, settings::LockAfter};
+use oxiflipper_shortcuts::{List, bring, each, edit, keep_arrows, keep_dolphin};
+use oxiflipper_storage::Stamp;
+use oxiflipper_trash::room;
+use oxiflipper_ui::{
+    Condition, Ending, Favorites, Order as Ordered, Reply as Answered, SdCard, Settings, Shell, Told,
+    settings::LockAfter,
+};
 
-use super::card::{Card, Entry};
+use super::{
+    card::{Card, Entry},
+    people::People,
+};
 use crate::picture::Picture;
 
 /// Programs that can be connected at once.
-const SESSIONS: usize = 2;
+pub const SESSIONS: usize = 2;
 const MANNERS: Manners = Manners { asks: true, works_locked: false };
 /// As upstream cuts a file and a list.
 const PART: usize = 512;
@@ -97,6 +110,10 @@ pub struct Flipper {
     link: Link<SESSIONS>,
     shell: Shell<System>,
     card: Card,
+    /// What the programs that follow know of the lists, the dolphin and the notices.
+    news: home::News,
+    /// The last thing that was read for a screen.
+    read: u32,
     /// The number of it. A program keeps the secret of a pairing by that.
     chip: String,
     is_planned: bool,
@@ -106,6 +123,7 @@ pub struct Flipper {
     /// The file that a program is sending.
     writing: Option<(Ticket, String, Vec<u8>)>,
     job: Option<Job>,
+    asks: Option<Asks>,
     held: Option<(Key, u64)>,
     picture: Picture,
     revision: u32,
@@ -128,7 +146,16 @@ enum Kind {
     Signal,
 }
 
-/// What an answer carries. The last three are in our words, which have no status and no parts.
+/// A program wants some of those forgotten that the person let in, and waits for their answer on the display.
+struct Asks {
+    job: u32,
+    guest: u32,
+    thing: u32,
+    name: String,
+    all: bool,
+}
+
+/// What an answer carries. The last four are in our words, which have no status and no parts.
 struct Answer {
     status: Status,
     content: Content,
@@ -140,34 +167,120 @@ enum Content {
     Info(&'static str, String),
     Files(Vec<Entry>),
     Found(Entry),
-    Part { data: Vec<u8>, size: u32 },
+    Part {
+        data: Vec<u8>,
+        size: u32,
+    },
     Md5(String),
-    Space { total: u64, free: u64 },
-    Status { has_card: bool },
-    Image { revision: u32, picture: Picture },
-    Unsupported,
+    Space {
+        total: u64,
+        free: u64,
+    },
+    Status {
+        has_card: bool,
+    },
+    Image {
+        revision: u32,
+        picture: Picture,
+    },
+    /// From this one on.
+    People(u32),
+    /// A reply as its bytes.
+    Kept(Vec<u8>),
+    Problem(ProblemCode),
 }
 
 impl Flipper {
     /// Two that run at once need two chips. With `is_planned` it also pretends to do what no firmware does yet.
     pub fn new(chip: String, is_planned: bool) -> Self {
-        Self {
+        let shell = shell();
+        let mut flipper = Self {
             link: Link::new(areas(is_planned), [None; MOST_PAIRINGS], number()),
-            shell: shell(),
+            news: home::News::new(&shell),
+            shell,
             card: Card::new(),
+            read: 0,
             chip,
             is_planned,
             question: None,
             answers: VecDeque::new(),
             writing: None,
             job: None,
+            asks: None,
             held: None,
             picture: Picture::default(),
             revision: 0,
             acting: String::new(),
             notices: Vec::new(),
             now: 0,
+        };
+        flipper.knows_card();
+        flipper.news = home::News::new(&flipper.shell);
+        flipper
+    }
+
+    /// Brings what the card has of the person, or forgets it when the card is out.
+    fn knows_card(&mut self) {
+        let Self { shell, card, .. } = self;
+        if !card.is_there() {
+            shell.sd_card(SdCard::Missing);
+            shell.favorites.forget();
+            return shell.home.menu.forget();
         }
+        shell.sd_card(SdCard::Ready { serial: 1, has_trash: true });
+        for list in [List::Favorites, List::Menu] {
+            fill(shell, card, list);
+        }
+        if let Ok(brought) = card.run(async |files| bring(files).await) {
+            shell.home.arrows = brought.arrows;
+            shell.home.dolphin = brought.dolphin.unwrap_or(shell.home.dolphin);
+        }
+    }
+
+    /// Writes what changed at home, reads what its screens want, and tells who follows it.
+    fn serve_home(&mut self) {
+        let Self { link, shell, card, news, read, .. } = self;
+        for list in [List::Favorites, List::Menu] {
+            while let Some(change) = kept(shell, list).next().cloned() {
+                if card.run(async |files| edit(files, list, &change).await).is_ok() {
+                    kept(shell, list).is_done();
+                    if !matches!(change, oxiflipper_ui::Edit::Moved { .. }) {
+                        continue;
+                    }
+                }
+                // The file is what counts.
+                fill(shell, card, list);
+            }
+        }
+        if shell.home.arrows.take_new() {
+            let _ = card.run(async |files| keep_arrows(files, &shell.home.arrows).await);
+        }
+        if shell.home.dolphin.take_new() {
+            let _ = card.run(async |files| keep_dolphin(files, &shell.home.dolphin.write()).await);
+        }
+        let begin = |work: &Work| {
+            *read += u32::from(matches!(work, Work::Home(_)));
+            matches!(work, Work::Home(_)).then_some(*read)
+        };
+        if let Some(Ordered { number, work: Work::Home(work), .. }) = shell.order(begin) {
+            let mut all = Vec::new();
+            let tell = &mut |found| all.push(found);
+            let done = card.run(async |files| home::run(files, &work, &System::has_screen, tell).await);
+            for found in all {
+                shell.tell(number, Told::Found(Found::Home(found)));
+            }
+            shell.tell(number, Told::Over(done.map_or_else(Ending::Failed, |()| Ending::Done)));
+        }
+        news.look(shell, &mut |changed| match changed {
+            home::Changed::List(List::Favorites, revision) => {
+                link.home_changed(EventHomeChangedList::Favorites, revision);
+            }
+            home::Changed::List(List::Menu, revision) => link.home_changed(EventHomeChangedList::Menu, revision),
+            home::Changed::Arrows(revision) => link.home_changed(EventHomeChangedList::Arrows, revision),
+            home::Changed::Dolphin { level, is_ready } => link.dolphin_changed(level, is_ready),
+            home::Changed::Notice { name, is_there } => link.notice_changed(name, is_there),
+        });
+        self.keep_lock();
     }
 
     pub fn connect(&mut self) -> Option<SessionId> {
@@ -204,8 +317,9 @@ impl Flipper {
                 let decision = if act == Act::Yes { Decision::Yes(token()) } else { Decision::No };
                 self.link.decide(question, decision);
             }
-            // One press of Back does one thing: it stops a program, or it is a key of the screen.
-            Act::Press(Key::Back) if self.stops() => {}
+            // One press of Back does one thing: it stops a program, or it is a key of the screen. For what a program asks
+            // it is a no.
+            Act::Press(Key::Back) if self.asks.is_none() && self.stops() => {}
             Act::Press(key) => {
                 self.shell.down(key, now);
                 self.shell.up(key, now);
@@ -221,8 +335,9 @@ impl Flipper {
             }
             Act::Lock => self.shell.lock(),
             Act::TakeCard | Act::PutCard => {
-                self.card.is_there = act == Act::PutCard;
-                self.link.card_changed(self.card.is_there);
+                self.card.put_in(act == Act::PutCard);
+                self.knows_card();
+                self.link.card_changed(self.card.is_there());
             }
             Act::FillCard => self.card.fill(),
             Act::Unplug => self.link.ask_again(ActorWay::Simulator),
@@ -233,6 +348,8 @@ impl Flipper {
                 let notices = self.notices();
                 let link = Link::new(areas(self.is_planned), pairings, number());
                 *self = Self { link, card, notices, now: self.now, ..Self::new(chip, self.is_planned) };
+                self.knows_card();
+                self.news = home::News::new(&self.shell);
             }
         }
     }
@@ -255,8 +372,9 @@ impl Flipper {
                 self.shell.up(key, self.now as u32);
             }
         }
-        self.link.set_locked(self.shell.is_locked());
+        self.serve_home();
         self.work();
+        self.hear();
         let over = self.obey();
         self.answer();
         self.look();
@@ -268,10 +386,23 @@ impl Flipper {
         over
     }
 
+    /// What it keeps is gone with the program, and it has no way to erase anything.
+    fn keep_lock(&mut self) {
+        if let Some(record) = self.shell.lock_to_keep() {
+            self.shell.lock_is_kept(&record, true);
+        }
+        if self.shell.is_erasing() {
+            self.shell.erase_is_over(None);
+        }
+        if let Some(is_locked) = self.shell.lock_news() {
+            self.link.set_locked(is_locked);
+        }
+    }
+
     fn obey(&mut self) -> Vec<SessionId> {
         let mut over = Vec::new();
         loop {
-            let Self { link, card, chip, .. } = self;
+            let Self { link, card, chip, shell, .. } = self;
             let Some(order) = link.next(self.now) else { return over };
             match order {
                 Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
@@ -283,16 +414,24 @@ impl Flipper {
                         self.answers.extend(answers.into_iter().map(|answer| (ticket, answer)));
                     }
                 }
-                Order::Do { ticket, asked: Asked::Ours(asked), .. } => {
+                Order::Do { ticket, who, asked: Asked::Ours(asked), .. } => {
                     let content = match asked {
-                        Request::Status => Content::Status { has_card: card.is_there },
+                        Request::Status => Content::Status { has_card: card.is_there() },
                         Request::ScreenImage => {
                             Content::Image { revision: self.revision, picture: self.picture.clone() }
                         }
-                        // The shell can do these, and nothing here asks it to yet.
-                        _ => Content::Unsupported,
+                        Request::ConnectionList(asked) => Content::People(asked.first),
+                        // Home answers its own. The shell can do most of the others, and nothing here asks it to yet.
+                        _ => at_home(shell, card, &asked, who.program.as_str(), date(self.now)),
                     };
                     self.answers.push_back((ticket, Answer::with(content)));
+                    // First of all, because a program that locked the device is shut out by that.
+                    self.answer();
+                    self.serve_home();
+                }
+                Order::Start { job, who, asked: Request::ConnectionForget(ConnectionForget { thing, name, all }) } => {
+                    let (who, name) = (who.program, name.to_owned());
+                    self.ask(job, who.as_str(), Asks { job, guest: 0, thing, name, all });
                 }
                 Order::Start { job, asked, .. } => {
                     let (kind, parts) = match asked {
@@ -303,7 +442,13 @@ impl Flipper {
                     self.notices.push(Notice::Started { job, operation });
                     self.job = Some(Job { number: job, kind, began: self.now, told: 0, parts });
                 }
-                Order::Stop { .. } => self.end_job(End::Stopped),
+                Order::Stop { .. } => {
+                    self.end_job(End::Stopped);
+                    if let Some(asks) = self.asks.take() {
+                        self.shell.withdraw(asks.guest);
+                        self.has_asked(asks.job, End::Stopped);
+                    }
+                }
                 Order::Abandon(ticket) => {
                     self.answers.retain(|(of, _)| *of != ticket);
                     self.writing.take_if(|(of, ..)| *of == ticket);
@@ -324,6 +469,50 @@ impl Flipper {
         }
     }
 
+    fn ask(&mut self, job: u32, who: &str, asks: Asks) {
+        let operation = Request::ConnectionForget(asks.request()).operation().map_or("", |operation| operation.name());
+        self.notices.push(Notice::Started { job, operation });
+        let arrival = connection::question(&asks.request(), who, &People::new(&mut self.link, self.now));
+        match arrival.and_then(|arrival| self.shell.come(arrival)) {
+            Ok(guest) => self.asks = Some(Asks { guest, ..asks }),
+            Err(code) => self.has_asked(job, End::Failed(code)),
+        }
+    }
+
+    /// What the person said to a program that waits, and does it when that is a yes.
+    fn hear(&mut self) {
+        let Some(asks) = self.asks.take() else { return };
+        let end = match self.shell.reply(|guest| guest == asks.guest) {
+            None => return self.asks = Some(asks),
+            Some((_, Answered::Yes(yes))) => {
+                match self.shell.ask(asks.job, &Request::ConnectionForget(asks.request()), Some(yes)) {
+                    Ok(order) => {
+                        let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
+                        let Work::Connection(work) = &order.work else { unreachable!("it asked for that") };
+                        let ending = People::new(&mut self.link, self.now).work(work, permit);
+                        self.shell.tell(order.number, Told::Over(ending));
+                        match ending {
+                            Ending::Done => End::Done,
+                            Ending::Stopped => End::Stopped,
+                            Ending::Failed(code) => End::Failed(code),
+                        }
+                    }
+                    Err(code) => End::Failed(code),
+                }
+            }
+            Some((_, Answered::No)) => End::Failed(ProblemCode::Refused),
+            Some((_, Answered::NotAnswered)) => End::Failed(ProblemCode::NotAnswered),
+            Some((_, Answered::Locked)) => End::Failed(ProblemCode::Locked),
+            Some((_, Answered::NotDone(code))) => End::Failed(code),
+        };
+        self.has_asked(asks.job, end);
+    }
+
+    fn has_asked(&mut self, job: u32, end: End) {
+        self.link.end(job, end, JobFound::ConnectionForget);
+        self.notices.push(Notice::Ended { job });
+    }
+
     fn write(&mut self, ticket: Ticket, path: String, data: &[u8], has_more: bool) {
         let mut file = match self.writing.take() {
             Some(open) if open.0 == ticket => open,
@@ -337,13 +526,13 @@ impl Flipper {
             self.writing = Some(file);
             return self.link.go_on(ticket);
         }
-        let status = self.card.write(&file.1, file.2).err().unwrap_or(Status::Ok);
+        let status = self.card.write(&file.1, &file.2).err().unwrap_or(Status::Ok);
         self.answers.push_back((ticket, Answer::of(status)));
     }
 
     fn answer(&mut self) {
         while let Some((ticket, answer)) = self.answers.front() {
-            if answer.say(&mut self.link, *ticket) == Err(NotSaid::Full) {
+            if answer.say(&mut self.link, *ticket, self.now) == Err(NotSaid::Full) {
                 return;
             }
             self.answers.pop_front();
@@ -396,7 +585,8 @@ impl Flipper {
 
 fn areas(is_planned: bool) -> Areas {
     let areas = Areas::NONE.with(Area::Device).with(Area::Storage).with(Area::Screen);
-    if is_planned { areas.with(Area::Tags).with(Area::Signals) } else { areas }
+    let areas = areas.with(Area::Home).with(Area::Lock);
+    if is_planned { areas.with(Area::Tags).with(Area::Signals).with(Area::Connection) } else { areas }
 }
 
 fn shell() -> Shell<System> {
@@ -405,6 +595,70 @@ fn shell() -> Shell<System> {
     let mut shell = Shell::new(System::default(), settings);
     shell.condition = Some(Condition { time: Text::of("12:00"), battery: Some(87), ..Condition::default() });
     shell
+}
+
+const fn kept(shell: &mut Shell<System>, list: List) -> &mut Favorites {
+    match list {
+        List::Favorites => &mut shell.favorites,
+        List::Menu => &mut shell.home.menu,
+    }
+}
+
+fn fill(shell: &mut Shell<System>, card: &mut Card, list: List) {
+    let mut all = Vec::new();
+    let add = |_, target| {
+        all.push(target);
+        ControlFlow::Continue(())
+    };
+    match card.run(async |files| each(files, list, add).await) {
+        Ok(()) => kept(shell, list).fill(all.into_iter()),
+        Err(_) => kept(shell, list).forget(),
+    }
+}
+
+/// As on the device: the card has the first word, and then the shell.
+fn at_home(shell: &mut Shell<System>, card: &mut Card, asked: &Request<'_>, who: &str, when: Stamp) -> Content {
+    let mut content = Content::Problem(ProblemCode::Unsupported);
+    let give = &mut |reply: Reply<'_>| content = Content::Kept(written(&reply));
+    let known = home::Known {
+        lists: home::Lists::of(shell),
+        language: shell.settings.language,
+        has: &System::has_screen,
+        who,
+        when,
+        room: card.space().map_or(0, |(total, _)| room(total)),
+    };
+    let done = match card.run(async |files| home::read(files, asked, &known, give).await) {
+        Ok(true) => Ok(()),
+        Ok(false) => home::answer(shell, asked, &System::has_screen, give),
+        Err(why) => Err(why),
+    };
+    match done {
+        Ok(()) => content,
+        Err(why) => Content::Problem(why),
+    }
+}
+
+/// It is always December of 2026 there, and each run begins on the first of it, a Tuesday, at 12:00.
+fn date(now: u64) -> Stamp {
+    let seconds = now / 1_000 + 12 * 60 * 60;
+    let of_day = seconds % (24 * 60 * 60);
+    Stamp {
+        year: 2026,
+        month: 12,
+        day: 1 + (seconds / (24 * 60 * 60) % 31) as u8,
+        hour: (of_day / 3_600) as u8,
+        minute: (of_day / 60 % 60) as u8,
+        second: (of_day % 60) as u8,
+    }
+}
+
+fn written(reply: &Reply<'_>) -> Vec<u8> {
+    let mut room = [0; LARGEST];
+    let mut writer = Writer::new(&mut room);
+    reply.write(&mut writer);
+    let length = writer.finish().expect("no answer is longer than a message can be");
+    room[..length].into()
 }
 
 fn answers(card: &mut Card, chip: &str, asked: &Heard<'_>) -> Vec<Answer> {
@@ -435,7 +689,7 @@ fn answers(card: &mut Card, chip: &str, asked: &Heard<'_>) -> Vec<Answer> {
         },
         Heard::StorageReadRequest(asked) => match card.read(asked.path) {
             Err(status) => vec![Answer::of(status)],
-            Ok([]) => vec![Answer::with(Content::Part { data: Vec::new(), size: 0 })],
+            Ok(content) if content.is_empty() => vec![Answer::with(Content::Part { data: content, size: 0 })],
             Ok(content) => {
                 let parts = content.chunks(PART);
                 in_parts(parts.map(|data| Content::Part { data: data.into(), size: data.len() as u32 }).collect())
@@ -451,6 +705,12 @@ fn in_parts(parts: Vec<Content>) -> Vec<Answer> {
     parts.into_iter().enumerate().map(answer).collect()
 }
 
+impl Asks {
+    fn request(&self) -> ConnectionForget<'_> {
+        ConnectionForget { thing: self.thing, name: &self.name, all: self.all }
+    }
+}
+
 impl Answer {
     const fn of(status: Status) -> Self {
         Self { status, content: Content::Nothing, has_more: false }
@@ -460,7 +720,7 @@ impl Answer {
         Self { status: Status::Ok, content, has_more: false }
     }
 
-    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket) -> Result<(), NotSaid> {
+    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket, now: u64) -> Result<(), NotSaid> {
         let mut files = Vec::new();
         let content = match &self.content {
             Content::Nothing => Said::Empty,
@@ -498,9 +758,10 @@ impl Answer {
                 let image = ScreenImageResult { revision: *revision, turn, picture: &picture.dots };
                 return link.reply(ticket, Reply::ScreenImage(image));
             }
-            Content::Unsupported => {
-                let (code, retry) = (ProblemCode::Unsupported, ProblemRetry::Never);
-                return link.reply(ticket, Reply::Problem(Problem { code, retry, ..Problem::default() }));
+            Content::People(first) => return People::new(link, now).list(ticket, *first),
+            Content::Kept(reply) => return link.reply_kept(ticket, Kept(reply)),
+            Content::Problem(code) => {
+                return link.reply(ticket, Reply::Problem(problem(*code)));
             }
         };
         link.say(ticket, self.status, content, self.has_more)

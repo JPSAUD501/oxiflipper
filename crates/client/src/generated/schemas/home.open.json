@@ -1,8 +1,7 @@
 {
   "name": "home.open",
-  "description": "Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own.",
+  "description": "Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own. An action that opens no page, such as \"lock\", is INVALID.",
   "effect": "CHANGES",
-  "isPlanned": true,
   "tool": "home_change",
   "inputSchema": {
     "type": "object",

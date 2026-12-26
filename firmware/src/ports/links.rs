@@ -23,6 +23,9 @@ pub trait Programs {
     /// A computer that was allowed until its cable comes out.
     fn at_the_cable(&self) -> Option<Peer>;
 
+    /// Wakes this when one of them comes or goes, or gets another name.
+    fn wait(&self, cx: &Context<'_>);
+
     fn ask_again(&self);
 
     fn poll_deed(&self, cx: &mut Context<'_>, of: Option<&str>, at: usize, show: &mut dyn FnMut(Deed)) -> Poll<usize>;
@@ -41,6 +44,19 @@ pub struct Everybody<'a> {
 impl<'a> Everybody<'a> {
     pub const fn new(roles: &'a Roles, programs: &'a dyn Programs) -> Self {
         Self { roles, programs }
+    }
+
+    /// Another one for whoever is there now and for what is on the second core, by the way of FNV-1a. It is never 0.
+    fn number(&self) -> u32 {
+        let mix = |sum: u32, byte: u8| (sum ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+        let Stack { found, is_fit, .. } = self.stack();
+        let stack = [found.is_some().into(), is_fit.into()].into_iter().fold(0x811C_9DC5, mix);
+        let peers = (0..).map_while(|at| self.peer(at));
+        let all = peers.fold(stack, |sum, peer| {
+            let sum = peer.id.to_le_bytes().into_iter().chain([peer.is_here.into()]).fold(sum, mix);
+            peer.name.as_str().bytes().fold(sum, mix)
+        });
+        all.max(1)
     }
 }
 
@@ -70,6 +86,13 @@ impl Links for Everybody<'_> {
         let cable = self.programs.at_the_cable();
         let of_program = |peer: Peer| Peer { id: id_of_program(peer.id), ..peer };
         programs.map(of_program).chain(paired).chain(cable.map(of_program)).nth(at)
+    }
+
+    fn poll_changed(&self, cx: &mut Context<'_>, seen: u32) -> Poll<u32> {
+        self.roles.wait(cx);
+        self.programs.wait(cx);
+        let number = self.number();
+        if number == seen { Poll::Pending } else { Poll::Ready(number) }
     }
 
     fn ask_again(&self) {

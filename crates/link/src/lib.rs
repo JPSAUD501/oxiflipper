@@ -15,12 +15,13 @@
 use core::array;
 
 use oxiflipper_protocol::{
-    Broken, Envelope, Frame, Full, Inbox,
+    Broken, Envelope, Frame, Full, Inbox, Kept,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
-        ActorWay, Effect, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult, HistoryReadResultEntry,
-        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, Reply, Request, SaidMessage,
+        ActorWay, Effect, EventHomeChangedList, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult,
+        HistoryReadResultEntry, JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, RadioUsed, Reply,
+        Request, SaidMessage,
     },
     pb::{CommandStatus, HeardMain, HeardMainContent, OXI, STORAGE_WRITE_REQUEST, SaidMainContent},
     read, system,
@@ -266,6 +267,7 @@ impl Actor {
 }
 
 /// What comes of hearing a session.
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum Heard {
     /// There is nothing to hear, or it cannot be done yet.
     Waits,
@@ -284,6 +286,7 @@ enum Step {
     Other(Order<'static>),
 }
 
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum May {
     Go,
     /// Not before the person answered.
@@ -511,6 +514,18 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         Ok(())
     }
 
+    /// Answers with a reply that was written down first, because what was asked for lies in the memory of the link until
+    /// it is answered: the bytes of a [`Reply`]. A problem goes through [`Link::reply`], or the record would not have it.
+    pub fn reply_kept(&mut self, ticket: Ticket, reply: Kept<'_>) -> Result<(), NotSaid> {
+        let session = self.state.session(ticket.session).ok_or(NotSaid::Gone)?;
+        if !session.pending.contains(&Some(ticket)) {
+            return Err(NotSaid::Gone);
+        }
+        session.reply_kept(ticket.command_id, reply).map_err(|full| session.not_said(full))?;
+        session.finish(ticket);
+        Ok(())
+    }
+
     /// The app that a program leads is ready for it, or closed. `start` is what asked for it, and its program hears this
     /// though it did not ask. Gone when the app started and nobody leads it any more, and then it closes. An app that a
     /// program only runs, with other arguments than "RPC", has nobody to tell.
@@ -622,6 +637,12 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         self.state.pairings.list()
     }
 
+    /// Whether this one is paired and connected now.
+    pub fn is_here(&self, program: &Program) -> bool {
+        let is_it = |paired| self.state.pairings.get(paired).is_some_and(|pairing| pairing.program == *program);
+        self.state.sessions.iter().any(|session| session.is_open && session.paired.is_some_and(is_it))
+    }
+
     /// The person took a pairing back. What that program does stops now, and it sees nothing more.
     pub fn forget(&mut self, program: &Program) {
         self.state.forget(program);
@@ -696,6 +717,31 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
 
     pub fn card_changed(&mut self, has_card: bool) {
         self.state.news.card(has_card, self.state.now);
+    }
+
+    /// The favorites, the menu or the arrows are other ones, whoever changed them.
+    pub fn home_changed(&mut self, list: EventHomeChangedList, revision: u32) {
+        let number = self.state.news.next();
+        self.state.news.home.list(number, self.state.now, list, revision);
+    }
+
+    /// The dolphin has another level, or waits to go up to the next one.
+    pub fn dolphin_changed(&mut self, level: u8, is_ready: bool) {
+        let number = self.state.news.next();
+        self.state.news.home.dolphin(number, self.state.now, level, is_ready);
+    }
+
+    /// A notice with a screen of this name waits for the person, or does not any more.
+    pub fn notice_changed(&mut self, name: &str, is_there: bool) {
+        let number = self.state.news.next();
+        let lost = self.state.news.home.notice(number, self.state.now, name, is_there);
+        self.state.news.lose(lost);
+    }
+
+    /// The battery has so much, in percent. Whoever has the gauge says it when the number is another one.
+    pub fn battery_changed(&mut self, percent: u8, is_charging: bool) {
+        let number = self.state.news.next();
+        self.state.news.home.battery(number, self.state.now, percent, is_charging);
     }
 
     /// There is a new picture on the display, also one that says the same.
@@ -1234,6 +1280,27 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         Ok(Heard::Done)
     }
 
+    /// Why a test that takes the cable or the Bluetooth radio may not begin: whoever asks is there and would not come back
+    /// to it, or another program is.
+    fn cuts_off(&self, index: usize, request: &Request<'_>) -> Option<ProblemCode> {
+        // What sends ends with the connection of who asked for it, so nobody can wait for the rest of that.
+        let (way, comes_back) = match request {
+            Request::UsbSet(asked) => (ActorWay::Usb, asked.lasts_ms > 0),
+            Request::CardFollow(_) => (ActorWay::Usb, false),
+            Request::RadioListen(asked) if asked.radio == RadioUsed::Bluetooth => {
+                (ActorWay::Bluetooth, asked.longest_ms > 0)
+            }
+            Request::RadioSend(asked) if asked.radio == RadioUsed::Bluetooth => (ActorWay::Bluetooth, false),
+            _ => return None,
+        };
+        let is_there = |session: &Session| session.is_open && !session.is_ending && session.way == way;
+        if is_there(&self.sessions[index]) && !comes_back {
+            return Some(ProblemCode::Invalid);
+        }
+        let mut others = self.sessions.iter().enumerate().filter(|(at, _)| *at != index);
+        others.any(|(_, session)| is_there(session)).then_some(ProblemCode::Busy)
+    }
+
     fn hear_ours(&mut self, index: usize, command_id: u32, request: Request<'_>) -> Result<Heard, Full> {
         let (Some(meaning), Some(operation)) = (catalog::of_ours(&request), request.operation()) else {
             return self.refuse(index, command_id, ProblemCode::Unsupported);
@@ -1247,6 +1314,9 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             May::Go => {}
             May::Later(heard) => return Ok(heard),
             May::No(code) => return self.refuse(index, command_id, code),
+        }
+        if let Some(code) = self.cuts_off(index, &request) {
+            return self.refuse(index, command_id, code);
         }
         if operation.longest_ms().is_some() {
             if let Some(job) = self.jobs.running() {
@@ -1332,6 +1402,14 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 session.reply(command_id, Reply::EventsLeave)?;
                 session.follows = None;
             }
+            Request::ConnectionLeave => {
+                let paired = self.sessions[index].paired.and_then(|paired| self.pairings.get(paired));
+                let Some(pairing) = paired else { return self.refuse(index, command_id, ProblemCode::NotPaired) };
+                self.write_down(index, &meaning);
+                // Before the pairing goes, as all that waits for an answer goes with it.
+                self.sessions[index].reply(command_id, Reply::ConnectionLeave)?;
+                self.forget(&pairing.program);
+            }
             Request::HistoryRead(asked) => {
                 let mut entries = [HistoryReadResultEntry::default(); PAGE];
                 let mut older = self.history.before(asked.before);
@@ -1356,7 +1434,6 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::AppInstall(_)
             | Request::AppDelete(_)
             | Request::ConnectionList(_)
-            | Request::ConnectionLeave
             | Request::ConnectionForget(_)
             | Request::LoginRead
             | Request::LoginOpen
@@ -1396,11 +1473,15 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ChipsRead(_)
             | Request::ChipsWrite(_)
             | Request::SfpRead
-            | Request::DoorRead
+            | Request::DoorRead(_)
             | Request::ModulesLook
+            | Request::SerialWrite(_)
+            | Request::SerialRead(_)
             | Request::BadusbCheck(_)
             | Request::BadusbType(_)
             | Request::BadusbLayouts
+            | Request::BadusbAssign(_)
+            | Request::BadusbShuffle
             | Request::RegistersRead(_)
             | Request::MemoryRead
             | Request::TasksRead(_)
@@ -1426,6 +1507,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TrashList(_)
             | Request::TrashRestore(_)
             | Request::TrashEmpty(_)
+            | Request::FilePack(_)
             | Request::LookThemes(_)
             | Request::LookCheck(_)
             | Request::LookUse(_)
@@ -1465,6 +1547,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ComputerClick(_)
             | Request::ComputerKeepAwake(_)
             | Request::MeetingPress(_)
+            | Request::ComputerRead
+            | Request::ComputerLeave
             | Request::TagFacts(_)
             | Request::TagSave(_)
             | Request::TagEdit(_)
@@ -1473,13 +1557,25 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TagCopy(_)
             | Request::IbuttonKinds
             | Request::IbuttonSearch(_)
+            | Request::RfidKinds(_)
+            | Request::RfidUnlock(_)
+            | Request::RfidRecord(_)
+            | Request::RfidSend(_)
+            | Request::RfidAnalyze(_)
             | Request::SubghzListen(_)
             | Request::SubghzFacts(_)
             | Request::SubghzSave(_)
             | Request::SubghzEdit(_)
             | Request::SubghzRecord(_)
             | Request::SubghzDecode(_)
-            | Request::SubghzFrequencies(_) => {
+            | Request::SubghzFrequencies(_)
+            | Request::InfraredFacts(_)
+            | Request::InfraredSend(_)
+            | Request::InfraredTry(_)
+            | Request::InfraredListen(_)
+            | Request::InfraredSave(_)
+            | Request::InfraredEdit(_)
+            | Request::InfraredLibraries(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };
@@ -1644,7 +1740,8 @@ fn name(program: &str) -> Option<Program> {
     is_plain.then(|| Program::end_of(program))
 }
 
-pub(crate) const fn problem(code: ProblemCode) -> Problem {
+/// Why something was not done, with whether it is worth asking again.
+pub const fn problem(code: ProblemCode) -> Problem {
     let retry = match code {
         ProblemCode::None
         | ProblemCode::Unsupported

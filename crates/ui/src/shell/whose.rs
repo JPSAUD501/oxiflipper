@@ -152,6 +152,8 @@ impl<A: App> Shell<A> {
             has_ended = true;
         }
         self.with(A::home);
+        // It begins anew there, as when the device starts.
+        self.askers.set(self.app.place(), By::Person);
         true
     }
 }

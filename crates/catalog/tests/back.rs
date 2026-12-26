@@ -86,7 +86,7 @@ impl App for Stage {
         let place = self.system.place();
         let is_listening = place.opening % 2 == 1;
         match beside {
-            Beside::Listening => is_listening.then_some((Work::Infrared(infrared::Work::Learn), place)),
+            Beside::Listening => is_listening.then(|| (Work::Infrared(listen()), place)),
             Beside::Gps => is_listening.then_some((look_in("/ext/gps"), place)),
             _ => None,
         }
@@ -95,7 +95,11 @@ impl App for Stage {
     fn lasting(&self, beside: Beside) -> Option<Work> {
         let path = Line::of(if beside == Beside::Beacon { "/ext/beacon" } else { "/ext/power" });
         let what = infrared::What::Named { path, name: Default::default() };
-        beside.lasts().then_some(Work::Infrared(infrared::Work::Send { what, how: infrared::How::Held }))
+        beside.lasts().then_some(Work::Infrared(infrared::Work::Send {
+            what,
+            how: infrared::How::Held,
+            from: infrared::Through::Inside,
+        }))
     }
 
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
@@ -128,6 +132,16 @@ impl App for Stage {
 
     fn found(&self) -> JobFound<'_> {
         self.system.found()
+    }
+}
+
+fn listen() -> infrared::Work {
+    infrared::Work::Learn {
+        hear_as: infrared::HearAs::Automatic,
+        session: 1,
+        most: None,
+        learned: None,
+        path: Line::default(),
     }
 }
 
@@ -324,11 +338,15 @@ impl Play {
             Work::Files(_) => {
                 Found::Files(files::Found::Row { name: Line::of("TV.ir"), is_folder: chance == 1, id: 1 })
             }
-            Work::Infrared(infrared::Work::Learn) => {
+            Work::Infrared(infrared::Work::Learn { .. }) => {
                 let message = Message::new(Protocol::Nec, 4, chance).expect("it fits");
                 Found::Infrared(infrared::Found::Heard(infrared::Heard::Known(message)))
             }
-            _ => Found::Infrared(infrared::Found::Key { name: Line::of("Vol_up"), place: InFile::START }),
+            _ => Found::Infrared(infrared::Found::Key {
+                name: Line::of("Vol_up"),
+                place: InFile::START,
+                state: infrared::State::Known,
+            }),
         };
         if chance < 4 {
             self.shell.tell(number, Told::Found(found));
@@ -405,7 +423,11 @@ impl Play {
                     _ => vec![0],
                 });
                 let node = if nodes.is_empty() { 0 } else { self.random.one(&nodes) };
-                self.shell.choose(look.revision(), node)
+                let revision = look.revision();
+                let done = self.shell.choose(revision, node);
+                // What it went past on the way is read for it, also when the row is not there in the end.
+                self.is_asked |= self.shell.look(0).revision() != revision;
+                done
             }
             6 => {
                 let asked = self.shell.ask(self.jobs + 1, &Request::TagRead(TagRead::default()), None);

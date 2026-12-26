@@ -48,8 +48,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/budget.json
           key: budget-${{ github.sha }}
+      - run: cargo libraries
       # Fails when the part that always stays in the flash outgrows its pages.
-      - run: cargo bundle
+      - run: cargo bundle --files target/card
       - run: cargo modules --example module_test
       - run: cargo apps --example app_test
       - name: Screens, brand and protocol match the code

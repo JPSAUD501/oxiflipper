@@ -16,7 +16,7 @@ use crate::{
     inside::{Live, Memory, Registers, Tasks},
     radios::{Bluetooth, Subghz},
     tune,
-    usb::{SmartCard, Usb},
+    usb::{Slot, SmartCard, Usb},
     work::{Lamp, Melody},
 };
 
@@ -96,8 +96,8 @@ pub(crate) fn screen(
                 let hertz = u16::try_from(asked.hertz).ok().filter(|hertz| (100..=10_000).contains(hertz));
                 Melody::Tone(hertz.ok_or(ProblemCode::Invalid)?, lasts(asked.lasts_ms, 1000, Sound::LONGEST)?)
             } else {
-                let length = tune::length(asked.tune).map_err(|_| ProblemCode::Invalid)?;
-                if length > Sound::LONGEST {
+                // The work reads it all before it plays, and says where a mistake is.
+                if tune::length(asked.tune).is_ok_and(|length| length > Sound::LONGEST) {
                     return Err(ProblemCode::Invalid);
                 }
                 Melody::Text(Text::whole(asked.tune).ok_or(ProblemCode::Invalid)?)
@@ -149,7 +149,7 @@ pub(crate) fn screen(
         }
         Request::CardFollow(asked) => {
             let lasts = lasts(asked.longest_ms, 10 * MINUTE, 10 * MINUTE)?;
-            (Place::Card, Screen::Card(SmartCard::new(true)), lasts)
+            (Place::Card, Screen::Card(SmartCard::new(Slot::Card { takes_over: true })), lasts)
         }
         _ => return Err(ProblemCode::Unsupported),
     };

@@ -146,7 +146,7 @@ impl<A: App> Shell<A> {
         self.app.answer(request, self.now, give)
     }
 
-    fn begin_for_program(
+    pub(super) fn begin_for_program(
         &mut self,
         effect: Effect,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
@@ -156,7 +156,11 @@ impl<A: App> Shell<A> {
             return Err(ProblemCode::Busy);
         }
         let before = self.before();
+        self.turns = None;
         let change = self.with(begin)?;
+        if let Some((beside, is_on)) = self.turns.take() {
+            self.turn(beside, is_on, Does { sends: effect >= Effect::Sends, ..Does::default() }, By::Agent);
+        }
         // It comes again when the program is done.
         self.guests.step_aside();
         self.acts();

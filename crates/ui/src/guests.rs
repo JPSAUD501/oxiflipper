@@ -164,6 +164,8 @@ enum State {
 
 struct Slot {
     number: u32,
+    /// When it came.
+    since: u32,
     arrival: Arrival,
     state: State,
 }
@@ -219,14 +221,14 @@ impl Guests {
     const MOST: usize = 4;
 
     /// Gives it a number, by which whoever let it come knows the reply.
-    pub fn add(&mut self, arrival: Arrival) -> Result<u32, ProblemCode> {
+    pub fn add(&mut self, arrival: Arrival, now: u32) -> Result<u32, ProblemCode> {
         let on = self.on.map(|on| on.number);
         // A reply that nobody asked for in all that time is not waited for.
         let is_free = |slot: &Option<Slot>| slot.as_ref().is_none_or(|slot| !slot.waits() && Some(slot.number) != on);
         let empty = self.slots.iter().position(Option::is_none);
         let place = empty.or_else(|| self.slots.iter().position(is_free)).ok_or(ProblemCode::Busy)?;
         self.last = self.last.wrapping_add(1).max(1);
-        self.slots[place] = Some(Slot { number: self.last, arrival, state: State::Waits });
+        self.slots[place] = Some(Slot { number: self.last, since: now, arrival, state: State::Waits });
         Ok(self.last)
     }
 
@@ -302,6 +304,11 @@ impl Guests {
 
     pub fn rank(&self) -> Option<Rank> {
         self.here().map(|(_, arrival)| arrival.guest.rank())
+    }
+
+    /// Those that nobody answered yet, the one that is on too, and when each came.
+    pub fn unanswered(&self) -> impl Iterator<Item = (&Arrival, u32)> {
+        self.slots.iter().flatten().filter(|slot| slot.waits()).map(|slot| (&slot.arrival, slot.since))
     }
 
     fn waiting(&self) -> impl Iterator<Item = &Slot> {

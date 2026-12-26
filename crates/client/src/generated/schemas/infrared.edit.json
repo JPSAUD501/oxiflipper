@@ -1,0 +1,112 @@
+{
+  "name": "infrared.edit",
+  "description": "Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision. To keep the old file too, make a copy with \"file.copy\" first.",
+  "effect": "REPLACES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "button": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Its name, or its position, such as \"#12\"."
+      },
+      "change": {
+        "type": "string",
+        "enum": [
+          "NOTHING",
+          "RENAME",
+          "MOVE",
+          "DELETE",
+          "CARRIER",
+          "REPLACE",
+          "RECOGNIZE"
+        ],
+        "description": "RENAME: To `name`. One that another button has is answered with EXISTS. MOVE: To `position`. DELETE: The button is gone for good. CARRIER: A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess. REPLACE: It sends something else, and keeps its name and its place. RECOGNIZE: A recording of nothing but what one protocol says becomes that protocol, with its address and command. Any other signal stays as it is. Without a `button`, all of them do, also those of a library."
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "position": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "From 1."
+      },
+      "carrier": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In hertz, from 10000 to 1000000. For REPLACE it is that of the timings, and 0 is 38000."
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any."
+      },
+      "new_protocol": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "For REPLACE, what it sends from now on, as in \"infrared.save\"."
+      },
+      "new_address": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "new_command": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "new_timings": {
+        "type": "string",
+        "maxLength": 600
+      },
+      "duty": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "rows": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
+      }
+    },
+    "required": [
+      "rows",
+      "next",
+      "revision"
+    ]
+  }
+}
