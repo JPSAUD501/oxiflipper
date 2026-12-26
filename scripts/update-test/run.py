@@ -369,7 +369,7 @@ class Walk:
         grow(bundle, self.bundle, random.randbytes(TAIL))
         package = pieces(self.bundle)
         ((at, image),) = package
-        firmware = image[:-TAIL].replace(b"Just starting", b"The older one")
+        firmware = image[:-TAIL].replace(b"Let us read your", b"The older one is")
         if firmware == image[:-TAIL]:
             raise Wrong("The home has other words now, so the older firmware is not another one.")
         older = [(at, firmware + random.randbytes(TAIL))]
