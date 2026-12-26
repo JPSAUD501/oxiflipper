@@ -485,8 +485,10 @@ impl Typewriter {
             }
         }
         // Its ring goes from key to key. Letters under it are still whole when it passes.
-        if let Some((_, now)) = canvas.cursor().filter(|(rest, now)| rest != now) {
-            canvas.again(room, |canvas| {
+        if let Some((rest, now)) = canvas.cursor().filter(|(rest, now)| rest != now) {
+            let (x, y) = (rest.x.min(now.x), rest.y.min(now.y));
+            let both = Area::new(x, y, rest.right().max(now.right()) - x, rest.bottom().max(now.bottom()) - y);
+            canvas.again(both, |canvas| {
                 for at in 0..self.count() {
                     if let (Some(place), Some(key)) = (self.place_at(at), self.key(at, room, portrait)) {
                         self.draw_key(canvas, place, key, at == self.at, words);

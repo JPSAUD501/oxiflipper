@@ -528,20 +528,16 @@ impl Canvas<'_> {
         let gone = off - STEP * left.signum();
         let window = Area::new(x.min(from), y, now.max(then), NUMERAL_HEIGHT);
         self.again(window, |canvas| {
-            if !is_alike {
-                canvas.write_numerals(text, x, y + off);
-                return canvas.write_numerals(before.as_str(), from, y + gone);
-            }
-            for (at, letter) in text.char_indices() {
-                let end = at + letter.len_utf8();
-                let left = x + if at > 0 { numerals_width(&text[..end]) - numerals_width(&text[at..end]) } else { 0 };
-                let old = before.as_str().get(at..end).unwrap_or("");
-                if old == &text[at..end] {
-                    canvas.write_numerals(old, left, y);
-                } else {
-                    canvas.write_numerals(&text[at..end], left, y + off);
-                    canvas.write_numerals(old, left, y + gone);
-                }
+            let mut start = 0;
+            while start < text.len() {
+                let letter = text[start..].chars().next().map_or(1, char::len_utf8);
+                let end = if is_alike { start + letter } else { text.len() };
+                let (new, old) = (&text[start..end], before.as_str().get(start..end));
+                let old = if is_alike { old.unwrap_or("") } else { before.as_str() };
+                let right = if start > 0 { numerals_width(&text[..end]) - numerals_width(new) } else { 0 };
+                canvas.write_numerals(new, x + right, y + if new == old { 0 } else { off });
+                canvas.write_numerals(if new == old { "" } else { old }, from + right, y + gone);
+                start = end;
             }
         });
     }
