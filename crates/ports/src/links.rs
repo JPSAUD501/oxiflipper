@@ -123,16 +123,28 @@ pub struct StackVersion {
 /// Which of the programs of its maker it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum StackKind {
-    Light,
     Full,
+    Hci,
+    Light,
+    Beacon,
+    Basic,
+    FullExtended,
+    HciExtended,
+    Other,
 }
 
 impl StackKind {
     /// As its maker calls it, the same in every language.
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Light => "light",
             Self::Full => "full",
+            Self::Hci => "HCI",
+            Self::Light => "light",
+            Self::Beacon => "beacon",
+            Self::Basic => "basic",
+            Self::FullExtended => "full extended",
+            Self::HciExtended => "HCI extended",
+            Self::Other => "other",
         }
     }
 }

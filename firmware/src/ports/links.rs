@@ -6,7 +6,9 @@ use core::task::{Context, Poll};
 
 use oxiflipper_bluetooth::Address;
 use oxiflipper_design::Text;
-use oxiflipper_ports::{Deed, LinkTrouble, LinkWay, Links, Peer, PeerKind, Permit, Stack, StackVersion, Which as Whom};
+use oxiflipper_ports::{
+    Deed, LinkTrouble, LinkWay, Links, Peer, PeerKind, Permit, Stack, StackKind, StackVersion, Which as Whom,
+};
 use oxiflipper_second_core::{Book, Kind, Known, Stack as Found, Version};
 
 use crate::{
@@ -112,14 +114,14 @@ fn peer(known: &Known, is_here: bool) -> Peer {
 
 const fn version(Version { major, minor, patch }: Version, kind: Kind) -> StackVersion {
     let kind = match kind {
-        Kind::Full => "full",
-        Kind::Hci => "HCI",
-        Kind::Light => "light",
-        Kind::Beacon => "beacon",
-        Kind::Basic => "basic",
-        Kind::FullExtended => "full extended",
-        Kind::HciExtended => "HCI extended",
-        Kind::Other(_) => "other",
+        Kind::Full => StackKind::Full,
+        Kind::Hci => StackKind::Hci,
+        Kind::Light => StackKind::Light,
+        Kind::Beacon => StackKind::Beacon,
+        Kind::Basic => StackKind::Basic,
+        Kind::FullExtended => StackKind::FullExtended,
+        Kind::HciExtended => StackKind::HciExtended,
+        Kind::Other(_) => StackKind::Other,
     };
     StackVersion { major, minor, patch, kind }
 }
