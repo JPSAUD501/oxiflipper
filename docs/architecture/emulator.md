@@ -8,12 +8,12 @@ Our firmware runs whole, as the ELF that `cargo firmware` makes, on a computer t
 scripts/emulator/setup.sh       # fetches, patches and builds it, once
 cargo firmware --locked
 scripts/emulator/boot.py target/thumbv7em-none-eabihf/release/oxiflipper \
-  expect:docs/screens/home/dolphin.landscape.en.png press:ok shot:/tmp/menu.png show
+  press:right shot:/tmp/remotes.png show
 ```
 
 [`boot.py`](../../scripts/emulator/boot.py) lists its steps and what each exit code means at its top. The two things to know:
 
-- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery, give the screen as text, with a `?` for those dots. Expect the home before the first key: the display comes on before the firmware listens to a long press.
+- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery and the clock of the first screen, give the screen as text, with a `?` for those dots. Expect the home before the first key: the display comes on before the firmware listens to a long press.
 - **A crash is an answer.** It ends with 1, and nothing else does: a wrong call, an emulator that stopped and a mistake in the script have codes of their own. It names the function and the line where the chip stopped. After a panic that is always the panic handler. Which line panicked, and why, is in the log, and reading that takes an ELF and `defmt-print` in the `PATH` (`cargo install --locked defmt-print`).
 
 It also boots a release of Momentum, an update package as it is downloaded, and ends with 1 when that crashes too: Momentum halts, or starts again and shows a message. The next key wipes that message and the only trace of the crash, so `boot.py` looks for it before each key. A script that presses keys through `flipperemu` has to do the same. That is the way to ask whether a failure is ours or the emulator's, and to see how upstream behaves without a device. For more than keys and the screen, such as cards, radio signals, a serial port or GDB, call `flipperemu` in the emulator's folder. Its README is long and exact.
@@ -24,21 +24,29 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | --- | --- |
 | Starting, clocks, interrupts, display, keys, crashes | Yes. Ours sleeps in `wfi`, and needs patch 3 for its keys to come in time. |
 | A clock on LPTIM1 | Yes, when it holds with patch 2 and without it, as ours does in its [test](hardware.md#lptim1-keeps-the-time). Not imitated are the time that the timer needs to take an alarm, and the tick between a match and its flag (**Read** in ST's errata ES0394, 2.11.3). |
-| The radio stack and the SD card | Momentum uses both there. Ours does not use them yet. |
+| The flash | Pages that are erased and written, also over a restart, and what the driver does wrong with it: a write without the lock, over something, or into the radio stack's part is refused. A write is there whole or not at all, so the torn one of a lost battery is not shown. The first page is never looked at when the chip starts, so an empty one does not lead to ST's bootloader. [`update-test`](../../scripts/update-test/run.py) installs firmwares there. |
+| The SD card | Yes. The recovery and the updater read and write one, and Momentum too. |
+| The charger, the light and the battery | Only over the I2C of the chip. A program that moves those two pins by hand talks to nobody. |
+| The radio stack | Momentum uses it there. Ours does not yet. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
-| Limits in microseconds, noise, a radio in the air, contrast of the display | No. |
+| Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 6 to 9. It counts 16 ns for each instruction there, and access to a device takes no more. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
+| Other limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
 
 ## What our patches assume
 
-They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. Only the second assumes how the chip behaves. `setup.sh --unassumed` builds a second emulator without it, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with that patch is not proven.
+They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. Only the second and the sixth assume how the chip behaves. `setup.sh --unassumed` builds a second emulator without the second one, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
 
 1. **Build only this board,** and ask no key server on the way. It changes how it is built, and not what the chip does.
 2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. ST's errata says that the flag comes one clock late, and draws it there (**Read** in ES0394 Rev 18, 2.11.3 and its figure 2). Nobody has looked at a chip. Embassy's driver counts a whole period as soon as it sees the flag, so without this patch its time jumps 2 s ahead for one tick, every 2 s. **If the patch is wrong, a firmware that keeps time that way has a wrong clock on every device.** To know, read the flag on one while the counter is at `0xFFFF`. Our clock only reads the counter, and does not need the answer.
 3. **A firmware that sleeps with interrupts on has not halted.** The emulator slows a chip that stopped for good down to a hundredth, and takes a loop around `wfi` for that. Then a key is seen too late, or not at all, and it looks like a mistake of the firmware. This is about the speed of the emulator: if it is wrong, only the computer's time is lost.
 4. **LPTIM does not lose a compare that comes while the model is at work.** That is a race inside the model, and no statement about the chip. Without it an alarm can come up to 2 s late.
 5. **SPI works with DMA.** The model called itself in a way that QEMU refuses, so a transfer that starts with a write to the SPI, as Embassy's do, ended in a bus error. Momentum starts its own at the DMA, and they worked. It sent the next byte before DMA had taken the last one, which no wire is fast enough for. And an overrun stayed after what ST says clears it (**Read** in its driver, `LL_SPI_ClearFlag_OVR`). A firmware that sends at least two bytes more than it receives, both with DMA, waits forever here, and would not on the chip.
+6. **What a timer captures goes out by DMA too.** The model could only ask for an interrupt. The manual says that a capture asks DMA when it is told to (**Read** in RM0434, the chapters on TIM1 and TIM2, and on DMAMUX for the numbers of the requests), and that reading the time clears its flag. Every signal that we hear comes in this way, and upstream has nothing that does. **If the patch is wrong, we hear nothing on a device,** infrared, RFID and Sub-GHz alike. To know, point any remote at one. With the patch, a key of Cyfral or Metakom also stops waiting for a firmware that looks at the comparator by itself.
+7. **The timers can say what they do.** With `OXIFLIPPER_TIMER_TRACE` they write each round to a file, with the registers as DMA left them. The pin follows from that and from the manual, which `run.py` puts together, so our reading of the manual is in it. **If that reading is wrong, a signal that we call exact is not,** and an oscilloscope on the pin says so.
+8. **A reader of iButton can go by the clock.** The one of the model waits until the firmware looks at the pin, which one that answers in an interrupt never does. This one pulls the wire when it is told to and notes when the firmware did. It says nothing about the chip.
+9. **Where instructions are counted, the time of this computer does not count.** The emulator leaves out of the cycle counter what the host kept it waiting, and its iButton key measured a reader by the same. With `-icount`, as our trials run, that made both wrong on a busy computer, and right numbers of keys came out as wrong ones. The key now also lets go after 30 µs, looked at or not, which is stricter. It says nothing about the chip.
 
 ## Somebody else's code
 

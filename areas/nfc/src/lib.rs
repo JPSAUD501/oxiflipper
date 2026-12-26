@@ -12,8 +12,8 @@ use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Tou
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, Change, End, Ending, Entry, Errand, Kinds, Language, Nature, NoOptions, Pick,
-    Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Kinds, Language, Nature,
+    NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
 };
 
 mod asked;
@@ -183,6 +183,27 @@ impl Nfc {
 
     fn fail(&mut self, broken: Broken) -> Step {
         self.turn_screen(Screen::Broken { broken, details: None })
+    }
+
+    /// The SD card is in the way. The screen under that stays as it is: what reads begins again, and what writes waits
+    /// for a key.
+    fn wait_for_card(&self, trouble: CardTrouble) -> Step {
+        let (name, path) = match &self.screen {
+            Screen::Storing { path, .. } => (name_of(path), Some(path)),
+            _ => (self.hand.name(self.language), self.hand.path()),
+        };
+        let trouble = trouble.at(Line::of(path.map_or(FOLDER, |path| folder(path.as_str()))));
+        Step::Card(if name.as_str().is_empty() { trouble } else { trouble.titled(Title::Theirs(name)) })
+    }
+
+    /// Whether the emulated tag takes any password. The switch is on the screen before the file has it.
+    fn switch_any(&mut self, is_going: bool) {
+        if let Some(takes) = self.hand.card_mut().and_then(|hand| hand.has.takes_any.as_mut()) {
+            *takes = !*takes;
+        }
+        if let Screen::Inside { is_saving, .. } = &mut self.screen {
+            *is_saving = is_going;
+        }
     }
 
     /// What was read or made, with nothing but the first screens under it.
@@ -390,12 +411,7 @@ impl Nfc {
             Inside::Undo => Place::Undo(0),
             Inside::OtherType => Place::Kinds { of_card: true, row: 0 },
             Inside::AnyPassword => {
-                if let Some(takes) = self.hand.card_mut().and_then(|hand| hand.has.takes_any.as_mut()) {
-                    *takes = !*takes;
-                }
-                if let Screen::Inside { is_saving, .. } = &mut self.screen {
-                    *is_saving = true;
-                }
+                self.switch_any(true);
                 return Change::Moved.into();
             }
         };
@@ -1212,6 +1228,7 @@ impl Area for Nfc {
             Screen::Numbers { is_saving, .. } | Screen::Inside { is_saving, .. } => {
                 *is_saving = false;
             }
+            Screen::SaveLog(saving @ SaveLog::Going) => *saving = SaveLog::Asked,
             Screen::CopyReady { is_looking, .. } => *is_looking = false,
             Screen::Contents(rows) => {
                 rows.is_asking = false;
@@ -1281,13 +1298,38 @@ impl Area for Nfc {
         })
     }
 
+    fn begins(&mut self, work: &Work) {
+        match (work, &mut self.screen) {
+            (Work::Read { .. }, Screen::Read { hearing }) => *hearing = Hearing::Nothing,
+            (Work::Read { .. }, Screen::Reading { goes_on: false, done, total, .. }) => (*done, *total) = (0, 0),
+            (Work::Look, Screen::CopyReady { there, .. }) => *there = None,
+            _ => {}
+        }
+    }
+
     fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        if let (Work::TakeAny { .. }, Told::Over(Ending::Failed(_))) = (work, &told) {
+            self.switch_any(false);
+        }
+        if let Told::Over(Ending::Failed(code)) = &told
+            && let Some(trouble) = CardTrouble::of(*code)
+        {
+            return self.wait_for_card(trouble);
+        }
         let is_of_card = matches!(told, Told::Found(Found::Card(_)));
         let step = self.hear(work, told);
         if is_of_card {
             self.learn();
         }
         step
+    }
+
+    fn again(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        // The switch went back when the file did not get it.
+        if let Screen::Inside { .. } = self.screen {
+            self.switch_any(true);
+        }
+        Change::Returned.into()
     }
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -1332,6 +1374,20 @@ impl Area for Nfc {
                 Some(Spot::new("nfc").about(self.hand.path()?.clone()))
             }
             _ => None,
+        }
+    }
+
+    /// A card that was read or made is nowhere else, and nor is what somebody types, or a password that a reader said. What
+    /// a program said itself, it still has.
+    fn is_unsaved(&self) -> bool {
+        let is_own = self.asked.as_ref().is_some_and(Asked::is_its_own);
+        let hand = self.hand.card();
+        match &self.screen {
+            Screen::Naming { naming, .. } if naming.is_typing() => true,
+            Screen::Password { .. } | Screen::Bytes { .. } => true,
+            Screen::Numbers { .. } if self.draft != hand.map(Numbers::of) => true,
+            Screen::OpenReady { .. } | Screen::Unlocking { .. } if matches!(self.method, Method::Reader(_)) => true,
+            _ => !is_own && hand.is_some_and(|hand| hand.path.is_none()),
         }
     }
 

@@ -117,7 +117,7 @@ async fn an_agent_sees_the_display_as_an_image() {
 async fn an_agent_hears_how_far_it_is_and_what_came_of_it() {
     let (bench, _) = Bench::paired("model-progress", true);
     let mut agent = Agent::new(&bench).await;
-    let asked = agent.start("listen", json!({ "operation": "read" })).await;
+    let asked = agent.start("listen", json!({ "operation": "tag.read" })).await;
     block_in_place(|| bench.sees(started));
     bench.flipper.pass(500);
     let first = timeout(LONG, agent.progress.recv()).await.expect("it says so").expect("it is there");
@@ -131,7 +131,7 @@ async fn an_agent_hears_how_far_it_is_and_what_came_of_it() {
 async fn an_agent_that_was_stopped_is_told_not_to_try_again() {
     let (bench, _) = Bench::paired("model-back", true);
     let agent = Agent::new(&bench).await;
-    let asked = agent.start("listen", json!({ "operation": "read" })).await;
+    let asked = agent.start("listen", json!({ "operation": "tag.read" })).await;
     block_in_place(|| bench.sees(started));
     bench.flipper.act(Act::Press(Key::Back));
     let write = json!({ "operation": "write", "path": "/ext/a.txt", "text": "a" });
@@ -145,7 +145,7 @@ async fn an_agent_that_was_stopped_is_told_not_to_try_again() {
 async fn a_call_that_is_cancelled_stops_what_it_started() {
     let (bench, _) = Bench::paired("model-cancel", true);
     let agent = Agent::new(&bench).await;
-    let asked = agent.start("listen", json!({ "operation": "read" })).await;
+    let asked = agent.start("listen", json!({ "operation": "tag.read" })).await;
     block_in_place(|| bench.sees(started));
     asked.cancel(None).await.expect("it is sent");
     block_in_place(|| bench.sees(|notice| matches!(notice, Notice::Ended { .. })));

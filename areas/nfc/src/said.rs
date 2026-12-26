@@ -16,7 +16,7 @@ use oxiflipper_nfc::{a, b};
 use oxiflipper_slix::Password;
 use oxiflipper_st25tb::Place;
 use oxiflipper_type4::{Rest, Tag};
-use oxiflipper_ui::{Both, Language};
+use oxiflipper_ui::{Both, Language, words::common};
 use oxiflipper_ultralight::{Counters, Limit, Model};
 
 use crate::{
@@ -654,6 +654,9 @@ fn stayed(lines: &mut Lines, stayed: &Stayed, language: Language) {
         } else {
             lines.push(PAGE, format_args!("{first}-{last}: {}", READ_ONLY.of(language)));
         }
+    }
+    if !stayed.is_whole() {
+        lines.push(PAGE, format_args!("{}", common::NOT_ALL.of(language)));
     }
 }
 

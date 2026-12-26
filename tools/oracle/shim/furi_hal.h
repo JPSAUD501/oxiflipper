@@ -4,9 +4,13 @@
 #pragma once
 
 #include <furi_hal_bt.h>
+#include <furi_hal_cortex.h>
 #include <furi_hal_crypto.h>
+#include <furi_hal_gpio.h>
+#include <furi_hal_ibutton.h>
 #include <furi_hal_infrared.h>
 #include <furi_hal_random.h>
+#include <furi_hal_rfid.h>
 #include <furi_hal_rtc.h>
 #include <furi_hal_serial.h>
 #include <furi_hal_serial_control.h>

@@ -11,13 +11,13 @@
       "path": {
         "type": "string",
         "maxLength": 255,
-        "description": "A saved one. When it is empty, `kind` and `number` say what it is."
+        "description": "A saved one. When it is empty, `kind` and `uid` say what it is."
       },
       "kind": {
         "type": "string",
         "maxLength": 32
       },
-      "number": {
+      "uid": {
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 24

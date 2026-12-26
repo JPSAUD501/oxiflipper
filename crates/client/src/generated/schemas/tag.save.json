@@ -17,29 +17,25 @@
         "maxLength": 32,
         "description": "Such as \"DS1990\". `ibutton.kinds` has those of contact keys."
       },
-      "number": {
+      "uid": {
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 24,
-        "description": "As many as the kind has. The check of a contact key can be left out, and is then worked out."
+        "description": "The bytes of its number, as many as the kind has. The check of a contact key can be left out, and is then worked out."
       },
       "as_typed": {
         "type": "boolean",
         "description": "Also when the check or the parity is wrong."
       },
-      "on_taken": {
-        "type": "string",
-        "enum": [
-          "REFUSE",
-          "NUMBER"
-        ],
-        "description": "REFUSE: The answer is then EXISTS. NUMBER: It gets the next name that is free, with a number, and the result says which."
+      "is_numbered": {
+        "type": "boolean",
+        "description": "When the name is taken, it gets the next one that is free, with a number, and the result says which. If not, the answer is EXISTS."
       }
     },
     "required": [
       "path",
       "kind",
-      "number"
+      "uid"
     ],
     "additionalProperties": false
   },
@@ -70,7 +66,7 @@
         "type": "string",
         "maxLength": 32
       },
-      "number": {
+      "uid": {
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 24,
@@ -109,7 +105,7 @@
       "technology",
       "kind",
       "maker",
-      "number",
+      "uid",
       "is_wrong",
       "check",
       "right_check",

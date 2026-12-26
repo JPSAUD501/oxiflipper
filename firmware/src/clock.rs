@@ -34,6 +34,9 @@ pub fn start() -> Peripherals {
 
 fn config() -> Config {
     let mut config = Config::default();
+    // It also keeps the cycle counter going while the core sleeps, which a key of 1-Wire and the search for an RFID
+    // reader measure with.
+    config.enable_debug_during_sleep = true;
     let rcc = &mut config.rcc;
     rcc.hse = Some(Hse { freq: Hertz::mhz(32), mode: HseMode::Oscillator, prescaler: HsePrescaler::Div1 });
     // It feeds the converter of the core voltage, and is what the chip wakes up with.
@@ -71,6 +74,8 @@ fn config() -> Config {
         lsi: true,
         lse: Some(LseConfig { frequency: Hertz(32_768), mode: LseMode::Oscillator(LseDrive::High) }),
     };
+    // Embassy writes this one a second time, and what it writes by default takes the clock away from the date.
+    rcc.mux.rtcsel = mux::Rtcsel::Lse;
     rcc.mux.lptim1sel = mux::Lptimsel::Lse;
     rcc.mux.clk48sel = mux::Clk48sel::Pllsai1Q;
     rcc.mux.rngsel = mux::Rngsel::Clk48;

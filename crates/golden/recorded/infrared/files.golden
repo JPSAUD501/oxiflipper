@@ -132,6 +132,20 @@ file: "Filetype: IR signals file\nVersion: 1\n#\nname: A\ntype: raw\nfrequency: 
 error: duty_cycle
 saved: "Filetype: IR signals file\nVersion: 1\n"
 
+[a duty cycle that is nan]
+file: "Filetype: IR signals file\nVersion: 1\n#\nname: A\ntype: raw\nfrequency: 38000\nduty_cycle: nan\ndata: 100 200 300\n#\nname: B\ntype: parsed\nprotocol: RC5\naddress: 01 00 00 00\ncommand: 02 00 00 00\n"
+raw: "A" 38000 NaN
+pulses: 100 -200 300
+parsed: "B" RC5 0x1 0x2
+saved: "Filetype: IR signals file\nVersion: 1\n# \nname: A\ntype: raw\nfrequency: 38000\nduty_cycle: nan\ndata: 100 200 300\n# \nname: B\ntype: parsed\nprotocol: RC5\naddress: 01 00 00 00\ncommand: 02 00 00 00\n"
+
+[commas between the timings]
+file: "Filetype: IR signals file\nVersion: 1\n#\nname: A\ntype: raw\nfrequency: 38000\nduty_cycle: 0.330000\ndata: 9000, 4500, 560, 560\n#\nname: B\ntype: parsed\nprotocol: RC5\naddress: 01 00 00 00\ncommand: 02 00 00 00\n"
+raw: "A" 38000 0.33
+pulses: 9000 -4500 560 -560
+parsed: "B" RC5 0x1 0x2
+saved: "Filetype: IR signals file\nVersion: 1\n# \nname: A\ntype: raw\nfrequency: 38000\nduty_cycle: 0.330000\ndata: 9000 4500 560 560\n# \nname: B\ntype: parsed\nprotocol: RC5\naddress: 01 00 00 00\ncommand: 02 00 00 00\n"
+
 [a timing of zero]
 file: "Filetype: IR signals file\nVersion: 1\n#\nname: A\ntype: raw\nfrequency: 38000\nduty_cycle: 0.330000\ndata: 100 0 300\n"
 raw: "A" 38000 0.33

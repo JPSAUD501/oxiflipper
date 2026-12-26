@@ -3,7 +3,7 @@
 use oxiflipper_design::{Action, Content, Detail, List, Name, Row, View};
 use oxiflipper_ui::{Both, Language, Shown, words::common};
 
-use crate::{DETAILS, Tag};
+use crate::Tag;
 
 const READ_AGAIN: Both = Both("Read again", "Ler de novo");
 const RENAME: Both = Both("Rename", "Renomear");
@@ -65,12 +65,12 @@ impl<D: Copy> Menus<D> {
     fn shared(&self, row: usize) -> Option<(Both, Chosen<D>)> {
         let row = row.checked_sub(self.extra.len())?;
         Some(match (self.menu, row) {
-            (Menu::Found, 0) => (DETAILS, Chosen::Details),
+            (Menu::Found, 0) => (common::DETAILS, Chosen::Details),
             (Menu::Found, 1) => (READ_AGAIN, Chosen::ReadAgain),
             (Menu::Saved | Menu::File, 0) => (RENAME, Chosen::Rename),
             (Menu::Saved | Menu::File, 1) => (FAVORITE, Chosen::Favorite),
             (Menu::Saved | Menu::File, 2) => (MOVE_TO, Chosen::Place),
-            (Menu::File, 3) => (DETAILS, Chosen::Details),
+            (Menu::File, 3) => (common::DETAILS, Chosen::Details),
             (Menu::Saved, 3) | (Menu::File, 4) => (DELETE, Chosen::Delete),
             _ => return None,
         })

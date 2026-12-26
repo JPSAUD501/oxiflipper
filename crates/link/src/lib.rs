@@ -559,6 +559,11 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         }
     }
 
+    /// So many bytes more are needed for what this job saves. It is said before its end, which is [`ProblemCode::Full`].
+    pub fn lacks(&mut self, job: u32, bytes: u64) {
+        self.state.jobs.lacks(job, u32::try_from(bytes.div_ceil(1000)).unwrap_or(u32::MAX));
+    }
+
     /// A job ended, with what it found until then.
     pub fn end(&mut self, job: u32, end: End, found: JobFound<'_>) {
         if self.state.jobs.end(job, end, found) {
@@ -1060,7 +1065,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 session.writing.take_if(|_| !main.has_next);
                 return Ok(Heard::Done);
             }
-            Some(_) if matches!(meaning.area, Area::Storage | Area::Backup) => {
+            Some(_) if matches!(meaning.area, Area::Storage | Area::Files | Area::Backup) => {
                 self.interrupt_file(index)?;
                 return Ok(Heard::Again);
             }
@@ -1315,6 +1320,119 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TagRead(_)
             | Request::SignalSend(_)
             | Request::CardFormat(_)
+            | Request::AppGet(_)
+            | Request::AppInstall(_)
+            | Request::AppDelete(_)
+            | Request::ConnectionList(_)
+            | Request::ConnectionLeave
+            | Request::ConnectionForget(_)
+            | Request::LoginRead
+            | Request::LoginOpen
+            | Request::SettingsList(_)
+            | Request::SettingsGet(_)
+            | Request::SettingsSet(_)
+            | Request::AlarmList
+            | Request::AlarmSave(_)
+            | Request::AlarmDelete(_)
+            | Request::AlarmAnswer(_)
+            | Request::DeviceOff
+            | Request::BatteryRead
+            | Request::CardRead
+            | Request::CardRelease
+            | Request::CardUse
+            | Request::CardMeasure
+            | Request::DeviceReset
+            | Request::DeviceWipe
+            | Request::UpdateList(_)
+            | Request::UpdateCheck(_)
+            | Request::UpdateInstall(_)
+            | Request::UpdateRepair(_)
+            | Request::UpdateLast
+            | Request::SettingsSave(_)
+            | Request::SettingsRestore(_)
+            | Request::DeviceRecovery
+            | Request::FindRead
+            | Request::FindStart
+            | Request::FindStop
+            | Request::FindSave(_)
+            | Request::PinsLook
+            | Request::PinsSet(_)
+            | Request::PinsPower(_)
+            | Request::PinsWatch(_)
+            | Request::SerialOpen(_)
+            | Request::ChipsFind
+            | Request::ChipsRead(_)
+            | Request::ChipsWrite(_)
+            | Request::SfpRead
+            | Request::DoorRead
+            | Request::ModulesLook
+            | Request::BadusbCheck(_)
+            | Request::BadusbType(_)
+            | Request::BadusbLayouts
+            | Request::RegistersRead(_)
+            | Request::MemoryRead
+            | Request::TasksRead(_)
+            | Request::LogRead(_)
+            | Request::LightSet(_)
+            | Request::VibrationSet(_)
+            | Request::SoundPlay(_)
+            | Request::KeysFollow(_)
+            | Request::DisplayTest(_)
+            | Request::RadioListen(_)
+            | Request::RadioSend(_)
+            | Request::InfraredTest
+            | Request::FieldSet(_)
+            | Request::UsbLook
+            | Request::UsbSet(_)
+            | Request::CardFollow(_)
+            | Request::FileFind(_)
+            | Request::FileTree(_)
+            | Request::FileCopy(_)
+            | Request::FileMove(_)
+            | Request::FileUnpack(_)
+            | Request::FileDelete(_)
+            | Request::TrashList(_)
+            | Request::TrashRestore(_)
+            | Request::TrashEmpty(_)
+            | Request::LookThemes(_)
+            | Request::LookCheck(_)
+            | Request::LookUse(_)
+            | Request::FavoritesList(_)
+            | Request::FavoritesAdd(_)
+            | Request::FavoritesMove(_)
+            | Request::FavoritesRemove(_)
+            | Request::MenuList(_)
+            | Request::MenuAdd(_)
+            | Request::MenuMove(_)
+            | Request::MenuRemove(_)
+            | Request::MenuReset(_)
+            | Request::ArrowsList
+            | Request::ArrowsSet(_)
+            | Request::ArrowsReset
+            | Request::HomeOpen(_)
+            | Request::AppList(_)
+            | Request::AppFind(_)
+            | Request::AppStart(_)
+            | Request::AppStatus
+            | Request::AppExit
+            | Request::AppSignal(_)
+            | Request::LockRead
+            | Request::LockNow(_)
+            | Request::LockOpen
+            | Request::DolphinRead
+            | Request::DolphinSet(_)
+            | Request::DolphinGoUp
+            | Request::NoticeList
+            | Request::CrashList(_)
+            | Request::CrashRead(_)
+            | Request::CrashDelete(_)
+            | Request::ComputerConnect(_)
+            | Request::ComputerPress(_)
+            | Request::ComputerType(_)
+            | Request::ComputerPoint(_)
+            | Request::ComputerClick(_)
+            | Request::ComputerKeepAwake(_)
+            | Request::MeetingPress(_)
             | Request::TagFacts(_)
             | Request::TagSave(_)
             | Request::TagEdit(_)
@@ -1324,7 +1442,14 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::IbuttonKinds
             | Request::IbuttonSearch(_)
             | Request::NfcUndo(_)
-            | Request::NfcKinds => {
+            | Request::NfcKinds
+            | Request::SubghzListen(_)
+            | Request::SubghzFacts(_)
+            | Request::SubghzSave(_)
+            | Request::SubghzEdit(_)
+            | Request::SubghzRecord(_)
+            | Request::SubghzDecode(_)
+            | Request::SubghzFrequencies(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };
@@ -1473,9 +1598,16 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Locked
         | ProblemCode::NotFound
         | ProblemCode::Exists
+        | ProblemCode::TooManyOpen
         | ProblemCode::Changed
         | ProblemCode::NoCard
-        | ProblemCode::Full => ProblemRetry::AfterChange,
+        | ProblemCode::CardUnreadable
+        | ProblemCode::Full
+        | ProblemCode::FolderFull
+        | ProblemCode::Protected
+        | ProblemCode::CardLocked
+        | ProblemCode::InTheWay
+        | ProblemCode::Damaged => ProblemRetry::AfterChange,
     };
-    Problem { code, retry, job: 0 }
+    Problem { code, retry, job: 0, missing_kb: 0 }
 }

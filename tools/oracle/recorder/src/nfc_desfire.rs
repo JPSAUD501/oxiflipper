@@ -3,9 +3,9 @@
 //! Whole readings of DESFire, bank cards and ST25TB. The cards are made up here, and their numbers belong to nobody.
 
 use oxiflipper_golden::{Case, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes};
 
 #[derive(Deserialize)]

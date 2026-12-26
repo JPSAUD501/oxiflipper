@@ -1,0 +1,117 @@
+TIM: what a channel captures goes out by DMA too.
+
+A channel took the time of an edge and could only ask for an interrupt. With CCxDE it also asks DMA (Read in RM0434,
+25.3.7), and reading CCRx clears its flag. So a firmware that lets DMA carry the times gets each of them, at the moment
+of the edge. Upstream has no such firmware, and nothing changes for it.
+
+A Cyfral or Metakom key waited 2 ms at each edge for a firmware that looks at the comparator in its interrupt. It does
+not when the timer took that edge for DMA, and says exactly when the edge was.
+
+diff --git a/qemu/hw/arm/flipper/wb55.h b/qemu/hw/arm/flipper/wb55.h
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -72,6 +72,8 @@
+     WB55_DREQ_USART1_RX = 14, WB55_DREQ_USART1_TX = 15,
+     WB55_DREQ_LPUART1_RX = 16, WB55_DREQ_LPUART1_TX = 17,
+     WB55_DREQ_GENERATOR0 = 1,    /* ... GENERATOR3 = 4 */
++    WB55_DREQ_TIM1_CH1 = 21,    /* ... CH4 = 24 */
++    WB55_DREQ_TIM2_CH1 = 28,    /* ... CH4 = 31 */
+     WB55_DREQ_TIM1_UP = 25, WB55_DREQ_TIM2_UP = 32, WB55_DREQ_TIM16_CH1 = 33,
+     WB55_DREQ_TIM17_UP = 36,
+     WB55_DREQ_NUM = 41,
+@@ -782,6 +784,7 @@
+     NotifierList cap_read;       /* the firmware read the last pending CCRx */
+     bool oc_level[4];            /* output compare pins (OCxREF) */
+     qemu_irq dma_up;             /* update DMA request (DMAMUX TIMx_UP) */
++    qemu_irq dma_cc[4];          /* capture DMA requests (DMAMUX TIMx_CH1-4) */
+     bool dma_up_pending;         /* raised, not yet acknowledged */
+     bool in_updates;             /* tim_run_updates() is replaying updates */
+     uint64_t ext_hz;             /* clock on the ETR pin (0: none) */
+@@ -831,6 +834,7 @@
+     uint32_t csr[2];
+     bool inp[2];                 /* analog: input+ above input- */
+     bool out[2];
++    bool captured;               /* TIM2 took the last edge, for DMA */
+     qemu_irq exti[2];            /* EXTI lines 20 (COMP1) and 21 (COMP2) */
+     /* SoC hook: an output changed at an exact virtual time */
+     void (*out_changed)(void *opaque, int n, bool level, int64_t when);
+diff --git a/qemu/hw/arm/flipper/stm32wb55_tim.c b/qemu/hw/arm/flipper/stm32wb55_tim.c
+--- a/qemu/hw/arm/flipper/stm32wb55_tim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_tim.c
+@@ -70,6 +70,7 @@
+ 
+ #define REG(s, off) ((s)->regs[(off) / 4])
+ #define DIER_UDE (1u << 8)
++#define DIER_CCDE(ch) (1u << ((ch) + 9))
+ #define SMCR_ECE (1u << 14)
+ #define TIM_BATCH_NS (1 * SCALE_MS)
+ #define TIM_DMA_WAIT_NS (250 * SCALE_MS)    /* DMA left dry for good */
+@@ -582,6 +583,10 @@
+         REG(s, R_CCR1 + 4 * ch) = cnt;
+         s->cap_unread |= 1u << ch;
+         s->cap_ns[ch] = when;
++        if (REG(s, R_DIER) & DIER_CCDE(ch)) {
++            qemu_set_irq(s->dma_cc[ch], 1);     /* an event: see wb55_dma_set_pulse */
++            qemu_set_irq(s->dma_cc[ch], 0);
++        }
+     }
+ 
+     /* slave controller, reset mode: TS 100 TI1F_ED, 101 TI1FP1, 110 TI2FP2 */
+@@ -841,6 +846,7 @@
+     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq_brk);
+     s->clk = qdev_init_clock_in(DEVICE(obj), "clk", NULL, NULL, 0);
+     qdev_init_gpio_out_named(DEVICE(obj), &s->dma_up, "dma-up", 1);
++    qdev_init_gpio_out_named(DEVICE(obj), s->dma_cc, "dma-cc", 4);
+ }
+ 
+ static void tim_realize(DeviceState *dev, Error **errp)
+diff --git a/qemu/hw/arm/flipper/stm32wb55_soc.c b/qemu/hw/arm/flipper/stm32wb55_soc.c
+--- a/qemu/hw/arm/flipper/stm32wb55_soc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_soc.c
+@@ -297,6 +297,7 @@
+     int rmp = (s->tim2.regs[0x50 / 4] >> 2) & 3;
+ 
+     if (rmp && (rmp & (1 << n))) {
++        s->comp.captured = s->tim2.regs[0x0C / 4] & (3u << 11);     /* CC3DE, CC4DE */
+         wb55_tim_input(&s->tim2, 3, ((rmp & 1) && s->comp.out[0]) ||
+                                     ((rmp & 2) && s->comp.out[1]), when);
+     }
+@@ -669,6 +670,10 @@
+     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 4, NVIC(WB55_IRQ_TIM1_BRK));
+     qdev_connect_gpio_out_named(dev, "dma-up", 0, DREQ(WB55_DREQ_TIM1_UP));
+     wb55_dma_set_pulse(&s->dma, WB55_DREQ_TIM1_UP);
++    for (int ch = 0; ch < 4; ch++) {
++        qdev_connect_gpio_out_named(dev, "dma-cc", ch, DREQ(WB55_DREQ_TIM1_CH1 + ch));
++        wb55_dma_set_pulse(&s->dma, WB55_DREQ_TIM1_CH1 + ch);
++    }
+     s->tim1.dma_ready = soc_tim1_dma_ready;
+     s->tim1.dma_ready_opaque = s;
+     wb55_rcc_add_reset_hook(&s->rcc, WB55_RCC_APB2RSTR, 11, dev);
+@@ -681,6 +686,10 @@
+     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, NVIC(WB55_IRQ_TIM2));
+     qdev_connect_gpio_out_named(dev, "dma-up", 0, DREQ(WB55_DREQ_TIM2_UP));
+     wb55_dma_set_pulse(&s->dma, WB55_DREQ_TIM2_UP);
++    for (int ch = 0; ch < 4; ch++) {
++        qdev_connect_gpio_out_named(dev, "dma-cc", ch, DREQ(WB55_DREQ_TIM2_CH1 + ch));
++        wb55_dma_set_pulse(&s->dma, WB55_DREQ_TIM2_CH1 + ch);
++    }
+     /* (TIM16's compare: the board makes it for a firmware that samples the
+      * NFC chip's signal, see st25r3916.c; the request generators', from
+      * EXTI lines 0-15: wb55_dma_exti_event) */
+diff --git a/qemu/hw/arm/flipper/flipper_ibutton.c b/qemu/hw/arm/flipper/flipper_ibutton.c
+--- a/qemu/hw/arm/flipper/flipper_ibutton.c
++++ b/qemu/hw/arm/flipper/flipper_ibutton.c
+@@ -982,9 +982,10 @@
+     }
+     s->edge_t = s->next_t;              /* this edge, on the key's timeline */
+     s->next_t += (int64_t)(d > 0 ? d : -d) * SCALE_US;
+-    s->awaiting = true;
+-    wb55_comp_input(s->comp, 0, d > 0, now);
+-    timer_mod(s->wave_timer, MAX(now, s->next_t) + WAVE_READ_MAX_NS);
++    s->comp->captured = false;
++    wb55_comp_input(s->comp, 0, d > 0, s->edge_t);
++    s->awaiting = !s->comp->captured;
++    timer_mod(s->wave_timer, MAX(now, s->next_t) + (s->awaiting ? WAVE_READ_MAX_NS : 0));
+ }
+ 
+ /* the COMP ISR read COMP1: it reads CYCCNT next; the next edge may come */

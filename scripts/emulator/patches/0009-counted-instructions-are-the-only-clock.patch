@@ -1,0 +1,92 @@
+DWT, iButton: where instructions are counted, the time of the host is noise.
+
+The cycle counter leaves out for how long the host kept the thread of the emulated chip waiting. That is right where the
+clock of the machine runs on meanwhile. With -icount it does not, so the counter fell behind it on a busy computer, and a
+wait of the firmware took too long. Now nothing is left out there.
+
+A key of 1-Wire measured its reader by the same time, and let go of the wire once the reader had looked. With -icount it
+goes by the clock of the chip, and holds a 0 for 30 us and its presence for 120 us, whether the reader looked or not. So
+a reader that looks too late reads a 1, as with a real key (Read in the data sheet of the DS1990A: 15 to 60 us, and 60 to
+240 us).
+
+diff --git a/qemu/hw/arm/flipper/flipper_ibutton.c b/qemu/hw/arm/flipper/flipper_ibutton.c
+--- a/qemu/hw/arm/flipper/flipper_ibutton.c
++++ b/qemu/hw/arm/flipper/flipper_ibutton.c
+@@ -91,6 +91,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ #include "qemu/osdep.h"
++#include "exec/icount.h"
+ #include "qemu/timer.h"
+ #include "qemu/cutils.h"
+ #include "qemu/error-report.h"
+@@ -131,6 +132,8 @@
+ #define OW_BIT_NS         (56 * SCALE_US)   /* a shorter low writes a 1 */
+ #define OW_OD_BIT_NS      (7 * SCALE_US)
+ #define OW_HOLD_MAX_NS    (1 * SCALE_MS)    /* the master never sampled */
++#define OW_HOLD_NS        (30 * SCALE_US)   /* a 0, by the clock */
++#define OW_PRESENCE_NS    (120 * SCALE_US)
+ #define OW_TAIL_NS        (2 * SCALE_MS)    /* a wait's end to the line's rise:
+                                              * the write's lock, no more */
+ #define WAVE_SETTLE_NS    (1 * SCALE_MS)    /* the contact, then the key */
+@@ -414,7 +417,8 @@
+     s->presence = presence;
+     s->pull_ran = wb55_cpu_ran_ns();
+     ow_drive(s, true);
+-    timer_mod(s->timer, now + OW_HOLD_MAX_NS);
++    timer_mod(s->timer, now + (!icount_enabled() ? OW_HOLD_MAX_NS :
++                               presence ? OW_PRESENCE_NS : OW_HOLD_NS));
+ }
+ 
+ static void ow_release(FlipperIbuttonState *s)
+@@ -432,7 +436,7 @@
+ 
+ static void ow_sampled(FlipperIbuttonState *s)
+ {
+-    if (s->pulling) {
++    if (s->pulling && !icount_enabled()) {
+         ow_release(s);
+     }
+ }
+@@ -457,7 +461,7 @@
+     int64_t low = now - s->fall_ns;
+     int64_t slot = low;                 /* what the master waited, low */
+ 
+-    if (s->dwt) {
++    if (s->dwt && !icount_enabled()) {
+         int64_t cpu = wb55_dwt_cpu_look(s->dwt);
+         int64_t waited = wb55_dwt_waited(s->dwt, WB55_DWT_SPAN_OW, s->fall_cpu,
+                                          cpu, OW_TAIL_NS);
+@@ -507,6 +511,12 @@
+     FlipperIbuttonState *s = opaque;
+     int64_t ran = wb55_cpu_ran_ns();
+ 
++    if (icount_enabled()) {
++        if (s->pulling) {
++            ow_release(s);
++        }
++        return;
++    }
+     /* never sampled: let go anyway.  But a master that the host has kept
+      * from its sample has not had its time yet: the time is the CPU's own
+      * running, unless the CPU sleeps. */
+diff --git a/qemu/hw/arm/flipper/stm32wb55_misc.c b/qemu/hw/arm/flipper/stm32wb55_misc.c
+--- a/qemu/hw/arm/flipper/stm32wb55_misc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_misc.c
+@@ -13,6 +13,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ #include "qemu/osdep.h"
++#include "exec/icount.h"
+ #include "qemu/atomic.h"
+ #include "qemu/log.h"
+ #include "qemu/error-report.h"
+@@ -146,7 +147,7 @@
+     char buf[80];
+     ssize_t n;
+ 
+-    if (wb55_own_clock()) {             /* the clock has it out already */
++    if (wb55_own_clock() || icount_enabled()) {     /* the clock has it out already */
+         return;
+     }
+     s->look_ns = now;

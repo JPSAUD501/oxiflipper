@@ -5,9 +5,9 @@
 use std::fmt::Write;
 
 use oxiflipper_golden::{Case, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes, read};
 
 #[derive(Deserialize)]

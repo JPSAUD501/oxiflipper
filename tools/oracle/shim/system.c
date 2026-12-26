@@ -70,14 +70,14 @@ int32_t furi_thread_stdout_flush(void) {
     return 0;
 }
 
-FuriLogLevel furi_log_get_level(void) {
-    return FuriLogLevelNone;
-}
-
 void furi_log_print_format(FuriLogLevel level, const char* tag, const char* format, ...) {
     UNUSED(level);
     UNUSED(tag);
     UNUSED(format);
+}
+
+FuriLogLevel furi_log_get_level(void) {
+    return FuriLogLevelNone;
 }
 
 void* oracle_bluetooth(void);

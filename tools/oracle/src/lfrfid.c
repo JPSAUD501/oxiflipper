@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "oracle.h"
-
+#include <bit_lib/bit_lib.h>
 #include <lfrfid/lfrfid_dict_file.h>
 #include <lfrfid/protocols/lfrfid_protocols.h>
 #include <string.h>
 #include <toolbox/protocols/protocol_dict.h>
+
+#include "lfrfid_blank.h"
 
 #define INPUT_PATH "/ext/in.rfid"
 #define SAVED_PATH "/ext/out.rfid"
@@ -93,14 +94,6 @@ static void show(Words* words) {
     put_rendered("brief", protocol_dict_render_brief_data, protocol);
 }
 
-static void put_words(const char* key, const uint32_t* items, size_t count) {
-    open_list(key);
-    for(size_t i = 0; i < count; i++) {
-        put_number(NULL, items[i]);
-    }
-    close_list();
-}
-
 // What a blank card gets.
 static void write(Words* words) {
     ProtocolId protocol = next_card(words);
@@ -116,6 +109,75 @@ static void write(Words* words) {
     }
     // Some correct the data first.
     put_card("card", protocol);
+}
+
+static uint32_t next_password(Words* words) {
+    uint8_t password[4];
+    if(next_hex(words, password, sizeof(password)) != sizeof(password)) refuse("a password has 4 bytes");
+    return bit_lib_bytes_to_num_be(password, sizeof(password));
+}
+
+static LFRFIDWriteRequest next_write_request(Words* words, LFRFIDWriteType type) {
+    ProtocolId protocol = next_card(words);
+    LFRFIDWriteRequest request = {.write_type = type};
+    if(!protocol_dict_get_write_data(dict, protocol, &request)) refuse("that card does not take it");
+    return request;
+}
+
+// A blank card, how it is written, and what is in it before: a list of numbers of a word and what it holds.
+static void burn(Words* words) {
+    const uint32_t password_is_needed = 1 << 4;
+    bool is_t5577 = next_blank(words) == LFRFID_T5577_BLOCK_COUNT;
+    const char* how = next_name(words);
+    LFRFIDWriteRequest request = {0};
+    uint32_t password = 0;
+    enum { Plain, WithPassword, SetPassword, Clear } way;
+
+    if(strcmp(how, "write") == 0) {
+        way = Plain;
+        request = next_write_request(words, is_t5577 ? LFRFIDWriteTypeT5577 : LFRFIDWriteTypeEM4305);
+    } else if(!is_t5577) {
+        refuse("Momentum only writes an em4305");
+    } else if(strcmp(how, "write-with-password") == 0) {
+        way = WithPassword;
+        password = next_password(words);
+        request = next_write_request(words, LFRFIDWriteTypeT5577);
+    } else if(strcmp(how, "set-password") == 0) {
+        // As lfrfid_worker_mode_write_and_set_pass_process, which is tied to the app.
+        way = SetPassword;
+        password = next_password(words);
+        request = next_write_request(words, LFRFIDWriteTypeT5577);
+        request.t5577.mask = 0b10000001;
+        for(size_t i = 0; i < request.t5577.blocks_to_write; i++) {
+            request.t5577.mask |= 1 << i;
+        }
+        request.t5577.block[0] |= password_is_needed;
+        request.t5577.block[7] = password;
+    } else if(strcmp(how, "clear") == 0) {
+        // As lfrfid_scene_clear_t5577: the settings of an EM4100, and no password.
+        way = Clear;
+        password = next_password(words);
+        request.t5577.block[0] = 0b00000000000101001000000001000000;
+        request.t5577.mask = 0b10000001;
+    } else {
+        refuse("a card cannot be written by %s", how);
+    }
+
+    while(more_words(words)) {
+        size_t word = next_number_between(words, 0, is_t5577 ? 7 : 15);
+        fill_blank(word, next_number_between(words, 0, UINT32_MAX));
+    }
+
+    if(!is_t5577) {
+        em4305_write(&request.em4305);
+    } else if(way == Plain) {
+        t5577_write(&request.t5577);
+    } else if(way == WithPassword) {
+        t5577_write_with_pass(&request.t5577, password);
+    } else {
+        t5577_write_with_mask(&request.t5577, 0, true, way == Clear ? password : 0);
+    }
+    put_blank();
 }
 
 static void protocols(void) {
@@ -158,6 +220,8 @@ void answer_lfrfid(Words* words) {
         show(words);
     } else if(strcmp(question, "write") == 0) {
         write(words);
+    } else if(strcmp(question, "burn") == 0) {
+        burn(words);
     } else if(strcmp(question, "protocols") == 0) {
         protocols();
     } else if(strcmp(question, "file") == 0) {

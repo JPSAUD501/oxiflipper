@@ -1,0 +1,68 @@
+{
+  "name": "registers.read",
+  "description": "The registers of the charger and of the gauge of the battery.",
+  "effect": "READS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "inspect",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "first": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Those from this one on, as only 20 fit in an answer. The first is 0."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "registers": {
+        "type": "array",
+        "maxItems": 20,
+        "items": {
+          "type": "object",
+          "properties": {
+            "chip": {
+              "type": "string",
+              "maxLength": 8
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "address": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "chip",
+            "name",
+            "address",
+            "value"
+          ]
+        }
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many there are in all."
+      }
+    },
+    "required": [
+      "registers",
+      "count"
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Nightly
+
+# Asks Momentum's code about inputs that nobody chose. It only reads, needs no secret, and no pull request waits for it.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # So that 32-bit libraries can be downloaded.
+      - run: sudo apt-get update --quiet
+      - run: tools/oracle/fetch.sh
+      - run: make -C tools/oracle -j4
+      # The number of the run makes other inputs each night, and the same ones again for whoever repeats it.
+      - run: cargo oracle --times 50000 --seed ${{ github.run_number }}
+      - name: The recorded answers are still what Momentum says
+        if: ${{ !cancelled() }}
+        run: |
+          make -C tools/oracle -B -j4 record OPTIMIZE=-O0 UNSET=zero
+          git add --intent-to-add .
+          git diff --exit-code --stat

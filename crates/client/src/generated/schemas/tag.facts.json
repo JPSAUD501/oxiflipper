@@ -45,7 +45,7 @@
         "type": "string",
         "maxLength": 32
       },
-      "number": {
+      "uid": {
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 24,
@@ -84,7 +84,7 @@
       "technology",
       "kind",
       "maker",
-      "number",
+      "uid",
       "is_wrong",
       "check",
       "right_check",

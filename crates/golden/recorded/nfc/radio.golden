@@ -1,0 +1,30 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[ISO14443-3A]
+guard_us: 5000
+reader_waits_fc: 1620
+between_questions_us: 1100
+card_waits_fc: 1172
+
+[ISO14443-3B]
+guard_us: 5000
+reader_waits_fc: 9000
+between_questions_us: 1280
+
+[ISO15693-3]
+guard_us: 5000
+reader_waits_fc: 4202
+between_questions_us: 1500
+card_waits_fc: 4320
+
+[FeliCa]
+guard_us: 20000
+reader_waits_fc: 10000
+between_questions_us: 1280
+card_waits_fc: 0
+
+[ST25TB]
+guard_us: 5000
+reader_waits_fc: 8494
+between_questions_us: 1280

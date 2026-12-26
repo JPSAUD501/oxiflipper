@@ -1,0 +1,89 @@
+{
+  "name": "battery.read",
+  "description": "Reads the battery.",
+  "effect": "READS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "settings_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "percent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "IN_USE",
+          "CHARGING",
+          "FULL",
+          "HELD",
+          "RESTING"
+        ],
+        "description": "HELD: The person wants no more in it than `charge_up_to`. RESTING: It is too low to be measured, and rests until it is not."
+      },
+      "millivolts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "milliamps_in": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "What goes in while it charges, and what goes out while it does not."
+      },
+      "milliamps_out": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "tenths_of_a_degree": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In tenths of a degree Celsius."
+      },
+      "is_below_zero": {
+        "type": "boolean"
+      },
+      "health_percent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How much it can still hold of what it held when it was new."
+      },
+      "charge_up_to": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In percent."
+      },
+      "on_for_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Since the device started."
+      }
+    },
+    "required": [
+      "percent",
+      "state",
+      "millivolts",
+      "milliamps_in",
+      "milliamps_out",
+      "tenths_of_a_degree",
+      "is_below_zero",
+      "health_percent",
+      "charge_up_to",
+      "on_for_seconds"
+    ]
+  }
+}

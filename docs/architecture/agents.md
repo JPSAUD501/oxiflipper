@@ -82,7 +82,7 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **An old message never asks the person in the name of a program that knows ours.** The device cannot tell an old program from one that lost its pairing a moment ago, and asks the person about both. So the library asks in our words first whether it may read, before each old message. That costs one more answer each time. What it asks changes nothing in the session, because several threads share one: a job is followed by its events, and whoever ends these for one thread ends them for all.
 
-**A model gets few tools.** Operations that do the same to the world share one, and an argument says which. A program for agents lets a person allow a tool as a whole, so one that reads never deletes too: the generator refuses that. A picture goes as an image, a job tells how far it is, and one that takes longer than 45 seconds is given back as a number to ask for again.
+**A model gets few tools.** Operations that do the same to the world share one, and an argument says which: `read`, or the whole name where two areas have the same word, as `app.delete` and `files.delete` do. A program for agents lets a person allow a tool as a whole, so one that reads never deletes too: the generator refuses that. A picture goes as an image, a job tells how far it is, and one that takes longer than 45 seconds is given back as a number to ask for again.
 
 **Being stopped is told as a decision, and not as a failure.** An agent treats an error as something to get around. So what it reads after Back says who stopped it, that it must not try again or look for another way, and that it can still read. The device holds it anyway.
 
@@ -124,9 +124,9 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 **A revision is another one only when the screen says something else,** also in a row that the agent did not read. A name that goes by and a wave that moves do not count. An agent chooses a row of the revision that it read, and is refused with `CHANGED` when the person got there first. It chooses by the place of the row, in one step, so nothing gets in between.
 
-**The person comes first.** While a key is down the agent gets `BUSY`, and on a locked device `LOCKED`. A question that only the person can answer gives `REFUSED`: an agent never says yes to a pairing or to what a mod may do. What an agent may ask for and never does alone, such as formatting the card, says `needs_yes` in the definitions. The device then asks the person, with the name of the agent.
+**The person comes first.** While a finger is on any key the agent gets `BUSY`, and on a locked device `LOCKED`. A question that only the person can answer gives `REFUSED`: an agent never says yes to a pairing or to what a mod may do. What an agent may ask for and never does alone, such as formatting the card, says `needs_yes` in the definitions. The device then asks the person, with the name of the agent.
 
-**The display says who acts.** Dashes go round the edge of whatever is there, over nothing that can be read, for as long as the agent does something, and for two seconds after. A Back in that time stops the agent and the work that goes on, and does not leave the screen. For ten seconds the agent then gets `STOPPED_BY_PERSON` for all but reading, so what tries again by itself does not undo the Back. After that it may act again, and the person has nothing to switch on.
+**The display says who acts.** Dashes go round the edge of whatever is there, over nothing that can be read, for as long as the agent does something, and for two seconds after. A Back in that time stops the agent and the work that goes on, and does not leave the screen. The next one does, as [nothing of the agent is left](../design/shell.md#a-paired-agent) by then. For ten seconds the agent then gets `STOPPED_BY_PERSON` for all but reading, so what tries again by itself does not undo the Back. After that it may act again, and the person has nothing to switch on.
 
 Still missing:
 

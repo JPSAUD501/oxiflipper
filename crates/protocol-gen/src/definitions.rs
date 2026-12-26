@@ -208,6 +208,8 @@ impl Definitions {
                     kind.values().map(|value| varint_length(value.number() as usize)).max().unwrap_or(1)
                 }
                 Kind::Uint32 => 5,
+                // One that is less than 0 always takes all of them.
+                Kind::Int32 => 10,
                 Kind::String | Kind::Bytes => varint_length(size.bytes) + size.bytes,
                 Kind::Message(inner) => {
                     let inner = self.largest(&inner);
@@ -238,8 +240,8 @@ impl Definitions {
                 if field.is_list() && !is_message || field.containing_oneof().is_some() && !is_message {
                     return Err(format!("{name}: what is in a list or a choice is a message"));
                 }
-                let is_old = matches!(kind, Kind::Int32 | Kind::Uint64);
-                let is_simple = matches!(kind, Kind::Bool | Kind::Uint32 | Kind::Enum(_));
+                let is_old = matches!(kind, Kind::Uint64);
+                let is_simple = matches!(kind, Kind::Bool | Kind::Uint32 | Kind::Int32 | Kind::Enum(_));
                 if !(is_simple || is_run || is_message || is_old && !is_ours) {
                     return Err(format!("{name}: nothing here writes a {kind:?} yet"));
                 }

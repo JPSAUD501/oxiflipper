@@ -23,18 +23,30 @@
 #![forbid(unsafe_code)]
 
 mod air;
+mod cable;
 mod card;
 mod clock;
+mod computer;
+mod header;
+mod keyboard;
+mod machine;
 mod near;
+mod radio;
 mod tasks;
 mod things;
 
 pub use air::{Ear, Emitter, Play};
+pub use cable::Cable;
 pub use card::Card;
 pub use clock::Clock;
+pub use computer::{Computer, Told};
+pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
+pub use keyboard::Keyboard;
+pub use machine::Machine;
 pub use near::Near;
+pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
-pub use things::{Battery, Person, Random, Said, Store};
+pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
 #[derive(Clone)]
@@ -43,11 +55,19 @@ pub struct Device {
     pub card: Card,
     pub ear: Ear,
     pub emitter: Emitter,
+    pub computer: Computer,
+    pub keyboard: Keyboard,
     pub near: Near,
+    pub radio: Radio,
     pub store: Store,
     pub random: Random,
     pub person: Person,
     pub battery: Battery,
+    pub cable: Cable,
+    pub machine: Machine,
+    pub beacons: Beacons,
+    pub header: Header,
+    pub backlight: Backlight,
 }
 
 impl Device {
@@ -57,11 +77,19 @@ impl Device {
             card: Card::new(),
             ear: Ear::new(),
             emitter: Emitter::new(clock.clone()),
+            computer: Computer::new(clock.clone()),
+            keyboard: Keyboard::new(clock.clone()),
             near: Near::new(clock.clone()),
+            radio: Radio::new(clock.clone()),
             store: Store::new(),
             random: Random::new(),
             person: Person::new(),
             battery: Battery::new(),
+            cable: Cable::new(),
+            machine: Machine::new(clock.clone()),
+            beacons: Beacons::new(),
+            header: Header::default(),
+            backlight: Backlight::new(),
             clock,
         }
     }

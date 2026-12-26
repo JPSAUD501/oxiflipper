@@ -3,9 +3,9 @@
 use std::fmt::Write;
 
 use oxiflipper_golden::{Case, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes};
 
 /// Made up for this, with OpenSSL. Its private key is in the two files, as it is and closed with the made-up key that the

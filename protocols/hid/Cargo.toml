@@ -13,6 +13,16 @@ oxiflipper-files.workspace = true
 
 [dev-dependencies]
 oxiflipper-golden.workspace = true
+oxiflipper-oracle.workspace = true
+proptest.workspace = true
+serde.workspace = true
+
+# Only `cargo oracle` runs it, because it needs Momentum's code. As a bench, clippy still reads it.
+[[test]]
+name = "oracle"
+harness = false
+test = false
+bench = true
 
 [lints]
 workspace = true

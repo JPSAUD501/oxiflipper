@@ -119,6 +119,11 @@ impl Stayed {
     pub fn spans(&self) -> impl Iterator<Item = (u16, u16)> {
         self.spans.into_iter().filter(|(_, last)| *last > 0)
     }
+
+    /// Whether every page is in one of the spans.
+    pub fn is_whole(&self) -> bool {
+        self.spans().map(|(first, last)| usize::from(last - first) + 1).sum::<usize>() == self.count
+    }
 }
 
 /// Who said something.

@@ -1,0 +1,103 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[the number of a DS1990]
+key: DS1990
+reader_does: reset write 33 read 8 reset write 33 read 8
+reader_hears: somebody
+reader_hears: 01123456789ABC3D
+reader_hears: somebody
+reader_hears: 01123456789ABC3D
+
+[the other command for the number]
+key: DS1990
+reader_does: reset write 0F read 8
+reader_hears: somebody
+reader_hears: 01123456789ABC3D
+
+[a DS1990 is searched for]
+key: DS1990
+reader_does: reset search 01123456789ABC3D
+reader_hears: somebody
+reader_hears: 01123456789ABC3D FEEDCBA9876543C2
+
+[another key is searched for]
+key: DS1990
+reader_does: reset search 01123456789ABD63
+reader_hears: somebody
+reader_hears: 01123456789ABC3D FEEDCBA9876543C2
+
+[a command that a DS1990 does not know]
+key: DS1990
+reader_does: reset write CC read 1 reset write 33 read 1
+reader_hears: somebody
+reader_hears: FF
+reader_hears: somebody
+reader_hears: 01
+
+[a reader that stops halfway]
+key: DS1990
+reader_does: reset write 33 read 3 reset write 33 read 8
+reader_hears: somebody
+reader_hears: 011234
+reader_hears: somebody
+reader_hears: 01123456789ABC3D
+
+[two pages of a DS1992]
+key: DS1992
+reader_does: reset write CC write F01000 read 64
+reader_hears: somebody
+reader_hears: 70777E858C939AA1A8AFB6BDC4CBD2D9E1E8EFF6020910171E252C333A41484F565D646B727980878E959CA3AAB1B8BFC7CED5DCE3EAF1F8040B121920272E35
+
+[the number of a DS1992, and then its memory]
+key: DS1992
+reader_does: reset write 33 read 8 write F07800 read 8
+reader_hears: somebody
+reader_hears: 08123456789ABCF1
+reader_hears: 5A61686F767D848B
+
+[past the end of a DS1992]
+key: DS1992
+reader_does: reset write CC write F07E00 read 4
+reader_hears: somebody
+reader_hears: 848BFFFF
+
+[a DS1992 that is called by its number]
+key: DS1992
+reader_does: reset write 5508123456789ABCF1 write F00000 read 4
+reader_hears: somebody
+reader_hears: FFFFFFFF
+
+[a DS1992 that is searched for]
+key: DS1992
+reader_does: reset search 08123456789ABCF1 write F00000 read 4
+reader_hears: somebody
+reader_hears: 08123456789ABCF1 F7EDCBA98765430E
+reader_hears: 00070E15
+
+[a DS1992 that is written]
+key: DS1992
+reader_does: reset write CC write 0F0000AABB reset write CC write AA read 5
+reader_hears: somebody
+reader_hears: somebody
+reader_hears: FFFFFFFFFF
+
+[the memory of a DS1971]
+key: DS1971
+reader_does: reset write CC write F000 read 32
+reader_hears: somebody
+reader_hears: 00070E151C232A31383F464D545B626970777E858C939AA1A8AFB6BDC4CBD2D9
+
+[a DS1996]
+key: DS1996
+reader_does: reset write CC write F0E01F read 32
+reader_hears: somebody
+reader_hears: 939AA1A8AFB6BDC4CBD2D9E0E7EEF501080F161D242B323940474E555C636A71
+
+[a DS1996 in overdrive]
+key: DS1996
+reader_does: reset write 3C fast write F0E01F read 32 slow reset write 33 read 8
+reader_hears: somebody
+reader_hears: 939AA1A8AFB6BDC4CBD2D9E0E7EEF501080F161D242B323940474E555C636A71
+reader_hears: somebody
+reader_hears: 0C123456789ABC05

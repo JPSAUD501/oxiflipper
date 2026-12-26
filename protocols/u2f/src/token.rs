@@ -209,6 +209,11 @@ impl Token {
         Ok(Opened { token: Self { key, counter, certificate_key, asked: None }, is_new, certificate })
     }
 
+    /// How often this key signed until now. After a counter that was lost it goes on from the date.
+    pub const fn count(&self) -> u32 {
+        self.counter
+    }
+
     /// What to show now, if a program is waiting for the person.
     pub fn question(&self, now: u64) -> Option<Question> {
         self.waiting(now).filter(|asked| asked.reply.is_none()).map(|asked| asked.question)

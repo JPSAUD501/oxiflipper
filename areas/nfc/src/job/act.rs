@@ -8,11 +8,11 @@ use oxiflipper_desfire::NumberOnly;
 use oxiflipper_design::Line;
 use oxiflipper_nfc::blocks::{Answering, CardA};
 use oxiflipper_nfc::{Card, Frame, Reply, a};
-use oxiflipper_ports::{Clock, Files, Guise, Near, NearFault, Permit};
+use oxiflipper_ports::{Clock, Files, Guise, Near, NearFault};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_slix::{Model, Nxp};
 use oxiflipper_type4::Tag;
-use oxiflipper_ui::Language;
+use oxiflipper_ui::{Language, Permit};
 use oxiflipper_ultralight::Emulated;
 
 use super::{Air, Either, Trouble, either, file};
@@ -66,7 +66,7 @@ enum End {
 impl<N: Near> Air<'_, N> {
     async fn act(
         &mut self,
-        permit: &impl Permit,
+        permit: &Permit,
         guise: Guise,
         card: &mut dyn Card,
         log: &mut Log,
@@ -107,7 +107,7 @@ impl<N: Near> Air<'_, N> {
 /// It goes on until somebody stops it, or until this time. What a reader writes is kept whenever that is quiet.
 pub(super) async fn be_it<N: Near>(
     air: &mut Air<'_, N>,
-    permit: &impl Permit,
+    permit: &Permit,
     files: &mut Files<'_>,
     path: Option<&Line>,
     held: &mut Held,
@@ -219,7 +219,7 @@ fn password_in(frame: &Frame) -> Option<[u8; 4]> {
 /// Waits until the reader of the tag in hand says its password.
 pub(super) async fn listen<N: Near>(
     air: &mut Air<'_, N>,
-    permit: &impl Permit,
+    permit: &Permit,
     dump: &mut Dump,
     seed: u64,
 ) -> Result<[u8; 4], Trouble> {

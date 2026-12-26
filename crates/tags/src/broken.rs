@@ -5,30 +5,26 @@ use oxiflipper_files::{Error, Fault};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Language, Shown, words::common};
 
-use crate::DETAILS;
-
 const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 const DAMAGED: Both = Both("Damaged", "Com defeito");
 const TYPE: Both = Both("Unknown type", "Tipo desconhecido");
 const VERSION: Both = Both("Made by a newer version", "De uma versão mais nova");
 const NOT_A_CARD: Both = Both("Not a card file", "Não é de cartão");
 const GONE: Both = Both("It is not there any more", "Não está mais lá");
-const NOT_READ: Both = Both("SD card not read", "Cartão SD não lido");
-const NO_SD_CARD: Both = Both("No SD card", "Sem cartão SD");
-const FULL: Both = Both("SD card is full", "Cartão SD cheio");
 const NOT_YET: Both = Both("Not in this version yet", "Ainda não nesta versão");
 const IN_USE: Both = Both("Name in use", "Nome em uso");
+const LONG_NAME: Both = Both("The name is too long", "Nome longo demais");
 
-/// Why something with a file did not work, in a few words.
+/// Why something with a file did not work, in a few words. When the SD card is the reason, the shell says it: see
+/// [`CardTrouble`](oxiflipper_ui::CardTrouble).
 pub const fn why(code: ProblemCode) -> Both {
     match code {
-        ProblemCode::NoCard => NO_SD_CARD,
         ProblemCode::NotFound => GONE,
-        ProblemCode::Invalid => DAMAGED,
+        ProblemCode::Damaged => DAMAGED,
         ProblemCode::Unsupported => TYPE,
-        ProblemCode::Full => FULL,
         ProblemCode::Exists => IN_USE,
-        _ => NOT_READ,
+        ProblemCode::TooLong => LONG_NAME,
+        _ => common::FAILED,
     }
 }
 
@@ -48,7 +44,7 @@ impl Broken {
     pub const fn code(self) -> ProblemCode {
         match self {
             Self::Inside(Error { fault: Fault::Unknown | Fault::OtherVersion(_), .. }) => ProblemCode::Unsupported,
-            Self::Inside(_) => ProblemCode::Invalid,
+            Self::Inside(_) => ProblemCode::Damaged,
             Self::Outside(code) | Self::Elsewhere(code) => code,
         }
     }
@@ -60,7 +56,7 @@ impl Broken {
             Self::Inside(Error { fault: Fault::Unknown, .. }) => TYPE,
             Self::Inside(_) => DAMAGED,
             Self::Outside(code) => why(code),
-            Self::Elsewhere(ProblemCode::Busy) => common::TOO_MANY,
+            Self::Elsewhere(ProblemCode::TooManyOpen) => common::TOO_MANY,
             Self::Elsewhere(_) => NOT_YET,
         }
     }
@@ -106,7 +102,7 @@ impl Broken {
             body: self.words().of(language),
             progress: None,
         };
-        let action = self.has_details().then(|| Action::press(DETAILS.of(language)));
+        let action = self.has_details().then(|| Action::press(common::DETAILS.of(language)));
         to.view("broken", &View { action, ..View::new(Name(name), Content::Message(message)) });
     }
 

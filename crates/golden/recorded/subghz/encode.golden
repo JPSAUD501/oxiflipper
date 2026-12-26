@@ -380,7 +380,7 @@ down: "Protocol: KeeLoq\nBit: 64\nKey: A9 CB 78 04 E6 A2 C5 82\nManufacture: Tes
 left: "Protocol: KeeLoq\nBit: 64\nKey: A3 08 AD 1D E6 A2 C5 81\nManufacture: Test_Xor\n"
 right: "Protocol: KeeLoq\nBit: 64\nKey: 6A 75 C2 11 E6 A2 C5 85\nManufacture: Test_Xor\n"
 
-[new Faac SLH 0x1A345678 0x6 0x41 0x89ABCDEF Test_Faac]
+[new Faac SLH 0x1A345678 0x6 0x41 0x89ABCDEF FAAC_SLH]
 file: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 DB EA 9D 64\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
 round: 1190 -1190 595 -255 255 -595 / 01234523454545232345234545(4523)3 234545(23)4 (45)4 23234523234545(23)4 452323454545234545234523(2345)5 2323
 rounds: 200

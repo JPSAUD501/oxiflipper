@@ -7,7 +7,7 @@ use core::fmt::Write as _;
 use oxiflipper_design::{Line, Scroll, Text};
 use oxiflipper_protocol::oxi::{
     JobFound, NfcKindsResult, NfcKindsResultKind, Operation, ProblemCode, Request, TagContentsResult, TagCopyPart,
-    TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology, TagSaveOnTaken, TagUseResult,
+    TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
 };
 use oxiflipper_tags::{Hearing, Reader};
 use oxiflipper_ui::{Area as _, Language};
@@ -39,6 +39,11 @@ impl Asked {
     pub fn is_list(&self) -> bool {
         self.operation == Operation::NfcKinds
     }
+
+    /// The card is what the program said itself, so it still has it.
+    pub fn is_its_own(&self) -> bool {
+        self.new.is_some() || self.operation == Operation::TagSave
+    }
 }
 
 /// Those that can be made, as a program gets them.
@@ -61,7 +66,8 @@ static KINDS: [NfcKindsResultKind<'static>; New::ALL.len() - 1] = {
 
 /// A path of ours. Another area may know what to do with any other.
 fn file(path: &str) -> Result<Line, ProblemCode> {
-    Line::whole(path).filter(|path| Nfc::CARD.opens(path.as_str())).ok_or(ProblemCode::Unsupported)
+    let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+    if Nfc::CARD.opens(path.as_str()) { Ok(path) } else { Err(ProblemCode::Unsupported) }
 }
 
 fn new(kind: &str, number: &[u8]) -> Result<(New, Uid), ProblemCode> {
@@ -106,12 +112,12 @@ impl Nfc {
             }
             Request::TagFacts(request) => (Hand::File(file(request.path)?), Screen::Opening),
             Request::TagSave(request) => {
-                let (new, uid) = new(request.kind, request.number)?;
-                let is_numbered = request.on_taken == TagSaveOnTaken::Number;
+                let (new, uid) = new(request.kind, request.uid)?;
+                let is_numbered = request.is_numbered;
                 (Hand::Nothing, Screen::Storing { path: file(request.path)?, new, uid, is_numbered })
             }
             Request::TagEdit(request) => {
-                let edit = match (request.number, request.contents) {
+                let edit = match (request.uid, request.contents) {
                     (number @ [_, ..], []) => Edit::Number(uid(number)?),
                     ([], contents @ [_, ..]) => Edit::memory(request.from, contents).ok_or(ProblemCode::Invalid)?,
                     _ => return Err(ProblemCode::Invalid),
@@ -125,7 +131,7 @@ impl Nfc {
                 (Hand::File(file(request.path)?), screen)
             }
             Request::TagUse(request) => {
-                let (hand, new) = subject(request.path, request.kind, request.number)?;
+                let (hand, new) = subject(request.path, request.kind, request.uid)?;
                 asked.new = new;
                 let (reader, log) = (Reader::Unknown, view::no_log());
                 let seconds = request.seconds;
@@ -133,7 +139,7 @@ impl Nfc {
             }
             // A tag gets what is in the memory, and keeps the number that its maker gave it.
             Request::TagCopy(request) if request.part == TagCopyPart::Memory => {
-                let (hand, new) = subject(request.path, request.kind, request.number)?;
+                let (hand, new) = subject(request.path, request.kind, request.uid)?;
                 asked.new = new;
                 asked.over = if request.over.is_empty() { None } else { Some(uid(request.over)?) };
                 let to = There { uid: Uid::default(), fits: true };
@@ -241,7 +247,7 @@ fn facts<'a>(hand: &'a InHand, asked: &'a Asked) -> Option<TagFactsResult<'a>> {
         technology: TagReadTechnology::Nfc,
         kind: asked.kind.as_str(),
         maker: hand.maker().unwrap_or_default(),
-        number: hand.uid.bytes(),
+        uid: hand.uid.bytes(),
         is_wrong: false,
         check: 0,
         right_check: 0,

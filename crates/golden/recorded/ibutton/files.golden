@@ -1,0 +1,207 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[a DS1990]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1990\nRom Data: 01 12 34 56 78 9A BC 3D\n"
+protocol: DS1990
+manufacturer: Dallas
+valid: true
+has_memory: false
+id_can_be_written: true
+copy_can_be_written: false
+uid: "ID: 01 12 34 56 78 9A BC 3D "
+brief: "ID: 01 12 34 56 78 9A BC 3D \nFamily Code: 01\n"
+after_an_edit: 01123456789ABC3D
+saved: the same
+
+[a DS1992]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1992\nRom Data: 08 12 34 56 78 9A BC F1\nSram Data: 00 07 0E 15 1C 23 2A 31 38 3F 46 4D 54 5B 62 69 70 77 7E 85 8C 93 9A A1 A8 AF B6 BD C4 CB D2 D9 E1 E8 EF F6 02 09 10 17 1E 25 2C 33 3A 41 48 4F 56 5D 64 6B 72 79 80 87 8E 95 9C A3 AA B1 B8 BF C7 CE D5 DC E3 EA F1 F8 04 0B 12 19 20 27 2E 35 3C 43 4A 51 58 5F 66 6D 74 7B 82 89 90 97 9E A5 AD B4 BB C2 C9 D0 D7 DE E5 EC F3 FA 06 0D 14 1B 22 29 30 37 3E 45 4C 53 5A 61 68 6F 76 7D 84 8B\n"
+protocol: DS1992
+manufacturer: Dallas
+valid: true
+has_memory: true
+id_can_be_written: true
+copy_can_be_written: true
+uid: "ID: 08 12 34 56 78 9A BC F1 "
+brief: "ID: 08 12 34 56 78 9A BC F1 \nFamily Code: 08\nSRAM: 1 Kbit\n"
+details: "\x1B#Memory Data\n--------------------\n\x1B*00 07 0E 15 |. . . .\n\x1B*1C 23 2A 31 |. # * 1\n\x1B*38 3F 46 4D |8 ? F M\n\x1B*54 5B 62 69 |T [ b i\n\x1B*70 77 7E 85 |p w ~ .\n\x1B*8C 93 9A A1 |. . . .\n\x1B*A8 AF B6 BD |. . . .\n\x1B*C4 CB D2 D9 |. . . .\n\x1B*E1 E8 EF F6 |. . . .\n\x1B*02 09 10 17 |. . . .\n\x1B*1E 25 2C 33 |. % , 3\n\x1B*3A 41 48 4F |: A H O\n\x1B*56 5D 64 6B |V ] d k\n\x1B*72 79 80 87 |r y . .\n\x1B*8E 95 9C A3 |. . . .\n\x1B*AA B1 B8 BF |. . . .\n\x1B*C7 CE D5 DC |. . . .\n\x1B*E3 EA F1 F8 |. . . .\n\x1B*04 0B 12 19 |. . . .\n\x1B*20 27 2E 35 |  ' . 5\n\x1B*3C 43 4A 51 |< C J Q\n\x1B*58 5F 66 6D |X _ f m\n\x1B*74 7B 82 89 |t { . .\n\x1B*90 97 9E A5 |. . . .\n\x1B*AD B4 BB C2 |. . . .\n\x1B*C9 D0 D7 DE |. . . .\n\x1B*E5 EC F3 FA |. . . .\n\x1B*06 0D 14 1B |. . . .\n\x1B*22 29 30 37 |\" ) 0 7\n\x1B*3E 45 4C 53 |> E L S\n\x1B*5A 61 68 6F |Z a h o\n\x1B*76 7D 84 8B |v } . ."
+after_an_edit: 08123456789ABCF1
+saved: the same
+
+[a DS1971]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1971\nRom Data: 14 12 34 56 78 9A BC 0F\nEeprom Data: 00 07 0E 15 1C 23 2A 31 38 3F 46 4D 54 5B 62 69 70 77 7E 85 8C 93 9A A1 A8 AF B6 BD C4 CB D2 D9\n"
+protocol: DS1971
+manufacturer: Dallas
+valid: true
+has_memory: true
+id_can_be_written: true
+copy_can_be_written: true
+uid: "ID: 14 12 34 56 78 9A BC 0F "
+brief: "ID: 14 12 34 56 78 9A BC 0F \nFamily Code: 14\nEEPROM: 256 bit\n"
+details: "\x1B#Memory Data\n--------------------\n\x1B*00 07 0E 15 |. . . .\n\x1B*1C 23 2A 31 |. # * 1\n\x1B*38 3F 46 4D |8 ? F M\n\x1B*54 5B 62 69 |T [ b i\n\x1B*70 77 7E 85 |p w ~ .\n\x1B*8C 93 9A A1 |. . . .\n\x1B*A8 AF B6 BD |. . . .\n\x1B*C4 CB D2 D9 |. . . ."
+after_an_edit: 14123456789ABC0F
+saved: the same
+
+[a DS1420]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1420\nRom Data: 81 12 34 56 78 9A BC AA\n"
+protocol: DS1420
+manufacturer: Dallas
+valid: true
+has_memory: false
+id_can_be_written: true
+copy_can_be_written: false
+uid: "ID: 81 12 34 56 78 9A BC AA "
+brief: "ID: 81 12 34 56 78 9A BC AA \nFamily Code: 81\n"
+after_an_edit: 81123456789ABCAA
+saved: the same
+
+[another key of Dallas]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: (non-specific)\nRom Data: 02 12 34 56 78 9A BC 7A\n"
+protocol: (non-specific)
+manufacturer: Dallas
+valid: true
+has_memory: false
+id_can_be_written: true
+copy_can_be_written: false
+uid: "ID: 02 12 34 56 78 9A BC 7A "
+brief: "ID: 02 12 34 56 78 9A BC 7A "
+after_an_edit: 02123456789ABC7A
+saved: the same
+
+[a Cyfral]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: Cyfral\nData: 12 34\n"
+protocol: Cyfral
+manufacturer: Cyfral
+valid: true
+has_memory: false
+id_can_be_written: false
+copy_can_be_written: false
+uid: "ID: 12 34 "
+brief: "ID: 12 34 "
+after_an_edit: 1234
+saved: the same
+
+[a Metakom]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: Metakom\nData: 12 34 56 78\n"
+protocol: Metakom
+manufacturer: Metakom
+valid: true
+has_memory: false
+id_can_be_written: false
+copy_can_be_written: false
+uid: "ID: 12 34 56 78 "
+brief: "ID: 12 34 56 78 "
+after_an_edit: 12345678
+saved: the same
+
+[the check is wrong]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1990\nRom Data: 01 12 34 56 78 9A BC 3C\n"
+protocol: DS1990
+manufacturer: Dallas
+valid: false
+has_memory: false
+id_can_be_written: true
+copy_can_be_written: false
+uid: "ID: 01 12 34 56 78 9A BC 3C "
+brief: "ID: 01 12 34 56 78 9A BC 3C \nFamily Code: 01\n"
+error: "\x1B#CRC Error\x1B#\n01 12 34 56 78 9A BC \x1B!3C\x1B!\nExpected CRC: \x1B!3D\x1B!"
+after_an_edit: 01123456789ABC3D
+saved: the same
+
+[the family is of another key]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1990\nRom Data: 08 12 34 56 78 9A BC F1\n"
+protocol: DS1990
+manufacturer: Dallas
+valid: true
+has_memory: false
+id_can_be_written: true
+copy_can_be_written: false
+uid: "ID: 08 12 34 56 78 9A BC F1 "
+brief: "ID: 08 12 34 56 78 9A BC F1 \nFamily Code: 08\n"
+after_an_edit: 01123456789ABC3D
+saved: the same
+
+[the ROM is short]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1990\nRom Data: 01 12 34 56 78 9A BC\n"
+opens: false
+
+[the ROM is long]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1990\nRom Data: 01 12 34 56 78 9A BC 3D FF\n"
+protocol: DS1990
+manufacturer: Dallas
+valid: true
+has_memory: false
+id_can_be_written: true
+copy_can_be_written: false
+uid: "ID: 01 12 34 56 78 9A BC 3D "
+brief: "ID: 01 12 34 56 78 9A BC 3D \nFamily Code: 01\n"
+after_an_edit: 01123456789ABC3D
+saved: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1990\nRom Data: 01 12 34 56 78 9A BC 3D\n"
+
+[no ROM]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1990\n"
+opens: false
+
+[the memory is short]
+file: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1992\nRom Data: 08 12 34 56 78 9A BC F1\nSram Data: 00 07 0E 15 1C 23 2A 31 38 3F 46 4D 54 5B 62 69 70 77 7E 85 8C 93 9A A1 A8 AF B6 BD C4 CB D2 D9 E1 E8 EF F6 02 09 10 17 1E 25 2C 33 3A 41 48 4F 56 5D 64 6B 72 79 80 87 8E 95 9C A3 AA B1 B8 BF C7 CE D5 DC E3 EA F1 F8 04 0B 12 19 20 27 2E 35 3C 43 4A 51 58 5F 66 6D 74 7B 82 89 90 97 9E A5 AD B4 BB C2 C9 D0 D7 DE E5 EC F3 FA 06 0D 14 1B 22 29 30 37 3E 45 4C 53 5A 61 68 6F 76 7D 84\n"
+opens: false
+
+[a file of version 1, Dallas]
+file: "Filetype: Flipper iButton key\nVersion: 1\n# Key type can be Cyfral, Dallas or Metakom\nKey type: Dallas\n# Data size for Cyfral is 2, for Metakom is 4, for Dallas is 8\nData: 01 12 34 56 78 9A BC 3D\n"
+protocol: DS1990
+manufacturer: Dallas
+valid: true
+has_memory: false
+id_can_be_written: true
+copy_can_be_written: false
+uid: "ID: 01 12 34 56 78 9A BC 3D "
+brief: "ID: 01 12 34 56 78 9A BC 3D \nFamily Code: 01\n"
+after_an_edit: 01123456789ABC3D
+saved: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1990\nRom Data: 01 12 34 56 78 9A BC 3D\n"
+
+[a file of version 1, Cyfral]
+file: "Filetype: Flipper iButton key\nVersion: 1\n# Key type can be Cyfral, Dallas or Metakom\nKey type: Cyfral\n# Data size for Cyfral is 2, for Metakom is 4, for Dallas is 8\nData: 12 34\n"
+protocol: Cyfral
+manufacturer: Cyfral
+valid: true
+has_memory: false
+id_can_be_written: false
+copy_can_be_written: false
+uid: "ID: 12 34 "
+brief: "ID: 12 34 "
+after_an_edit: 1234
+saved: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: Cyfral\nData: 12 34\n"
+
+[a file of version 1, Cyfral with eight bytes]
+file: "Filetype: Flipper iButton key\nVersion: 1\n# Key type can be Cyfral, Dallas or Metakom\nKey type: Cyfral\n# Data size for Cyfral is 2, for Metakom is 4, for Dallas is 8\nData: 12 34 00 00 00 00 00 00\n"
+protocol: Cyfral
+manufacturer: Cyfral
+valid: true
+has_memory: false
+id_can_be_written: false
+copy_can_be_written: false
+uid: "ID: 12 34 "
+brief: "ID: 12 34 "
+after_an_edit: 1234
+saved: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: Cyfral\nData: 12 34\n"
+
+[a file of version 1, Metakom]
+file: "Filetype: Flipper iButton key\nVersion: 1\n# Key type can be Cyfral, Dallas or Metakom\nKey type: Metakom\n# Data size for Cyfral is 2, for Metakom is 4, for Dallas is 8\nData: 12 34 56 78\n"
+protocol: Metakom
+manufacturer: Metakom
+valid: true
+has_memory: false
+id_can_be_written: false
+copy_can_be_written: false
+uid: "ID: 12 34 56 78 "
+brief: "ID: 12 34 56 78 "
+after_an_edit: 12345678
+saved: "Filetype: Flipper iButton key\nVersion: 2\nProtocol: Metakom\nData: 12 34 56 78\n"
+
+[a file of version 3]
+file: "Filetype: Flipper iButton key\nVersion: 3\nProtocol: DS1990\nRom Data: 01 12 34 56 78 9A BC 3D\n"
+opens: false
+
+[a file of something else]
+file: "Filetype: Flipper RFID key\nVersion: 2\nProtocol: DS1990\nRom Data: 01 12 34 56 78 9A BC 3D\n"
+opens: false

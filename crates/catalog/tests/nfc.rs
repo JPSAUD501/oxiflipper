@@ -14,14 +14,14 @@ use oxiflipper_design::{Key, Turn};
 use oxiflipper_files::parts;
 use oxiflipper_nfc::file::{HeadReader, Load as _};
 use oxiflipper_nfc::{Technology, a};
-use oxiflipper_ports::{self as ports, Desk, Files, Near as _, Slot, serve};
+use oxiflipper_ports::{Desk, Files, Near as _, Slot, serve};
 use oxiflipper_pretend::{self as pretend, Tasks};
 use oxiflipper_protocol::oxi::{
     JobFound, NfcUndo, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd,
-    TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagSaveOnTaken, TagUse,
+    TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagUse,
 };
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, SdCard, Told, Work as _};
 use oxiflipper_ultralight::{Card, Emulated, Loading, Model, Reading, Writing, password};
 
 mod device;
@@ -30,18 +30,13 @@ use device::Device;
 
 const FOX: &str = "/ext/nfc/Fox.nfc";
 
-/// The yes of the shell, for the ports.
-struct Yes(#[allow(dead_code, reason = "it is only there so that nobody makes one without a yes")] Permit);
-
-impl ports::Permit for Yes {}
-
 /// What lives in a `static` of the firmware.
 struct Room {
     device: pretend::Device,
     jobs: Runner<Order<Work>, nfc::Found, 2>,
     desks: [Desk; 2],
     /// Of the last job that came to its end.
-    result: Cell<Option<Result<(), ProblemCode>>>,
+    result: Cell<Option<Ending>>,
 }
 
 impl Room {
@@ -101,7 +96,7 @@ async fn works(room: &Room) {
     loop {
         let (running, Order { work, permit, place, .. }) = room.jobs.next().await;
         let Work::Nfc(work) = work else { panic!("nothing else has any work") };
-        let (stop, tell, permit) = (running.stop(), running.tell(), permit.map(Yes));
+        let (stop, tell, permit) = (running.stop(), running.tell(), permit);
         let pretend::Device { clock, random, near, .. } = &room.device;
         let mut near = near.clone();
         let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, random };
@@ -142,6 +137,22 @@ impl<'r> Stage<'r> {
     fn press(&mut self, key: Key) {
         let Self { room, tasks, device, jobs } = self;
         device.press_for(key, 50, &mut |device| turn(room, tasks, device, jobs));
+    }
+
+    fn lose_card(&mut self) {
+        let room = self.room;
+        room.device.card.pull_out();
+        self.tasks.add(async { Slot::new(&room.desks[1]).unmount().await });
+        self.tasks.settle();
+        self.device.shell.sd_card(SdCard::Missing);
+    }
+
+    fn put_card_in(&mut self) {
+        let room = self.room;
+        room.device.card.put_in();
+        self.tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("there is a card") });
+        self.tasks.settle();
+        self.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
     }
 
     /// Presses OK on the row that has these words, wherever it is.
@@ -231,9 +242,7 @@ fn turn(room: &Room, tasks: &mut Tasks<'_>, device: &mut Device, jobs: &mut u32)
                 News::Fact(found) => Told::Found(Found::Nfc(found)),
                 News::Progress(progress) => Told::Progress { done: progress.done, total: progress.total },
                 News::Ended(end) => Told::Over(match (end.why, room.result.take()) {
-                    (None, Some(Ok(()))) => Ending::Done,
-                    (None, Some(Err(code))) => Ending::Failed(code),
-                    (None, None) => panic!("it was dropped where it was"),
+                    (None, ending) => ending.expect("it was not dropped where it was"),
                     (Some(_), _) => Ending::Stopped,
                 }),
             };
@@ -299,6 +308,29 @@ fn a_tag_is_read_saved_and_used_and_what_a_reader_wrote_can_be_undone() {
 }
 
 #[test]
+fn a_card_that_was_read_waits_for_the_sd_card() {
+    let room = Room::new();
+    room.put(tag(3));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    stage.wait(3000);
+    stage.choose("Save");
+    stage.is_on("nfc.name", "");
+    stage.lose_card();
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    assert!(stage.device.screen().starts_with("sdcard."), "{}", stage.device.screen());
+    stage.put_card_in();
+    stage.wait(1000);
+    // To save writes, so it waits for the person, who still has the card in hand.
+    stage.is_on("nfc.name", "");
+    assert!(!room.device.card.names("").contains(&"nfc".to_owned()), "nothing was saved yet");
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    let [name] = &room.device.card.names("nfc")[..] else { panic!("one card was saved") };
+    assert_eq!(room.saved(&format!("nfc/{name}")).map(|card| pages(&card)), Some(pages(&tag(3))));
+}
+
+#[test]
 fn only_the_tag_that_was_there_at_ok_becomes_the_copy() {
     let room = Room::new();
     room.put(tag(3));
@@ -334,6 +366,7 @@ fn the_password_of_a_figure_opens_its_tag() {
     let room = Room::new();
     room.put(figure);
     let mut stage = Stage::new(&room, "nfc.unlock.list", None);
+    stage.wait(1000);
     stage.choose("Amiibo");
     stage.wait(3000);
     stage.is_on("nfc.open.ready", "");
@@ -359,11 +392,11 @@ fn a_program_makes_a_tag_changes_it_and_puts_it_on_another_one() {
     let mut stage = Stage::new(&room, "nfc", None);
     let uid = [4, 1, 2, 3, 4, 5, 6];
     let save =
-        |on_taken| Request::TagSave(TagSave { path: FOX, kind: "NTAG213", number: &uid, as_typed: false, on_taken });
-    let Ok(JobFound::TagSave(made)) = stage.ask(&save(TagSaveOnTaken::Refuse), 300) else { panic!("it is saved") };
-    assert_eq!((made.path, made.kind, made.number, made.memory), (FOX, "NTAG213", &uid[..], 180));
+        |is_numbered| Request::TagSave(TagSave { path: FOX, kind: "NTAG213", uid: &uid, as_typed: false, is_numbered });
+    let Ok(JobFound::TagSave(made)) = stage.ask(&save(false), 300) else { panic!("it is saved") };
+    assert_eq!((made.path, made.kind, made.uid, made.memory), (FOX, "NTAG213", &uid[..], 180));
     let first = made.revision;
-    let Ok(JobFound::TagSave(made)) = stage.ask(&save(TagSaveOnTaken::Number), 300) else { panic!("it is saved") };
+    let Ok(JobFound::TagSave(made)) = stage.ask(&save(true), 300) else { panic!("it is saved") };
     assert_eq!((made.path, made.revision), ("/ext/nfc/Fox 2.nfc", first), "the same card has the same number");
 
     let edit = |revision, from, contents| {
@@ -412,7 +445,7 @@ fn a_program_is_a_card_for_as_long_as_it_says() {
     let room = Room::new();
     let mut stage = Stage::new(&room, "nfc", None);
     let number = [4, 1, 2, 3, 4, 5, 6];
-    let be = Request::TagUse(TagUse { path: "", kind: "NTAG213", number: &number, seconds: 2 });
+    let be = Request::TagUse(TagUse { path: "", kind: "NTAG213", uid: &number, seconds: 2 });
     room.device.near.visit(a::Reader::new(Reading::new(Box::leak(Box::new(Card::new())))));
     let Ok(JobFound::TagUse(used)) = stage.ask(&be, 1500) else { panic!("it goes on") };
     assert_eq!(used.asked, 1);

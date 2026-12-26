@@ -23,12 +23,17 @@ use crate::{
     said,
 };
 
+/// Made when it is missing. Whatever is somewhere else has a folder already.
 const CARDS: Folder = Folder::new("nfc");
 pub(super) const ENDING: &str = ".nfc";
 const CHANGES: &str = ".shd";
 
 fn place(path: &str) -> Result<Path<'_>, Error> {
-    CARDS.path(path.strip_prefix(FOLDER).and_then(|path| path.strip_prefix('/')).ok_or(Error::NotFound)?)
+    let path = path.strip_prefix("/ext/").ok_or(Error::NotFound)?;
+    match path.strip_prefix("nfc/") {
+        Some(path) => CARDS.path(path),
+        None => Folder::CARD.path(path),
+    }
 }
 
 pub(super) fn path_of(name: &str) -> Line {

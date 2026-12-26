@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::Book;
 use crate::chance::{Chance, how_many};
-use crate::oracle::Oracle;
+use oxiflipper_oracle::Oracle;
 
 const HEARTBEAT: u8 = 1;
 const STATUS: u8 = 2;

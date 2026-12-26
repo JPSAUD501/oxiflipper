@@ -3,7 +3,7 @@
 use oxiflipper_design::{Action, Content, Icon, Message, Name, Picture, Progress, Text, View};
 use oxiflipper_ui::{Both, Language, Shown, words::common};
 
-use crate::{HOLD_STILL, PASSWORD, Sort, TRY_AGAIN};
+use crate::{HOLD_STILL, PASSWORD, Sort};
 
 const PUT_CARD: Both = Both("Put the other card", "Coloque o outro");
 const PUT_KEY: Both = Both("Put the other key", "Coloque a outra");
@@ -181,7 +181,7 @@ impl Copying {
         let message = Message { picture: Picture::Icon(picture), heading: heading.of(language), body, progress: None };
         let action = match copied {
             Copied::Done { .. } => Some(either(sort, ANOTHER)),
-            Copied::NoChange | Copied::NoneThere => Some(TRY_AGAIN),
+            Copied::NoChange | Copied::NoneThere => Some(common::TRY_AGAIN),
             Copied::Same | Copied::Never => None,
         };
         let action = action.map(|words| Action::press(words.of(language)));

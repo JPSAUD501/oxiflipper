@@ -26,16 +26,12 @@ const SAVED_ONES: Both = Both("Saved ones", "Os salvos");
 const NEW: Both = Both("New", "Novo");
 const UNLOCK: Both = Both("Unlock", "Destravar");
 
-const OPENING: Both = Both("Opening", "Abrindo");
 const LOADING: Both = Both("Loading", "Carregando");
 const TYPE: Both = Both("Type", "Tipo");
 const CHOOSE: Both = Both("Choose", "Escolher");
 const READ: Both = Both("Read", "Ler");
 const DONE: Both = Both("Done", "Pronto");
 const NEXT: Both = Both("Next", "Próximo");
-const TRY_AGAIN: Both = Both("Try again", "Repetir");
-const DETAILS: Both = Both("Details", "Detalhes");
-const USE: Both = Both("Use", "Usar");
 const SAVE: Both = Both("Save", "Salvar");
 const SAVED: Both = Both("Saved", "Salvo");
 const MORE: Both = Both("More", "Mais");
@@ -87,7 +83,6 @@ const AS_TEXT: Both = Both("As text", "Em texto");
 const AS_HEX: Both = Both("As hex", "Em hex");
 
 const UNDO_CHANGES: Both = Both("Undo the changes?", "Desfazer mudanças?");
-const KEEP: Both = Both("Keep", "Manter");
 const UNDONE: Both = Both("Undone", "Desfeito");
 const NOT_UNDONE: Both = Both("Not undone", "Não desfez");
 
@@ -106,7 +101,6 @@ const PASSWORD: Both = Both("Password", "Senha");
 const LOCKED_FOR_GOOD: Both = Both("Locked for good", "Travado para sempre");
 const TRY_ANOTHER: Both = Both("Try another one", "Tente com outro");
 const NOT_TAKEN: Both = Both("It did not take it", "Ele não aceitou");
-const CLOSE: Both = Both("Close", "Fechar");
 const NO_TAG: Both = Both("No tag came", "Nenhuma tag veio");
 const HOLD_AND_TRY: Both = Both("Hold it still and try again", "Encoste bem e repita");
 const COPIED: Both = Both("Copied", "Copiado");
@@ -268,7 +262,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         Screen::Naming { naming, .. } => naming.show(&Wanted { language, ..area.wanted() }, to),
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
         Screen::Opening | Screen::Editing { .. } => {
-            to.view("opening", &View::new(Name(name), Content::Loading(sight.say(OPENING))));
+            to.view("opening", &View::new(Name(name), Content::Loading(sight.say(common::OPENING))));
         }
         Screen::Making(new) | Screen::Storing { new, .. } => {
             to.view("making", &View::new(new.label(), Content::Loading(sight.say(LOADING))));
@@ -279,7 +273,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             to.view("not.yet", &View::new(sight.say(NFC), content));
         }
         Screen::Use { log, shown: Some(scroll), .. } => {
-            show_log(Some(log), scroll, Some(Action::press(sight.say(CLOSE))), "use.log", to, sight);
+            show_log(Some(log), scroll, Some(Action::press(sight.say(common::CLOSE))), "use.log", to, sight);
         }
         Screen::Use { reader, wrote, .. } => show_use(area, *reader, *wrote, name, to, sight),
         Screen::Details { scroll } => {
@@ -318,7 +312,8 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
                 Undoing::Failed(code) => (Icon::Warning, NOT_UNDONE, sight.say(why(*code))),
             };
             let content = Content::Message(message(Picture::Icon(icon), sight.say(heading), body));
-            let action = matches!(undoing, Undoing::Failed(_)).then(|| Action::press(sight.say(TRY_AGAIN)).commits());
+            let action =
+                matches!(undoing, Undoing::Failed(_)).then(|| Action::press(sight.say(common::TRY_AGAIN)).commits());
             to.view("undo.over", &View { action, ..View::new(Name(name), content) });
         }
         Screen::Numbers { selected, .. } => show_numbers(area, *selected, name, to, sight),
@@ -370,8 +365,8 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         Screen::Unlocked(unlocked) => show_unlocked(*unlocked, name, to, sight),
         Screen::Failed { details: None, .. } => {
             let message = message(Picture::Icon(Icon::Warning), sight.say(NO_ANSWER), sight.say(OFF_AND_ON));
-            let action = Some(Action::press(sight.say(TRY_AGAIN)));
-            let more = Some(sight.say(DETAILS));
+            let action = Some(Action::press(sight.say(common::TRY_AGAIN)));
+            let more = Some(sight.say(common::DETAILS));
             to.view("failed", &View { action, more, ..View::new(sight.say(NFC), Content::Message(message)) });
         }
         Screen::Failed { fault, details: Some(scroll) } => {
@@ -439,8 +434,11 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             let is_number = area.hand.card().is_some_and(|hand| hand.kind.acts() == Acts::Number);
             let heading = if is_number { ONLY_NUMBER } else { PRESS_OK };
             let content = Content::Invite(message(Picture::Icon(Icon::Card), sight.say(heading), sight.say(THEN_HOLD)));
-            let action = Some(Action::press(sight.say(USE)).sends());
-            to.view("ready", &View { more: Some(sight.say(DETAILS)), action, ..View::new(Name(name), content) });
+            let action = Some(Action::press(sight.say(common::USE)).sends());
+            to.view(
+                "ready",
+                &View { more: Some(sight.say(common::DETAILS)), action, ..View::new(Name(name), content) },
+            );
         }
         Place::More(selected) | Place::Edit(selected) => {
             let Some(hand) = area.hand.card() else { return };
@@ -473,7 +471,7 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             to.view("add", &View::new(sight.say(TYPE), Content::List(list(New::ALL.len(), selected, &row))));
         }
         Place::Undo(selected) => {
-            let answers = [Action::press(sight.say(KEEP)), Action::press(sight.say(UNDO)).commits()];
+            let answers = [Action::press(sight.say(common::KEEP)), Action::press(sight.say(UNDO)).commits()];
             let question =
                 Question { icon: Icon::Turn, thing: Name(name), words: "", by: "", answers: &answers, selected };
             to.view("undo", &View::new(sight.say(UNDO_CHANGES), Content::Question(question)));
@@ -523,8 +521,8 @@ fn show_found(hand: &InHand, selected: usize, name: &str, to: &mut Shown<'_>, si
         (false, _) => count.as_str(),
     };
     let second = match hand.second() {
-        Second::Use => Action::press(sight.say(USE)).sends(),
-        Second::Details => Action::press(sight.say(DETAILS)),
+        Second::Use => Action::press(sight.say(common::USE)).sends(),
+        Second::Details => Action::press(sight.say(common::DETAILS)),
         Second::GoOn => Action::press(sight.say(GO_ON)),
         Second::Rest => Action::press(sight.say(UNLOCK)),
     };
@@ -544,7 +542,7 @@ fn show_use(area: &Nfc, reader: Reader, wrote: bool, name: &str, to: &mut Shown<
     };
     let content = Content::Message(message(Picture::Emitting(Icon::Badge), sight.say(heading), sight.say(body)));
     let action = (reader == Reader::Asked).then(|| Action::press(sight.say(LOG)));
-    let more = Some(sight.say(DETAILS));
+    let more = Some(sight.say(common::DETAILS));
     stoppable("use", View { action, more, ..View::new(Name(name), content) }, to, sight);
 }
 
@@ -815,13 +813,15 @@ fn show_copied(copied: Copied, name: &str, to: &mut Shown<'_>, sight: &Sight<'_,
     };
     let action = match copied {
         Copied::Done | Copied::Partly(_) => Some(ANOTHER),
-        Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Another | Copied::Nobody => Some(TRY_AGAIN),
+        Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Another | Copied::Nobody => {
+            Some(common::TRY_AGAIN)
+        }
         Copied::Same => None,
     };
     let action = action.map(|words| Action::press(sight.say(words)));
     let more = match copied {
         Copied::Password => Some(sight.say(PASSWORD)),
-        Copied::Partly(_) => Some(sight.say(DETAILS)),
+        Copied::Partly(_) => Some(sight.say(common::DETAILS)),
         _ => None,
     };
     let content = Content::Message(message(Picture::Icon(icon), sight.say(heading), body));

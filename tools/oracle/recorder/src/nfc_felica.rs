@@ -3,9 +3,9 @@
 //! FeliCa, ISO15693 and SLIX: what the emulated cards say, and what a reader makes of a whole card.
 
 use oxiflipper_golden::{Case, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes};
 
 #[derive(Deserialize)]

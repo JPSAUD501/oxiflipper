@@ -6,7 +6,7 @@ use oxiflipper_golden::{Case, pack_pulses};
 use serde::Deserialize;
 
 use crate::Book;
-use crate::oracle::Oracle;
+use oxiflipper_oracle::Oracle;
 
 #[derive(Deserialize)]
 struct Told {

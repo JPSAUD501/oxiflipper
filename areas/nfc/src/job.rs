@@ -9,9 +9,11 @@ use core::task::Poll;
 use oxiflipper_app::Tell;
 use oxiflipper_files::Error as FileError;
 use oxiflipper_nfc::{Heard, Reader, Step};
-use oxiflipper_ports::{Clock, Files, Near, NearFault, Permit, Random, Stop, Stopped};
-use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ports::{Clock, Files, Near, NearFault, Random, Stop, Stopped};
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
+use oxiflipper_tags::Broken;
+use oxiflipper_ui::{Ending, Permit, Work as _, card_code};
 
 use crate::{
     card::{InHand, New, Numbers},
@@ -60,16 +62,6 @@ impl From<FileError> for Trouble {
 impl From<Stopped> for Trouble {
     fn from(_: Stopped) -> Self {
         Self::Stopped
-    }
-}
-
-const fn problem(error: Error) -> ProblemCode {
-    match error {
-        Error::Gone => ProblemCode::NoCard,
-        Error::Full | Error::FolderFull => ProblemCode::Full,
-        Error::NotFound | Error::BadName => ProblemCode::NotFound,
-        Error::Exists => ProblemCode::Exists,
-        _ => ProblemCode::Failed,
     }
 }
 
@@ -149,34 +141,38 @@ async fn either<A, B>(first: impl Future<Output = A>, second: impl Future<Output
     .await
 }
 
-/// What sends or writes to a tag goes on only with the permit of that work.
+/// Does one work, and says how it ended. What does more than to listen goes on only with the permit of that work.
 pub async fn work<N: Near>(
     work: &Work,
-    permit: Option<&impl Permit>,
+    permit: Option<&Permit>,
     ports: Ports<'_, N>,
     held: &mut Held,
     stop: &Stop,
     tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
+) -> Ending {
+    let permit = permit.filter(|permit| permit.effect() == work.effect());
+    if work.effect() > Effect::Listens && permit.is_none() {
+        return Ending::Failed(ProblemCode::Refused);
+    }
     match go(work, permit, ports, held, stop, tell).await {
-        // Nobody wants to know any more.
-        Ok(()) | Err(Trouble::Stopped) => Ok(()),
-        Err(Trouble::Card(error)) => Err(problem(error)),
-        Err(Trouble::Code(code)) => Err(code),
+        Ok(()) => Ending::Done,
+        Err(Trouble::Stopped) => Ending::Stopped,
+        Err(Trouble::Card(error)) => Ending::Failed(card_code(error)),
+        Err(Trouble::Code(code)) => Ending::Failed(code),
         Err(Trouble::File(error)) => {
             tell.fact(Found::Broken(error)).await;
-            Err(ProblemCode::Failed)
+            Ending::Failed(Broken::Inside(error).code())
         }
         Err(Trouble::Near(fault)) => {
             tell.fact(Found::Fault(fault)).await;
-            Err(ProblemCode::Failed)
+            Ending::Failed(ProblemCode::Failed)
         }
     }
 }
 
 async fn go<N: Near>(
     work: &Work,
-    permit: Option<&impl Permit>,
+    permit: Option<&Permit>,
     ports: Ports<'_, N>,
     held: &mut Held,
     stop: &Stop,
@@ -263,9 +259,16 @@ async fn go<N: Near>(
             }
         }
         Work::Change { numbers, path } => {
+            let before = said::sum(&mut held.dump).map(|card| Numbers::of(&card));
             renumber(numbers, &mut held.dump);
-            if let Some(path) = path {
-                file::write_change(&mut files, path, &mut held.dump).await?;
+            if let Some(path) = path
+                && let Err(trouble) = file::write_change(&mut files, path, &mut held.dump).await
+            {
+                // The file has the old ones, and what is in hand says the same.
+                if let Some(before) = before {
+                    renumber(&before, &mut held.dump);
+                }
+                return Err(trouble);
             }
             if let Some(card) = said::sum(&mut held.dump) {
                 let revision = if path.is_some() { file::revision(&mut held.dump) } else { 0 };
@@ -273,11 +276,12 @@ async fn go<N: Near>(
             }
         }
         Work::TakeAny { takes, path } => {
-            if let Dump::V { slix: Some(slix), .. } = &mut held.dump {
-                slix.takes_any_password = *takes;
-            }
-            if let Some(path) = path {
-                file::write_change(&mut files, path, &mut held.dump).await?;
+            take_any(*takes, &mut held.dump);
+            if let Some(path) = path
+                && let Err(trouble) = file::write_change(&mut files, path, &mut held.dump).await
+            {
+                take_any(!*takes, &mut held.dump);
+                return Err(trouble);
             }
         }
         Work::Undo { path, revision } => {
@@ -379,6 +383,12 @@ fn make(new: New, chance: [u8; 6], held: &mut Held) {
             Dump::A(Identity { uid, atqa: [atqa, 0], sak: 0 })
         }
     };
+}
+
+fn take_any(takes: bool, dump: &mut Dump) {
+    if let Dump::V { slix: Some(slix), .. } = dump {
+        slix.takes_any_password = takes;
+    }
 }
 
 /// Gives the card the numbers that the person typed, as far as it has such.

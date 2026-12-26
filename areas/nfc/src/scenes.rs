@@ -102,9 +102,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", of(&tag, Screen::Naming { naming: Naming::on_row(0), is_known: true, saving: None }));
     let name = Line::of("Raposa");
     give("", of(&tag, Screen::Saved { name: name.clone(), problem: None }));
-    for (words, code) in [("no-card", ProblemCode::NoCard), ("full", ProblemCode::Full)] {
-        give(words, of(&tag, Screen::Saved { name: name.clone(), problem: Some(code) }));
-    }
+    give("", of(&tag, Screen::Saved { name: name.clone(), problem: Some(ProblemCode::Exists) }));
 
     give("", of(&saved_tag, Screen::At(Place::Ready)));
     give("number", of(&number, Screen::At(Place::Ready)));
@@ -176,10 +174,10 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", of(&saved_tag, Screen::Log { window, scroll: Scroll::default() }));
     give("", of(&saved_tag, Screen::SaveLog(SaveLog::Asked)));
     give("done", of(&saved_tag, Screen::SaveLog(SaveLog::Done)));
-    give("no-card", of(&saved_tag, Screen::SaveLog(SaveLog::Failed(ProblemCode::NoCard))));
+    give("failed", of(&saved_tag, Screen::SaveLog(SaveLog::Failed(ProblemCode::Exists))));
     give("", of(&changed, Screen::At(Place::Undo(0))));
     give("", of(&saved_tag, Screen::Undoing(Undoing::Done)));
-    give("failed", of(&changed, Screen::Undoing(Undoing::Failed(ProblemCode::NoCard))));
+    give("failed", of(&changed, Screen::Undoing(Undoing::Failed(ProblemCode::NotFound))));
 
     let numbers = |selected| Screen::Numbers { selected, is_saving: false };
     give("", Nfc { draft: Some(Numbers::of(&tag)), ..of(&tag, numbers(0)) });

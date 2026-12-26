@@ -29,9 +29,9 @@ type Compare = fn(&mut Oracle, &mut Chance, usize) -> Vec<Tally>;
 
 const AREAS: &[(&str, Compare)] = &[
     ("nfc-base", nfc_base::compare),
-    ("nfc-ultralight", nfc_ultralight::compare),
     ("nfc-desfire", nfc_desfire::compare),
     ("nfc-felica", nfc_felica::compare),
+    ("nfc-ultralight", nfc_ultralight::compare),
 ];
 
 fn main() -> ExitCode {

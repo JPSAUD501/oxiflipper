@@ -8,15 +8,41 @@
 //
 // What belongs to one area, such as tags, is in a file of its own. Here is what all of them share, and the list of every
 // operation.
+//
+// From 20 on, each area has twenty numbers of its own in the lists of operations, the same in `Request`, `Reply` and
+// `Job`, so that two people can add to two areas at once. This is where each begins. A new area takes the next twenty.
+//
+//    20 files          120 updates          220 computer
+//    40 look           140 find             240 pins and modules
+//    60 apps           160 login            260 settings
+//    80 connection     180 badusb           280 tags
+//   100 `problem`      200 scripts          300 signals
+//       and `job`                           320 diagnostics
+//                                           340 home
+//                                           420 what only NFC has
 syntax = "proto3";
 package oxi;
 
+import "oxi_app.proto";
+import "oxi_badusb.proto";
 import "oxi_card.proto";
+import "oxi_computer.proto";
+import "oxi_connection.proto";
+import "oxi_debug.proto";
+import "oxi_device.proto";
+import "oxi_files.proto";
+import "oxi_find.proto";
+import "oxi_home.proto";
+import "oxi_login.proto";
+import "oxi_look.proto";
 import "oxi_nfc.proto";
 import "oxi_options.proto";
+import "oxi_pins.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
+import "oxi_subghz.proto";
 import "oxi_tag.proto";
+import "oxi_update.proto";
 
 message Message {
   oneof body {
@@ -46,16 +72,136 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
-    TagFacts tag_facts = 16;
-    TagSave tag_save = 17;
-    TagEdit tag_edit = 18;
-    TagContents tag_contents = 19;
-    TagUse tag_use = 20;
-    TagCopy tag_copy = 21;
-    IbuttonKinds ibutton_kinds = 22;
-    IbuttonSearch ibutton_search = 23;
-    NfcUndo nfc_undo = 60;
-    NfcKinds nfc_kinds = 61;
+    FileFind file_find = 20;
+    FileTree file_tree = 21;
+    FileCopy file_copy = 22;
+    FileMove file_move = 23;
+    FileUnpack file_unpack = 24;
+    FileDelete file_delete = 25;
+    TrashList trash_list = 26;
+    TrashRestore trash_restore = 27;
+    TrashEmpty trash_empty = 28;
+    LookThemes look_themes = 40;
+    LookCheck look_check = 41;
+    LookUse look_use = 42;
+    AppGet app_get = 60;
+    AppInstall app_install = 61;
+    AppDelete app_delete = 62;
+    ConnectionList connection_list = 80;
+    ConnectionLeave connection_leave = 81;
+    ConnectionForget connection_forget = 82;
+    UpdateList update_list = 120;
+    UpdateCheck update_check = 121;
+    UpdateInstall update_install = 122;
+    UpdateRepair update_repair = 123;
+    UpdateLast update_last = 124;
+    SettingsSave settings_save = 125;
+    SettingsRestore settings_restore = 126;
+    DeviceRecovery device_recovery = 127;
+    FindRead find_read = 140;
+    FindStart find_start = 141;
+    FindStop find_stop = 142;
+    FindSave find_save = 143;
+    LoginRead login_read = 160;
+    LoginOpen login_open = 161;
+    BadusbCheck badusb_check = 180;
+    BadusbType badusb_type = 181;
+    BadusbLayouts badusb_layouts = 182;
+    ComputerConnect computer_connect = 220;
+    ComputerPress computer_press = 221;
+    ComputerType computer_type = 222;
+    ComputerPoint computer_point = 223;
+    ComputerClick computer_click = 224;
+    ComputerKeepAwake computer_keep_awake = 225;
+    MeetingPress meeting_press = 226;
+    PinsLook pins_look = 240;
+    PinsSet pins_set = 241;
+    PinsPower pins_power = 242;
+    PinsWatch pins_watch = 243;
+    SerialOpen serial_open = 244;
+    ChipsFind chips_find = 245;
+    ChipsRead chips_read = 246;
+    ChipsWrite chips_write = 247;
+    SfpRead sfp_read = 248;
+    DoorRead door_read = 249;
+    ModulesLook modules_look = 250;
+    SettingsList settings_list = 260;
+    SettingsGet settings_get = 261;
+    SettingsSet settings_set = 262;
+    AlarmList alarm_list = 263;
+    AlarmSave alarm_save = 264;
+    AlarmDelete alarm_delete = 265;
+    AlarmAnswer alarm_answer = 266;
+    DeviceOff device_off = 267;
+    BatteryRead battery_read = 268;
+    CardRead card_read = 269;
+    CardRelease card_release = 270;
+    CardUse card_use = 271;
+    CardMeasure card_measure = 272;
+    DeviceReset device_reset = 273;
+    DeviceWipe device_wipe = 274;
+    TagFacts tag_facts = 280;
+    TagSave tag_save = 281;
+    TagEdit tag_edit = 282;
+    TagContents tag_contents = 283;
+    TagUse tag_use = 284;
+    TagCopy tag_copy = 285;
+    IbuttonKinds ibutton_kinds = 286;
+    IbuttonSearch ibutton_search = 287;
+    SubghzListen subghz_listen = 300;
+    SubghzFacts subghz_facts = 301;
+    SubghzSave subghz_save = 302;
+    SubghzEdit subghz_edit = 303;
+    SubghzRecord subghz_record = 304;
+    SubghzDecode subghz_decode = 305;
+    SubghzFrequencies subghz_frequencies = 306;
+    RegistersRead registers_read = 320;
+    MemoryRead memory_read = 321;
+    TasksRead tasks_read = 322;
+    LogRead log_read = 323;
+    LightSet light_set = 324;
+    VibrationSet vibration_set = 325;
+    SoundPlay sound_play = 326;
+    KeysFollow keys_follow = 327;
+    DisplayTest display_test = 328;
+    RadioListen radio_listen = 329;
+    RadioSend radio_send = 330;
+    InfraredTest infrared_test = 331;
+    FieldSet field_set = 332;
+    UsbLook usb_look = 333;
+    UsbSet usb_set = 334;
+    CardFollow card_follow = 335;
+    FavoritesList favorites_list = 340;
+    FavoritesAdd favorites_add = 341;
+    FavoritesMove favorites_move = 342;
+    FavoritesRemove favorites_remove = 343;
+    MenuList menu_list = 344;
+    MenuAdd menu_add = 345;
+    MenuMove menu_move = 346;
+    MenuRemove menu_remove = 347;
+    MenuReset menu_reset = 348;
+    ArrowsList arrows_list = 349;
+    ArrowsSet arrows_set = 350;
+    ArrowsReset arrows_reset = 351;
+    HomeOpen home_open = 352;
+    AppList app_list = 353;
+    AppFind app_find = 354;
+    AppStart app_start = 355;
+    AppStatus app_status = 356;
+    AppExit app_exit = 357;
+    AppSignal app_signal = 358;
+    LockRead lock_read = 359;
+    LockNow lock_now = 360;
+    LockOpen lock_open = 361;
+    DolphinRead dolphin_read = 362;
+    DolphinSet dolphin_set = 363;
+    DolphinGoUp dolphin_go_up = 364;
+    NoticeList notice_list = 365;
+    CrashList crash_list = 366;
+    CrashRead crash_read = 367;
+    CrashDelete crash_delete = 368;
+    NfcUndo nfc_undo = 420;
+    NfcKinds nfc_kinds = 421;
   }
 }
 
@@ -74,6 +220,50 @@ message Reply {
     ScreenImageResult screen_image = 10;
     Screen screen_choose = 11;
     Screen screen_press = 12;
+    ConnectionListResult connection_list = 80;
+    ConnectionLeaveResult connection_leave = 81;
+    FindState find_read = 140;
+    FindState find_start = 141;
+    FindState find_stop = 142;
+    FindState find_save = 143;
+    LoginResult login_read = 160;
+    LoginResult login_open = 161;
+    SettingsListResult settings_list = 260;
+    SettingsGetResult settings_get = 261;
+    SettingsSetResult settings_set = 262;
+    AlarmListResult alarm_list = 263;
+    Alarm alarm_save = 264;
+    Alarm alarm_delete = 265;
+    AlarmAnswerResult alarm_answer = 266;
+    DeviceOffResult device_off = 267;
+    ShortcutList favorites_list = 340;
+    Shortcut favorites_add = 341;
+    ShortcutChanged favorites_move = 342;
+    ShortcutChanged favorites_remove = 343;
+    ShortcutList menu_list = 344;
+    Shortcut menu_add = 345;
+    ShortcutChanged menu_move = 346;
+    ShortcutChanged menu_remove = 347;
+    MenuResetResult menu_reset = 348;
+    ArrowsListResult arrows_list = 349;
+    Arrow arrows_set = 350;
+    ArrowsListResult arrows_reset = 351;
+    HomeOpenResult home_open = 352;
+    AppListResult app_list = 353;
+    App app_find = 354;
+    AppStatusResult app_status = 356;
+    AppExitResult app_exit = 357;
+    AppSignalResult app_signal = 358;
+    LockState lock_read = 359;
+    LockState lock_now = 360;
+    LockState lock_open = 361;
+    Dolphin dolphin_read = 362;
+    Dolphin dolphin_set = 363;
+    Dolphin dolphin_go_up = 364;
+    NoticeListResult notice_list = 365;
+    CrashListResult crash_list = 366;
+    CrashReadResult crash_read = 367;
+    CrashDeleteResult crash_delete = 368;
 
     Problem problem = 100;
     Job job = 101;
@@ -95,7 +285,7 @@ message Problem {
     NOT_ANSWERED = 4;
     // The device is locked.
     LOCKED = 5;
-    // Something else is going on. When it is a job, `job` says which.
+    // Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.
     BUSY = 6;
     // What was asked makes no sense.
     INVALID = 7;
@@ -121,6 +311,20 @@ message Problem {
     FAILED = 17;
     // There is something with that name already.
     EXISTS = 18;
+    // Too many screens are open on the device, one over the other. Go back first, and then ask again.
+    TOO_MANY_OPEN = 21;
+    // There is a card, and the device cannot read it. The person has to take it out or format it.
+    CARD_UNREADABLE = 22;
+    // The folder takes no more names, however much room the card has.
+    FOLDER_FULL = 23;
+    // The card can be read and not be written.
+    CARD_LOCKED = 24;
+    // A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone.
+    IN_THE_WAY = 25;
+    // What is in the file is broken, or it is of another kind than its name says.
+    DAMAGED = 26;
+    // The file says that it is only for reading.
+    PROTECTED = 27;
   }
   enum Retry {
     // Asking again brings the same answer.
@@ -135,6 +339,8 @@ message Problem {
   Retry retry = 2;
   // The job that is in the way.
   uint32 job = 3;
+  // How many kilobytes more it takes, when there is no room and the device knows.
+  uint32 missing_kb = 5;
 }
 
 // Someone who acts on the device from outside.
@@ -198,7 +404,7 @@ message StatusResult {
   string version = 2 [(size) = {bytes: 32}];
   // Nothing that this device does is real.
   bool is_simulated = 3;
-  uint32 battery_percent = 4;
+  uint32 battery_percent = 204;
   bool is_charging = 5;
   // False also while the device is locked, unless the person lets this way work then.
   bool has_card = 6;
@@ -224,16 +430,92 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
-      TagFactsResult tag_facts = 16;
-      TagFactsResult tag_save = 17;
-      TagFactsResult tag_edit = 18;
-      TagContentsResult tag_contents = 19;
-      TagUseResult tag_use = 20;
-      TagCopyResult tag_copy = 21;
-      IbuttonKindsResult ibutton_kinds = 22;
-      IbuttonSearchResult ibutton_search = 23;
-      TagFactsResult nfc_undo = 60;
-      NfcKindsResult nfc_kinds = 61;
+      FileRows file_find = 20;
+      FileRows file_tree = 21;
+      FileCopyResult file_copy = 22;
+      FileMoveResult file_move = 23;
+      FileUnpackResult file_unpack = 24;
+      FileDeleteResult file_delete = 25;
+      FileRows trash_list = 26;
+      TrashRestoreResult trash_restore = 27;
+      TrashEmptyResult trash_empty = 28;
+      LookThemesResult look_themes = 40;
+      LookCheckResult look_check = 41;
+      LookUseResult look_use = 42;
+      AppGetResult app_get = 60;
+      AppInstallResult app_install = 61;
+      AppDeleteResult app_delete = 62;
+      ConnectionForgetResult connection_forget = 82;
+      UpdateListResult update_list = 120;
+      UpdateCheckResult update_check = 121;
+      UpdateInstallResult update_install = 122;
+      UpdateRepairResult update_repair = 123;
+      UpdateLastResult update_last = 124;
+      SettingsSaveResult settings_save = 125;
+      SettingsRestoreResult settings_restore = 126;
+      DeviceRecoveryResult device_recovery = 127;
+      BadusbCheckResult badusb_check = 180;
+      BadusbTypeResult badusb_type = 181;
+      BadusbLayoutsResult badusb_layouts = 182;
+      ComputerConnectResult computer_connect = 220;
+      ComputerPressResult computer_press = 221;
+      ComputerTypeResult computer_type = 222;
+      ComputerPointResult computer_point = 223;
+      ComputerClickResult computer_click = 224;
+      ComputerKeepAwakeResult computer_keep_awake = 225;
+      MeetingPressResult meeting_press = 226;
+      PinsLookResult pins_look = 240;
+      PinsSetResult pins_set = 241;
+      PinsPowerResult pins_power = 242;
+      PinsWatchResult pins_watch = 243;
+      SerialOpenResult serial_open = 244;
+      ChipsFindResult chips_find = 245;
+      ChipsReadResult chips_read = 246;
+      ChipsWriteResult chips_write = 247;
+      SfpReadResult sfp_read = 248;
+      DoorReadResult door_read = 249;
+      ModulesLookResult modules_look = 250;
+      BatteryReadResult battery_read = 268;
+      CardReadResult card_read = 269;
+      CardReleaseResult card_release = 270;
+      CardUseResult card_use = 271;
+      CardMeasureResult card_measure = 272;
+      DeviceResetResult device_reset = 273;
+      DeviceWipeResult device_wipe = 274;
+      TagFactsResult tag_facts = 280;
+      TagFactsResult tag_save = 281;
+      TagFactsResult tag_edit = 282;
+      TagContentsResult tag_contents = 283;
+      TagUseResult tag_use = 284;
+      TagCopyResult tag_copy = 285;
+      IbuttonKindsResult ibutton_kinds = 286;
+      IbuttonSearchResult ibutton_search = 287;
+      SubghzListenResult subghz_listen = 300;
+      SubghzFactsResult subghz_facts = 301;
+      SubghzSaveResult subghz_save = 302;
+      SubghzEditResult subghz_edit = 303;
+      SubghzRecordResult subghz_record = 304;
+      SubghzDecodeResult subghz_decode = 305;
+      SubghzFrequenciesResult subghz_frequencies = 306;
+      RegistersReadResult registers_read = 320;
+      MemoryReadResult memory_read = 321;
+      TasksReadResult tasks_read = 322;
+      LogReadResult log_read = 323;
+      LightSetResult light_set = 324;
+      VibrationSetResult vibration_set = 325;
+      SoundPlayResult sound_play = 326;
+      KeysFollowResult keys_follow = 327;
+      DisplayTestResult display_test = 328;
+      RadioListenResult radio_listen = 329;
+      RadioSendResult radio_send = 330;
+      InfraredTestResult infrared_test = 331;
+      FieldSetResult field_set = 332;
+      UsbLookResult usb_look = 333;
+      UsbSetResult usb_set = 334;
+      CardFollowResult card_follow = 335;
+      AppStartResult app_start = 355;
+      TagFactsResult nfc_undo = 420;
+      NfcKindsResult nfc_kinds = 421;
     }
   }
 
@@ -275,6 +557,33 @@ message Event {
   message CardChanged {
     bool has_card = 1;
   }
+  message AppChanged {
+    string id = 1 [(size) = {bytes: 32}];
+    AppStatusResult.State state = 2;
+  }
+  message NoticeChanged {
+    // The name of its screen, such as "notice.crash".
+    string name = 1 [(size) = {bytes: 32}];
+    bool is_there = 2;
+  }
+  message BatteryChanged {
+    uint32 percent = 1;
+    bool is_charging = 2;
+  }
+  // The favorites, the menu or the arrows are other ones.
+  message HomeChanged {
+    enum List {
+      FAVORITES = 0;
+      MENU = 1;
+      ARROWS = 2;
+    }
+    List list = 1;
+    uint32 revision = 2;
+  }
+  message DolphinChanged {
+    uint32 level = 1;
+    bool is_ready = 2;
+  }
 
   // It only goes up, until the device starts again. A gap is fine: what something newer made useless is left out.
   uint32 number = 1;
@@ -286,6 +595,11 @@ message Event {
     Job job = 5;
     LockChanged lock = 6;
     CardChanged card = 7;
+    AppChanged app = 340;
+    NoticeChanged notice = 341;
+    BatteryChanged battery = 342;
+    HomeChanged home = 343;
+    DolphinChanged dolphin = 344;
   }
 }
 
