@@ -7,11 +7,11 @@ use crate::{
     motion::{curve, eased, part, path, poses},
     picture::{Ink, Picture, Point},
     props::{CRAB, put, put_mirrored},
-    stage::{BED, HOME, Light, SEA, Water, bubble, ground, leaps, leaves, pop, show, splash, under, waves},
+    stage::{BED, HOME, Light, SEA, Water, bubble, ground, leaps, leaves, pop, show, under, waves},
     things::{cloud, sun},
 };
 
-use super::{DARK, Part, Story, at, beak, bump, call, forehead, greeting};
+use super::{DARK, Part, Story, at, below, beak, bump, call, forehead, greeting};
 
 pub const ALL: [Story; 3] = [
     Story {
@@ -62,25 +62,25 @@ fn rain(on: &mut Picture, (x, y): Point, wide: f32, time: f32, [from, to]: [f32;
 
 /// It rains only here, and nowhere else.
 fn rains(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 18.0);
-    let wet = |eye: Eye, x: f32| Dolphin { eye, nod: -8.0, ..at(x, 42.0, 5.0) };
+    let mut water = Water::new(time, 18.0);
+    let wet = |eye: Eye, x: f32| Dolphin { eye, nod: -2.0, ..at(x, 45.5, 7.0) };
     let keys = [
         (1.2, HOME),
-        (1.9, Dolphin { eye: Eye::Up, nod: 6.0, ..HOME }),
-        (3.0, Dolphin { eye: Eye::Up, nod: 6.0, ..HOME }),
+        (1.9, Dolphin { eye: Eye::Up, nod: 12.0, ..HOME }),
+        (3.0, Dolphin { eye: Eye::Up, nod: 12.0, ..HOME }),
         (3.3, wet(Eye::Shut, 73.0)),
         (3.7, wet(Eye::Cross, 73.0)),
         (4.6, wet(Eye::Cross, 73.0)),
         (5.3, wet(Eye::Glad, 40.0)),
-        (6.1, Dolphin { eye: Eye::Up, ..at(40.0, 41.0, 5.0) }),
+        (6.1, Dolphin { eye: Eye::Up, ..at(40.0, 45.0, 7.0) }),
         (6.8, wet(Eye::Cross, 40.0)),
         (7.6, wet(Eye::Glad, 80.0)),
-        (8.5, Dolphin { eye: Eye::Up, ..at(80.0, 41.0, 5.0) }),
+        (8.5, Dolphin { eye: Eye::Up, ..at(80.0, 45.0, 7.0) }),
         (9.0, wet(Eye::Cross, 78.0)),
         // Then it is so.
         (9.8, wet(Eye::Tired, 73.0)),
-        (13.6, Dolphin { eye: Eye::Up, nod: 6.0, ..at(73.0, 42.0, 5.0) }),
-        (14.7, Dolphin { eye: Eye::Shut, nod: -4.0, ..at(73.0, 42.0, 5.0) }),
+        (13.6, Dolphin { eye: Eye::Up, nod: 12.0, ..at(73.0, 45.5, 7.0) }),
+        (14.7, Dolphin { eye: Eye::Shut, nod: 2.0, ..at(73.0, 45.5, 7.0) }),
         (15.1, Dolphin { eye: Eye::Tired, ..HOME }),
         (15.9, HOME),
     ];
@@ -104,9 +104,9 @@ fn rains(on: &mut Picture, time: f32) {
     let size = curve(&[(10.4, 19.0), (12.8, 7.0)], time);
     let place = (x, curve(&[(10.4, 11.0), (12.8, 14.0), (15.4, 15.0), (17.2, 4.0)], time));
     rain(on, place, size, time, [2.8, 12.4]);
-    show(on, dolphin);
+    water.show(on, dolphin);
     // The last drop knows where to go.
-    let nose = beak(at(73.0, 42.0, 5.0));
+    let nose = beak(at(73.0, 45.5, 7.0));
     let last = part(14.2, 14.7, time);
     if last > 0.0 && last < 1.0 {
         let y = 18.0 + (nose.1 - 20.0) * last * last;
@@ -121,7 +121,7 @@ fn rains(on: &mut Picture, time: f32) {
 
 /// Somebody is there, and the sun is as well.
 fn sun_helps(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let x = curve(&[(0.0, -24.0), (0.9, 72.0)], time);
     let size = curve(&[(1.9, 19.0), (3.0, 0.0)], time);
     let up = eased(1.4, 2.3, time) - eased(3.8, 4.7, time);
@@ -137,7 +137,7 @@ fn sun_helps(on: &mut Picture, time: f32) {
         sun(on, (24.0, 66.0 - 48.0 * up), 8.5, time * 0.8);
     }
     rain(on, (x, 11.0), 19.0, time, [0.9, 1.9]);
-    show(on, Dolphin { eye, nod, ..HOME });
+    water.show(on, Dolphin { eye, nod: HOME.nod + nod, ..HOME });
     if size > 3.0 {
         cloud(on, (x, 11.0), size);
     }
@@ -161,7 +161,7 @@ fn flower(on: &mut Picture, (x, y): Point) {
 /// It wants to be left alone, and does not swim: it just sinks. A crab thinks otherwise.
 fn sinks(on: &mut Picture, time: f32) {
     const END: f32 = crate::stage::deep_ends(21.0);
-    let lies = |eye: Eye, nod: f32| Dolphin { eye, nod, bend: 4.0, fin: 8.0, ..at(40.0, 47.0, 0.0) };
+    let lies = |eye: Eye, nod: f32| Dolphin { eye, nod, bend: 4.0, fin: 8.0, ..below(40.0, 47.0, 0.0) };
     let goes = |time: f32| {
         let cross = Dolphin { eye: Eye::Cross, nod: -8.0, ..HOME };
         poses(&[(0.0, HOME), (0.3, cross), (1.6, Dolphin { at: (72.0, 78.0), ..cross })], time)
@@ -174,7 +174,7 @@ fn sinks(on: &mut Picture, time: f32) {
             }
         }
     }
-    under(on, time, 21.0, goes, |on, time| {
+    under(on, time, 21.0, goes, false, |on, time| {
         ground(on, time, &[(122, 12)]);
         let away = Dolphin { at: (0.0, -99.0), ..lies(Eye::Cross, -8.0) };
         let mut keys = vec![
@@ -244,7 +244,7 @@ fn sinks(on: &mut Picture, time: f32) {
 
 /// With its back to the one who was away for so long.
 fn turns_away(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let turn = curve(&[(0.2, 0.0), (1.0, 1.0), (3.4, 1.0), (4.2, 0.0)], time);
     let cos = (turn * std::f32::consts::PI).cos();
     let eye = match time {
@@ -258,7 +258,7 @@ fn turns_away(on: &mut Picture, time: f32) {
     let nod = curve(&[(0.1, 0.0), (0.5, -8.0), (1.5, -8.0), (1.8, 6.0), (2.6, 0.0), (4.4, 0.0)], time);
     // Seen from the front it is still as wide as it is thick.
     let width = cos.abs().max(0.3);
-    show(on, Dolphin { eye, nod, width, faces_left: cos < 0.0, at: (73.0 - 7.0 * turn, 41.0), ..HOME });
+    water.show(on, Dolphin { eye, nod: HOME.nod + nod, width, faces_left: cos < 0.0, at: (HOME.at.0 - 7.0 * turn, HOME.at.1), ..HOME });
     // That was a snort.
     for (one, up) in [5.0, 0.0, 9.0].into_iter().enumerate() {
         let age = time - 1.75 - 0.12 * one as f32;
@@ -278,13 +278,13 @@ fn far_away(on: &mut Picture, from: f32, to: f32, way: f32) {
 
 /// It calls, and what comes back is only itself. Until it is not.
 fn echo(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 18.0);
+    let mut water = Water::new(time, 18.0);
     let calls = |from: f32| {
         [
             (from - 0.4, HOME),
-            (from - 0.15, Dolphin { eye: Eye::Shut, nod: -6.0, ..at(72.0, 43.0, 3.0) }),
-            (from, Dolphin { nod: 6.0, mouth: 16.0, ..at(73.0, 40.0, 7.0) }),
-            (from + 0.6, Dolphin { nod: 6.0, mouth: 16.0, ..at(73.0, 40.0, 7.0) }),
+            (from - 0.15, Dolphin { eye: Eye::Shut, nod: 0.0, ..at(72.0, 46.0, 5.0) }),
+            (from, Dolphin { nod: 12.0, mouth: 16.0, ..at(73.0, 44.0, 9.0) }),
+            (from + 0.6, Dolphin { nod: 12.0, mouth: 16.0, ..at(73.0, 44.0, 9.0) }),
         ]
     };
     let mut keys = calls(1.4).to_vec();
@@ -292,25 +292,25 @@ fn echo(on: &mut Picture, time: f32) {
     keys.extend(calls(5.9));
     keys.extend([
         (7.7, Dolphin { eye: Eye::Open, ..HOME }),
-        (8.6, Dolphin { eye: Eye::Tired, nod: -6.0, ..at(72.0, 43.0, 1.0) }),
-        (9.2, Dolphin { eye: Eye::Shut, nod: -10.0, ..at(72.0, 44.0, -1.0) }),
-        (10.0, Dolphin { eye: Eye::Down, nod: -10.0, ..at(72.0, 44.0, -1.0) }),
-        (11.3, Dolphin { eye: Eye::Down, nod: -10.0, ..at(72.0, 44.0, -1.0) }),
-        (11.6, Dolphin { eye: Eye::Wide, nod: 4.0, ..at(72.0, 40.0, 7.0) }),
-        (12.8, Dolphin { eye: Eye::Glad, nod: 4.0, ..HOME }),
+        (8.6, Dolphin { eye: Eye::Tired, nod: 0.0, ..at(72.0, 46.0, 3.0) }),
+        (9.2, Dolphin { eye: Eye::Shut, nod: -4.0, ..at(72.0, 46.5, 1.0) }),
+        (10.0, Dolphin { eye: Eye::Down, nod: -4.0, ..at(72.0, 46.5, 1.0) }),
+        (11.3, Dolphin { eye: Eye::Down, nod: -4.0, ..at(72.0, 46.5, 1.0) }),
+        (11.6, Dolphin { eye: Eye::Wide, nod: 10.0, ..at(72.0, 44.0, 9.0) }),
+        (12.8, Dolphin { eye: Eye::Glad, nod: 10.0, ..HOME }),
         (16.6, Dolphin { eye: Eye::Glad, ..HOME }),
         (17.0, HOME),
     ]);
     let dolphin = poses(&keys, time);
     let fin = if (14.0..15.6).contains(&time) { greeting(time) } else { dolphin.fin };
-    let voice = forehead(at(73.0, 40.0, 7.0));
+    let voice = forehead(at(73.0, 44.0, 9.0));
     // The other one is far away, and is behind.
     far_away(on, 100.0, 122.0, part(12.6, 13.6, time));
     far_away(on, 122.0 - 8.0, 134.0, part(14.4, 15.4, time));
     for (x, from) in [(104.0, 12.8), (119.0, 13.4), (118.0, 14.6)] {
-        splash(on, x, SEA, time - from, 0.4, DARK);
+        water.splash(on, x, time - from, 0.4, DARK);
     }
-    show(on, Dolphin { fin, ..dolphin });
+    water.show(on, Dolphin { fin, ..dolphin });
     waves(on, voice, 14.0, 32.0, &call(time, 1.4, 3), DARK);
     waves(on, voice, 14.0, 32.0, &call(time, 5.9, 3), DARK);
     // What comes back is less than what it sent.
@@ -326,11 +326,11 @@ fn echo(on: &mut Picture, time: f32) {
 
 /// Now there is somebody.
 fn is_answered(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let keys = [
         (0.1, HOME),
-        (0.3, Dolphin { eye: Eye::Shut, nod: -6.0, ..at(72.0, 43.0, 3.0) }),
-        (0.5, Dolphin { nod: 6.0, mouth: 16.0, ..at(73.0, 40.0, 7.0) }),
+        (0.3, Dolphin { eye: Eye::Shut, nod: 0.0, ..at(72.0, 46.0, 5.0) }),
+        (0.5, Dolphin { nod: 12.0, mouth: 16.0, ..at(73.0, 44.0, 9.0) }),
         (1.3, Dolphin { eye: Eye::Wide, ..HOME }),
         (2.1, Dolphin { eye: Eye::Glad, ..HOME }),
         (4.3, HOME),
@@ -339,10 +339,10 @@ fn is_answered(on: &mut Picture, time: f32) {
     let hops =
         path(&[(3.0, (0.0, 0.0)), (3.3, (0.0, 5.0)), (3.6, (0.0, 0.0)), (3.9, (0.0, 5.0)), (4.2, (0.0, 0.0))], time);
     far_away(on, 100.0, 122.0, part(2.2, 3.2, time));
-    splash(on, 104.0, SEA, time - 2.4, 0.4, DARK);
-    splash(on, 119.0, SEA, time - 3.0, 0.4, DARK);
-    show(on, Dolphin { at: (dolphin.at.0, dolphin.at.1 - hops.1), ..dolphin });
-    waves(on, forehead(at(73.0, 40.0, 7.0)), 14.0, 32.0, &call(time, 0.5, 3), DARK);
+    water.splash(on, 104.0, time - 2.4, 0.4, DARK);
+    water.splash(on, 119.0, time - 3.0, 0.4, DARK);
+    water.show(on, Dolphin { at: (dolphin.at.0, dolphin.at.1 - hops.1), ..dolphin });
+    waves(on, forehead(at(73.0, 44.0, 9.0)), 14.0, 32.0, &call(time, 0.5, 3), DARK);
     waves(on, (134.0, 34.0), 176.0, 34.0, &call(time, 1.2, 3), DARK);
     water.draw(on, Light::Day);
 }

@@ -9,14 +9,16 @@
 //! drawn.
 
 mod moves;
-mod sea;
 mod things;
 
 use core::cell::Cell;
 
 use oxiflipper_design::{
     Area, Canvas, Ink, Key, LINE, Moment, Motion,
-    dolphin::{Dolphin, Eye, sine},
+    dolphin::{
+        Dolphin, Eye, sine,
+        water::{Sea, Splash, Wading, nearest, turns},
+    },
 };
 use oxiflipper_packs::Tail;
 
@@ -27,7 +29,6 @@ use moves::{
     BLOWS, COMES_UP, DIPS, DIVES, DOZES, FOLLOWS, LOOKS_AROUND, Move, PUSHES, Pose, REJOICES, SLAPS, STRETCHES, SWIMS,
     TURNS, WAKES, WORRIES, looks, quick, soft,
 };
-use sea::{Sea, Splash, nearest, turns};
 
 /// What it does next. After that it lives on by itself.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -95,10 +96,13 @@ struct Seen {
 }
 
 const SIZE: f32 = 48.0;
-/// Its heading as it floats, in degrees.
-const FLOATS_UP: f32 = 5.0;
-/// The surface is this far under the middle of its body.
-const FLOATS: i32 = 7;
+/// How it lies in the water, in degrees: its heading, how it is bent, and how it holds its head.
+const FLOATS_UP: f32 = 7.0;
+const FLOATS_BENT: f32 = 20.0;
+const FLOATS_NOD: f32 = 6.0;
+/// The surface is this far under the middle of its body. So one sees its back, its fin, its eye and its beak, and not its
+/// belly nor its tail.
+const FLOATS: i32 = 1;
 /// From the middle to its tail, to its beak and to the top of its fin.
 const BEHIND: i32 = 38;
 const AHEAD: i32 = 20;
@@ -157,14 +161,14 @@ impl Ours {
         for splash in &mut score.splashes[1..] {
             splash.x += nearest(layout.x) as i16;
         }
-        let sea = Sea { row: nearest(row), clock: score.clock, splashes: &score.splashes };
-        let sea = if is_still { Sea { splashes: &[], ..sea } } else { sea };
+        let sea = Sea::new(nearest(row), score.clock, if is_still { &[] } else { &score.splashes });
         let mut dolphin = score.dolphin(is_still);
         let (ahead, up) = dolphin.at;
         // Under the water and in the air the swell does nothing to it.
         let floats = (1.0 - up.abs() / 14.0).max(0.0);
         let x = layout.x + ahead * layout.reach;
-        dolphin.heading += sea.slope(x) * floats;
+        // To get its head up it lets its tail down.
+        dolphin.heading += sea.slope(x) * floats + 1.4 * up.clamp(0.0, 8.0) * floats;
         dolphin.at = (x, row - FLOATS as f32 - up + sea.sinks(x) * floats);
         if let Some(from) = from {
             // The first picture after the key has some of it already, and its eye all of it.
@@ -181,9 +185,11 @@ impl Ours {
         if says.is_none() {
             world.hour.draw(canvas, sky, score.clock);
         }
+        let mut beside = None;
         if world.is_charging && says.is_none() && !canvas.is_portrait() {
-            let y = sea.row - 8 + nearest(sea.sinks(114.0));
+            let y = sea.row - 7 + nearest(sea.sinks(114.0));
             things::put(canvas, &things::BUOY, 108, y);
+            beside = Some(Wading::floats(114.0, 6.0));
         }
         if world.is_charging {
             things::steam(canvas, sea.row, &layout.warm, score.clock);
@@ -195,14 +201,21 @@ impl Ours {
         }
         dolphin.draw(canvas);
         sea.draw_drops(canvas);
+        if let Some(part) = score.flies {
+            drips(canvas, &sea, &layout, part, dolphin);
+        }
         let thing = says.and_then(|says| says.thing).map(|thing| thing.drawing(score.clock));
         if let Some(thing) = thing.filter(|_| !canvas.is_portrait()) {
             let left = nearest(layout.x) + AHEAD;
             let x = left + (canvas.width() - left - thing.width()) / 2 + nearest(score.pushed);
-            let sinks = sea.sinks((x + thing.width() / 2) as f32) + (1.0 - score.thing) * (thing.height() + 4) as f32;
-            things::put(canvas, thing, x, sea.row - thing.height() + 4 + nearest(sinks));
+            let half = (thing.width() / 2) as f32;
+            let middle = x as f32 + half;
+            let sinks = sea.sinks(middle) + (1.0 - score.thing) * (thing.height() + 4) as f32;
+            things::put(canvas, thing, x, sea.row - thing.height() + 5 + nearest(sinks));
+            beside = (score.thing > 0.4).then_some(Wading::floats(middle, half));
         }
-        sea.draw(canvas);
+        let surface = row + 1.0 + sea.sinks(dolphin.at.0);
+        Sea { wading: &[dolphin.wades(surface), beside], ..sea }.draw(canvas);
         if let Some(thing) = thing.filter(|_| canvas.is_portrait()) {
             // It comes from the deep, and sinks there when that is over.
             let (y, deep) = (sea.row + 13, canvas.height() - sea.row - 13);
@@ -326,7 +339,9 @@ impl Ours {
                     score.add(&COMES_UP, lives.saturating_sub(up));
                 }
                 score.hit(lives, dives + 130, -24, 3);
-                score.hit(lives, lands - 130, 20, 3);
+                // Its head goes in first, and its tail last.
+                score.hit(lives, lands - 280, 14, 2);
+                score.hit(lives, lands - 90, 21, 3);
                 score.sparkles = does == Does::Celebrates && lives > up + 400;
                 busy = up + COMES_UP.long;
             }
@@ -411,9 +426,10 @@ enum Wonder {
 
 /// How it floats when nothing goes on.
 fn rests(world: World) -> Pose {
-    let mut dolphin = Dolphin { heading: FLOATS_UP, ..Dolphin::new(0.0, 0.0, SIZE) };
+    let mut dolphin =
+        Dolphin { heading: FLOATS_UP, bend: FLOATS_BENT, nod: FLOATS_NOD, ..Dolphin::new(0.0, 0.0, SIZE) };
     if world.is_weary {
-        (dolphin.at.1, dolphin.nod, dolphin.tail, dolphin.fin) = (-2.5, -7.0, -12.0, 25.0);
+        (dolphin.at.1, dolphin.nod, dolphin.tail, dolphin.fin) = (-1.5, -3.0, -12.0, 25.0);
         dolphin.eye.lid = 0.4;
     } else if world.hour == Hour::Night {
         dolphin.eye.lid = 0.2;
@@ -532,7 +548,17 @@ impl Score {
         }
         let round = |each: u32| sine(turns(self.clock, each));
         // Its breath lifts it, and more when it sleeps.
-        dolphin.at.1 += if self.is_asleep { 1.3 * round(4_800) } else { 0.6 * round(3_800) } + hop * round(1_040).abs();
+        dolphin.at.1 += hop * round(1_040).abs();
+        if self.is_asleep {
+            dolphin.at.1 += 1.3 * round(4_800);
+        } else {
+            // It rolls as it swims: its head comes up, its back follows, then its fin, and it sinks a little.
+            let rolls = |late: f32| sine(turns(self.clock, 3_400) - late);
+            dolphin.at.1 += 1.5 * rolls(0.25);
+            dolphin.heading += 3.5 * rolls(0.0);
+            dolphin.nod += 2.5 * rolls(-0.08);
+            dolphin.tail -= 2.0 * rolls(0.1);
+        }
         dolphin.tail += 4.0 * round(2_900) + beat * round(560);
         dolphin.heading -= 0.12 * beat * round(560);
         dolphin.fin += 5.0 * round(3_800) + wave * round(440);
@@ -583,7 +609,7 @@ impl Layout {
             return Self { x: middle, row, reach: 0.25, warm: [4, 24, 62] };
         }
         let aside = (BEHIND + 1) as f32;
-        let row = (height - 14) as f32 + 2.0 * said;
+        let row = (height - 18) as f32 + 2.0 * said;
         Self { x: middle + (aside - middle) * said, row, reach: 1.0 - 0.6 * said, warm: [10, 24, 100] }
     }
 
@@ -613,6 +639,20 @@ fn flight(layout: &Layout, part: f32, dolphin: Dolphin) -> Dolphin {
     let heading = 66.0 - 132.0 * part;
     let tail = 20.0 * sine(part * 1.5 + 0.25);
     Dolphin { at, heading, bend: 48.0, tail, nod: 0.0, fin: 25.0, width: 1.0, eye: Eye::GLAD, ..dolphin }
+}
+
+/// Drops fall from its belly and its tail while it is over the water, and stay behind.
+fn drips(canvas: &mut Canvas<'_>, sea: &Sea<'_>, layout: &Layout, part: f32, dolphin: Dolphin) {
+    const LAST: f32 = 320.0;
+    for drop in 0..9 {
+        let left = 0.2 + 0.075 * drop as f32;
+        let ago = (part - left) * FLIES as f32;
+        if (0.0..LAST).contains(&ago) {
+            let (x, y) = flight(layout, left, dolphin).at;
+            let (behind, under) = [(26.0, 4.0), (9.0, 9.0), (-6.0, 7.0)][drop % 3];
+            sea.draw_drop(canvas, (x - behind, y + under), ago);
+        }
+    }
 }
 
 /// A small one leaps over the large one.

@@ -4,8 +4,10 @@
 //! side of that line, and fins that are fixed to it. A pose bends the line, and all else follows. Its curves are those of the
 //! one in the firmware. What only the stories need is here: a beak that opens, more eyes, and a light line around it.
 
-use oxiflipper_design::dolphin::curves::{
-    BACK, BACK_FIN, BELLY, CHEST, CHEST_FIN, Curve, EYE, LIGHT, SIDE, TAIL_FIN, along, part,
+use oxiflipper_design::dolphin::{
+    Dolphin as Puppet,
+    curves::{BACK, BACK_FIN, BELLY, CHEST, CHEST_FIN, Curve, EYE, LIGHT, SIDE, TAIL_FIN, along, part},
+    water::Wading,
 };
 
 use crate::picture::{Ink, Picture, Point, is_inside};
@@ -149,6 +151,15 @@ impl Line {
             (x - back * cos - up * sin, y + back * sin - up * cos)
         };
         points.iter().map(place).collect()
+    }
+}
+
+impl Dolphin {
+    /// How it goes through the water when the surface is at this row.
+    pub fn wades(&self, surface: f32) -> Option<Wading> {
+        let Self { at: (x, y), size, heading, bend, tail, nod, fin, width, .. } = *self;
+        let width = if self.faces_left { -width } else { width };
+        Puppet { heading, bend, tail, nod, fin, width, ..Puppet::new(x, y, size) }.wades(surface)
     }
 }
 

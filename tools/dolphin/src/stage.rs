@@ -4,7 +4,15 @@
 //! at the same place in the same water. So one goes over into the next, and none of them begins with a jump. From there a
 //! story goes down to the bottom of the sea, or into the night, and comes back.
 
-use std::f32::consts::{FRAC_PI_4, TAU};
+use std::f32::consts::FRAC_PI_4;
+
+use oxiflipper_design::{
+    Canvas, Frame, Ink as Dot, Moment, Turn,
+    dolphin::{
+        sine,
+        water::{Large, Mark, Sea, Splash, Tide, Wading},
+    },
+};
 
 use crate::{
     dolphin::{Dolphin, Eye},
@@ -13,10 +21,11 @@ use crate::{
     theme::{HEIGHT, WIDTH},
 };
 
-/// As `Ours::Rests` in crates/animations is drawn on its side: the first picture of each story.
-pub const HOME: Dolphin = Dolphin { heading: 5.0, ..Dolphin::new(73.0, 41.0, 48.0) };
+/// As `Ours::Rests` in crates/animations is drawn on its side: the first picture of each story, once it is in the
+/// [`Water`]. That covers its belly and its tail.
+pub const HOME: Dolphin = Dolphin { heading: 7.0, bend: 20.0, nod: 6.0, ..Dolphin::new(73.0, 45.0, 48.0) };
 /// The row of the surface, there too.
-pub const SEA: i32 = 50;
+pub const SEA: i32 = 46;
 /// The row of the ground when one sees it.
 pub const BED: i32 = 57;
 
@@ -44,79 +53,205 @@ impl Light {
     }
 }
 
-/// The surface of the water.
-#[derive(Clone, Copy, Debug)]
+/// The sea of the firmware, for as long as a story takes: all of it is at the end as it was at the beginning. Whoever is in
+/// it is drawn with [`show`](Self::show), and the water last, around all of them.
+#[derive(Clone, Copy)]
 pub struct Water {
     pub row: i32,
-    /// How much of the story is over.
-    part: f32,
-    /// From 0 to [`TIDES`], where all of it is as it was at 0.
-    tide: i32,
-    /// A wave that is larger than the others: its middle, how high it is, and how far it goes to each side.
-    swell: (f32, f32, f32),
+    /// In seconds: how much of the story is over, and all of it.
+    time: f32,
+    seconds: f32,
+    tide: Tide,
+    large: Large,
+    wading: [Option<Wading>; 4],
+    splashes: [Splash; 8],
 }
 
-/// The same waves as in the firmware: see `water` in crates/animations.
-const WAVES: [i32; 12] = [0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1];
-const TIDES: i32 = 24;
+/// How long one roll of a dolphin that swims takes, as in the firmware, in milliseconds.
+const ROLLS: u32 = 3_400;
+/// What the clock of the water says as a story begins, in milliseconds. So there is a time before that.
+const NOON: f32 = 100_000.0;
 
 impl Water {
-    pub fn new(part: f32) -> Self {
-        Self { row: SEA, part, tide: (part * TIDES as f32) as i32 % TIDES, swell: (0.0, 0.0, 1.0) }
+    pub fn new(time: f32, seconds: f32) -> Self {
+        let mut water = Self {
+            row: SEA,
+            time,
+            seconds,
+            tide: Tide::default(),
+            large: Large::NONE,
+            wading: [None; 4],
+            splashes: [Splash::NONE; 8],
+        };
+        let small = Tide::WAVES * WAVE;
+        water.tide = Tide {
+            swell: water.turns(Tide::SWELL).fract(),
+            across: water.turns(Tide::ACROSS).fract(),
+            wakes: water.turns(Tide::WAKES).fract(),
+            waves: (water.turns(small) * WAVE as f32) as i32,
+            marks: Mark::ALL.map(|mark| {
+                let each = Tide::WAVES * (mark.slower * mark.apart) as u32;
+                (water.turns(each) * mark.apart as f32) as i32
+            }),
+        };
+        water
+    }
+
+    /// How often something that takes so many milliseconds went by. In all of the story that is a whole number.
+    fn turns(&self, each: u32) -> f32 {
+        (self.seconds * 1000.0 / each as f32).round() * self.time / self.seconds
+    }
+
+    /// The water runs along under whoever is at the same place, so many times the length of the small waves.
+    pub const fn runs(self, times: f32) -> Self {
+        let waves = self.tide.waves + (times * WAVE as f32) as i32;
+        Self { tide: Tide { waves, ..self.tide }, ..self }
     }
 
     pub const fn with_swell(self, middle: f32, high: f32, wide: f32) -> Self {
-        Self { swell: (middle, high, wide), ..self }
+        Self { large: Large { middle, high, wide }, ..self }
+    }
+
+    fn sea(&self) -> Sea<'_> {
+        let clock = (NOON + self.time * 1000.0) as u32;
+        Sea { tide: self.tide, large: self.large, wading: &self.wading, ..Sea::new(self.row, clock, &self.splashes) }
     }
 
     /// How much higher a large wave makes it here.
     pub fn lift(&self, x: f32) -> f32 {
-        let (middle, high, wide) = self.swell;
-        let far = ((x - middle) / wide).clamp(-1.0, 1.0);
-        high * (1.0 - far * far).powi(2)
+        self.large.lifts(x)
     }
 
     /// The row of the surface here.
     pub fn surface(&self, x: i32) -> i32 {
-        let wave = WAVES[(x + self.tide).rem_euclid(WAVES.len() as i32) as usize];
-        self.row + wave - self.lift(x as f32).round() as i32
+        self.sea().surface(x)
     }
 
     /// The row on which something floats here. It goes up and down with the waves, and does not follow each of them.
     pub fn float(&self, x: f32) -> f32 {
-        let bob = (x * TAU / 24.0 + self.part * 6.0 * TAU).sin();
-        self.row as f32 + 1.0 + bob - self.lift(x)
+        self.row as f32 + 1.0 + self.sea().sinks(x)
+    }
+
+    /// The same for something that goes so far to each side of its middle, and the water goes around it.
+    pub fn holds(&mut self, x: f32, half: f32) -> f32 {
+        self.parts(Some(Wading::floats(x, half)));
+        self.float(x)
+    }
+
+    fn parts(&mut self, body: Option<Wading>) {
+        if let Some(place) = self.wading.iter_mut().find(|place| place.is_none()) {
+            *place = body;
+        }
+    }
+
+    /// How the water has one that swims in it. It goes up and down with the waves and leans with them, and rolls as it goes:
+    /// its head comes up, its back follows, and it sinks a little. Whoever is in the air or deep down does nothing of that.
+    pub fn carries(&self, dolphin: Dolphin) -> Dolphin {
+        let (x, y) = dolphin.at;
+        let sea = self.sea();
+        let up = HOME.at.1 - SEA as f32 + self.row as f32 - self.large.lifts(x) - y;
+        let floats = (1.0 - up.abs() / 14.0).max(0.0);
+        let rolls = |late: f32| sine(self.turns(ROLLS) - late);
+        let calm = Sea { large: Large::NONE, ..sea };
+        let way = if dolphin.faces_left { -1.0 } else { 1.0 };
+        let leans = way * calm.slope(x) + 3.5 * rolls(0.0) + 1.4 * up.clamp(0.0, 8.0);
+        Dolphin {
+            at: (x, y + (calm.sinks(x) - 1.5 * rolls(0.25)) * floats),
+            heading: dolphin.heading + leans * floats,
+            nod: dolphin.nod + 2.5 * rolls(-0.08) * floats,
+            tail: dolphin.tail - 2.0 * rolls(0.1) * floats,
+            ..dolphin
+        }
+        .settles()
+    }
+
+    /// Draws one that swims, as the water has it, and lets the water go around it. Gives how it is.
+    pub fn show(&mut self, on: &mut Picture, dolphin: Dolphin) -> Dolphin {
+        let dolphin = self.carries(dolphin);
+        self.parts(dolphin.wades(self.float(dolphin.at.0)));
+        show(on, dolphin);
+        dolphin
+    }
+
+    /// Something goes through the surface here, or did so many seconds ago: drops fly up, and rings go out from there.
+    pub fn splash(&mut self, on: &mut Picture, x: f32, age: f32, force: f32, ink: Ink) {
+        splash(on, x, self.row, age, force, ink);
+        if age < 0.0 {
+            return;
+        }
+        let at = (NOON + (self.time - age) * 1000.0) as u32;
+        let strength = (2.4 * force).round().clamp(1.0, 3.0) as u8;
+        let splash = Splash { at, x: x.round() as i16, over: 0, strength };
+        if splash.is_on(self.sea().clock)
+            && let Some(place) = self.splashes.iter_mut().find(|splash| splash.strength == 0)
+        {
+            *place = splash;
+        }
     }
 
     /// What is under the surface is not seen from here.
     pub fn draw(&self, on: &mut Picture, light: Light) {
-        for x in 0..on.width {
-            let row = self.surface(x);
-            on.fill(x, row, 1, on.height - row, light.sky());
+        let turn = if on.width > on.height { Turn::Landscape } else { Turn::Portrait };
+        let mut frame = Frame::new();
+        let mut canvas = Canvas::new(&mut frame, turn, Moment::default());
+        // By night the sea is drawn with light, so all of it goes round twice.
+        let is_line = |is_dark: bool| is_dark == (light.ink() == Ink::Dark);
+        for (x, y) in on.places().filter(|(x, y)| is_line(on.is_dark(*x, *y))) {
+            canvas.dot(x, y, Dot::Dark);
         }
-        self.line(on, light);
+        self.sea().draw(&mut canvas);
+        for (x, y) in on.places() {
+            on.dot(x, y, if canvas.is_dark(x, y) { light.ink() } else { light.sky() });
+        }
     }
 
-    fn line(&self, on: &mut Picture, light: Light) {
-        for x in 0..on.width {
-            let (row, before) = (self.surface(x), self.surface(x - 1));
-            // A steep wave has no gaps in it.
-            let (top, bottom) = (row.min(before + 1), row.max(before - 1));
-            on.fill(x, top, 1, bottom - top + 1, light.ink());
-            let depth = self.row - (self.lift(x as f32) * 0.7).round() as i32;
-            for (under, most, apart, turns) in [(5, 5, 14, 2), (8, 3, 22, 1)] {
-                let shift = self.tide * apart * turns / TIDES;
-                if (x + shift + 3 * under).rem_euclid(apart) < most {
-                    on.dot(x, depth + under, light.ink());
-                }
-            }
+    /// Only its lines, over what is there.
+    fn line(&self, on: &mut Picture) {
+        let mut sea = Picture::new(on.width, on.height);
+        self.draw(&mut sea, Light::Day);
+        for (x, y) in on.places().filter(|(x, y)| sea.is_dark(*x, *y)) {
+            on.dot(x, y, Ink::Dark);
         }
+    }
+
+    /// The drops of [`dives`] and [`comes_up`].
+    pub fn dive_splash(&mut self, on: &mut Picture, time: f32, light: Light) {
+        self.splash(on, 103.0, time - 0.9, 0.8, light.ink());
+        self.splash(on, 93.0, time - 1.3, 0.6, light.ink());
+    }
+
+    pub fn rise_splash(&mut self, on: &mut Picture, time: f32, light: Light) {
+        self.splash(on, 82.0, time - 0.3, 0.8, light.ink());
+        self.splash(on, 66.0, time - 0.75, 0.5, light.ink());
     }
 }
 
+/// How many dots a small wave is long.
+const WAVE: u32 = 12;
+
+/// As it is, wherever that is: in the deep, or in the air.
 pub fn show(on: &mut Picture, dolphin: Dolphin) {
     if (-60.0..130.0).contains(&dolphin.at.1) {
         dolphin.settles().draw(on);
+    }
+}
+
+/// What runs off somebody who leaps: drops that stay behind, under its belly and its tail. `flight` is where it is at each
+/// part of its way, which takes so many seconds.
+pub fn drips(on: &mut Picture, flight: impl Fn(f32) -> Dolphin, part: f32, seconds: f32, ink: Ink) {
+    for drop in 0..9 {
+        let left = 0.2 + 0.075 * drop as f32;
+        let age = (part - left) * seconds;
+        if !(0.0..0.32).contains(&age) || part >= 1.0 {
+            continue;
+        }
+        let from = flight(left);
+        let (behind, under) = [(0.54, 0.08), (0.19, 0.19), (-0.12, 0.15)][drop % 3];
+        let way = if from.faces_left { -1.0 } else { 1.0 };
+        let (x, y) = (from.at.0 - way * behind * from.size, from.at.1 + under * from.size);
+        if y < SEA as f32 {
+            on.fill(x.round() as i32, (y + 95.0 * age * age).round() as i32, 1, if age > 0.12 { 2 } else { 1 }, ink);
+        }
     }
 }
 
@@ -134,7 +269,9 @@ pub fn leaps(size: f32, from: f32, to: f32, height: f32, part: f32) -> Dolphin {
 pub fn rises(dolphin: Dolphin, water: &Water) -> Dolphin {
     let (x, y) = dolphin.at;
     let slope = (water.lift(x + 6.0) - water.lift(x - 6.0)) / 12.0;
-    Dolphin { at: (x, y - water.lift(x)), heading: dolphin.heading + slope.atan().to_degrees(), ..dolphin }
+    // On the crest of it both ends would hang in the air, so it lies deeper there.
+    let sinks = 0.8 * (water.lift(x) - (water.lift(x - 16.0) + water.lift(x + 16.0)) / 2.0).max(0.0);
+    Dolphin { at: (x, y - water.lift(x) + sinks), heading: dolphin.heading + slope.atan().to_degrees(), ..dolphin }
 }
 
 /// How long it takes to get under water, and from there until the ground is in its place.
@@ -149,14 +286,15 @@ const WAY: f32 = 84.0;
 
 /// Head first, and its tail last.
 pub fn dives(time: f32) -> Dolphin {
+    const DOWN: Dolphin = Dolphin { nod: 0.0, fin: 20.0, ..HOME };
     let keys = [
         (0.0, HOME),
-        (0.3, Dolphin { at: (71.0, 43.0), heading: 9.0, tail: -14.0, ..HOME }),
-        (0.6, Dolphin { at: (77.0, 36.0), heading: 6.0, bend: 34.0, tail: 10.0, fin: 24.0, ..HOME }),
-        (0.95, Dolphin { at: (89.0, 41.0), heading: -34.0, bend: 56.0, fin: 20.0, ..HOME }),
-        (1.2, Dolphin { at: (97.0, 56.0), heading: -58.0, bend: 44.0, fin: 20.0, ..HOME }),
-        (1.45, Dolphin { at: (101.0, 80.0), heading: -72.0, bend: 14.0, fin: 20.0, ..HOME }),
-        (DIVES, Dolphin { at: (102.0, 100.0), heading: -74.0, bend: 14.0, ..HOME }),
+        (0.3, Dolphin { at: (71.0, 46.0), heading: 11.0, tail: -14.0, ..HOME }),
+        (0.6, Dolphin { at: (77.0, 40.0), heading: 6.0, bend: 36.0, tail: 10.0, fin: 24.0, ..HOME }),
+        (0.95, Dolphin { at: (88.0, 43.0), heading: -34.0, bend: 56.0, tail: 16.0, ..DOWN }),
+        (1.2, Dolphin { at: (96.0, 55.0), heading: -58.0, bend: 44.0, tail: 10.0, ..DOWN }),
+        (1.45, Dolphin { at: (101.0, 79.0), heading: -72.0, bend: 14.0, ..DOWN }),
+        (DIVES, Dolphin { at: (102.0, 99.0), heading: -74.0, bend: 14.0, ..DOWN }),
     ];
     poses(&keys, time)
 }
@@ -164,53 +302,44 @@ pub fn dives(time: f32) -> Dolphin {
 /// Its beak first, a little too high, and then home.
 pub fn comes_up(time: f32) -> Dolphin {
     let keys = [
-        (0.0, Dolphin { at: (58.0, 88.0), heading: 44.0, ..HOME }),
-        (0.4, Dolphin { at: (67.0, 50.0), heading: 34.0, bend: 24.0, ..HOME }),
-        (0.65, Dolphin { at: (72.0, 37.0), heading: 14.0, bend: 24.0, ..HOME }),
-        (0.95, Dolphin { at: (73.0, 43.0), heading: 1.0, tail: 6.0, ..HOME }),
+        (0.0, Dolphin { at: (58.0, 86.0), heading: 44.0, nod: 0.0, ..HOME }),
+        (0.4, Dolphin { at: (67.0, 51.0), heading: 34.0, bend: 24.0, nod: 0.0, ..HOME }),
+        (0.65, Dolphin { at: (72.0, 40.0), heading: 16.0, bend: 24.0, ..HOME }),
+        (0.95, Dolphin { at: (73.0, 47.0), heading: 3.0, tail: 6.0, ..HOME }),
         (COMES_UP, HOME),
     ];
     poses(&keys, time)
 }
 
-/// The drops of both.
-pub fn dive_splash(on: &mut Picture, time: f32, light: Light) {
-    splash(on, 103.0, SEA, time - 0.95, 0.8, light.ink());
-    splash(on, 93.0, SEA, time - 1.35, 0.6, light.ink());
-}
-
-pub fn rise_splash(on: &mut Picture, time: f32, light: Light) {
-    splash(on, 82.0, SEA, time - 0.3, 0.8, light.ink());
-    splash(on, 66.0, SEA, time - 0.75, 0.5, light.ink());
-}
-
 /// A story at the bottom of the sea. `scene` draws all that is there, by the time since one left the surface. The dolphin
 /// comes in with [`arrives`], and leaves at [`deep_ends`].
 pub fn deep(on: &mut Picture, time: f32, seconds: f32, scene: impl FnOnce(&mut Picture, f32)) {
-    if time < BEGINS + DIVES {
-        dive_splash(on, time - BEGINS, Light::Day);
-    }
-    under(on, time, seconds, dives, scene);
+    under(on, time, seconds, dives, true, scene);
 }
 
 /// The same for one that has a way of its own to get there. `goes` begins at home, and is under water after 1.6 seconds.
+/// One that is quick has drops fly.
 pub fn under(
     on: &mut Picture,
     time: f32,
     seconds: f32,
     goes: impl FnOnce(f32) -> Dolphin,
+    is_quick: bool,
     scene: impl FnOnce(&mut Picture, f32),
 ) {
-    let water = Water::new(time / seconds);
+    let mut water = Water::new(time, seconds);
     let (down, up) = (BEGINS + DIVES, seconds - BEGINS - COMES_UP);
     if time < down {
-        show(on, goes(time - BEGINS));
+        if is_quick {
+            water.dive_splash(on, time - BEGINS, Light::Day);
+        }
+        water.show(on, goes(time - BEGINS));
         return water.draw(on, Light::Day);
     }
     if time >= up {
         let time = time - up;
-        rise_splash(on, time, Light::Day);
-        show(on, comes_up(time));
+        water.rise_splash(on, time, Light::Day);
+        water.show(on, comes_up(time));
         return water.draw(on, Light::Day);
     }
     let gone = eased(down, down + PANS, time).min(1.0 - eased(up - PANS, up, time));
@@ -224,7 +353,7 @@ pub fn under(
         for (x, y) in [(17, 34), (47, 12), (62, 46), (81, 24), (113, 40), (33, 60), (99, 66)] {
             on.fill(x, y - WAY as i32 + 40 + far, 1, long, Ink::Dark);
         }
-        Water { row: SEA + far - WAY as i32, ..water }.line(on, Light::Day);
+        Water { row: SEA + far - WAY as i32, ..water }.line(on);
     }
 }
 

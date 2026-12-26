@@ -6,10 +6,7 @@ use crate::{
     dolphin::{Dolphin, Eye},
     motion::{curve, eased, part, path, poses},
     picture::{Ink, Picture, Point},
-    stage::{
-        HOME, Light, SEA, Water, bubble, comes_up, dive_splash, dives, leaps, night, rise_splash, show, sky, snores,
-        splash,
-    },
+    stage::{HOME, Light, SEA, Water, bubble, comes_up, dives, drips, leaps, night, sky, snores},
     things::{burst, crescent, lighthouse},
 };
 
@@ -80,14 +77,14 @@ fn shooting_star(on: &mut Picture, from: Point, to: Point, age: f32) {
 
 /// It tries to stay awake.
 fn sleeps(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 20.0);
-    let rests = |eye: Eye| Dolphin { eye, nod: -8.0, bend: 20.0, fin: 26.0, ..at(73.0, 43.0, 3.0) };
+    let water = Water::new(time, 20.0);
+    let rests = |eye: Eye| Dolphin { eye, nod: -2.0, bend: 20.0, fin: 26.0, ..at(73.0, 46.0, 5.0) };
     let keys = [
         (0.8, HOME),
         (1.3, Dolphin { eye: Eye::Tired, ..HOME }),
-        (2.0, Dolphin { eye: Eye::Shut, nod: -8.0, ..at(73.0, 42.0, 3.0) }),
-        (2.3, Dolphin { eye: Eye::Open, nod: 4.0, ..HOME }),
-        (3.1, Dolphin { eye: Eye::Tired, nod: 2.0, ..HOME }),
+        (2.0, Dolphin { eye: Eye::Shut, nod: -2.0, ..at(73.0, 45.5, 5.0) }),
+        (2.3, Dolphin { eye: Eye::Open, nod: 10.0, ..HOME }),
+        (3.1, Dolphin { eye: Eye::Tired, nod: 8.0, ..HOME }),
         (4.0, rests(Eye::Shut)),
         (9.6, rests(Eye::Shut)),
         (9.9, rests(Eye::Up)),
@@ -96,9 +93,9 @@ fn sleeps(on: &mut Picture, time: f32) {
         (16.4, rests(Eye::Shut)),
         (16.7, rests(Eye::Tired)),
         // It stretches, and yawns.
-        (17.0, Dolphin { eye: Eye::Shut, nod: 4.0, bend: 4.0, ..at(73.0, 42.0, 7.0) }),
-        (17.5, Dolphin { eye: Eye::Shut, nod: 8.0, bend: -4.0, tail: -14.0, mouth: 26.0, ..at(72.0, 40.0, 11.0) }),
-        (17.9, Dolphin { eye: Eye::Shut, nod: 8.0, bend: -4.0, tail: -14.0, mouth: 26.0, ..at(72.0, 40.0, 11.0) }),
+        (17.0, Dolphin { eye: Eye::Shut, nod: 10.0, bend: 4.0, ..at(73.0, 45.5, 9.0) }),
+        (17.5, Dolphin { eye: Eye::Shut, nod: 14.0, bend: -4.0, tail: -14.0, mouth: 26.0, ..at(72.0, 44.0, 13.0) }),
+        (17.9, Dolphin { eye: Eye::Shut, nod: 14.0, bend: -4.0, tail: -14.0, mouth: 26.0, ..at(72.0, 44.0, 13.0) }),
         (18.4, HOME),
     ];
     let mut dolphin = Dolphin { is_moonlit: true, ..poses(&keys, time) };
@@ -107,12 +104,13 @@ fn sleeps(on: &mut Picture, time: f32) {
         dolphin.at.1 += ((time - 4.0) * std::f32::consts::TAU / 3.1).sin().max(-0.6) * 1.4;
     }
     night(on, time, [1.4, 4.2, 14.4, 16.6], |on, light| {
+        let mut water = water;
         sky(on, light, time);
         if light == Light::Night {
             crescent(on, (22.0, 15.0), 10.0, Ink::Light);
             shooting_star(on, (84.0, 2.0), (34.0, 24.0), time - 9.4);
         }
-        show(on, dolphin);
+        water.show(on, dolphin);
         for from in [4.6, 6.0, 7.4, 11.9, 13.3, 14.7] {
             snores(on, (92.0, 28.0), time - from, light.ink());
         }
@@ -122,20 +120,20 @@ fn sleeps(on: &mut Picture, time: f32) {
 
 /// By day one should not do that.
 fn dozes(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let keys = [
         (0.0, HOME),
         (0.3, Dolphin { eye: Eye::Tired, ..HOME }),
-        (0.8, Dolphin { eye: Eye::Shut, nod: -6.0, ..at(73.0, 42.0, 1.0) }),
-        (1.9, Dolphin { eye: Eye::Shut, nod: -10.0, ..at(74.0, 46.0, -10.0) }),
-        (2.5, Dolphin { eye: Eye::Shut, nod: -10.0, ..at(74.0, 46.0, -10.0) }),
-        (2.75, Dolphin { eye: Eye::Wide, nod: 10.0, tail: -12.0, ..at(71.0, 37.0, 17.0) }),
+        (0.8, Dolphin { eye: Eye::Shut, nod: 0.0, ..at(73.0, 45.5, 3.0) }),
+        (1.9, Dolphin { eye: Eye::Shut, nod: -4.0, ..at(74.0, 47.5, -8.0) }),
+        (2.5, Dolphin { eye: Eye::Shut, nod: -4.0, ..at(74.0, 47.5, -8.0) }),
+        (2.75, Dolphin { eye: Eye::Wide, nod: 16.0, tail: -12.0, ..at(71.0, 41.0, 19.0) }),
         (3.2, Dolphin { eye: Eye::Back, ..HOME }),
         (3.7, Dolphin { eye: Eye::Open, ..HOME }),
         (4.0, Dolphin { eye: Eye::Glad, ..HOME }),
         (4.7, HOME),
     ];
-    show(on, poses(&keys, time));
+    water.show(on, poses(&keys, time));
     if time < 1.8 {
         snores(on, (92.0, 28.0), time - 0.8, DARK);
     }
@@ -145,7 +143,7 @@ fn dozes(on: &mut Picture, time: f32) {
             bubble(on, (x, SEA as f32 + 1.0 - 5.0 * age), 1.2 + 1.2 * age);
         }
     }
-    splash(on, 101.0, SEA, time - 2.55, 0.8, DARK);
+    water.splash(on, 101.0, time - 2.55, 0.8, DARK);
     water.draw(on, Light::Day);
 }
 
@@ -157,10 +155,11 @@ fn turning(turn: f32) -> Option<(f32, f32)> {
 
 /// A light that shows the way finds somebody who knows it.
 fn passes_tower(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 18.0);
+    let water = Water::new(time, 18.0);
     let x = curve(&[(1.2, 154.0), (4.2, 114.0), (13.2, 114.0), (16.6, -30.0)], time);
     let swims = eased(1.2, 1.8, time) * (1.0 - eased(3.8, 4.4, time))
         + eased(12.8, 13.4, time) * (1.0 - eased(16.2, 16.8, time));
+    let flight = |part: f32| Dolphin { eye: Eye::Glad, ..leaps(48.0, 22.0, 92.0, 26.0, part) };
     let dolphin = match time {
         ..6.4 => {
             let eye = match time {
@@ -172,7 +171,7 @@ fn passes_tower(on: &mut Picture, time: f32) {
             Dolphin { eye, ..LIT }
         }
         6.4..8.0 => dives(time - 6.4),
-        8.2..9.6 => Dolphin { eye: Eye::Glad, ..leaps(48.0, 22.0, 92.0, 28.0, part(8.2, 9.6, time)) },
+        8.2..9.6 => flight(part(8.2, 9.6, time)),
         8.0..9.8 => at(0.0, 200.0, 0.0),
         _ => {
             let fin = if (11.4..13.0).contains(&time) { greeting(time) } else { HOME.fin };
@@ -192,24 +191,26 @@ fn passes_tower(on: &mut Picture, time: f32) {
         _ => None,
     };
     night(on, time, [0.8, 2.8, 14.4, 16.8], |on, light| {
+        let mut water = water;
         sky(on, light, time);
         if (-28.0..152.0).contains(&x) {
             lighthouse(on, x, light, beam.filter(|_| light == Light::Night));
         }
-        show(on, dolphin);
+        water.show(on, dolphin);
         let ink = light.ink();
+        drips(on, flight, part(8.2, 9.6, time), 1.4, ink);
         for (x, from, force) in [(103.0, 7.35, 0.8), (34.0, 8.35, 0.9), (86.0, 9.3, 1.0)] {
-            splash(on, x, SEA, time - from, force, ink);
+            water.splash(on, x, time - from, force, ink);
         }
         if time > 9.8 {
-            rise_splash(on, time - 9.8, light);
+            water.rise_splash(on, time - 9.8, light);
         }
         water.draw(on, light);
     });
 }
 
 fn light_goes_round(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let water = Water::new(time, 5.0);
     let eye = match time {
         0.9..1.5 => Eye::Shut,
         1.5..2.5 => Eye::Wide,
@@ -223,25 +224,29 @@ fn light_goes_round(on: &mut Picture, time: f32) {
     };
     let fin = if (2.8..4.0).contains(&time) { greeting(time) } else { HOME.fin };
     night(on, time, [0.0, 0.8, 4.1, 4.9], |on, light| {
+        let mut water = water;
         sky(on, light, time);
         if light == Light::Night {
             lighthouse(on, 114.0, light, beam);
         }
-        show(on, Dolphin { eye, fin, ..LIT });
+        water.show(on, Dolphin { eye, fin, ..LIT });
         water.draw(on, light);
     });
 }
 
-/// A moon as large as in a tale, and what it leaves on the water. It swims with its middle at this row.
-fn large_moon(on: &mut Picture, row: f32, water: &Water) {
+/// A moon as large as in a tale. It swims with its middle at this row.
+fn large_moon(on: &mut Picture, row: f32) {
     let middle = (64.0, row.round());
     on.disc(middle, 22.0, Ink::Light);
     for (x, y, radius) in [(-11.0, -8.0, 3.0), (10.0, 8.0, 4.0), (6.0, -13.0, 2.0), (-8.0, 11.0, 1.6)] {
         on.ring((middle.0 + x, middle.1 + y), radius, DARK);
     }
-    water.draw(on, Light::Night);
+}
+
+/// And what it leaves on the water.
+fn moonlight(on: &mut Picture, row: f32, water: &Water) {
     let much = ((70.0 - row) / 40.0).clamp(0.0, 1.0);
-    for (line, wide) in [(3, 34.0), (6, 26.0), (9, 16.0), (11, 9.0)] {
+    for (line, wide) in [(6, 34.0), (9, 26.0), (12, 16.0), (15, 9.0)] {
         let wide = (wide * much) as i32;
         let shift = (water.surface(line) - SEA) % 3;
         on.fill(64 - wide / 2 + shift, SEA + line, wide, 1, Ink::Light);
@@ -250,84 +255,85 @@ fn large_moon(on: &mut Picture, row: f32, water: &Water) {
 
 /// It dives, and comes back when the stage is ready.
 fn moon_rises(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 17.0);
+    let water = Water::new(time, 17.0);
     let row = curve(&[(3.0, 76.0), (6.0, 28.0), (11.2, 28.0), (13.4, 76.0)], time);
     night(on, time, [0.8, 2.6, 13.4, 15.6], |on, light| {
+        let mut water = water;
         sky(on, light, time);
         if light == Light::Night && row < 74.0 {
-            large_moon(on, row, &water);
+            large_moon(on, row);
         }
         let (there, back) = (part(6.8, 8.4, time), part(9.2, 10.8, time));
-        match time {
-            ..2.0 => show(on, LIT),
-            2.0..3.6 => show(on, Dolphin { is_moonlit: true, ..dives(time - 2.0) }),
-            6.8..8.4 => {
-                show(on, Dolphin { eye: Eye::Glad, is_moonlit: true, ..leaps(50.0, 18.0, 110.0, 30.0, there) });
-            }
-            9.2..10.8 => {
-                // And back, once around itself.
-                let turn = 360.0 * eased(0.2, 0.82, back);
-                let leap = leaps(50.0, 18.0, 110.0, 30.0, back);
-                let place = (128.0 - leap.at.0, leap.at.1);
-                let heading = leap.heading + turn;
-                show(on, Dolphin { at: place, heading, faces_left: true, is_moonlit: true, eye: Eye::Glad, ..leap });
-            }
+        let goes = |part: f32| Dolphin { eye: Eye::Glad, is_moonlit: true, ..leaps(50.0, 18.0, 110.0, 28.0, part) };
+        // And back, once around itself.
+        let returns = |part: f32| {
+            let leap = goes(part);
+            let heading = leap.heading + 360.0 * eased(0.2, 0.82, part);
+            Dolphin { at: (128.0 - leap.at.0, leap.at.1), heading, faces_left: true, ..leap }
+        };
+        let dolphin = match time {
+            ..2.0 => Some(LIT),
+            2.0..3.6 => Some(Dolphin { is_moonlit: true, ..dives(time - 2.0) }),
+            6.8..8.4 => Some(goes(there)),
+            9.2..10.8 => Some(returns(back)),
             12.4.. => {
                 let eye = if time < 16.0 { Eye::Glad } else { Eye::Open };
-                show(on, Dolphin { eye, is_moonlit: true, ..comes_up(time - 12.4) });
-                rise_splash(on, time - 12.4, light);
+                Some(Dolphin { eye, is_moonlit: true, ..comes_up(time - 12.4) })
             }
-            _ => {}
+            _ => None,
+        };
+        if let Some(dolphin) = dolphin {
+            water.show(on, dolphin);
         }
-        dive_splash(on, time - 2.0, light);
+        drips(on, goes, there, 1.6, light.ink());
+        drips(on, returns, back, 1.6, light.ink());
+        water.rise_splash(on, time - 12.4, light);
+        water.dive_splash(on, time - 2.0, light);
         for (x, from) in [(30.0, 7.0), (98.0, 8.05), (98.0, 9.4), (30.0, 10.45)] {
-            splash(on, x, SEA, time - from, 0.9, light.ink());
+            water.splash(on, x, time - from, 0.9, light.ink());
         }
-        covers(on, &water, light, row);
+        water.draw(on, light);
+        if light == Light::Night {
+            moonlight(on, row, &water);
+        }
     });
-}
-
-/// The water over all that is in it, with the light of the moon still on it.
-fn covers(on: &mut Picture, water: &Water, light: Light, row: f32) {
-    water.draw(on, light);
-    if light == Light::Night && row < 74.0 {
-        let before = on.clone();
-        large_moon(on, row, water);
-        for y in 0..SEA + 3 {
-            for x in 0..on.width {
-                on.dot(x, y, if before.is_dark(x, y) { Ink::Dark } else { Ink::Light });
-            }
-        }
-    }
 }
 
 /// It is not alone.
 fn two_leap(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 6.0);
+    let water = Water::new(time, 6.0);
     night(on, time, [0.0, 0.9, 4.9, 5.8], |on, light| {
+        let mut water = water;
         sky(on, light, time);
         if light == Light::Night {
-            large_moon(on, 28.0, &water);
+            large_moon(on, 28.0);
         }
-        for (size, from, height) in [(34.0, 2.45, 24.0), (48.0, 1.9, 29.0)] {
+        for (size, from, height) in [(34.0, 2.45, 22.0), (48.0, 1.9, 27.0)] {
             let way = part(from, from + 1.45, time);
+            let flight =
+                |part: f32| Dolphin { eye: Eye::Glad, is_moonlit: true, ..leaps(size, 18.0, 108.0, height, part) };
             if way > 0.0 && way < 1.0 {
-                show(on, Dolphin { eye: Eye::Glad, is_moonlit: true, ..leaps(size, 18.0, 108.0, height, way) });
+                water.show(on, flight(way));
             }
-            splash(on, 30.0, SEA, time - from - 0.2, size / 54.0, light.ink());
-            splash(on, 96.0, SEA, time - from - 1.2, size / 54.0, light.ink());
+            drips(on, flight, way, 1.45, light.ink());
+            water.splash(on, 30.0, time - from - 0.2, size / 54.0, light.ink());
+            water.splash(on, 96.0, time - from - 1.2, size / 54.0, light.ink());
         }
-        match time {
-            ..1.8 => show(on, Dolphin { is_moonlit: true, ..dives(time - 0.2) }),
-            4.1.. => {
-                let eye = if time < 5.6 { Eye::Glad } else { Eye::Open };
-                show(on, Dolphin { eye, is_moonlit: true, ..comes_up(time - 4.1) });
-                rise_splash(on, time - 4.1, light);
-            }
-            _ => {}
+        let eye = if time < 5.6 { Eye::Glad } else { Eye::Open };
+        let dolphin = match time {
+            ..1.8 => Some(dives(time - 0.2)),
+            4.1.. => Some(Dolphin { eye, ..comes_up(time - 4.1) }),
+            _ => None,
+        };
+        if let Some(dolphin) = dolphin {
+            water.show(on, Dolphin { is_moonlit: true, ..dolphin });
         }
-        dive_splash(on, time - 0.2, light);
-        if light == Light::Night { covers(on, &water, light, 28.0) } else { water.draw(on, light) }
+        water.rise_splash(on, time - 4.1, light);
+        water.dive_splash(on, time - 0.2, light);
+        water.draw(on, light);
+        if light == Light::Night {
+            moonlight(on, 28.0, &water);
+        }
     });
 }
 
@@ -380,7 +386,7 @@ fn figure(on: &mut Picture, dolphin: Dolphin, stars: f32, lines: f32, has_eye: b
 
 /// There is somebody it knows among them, and for once that one comes down.
 fn stars_live(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 18.0);
+    let water = Water::new(time, 18.0);
     let far =
         |x: f32, y: f32, heading: f32| Dolphin { bend: 20.0, ..Dolphin { at: (x, y), heading, size: 42.0, ..HOME } };
     let keys = [
@@ -406,6 +412,7 @@ fn stars_live(on: &mut Picture, time: f32) {
     };
     let nod = curve(&[(2.4, 0.0), (3.2, 10.0), (10.8, 10.0), (12.0, -4.0), (13.0, 0.0)], time);
     night(on, time, [0.8, 2.6, 14.6, 16.8], |on, light| {
+        let mut water = water;
         if light == Light::Night {
             on.fill(0, 0, on.width, on.height, DARK);
             for (x, y) in [(4, 36), (70, 4), (84, 14), (116, 20), (122, 34), (108, 44), (6, 5)] {
@@ -418,9 +425,9 @@ fn stars_live(on: &mut Picture, time: f32) {
                 figure(on, star, (time - 2.8) * 4.2, lines, time > 8.2);
             }
         }
-        show(on, Dolphin { eye, nod, ..LIT });
-        splash(on, 113.0, SEA, time - 12.3, 1.2, light.ink());
-        splash(on, 110.0, SEA, time - 12.5, 0.9, light.ink());
+        water.show(on, Dolphin { eye, nod: HOME.nod + nod, ..LIT });
+        water.splash(on, 113.0, time - 12.3, 1.2, light.ink());
+        water.splash(on, 110.0, time - 12.5, 0.9, light.ink());
         water.draw(on, light);
         if light == Light::Night {
             // It still shines where it went in, and that goes out from there.
@@ -440,7 +447,7 @@ fn stars_live(on: &mut Picture, time: f32) {
 }
 
 fn stars_fall(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let water = Water::new(time, 5.0);
     let eye = match time {
         0.7..3.0 => Eye::Up,
         3.0..3.4 => Eye::Shut,
@@ -449,6 +456,7 @@ fn stars_fall(on: &mut Picture, time: f32) {
     };
     let nod = curve(&[(0.4, 0.0), (0.9, 8.0), (2.8, 8.0), (3.2, 0.0)], time);
     night(on, time, [0.0, 0.8, 4.1, 4.9], |on, light| {
+        let mut water = water;
         sky(on, light, time);
         if light == Light::Night {
             let falls = [
@@ -462,7 +470,7 @@ fn stars_fall(on: &mut Picture, time: f32) {
                 shooting_star(on, one, other, time - from);
             }
         }
-        show(on, Dolphin { eye, nod, ..LIT });
+        water.show(on, Dolphin { eye, nod: HOME.nod + nod, ..LIT });
         water.draw(on, light);
     });
 }
@@ -494,7 +502,7 @@ impl Rocket {
 
 /// Somewhere over there they have a feast. One of the rockets has not learned it yet.
 fn fireworks(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 18.0);
+    let water = Water::new(time, 18.0);
     let rocket = |starts, from, top, size, rays| Rocket { from, starts, top, size, rays };
     let all = [
         rocket(2.8, 28.0, (24.0, 20.0), 17.0, 10),
@@ -523,6 +531,7 @@ fn fireworks(on: &mut Picture, time: f32) {
     let nod = curve(&[(2.6, 0.0), (3.2, 8.0), (11.0, 8.0), (11.4, 0.0), (12.2, 8.0), (14.6, 8.0), (15.4, 0.0)], time);
     let back = bump(time, 13.45, 0.4) * 3.0;
     night(on, time, [0.8, 2.6, 15.0, 17.0], |on, light| {
+        let mut water = water;
         sky(on, light, time);
         if light == Light::Night {
             all.iter().for_each(|rocket| rocket.draw(on, time));
@@ -535,7 +544,7 @@ fn fireworks(on: &mut Picture, time: f32) {
             }
         }
         let fin = if (14.0..15.2).contains(&time) { greeting(time) } else { HOME.fin };
-        show(on, Dolphin { eye, nod, fin, at: (HOME.at.0 - back, HOME.at.1 + back / 2.0), ..LIT });
+        water.show(on, Dolphin { eye, nod: HOME.nod + nod, fin, at: (HOME.at.0 - back, HOME.at.1 + back / 2.0), ..LIT });
         water.draw(on, light);
         if light == Light::Night {
             // The sea sees it as well.
@@ -553,7 +562,7 @@ fn fireworks(on: &mut Picture, time: f32) {
 }
 
 fn three_more(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let water = Water::new(time, 5.0);
     let all = [
         Rocket { from: 30.0, starts: 0.5, top: (22.0, 20.0), size: 15.0, rays: 10 },
         Rocket { from: 60.0, starts: 1.0, top: (58.0, 14.0), size: 13.0, rays: 9 },
@@ -567,11 +576,12 @@ fn three_more(on: &mut Picture, time: f32) {
     };
     let nod = curve(&[(0.4, 0.0), (0.9, 8.0), (3.4, 8.0), (4.0, 0.0)], time);
     night(on, time, [0.0, 0.7, 4.0, 4.9], |on, light| {
+        let mut water = water;
         sky(on, light, time);
         if light == Light::Night {
             all.iter().for_each(|rocket| rocket.draw(on, time));
         }
-        show(on, Dolphin { eye, nod, ..LIT });
+        water.show(on, Dolphin { eye, nod: HOME.nod + nod, ..LIT });
         water.draw(on, light);
     });
 }

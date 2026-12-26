@@ -2,9 +2,14 @@
 
 //! What is beside the dolphin: the thing that is wrong, what is in the sky, and what rises from the water.
 
-use oxiflipper_design::{Area, Canvas, Drawing, Ink, dolphin::sine, drawing};
-
-use super::sea::{nearest, turns};
+use oxiflipper_design::{
+    Area, Canvas, Drawing, Ink,
+    dolphin::{
+        sine,
+        water::{nearest, turns},
+    },
+    drawing,
+};
 
 /// What swims beside it, because it is wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -73,6 +73,11 @@ const fn at(x: f32, y: f32, heading: f32) -> Dolphin {
     Dolphin { at: (x, y), heading, ..HOME }
 }
 
+/// Deep down, where one sees all of it.
+const fn below(x: f32, y: f32, heading: f32) -> Dolphin {
+    Dolphin { heading, ..Dolphin::new(x, y, HOME.size) }
+}
+
 /// The tip of its beak, as it is drawn.
 fn beak(dolphin: Dolphin) -> Point {
     dolphin.settles().place(0.0, 0.0)

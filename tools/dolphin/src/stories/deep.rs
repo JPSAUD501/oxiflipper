@@ -15,7 +15,7 @@ use crate::{
     things::{Eyes, SCREEN, Shows, arms, card, chest, clam, hook, jellyfish, octopus, plug, television, worm},
 };
 
-use super::{DARK, HAPPY, Part, Story, at, beak, bump, drops, greeting};
+use super::{DARK, HAPPY, Part, Story, at, below, beak, bump, drops, greeting};
 
 pub const ALL: [Story; 8] = [
     Story {
@@ -105,22 +105,22 @@ fn acts(keys: &[(f32, Dolphin)], end: f32, time: f32) -> Dolphin {
 /// The first one is nothing. For the second it takes its time.
 fn bubbles(on: &mut Picture, time: f32) {
     const END: f32 = deep_ends(17.0);
-    const SPOT: Dolphin = at(42.0, 32.0, 0.0);
+    const SPOT: Dolphin = below(42.0, 32.0, 0.0);
     deep(on, time, 17.0, |on, time| {
         ground(on, time, &[(12, 14), (113, 18)]);
         let keys = [
             (2.2, SPOT),
-            (2.6, Dolphin { eye: Eye::Shut, nod: 4.0, ..at(40.0, 32.0, 0.0) }),
-            (2.9, Dolphin { eye: Eye::Open, nod: -2.0, mouth: 8.0, ..at(43.0, 32.0, 0.0) }),
+            (2.6, Dolphin { eye: Eye::Shut, nod: 4.0, ..below(40.0, 32.0, 0.0) }),
+            (2.9, Dolphin { eye: Eye::Open, nod: -2.0, mouth: 8.0, ..below(43.0, 32.0, 0.0) }),
             (3.5, Dolphin { eye: Eye::Wide, ..SPOT }),
             (4.0, Dolphin { eye: Eye::Cross, ..SPOT }),
-            (4.5, Dolphin { eye: Eye::Shut, nod: 8.0, bend: 4.0, fin: 60.0, ..at(38.0, 31.0, 4.0) }),
-            (4.9, Dolphin { eye: Eye::Shut, nod: -2.0, mouth: 10.0, ..at(41.0, 32.0, 0.0) }),
-            (6.6, Dolphin { eye: Eye::Shut, nod: -2.0, mouth: 10.0, ..at(36.0, 32.0, 0.0) }),
-            (6.8, Dolphin { eye: Eye::Open, ..at(36.0, 32.0, 0.0) }),
-            (7.4, Dolphin { eye: Eye::Up, nod: 4.0, ..at(37.0, 32.0, 2.0) }),
-            (9.2, Dolphin { eye: Eye::Up, nod: 12.0, ..at(39.0, 32.0, 6.0) }),
-            (9.4, Dolphin { eye: Eye::Shut, nod: 4.0, ..at(40.0, 33.0, 2.0) }),
+            (4.5, Dolphin { eye: Eye::Shut, nod: 8.0, bend: 4.0, fin: 60.0, ..below(38.0, 31.0, 4.0) }),
+            (4.9, Dolphin { eye: Eye::Shut, nod: -2.0, mouth: 10.0, ..below(41.0, 32.0, 0.0) }),
+            (6.6, Dolphin { eye: Eye::Shut, nod: -2.0, mouth: 10.0, ..below(36.0, 32.0, 0.0) }),
+            (6.8, Dolphin { eye: Eye::Open, ..below(36.0, 32.0, 0.0) }),
+            (7.4, Dolphin { eye: Eye::Up, nod: 4.0, ..below(37.0, 32.0, 2.0) }),
+            (9.2, Dolphin { eye: Eye::Up, nod: 12.0, ..below(39.0, 32.0, 6.0) }),
+            (9.4, Dolphin { eye: Eye::Shut, nod: 4.0, ..below(40.0, 33.0, 2.0) }),
             (9.7, Dolphin { eye: Eye::Glad, nod: 4.0, ..SPOT }),
             (END, Dolphin { eye: Eye::Glad, ..SPOT }),
         ];
@@ -154,16 +154,16 @@ fn bubbles(on: &mut Picture, time: f32) {
 }
 
 fn bubbles_over_water(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let keys = [
         (0.0, HOME),
-        (0.4, Dolphin { eye: Eye::Shut, nod: 8.0, ..at(71.0, 40.0, 7.0) }),
-        (0.7, Dolphin { eye: Eye::Shut, nod: -4.0, mouth: 12.0, ..at(73.0, 42.0, 3.0) }),
-        (2.4, Dolphin { eye: Eye::Glad, nod: 2.0, mouth: 12.0, ..HOME }),
-        (2.7, Dolphin { eye: Eye::Glad, nod: 4.0, ..HOME }),
+        (0.4, Dolphin { eye: Eye::Shut, nod: 14.0, ..at(71.0, 44.0, 9.0) }),
+        (0.7, Dolphin { eye: Eye::Shut, nod: 2.0, mouth: 12.0, ..at(73.0, 45.5, 5.0) }),
+        (2.4, Dolphin { eye: Eye::Glad, nod: 8.0, mouth: 12.0, ..HOME }),
+        (2.7, Dolphin { eye: Eye::Glad, nod: 10.0, ..HOME }),
         (4.3, HOME),
     ];
-    show(on, poses(&keys, time));
+    water.show(on, poses(&keys, time));
     for (one, radius) in [2.0, 3.6, 1.6, 4.4, 2.6, 3.2, 2.0].into_iter().enumerate() {
         let age = time - 0.7 - 0.28 * one as f32;
         let place = |age: f32| {
@@ -182,7 +182,7 @@ fn bubbles_over_water(on: &mut Picture, time: f32) {
 /// A small fish wants to know who that is, from all sides.
 fn fish(on: &mut Picture, time: f32) {
     const END: f32 = deep_ends(18.0);
-    const SPOT: Dolphin = at(46.0, 32.0, 0.0);
+    const SPOT: Dolphin = below(46.0, 32.0, 0.0);
     deep(on, time, 18.0, |on, time| {
         ground(on, time, &[(118, 15)]);
         let keys = [
@@ -190,8 +190,8 @@ fn fish(on: &mut Picture, time: f32) {
             (3.2, Dolphin { eye: Eye::Wide, ..SPOT }),
             (4.6, Dolphin { eye: Eye::Open, ..SPOT }),
             (6.0, Dolphin { eye: Eye::Up, nod: 8.0, ..SPOT }),
-            (7.1, Dolphin { eye: Eye::Back, nod: 4.0, ..at(45.0, 32.0, 2.0) }),
-            (8.9, Dolphin { eye: Eye::Down, nod: -4.0, ..at(45.0, 31.0, 0.0) }),
+            (7.1, Dolphin { eye: Eye::Back, nod: 4.0, ..below(45.0, 32.0, 2.0) }),
+            (8.9, Dolphin { eye: Eye::Down, nod: -4.0, ..below(45.0, 31.0, 0.0) }),
             (10.4, Dolphin { eye: Eye::Glad, ..SPOT }),
             (END, Dolphin { eye: Eye::Glad, ..SPOT }),
         ];
@@ -228,18 +228,18 @@ fn fish(on: &mut Picture, time: f32) {
 
 /// It shows what it can, and is a little too excited.
 fn fish_leaps(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let keys = [
         (0.2, HOME),
         (0.4, Dolphin { eye: Eye::Wide, ..HOME }),
-        (0.9, Dolphin { eye: Eye::Up, nod: 6.0, ..HOME }),
+        (0.9, Dolphin { eye: Eye::Up, nod: 12.0, ..HOME }),
         (1.5, Dolphin { eye: Eye::Down, ..HOME }),
-        (2.0, Dolphin { eye: Eye::Up, nod: 8.0, ..HOME }),
-        (3.1, Dolphin { eye: Eye::Shut, nod: -4.0, ..at(70.0, 44.0, 3.0) }),
+        (2.0, Dolphin { eye: Eye::Up, nod: 14.0, ..HOME }),
+        (3.1, Dolphin { eye: Eye::Shut, nod: 2.0, ..at(70.0, 46.5, 5.0) }),
         (3.5, Dolphin { eye: Eye::Glad, ..HOME }),
         (4.4, HOME),
     ];
-    show(on, poses(&keys, time));
+    water.show(on, poses(&keys, time));
     let first = part(0.3, 1.3, time);
     if first > 0.0 && first < 1.0 {
         put(on, FISH[(time * 9.0) as usize % 2], thrown((112.0, 56.0), (94.0, 56.0), 40.0, first));
@@ -259,7 +259,7 @@ fn fish_leaps(on: &mut Picture, time: f32) {
     for (x, from, force) in
         [(118.0, 0.35, 0.6), (102.0, 1.2, 0.6), (104.0, 1.75, 0.6), (108.0, 3.05, 1.3), (98.0, 3.12, 1.0)]
     {
-        splash(on, x, SEA, time - from, force, DARK);
+        water.splash(on, x, time - from, force, DARK);
     }
     water.draw(on, Light::Day);
 }
@@ -267,21 +267,21 @@ fn fish_leaps(on: &mut Picture, time: f32) {
 /// It has seen that one before.
 fn fished(on: &mut Picture, time: f32) {
     const END: f32 = deep_ends(19.0);
-    const SPOT: Dolphin = at(38.0, 30.0, 0.0);
+    const SPOT: Dolphin = below(38.0, 30.0, 0.0);
     deep(on, time, 19.0, |on, time| {
         ground(on, time, &[(10, 13), (122, 11)]);
         let glad = Dolphin { eye: Eye::Glad, ..SPOT };
         let keys = [
             (2.2, SPOT),
             (3.0, Dolphin { eye: Eye::Wide, ..SPOT }),
-            (4.4, Dolphin { eye: Eye::Open, ..at(44.0, 29.0, 0.0) }),
-            (5.2, Dolphin { eye: Eye::Tired, ..at(42.0, 29.0, 0.0) }),
-            (6.0, Dolphin { eye: Eye::Down, ..at(42.0, 29.0, 0.0) }),
-            (6.9, Dolphin { eye: Eye::Down, ..at(42.0, 36.0, -34.0) }),
-            (7.2, Dolphin { eye: Eye::Down, ..at(42.0, 36.0, -34.0) }),
-            (8.3, Dolphin { eye: Eye::Open, nod: 6.0, ..at(66.0, 32.0, 6.0) }),
-            (8.7, Dolphin { eye: Eye::Open, nod: 2.0, ..at(66.0, 34.0, 2.0) }),
-            (9.6, Dolphin { eye: Eye::Back, ..at(40.0, 30.0, 0.0) }),
+            (4.4, Dolphin { eye: Eye::Open, ..below(44.0, 29.0, 0.0) }),
+            (5.2, Dolphin { eye: Eye::Tired, ..below(42.0, 29.0, 0.0) }),
+            (6.0, Dolphin { eye: Eye::Down, ..below(42.0, 29.0, 0.0) }),
+            (6.9, Dolphin { eye: Eye::Down, ..below(42.0, 36.0, -34.0) }),
+            (7.2, Dolphin { eye: Eye::Down, ..below(42.0, 36.0, -34.0) }),
+            (8.3, Dolphin { eye: Eye::Open, nod: 6.0, ..below(66.0, 32.0, 6.0) }),
+            (8.7, Dolphin { eye: Eye::Open, nod: 2.0, ..below(66.0, 34.0, 2.0) }),
+            (9.6, Dolphin { eye: Eye::Back, ..below(40.0, 30.0, 0.0) }),
             (10.2, Dolphin { eye: Eye::Up, nod: 8.0, ..SPOT }),
             (11.4, glad),
             (END, glad),
@@ -339,13 +339,13 @@ fn fished(on: &mut Picture, time: f32) {
 }
 
 fn fished_over_water(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let keys = [
         (0.4, HOME),
         (0.8, Dolphin { eye: Eye::Up, ..HOME }),
-        (1.3, Dolphin { eye: Eye::Tired, nod: 4.0, ..at(82.0, 36.0, 12.0) }),
-        (1.55, Dolphin { eye: Eye::Shut, nod: -10.0, ..at(79.0, 47.0, -4.0) }),
-        (1.9, Dolphin { eye: Eye::Up, nod: 6.0, ..HOME }),
+        (1.3, Dolphin { eye: Eye::Tired, nod: 10.0, ..at(82.0, 40.0, 14.0) }),
+        (1.55, Dolphin { eye: Eye::Shut, nod: -4.0, ..at(79.0, 48.0, -2.0) }),
+        (1.9, Dolphin { eye: Eye::Up, nod: 12.0, ..HOME }),
         (2.9, Dolphin { eye: Eye::Glad, ..HOME }),
         (4.4, HOME),
     ];
@@ -353,12 +353,12 @@ fn fished_over_water(on: &mut Picture, time: f32) {
     if line > -20.0 {
         hook(on, (106.0, line));
     }
-    show(on, poses(&keys, time));
+    water.show(on, poses(&keys, time));
     // Whoever held it did not think of that.
     let falls = part(2.1, 2.7, time);
     if falls > 0.0 {
         let x = 106.0 + 34.0 * eased(3.1, 4.8, time);
-        let y = if falls < 1.0 { -10.0 + 58.0 * falls * falls } else { water.float(106.0) - 2.0 };
+        let y = if falls < 1.0 { -10.0 + 58.0 * falls * falls } else { water.holds(x, 9.0) - 1.0 };
         let hat = |x: f32, y: f32| {
             [
                 (x - 10.0, y),
@@ -375,29 +375,29 @@ fn fished_over_water(on: &mut Picture, time: f32) {
         on.line(hat[0], hat[5], 1.0, DARK);
         on.fill(x.round() as i32 - 4, y.round() as i32 - 4, 9, 2, DARK);
     }
-    splash(on, 106.0, SEA, time - 2.65, 0.7, DARK);
-    splash(on, 97.0, SEA, time - 1.5, 0.5, DARK);
+    water.splash(on, 106.0, time - 2.65, 0.7, DARK);
+    water.splash(on, 97.0, time - 1.5, 0.5, DARK);
     water.draw(on, Light::Day);
 }
 
 /// Force does not open it. A card does.
 fn clam_opens(on: &mut Picture, time: f32) {
     const END: f32 = deep_ends(19.0);
-    const SPOT: Dolphin = at(38.0, 28.0, 0.0);
+    const SPOT: Dolphin = below(38.0, 28.0, 0.0);
     deep(on, time, 19.0, |on, time| {
         ground(on, time, &[(10, 15)]);
-        let holds = Dolphin { eye: Eye::Down, ..at(42.0, 33.0, -4.0) };
+        let holds = Dolphin { eye: Eye::Down, ..below(42.0, 33.0, -4.0) };
         let keys = [
             (2.2, SPOT),
-            (3.0, Dolphin { eye: Eye::Down, ..at(44.0, 31.0, -8.0) }),
-            (3.35, Dolphin { eye: Eye::Shut, nod: -12.0, ..at(58.0, 37.0, -12.0) }),
-            (3.7, Dolphin { eye: Eye::Down, ..at(48.0, 32.0, -6.0) }),
-            (4.05, Dolphin { eye: Eye::Shut, nod: -12.0, ..at(59.0, 37.0, -12.0) }),
-            (4.5, Dolphin { eye: Eye::Cross, ..at(44.0, 31.0, 0.0) }),
-            (5.3, Dolphin { eye: Eye::Back, ..at(42.0, 31.0, 0.0) }),
+            (3.0, Dolphin { eye: Eye::Down, ..below(44.0, 31.0, -8.0) }),
+            (3.35, Dolphin { eye: Eye::Shut, nod: -12.0, ..below(58.0, 37.0, -12.0) }),
+            (3.7, Dolphin { eye: Eye::Down, ..below(48.0, 32.0, -6.0) }),
+            (4.05, Dolphin { eye: Eye::Shut, nod: -12.0, ..below(59.0, 37.0, -12.0) }),
+            (4.5, Dolphin { eye: Eye::Cross, ..below(44.0, 31.0, 0.0) }),
+            (5.3, Dolphin { eye: Eye::Back, ..below(42.0, 31.0, 0.0) }),
             (5.9, holds),
-            (6.8, Dolphin { eye: Eye::Open, ..at(48.0, 34.0, -4.0) }),
-            (8.1, Dolphin { eye: Eye::Wide, ..at(44.0, 32.0, -2.0) }),
+            (6.8, Dolphin { eye: Eye::Open, ..below(48.0, 34.0, -4.0) }),
+            (8.1, Dolphin { eye: Eye::Wide, ..below(44.0, 32.0, -2.0) }),
             (9.4, Dolphin { eye: Eye::Glad, ..SPOT }),
             (END, Dolphin { eye: Eye::Glad, ..SPOT }),
         ];
@@ -430,32 +430,31 @@ fn clam_opens(on: &mut Picture, time: f32) {
 
 /// It has nothing to hide.
 fn shows_card(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 4.0);
+    let mut water = Water::new(time, 4.0);
     let keys = [
         (0.0, HOME),
-        (0.35, Dolphin { eye: Eye::Shut, nod: -10.0, ..at(74.0, 46.0, -6.0) }),
-        (0.8, Dolphin { eye: Eye::Glad, nod: 6.0, ..at(68.0, 39.0, 14.0) }),
-        (2.6, Dolphin { eye: Eye::Glad, nod: 6.0, ..at(68.0, 39.0, 14.0) }),
-        (3.0, Dolphin { eye: Eye::Shut, nod: -10.0, ..at(74.0, 46.0, -6.0) }),
+        (0.35, Dolphin { eye: Eye::Shut, nod: -4.0, ..at(74.0, 47.5, -4.0) }),
+        (0.8, Dolphin { eye: Eye::Glad, nod: 12.0, ..at(68.0, 43.0, 16.0) }),
+        (2.6, Dolphin { eye: Eye::Glad, nod: 12.0, ..at(68.0, 43.0, 16.0) }),
+        (3.0, Dolphin { eye: Eye::Shut, nod: -4.0, ..at(74.0, 47.5, -4.0) }),
         (3.5, HOME),
     ];
-    let dolphin = poses(&keys, time);
-    show(on, dolphin);
+    let dolphin = water.show(on, poses(&keys, time));
     let (x, y) = beak(dolphin);
     if (0.35..3.0).contains(&time) {
         card(on, (x + 7.0, y), 14.0);
         let ages: Vec<f32> = (0..6).map(|line| (time - 0.9 - 0.3 * line as f32) / 0.7).collect();
         waves(on, (x + 10.0, y), 6.0, 18.0, &ages, DARK);
     }
-    splash(on, 92.0, SEA, time - 0.4, 0.6, DARK);
-    splash(on, 92.0, SEA, time - 3.0, 0.5, DARK);
+    water.splash(on, 92.0, time - 0.4, 0.6, DARK);
+    water.splash(on, 92.0, time - 3.0, 0.5, DARK);
     water.draw(on, Light::Day);
 }
 
 /// Something old lies there, and it knows how to turn it on.
 fn watches(on: &mut Picture, time: f32) {
     const END: f32 = deep_ends(20.0);
-    const SPOT: Dolphin = at(32.0, 32.0, 0.0);
+    const SPOT: Dolphin = below(32.0, 32.0, 0.0);
     const LEFT: f32 = 77.0;
     let film = |time: f32| {
         move |screen: &mut Picture| {
@@ -468,7 +467,7 @@ fn watches(on: &mut Picture, time: f32) {
             }
             splash(&mut far, 57.0, SEA, time.rem_euclid(1.7) - 0.4, 0.35, DARK);
             splash(&mut far, 73.0, SEA, time.rem_euclid(1.7) - 1.15, 0.4, DARK);
-            Water::new((time * 0.12).fract()).draw(&mut far, Light::Day);
+            Water::new(time.rem_euclid(8.0), 8.0).draw(&mut far, Light::Day);
             for (x, y) in screen.places().collect::<Vec<_>>() {
                 if far.is_dark(x + 49, y + SEA - height + 5) {
                     screen.dot(x, y, DARK);
@@ -482,8 +481,8 @@ fn watches(on: &mut Picture, time: f32) {
         let glad = Dolphin { eye: Eye::Glad, ..SPOT };
         let presses = |from: f32, eye: Eye| {
             [
-                (from - 0.3, Dolphin { eye, nod: 5.0, ..at(30.0, 32.0, 2.0) }),
-                (from, Dolphin { eye, nod: -3.0, mouth: 10.0, ..at(34.0, 32.0, 0.0) }),
+                (from - 0.3, Dolphin { eye, nod: 5.0, ..below(30.0, 32.0, 2.0) }),
+                (from, Dolphin { eye, nod: -3.0, mouth: 10.0, ..below(34.0, 32.0, 0.0) }),
                 (from + 0.4, Dolphin { eye, ..SPOT }),
             ]
         };
@@ -491,7 +490,7 @@ fn watches(on: &mut Picture, time: f32) {
         keys.extend(presses(3.3, Eye::Open));
         keys.push((4.0, Dolphin { eye: Eye::Wide, ..SPOT }));
         keys.extend(presses(5.6, Eye::Tired));
-        keys.push((6.3, Dolphin { eye: Eye::Wide, ..at(35.0, 32.0, 0.0) }));
+        keys.push((6.3, Dolphin { eye: Eye::Wide, ..below(35.0, 32.0, 0.0) }));
         keys.push((7.4, glad));
         keys.push((11.2, glad));
         keys.extend(presses(11.9, Eye::Open));
@@ -534,17 +533,17 @@ fn infrared(on: &mut Picture, (from, y): Point, to: f32, age: f32) {
 
 /// It can do that with everything that has a display.
 fn turns_off(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let keys = [
         (0.0, HOME),
         (0.4, Dolphin { eye: Eye::Back, ..HOME }),
-        (0.8, Dolphin { eye: Eye::Open, nod: 6.0, ..at(71.0, 41.0, 7.0) }),
-        (1.1, Dolphin { eye: Eye::Open, nod: -3.0, mouth: 10.0, ..at(75.0, 41.0, 5.0) }),
+        (0.8, Dolphin { eye: Eye::Open, nod: 12.0, ..at(71.0, 45.0, 9.0) }),
+        (1.1, Dolphin { eye: Eye::Open, nod: 3.0, mouth: 10.0, ..at(75.0, 45.0, 7.0) }),
         (1.5, HOME),
         (2.9, Dolphin { eye: Eye::Glad, ..HOME }),
         (4.4, HOME),
     ];
-    show(on, poses(&keys, time));
+    water.show(on, poses(&keys, time));
     infrared(on, (98.0, 38.0), 128.0, time - 1.1);
     water.draw(on, Light::Day);
     let shut = eased(1.7, 1.95, time) - eased(2.7, 2.95, time);
@@ -571,14 +570,14 @@ fn turns_off(on: &mut Picture, time: f32) {
 fn plugs_in(on: &mut Picture, time: f32) {
     const END: f32 = deep_ends(19.0);
     const WALL: f32 = 101.0;
-    const BACK: Dolphin = at(36.0, 30.0, 0.0);
+    const BACK: Dolphin = below(36.0, 30.0, 0.0);
     deep(on, time, 19.0, |on, time| {
         ground(on, time, &[(10, 12)]);
-        let hits = Dolphin { eye: Eye::Shut, ..at(58.0, 30.0, 0.0) };
-        let away = |eye: Eye| Dolphin { eye, ..at(46.0, 30.0, 0.0) };
+        let hits = Dolphin { eye: Eye::Shut, ..below(58.0, 30.0, 0.0) };
+        let away = |eye: Eye| Dolphin { eye, ..below(46.0, 30.0, 0.0) };
         let keys = [
             (2.2, BACK),
-            (3.1, Dolphin { eye: Eye::Open, tail: -8.0, ..at(42.0, 30.0, 0.0) }),
+            (3.1, Dolphin { eye: Eye::Open, tail: -8.0, ..below(42.0, 30.0, 0.0) }),
             (3.5, hits),
             (3.75, away(Eye::Wide)),
             (4.4, away(Eye::Down)),
@@ -587,9 +586,9 @@ fn plugs_in(on: &mut Picture, time: f32) {
             (5.85, away(Eye::Wide)),
             (6.3, away(Eye::Cross)),
             (7.4, away(Eye::Tired)),
-            (8.0, Dolphin { eye: Eye::Tired, ..at(56.0, 30.0, 0.0) }),
-            (8.4, Dolphin { eye: Eye::Wide, ..at(63.0, 30.0, 0.0) }),
-            (9.0, Dolphin { eye: Eye::Wide, ..at(56.0, 30.0, 0.0) }),
+            (8.0, Dolphin { eye: Eye::Tired, ..below(56.0, 30.0, 0.0) }),
+            (8.4, Dolphin { eye: Eye::Wide, ..below(63.0, 30.0, 0.0) }),
+            (9.0, Dolphin { eye: Eye::Wide, ..below(56.0, 30.0, 0.0) }),
             (9.6, Dolphin { eye: Eye::Glad, ..BACK }),
             (END, Dolphin { eye: Eye::Glad, ..BACK }),
         ];
@@ -665,7 +664,7 @@ fn lamp(on: &mut Picture, (x, y): Point, is_lit: bool, time: f32) {
 
 /// A snake? No.
 fn plug_looks(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let up = curve(&[(0.2, 70.0), (0.9, 27.0), (1.2, 29.0), (3.0, 29.0), (3.5, 72.0)], time);
     let eye = match time {
         0.6..1.6 => Eye::Wide,
@@ -687,20 +686,20 @@ fn plug_looks(on: &mut Picture, time: f32) {
             on.dot(x, y, DARK);
         }
     }
-    show(on, Dolphin { eye, ..HOME });
-    splash(on, 116.0, SEA, time - 0.5, 0.7, DARK);
-    splash(on, 116.0, SEA, time - 3.35, 0.7, DARK);
+    water.show(on, Dolphin { eye, ..HOME });
+    water.splash(on, 116.0, time - 0.5, 0.7, DARK);
+    water.splash(on, 116.0, time - 3.35, 0.7, DARK);
     water.draw(on, Light::Day);
 }
 
 /// It knocks, and somebody lives there.
 fn chest_opens(on: &mut Picture, time: f32) {
     const END: f32 = deep_ends(19.0);
-    const SPOT: Dolphin = at(38.0, 28.0, 0.0);
+    const SPOT: Dolphin = below(38.0, 28.0, 0.0);
     deep(on, time, 19.0, |on, time| {
         ground(on, time, &[(122, 12), (8, 9)]);
-        let near = Dolphin { eye: Eye::Down, ..at(60.0, 30.0, -10.0) };
-        let knock = Dolphin { eye: Eye::Shut, nod: -14.0, ..at(62.0, 31.0, -12.0) };
+        let near = Dolphin { eye: Eye::Down, ..below(60.0, 30.0, -10.0) };
+        let knock = Dolphin { eye: Eye::Shut, nod: -14.0, ..below(62.0, 31.0, -12.0) };
         let glad = Dolphin { eye: Eye::Glad, ..SPOT };
         let keys = [
             (2.2, SPOT),
@@ -712,7 +711,7 @@ fn chest_opens(on: &mut Picture, time: f32) {
             (4.6, near),
             (4.8, knock),
             (5.2, near),
-            (6.2, Dolphin { eye: Eye::Wide, ..at(40.0, 28.0, -2.0) }),
+            (6.2, Dolphin { eye: Eye::Wide, ..below(40.0, 28.0, -2.0) }),
             (8.0, Dolphin { eye: Eye::Wide, ..SPOT }),
             (8.4, glad),
             (END, glad),
@@ -750,7 +749,7 @@ fn chest_opens(on: &mut Picture, time: f32) {
 }
 
 fn octopus_greets(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 5.0);
+    let mut water = Water::new(time, 5.0);
     let up = curve(&[(0.2, 74.0), (0.9, 37.0), (1.2, 39.0), (3.2, 39.0), (3.8, 74.0)], time);
     let eyes = match time {
         1.4..1.6 => Eyes::Shut,
@@ -765,9 +764,9 @@ fn octopus_greets(on: &mut Picture, time: f32) {
         1.5..4.4 => Eye::Glad,
         _ => Eye::Open,
     };
-    show(on, Dolphin { eye, fin: if (1.8..3.6).contains(&time) { greeting(time) } else { HOME.fin }, ..HOME });
-    splash(on, 106.0, SEA, time - 0.5, 0.8, DARK);
-    splash(on, 106.0, SEA, time - 3.6, 0.7, DARK);
+    water.show(on, Dolphin { eye, fin: if (1.8..3.6).contains(&time) { greeting(time) } else { HOME.fin }, ..HOME });
+    water.splash(on, 106.0, time - 0.5, 0.8, DARK);
+    water.splash(on, 106.0, time - 3.6, 0.7, DARK);
     drops(on, (106.0, 30.0), time - 0.9, DARK);
     water.draw(on, Light::Day);
 }
@@ -775,7 +774,7 @@ fn octopus_greets(on: &mut Picture, time: f32) {
 /// So deep that there is no light but theirs.
 fn lights(on: &mut Picture, time: f32) {
     const END: f32 = deep_ends(18.0);
-    const SPOT: Dolphin = Dolphin { is_moonlit: true, ..at(40.0, 32.0, 0.0) };
+    const SPOT: Dolphin = Dolphin { is_moonlit: true, ..below(40.0, 32.0, 0.0) };
     deep(on, time, 18.0, |on, time| {
         for (x, y) in on.places().collect::<Vec<_>>() {
             // It gets dark on the way.
@@ -806,8 +805,8 @@ fn lights(on: &mut Picture, time: f32) {
                 (3.6, Dolphin { eye: Eye::Wide, ..SPOT }),
                 (5.4, Dolphin { eye: Eye::Open, ..SPOT }),
                 (6.2, Dolphin { eye: Eye::Glad, ..SPOT }),
-                (9.8, Dolphin { eye: Eye::Up, nod: 10.0, ..at(41.0, 33.0, 6.0) }),
-                (END, Dolphin { eye: Eye::Up, nod: 10.0, ..at(41.0, 33.0, 6.0) }),
+                (9.8, Dolphin { eye: Eye::Up, nod: 10.0, ..below(41.0, 33.0, 6.0) }),
+                (END, Dolphin { eye: Eye::Up, nod: 10.0, ..below(41.0, 33.0, 6.0) }),
             ],
             END,
             time,
@@ -839,13 +838,14 @@ fn lights(on: &mut Picture, time: f32) {
 
 /// In some nights the sea has a light of its own, and each touch wakes it.
 fn sea_shines(on: &mut Picture, time: f32) {
-    let water = Water::new(time / 6.0);
+    let water = Water::new(time, 6.0);
     night(on, time, [0.1, 0.9, 4.6, 5.5], |on, light| {
+        let mut water = water;
         sky(on, light, time);
         let force = eased(1.0, 1.5, time) * (1.0 - eased(3.6, 4.2, time));
         let eye = if (1.2..4.8).contains(&time) { Eye::Glad } else { Eye::Open };
         let dolphin = Dolphin { eye, is_moonlit: true, ..HOME }.swims(time, 1.25, 16.0 * force);
-        show(on, dolphin);
+        water.show(on, dolphin);
         water.draw(on, light);
         if light == Light::Night {
             for one in 0..26 {

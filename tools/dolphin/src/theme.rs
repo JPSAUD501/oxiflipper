@@ -7,7 +7,7 @@ use std::{fmt::Write as _, fs, io, path::Path};
 
 use crate::{
     picture::Picture,
-    stage::{HOME, SEA},
+    stage::{HOME, Light, SEA, Water},
 };
 
 pub const WIDTH: i32 = 128;
@@ -123,15 +123,18 @@ impl Animation {
     }
 }
 
-/// The dolphin at rest, over the water. The waves may be anywhere on their way.
+/// The dolphin at rest in the water, as each story begins.
 fn home() -> Picture {
     let mut home = Picture::new(WIDTH, HEIGHT);
-    HOME.draw(&mut home);
+    let mut water = Water::new(0.0, 1.0);
+    water.show(&mut home, HOME);
+    water.draw(&mut home, Light::Day);
     home
 }
 
+/// It is on its way with the waves, so it may be as far from there as it gets in one step.
 fn is_home(picture: &Picture, home: &Picture) -> bool {
-    picture.places().filter(|(_, y)| *y < SEA - 1).all(|(x, y)| picture.is_dark(x, y) == home.is_dark(x, y))
+    changes(picture, home) < SMALL
 }
 
 /// Writes all of them in the place of what is there.

@@ -5,6 +5,7 @@
 //! another one. Its [`curves`] are the whole of it, and take less room than a few pictures of it would.
 
 pub mod curves;
+pub mod water;
 
 use crate::{Canvas, Ink, shape};
 use curves::{BACK, BACK_FIN, BELLY, CHEST, CHEST_FIN, Curve, EYE, LIGHT, SIDE, TAIL_FIN, along, part};
@@ -63,8 +64,8 @@ const fn cut(curve: &Curve) -> Cut {
     let mut cut = [0; PIECES + 1];
     let mut piece = 0;
     while piece <= PIECES {
-        let far = along(curve, piece as f32 / PIECES as f32) * FINE;
-        cut[piece] = if far < 0.0 { far - 0.5 } else { far + 0.5 } as i8;
+        let up = along(curve, piece as f32 / PIECES as f32) * FINE;
+        cut[piece] = if up < 0.0 { up - 0.5 } else { up + 0.5 } as i8;
         piece += 1;
     }
     cut
@@ -73,6 +74,11 @@ const fn cut(curve: &Curve) -> Cut {
 static BACK_CUT: Cut = cut(&BACK);
 static BELLY_CUT: Cut = cut(&BELLY);
 static SIDE_CUT: Cut = cut(&SIDE);
+
+/// How far such a curve is from the line at this piece, in parts of the size.
+fn far(cut: &Cut, piece: usize) -> f32 {
+    f32::from(cut[piece]) / FINE
+}
 
 /// From -1 to 1, once around for each whole turn. It is wrong by a thousandth at most.
 pub fn sine(turns: f32) -> f32 {
@@ -188,7 +194,6 @@ impl Dolphin {
         let spine = Spine::new(self);
         let mut corners = Corners::new();
         let at = |piece: usize| piece as f32 / PIECES as f32;
-        let far = |cut: &Cut, piece: usize| f32::from(cut[piece]) / FINE;
 
         (0..=PIECES).for_each(|piece| corners.add(spine.place(at(piece), far(&BACK_CUT, piece))));
         (0..=PIECES).rev().for_each(|piece| corners.add(spine.place(at(piece), -far(&BELLY_CUT, piece))));
