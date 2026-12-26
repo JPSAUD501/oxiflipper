@@ -66,6 +66,7 @@ use header::{modules, serial::Which};
 use oxiflipper_header::Line;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_services::{glow::Comfort, kept::LogPort, log::Level};
+use ports::store::{self, Store};
 use shared::Shared;
 
 /// Every task runs in the interrupt of a peripheral that the Flipper does not have. What is below it, where `main` ends
@@ -145,6 +146,8 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     let keeper = card_keeper(card, shared);
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
+    let store = the_store(shared);
+    tasks.spawn(defmt::unwrap!(store::run(store)));
     tasks.spawn(defmt::unwrap!(platform::ending::run(store, keeper, shared)));
     for port in Which::ALL {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
@@ -157,6 +160,12 @@ async fn begin(parts: Parts) {
 #[inline(never)]
 fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
     defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+}
+
+/// As with the card.
+#[inline(never)]
+fn the_store(shared: &'static Shared) -> &'static Store {
+    defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)))
 }
 
 /// What the person chose in either firmware, as far as it is kept with the date.

@@ -6,14 +6,14 @@
 //! Whoever runs something for longer than a moment has a [`Working`] of [`begin`] meanwhile, and ends it when [`begun`]
 //! says so. What is not told of here is cut in the middle.
 
-use core::future::pending;
+use core::{cell::Cell, future::pending};
 
 use embassy_futures::{
     join::join,
     select::{Either, select},
 };
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_time::Duration;
+use embassy_time::{Duration, with_timeout};
 use oxiflipper_rescue::{Mode, Notes};
 use oxiflipper_services::log::Level;
 use oxiflipper_whole::{End, Ending, Kind, Next, Parts, Wiped};
@@ -68,7 +68,7 @@ const _: () = assert!(Wiped::WORD != Notes::WORD);
 
 #[embassy_executor::task]
 pub async fn run(store: &'static Store, keeper: &'static Keeper, shared: &'static Shared) {
-    let owners = Owners { store, keeper, shared };
+    let owners = Owners { store, keeper, shared, is_quiet: Cell::new(false) };
     let late = &mut |step| log::say!(Level::Warning, "end", "{step:?} takes too long, so it is left");
     let listen = async {
         power::wants_off().await;
@@ -78,7 +78,12 @@ pub async fn run(store: &'static Store, keeper: &'static Keeper, shared: &'stati
     let Either::First(next) = select(ENDING.run(&Ticking, &owners, late), listen).await else { return };
     log::say!(Level::Info, "end", "now {next:?}");
     match next {
-        Next::Off => power::cut(&shared.bus).await,
+        Next::Off if owners.is_quiet.get() => power::cut(&shared.bus).await,
+        Next::Off => {
+            // With a cable in, whoever still has a radio could go on sending. Only a restart stops that.
+            _ = with_timeout(Duration::from_secs(3), power::cut(&shared.bus)).await;
+            restart(Mode::Normal)
+        }
         Next::Again => restart(Mode::Normal),
         Next::Bootloader => restart(Mode::Rom),
         Next::Updater => restart(Mode::Update),
@@ -89,6 +94,8 @@ struct Owners {
     store: &'static Store,
     keeper: &'static Keeper,
     shared: &'static Shared,
+    /// No radio can still send.
+    is_quiet: Cell<bool>,
 }
 
 /// The store wants a limit too. The one that counts is shorter, and in `crates/whole`.
@@ -120,6 +127,7 @@ impl Parts for Owners {
     async fn rest_radios(&self) {
         let bench = async { radios::rest(&mut *self.shared.bench.take().await) };
         join(bench, self.rest_bluetooth()).await;
+        self.is_quiet.set(true);
     }
 }
 

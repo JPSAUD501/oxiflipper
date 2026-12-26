@@ -21,6 +21,7 @@ use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Instant, Timer};
+use oxiflipper_rescue::Mode;
 use oxiflipper_services::{
     Text,
     alarm::{Alarm, COUNT, Days},

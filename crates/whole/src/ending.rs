@@ -193,8 +193,8 @@ impl<M: RawMutex> Ending<M> {
         matches!(self.stage.try_get(), Some(Stage::Over(_)))
     }
 
-    /// Waits until somebody asks, ends everything, and says what comes now. There is one that does this. `late` hears of each that did not get there in
-    /// time.
+    /// Waits until somebody asks, ends everything, and says what comes now. There is one that does this. `late` hears of
+    /// each that did not get there in time.
     pub async fn run(&self, clock: &dyn Clock, parts: &impl Parts, late: &mut dyn FnMut(Step)) -> Next {
         self.begun().await;
         let start = clock.now();
