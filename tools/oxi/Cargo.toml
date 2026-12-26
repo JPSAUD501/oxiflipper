@@ -14,16 +14,22 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.6.10", features = ["env", "string", "wrap_help"] }
 data-encoding = "2.11.0"
+oxiflipper-area-home = { path = "../../areas/home" }
 getrandom = "0.4.4"
 gethostname = "1.1.0"
 md-5 = "0.11.0"
-oxiflipper-catalog.workspace = true
+oxiflipper-catalog = { workspace = true, features = ["begun"] }
 oxiflipper-client.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-findmy = { path = "../../protocols/findmy" }
 oxiflipper-link.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-pretend = { path = "../../crates/pretend" }
 oxiflipper-protocol.workspace = true
+oxiflipper-shortcuts.workspace = true
+oxiflipper-storage.workspace = true
 oxiflipper-themes.workspace = true
+oxiflipper-trash.workspace = true
 oxiflipper-ui.workspace = true
 p224 = { version = "0.13.2", default-features = false, features = ["arithmetic"] }
 png = "0.18.1"

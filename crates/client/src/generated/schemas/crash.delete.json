@@ -2,7 +2,6 @@
   "name": "crash.delete",
   "description": "Puts one of those records in the trash.",
   "effect": "REPLACES",
-  "isPlanned": true,
   "tool": "files_replace",
   "inputSchema": {
     "type": "object",

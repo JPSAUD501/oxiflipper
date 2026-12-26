@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Journey, Key, Line, List, Row, Status, Touch, View, step,
+    Action, Canvas, Content, Detail, Icon, Journey, Key, Line, List, Message, Picture, Row, Status, Touch, View, step,
     system::{Lock, Passcode},
 };
 
 use crate::{
+    area::Backdrop,
     beside::Goes,
     condition::Condition,
     settings::Settings,
@@ -18,16 +19,16 @@ const SHORTEST: usize = 4;
 const LONGEST: usize = 10;
 /// After this many wrong ones in a row, none is taken for a while, in milliseconds. It is twice as long each time, up
 /// to four minutes, so that nobody goes through all of them in an afternoon.
-const TRIES: u32 = 3;
+const TRIES: u8 = 3;
 const WAIT: u32 = 30_000;
 const MOST_TIMES_LONGER: u32 = 3;
 /// After so many wrong ones everything is deleted, when the person wants that.
-const LAST: u32 = 10;
+const LAST: u8 = 10;
 /// How long the steps that were given stay without another one, in milliseconds.
 const PATIENCE: u32 = 10_000;
 
 /// The keys that open the device, in order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Code(Steps);
 
 /// The steps given so far. The places after them are `None`, so two are equal only when every step is.
@@ -78,66 +79,222 @@ impl Code {
     }
 }
 
-/// The wrong passcodes in a row, wherever one is asked for. Whoever keeps the passcode keeps this with it, so that turning
-/// the device off and on does not begin again.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+/// The wrong passcodes in a row, wherever one is asked for. There is one count, so that no other screen gives more tries.
+///
+/// A wrong one is first counted, then kept, and only then said to be wrong. So whoever pulls the battery out as soon as
+/// they see it has not won a try. The shell gives out what is to be kept: see [`Shell::lock_to_keep`](crate::Shell).
+#[derive(Clone, Copy, Default, Debug)]
 pub struct Tries {
-    wrong: u32,
-    /// Until when none is taken.
-    until: Option<u32>,
+    wrong: u8,
+    stands: Stands,
+    /// When one was last said to be wrong.
+    refused: Option<u32>,
+    now: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+enum Stands {
+    #[default]
+    Takes,
+    /// One was wrong, and nobody hears that before it is kept.
+    Checks,
+    /// None is taken until then. `is_kept` is whether the count could be written down.
+    Waits { until: u32, is_kept: bool },
+}
+
+/// What came of a whole passcode.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Answer {
+    Right,
+    /// It is not known yet: see [`Tries::is_checking`].
+    Checking,
+    /// Nobody looked at it, because none is taken now.
+    NotTaken,
 }
 
 impl Tries {
-    /// As it was kept: how many there were, and for how many milliseconds none is taken yet.
-    pub const fn kept(wrong: u32, left: u32, now: u32) -> Self {
-        Self { wrong, until: if left == 0 { None } else { Some(now.wrapping_add(left)) } }
+    /// After a restart. Nobody knows how long the device was off: its clock may have stopped, or somebody set it back. So a
+    /// wait that may still have gone on begins again, whole, and is never shorter than it was.
+    pub(crate) fn brought_back(wrong: u8, now: u32) -> Self {
+        let mut tries = Self { wrong, now, ..Self::default() };
+        tries.stands = tries.wait_after();
+        tries
     }
 
-    pub const fn wrong(&self) -> u32 {
+    pub const fn wrong(&self) -> u8 {
         self.wrong
     }
 
+    /// Whether the last one was wrong and that is not kept yet. The screen stays as it is meanwhile, which is for a few
+    /// milliseconds.
+    pub fn is_checking(&self) -> bool {
+        self.stands == Stands::Checks
+    }
+
+    /// Whether steps count now.
+    pub fn takes(&self) -> bool {
+        self.stands == Stands::Takes
+    }
+
+    /// Whether the one that is being looked at is the last that there is, when everything is deleted after ten.
+    pub(crate) fn is_last(&self, erases: bool) -> bool {
+        erases && self.is_checking() && self.wrong >= LAST
+    }
+
     /// For how long no passcode is taken yet, in milliseconds.
-    pub fn wait(&self, now: u32) -> u32 {
+    pub fn wait(&self) -> u32 {
+        let Stands::Waits { until, .. } = self.stands else { return 0 };
         // What is over is a moment before now, which is a long time ahead on a clock that goes round.
-        let longest = WAIT << MOST_TIMES_LONGER;
-        self.until.map(|until| until.wrapping_sub(now)).filter(|left| *left <= longest).unwrap_or(0)
+        Some(until.wrapping_sub(self.now)).filter(|left| *left <= WAIT << MOST_TIMES_LONGER).unwrap_or(0)
     }
 
-    /// Whether these keys are the passcode. Nothing counts while none is taken.
-    pub fn give(&mut self, code: &Code, keys: &[Key], now: u32) -> bool {
-        self.wait(now) == 0 && self.compare(code, Steps::of(keys), now)
+    /// How long ago one was said to be wrong, in milliseconds.
+    pub fn refused_for(&self) -> Option<u32> {
+        self.refused.map(|since| self.now.wrapping_sub(since))
     }
 
-    fn compare(&mut self, Code(steps): &Code, given: Steps, now: u32) -> bool {
-        if given == *steps {
-            *self = Self::default();
-            return true;
+    /// Whether these keys are the passcode.
+    pub fn give(&mut self, code: &Code, keys: &[Key]) -> Answer {
+        self.compare(code, Steps::of(keys))
+    }
+
+    fn compare(&mut self, Code(steps): &Code, given: Steps) -> Answer {
+        if !self.takes() {
+            return Answer::NotTaken;
         }
-        self.wrong += 1;
-        let times = (self.wrong / TRIES).saturating_sub(1).min(MOST_TIMES_LONGER);
-        self.until = self.wrong.is_multiple_of(TRIES).then(|| now.wrapping_add(WAIT << times));
-        false
+        if given == *steps {
+            *self = Self { now: self.now, ..Self::default() };
+            return Answer::Right;
+        }
+        (self.wrong, self.stands) = (self.wrong.saturating_add(1), Stands::Checks);
+        Answer::Checking
+    }
+
+    /// The count of the last wrong one was written down, or could not be. Without that a restart would take the try back,
+    /// so the next one waits.
+    pub(crate) fn was_counted(&mut self, is_kept: bool) {
+        let until = self.now.wrapping_add(WAIT);
+        self.stands = if is_kept { self.wait_after() } else { Stands::Waits { until, is_kept } };
+        self.refused = Some(self.now);
+    }
+
+    /// 255 is one of those with a wait, so the count can stop there.
+    fn wait_after(&self) -> Stands {
+        let times = u32::from(self.wrong / TRIES);
+        if times == 0 || !self.wrong.is_multiple_of(TRIES) {
+            return Stands::Takes;
+        }
+        let wait = WAIT << (times - 1).min(MOST_TIMES_LONGER);
+        Stands::Waits { until: self.now.wrapping_add(wait), is_kept: true }
     }
 
     /// The clock goes round, and what is over does not come back with it.
-    fn tick(&mut self, now: u32) {
-        self.until = self.until.filter(|_| self.wait(now) > 0);
+    pub(crate) fn tick(&mut self, now: u32) {
+        self.now = now;
+        self.refused = self.refused.filter(|since| now.wrapping_sub(*since) < WAIT);
+        if matches!(self.stands, Stands::Waits { .. }) && self.wait() == 0 {
+            self.stands = Stands::Takes;
+        }
     }
 
     /// What to say under the places of the steps, before the first one is given again.
-    pub fn hint(&self, language: Language, erases: bool, now: u32) -> Line {
+    pub fn hint(&self, language: Language, erases: bool) -> Line {
         let say = |words: words::Both| words.of(language);
-        match (self.wait(now).div_ceil(1000), self.wrong) {
-            (0, 0) => Line::of(say(words::ARROWS_AND_OK)),
-            (0, wrong) if erases && wrong + 1 == LAST => Line::of(say(words::LAST_TRY)),
-            (0, 1) => Line::of(say(words::ONE_WRONG)),
-            (0, wrong) => match language {
+        let left = self.wait().div_ceil(1000);
+        match (self.stands, self.wrong) {
+            (Stands::Waits { is_kept: true, .. }, _) => {
+                Line::from_format(format_args!("{} {left} s", say(words::WRONG_WAIT)))
+            }
+            (Stands::Waits { is_kept: false, .. }, _) => {
+                Line::from_format(format_args!("{} {left} s", say(words::NOT_COUNTED)))
+            }
+            (Stands::Checks, _) | (Stands::Takes, 0) => Line::of(say(words::ARROWS_AND_OK)),
+            (_, wrong) if erases && wrong >= LAST - 1 => Line::of(say(words::LAST_TRY)),
+            (_, 1) => Line::of(say(words::ONE_WRONG)),
+            (_, wrong) => match language {
                 Language::English => Line::from_format(format_args!("{wrong} wrong. Try again")),
                 Language::Portuguese => Line::from_format(format_args!("{wrong} erros. Tente de novo")),
             },
-            (left, _) => Line::from_format(format_args!("{} {left} s", say(words::WRONG_WAIT))),
         }
+    }
+}
+
+/// What the lock has to find again after a restart. Whoever keeps it keeps all of it together, or none of it.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct LockRecord {
+    pub code: Option<Code>,
+    /// Wrong ones in a row.
+    pub wrong: u8,
+    /// The device was locked, so it is when it starts again.
+    pub is_locked: bool,
+    pub erase: Erase,
+}
+
+/// Everything goes after ten wrong passcodes, when the person chose that.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Erase {
+    #[default]
+    No,
+    /// It began. Until all is gone nothing opens the device, and a restart goes on with it.
+    Going,
+    /// It is over, and nobody read that yet.
+    Over(Erased),
+}
+
+/// What is gone.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Erased {
+    All,
+    /// Some of what is on the card may still be there.
+    AllButCard,
+}
+
+impl LockRecord {
+    /// How many bytes it takes.
+    pub const SIZE: usize = 3 + LONGEST.div_ceil(2);
+    const IS_LOCKED: u8 = 1 << 7;
+
+    /// The passcode is in there as it is, for whoever can read the flash of the chip.
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0; Self::SIZE];
+        let erase = match self.erase {
+            Erase::No => 0,
+            Erase::Going => 1,
+            Erase::Over(Erased::All) => 2,
+            Erase::Over(Erased::AllButCard) => 3,
+        };
+        bytes[0] = erase | if self.is_locked { Self::IS_LOCKED } else { 0 };
+        bytes[1] = self.wrong;
+        if let Some(Code(steps)) = &self.code {
+            bytes[2] = steps.count() as u8;
+            for (at, key) in steps.0.iter().flatten().enumerate() {
+                bytes[3 + at / 2] |= (*key as u8) << (4 * (at % 2));
+            }
+        }
+        bytes
+    }
+
+    /// There is none when these are not the bytes of one.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let [first, wrong, count, steps @ ..] = <&[u8; Self::SIZE]>::try_from(bytes).ok()?;
+        let erase = match first & !Self::IS_LOCKED {
+            0 => Erase::No,
+            1 => Erase::Going,
+            2 => Erase::Over(Erased::All),
+            3 => Erase::Over(Erased::AllButCard),
+            _ => return None,
+        };
+        let count = usize::from(*count);
+        let code = if count == 0 {
+            None
+        } else {
+            let mut keys = [Key::Back; LONGEST];
+            for (at, key) in keys.iter_mut().enumerate().take(count) {
+                *key = *Key::ALL.get(usize::from(steps[at / 2] >> (4 * (at % 2)) & 0xF))?;
+            }
+            Some(Code::new(keys.get(..count)?)?)
+        };
+        Some(Self { code, wrong: *wrong, is_locked: first & Self::IS_LOCKED != 0, erase })
     }
 }
 
@@ -151,6 +308,7 @@ pub(crate) struct State<'a> {
     pub down_for: u32,
     /// Whether this device can be turned off from here.
     pub turns_off: bool,
+    pub behind: Option<&'a dyn Backdrop>,
 }
 
 /// What a touch on the lock does.
@@ -160,6 +318,8 @@ pub(crate) enum Did {
     Opens,
     TurnsOff,
     ChangesSound,
+    /// The person read what was erased.
+    HasRead,
 }
 
 /// A row of what can be done without the passcode.
@@ -183,6 +343,9 @@ enum Screen {
     Panel(usize),
     /// Everything is being deleted, and so much is done.
     Erases(u8),
+    /// It ended before all was gone.
+    NotErased,
+    Erased(Erased),
 }
 
 /// The device while it is locked. Only Back wakes it, so that nothing happens in a pocket. Without a passcode it has to
@@ -192,10 +355,8 @@ pub(crate) struct Locked {
     /// What opens it, when it asks for something.
     code: Option<Code>,
     screen: Screen,
-    /// When the last key was.
+    /// When the last key was, or when one began to count again.
     touched: u32,
-    /// When the last wrong one was.
-    refused: Option<u32>,
 }
 
 impl Locked {
@@ -207,6 +368,9 @@ impl Locked {
         self.touched = now;
         match (self.screen, touch, &self.code) {
             (Screen::Erases(_), ..) => {}
+            (Screen::NotErased, ..) if is_ok => self.screen = Screen::Erases(0),
+            (Screen::Erased(_), Touch::Press(Key::Back), _) => return Did::HasRead,
+            (Screen::Erased(_), ..) if is_ok => return Did::HasRead,
             (Screen::Closed, Touch::Hold(Key::Back), None) => return Did::Opens,
             (Screen::Closed, Touch::Press(Key::Back), Some(_)) => self.screen = Screen::Asks(Steps::default()),
             (Screen::Closed, Touch::Hold(Key::Back), Some(_)) => {
@@ -214,21 +378,18 @@ impl Locked {
                 self.screen = if has_rows { Screen::Panel(0) } else { Screen::Asks(Steps::default()) };
             }
             (Screen::Asks(mut given), Touch::Press(Key::Back), _) => {
-                self.screen = if given.pop() { Screen::Asks(given) } else { Screen::Closed };
+                // Nothing of a passcode is taken back while it is being looked at.
+                self.screen =
+                    if !settings.tries.is_checking() && given.pop() { Screen::Asks(given) } else { Screen::Closed };
             }
             // A slow OK is a step like any other.
             (Screen::Asks(mut given), Touch::Press(key) | Touch::Hold(key @ Key::Ok), Some(code))
-                if key != Key::Back && settings.tries.wait(now) == 0 =>
+                if key != Key::Back && settings.tries.takes() =>
             {
                 given.push(key);
                 self.screen = Screen::Asks(given);
-                if given.count() == code.count() {
-                    if settings.tries.compare(code, given, now) {
-                        return Did::Opens;
-                    }
-                    self.refused = Some(now);
-                    let is_over = settings.lock.erase_after_ten && settings.tries.wrong >= LAST;
-                    self.screen = if is_over { Screen::Erases(0) } else { Screen::Asks(Steps::default()) };
+                if given.count() == code.count() && settings.tries.compare(code, given) == Answer::Right {
+                    return Did::Opens;
                 }
             }
             (Screen::Panel(_), Touch::Press(Key::Back), _) => self.screen = Screen::Closed,
@@ -245,44 +406,64 @@ impl Locked {
         Did::Nothing
     }
 
-    /// Whether the person is doing something on it, so that every key counts.
+    /// Whether every key counts, because the person is doing something on it or has something to read.
     pub fn is_asking(&self) -> bool {
-        matches!(self.screen, Screen::Asks(_) | Screen::Panel(_))
+        !matches!(self.screen, Screen::Closed | Screen::Erases(_))
+    }
+
+    /// Whether it only says how the device is and how to open it.
+    pub fn is_closed(&self) -> bool {
+        self.screen == Screen::Closed
+    }
+
+    /// The passcode that was given was wrong, so the steps begin again.
+    pub fn refuses(&mut self) {
+        if let Screen::Asks(_) = self.screen {
+            self.screen = Screen::Asks(Steps::default());
+        }
     }
 
     pub fn is_erasing(&self) -> bool {
         matches!(self.screen, Screen::Erases(_))
     }
 
-    pub fn has_erased(&mut self, percent: u8) {
-        if self.is_erasing() {
-            self.screen = Screen::Erases(percent.min(100));
-        }
+    pub const fn erases(&mut self, percent: u8) {
+        self.screen = Screen::Erases(if percent > 100 { 100 } else { percent });
+    }
+
+    pub const fn did_not_erase(&mut self) {
+        self.screen = Screen::NotErased;
+    }
+
+    pub const fn has_erased(&mut self, what: Erased) {
+        self.screen = Screen::Erased(what);
     }
 
     /// A passcode that somebody began and left is not there for the next one to end. It says so when that happens.
-    pub fn tick(&mut self, tries: &mut Tries, now: u32) -> bool {
-        tries.tick(now);
-        let is_left = self.is_asking() && tries.until.is_none() && now.wrapping_sub(self.touched) >= PATIENCE;
+    pub fn tick(&mut self, tries: &Tries, now: u32) -> bool {
+        if !tries.takes() {
+            self.touched = now;
+        }
+        let is_begun = matches!(self.screen, Screen::Asks(_) | Screen::Panel(_));
+        let is_left = is_begun && now.wrapping_sub(self.touched) >= PATIENCE;
         if is_left {
             self.screen = Screen::Closed;
         }
         is_left
     }
 
-    pub fn show(&self, to: &mut dyn Eye, state: &State<'_>, now: u32) {
+    pub fn show(&self, to: &mut dyn Eye, state: &State<'_>) {
         let settings = state.settings;
         let say = |words: words::Both| words.of(settings.language);
         match (self.screen, &self.code) {
             (Screen::Asks(given), Some(code)) => {
-                let erases = settings.lock.erase_after_ten;
-                let is_new = given.count() == 0;
-                let hint = if is_new || settings.tries.wait(now) > 0 {
-                    settings.tries.hint(settings.language, erases, now)
+                let tries = &settings.tries;
+                let hint = if given.count() == 0 {
+                    tries.hint(settings.language, settings.lock.erase_after_ten)
                 } else {
                     Line::of(say(words::ARROWS_AND_OK))
                 };
-                let refused_for = self.refused.filter(|_| is_new).map(|since| now.wrapping_sub(since));
+                let refused_for = tries.refused_for().filter(|_| given.count() == 0);
                 let (heading, given, hint) = (say(words::PASSCODE), given.count(), hint.as_str());
                 let passcode = Passcode { heading, length: code.count(), given, refused_for, hint };
                 to.see("", "lock.passcode", Seen::Passcode(&passcode));
@@ -302,6 +483,17 @@ impl Locked {
                 let journey = Journey { heading: say(words::ERASING), body: say(words::TEN_WRONG), percent };
                 to.see("", "lock.erasing", Seen::View(&View::new("", Content::Journey(journey))));
             }
+            (Screen::NotErased, _) => {
+                let (heading, body) = (words::NOT_ERASED, words::STAYS_LOCKED);
+                notice(to, "lock.not-erased", settings, (Icon::Warning, heading, body, common::TRY_AGAIN));
+            }
+            (Screen::Erased(what), _) => {
+                let (icon, heading, body) = match what {
+                    Erased::All => (Icon::Check, words::ERASED, words::TEN_WRONG),
+                    Erased::AllButCard => (Icon::Warning, words::CARD_STAYED, words::CARD_IS_READABLE),
+                };
+                notice(to, "lock.erased", settings, (icon, heading, body, words::GOT_IT));
+            }
             _ => self.show_closed(to, state),
         }
     }
@@ -317,6 +509,7 @@ impl Locked {
         let date = known.and_then(|known| known.date).filter(|_| shows.date).map(|date| date.say(settings.language));
         let (hint, down_for) =
             if self.code.is_some() { (words::PRESS_BACK, 0) } else { (words::HOLD_BACK, state.down_for) };
+        let draw = state.behind.map(|behind| move |canvas: &mut Canvas<'_>| behind.draw(canvas));
         let lock = Lock {
             time: time.as_ref().map_or("", Line::as_str),
             half: known.filter(|_| time.is_some()).map_or("", Condition::half),
@@ -324,10 +517,25 @@ impl Locked {
             note: if state.is_waiting { say(words::WAITING) } else { "" },
             hint: if shows.hint { say(hint) } else { "" },
             down_for,
-            ..Lock::default()
+            behind: draw.as_ref().map(|draw| draw as &dyn Fn(&mut Canvas<'_>)),
+            status: None,
         };
         with_status(state, shows.line, |status| to.see("", "lock", Seen::Lock(&Lock { status, ..lock })));
     }
+}
+
+/// How the erasing went, with what OK does.
+fn notice(
+    to: &mut dyn Eye,
+    name: &'static str,
+    settings: &Settings,
+    what: (Icon, words::Both, words::Both, words::Both),
+) {
+    let say = |words: words::Both| words.of(settings.language);
+    let (icon, heading, body, ok) = what;
+    let message = Message { picture: Picture::Icon(icon), heading: say(heading), body: say(body), progress: None };
+    let action = Some(Action::press(say(ok)));
+    to.see("", name, Seen::View(&View { action, ..View::new(say(words::PASSCODE), Content::Message(message)) }));
 }
 
 /// With the line at the top, when it is wanted. What the person has to know is said in any case: a way that is open while
@@ -356,44 +564,38 @@ mod tests {
     const RIGHT: [Key; 4] = [Key::Up, Key::Ok, Key::Down, Key::Left];
 
     fn give(locked: &mut Locked, settings: &mut Settings, keys: &[Key], now: u32) -> bool {
+        settings.tries.tick(now);
         keys.iter().any(|key| locked.touch(Touch::Press(*key), false, settings, false, now) == Did::Opens)
-    }
-
-    #[test]
-    fn wrong_passcodes_make_the_person_wait_and_the_right_one_opens() {
-        let (mut locked, mut settings) = (Locked::new(Code::new(&RIGHT)), Settings::default());
-        let mut give = |keys: &[Key], now| give(&mut locked, &mut settings, keys, now);
-        assert!(!give(&RIGHT, 0), "nobody asked for it yet");
-        assert!(!give(&[Key::Back], 0));
-        for _ in 0..TRIES {
-            assert!(!give(&[Key::Up; 4], 0));
-        }
-        assert!(!give(&RIGHT, WAIT - 1));
-        for _ in 0..TRIES {
-            assert!(!give(&[Key::Up; 4], WAIT));
-        }
-        assert!(!give(&RIGHT, 3 * WAIT - 1));
-        assert!(give(&RIGHT, 3 * WAIT));
     }
 
     #[test]
     fn a_passcode_that_was_left_has_to_begin_again_and_back_takes_one_step() {
         let (mut locked, mut settings) = (Locked::new(Code::new(&RIGHT)), Settings::default());
         assert!(!give(&mut locked, &mut settings, &[Key::Back, Key::Up, Key::Ok], 0));
-        assert!(locked.tick(&mut settings.tries, PATIENCE));
+        assert!(locked.tick(&settings.tries, PATIENCE));
         assert!(!give(&mut locked, &mut settings, &[Key::Down, Key::Left], PATIENCE));
         assert!(!give(&mut locked, &mut settings, &[Key::Back, Key::Up, Key::Down, Key::Back], PATIENCE));
         assert!(give(&mut locked, &mut settings, &[Key::Ok, Key::Down, Key::Left], PATIENCE));
     }
 
     #[test]
-    fn the_tenth_wrong_one_deletes_only_when_the_person_wants_that() {
-        for erases in [false, true] {
-            let (mut locked, mut settings) = (Locked::new(Code::new(&RIGHT)), Settings::default());
-            settings.lock.erase_after_ten = erases;
-            settings.tries = Tries::kept(LAST - 1, 0, 0);
-            assert!(!give(&mut locked, &mut settings, &[Key::Back, Key::Up, Key::Up, Key::Up, Key::Up], 0));
-            assert_eq!(locked.is_erasing(), erases);
+    fn what_is_kept_comes_back_as_it_was_and_no_other_bytes_do() {
+        let longest = [Key::Left, Key::Ok, Key::Up, Key::Down, Key::Right, Key::Right, Key::Up, Key::Ok, Key::Ok];
+        for code in [None, Code::new(&RIGHT), Code::new(&longest), Code::new(&[longest[0]; LONGEST])] {
+            for erase in [Erase::No, Erase::Going, Erase::Over(Erased::All), Erase::Over(Erased::AllButCard)] {
+                for is_locked in [false, true] {
+                    let record = LockRecord { code, wrong: 7, is_locked, erase };
+                    assert!(LockRecord::from_bytes(&record.to_bytes()) == Some(record));
+                }
+            }
         }
+        let bytes = LockRecord { code: Code::new(&RIGHT), ..LockRecord::default() }.to_bytes();
+        // Something else that is erased, a passcode that is too short or too long, and a key that there is not.
+        for (at, wrong) in [(0, 4), (2, 3), (2, 11), (2, 255), (3, 0xFF)] {
+            let mut bytes = bytes;
+            bytes[at] = wrong;
+            assert!(LockRecord::from_bytes(&bytes).is_none(), "{at}: {wrong}");
+        }
+        assert!(LockRecord::from_bytes(&bytes[1..]).is_none());
     }
 }

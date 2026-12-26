@@ -8,7 +8,7 @@
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
-    system::{self, CLOSING, COMMAND, START},
+    system::{self, CLOSING, COMMAND, START, Way},
 };
 use oxiflipper_protocol::oxi::Effect;
 
@@ -34,12 +34,16 @@ use crate::{
 };
 
 mod agent;
+mod cover;
+mod home;
 mod kept;
+mod locked;
 mod over;
 mod side;
 mod whose;
 
 pub use kept::Unchanged;
+use locked::Keeper;
 use over::Answered;
 pub use over::Lets;
 use side::Side;
@@ -190,6 +194,9 @@ pub struct Shell<A: App> {
     is_delayed: bool,
     panel: Option<usize>,
     locked: Option<Locked>,
+    /// The cover, while it is on its way.
+    slide: Option<cover::Slide>,
+    keeper: Keeper,
     /// A mod is on its way, or did not open.
     opening: Option<Opening>,
     said_to_opening: Option<Said>,
@@ -296,6 +303,8 @@ impl<A: App> Shell<A> {
             is_delayed: false,
             panel: None,
             locked: None,
+            slide: None,
+            keeper: Keeper::default(),
             opening: None,
             said_to_opening: None,
             saying: None,
@@ -339,8 +348,10 @@ impl<A: App> Shell<A> {
         (self.now, self.used, self.lit) = (now, now, Some(now));
         self.is_unseen = true;
         self.panel = None;
-        if self.settings.was_locked || self.settings.code.is_some() && self.settings.lock.at_start {
+        let is_locked = self.settings.was_locked || self.settings.code.is_some() && self.settings.lock.at_start;
+        if is_locked || self.keeper.is_erasing() {
             self.cover(true);
+            self.show_the_erasing();
         }
         self.scene = Some((Scene::Start, now));
         self.is_stale = true;
@@ -349,7 +360,8 @@ impl<A: App> Shell<A> {
     /// Up was down while it started: the only way to a passcode that nobody remembers. It asks before the picture of the
     /// start, and takes nothing else away. Whoever reads the keys says it, because no other key and no program gets here.
     pub fn ask_to_forget(&mut self, now: u32) {
-        if self.settings.code.is_some() {
+        // To forget it opens the device, and half of it is erased.
+        if self.settings.code.is_some() && !self.keeper.is_erasing() {
             (self.now, self.scene, self.is_stale) = (now, Some((Scene::Forgot, now)), true);
             self.fingers.guards.wait(Key::Ok, ASKED, now);
         }
@@ -411,19 +423,6 @@ impl<A: App> Shell<A> {
         self.said_to_opening.take()
     }
 
-    /// Whether ten passcodes were wrong and the person wants everything to be deleted then. Whoever does it says how far it
-    /// is with [`Shell::has_erased`], and starts the device again at the end.
-    pub fn is_erasing(&self) -> bool {
-        self.locked.as_ref().is_some_and(Locked::is_erasing)
-    }
-
-    pub fn has_erased(&mut self, percent: u8) {
-        if let Some(locked) = &mut self.locked {
-            locked.has_erased(percent);
-            self.is_stale = true;
-        }
-    }
-
     pub(crate) fn known(&self) -> Known<'_> {
         Known { condition: self.condition.as_ref(), card: self.card, goes: self.goes(), home: &self.home }
     }
@@ -446,7 +445,7 @@ impl<A: App> Shell<A> {
         self.is_off() && self.condition.as_ref().is_some_and(|condition| condition.has_cable)
     }
 
-    /// Whether a key came after that, so that the device is to start again.
+    /// Whether the device is to start again: a key came after that, or everything was erased.
     pub const fn starts_again(&self) -> bool {
         self.starts_again
     }
@@ -484,6 +483,7 @@ impl<A: App> Shell<A> {
     /// A key goes down. It is named as it is on the device, in landscape.
     pub fn down(&mut self, key: Key, now: u32) {
         self.now = now;
+        self.end_slide();
         self.check_pending();
         // Once the finger is on it, nothing goes on that a program could be seen to do.
         let is_spent = key == Key::Back && self.stop_program();
@@ -676,6 +676,7 @@ impl<A: App> Shell<A> {
     pub fn tick(&mut self, now: u32) {
         let before = core::mem::replace(&mut self.now, now);
         self.check_pending();
+        self.settings.tries.tick(now);
         self.acted = self.acted.filter(|since| now.wrapping_sub(*since) < ACTED);
         self.refused = self.refused.filter(|since| now.wrapping_sub(*since) < REFUSED_FOR);
         let touch = self.fingers.keys.tick(now);
@@ -698,6 +699,7 @@ impl<A: App> Shell<A> {
             self.go_on();
         }
         self.receive();
+        self.tick_slide();
         self.tell_of_card();
         self.fingers.guards.tick(now);
         let nature = self.app.nature();
@@ -728,7 +730,7 @@ impl<A: App> Shell<A> {
         let after = self.settings.dolphin.angrier_after.seconds().filter(|_| !self.settings.dolphin.always_happy);
         self.home.dolphin.passes(after, self.condition.as_ref().map_or(0, |condition| condition.clock));
         if let Some(locked) = &mut self.locked {
-            if locked.tick(&mut self.settings.tries, now) {
+            if locked.tick(&self.settings.tries, now) {
                 (self.lit, self.is_stale) = (None, true);
             }
         } else if is_late {
@@ -741,7 +743,9 @@ impl<A: App> Shell<A> {
         // A locked device has little to say, until somebody gives the passcode.
         let is_idle = self.scene.is_none()
             && !self.fingers.keys.is_down()
-            && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
+            && self.locked.as_ref().is_some_and(|lock| !lock.is_asking())
+            && !self.goes_on(Beside::Lock)
+            && self.slide.is_none();
         let pause = if is_idle { 10 * PAUSE } else { PAUSE };
         self.is_stale |= self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked;
         self.catch_up();
@@ -757,6 +761,11 @@ impl<A: App> Shell<A> {
             && nature.says != Says::Critical
             && nature.goes_on()
             && self.fingers.guards.is_down(Key::Back)
+    }
+
+    /// The time that it was told last.
+    pub const fn now(&self) -> u32 {
+        self.now
     }
 
     /// What it runs. Only [`Shell::happened`] changes it from outside.
@@ -1039,6 +1048,8 @@ impl<A: App> Shell<A> {
         self.is_unseen |= is_waiting;
         self.quiet();
         self.cover(asks);
+        self.slide(Way::Down);
+        self.darken_behind_the_cover();
         if is_news {
             self.call_back();
         }
@@ -1377,6 +1388,7 @@ impl<A: App> Shell<A> {
             is_ok && commits && !self.is_covered() && !self.guests.is_on() && self.nature().says == Says::Asking;
         let turn = self.settings.turn;
         (self.is_stale, self.tapped, self.turns) = (true, None, None);
+        self.settings.tries.tick(self.now);
         if !matches!(touch, Touch::Release(_)) {
             self.take_back_command();
         }
@@ -1399,11 +1411,13 @@ impl<A: App> Shell<A> {
             match locked.touch(touch, is_ok, &mut self.settings, self.has.turn_off, self.now) {
                 Did::Nothing => {}
                 Did::Opens => {
+                    self.slide(Way::Up);
                     self.uncover();
                     self.settle();
                 }
                 Did::TurnsOff => self.turn_off(),
                 Did::ChangesSound => self.settings.sound = self.settings.sound.map(|is_on| !is_on),
+                Did::HasRead => self.has_read_the_erasing(),
             }
             self.tapped = is_tap.then_some(self.now);
         } else if let Some(selected) = self.panel {
@@ -1741,6 +1755,7 @@ impl<A: App> Shell<A> {
             now: self.now,
             age: self.now.wrapping_sub(self.changed),
             ok_down_for: if is_for_held { down_for(Key::Ok) } else { 0 },
+            ok_held_for: self.fingers.keys.ok_held_for(self.now),
             name_late: self.now.wrapping_sub(self.changed).saturating_sub(self.now.wrapping_sub(self.named)),
             names_read: self.names_read,
             reads_all: is_program,
@@ -1758,6 +1773,7 @@ impl<A: App> Shell<A> {
             frame = Frame::new();
             self.paint(&mut frame, moment, Marks::default());
         }
+        self.draw_slide(&mut frame);
         frame
     }
 
@@ -1798,7 +1814,8 @@ impl<A: App> Shell<A> {
             let down_for = holding.map_or(0, |(_, time)| time);
             let (settings, known) = (&self.settings, self.known());
             let (is_waiting, turns_off) = (self.is_waiting(), self.has.turn_off);
-            locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off }, self.now);
+            let behind = self.backdrop();
+            locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off, behind });
         } else if let Some(selected) = self.panel {
             self.show_panel(eye, selected);
         } else if let Some(opening) = &self.opening {

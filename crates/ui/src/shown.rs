@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Battery, Canvas, Content, Gauge, Launcher, Mark, Status, Turn, View,
+    Battery, Canvas, Content, Gauge, Launcher, Mark, Progress, Status, Turn, View,
     system::{Lock, Passcode, Prompt},
 };
 
@@ -9,6 +9,7 @@ use crate::{
     arrows::AtHome,
     beside::{Goes, Marks},
     condition::Condition,
+    guests::Arrival,
     sdcard::SdCard,
     settings::Settings,
 };
@@ -87,15 +88,21 @@ pub struct Shown<'a> {
     eye: &'a mut dyn Eye,
     area: &'static str,
     known: Known<'a>,
+    left: Option<u8>,
 }
 
 impl<'a> Shown<'a> {
     pub(crate) fn to(eye: &'a mut dyn Eye, known: Known<'a>) -> Self {
-        Self { eye, area: "", known }
+        Self { eye, area: "", known, left: None }
     }
 
     pub const fn known(&self) -> Known<'a> {
         self.known
+    }
+
+    /// For a [`Guest`](crate::Guest) that counts down: how much of its time is left, as its picture shows it.
+    pub fn left(&self) -> Option<Progress> {
+        self.left.map(Progress::Left)
     }
 
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
@@ -120,7 +127,12 @@ impl<'a> Shown<'a> {
 
     /// For a screen of this area. The registry gives it.
     pub fn of(&mut self, area: &'static str) -> Shown<'_> {
-        Shown { eye: self.eye, area, known: self.known }
+        Shown { eye: self.eye, area, known: self.known, left: None }
+    }
+
+    /// For a guest that came at `since`.
+    pub(crate) fn of_guest(&mut self, arrival: &Arrival, since: u32, now: u32) -> Shown<'_> {
+        Shown { left: arrival.percent_left(since, now), ..self.of(arrival.guest().area()) }
     }
 }
 

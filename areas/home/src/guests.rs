@@ -12,7 +12,7 @@ const PLUG_IT_IN: Both = Both("Plug it in", "Ligue na tomada");
 const EMPTY: Both = Both("Battery empty", "Bateria vazia");
 const TURNS_OFF: Both = Both("It turns off soon. Plug it in", "Vai desligar. Ligue na tomada");
 const TURN_OFF: Both = Both("Turn off", "Desligar");
-const NOT_NOW: Both = Both("Not now", "Agora não");
+const STAY_ON: Both = Both("Stay on", "Ficar ligado");
 const BROKE: Both = Both("It had a problem", "Algo deu errado");
 const HUNG: Both = Both("It got stuck", "Ele travou");
 const LOST_POWER: Both = Both("It lost power", "Ficou sem energia");
@@ -37,8 +37,9 @@ pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 
 /// At 10%, once until it was charged again. It is taken back when a cable is in.
 pub static BATTERY_LOW: Notice = Notice(Kind::BatteryLow);
-/// The gauge asks for it. A yes turns the device off now. Without an answer it goes off when this is over, and after a no
-/// whoever let it come does so at the end of the same time.
+/// The gauge asks for it, and it comes with the seconds that are left. A yes turns the device off now, and Right keeps it
+/// on for a while. A no only takes this away: whoever let it come turns the device off when the time is over, as without
+/// an answer.
 pub static BATTERY_EMPTY: Notice = Notice(Kind::BatteryEmpty);
 /// The device started again and nobody asked for it: see [`crash`].
 pub static CRASH: Notice = Notice(Kind::Crash);
@@ -102,6 +103,14 @@ impl Guest for Notice {
         }
     }
 
+    fn left(&self, arrival: &Arrival) -> Option<u32> {
+        matches!(self.0, Kind::BatteryEmpty).then(|| arrival.number.saturating_mul(1000))
+    }
+
+    fn takes_right(&self) -> bool {
+        matches!(self.0, Kind::BatteryEmpty)
+    }
+
     fn signal(&self) -> Signal {
         match self.0 {
             Kind::Alarm => Signal::Alarm,
@@ -124,21 +133,22 @@ impl Guest for Notice {
                 to.view("notice.battery.low", &View { action, ..View::new(say(BATTERY), content) });
             }
             Kind::BatteryEmpty => {
-                let content = message(Icon::Warning, EMPTY, TURNS_OFF);
+                let (heading, body) = (say(EMPTY), say(TURNS_OFF));
+                let message = Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: to.left() };
                 let action = Some(Action::press(say(TURN_OFF)).commits());
-                let back = Some(say(NOT_NOW));
-                to.view("notice.battery.empty", &View { action, back, ..View::new(say(BATTERY), content) });
+                let right = Some(Action::press(say(STAY_ON)).harmless());
+                let view = View::new(say(BATTERY), Content::Message(message));
+                to.view("notice.battery.empty", &View { action, right, ..view });
             }
             Kind::Crash => {
                 let heading = [BROKE, HUNG, LOST_POWER][(arrival.number / 2).min(2) as usize];
                 let is_kept = arrival.number % 2 == 1;
                 let content = message(Icon::Warning, heading, if is_kept { STARTED_AGAIN } else { NOT_KEPT });
-                let (action, back) = if is_kept {
-                    (press(common::DETAILS), Some(say(common::CLOSE)))
-                } else {
-                    (press(common::CLOSE), None)
-                };
-                to.view("notice.crash", &View { action, back, ..View::new("Oxiflipper", content) });
+                let more = is_kept.then(|| say(common::DETAILS));
+                to.view(
+                    "notice.crash",
+                    &View { action: press(common::CLOSE), more, ..View::new("Oxiflipper", content) },
+                );
             }
             Kind::NoPower => {
                 let content = message(Icon::Warning, NO_5_V, TOO_MUCH);
@@ -163,13 +173,14 @@ impl Guest for Notice {
         }
     }
 
-    fn opens(&self, arrival: &Arrival) -> Option<Spot> {
+    fn more(&self, arrival: &Arrival) -> Option<Spot> {
         (matches!(self.0, Kind::Crash) && arrival.number % 2 == 1).then(|| Spot::new("home.record"))
     }
 
     fn scene(&'static self) -> Arrival {
         match self.0 {
             Kind::Crash => crash(Crash::Broke, true),
+            Kind::BatteryEmpty => Arrival::new(self).with(60),
             Kind::Alarm => Arrival::new(self).about("07:00").unwrap_or_else(|| Arrival::new(self)),
             _ => Arrival::new(self),
         }

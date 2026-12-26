@@ -2,7 +2,6 @@
   "name": "lock.now",
   "description": "Locks the device. Without a passcode only the keys can be locked, and anything else is INVALID.",
   "effect": "CHANGES",
-  "isPlanned": true,
   "tool": "home_change",
   "inputSchema": {
     "type": "object",

@@ -57,6 +57,8 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **Nobody answers a question on a locked device.** One that was there as it locks is answered with `Locked`, and one that comes later at once. A notice waits, and the lock says that something does.
 - **An alarm rings over the lock, also in silent mode, and opens nothing.** Its vibration and its notes come again with each round, and the display blinks with them. Any key ends it, because who reaches for it in the dark does not look. Back is for a little later. A held Back opens the quick panel as always, and on a locked device nothing more.
 - **A question stands for a minute.** Whoever asked may also not wait that long. In both cases the display says "Expired", so nobody thinks that their yes came in time.
+- **One that counts down shows how much time is left,** with a bar that gets shorter and with no number: in a `Message` a held OK is for every word, so none changes by itself. Its time goes on while the lock or an alarm is over it, and what happens at the end is up to whoever let it come. An empty battery is the first.
+- **A guest can take a third answer, with Right,** when a no would be read in two ways. For an empty battery OK turns the device off, Right keeps it on, and Back puts the notice away while the time goes on. Back has no word there, because it only does what it does everywhere.
 - **After a yes the display says so for a moment,** unless whoever asked still has something to do for it: a phone that is pairing decides too, so what is said then is how that ended. A guest says which of the two it is.
 - **The key that says yes is the key for what it opens.** When a yes leads to a screen that begins something, its permit goes there with it.
 
@@ -66,6 +68,10 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **A switch has a row in the panel, right after the lock,** while it is on. The row stays until the panel closes, so a second press turns it on again and nothing else moves under the thumb.
 - **5 V and "Find Flipper" go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen.
 - **What an agent turned on ends with Back and with the lock,** as all that it does. What the person turned on, Back never ends.
+- **The dolphin behind the lock is a picture and nothing more.** It is there when the person chose that, and moves when they chose that too and somebody can see it. It never lights the display or keeps it lit, it reads nothing in the dark, and a question or the passcode over it stops it. When it may not move, its first picture is read once and stands. Upright it is above the words, because they would cover half of it.
+- **The cover is only a picture.** The device is locked from before its first step, and open from before it goes up. No key and no radio waits for it: any key puts it where it ends, and does what it does there. It takes a third of a second, and what is under its edge is still the picture that was there. Something that comes over it, such as an alarm, ends it.
+- **The light goes off once the cover is down,** because who locks the device is done with it. Back, or something that calls the person, lights it as always. After a start it stays on, because the person is about to open it.
+- **"Dolphin moves" and "Cover slides" are two settings,** because a person may want the dolphin to go on behind the lock and still not wait for a cover to see the time. The first is about what is there for as long as the lock is, and the second about how it comes and goes. Without the second the cover is there, and the light off, on the next frame. No setting stops all motion on the device. If one comes, `Shell::slide` is the one place that has to ask it.
 
 ## The SD card
 
@@ -89,6 +95,11 @@ A script that the person started may want to send while it runs. It is still the
 - **The lock says once, with light and vibration, that something came,** also when that was behind the panel before it. It has "Something is waiting" until the person opens it, but never what it is. What comes again and again does not call again for five minutes, or until Back is pressed, unless the first was only news and this one wants an answer.
 - **When the device locks by itself, a question is not answered:** it waits. What comes by itself gives the person the time before the lock once more, and only once.
 - **Turning the device off and on opens nothing.** With a passcode it starts locked, also after an update, unless the person turned that off and it was open when it went off.
+- **A wrong passcode is kept before the screen says that it was wrong.** Until then the steps stay on the display as they are, and none is taken. So whoever pulls the battery out when they see it has lost the try. What is left to them is the few milliseconds between the last step and the end of the write: a cut there takes the try back.
+- **The right one opens at once,** and that the count is back at zero is kept behind it. A cut in between leaves the device locked, with the count from before.
+- **What cannot be kept is not a free try.** The lock says that the memory failed, stays closed and takes nothing for 30 seconds. The count goes on in memory, and is offered again after that time. When the flash is broken for good, a restart takes these tries back, and nothing here can help that.
+- **After a restart a wait begins again, whole.** The device cannot know how long it was off: without a battery its clock loses the time, and somebody can set it. It only knows how many were wrong. So a count that ends in a wait gives all of that wait, also to a person who had waited already, for four minutes at most.
+- **Deleting after ten wrong ones begins once that is kept, and only ends when all is gone.** A restart goes on with it, whatever the settings say by then, because they may be gone. Neither the passcode nor Up at the start opens the device before that. When it fails, the lock says so and OK tries again.
 
 ## The quick panel
 

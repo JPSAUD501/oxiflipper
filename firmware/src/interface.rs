@@ -70,6 +70,10 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
+        // Nothing here writes to the flash yet, so the lock says that a wrong passcode could not be counted.
+        if let Some(record) = shell.lock_to_keep() {
+            shell.lock_is_kept(&record, false);
+        }
         // Nobody here does the works of the areas yet, and a screen that waits for one has to hear that.
         if let Some(order) = shell.order(|_| Some(0)) {
             shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));

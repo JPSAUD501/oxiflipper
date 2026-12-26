@@ -2,7 +2,6 @@
   "name": "crash.list",
   "description": "Lists the records of the problems that made the device start again.",
   "effect": "READS",
-  "isPlanned": true,
   "tool": "home_read",
   "inputSchema": {
     "type": "object",

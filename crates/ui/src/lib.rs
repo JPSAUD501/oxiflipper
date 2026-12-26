@@ -32,8 +32,8 @@ mod work;
 
 pub use app::{App, Change, Device, End, Nature, Says, Wish};
 pub use area::{
-    Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
-    Title, To,
+    Answer, Area, Around, At, Backdrop, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step,
+    Thing, Title, To,
 };
 pub use arrows::{Arrow, Arrows, AtHome};
 pub use beside::{Beside, Goes, Marks};
@@ -41,7 +41,7 @@ pub use condition::{Condition, Date, Half};
 pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Guest, Rank, Reply, Yes};
-pub use lock::{Code, Tries};
+pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries};
 pub use look::Look;
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
