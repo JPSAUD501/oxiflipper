@@ -2,23 +2,27 @@
 
 //! What our small arcade games share: the screen before a game, the pause, the end, the fingers on Left and Right, and
 //! the best on the card. A game is a [`Game`], and [`Arcade`] makes an app of it. One that needs other keys or another
-//! pause is an app of its own, and has its best in a [`Record`].
+//! pause is an app of its own. For those there are the [`Record`], the four [`Arrows`] and the [`Tilt`] of the device.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod arrows;
 mod best;
 mod record;
 mod sides;
+mod tilt;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Drawing, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step,
 };
 use oxiflipper_kit::{About, App, Both, Change, Language, Note, Random, Scene, Trouble, With};
 
+pub use arrows::Arrows;
 pub use best::Best;
 pub use record::Record;
 use sides::Sides;
+pub use tilt::Tilt;
 
 /// The rules and the picture of a game. Time only comes in steps.
 pub trait Game: Sized {
@@ -162,6 +166,19 @@ const MADE_UP: u32 = 200;
 /// A count, to be written on a picture or in a row.
 pub fn number(count: u32) -> Line {
     Line::from_format(format_args!("{count}"))
+}
+
+/// How long a game took, in minutes and seconds.
+pub fn time(seconds: u32) -> Line {
+    Line::from_format(format_args!("{}:{:02}", seconds / 60, seconds % 60))
+}
+
+/// When the step was due that is taken now, after the one that was due at `stepped`. With this as the last one, the
+/// steps that came late are made up for. Later than a moment the game goes on from where it is, so that it does not run
+/// away from the person.
+pub const fn caught_up(stepped: u32, pace: u32, now: u32) -> u32 {
+    let due = stepped.wrapping_add(pace);
+    if now.wrapping_sub(due) < MADE_UP { due } else { now }
 }
 
 impl<G: Game> Arcade<G> {
@@ -330,9 +347,7 @@ impl<G: Game> App for Arcade<G> {
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        // Later than this, the game goes on from where it is, so that it does not run away from the person.
-        let due = self.stepped.wrapping_add(G::PACE);
-        self.stepped = if with.now.wrapping_sub(due) < MADE_UP { due } else { with.now };
+        self.stepped = caught_up(self.stepped, G::PACE, with.now);
         match self.game.step(self.sides.take(), with.random) {
             Went::On => Change::Progress,
             Went::Hit => {

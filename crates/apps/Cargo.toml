@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-4inrow = { path = "../../apps/4inrow" }
+oxiflipper-air-arkanoid = { path = "../../apps/air-arkanoid" }
+oxiflipper-air-labyrinth = { path = "../../apps/air-labyrinth" }
 oxiflipper-arkanoid = { path = "../../apps/arkanoid" }
 oxiflipper-asteroids = { path = "../../apps/asteroids" }
 oxiflipper-barcode = { path = "../../apps/barcode" }
@@ -60,6 +62,7 @@ oxiflipper-pinball0 = { path = "../../apps/pinball0" }
 oxiflipper-pong = { path = "../../apps/pong" }
 oxiflipper-programmercalc = { path = "../../apps/programmercalc" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
+oxiflipper-quadrastic = { path = "../../apps/quadrastic" }
 oxiflipper-resistors = { path = "../../apps/resistors" }
 oxiflipper-roots-of-life = { path = "../../apps/roots-of-life" }
 oxiflipper-rubiks-cube-scrambler = { path = "../../apps/rubiks-cube-scrambler" }

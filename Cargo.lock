@@ -1616,6 +1616,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-air-arkanoid"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-air-labyrinth"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-app"
 version = "0.1.0"
 dependencies = [
@@ -1628,6 +1652,8 @@ name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-4inrow",
+ "oxiflipper-air-arkanoid",
+ "oxiflipper-air-labyrinth",
  "oxiflipper-arkanoid",
  "oxiflipper-asteroids",
  "oxiflipper-barcode",
@@ -1679,6 +1705,7 @@ dependencies = [
  "oxiflipper-pong",
  "oxiflipper-programmercalc",
  "oxiflipper-qrcode",
+ "oxiflipper-quadrastic",
  "oxiflipper-resistors",
  "oxiflipper-roots-of-life",
  "oxiflipper-rubiks-cube-scrambler",
@@ -3017,6 +3044,18 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-qr",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-quadrastic"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
  "oxiflipper-stage",
 ]
 
