@@ -37,6 +37,7 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | USB | Yes: what a computer reads, data both ways, and a cable that is pulled. [`scripts/usb-test/run.py`](../../scripts/usb-test/run.py) plays the computer for each role. Not waking a computer up, which the model does not know, nor how a real one takes its time. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
+| The Sub-GHz chip | What it is told: the states, the frequency and the rest after each job. [`run.py`](../../scripts/subghz-test/run.py) sees that what the timer sends goes on the air there, and only when it was asked for. The chip is ready, tuned and calibrated at once, and hears whatever is within 500 kHz equally well, so no step is timed and no hop is louder than the next. It has no packets. |
 | Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10. It counts 16 ns for each instruction there, and access to a device takes no more. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
 | Other limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 

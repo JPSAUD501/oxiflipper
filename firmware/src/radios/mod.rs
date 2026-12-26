@@ -8,6 +8,7 @@ use oxiflipper_services::log::Level;
 use crate::{bench::Bench, log};
 
 mod spi;
+pub mod subghz;
 
 use spi::{Inside, Pause, Ready, Selected, Wires};
 
