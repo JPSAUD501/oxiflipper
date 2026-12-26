@@ -57,14 +57,18 @@ They are in [`tests/sessions`](../../crates/script/tests/sessions), with a thing
 | `event 100 dialog0.input "center"` | What somebody does, and when. The first dialog of a script is `dialog0`. |
 | `stop 5000` | When the person stops it. |
 
+| `#> 1500 > PC0 is at 3299.5 mV` | A line of ours that mJS has in another way, on purpose, in the order of the record. |
+
 A value is written as in JSON, or as `undefined` or `buffer(00ff)`. The record shows the fields of an object in the order of
 their names.
 
 ## Where the two differ
 
-On purpose, and each time with a script that shows it, in
-[`differences.js`](../../crates/script/tests/scripts/differences.js), or with what we do under a script of another
-file. A script that runs to its end on Momentum and counts on one of these does something else here.
+On purpose, and each time with a script that shows it. Most of them are there because ours does what the standard of
+JavaScript says. What a script that runs to its end on Momentum can notice of that is in
+[`noticed.js`](../../crates/script/tests/modern/noticed.js): numbers print as they are, a text has letters and not bytes, and
+values turn into one another. The rest is in [`differences.js`](../../crates/script/tests/scripts/differences.js), or with
+what we do under a script of another file.
 
 Some things stop the whole device there, and are an error or just work here. They are seen on a computer, and not on a
 device: `Uint8Array(-1)`, a `return` outside of a function in a file that is loaded, and `toString(2)` of a number with 30
