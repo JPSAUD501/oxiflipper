@@ -85,7 +85,8 @@ impl World {
     }
 
     fn begin(&mut self, order: Order<Work>) {
-        let Work::Settings(work) = order.work else { panic!("nothing else has any work") };
+        // A row may open another area, whose work stays as it begins.
+        let Work::Settings(work) = order.work else { return };
         let going = Going { number: order.number, stop: Rc::default(), told: Rc::default() };
         let (clock, machine) = (self.clock.clone(), self.machine.clone());
         let (stop, told) = (going.stop.clone(), going.told.clone());
@@ -456,7 +457,7 @@ fn back_stops_the_measure_and_then_leaves() {
 fn what_did_not_work_says_so_and_can_be_done_again() {
     let mut port = Port::new();
     port.open("settings.advanced");
-    port.go_to("Reset");
+    port.go_to("Reset settings");
     port.press(&[Key::Ok]);
     port.world.machine.fail_with(Trouble::Failed);
     port.press(&[Key::Down, Key::Ok]);
@@ -465,7 +466,7 @@ fn what_did_not_work_says_so_and_can_be_done_again() {
     // What came by itself is seen before a key counts.
     port.wait(1_000);
     port.press(&[Key::Back]);
-    assert_eq!(port.row().0, "Reset");
+    assert_eq!(port.row().0, "Reset settings");
     port.press(&[Key::Ok, Key::Down, Key::Ok]);
     assert_eq!(port.world.machine.deeds(), [Deed::Erase(Erase::Settings)]);
 }
@@ -739,13 +740,13 @@ fn every_row_can_be_read_whatever_was_chosen() {
                         }
                     };
                     check(&mut port, "there");
-                    port.press(&[Key::Ok]);
-                    check(&mut port, "after OK");
                     // Past the last one it begins again.
                     let count = port.device.shell.look(0).lend(|screen| match screen.content {
                         ScreenContent::Rows(rows) => rows.count,
                         _ => 0,
                     });
+                    port.press(&[Key::Ok]);
+                    check(&mut port, "after OK");
                     if down as u32 >= count.max(3) {
                         break;
                     }

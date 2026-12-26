@@ -17,8 +17,8 @@ use oxiflipper_ui::{
 use crate::{
     Asks, Does, INTRO, Known, Lack, Screen, Settings, What,
     rows::{
-        ABOUT, BATTERY, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, PASSCODE, POINTS, Page, RECOVERY, RECOVERY_SHORT, RESET,
-        RESTART, Rows, SAVE, SPEED, Seen, TIME, USE_IT, name,
+        ABOUT, BATTERY, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, PASSCODE, POINTS, Page, RECOVERY,
+        RECOVERY_SHORT, RESET, RESTART, Rows, SAVE, SPEED, Seen, TIME, USE_IT, name,
     },
     say::{self, NOTHING, Short, short},
 };

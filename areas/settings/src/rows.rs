@@ -792,7 +792,8 @@ impl Rows<'_> {
                 }
             }
             Item::Recovery => open(RECOVERY),
-            Item::Reset => does(RESET),
+            // At the foot its whole name has no room.
+            Item::Reset => Row::new(say(RESET), press(Both("Reset", "Zerar"))),
             Item::Wipe => does(DELETE_ALL),
             Item::Passcode => {
                 let none = if self.is_short { Both("No", "Não") } else { NONE };

@@ -176,7 +176,7 @@ options! {
         pub waits_for_link: bool = false => Both("Stay open when linked", "Não bloquear conectado"),
         pub at_start: bool = true => @person Both("Starts locked", "Já liga bloqueado"),
         /// From the lock itself, without the passcode. It starts locked again.
-        pub turns_off: bool = true => Both("Turn off without passcode", "Desligar sem código"),
+        pub turns_off: bool = true => Both("Turn off while locked", "Desligar no bloqueio"),
         /// A program that is paired can then use the device, and open it.
         pub usb: bool = false => @person Both("USB while locked", "USB no bloqueio"),
         pub bluetooth: bool = false => @person Both("Bluetooth while locked", "Bluetooth no bloqueio"),
