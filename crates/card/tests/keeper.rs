@@ -187,6 +187,38 @@ fn each_change_of_the_card_is_heard_once_by_all() {
     assert_eq!(heard(5000), [[], []]);
 }
 
+#[test]
+fn a_card_pulled_out_in_the_middle_of_a_save_keeps_what_was() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    for bytes in (0..60_000).step_by(1777) {
+        let before = bench.run(async { bench.keeper.files().await.stat("tv.ir").await.unwrap().size });
+        let now = bench.world.card.borrow().bytes;
+        bench.world.card.borrow_mut().faults.gone_after = Some(now + bytes);
+        let saved = bench.run(async {
+            let mut files = bench.keeper.files().await;
+            let mut save = files.save("tv.ir").await?;
+            for part in 0..40 {
+                save.write(&[part; 900]).await?;
+            }
+            save.finish().await
+        });
+        bench.pull_out();
+        bench.pass(1000);
+        assert_eq!(bench.keeper.state(), State::Empty);
+        bench.put_in();
+        bench.pass(1000);
+        let after = bench.run(async { bench.keeper.files().await.stat("tv.ir").await.unwrap().size });
+        let new = 40 * 900;
+        assert!(after == new || saved.is_err() && after == before, "{bytes}: {saved:?}, {before} and then {after}");
+        // The next one starts from a small file again.
+        bench.run(async {
+            let mut files = bench.keeper.files().await;
+            files.save("tv.ir").await.unwrap().finish().await.unwrap();
+        });
+    }
+}
+
 const AREA: Folder = Folder::new("infrared");
 
 /// A job at each of two desks, with the keeper that the device has.
