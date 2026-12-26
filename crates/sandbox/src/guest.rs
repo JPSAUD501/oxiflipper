@@ -455,7 +455,13 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             written.map(drop)
         }
         Request::Add { name, bytes } => files.add(name, bytes).await,
-        Request::Make { name, size } => files.make(name, size).await,
+        Request::Lengthen { name, size } => {
+            let length = files.lengthen(name, size).await;
+            if let Ok(length) = length {
+                return Ok(with_reply(cage, |to| to.put(length)));
+            }
+            length.map(drop)
+        }
         Request::MakeFolder { name } => files.make_folder(name).await,
         Request::Shorten { name, size } => files.shorten(name, size).await,
         Request::AddFrom { name, from, at, most } => {

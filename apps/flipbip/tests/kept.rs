@@ -77,8 +77,8 @@ impl Files for Failing {
         self.change(|slot| slot.add(name, bytes))
     }
 
-    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
-        self.change(|slot| slot.make(name, size))
+    fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        self.change(|slot| slot.lengthen(name, size))
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

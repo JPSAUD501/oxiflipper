@@ -707,7 +707,7 @@ impl Files for Memory {
         Err(Trouble::Protected)
     }
 
-    fn make(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+    fn lengthen(&mut self, _: &str, _: u32) -> Result<u32, Trouble> {
         Err(Trouble::Protected)
     }
 
@@ -768,8 +768,8 @@ impl oxiflipper_sandbox::Files for Memory {
         Files::add(self, name, bytes)
     }
 
-    async fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
-        Files::make(self, name, size)
+    async fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        Files::lengthen(self, name, size)
     }
 
     async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

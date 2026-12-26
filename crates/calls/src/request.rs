@@ -83,8 +83,8 @@ pub enum Request<'a> {
         most: u16,
     },
     Tell(Deed),
-    /// Makes a file of this size, whatever is in it.
-    Make {
+    /// Does a part of making a file longer, with zeros, up to this size. The answer has how long it is now, as a `u32`.
+    Lengthen {
         name: &'a str,
         size: u32,
     },
@@ -133,7 +133,7 @@ crosses_as!(Request<'a> {
     18 => Backlight(percent),
     19 => RandomBytes { most },
     20 => Tell(deed),
-    21 => Make { name, size },
+    21 => Lengthen { name, size },
     22 => MakeFolder { name },
     23 => Shorten { name, size },
     24 => AddFrom { name, from, at, most },
@@ -153,6 +153,7 @@ crosses_as!(Trouble {
     5 => BadName,
     6 => Damaged,
     7 => NotAllowed,
+    8 => InUse,
 });
 
 crosses_whole!(Entry<'a> { name, is_folder, size, changed, place });

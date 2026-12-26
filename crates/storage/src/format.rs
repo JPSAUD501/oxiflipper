@@ -215,6 +215,15 @@ impl Layout {
         [0, 1].map(|number| self.at + self.table + number * self.table_length)
     }
 
+    /// Those that are not zeros, in the order in which they are written: what makes the disk count comes last.
+    fn fat_blocks(&self, has_label: bool) -> impl Iterator<Item = u32> + Clone + use<> {
+        let at = self.at;
+        // The first ones of FAT32, and their copy.
+        let others = [at + 7, at + 8, at + 1, at + 2, at + 6];
+        let others = others.into_iter().take(if self.system == System::Fat32 { others.len() } else { 0 });
+        self.fat_tables().into_iter().chain(has_label.then(|| self.fat_root())).chain(others).chain([at, 0])
+    }
+
     fn fat_root(&self) -> u32 {
         let is_32 = self.system == System::Fat32;
         if is_32 { self.block_of(2) } else { self.at + self.table + TABLES * self.table_length }
@@ -375,11 +384,7 @@ impl<B: Blocks> Storage<B> {
         serial: u32,
         label: Option<[u8; ENTRY]>,
     ) -> Result<(), Error> {
-        let at = layout.at;
-        let root = label.is_some().then(|| layout.fat_root());
-        // The first ones of FAT32, and their copy.
-        let others = [at + 7, at + 8, at + 1, at + 2, at + 6].into_iter().filter(|_| layout.system == System::Fat32);
-        for number in layout.fat_tables().into_iter().chain(root).chain(others).chain([at, 0]) {
+        for number in layout.fat_blocks(label.is_some()) {
             self.put_block(lay, number, |block| *block = layout.fat_block(number, serial, label.as_ref())).await?;
         }
         Ok(())
@@ -469,7 +474,7 @@ impl<B: Blocks> Storage<B> {
     }
 }
 
-/// An empty disk of up to 32 GB, block by block, for whoever makes an image of one in a file.
+/// An empty disk of up to 32 GB, for whoever makes an image of one in a file that has nothing but zeros.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Blank {
     layout: Layout,
@@ -489,26 +494,11 @@ impl Blank {
         Ok(Self { layout, serial, label: (!label.is_empty()).then_some(entry) })
     }
 
-    /// How many blocks have to be written. The others may have anything.
-    pub fn count(&self) -> u32 {
-        let [(from, to), rest] = self.parts();
-        to - from + (rest.1 - rest.0) + 1
-    }
-
-    /// One of those, by its number: which block of the disk it is, and what is in it. The last one makes the disk count, so
-    /// they are written in this order.
-    pub fn block(&self, number: u32) -> (u32, Block) {
-        let [(from, to), rest] = self.parts();
-        let mut blocks = (from..to).chain(rest.0..rest.1);
-        let block = blocks.nth(number as usize).unwrap_or(0);
-        (block, self.layout.fat_block(block, self.serial, self.label.as_ref()))
-    }
-
-    /// Each from a block up to another: the start of the partition, and from the tables to the end of the root.
-    fn parts(&self) -> [(u32, u32); 2] {
-        let layout = &self.layout;
-        let table = layout.at + layout.table;
-        [(layout.at, table.min(layout.at + 9)), (table, layout.block_of(3))]
+    /// The few blocks that are not zeros: which one of the disk each is, and what is in it. The last one makes the disk
+    /// count, so they are written in this order.
+    pub fn blocks(&self) -> impl Iterator<Item = (u32, Block)> {
+        let block = |number| (number, self.layout.fat_block(number, self.serial, self.label.as_ref()));
+        self.layout.fat_blocks(self.label.is_some()).map(block)
     }
 }
 

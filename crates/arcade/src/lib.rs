@@ -112,6 +112,7 @@ struct Words {
     no_card: &'static str,
     full: &'static str,
     protected: &'static str,
+    in_use: &'static str,
     card_error: &'static str,
 }
 
@@ -128,6 +129,7 @@ const WORDS: Both<Words> = Both {
         no_card: "No SD card",
         full: "Card is full",
         protected: "Read only",
+        in_use: "Card in use",
         card_error: "Card error",
     },
     portuguese: Words {
@@ -142,6 +144,7 @@ const WORDS: Both<Words> = Both {
         no_card: "Sem cartão",
         full: "Cartão cheio",
         protected: "Só leitura",
+        in_use: "SD em uso",
         card_error: "Erro no SD",
     },
 };
@@ -153,6 +156,7 @@ impl Words {
             Trouble::NoCard => self.no_card,
             Trouble::Full => self.full,
             Trouble::Protected => self.protected,
+            Trouble::InUse => self.in_use,
             Trouble::Taken | Trouble::Gone | Trouble::BadName | Trouble::NotAllowed | Trouble::Damaged => {
                 self.card_error
             }

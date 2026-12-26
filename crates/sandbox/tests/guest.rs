@@ -366,13 +366,24 @@ fn a_large_file_is_changed_in_its_place_and_at_its_end() {
             asks(Request::Add { name: "log/new.txt", bytes: b"" })(desk, length)
         }),
         hears("a new one", Ok(()), asks(Request::Replace { name: "old.txt", to: "log/new.txt" })),
-        hears("replace", Ok(()), asks(Request::Make { name: "log/disk.img", size: 3_000 })),
-        hears("make", Ok(()), asks(Request::Make { name: "log/disk.img", size: 1 })),
-        hears("there is one", Err(Trouble::Taken), says(Did::Stay, None)),
+        hears("replace", Ok(()), asks(Request::Lengthen { name: "log/disk.img", size: 3_000 })),
+        hears("there is none", Err(Trouble::Gone), asks(Request::Add { name: "log/disk.img", bytes: b"disk" })),
+        hears("add", Ok(()), asks(Request::Lengthen { name: "log/disk.img", size: 1 << 20 })),
+        Box::new(|desk: &mut [u8], length| {
+            // A part of it, so that the app can say how far it is.
+            assert_eq!(&desk[..length], [&[0], &(32 * 8192_u32).to_le_bytes()[..]].concat());
+            asks(Request::Lengthen { name: "log/disk.img", size: 32 * 8192 + 10 })(desk, length)
+        }),
+        Box::new(|desk: &mut [u8], length| {
+            assert_eq!(&desk[..length], [&[0], &(32 * 8192_u32 + 10).to_le_bytes()[..]].concat());
+            says(Did::Stay, None)(desk, length)
+        }),
     ];
     assert_eq!(room.play(steps), Ok(()));
     assert_eq!(room.device.card.names("apps_data/mine"), ["log"]);
-    assert_eq!(room.device.card.file("apps_data/mine/log/disk.img").map(|bytes| bytes.len()), Some(3_000));
+    let mut disk = vec![0; 32 * 8192 + 10];
+    disk[..4].copy_from_slice(b"disk");
+    assert!(room.device.card.file("apps_data/mine/log/disk.img") == Some(disk));
     assert_eq!(room.device.card.file("apps_data/mine/log/new.txt"), Some(b"befo!! and after".to_vec()));
 }
 

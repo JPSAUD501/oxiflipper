@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, ops::ControlFlow};
 
 use card::{Image, Ram, run, run_for};
 use look::{Look, View, look};
-use oxiflipper_storage::{BLOCK, Blank, Error, Fault, Place, Storage, System};
+use oxiflipper_storage::{Blank, Error, Fault, Place, Storage, System};
 
 type Files = Storage<Ram>;
 
@@ -1339,7 +1339,6 @@ fn formats_a_card_of_any_size() {
     }
 }
 
-/// The image of a disk is made in a file, and a new file has whatever the card had there.
 #[test]
 fn an_empty_disk_needs_no_more_than_its_blocks() {
     for (count, system) in [
@@ -1350,12 +1349,9 @@ fn an_empty_disk_needs_no_more_than_its_blocks() {
         (4095 * 2048, System::Fat32),
     ] {
         let blank = Blank::new(count, "Flipper", 0x1234_5678).unwrap();
-        let mut image = Image::empty(count);
-        let last = (0..blank.count()).map(|number| blank.block(number).0).max().unwrap();
-        image.blocks = (0..count.min(last + 100)).map(|block| (block, [0xe5; BLOCK])).collect();
-        let ram = Ram::new(image);
+        let ram = Ram::new(Image::empty(count));
         let mut files = Storage::new(ram.clone());
-        for (block, bytes) in (0..blank.count()).map(|number| blank.block(number)) {
+        for (block, bytes) in blank.blocks() {
             assert_eq!(run(files.mount()), Err(Error::Unknown), "{count}: it counts before block {block}");
             ram.0.borrow_mut().image.blocks.insert(block, bytes);
         }

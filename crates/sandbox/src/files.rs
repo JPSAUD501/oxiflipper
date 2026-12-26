@@ -2,7 +2,6 @@
 
 use core::{fmt::Write as _, future::Future, ops::ControlFlow};
 
-use oxiflipper_calls::REQUEST;
 use oxiflipper_design::{Line, inside, is_same_name};
 use oxiflipper_kit::{DateTime, Entry, Over, Right, Rights, Space, Trouble};
 use oxiflipper_ports::{Files as Card, Folder, Path, ROOM};
@@ -39,8 +38,8 @@ pub trait Files {
     /// Takes away what a file has after this size.
     fn shorten(&mut self, name: &str, size: u32) -> impl Future<Output = Result<(), Trouble>>;
 
-    /// Makes a file of this size, whatever is in it. A name that is taken is refused.
-    fn make(&mut self, name: &str, size: u32) -> impl Future<Output = Result<(), Trouble>>;
+    /// Does a part of making a file longer, with zeros, up to this size, and says how long it is now.
+    fn lengthen(&mut self, name: &str, size: u32) -> impl Future<Output = Result<u32, Trouble>>;
 
     fn replace(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
 
@@ -277,20 +276,20 @@ impl Files for Home<'_> {
         self.card.shorten(&mut file, size.into()).await.map_err(trouble)
     }
 
-    async fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+    async fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        /// To find the end of a large file takes a while, so that is not done for each part of 8 KB. These take a third
+        /// of a second or so, and others have the card between them.
+        const PARTS: u32 = 32;
         let mut whole = Line::default();
-        let place = self.place_to_change(name, &mut whole)?;
-        self.is_free(place).await?;
-        self.make_way_to(place).await?;
-        let mut saving = self.card.save(place).await.map_err(trouble)?;
-        // The card gives no room without writing in it yet, so a large file takes a while.
-        let (zeros, mut left) = ([0; REQUEST], size);
-        while left > 0 {
-            let count = zeros.len().min(usize::try_from(left).unwrap_or(usize::MAX));
-            saving.write(&zeros[..count]).await.map_err(trouble)?;
-            left -= count as u32;
+        let mut file = self.card.open(self.place_to_change(name, &mut whole)?).await.map_err(trouble)?;
+        let mut length = 0;
+        for _ in 0..PARTS {
+            length = self.card.lengthen(&mut file, size.into()).await.map_err(trouble)?;
+            if length >= size.into() {
+                break;
+            }
         }
-        saving.finish().await.map_err(trouble)
+        Ok(u32::try_from(length).unwrap_or(u32::MAX))
     }
 
     async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
@@ -346,7 +345,7 @@ fn trouble(error: Error) -> Trouble {
         Error::NotFound | Error::Changed => Trouble::Gone,
         Error::Protected | Error::NotEmpty => Trouble::Protected,
         Error::BadName | Error::NotAFolder | Error::IsAFolder | Error::Inside => Trouble::BadName,
-        // What the person reads is that the card did not do what was asked.
-        Error::Damaged | Error::Corrupt | Error::InUse | Error::Unfinished => Trouble::Damaged,
+        Error::Damaged | Error::Corrupt => Trouble::Damaged,
+        Error::InUse | Error::Unfinished => Trouble::InUse,
     }
 }
