@@ -615,6 +615,17 @@ fn the_keys_of_the_device_are_those_of_a_saved_remote() {
     assert_eq!(port.device.screen(), "home.favorites");
 }
 
+/// It has names of its own for the buttons that every TV has.
+#[test]
+fn the_remote_that_comes_as_an_example_has_its_buttons_under_the_keys() {
+    let mut port = Port::new();
+    port.world.put_bytes(ON_CARD, include_bytes!("../../../protocols/infrared/libraries/remotes/Samsung.ir"));
+    open(&mut port);
+    port.press(&[Key::Up, Key::Down, Key::Left, Key::Right, Key::Ok, Key::Up]);
+    let commands: Vec<_> = port.messages().iter().map(|message| message.command()).collect();
+    assert_eq!(commands, [0x07, 0x0B, 0x10, 0x12, 0x02]);
+}
+
 /// An air conditioner keeps nothing of what it was told before, so each press says all of it, and the display says what
 /// was said last.
 #[test]

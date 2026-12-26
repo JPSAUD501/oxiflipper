@@ -257,6 +257,7 @@ pub(crate) struct Actor {
 }
 
 /// What comes of hearing a session.
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum Heard {
     /// There is nothing to hear, or it cannot be done yet.
     Waits,
@@ -275,6 +276,7 @@ enum Step {
     Other(Order<'static>),
 }
 
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum May {
     Go,
     /// Not before the person answered.
