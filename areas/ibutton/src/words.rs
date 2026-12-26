@@ -20,7 +20,8 @@ pub(crate) const TURN_IT: Both = Both("Turn it or move it a bit", "Vire ou mexa 
 pub(crate) const TYPE: Both = Both("Type", "Tipo");
 pub(crate) const READ_AS: Both = Both("Read as", "Ler como");
 pub(crate) const CONTACT_KEY: Both = Both("Contact key", "Chave");
-pub(crate) const ON_THE_PINS: Both = Both("On the pins", "Nos pinos");
+pub(crate) const SEVERAL: Both = Both("Several", "Várias");
+pub(crate) const SEVERAL_KEYS: Both = Both("Several keys", "Várias chaves");
 pub(crate) const CHOOSE: Both = Both("Choose", "Escolher");
 
 pub(crate) const MAY_BE_WRONG: Both = Both("It may be wrong", "Pode ter saído errado");

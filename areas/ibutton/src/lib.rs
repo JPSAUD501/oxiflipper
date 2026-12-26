@@ -894,7 +894,7 @@ impl Area for Ibutton {
         entries: &[
             Entry { name: "read", words: w::READ_A_KEY },
             Entry { name: "add", words: w::NEW_KEY },
-            Entry { name: "pins", words: w::ON_THE_PINS },
+            Entry { name: "pins", words: w::SEVERAL_KEYS },
         ],
         files: &[subject::END],
         operations: &[

@@ -101,7 +101,7 @@ impl Ibutton {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let (name, detail) = match at {
                         0 => (w::CONTACT_KEY, Detail::Chosen(true)),
-                        _ => (w::ON_THE_PINS, Detail::More),
+                        _ => (w::SEVERAL, Detail::More),
                     };
                     let action = Action::press(sight.say(if at == 0 { w::CHOOSE } else { common::OPEN }));
                     give(Row::new(sight.say(name), action).detail(detail));
@@ -277,7 +277,8 @@ impl Ibutton {
             let Some((rom, is_here)) = self.devices.get(at) else {
                 return give(Row::of(Action::press(sight.say(w::FIND))).icon(Icon::Read));
             };
-            let number = w::hex(&rom.0);
+            // The family is the same on most of them, and upright only the ends of the row are left.
+            let number = w::hex(rom.0.get(1..).unwrap_or_default());
             let icon = if rom.is_right() { Icon::Contact } else { Icon::Warning };
             let row = Row::new(Name(number.as_str()), Action::press(sight.say(common::OPEN))).icon(icon);
             give(row.detail(Detail::Chosen(is_here)));
@@ -289,7 +290,7 @@ impl Ibutton {
         let view = View {
             back: is_going.then(|| sight.say(common::STOP)),
             action: (!is_going && count == 0).then(|| Action::press(sight.say(w::FIND))),
-            ..View::new(sight.say(w::ON_THE_PINS), Content::List(list))
+            ..View::new(sight.say(w::SEVERAL_KEYS), Content::List(list))
         };
         to.view("pins", &view);
     }
