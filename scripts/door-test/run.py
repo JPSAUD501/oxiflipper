@@ -23,10 +23,7 @@ KEY = "01 A1 B2 C3 D4 E5 F6"
 def hold_a_key(trial: Trial) -> Iterator[None]:
     script = trial.emulator / "scripts/fe_ibutton.py"
     made = subprocess.run([sys.executable, script, "ds1990", *KEY.split()], capture_output=True, text=True, check=True)
-    file = Path(trial.scratch.name) / "key"
-    file.write_text(made.stdout)
-    if answer := trial.ask(f"qom-set /machine/ibutton key file:{file}"):
-        raise RuntimeError(answer)
+    trial.give("ibutton", "key", made.stdout)
     yield
 
 

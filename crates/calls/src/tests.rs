@@ -3,9 +3,9 @@
 use std::{format, string::String, vec, vec::Vec};
 
 use oxiflipper_design::{
-    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame, Graph, Icon,
-    Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Progress, Question, Reached, Reading, Row,
-    Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
+    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame,
+    Graph, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Progress, Question, Reached,
+    Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
@@ -36,6 +36,11 @@ const LONG: &str =
 const DOTS: Drawing<'static> = match Drawing::of(9, 9, &[0x55; 18]) {
     Some(drawing) => drawing,
     None => panic!("9 by 9 dots take 18 bytes"),
+};
+
+const MOVING: Animation<'static> = match Animation::of(9, 9, &[0x55; 54], 80) {
+    Some(animation) => animation,
+    None => panic!("three times 9 by 9 dots take 54 bytes"),
 };
 
 /// The least that a screen has besides its content, and the most.
@@ -71,7 +76,7 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         let detail = details[at % details.len()];
         show(match at % 4 {
             3 => Row::new(Name("Praia"), Action::press("Abrir")).held(Action::hold("Usar").sends()).picture(&DOTS),
-            0 => Row::new(Name(LONG), Action::press("Abrir")).detail(detail),
+            0 => Row::new(Name(LONG), Action::press("Abrir")).detail(detail).animation(MOVING),
             1 => Row::of(Action::hold("Enviar").sends()).icon(icons[at % icons.len()]).detail(detail),
             _ => Row::fact("Bits", "24").detail(detail),
         });
@@ -92,6 +97,7 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         Picture::Emitting(Icon::Radio),
         Picture::Receiving(Icon::Card),
         Picture::Large(&DOTS),
+        Picture::Moving(MOVING),
         Picture::Number("07:30"),
         Picture::Pins(&pins),
         Picture::Pins(&[(9, "3,3 V")]),
@@ -540,7 +546,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["97f8baf3", "6d01044a", "df50ab35", "ba388f5a", "69a84cce"],
+        ["97f8baf3", "6d01044a", "df50ab35", "17a5090f", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }
