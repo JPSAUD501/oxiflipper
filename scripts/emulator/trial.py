@@ -28,13 +28,20 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`. `keys` are the ones in the slots of the chip that the factory leaves empty.
+    `given` are options of its `run`. `keys` are the ones in slots of the chip, in the place of what the factory puts
+    there or in one that it leaves empty. `card` is the image of the one in the slot, and there is none without it.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
 
     def __init__(
-        self, firmware: Path, emulator: Path, *given: str, counts: bool = True, keys: dict[int, bytes] | None = None
+        self,
+        firmware: Path,
+        emulator: Path,
+        *given: str,
+        counts: bool = True,
+        keys: dict[int, bytes] | None = None,
+        card: Path | None = None,
     ):
         sys.path.insert(0, str(emulator / "scripts"))
         # Short, because the path of a socket has at most 107 bytes.
@@ -42,12 +49,17 @@ class Trial:
         self.emulator = emulator
         self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
+        self.device.mkdir(parents=True)
         if keys:
             self._fill_slots(keys)
+        if card:
+            (self.device / "sd.img").symlink_to(card.absolute())
+        else:
+            given = ("--no-sd", *given)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
         if counts:
             call += ["--", "-icount", "shift=4,sleep=off"]
         with self.said.open("wb") as output:
@@ -58,7 +70,6 @@ class Trial:
     def _fill_slots(self, keys: dict[int, bytes]) -> None:
         from fe_enclave import factory_store, write_store
 
-        self.device.mkdir(parents=True)
         write_store(self.device / "enclave.keys", factory_store() | {slot: ("simple", key) for slot, key in keys.items()})
 
     def launcher(self, *call: str) -> list[str]:

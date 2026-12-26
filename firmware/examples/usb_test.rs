@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The owner of the cable with every role, for scripts/usb-test, which plays the computer in the emulator: run.py for the
-//! roles, and login.py for the key to log in. The command line sends back what it gets. A packet of one letter asks for
-//! another role, or something about the last one.
+//! The owner of the cable with every role, for scripts/usb-test/run.py, which plays the computer in the emulator. The
+//! command line sends back what it gets. A packet of one letter asks for another role, or something about the last one.
 
 #![no_std]
 #![no_main]
@@ -14,7 +13,6 @@ use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::{join::join, select::select, yield_now};
 use embassy_stm32::{
-    gpio::{Input, Pull},
     i2c::Error,
     interrupt,
     interrupt::{InterruptExt, Priority},
@@ -38,17 +36,12 @@ mod bus;
 mod clock;
 #[path = "../src/held.rs"]
 mod held;
-#[path = "trial/login.rs"]
-mod login;
 #[path = "../src/placed.rs"]
+#[expect(dead_code, reason = "the packets of the key to log in are not here")]
 mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod cable;
-}
-#[path = "../src/ports"]
-mod ports {
-    pub mod key_cable;
 }
 #[path = "../src/semaphore.rs"]
 #[expect(dead_code, reason = "nobody asks who has it here")]
@@ -73,14 +66,13 @@ mod time;
 #[expect(dead_code, reason = "the other drivers use the rest")]
 mod turns;
 #[path = "../src/usb.rs"]
+#[expect(dead_code, reason = "only the key to log in looks whether its packet was taken")]
 mod usb;
 
 use arena::Arena;
 use bus::Bus;
-use login::{End, Login, Tally};
 use placed::Placed;
 use platform::cable::{Claim, Guest, Role, Stage, Users};
-use ports::key_cable::LoginKey;
 use usb::{Cable, CardReader, Disk, Keyboard, Reader, SecurityKey, Serial, Wires, Writer};
 
 const NAME: Option<&str> = Some("usbmom-1");
@@ -104,8 +96,6 @@ struct Bench {
     plug: Cell<Option<Plug>>,
     /// Whether nothing kept the chip awake and the arena was empty when the cable was last out.
     is_rested: Cell<bool>,
-    /// What came of the last key to log in.
-    tally: RefCell<Tally>,
 }
 
 #[derive(Clone, Copy)]
@@ -116,10 +106,6 @@ enum Wish {
     /// Every role again and again, each dropped wherever it is.
     Drops,
     Lock,
-    /// A key to log in. If it does not insist, it looks after 1 s whether somebody uses the cable.
-    Login {
-        insists: bool,
-    },
 }
 
 /// The usual one and those that a job wants.
@@ -153,8 +139,6 @@ impl Wish {
             b"f" => Self::Crowded(Kind::Keyboard),
             b"x" => Self::Drops,
             b"l" => Self::Lock,
-            b"g" => Self::Login { insists: false },
-            b"G" => Self::Login { insists: true },
             _ => return None,
         })
     }
@@ -173,24 +157,19 @@ fn main() -> ! {
     let wires =
         Wires { port: peripherals.USB, minus: peripherals.PA11, plus: peripherals.PA12, quiet_since: Instant::now() };
     let bus = bus::Wires { i2c: peripherals.I2C1, clock: peripherals.PA9, data: peripherals.PA10 };
-    let keys = login::Keys {
-        ok: Input::new(peripherals.PH3, Pull::Down),
-        back: Input::new(peripherals.PC13, Pull::Up),
-        left: Input::new(peripherals.PB11, Pull::Up),
-    };
 
     for number in [interrupt::USB_LP, interrupt::I2C1_EV, interrupt::I2C1_ER] {
         number.set_priority(Priority::P8);
     }
     interrupt::LCD.set_priority(Priority::P15);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(wires, bus, keys)));
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(wires, bus)));
     loop {
         asm::wfi();
     }
 }
 
 #[embassy_executor::task]
-async fn begin(wires: Wires, bus: bus::Wires, keys: login::Keys) {
+async fn begin(wires: Wires, bus: bus::Wires) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let bench: &Bench = defmt::unwrap!(singleton!(: Bench = Bench {
@@ -202,7 +181,6 @@ async fn begin(wires: Wires, bus: bus::Wires, keys: login::Keys) {
         took: Cell::new(0),
         plug: Cell::new(None),
         is_rested: Cell::new(false),
-        tally: RefCell::default(),
     }));
     let kinds = [
         Kind::CommandLine,
@@ -218,9 +196,7 @@ async fn begin(wires: Wires, bus: bus::Wires, keys: login::Keys) {
     let bus: &Bus = defmt::unwrap!(singleton!(: Bus = Bus::new(bus, Hertz::khz(400))));
     tasks.spawn(defmt::unwrap!(platform::cable::run(&bench.users, wires, &bench.arena, &roles[0])));
     tasks.spawn(defmt::unwrap!(charger(bench, bus)));
-    let key: &LoginKey = defmt::unwrap!(singleton!(: LoginKey = LoginKey::new()));
-    let login = Login { key, keys, card: Default::default(), chip: Default::default() };
-    tasks.spawn(defmt::unwrap!(jobs(bench, roles, login)));
+    tasks.spawn(defmt::unwrap!(jobs(bench, roles)));
 }
 
 /// As `power.rs` starts it, and looks at it.
@@ -316,18 +292,13 @@ fn about(bench: &Bench, packet: &[u8]) -> Option<String<64>> {
         b"z" => answer.write_str(if bench.is_rested.get() { "rested" } else { "awake" }),
         b"m" => write!(answer, "{}", bench.took.get()),
         b"u" => write!(answer, "{:?}", bench.users.look().user),
-        b"w" => answer.write_str(&bench.tally.borrow().user),
-        b"t" => {
-            let Tally { asked, done, expired, computers, .. } = &*bench.tally.borrow();
-            write!(answer, "asked {asked}, done {done}, expired {expired}, computers {computers}")
-        }
         _ => return None,
     };
     Some(answer)
 }
 
 #[embassy_executor::task]
-async fn jobs(bench: &'static Bench, roles: &'static Roles, mut login: Login) {
+async fn jobs(bench: &'static Bench, roles: &'static Roles) {
     let claim = |kind| {
         let role = defmt::unwrap!(roles.iter().find(|role| role.kind == kind));
         defmt::unwrap!(bench.users.claim("a job", By::Person, role).ok())
@@ -354,27 +325,13 @@ async fn jobs(bench: &'static Bench, roles: &'static Roles, mut login: Login) {
                 until(&claim, |state| state == State::Over).await;
             }
             Wish::Drops => drop_them(bench, claim).await,
-            Wish::Lock => lock(bench).await,
-            Wish::Login { insists } => {
-                if !insists {
-                    Timer::after_secs(1).await;
-                }
-                let mut tally = Tally::default();
-                let end = login.go_on(&bench.users, &bench.arena, insists, &mut tally).await;
-                bench.took.set(all.saturating_sub(tally.free));
-                bench.tally.replace(tally);
-                if end == End::Lock {
-                    lock(bench).await;
-                }
+            Wish::Lock => {
+                bench.users.close(true);
+                Timer::after_secs(3).await;
+                bench.users.close(false);
             }
         }
     }
-}
-
-async fn lock(bench: &Bench) {
-    bench.users.close(true);
-    Timer::after_secs(3).await;
-    bench.users.close(false);
 }
 
 async fn until(claim: &Claim<'_>, is_so: impl Fn(State) -> bool) {
