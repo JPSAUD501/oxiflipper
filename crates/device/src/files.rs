@@ -6,7 +6,7 @@ use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, He
 use oxiflipper_storage::{BLOCK, Blocks, Entry, Error, File, Format, Info, Place, Storage, System};
 
 use crate::{
-    Card, Failure, Path,
+    Card, Failure, Path, Unpacked,
     md5::Md5,
     part,
     path::LONGEST_PATH,
@@ -127,21 +127,49 @@ pub struct FileCommands<C> {
 pub enum Run {
     Say(&'static str),
     Failed(Failure),
-    List { from: Option<Place>, is_empty: bool },
-    Tree { walk: Walk, is_empty: bool, then_card: bool },
+    List {
+        from: Option<Place>,
+        is_empty: bool,
+    },
+    Tree {
+        walk: Walk,
+        is_empty: bool,
+        then_card: bool,
+    },
     Stat,
     Info,
     Timestamp,
-    Read { file: Option<File>, at: u64 },
-    ReadChunks { size: u32, file: Option<File>, at: u64, now: Reading },
-    Write { text: Option<Text>, waiting: usize },
-    WriteChunk { left: u32, file: Option<File>, waiting: usize, failed: Option<Failure> },
+    Read {
+        file: Option<File>,
+        at: u64,
+    },
+    ReadChunks {
+        size: u32,
+        file: Option<File>,
+        at: u64,
+        now: Reading,
+    },
+    Write {
+        text: Option<Text>,
+        waiting: usize,
+    },
+    WriteChunk {
+        left: u32,
+        file: Option<File>,
+        waiting: usize,
+        failed: Option<Failure>,
+    },
     Copy(Copy),
     Remove,
     Rename,
     Migrate(Join),
     Mkdir,
-    Md5 { file: Option<File>, sum: Md5 },
+    Md5 {
+        file: Option<File>,
+        sum: Md5,
+    },
+    /// Since when.
+    Extract(Option<u64>),
     Format(Formatting),
 }
 
@@ -213,7 +241,8 @@ impl<C: Card> FileCommands<C> {
         })
     }
 
-    async fn step(&mut self, run: &mut Run, heard: &mut Heard, page: &mut Page<'_>) -> Result<Next, Failure> {
+    async fn step(&mut self, run: &mut Run, around: Around<'_, '_>) -> Result<Next, Failure> {
+        let Around { now, heard, page } = around;
         let (path, other) = (&mut self.path, &mut self.other);
         match run {
             Run::Say(text) => {
@@ -226,13 +255,14 @@ impl<C: Card> FileCommands<C> {
                 return Ok(Next::Done);
             }
             Run::Info => return self.info(page).await,
+            Run::Extract(since) => return Ok(self.extract(since, now, page).await),
             Run::Format(formatting) => return self.format(formatting, heard, page).await,
             _ => {}
         }
         let mut guard = self.card.storage().await?;
         let storage = &mut *guard;
         match run {
-            Run::Say(_) | Run::Failed(_) | Run::Timestamp | Run::Info | Run::Format(_) => {}
+            Run::Say(_) | Run::Failed(_) | Run::Timestamp | Run::Info | Run::Format(_) | Run::Extract(_) => {}
             Run::List { from, is_empty } => {
                 if let Some(place) = *from {
                     *from = list(storage, path, place, page).await?;
@@ -414,6 +444,36 @@ impl<C: Card> FileCommands<C> {
         Ok(Next::Done)
     }
 
+    async fn extract(&mut self, since: &mut Option<u64>, now: u64, page: &mut Page<'_>) -> Next {
+        let Some(since) = *since else {
+            if !self.card.unpack(self.path.on_card(), self.other.on_card()).await {
+                page.text("Failed to open archive\r\n");
+                return Next::Done;
+            }
+            *since = Some(now);
+            let [root, inside] = self.other.shown();
+            page.text("Unpacking to ").text(root).text(inside).text("\r\n");
+            return Next::More;
+        };
+        // The name comes right to where it is shown.
+        const BEFORE: usize = 3;
+        let unpacked = self.card.go_on_unpacking(&mut page.spare()[BEFORE..]).await;
+        let is_good = match unpacked {
+            Unpacked::File(length) | Unpacked::Folder(length) => {
+                page.text(if let Unpacked::File(_) = unpacked { "\tF " } else { "\tD " }).keep(length);
+                page.text("\r\n");
+                return Next::More;
+            }
+            Unpacked::More => return Next::More,
+            Unpacked::Done => true,
+            Unpacked::Failed => false,
+        };
+        self.card.stop_unpacking().await;
+        page.text("Decompression ").text(if is_good { "success" } else { "failed" }).text(" in ");
+        page.number(now - since).text(" ticks \r\n");
+        Next::Done
+    }
+
     async fn info(&mut self, page: &mut Page<'_>) -> Result<Next, Failure> {
         let is_card = self.path.shown()[0] == "/ext";
         page.text("Label: ");
@@ -592,7 +652,7 @@ impl<C: Card> Commands for FileCommands<C> {
             Verb::Migrate => Run::Migrate(Join::new(&self.path, &self.other)),
             Verb::Mkdir => Run::Mkdir,
             Verb::Md5 => Run::Md5 { file: None, sum: Md5::new() },
-            Verb::Extract => Run::Failed(Failure::Unsupported),
+            Verb::Extract => Run::Extract(None),
         })
     }
 
@@ -608,7 +668,7 @@ impl<C: Card> Commands for FileCommands<C> {
             | Run::ReadChunks { .. }
             | Run::Md5 { .. } => Effect::Reads,
             Run::Write { .. } | Run::WriteChunk { .. } | Run::Copy(_) | Run::Mkdir => Effect::Changes,
-            Run::Remove | Run::Rename | Run::Migrate(_) => Effect::Replaces,
+            Run::Remove | Run::Rename | Run::Migrate(_) | Run::Extract(_) => Effect::Replaces,
             Run::Format(_) => Effect::Critical,
         }
     }
@@ -622,8 +682,8 @@ impl<C: Card> Commands for FileCommands<C> {
     }
 
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {
-        let Around { heard, page, .. } = around;
-        let result = self.step(run, heard, page).await;
+        let Around { now, heard, page } = around;
+        let result = self.step(run, Around { now, heard, page: &mut *page }).await;
         if Self::changes(run) {
             self.card.changed();
         }
@@ -652,6 +712,7 @@ impl<C: Card> Commands for FileCommands<C> {
                 }
             }
             Run::Copy(copy) => self.give_up(copy).await,
+            Run::Extract(_) => self.card.stop_unpacking().await,
             _ => {}
         }
     }

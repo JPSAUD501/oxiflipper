@@ -6,6 +6,7 @@
 #include "device.h"
 
 #include <ble_glue.h>
+#include <bt/bt_service/bt.h>
 #include <bq25896.h>
 #include <bq27220.h>
 #include <furi.h>
@@ -29,7 +30,7 @@ static uint32_t blocks_count;
 static char did[64][64];
 static size_t did_count;
 
-static __attribute__((format(printf, 1, 2))) void note(const char* format, ...) {
+void note(const char* format, ...) {
     furi_check(did_count < COUNT_OF(did), "it did too much");
     va_list args;
     va_start(args, format);
@@ -177,21 +178,33 @@ void furi_message_queue_free(FuriMessageQueue* queue) {
     free(queue);
 }
 
+FuriStatus furi_message_queue_reset(FuriMessageQueue* queue) {
+    queue->count = 0;
+    return FuriStatusOk;
+}
+
+static bool has_place(void* what) {
+    const FuriMessageQueue* queue = what;
+    return queue->count < queue->capacity;
+}
+
+static bool has_message(void* what) {
+    return ((FuriMessageQueue*)what)->count > 0;
+}
+
 FuriStatus furi_message_queue_put(FuriMessageQueue* queue, const void* message, uint32_t timeout) {
-    UNUSED(timeout);
     if(queue == storage->message_queue) {
         StorageMessage asked = *(const StorageMessage*)message;
         storage_process_message(storage, &asked);
         return FuriStatusOk;
     }
-    furi_check(queue->count < queue->capacity, "a full queue");
+    if(!host_wait(has_place, queue, timeout)) return FuriStatusErrorTimeout;
     memcpy(queue->messages + queue->count++ * queue->size, message, queue->size);
     return FuriStatusOk;
 }
 
 FuriStatus furi_message_queue_get(FuriMessageQueue* queue, void* message, uint32_t timeout) {
-    if(!queue->count) furi_delay_ms(timeout);
-    if(!queue->count) return FuriStatusErrorTimeout;
+    if(!host_wait(has_message, queue, timeout)) return FuriStatusErrorTimeout;
     memcpy(message, queue->messages, queue->size);
     queue->count--;
     memmove(queue->messages, queue->messages + queue->size, queue->count * queue->size);
@@ -489,7 +502,9 @@ void power_reboot(Power* power, PowerBootMode mode) {
 
 void power_enable_otg(Power* power, bool enable) {
     UNUSED(power);
-    note("FiveVolts %s", enable ? "true" : "false");
+    static bool is_on;
+    if(is_on != enable) note("FiveVolts %s", enable ? "true" : "false");
+    is_on = enable;
 }
 
 void furi_hal_power_enable_external_3_3v(void) {
@@ -505,15 +520,26 @@ void furi_hal_power_disable_external_3_3v(void) {
 const NotificationSequence sequence_set_vibro_on = {NULL};
 const NotificationSequence sequence_reset_vibro = {NULL};
 const NotificationSequence sequence_audiovisual_alert = {NULL};
+const NotificationSequence sequence_single_vibro = {NULL};
+const NotificationMessage message_sound_off = {.type = NotificationMessageTypeSoundOff};
+const NotificationMessage message_do_not_reset = {.type = NotificationMessageTypeDoNotReset};
 
 void notification_message(NotificationApp* app, const NotificationSequence* sequence) {
     UNUSED(app);
-    furi_check(sequence == &sequence_audiovisual_alert);
-    note("alert");
+    note(sequence == &sequence_single_vibro ? "vibrate once" : "alert");
 }
 
 void notification_message_block(NotificationApp* app, const NotificationSequence* sequence) {
     UNUSED(app);
+    const NotificationMessage* message = (*sequence)[0];
+    if(message && message->type == NotificationMessageTypeSoundOn) {
+        note("sound %.2f", (double)message->data.sound.frequency);
+        return;
+    }
+    if(message == &message_sound_off) {
+        note("silence");
+        return;
+    }
     note("vibrate %s", sequence == &sequence_set_vibro_on ? "true" : "false");
 }
 
@@ -719,22 +745,23 @@ float furi_thread_list_get_isr_time(FuriThreadList* list) {
         furi_crash("the oracle has no " #name); \
     }
 
-NOT_HERE(cli_command_gpio)
-NOT_HERE(int_backup_create)
-NOT_HERE(int_backup_unpack)
 NOT_HERE(tar_archive_add_dir)
-NOT_HERE(tar_archive_alloc)
 NOT_HERE(tar_archive_finalize)
-NOT_HERE(tar_archive_free)
-NOT_HERE(tar_archive_get_mode_for_path)
-NOT_HERE(tar_archive_open)
-NOT_HERE(tar_archive_set_file_callback)
-NOT_HERE(tar_archive_unpack_to)
 NOT_HERE(plugin_manager_alloc)
 NOT_HERE(plugin_manager_free)
 NOT_HERE(plugin_manager_get_count)
 NOT_HERE(plugin_manager_get_ep)
 NOT_HERE(plugin_manager_load_single)
+NOT_HERE(nfc_cli_dump_poller_callback_felica)
+NOT_HERE(nfc_cli_dump_poller_callback_iso14443_3b)
+NOT_HERE(nfc_cli_dump_poller_callback_iso14443_4a)
+NOT_HERE(nfc_cli_dump_poller_callback_iso14443_4b)
+NOT_HERE(nfc_cli_dump_poller_callback_iso15693_3)
+NOT_HERE(nfc_cli_dump_poller_callback_mf_classic)
+NOT_HERE(nfc_cli_dump_poller_callback_mf_desfire)
+NOT_HERE(nfc_cli_dump_poller_callback_mf_plus)
+NOT_HERE(nfc_cli_dump_poller_callback_slix)
+NOT_HERE(nfc_cli_dump_poller_callback_st25tb)
 
 void device_start(Word card) {
     put_card(card);
@@ -752,6 +779,7 @@ void device_start(Word card) {
 
     NotificationApp* notification = malloc(sizeof(NotificationApp));
     notification->settings.vibro_on = true;
+    notification->settings.speaker_volume = 1;
     furi_record_create(RECORD_NOTIFICATION, notification);
 
     FuriPubSub* keys = furi_pubsub_alloc();
@@ -763,4 +791,5 @@ void device_start(Word card) {
 
     furi_record_create(RECORD_POWER, "");
     furi_record_create(RECORD_LOADER, "");
+    furi_record_create(RECORD_BT, "");
 }
