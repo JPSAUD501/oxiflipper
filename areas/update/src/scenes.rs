@@ -6,8 +6,12 @@ use oxiflipper_design::{Scroll, Text};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
+use oxiflipper_updating::Reader;
 
-use crate::{Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Screen, Update};
+use crate::{
+    Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Recovery, Screen, Slide,
+    Update,
+};
 
 const HERE: &str = "1.3.0";
 
@@ -15,8 +19,9 @@ fn package(name: &str, folder: &str) -> Package {
     Package {
         place: Text::from_format(format_args!("update/{folder}/update.fuf")),
         name: Text::of(name),
-        has_news: true,
+        news: Some(Language::English),
         radios: None,
+        has_other_options: false,
         wrong: None,
     }
 }
@@ -41,6 +46,7 @@ fn last(result: Outcome, problem: Option<Problem>) -> Last {
         folder: Text::of("update/oxiflipper-1.3.0"),
         thrown: 0,
         news: Some(Text::of("update/oxiflipper-1.3.0/update.fuf")),
+        has_pictures: false,
         asked: Some(Asked { from: Text::of("1.2.0"), date: Text::of("2026-12-25 14:30"), by_program: false }),
     }
 }
@@ -66,14 +72,17 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
 
     let radios = Some(Radios { there: [1, 19, 0, 0, 0, 3], brings: [1, 20, 0, 0, 0, 3] });
     give("", with(newer(), Screen::Unknown { selected: 0 }));
+    let long = package("Momentum 12", "flipper-z-f7-update-mntm-012");
+    give("another", with(long, Screen::Unknown { selected: 0 }));
     give("", with(Package { radios, ..newer() }, Screen::Bluetooth));
+    give("", with(Package { has_other_options: true, ..newer() }, Screen::Options));
     give("", with(newer(), Screen::Battery));
     give("", with(newer(), Screen::Check { percent: 40 }));
-    give("", with(newer(), Screen::Copy { percent: 30, may_be_unsigned: true }));
+    give("", with(newer(), Screen::Copy { percent: 30, may_be_unsigned: true, reader: Reader::default() }));
     give("", with(newer(), Screen::Stopped(None)));
     let not_read = Step::Check.problem(Reason::CardRead).with(Part::Resources);
     give("failed", with(newer(), Screen::Stopped(Some(not_read.into()))));
-    give("", with(newer(), Screen::Install { may_be_unsigned: true }));
+    give("", with(newer(), Screen::Install { may_be_unsigned: true, reader: Reader::default() }));
 
     let description = |reason| Step::Package.problem(reason).with(Part::Description);
     for (words, problem) in [
@@ -90,15 +99,24 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
 
     let not_equal = Step::Compare.problem(Reason::NotEqual).with(Part::Firmware).at(52);
     let no_files = Step::Files.problem(Reason::CardWrite).with(Part::Resources).at(12);
-    let some_settings = Step::Restore.problem(Reason::Damaged).with(Part::Backup).at(60);
     let opening = Screen::Ending { is_new: true };
     give("opening", after(last(Outcome::Done, None), opening));
     give("", after(last(Outcome::Done, None), Screen::Done));
     give("trash", after(Last { thrown: 3, ..last(Outcome::Done, None) }, Screen::Done));
-    give("settings", after(last(Outcome::Done, Some(some_settings)), Screen::Done));
     give("no-files", after(last(Outcome::WithoutFiles, Some(no_files)), Screen::Done));
     give("", after(last(Outcome::Failed, Some(not_equal)), Screen::Failed(not_equal.into())));
     give("after", after(last(Outcome::Failed, Some(not_equal)), details(not_equal, Before::Failed)));
+
+    // A dolphin, and dots at the edges, so that nobody turns or cuts it without being seen.
+    let mut slide = Slide { width: 128, height: 64, count: 3, ..Slide::at(1) };
+    let mark = oxiflipper_design::brand::MARK;
+    let at_center = mark.dots().map(|(x, y)| (x + (128 - mark.width()) / 2, y + (64 - mark.height()) / 2));
+    let edges = (0..128).step_by(4).map(|x| (x, 0)).chain((0..8).map(|y| (0, y)));
+    for (x, y) in at_center.chain(edges) {
+        slide.rows[(y * 16 + x / 8) as usize] |= 1 << (x % 8);
+    }
+    give("opening", on(Screen::Pictures(Slide::at(0))));
+    give("", on(Screen::Pictures(slide)));
 
     let news = |text: &str, is_there| Screen::News {
         text: Text::of(text),
@@ -159,16 +177,19 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     names[0] = Some(Text::of("infrared/assets/tv.ir"));
     names[1] = Some(Text::of("subghz/assets/setting_user"));
     names[2] = Some(Text::of("dolphin/manifest.txt"));
-    let done = Repaired { back: 12, changed: 3 };
+    let done = Repaired { back: 12, changed: 3, ..Repaired::default() };
     let going = |replaces| Screen::Repairing { replaces, percent: Some(45), names: Names::default() };
     give("", on(Screen::Repair));
     give("", on(going(false)));
     give("replaces", on(going(true)));
     give("", on(Screen::AskChanged { names: names.clone(), done, selected: 0 }));
     give("", on(Screen::Changed { names, done, selected: 0 }));
-    give("", on(Screen::Repaired { back: 12, left: 0 }));
-    give("nothing", on(Screen::Repaired { back: 0, left: 0 }));
-    give("kept", on(Screen::Repaired { back: 12, left: 3 }));
+    give("", on(Screen::Repaired { done, left: 0 }));
+    give("nothing", on(Screen::Repaired { done: Repaired::default(), left: 0 }));
+    give("kept", on(Screen::Repaired { done, left: 3 }));
+    give("parts", on(Screen::Repaired { done: Repaired { parts: 3, ..done }, left: 0 }));
+    give("", on(Screen::PartsMissing));
+    give("", Update { not_opened: Some(ProblemCode::TooManyOpen), ..on(Screen::Repair) });
     give("", on(Screen::RepairStopped));
     give("no-package", on(Screen::NotRepaired(ProblemCode::NotFound)));
     give("damaged", on(Screen::NotRepaired(ProblemCode::Invalid)));
@@ -176,9 +197,12 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
 
     let sheet = || Screen::Last { scroll: Scroll::default() };
     give("", after(last(Outcome::Done, None), sheet()));
+    give("trash", after(Last { thrown: 3, ..last(Outcome::Done, None) }, sheet()));
     give("failed", after(last(Outcome::Failed, Some(not_equal)), sheet()));
     give("empty", on(sheet()));
     give("", on(Screen::Help { scroll: Scroll::default() }));
-    give("", on(Screen::Computer));
-    give("", on(Screen::NotRestarted));
+    for which in [Recovery::Chip, Recovery::Ours] {
+        give("", on(Screen::Recovery(which)));
+        give("", on(Screen::NotRestarted(which)));
+    }
 }

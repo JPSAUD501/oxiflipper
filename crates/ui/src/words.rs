@@ -107,7 +107,7 @@ pub(crate) const VOLUME: Both = Both("Volume", "Volume");
 pub(crate) const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
 pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
 pub(crate) const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
-pub(crate) const TURN_OFF: Both = Both("Turn off", "Desligar");
+pub const TURN_OFF: Both = Both("Turn off", "Desligar");
 pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");
 pub(crate) const PRESS_BACK: Both = Both("Press Back", "Aperte Voltar");
 pub(crate) const HOLD_BACK: Both = Both("Hold Back", "Segure Voltar");
@@ -117,9 +117,20 @@ pub(crate) const ONE_WRONG: Both = Both("1 wrong. Try again", "1 erro. Tente de 
 pub(crate) const LAST_TRY: Both = Both("Last try, then it deletes everything", "Última chance antes de apagar tudo");
 /// Followed by how many seconds are left.
 pub(crate) const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
+/// That it was wrong could not be written down. Followed by how many seconds are left.
+pub(crate) const NOT_COUNTED: Both = Both("Memory failed. Wait", "Memória falhou. Espere");
 pub(crate) const LOCKED: Both = Both("Locked", "Bloqueado");
 pub(crate) const ERASING: Both = Both("Deleting all", "Apagando tudo");
 pub(crate) const TEN_WRONG: Both = Both("Ten wrong passcodes", "Dez códigos errados");
+pub(crate) const NOT_ERASED: Both = Both("It did not finish", "Não terminou");
+pub(crate) const STAYS_LOCKED: Both = Both("It stays locked until all is deleted", "Fica bloqueado até apagar tudo");
+pub(crate) const ERASED: Both = Both("All deleted", "Tudo apagado");
+pub(crate) const CARD_STAYED: Both = Both("Not all of it", "Não foi tudo");
+pub(crate) const CARD_IS_READABLE: Both = Both(
+    "Ten wrong passcodes. Some of the card may be readable",
+    "Dez códigos errados. Ainda dá para ler algo do cartão",
+);
+pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 pub(crate) const IS_OFF: Both = Both("It is off", "Está desligado");
 pub(crate) const UNPLUG: Both = Both("Unplug the cable. Any key turns it on", "Tire o cabo. Uma tecla liga de novo");
 pub(crate) const REMOVE_PASSCODE: Both = Both("Remove passcode?", "Tirar o código?");

@@ -10,12 +10,12 @@
     "properties": {
       "high": {
         "type": "string",
-        "maxLength": 24,
+        "maxLength": 40,
         "description": "The pins that go high, by their numbers with a space between them, such as \"2 5 15\"."
       },
       "low": {
         "type": "string",
-        "maxLength": 24,
+        "maxLength": 40,
         "description": "Those that go low."
       },
       "wave": {

@@ -295,7 +295,8 @@ impl Progress {
 }
 
 impl Journey<'_> {
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+    /// Without a [`View`](crate::View), for a program that has no room for one.
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
         [self.heading, self.body].into_iter().for_each(|words| canvas.aim_with_words(words));
         let portrait = canvas.is_portrait();
         let mut area = canvas.area().inset(2, 0);

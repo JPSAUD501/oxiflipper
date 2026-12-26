@@ -12,15 +12,16 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    options::{Listen, Options, TvColor, turned},
+    options::{Listen, Options, TvColor, same, turned},
     tool::{Near, Tool, Went, change, is_back, is_move, turn},
     words,
-    work::{Does, Found, color, hex},
+    work::{Connected, Does, Expansion, Found, color, hex},
 };
 
 const LISTEN_ON: Both = Both("Listen on", "Ouvir em");
 const WIFI: Both = Both("Wi-Fi board", "Placa Wi-Fi");
 const NRF24: Both = Both("nRF24 radio", "Rádio nRF24");
+const RADIO_AND_GPS: Both = same("Sub-GHz, GPS");
 const CONNECTED: Both = Both("Connected", "Conectado");
 const TV_COLORS: Both = Both("TV colors", "Cores da TV");
 const YES: Both = Both("Yes", "Sim");
@@ -37,7 +38,8 @@ const ERASE_ALL: Both = Both("All", "Tudo");
 
 pub(crate) struct Modules {
     page: Page,
-    pub is_connected: Option<bool>,
+    /// There is none until somebody looked.
+    pub now: Option<Expansion>,
     is_blind: bool,
 }
 
@@ -55,11 +57,27 @@ enum Part {
     Background,
 }
 
-const TV: usize = 4;
+/// The rows of the first list. The radios on the header belong to the area that uses them, and are only there when it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shows {
+    Listen,
+    Wifi,
+    Nrf24,
+    Radio,
+    Connected,
+    Tv,
+}
+
+const ROWS: [Shows; 6] = [Shows::Listen, Shows::Wifi, Shows::Nrf24, Shows::Radio, Shows::Connected, Shows::Tv];
+const RADIO: &str = "subghz.radio";
+
+fn rows(has_radio: bool) -> impl Iterator<Item = Shows> + Clone {
+    ROWS.into_iter().filter(move |row| has_radio || *row != Shows::Radio)
+}
 
 impl Modules {
     pub fn new() -> Self {
-        Self { page: Page::List { selected: 0 }, is_connected: None, is_blind: false }
+        Self { page: Page::List { selected: 0 }, now: None, is_blind: false }
     }
 
     fn typing(part: Part, options: &Options) -> Self {
@@ -75,26 +93,31 @@ impl Modules {
 
     fn show_list(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let options = sight.options;
+        let rows = rows(sight.has(RADIO));
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            let Some(row) = rows.clone().nth(at) else { return };
             let choice = |name: Both, words: Both| {
                 Row::new(sight.say(name), change(sight, false)).detail(Detail::Choice(sight.say(words).into()))
             };
-            show(match at {
-                0 => choice(LISTEN_ON, options.modules_listen.words()),
-                1 => choice(WIFI, options.modules_wifi.words()),
-                2 => choice(NRF24, options.modules_nrf24.words()),
-                3 => {
-                    let connected = match self.is_connected {
+            let open =
+                |name: Both| Row::new(sight.say(name), Action::press(sight.say(common::OPEN))).detail(Detail::More);
+            show(match row {
+                Shows::Listen => choice(LISTEN_ON, options.modules_listen.words()),
+                Shows::Wifi => choice(WIFI, options.modules_wifi.words()),
+                Shows::Nrf24 => choice(NRF24, options.modules_nrf24.words()),
+                Shows::Radio => open(RADIO_AND_GPS),
+                Shows::Connected => {
+                    let connected = match self.now {
                         _ if options.modules_listen == Listen::Off => sight.say(OFF),
-                        Some(is_connected) => sight.say(if is_connected { YES } else { common::NO }),
+                        Some(now) => sight.say(if now.connected.is_some() { YES } else { common::NO }),
                         None => "",
                     };
                     Row::fact(sight.say(CONNECTED), "").detail(Detail::News(connected.into()))
                 }
-                _ => Row::new(sight.say(TV_COLORS), Action::press(sight.say(common::OPEN))).detail(Detail::More),
+                Shows::Tv => open(TV_COLORS),
             });
         };
-        let list = List { count: 5, selected, row: &row, empty: None };
+        let list = List { count: rows.clone().count(), selected, row: &row, empty: None };
         to.view("modules", &View::new(sight.say(words::MODULES), Content::List(list)));
     }
 
@@ -116,6 +139,18 @@ impl Modules {
         };
         let list = List { count: 4, selected, row: &row, empty: None };
         to.view("modules.tv", &View::new(sight.say(TV_COLORS), Content::List(list)));
+    }
+}
+
+impl Modules {
+    /// One page up.
+    fn up(&mut self, has_radio: bool) -> Went {
+        self.page = match &self.page {
+            Page::List { .. } => return Went::Back,
+            Page::Tv { .. } => Page::List { selected: rows(has_radio).position(|row| row == Shows::Tv).unwrap_or(0) },
+            Page::Color { part, .. } => Page::Tv { selected: if *part == Part::Drawing { 2 } else { 3 } },
+        };
+        Change::Returned.into()
     }
 }
 
@@ -164,27 +199,31 @@ impl Tool for Modules {
             return Change::Returned.into();
         }
         if is_back(touch) {
-            return self.stop();
+            return self.up(around.has(RADIO));
         }
+        let rows = rows(around.has(RADIO));
         let options = &mut *around.options;
         let (selected, count) = match &self.page {
             Page::Tv { selected } => (*selected, 4),
-            Page::List { selected } => (*selected, 5),
+            Page::List { selected } => (*selected, rows.clone().count()),
             Page::Color { .. } => return Change::Stay.into(),
         };
         let is_tv = matches!(self.page, Page::Tv { .. });
         if let Some(by) = turn(touch, is_ok) {
-            match (is_tv, selected) {
-                (false, 0) => options.modules_listen = turned(options.modules_listen, by),
-                (false, 1) => options.modules_wifi = turned(options.modules_wifi, by),
-                (false, 2) => options.modules_nrf24 = turned(options.modules_nrf24, by),
-                (true, 0) => options.tv_drawing = turned_color(options.tv_drawing, by),
-                (true, 1) => options.tv_background = turned_color(options.tv_background, by),
-                (false, TV) if is_ok => {
+            let shows = rows.clone().nth(selected).filter(|_| !is_tv);
+            match (shows, selected) {
+                (Some(Shows::Listen), _) => options.modules_listen = turned(options.modules_listen, by),
+                (Some(Shows::Wifi), _) => options.modules_wifi = turned(options.modules_wifi, by),
+                (Some(Shows::Nrf24), _) => options.modules_nrf24 = turned(options.modules_nrf24, by),
+                (Some(Shows::Radio), _) if is_ok => return Went::Go(RADIO),
+                (Some(Shows::Tv), _) if is_ok => {
                     self.page = Page::Tv { selected: 0 };
                     return Change::Opened.into();
                 }
-                (true, 2 | 3) if is_ok => {
+                (Some(_), _) => return Change::Stay.into(),
+                (None, 0) => options.tv_drawing = turned_color(options.tv_drawing, by),
+                (None, 1) => options.tv_background = turned_color(options.tv_background, by),
+                (None, 2 | 3) if is_ok => {
                     let part = if selected == 2 { Part::Drawing } else { Part::Background };
                     self.page = Self::typing(part, options).page;
                     return Change::Opened.into();
@@ -201,12 +240,9 @@ impl Tool for Modules {
         Change::Moved.into()
     }
 
+    /// Nothing here goes on but looking for a module, which needs no key to stop it.
     fn stop(&mut self) -> Went {
-        self.page = match &self.page {
-            Page::List { .. } => return Went::Back,
-            Page::Tv { .. } => Page::List { selected: TV },
-            Page::Color { part, .. } => Page::Tv { selected: if *part == Part::Drawing { 2 } else { 3 } },
-        };
+        self.is_blind = true;
         Change::Returned.into()
     }
 
@@ -217,7 +253,7 @@ impl Tool for Modules {
 
     fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
         match told {
-            Told::Found(Found::Modules { is_connected }) => self.is_connected = Some(is_connected),
+            Told::Found(Found::Modules(now)) => self.now = Some(now),
             Told::Over(ending) => self.is_blind = ending != Ending::Done,
             _ => {}
         }
@@ -234,8 +270,10 @@ pub(crate) fn commands<'a>(save: Both, taken: &'a str, sight: &Sight<'_, Options
 impl Modules {
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         let options = Options::default();
-        give("", Self { is_connected: Some(false), ..Self::new() });
-        give("connected", Self { is_connected: Some(true), page: Page::List { selected: 3 }, ..Self::new() });
+        let none = Expansion::default();
+        let one = Expansion { connected: Some(Connected { speed: 230_400, seconds: 12 }), ..none };
+        give("", Self { now: Some(none), ..Self::new() });
+        give("connected", Self { now: Some(one), page: Page::List { selected: 4 }, ..Self::new() });
         give("", Self { page: Page::Tv { selected: 0 }, ..Self::new() });
         give("", Self::typing(Part::Drawing, &options));
         give("background", Self::typing(Part::Background, &options));

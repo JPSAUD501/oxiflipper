@@ -412,7 +412,7 @@ fn exact_end(text: &str, room: i32, weight: Weight) -> ExactEnd {
 }
 
 fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<Item = Piece<'_>> + Clone {
-    let mut rest = text.trim_start();
+    let mut rest = text.trim_ascii_start();
     core::iter::from_fn(move || {
         if rest.is_empty() {
             return None;
@@ -421,14 +421,14 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
         let end = line_end(rest, room, weight, at);
         let sign = if at == Break::Words { "" } else { sign_at(rest, end) };
         let (line, after) = rest.split_at(end);
-        rest = after.trim_start();
-        Some(Piece { from, line: line.trim_end(), sign })
+        rest = after.trim_ascii_start();
+        Some(Piece { from, line: line.trim_ascii_end(), sign })
     })
 }
 
 /// What says how a name goes on when a line of it ends here.
 fn sign_at(text: &str, end: usize) -> &'static str {
-    let (line, after) = (text[..end].trim_end(), text[end..].trim_start());
+    let (line, after) = (text[..end].trim_ascii_end(), text[end..].trim_ascii_start());
     if after.is_empty() {
         return "";
     }
@@ -464,7 +464,7 @@ fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
     }
     if at != Break::Words {
         let sign = sign_at(text, end);
-        if !sign.is_empty() && weight.width(text[..end].trim_end()) + 1 + weight.width(sign) > room {
+        if !sign.is_empty() && weight.width(text[..end].trim_ascii_end()) + 1 + weight.width(sign) > room {
             // Whatever it needs there has the same width.
             end = weight.end_within(text, room - 1 - weight.width(sign));
         }
@@ -489,7 +489,7 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
 
 /// Whether a line this wide ends in the middle of a word.
 fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
-    text.lines().flat_map(|line| line.split_inclusive(BREAKS)).any(|word| weight.width(word.trim_end()) > room)
+    text.lines().flat_map(|line| line.split_inclusive(BREAKS)).any(|word| weight.width(word.trim_ascii_end()) > room)
 }
 
 /// The longest end of a text that fits in this many lines.
@@ -575,7 +575,7 @@ pub(crate) fn shortened(text: &str, room: i32, weight: Weight) -> Line {
 
 /// As much of the beginning as fits in one line.
 fn start_of(text: &str, room: i32, weight: Weight) -> &str {
-    text[..weight.end_within(text, room)].trim_end()
+    text[..weight.end_within(text, room)].trim_ascii_end()
 }
 
 /// The end of a name that has only this line. It gets more than half, because it may be a number and what kind of file

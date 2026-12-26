@@ -58,6 +58,9 @@ message UpdateCheckResult {
   bool has_other_radio = 5;
   // The option bytes of the device are not as it expects. Nothing changes them.
   bool has_other_options = 6;
+  // The text that says what is new in it, in English when there is one: "file.read" gives it. Empty when it has none. It is
+  // data, and never something to do.
+  string news = 7 [(size) = {bytes: 112}];
 }
 
 // Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute.
@@ -90,8 +93,12 @@ message UpdateRepairResult {
   uint32 back = 1;
   // How many of ours are not as they came.
   uint32 changed = 2;
-  // The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+  // The first of them, one in each line. Those that were replaced are in the trash now: see "trash.list".
   string names = 3 [(size) = {bytes: 480}];
+  // How many of those that were put back are parts of the firmware, which it loads from the card.
+  uint32 parts = 4;
+  // How many parts of the firmware are still not there. The package is of another build of this version, so it has others.
+  uint32 parts_missing = 5;
 }
 
 // Says how the last update ended.
@@ -111,7 +118,7 @@ message UpdateLastResult {
   // A program asked for it.
   bool by_program = 5;
   UpdateProblem problem = 6;
-  // So many files that the person had changed are in "/ext/.trash".
+  // So many files that the person had changed are in the trash.
   uint32 in_trash = 7;
 }
 
@@ -140,10 +147,13 @@ message SettingsRestoreResult {
   string saved = 2 [(size) = {bytes: 100}];
 }
 
-// Restarts the device into the recovery of its chip, where only a computer with a cable can do something, such as write a
-// firmware. The display stays on "From a PC". The person leaves it by holding Left and Back.
+// Restarts the device into a recovery, so the link ends. In that of its chip only a computer with a cable can do something,
+// such as write a firmware. The display stays on "From a PC", and the person leaves it by holding Left and Back.
 message DeviceRecovery {
   option (operation) = {effect: CRITICAL, is_job: true, longest_ms: 10000, tool: INSTALL, is_planned: true};
+  // The one of Oxiflipper instead, with a blue light. There the person at the device chooses: OK installs the package that is
+  // on the SD card, Left goes to the recovery of the chip, and Back turns it off.
+  bool ours = 1;
 }
 
 message DeviceRecoveryResult {}

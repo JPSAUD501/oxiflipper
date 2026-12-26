@@ -11,15 +11,19 @@ use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Told,
 
 use crate::{
     baud::{self, Typing},
-    log::Log,
+    log::{LENT, Log},
     options::{Options, turned},
-    tool::{Near, Tool, Went, change, guarded, is_back, is_move, message, turn, waiting},
+    tool::{Near, Tool, Went, change, guarded, is_back, is_move, message, size, turn, waiting},
     words,
-    work::{Broken, Does, Found, SerialLine},
+    work::{Broken, Does, Found, Many, SerialLine, Talk},
 };
 
 const NOTHING_YET: Both = Both("Nothing yet", "Nada ainda");
 const WIRE_14: Both = Both("Wire pin 14 to the output of the other side", "Ligue o pino 14 à saída do outro lado");
+const WIRE_13: Both = Both("Wire pin 13 to the input of the other side", "Ligue o pino 13 à entrada do outro lado");
+const WIRE_15: Both = Both("Wire pin 15 to the input of the other side", "Ligue o pino 15 à entrada do outro lado");
+const SENDING: Both = Both("Sending", "Enviando");
+const SENT: Both = Both("Sent", "Enviou");
 const WIRE_16: Both = Both("Wire pin 16 to the output of the other side", "Ligue o pino 16 à saída do outro lado");
 const OPTIONS: Both = Both("Options", "Opções");
 const LISTEN: Both = Both("Listen", "Ouvir");
@@ -44,7 +48,23 @@ pub(crate) struct Monitor {
     echoes: bool,
     /// The last thing that came was an error, and the person heard so.
     is_broken: bool,
+    /// A program talks here, or did.
+    talk: Option<Talking>,
 }
+
+/// What a program says and hears. The bytes are at the end of the [`Log`]: first those that go out, up to
+/// [`Talk::MOST`], and then those that came.
+struct Talking {
+    says: usize,
+    heard: usize,
+    waits: Option<u32>,
+    quiet: Option<u32>,
+    has_said: bool,
+    /// How often something was wrong on the line.
+    broken: u32,
+}
+
+const _: () = assert!(LENT == 2 * Talk::MOST);
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
 enum At {
@@ -79,11 +99,33 @@ const ROWS: [Shows; 9] = [
 ];
 
 impl Monitor {
-    /// It listens at once, and echoes nothing.
+    /// Whether it has something that does not come again. What a program asked for it has already.
     pub fn has_heard(&self) -> bool {
-        !self.log.is_empty()
+        self.talk.is_none() && !self.log.is_empty()
     }
 
+    /// As a program asked for it.
+    pub fn talking(talk: &Talk) -> Self {
+        let mut log = Log::lending();
+        let says = talk.says.bytes();
+        log.lent_mut().iter_mut().zip(says).for_each(|(place, byte)| *place = *byte);
+        let (waits, quiet) = (talk.waits, talk.quiet);
+        let talk_of = Talking { says: says.len(), heard: 0, waits, quiet, has_said: false, broken: 0 };
+        Self { log, line: talk.line, talk: Some(talk_of), ..Self::new(&Options::default()) }
+    }
+
+    /// How many bytes went out for a program.
+    pub fn said(&self) -> usize {
+        self.talk.as_ref().filter(|talk| talk.has_said).map_or(0, |talk| talk.says)
+    }
+
+    /// What came for a program, as it came, and how often something was wrong.
+    pub fn answer(&self) -> (&[u8], u32) {
+        let Some(talk) = &self.talk else { return (&[], 0) };
+        (self.log.lent().get(Talk::MOST..Talk::MOST + talk.heard).unwrap_or_default(), talk.broken)
+    }
+
+    /// It listens at once, and echoes nothing.
     pub fn new(options: &Options) -> Self {
         Self {
             log: Log::new(),
@@ -93,18 +135,28 @@ impl Monitor {
             is_on: true,
             echoes: false,
             is_broken: false,
+            talk: None,
         }
     }
 
     fn show_text(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = sight.say(words::MONITOR);
         let action = Action::press(sight.say(if self.is_on { OPTIONS } else { LISTEN }));
-        let action = Some(guarded(action, self.echoes));
+        // While a program talks its line is not the one of the options.
+        let action = (self.talk.is_none() || !self.is_on).then(|| guarded(action, self.echoes));
         let back = self.is_on.then(|| sight.say(common::STOP));
         if self.log.is_empty() {
-            let wire = if self.line.uart == Uart::Second { WIRE_16 } else { WIRE_14 };
+            let says = self.talk.as_ref().map_or(0, |talk| talk.says);
+            let wire = match (self.line.uart, says) {
+                (Uart::First, 0) => WIRE_14,
+                (Uart::Second, 0) => WIRE_16,
+                (Uart::First, _) => WIRE_13,
+                (Uart::Second, _) => WIRE_15,
+            };
             let body = Line::from_format(format_args!("{}. {} baud", sight.say(wire), self.line.speed));
-            let heading = sight.say(NOTHING_YET);
+            let does = sight.say(if self.is_on { SENDING } else { SENT });
+            let sent = Text::<24>::from_format(format_args!("{does} {}", size(says as u32).as_str()));
+            let heading = if says == 0 { sight.say(NOTHING_YET) } else { sent.as_str() };
             let view = if self.is_on {
                 waiting(title, Icon::Pins, heading, body.as_str())
             } else {
@@ -195,6 +247,7 @@ impl Tool for Monitor {
     fn nature(&self) -> Nature {
         let says = match self.page {
             _ if self.echoes => Says::Signal(Signal::Sending),
+            _ if self.is_on && self.talk.as_ref().is_some_and(|talk| talk.says > 0) => Says::Signal(Signal::Sending),
             At::Text if self.is_on => Says::Signal(Signal::Working),
             // It goes on listening behind them, and Back only goes one step up.
             _ => Says::Nothing,
@@ -214,8 +267,13 @@ impl Tool for Monitor {
         let is_back = is_back(touch);
         match &mut self.page {
             At::Text if is_back => return Went::Back,
+            At::Text if is_ok && self.is_on && self.talk.is_some() => return Change::Stay.into(),
             At::Text if is_ok && self.is_on => self.page = At::Options { selected: 0 },
             At::Text if is_ok => {
+                if self.talk.take().is_some() {
+                    self.log.take_back();
+                    self.line = around.options.line();
+                }
                 self.is_on = true;
                 return Change::Moved.into();
             }
@@ -261,17 +319,34 @@ impl Tool for Monitor {
     }
 
     fn does(&self) -> Option<Does> {
-        self.is_on.then_some(Does::Hear { line: self.line, echoes: self.echoes })
+        let Some(talk) = self.talk.as_ref().filter(|_| self.is_on) else {
+            return self.is_on.then_some(Does::Hear { line: self.line, echoes: self.echoes });
+        };
+        let (says, _) = Many::new(self.log.lent().get(..talk.says).unwrap_or_default());
+        Some(Does::Talk(Talk { line: self.line, says, waits: talk.waits, quiet: talk.quiet }))
     }
 
     fn heard(&mut self, _: &Does, told: Told<Found>, around: &mut Near<'_, '_>) -> Went {
         match told {
             Told::Found(Found::Said(said)) => {
                 self.log.hear(said.bytes());
+                if let Some(talk) = &mut self.talk {
+                    let into = self.log.lent_mut().get_mut(Talk::MOST + talk.heard..).unwrap_or_default();
+                    talk.heard += into.iter_mut().zip(said.bytes()).map(|(place, byte)| *place = *byte).count();
+                }
                 self.is_broken = false;
                 Change::Heard(Signal::ByteIn).into()
             }
+            Told::Found(Found::SaidAll) => {
+                if let Some(talk) = &mut self.talk {
+                    talk.has_said = true;
+                }
+                Change::Stay.into()
+            }
             Told::Found(Found::Broken(broken)) => {
+                if let Some(talk) = &mut self.talk {
+                    talk.broken += 1;
+                }
                 let is_quiet = broken == Broken::Quiet;
                 if is_quiet && !around.options.monitor_codes {
                     return Change::Stay.into();
@@ -317,6 +392,13 @@ impl Monitor {
         give("text", monitor);
         give("", Self { page: At::Options { selected: 0 }, ..new() });
         give("echo", Self { page: At::Options { selected: 7 }, ..new() });
+        let line = Options::default().line();
+        let talk = |says: &[u8]| Talk { line, says: Many::new(says).0, waits: Some(1000), quiet: None };
+        give("sending", Self::talking(&talk(b"AT+GMR\r\n")));
+        give("sent", Self { is_on: false, ..Self::talking(&talk(b"AT+GMR\r\n")) });
+        let mut monitor = Self::talking(&talk(b"AT+GMR\r\n"));
+        monitor.log.hear(b"AT version:2.4.0.0\r\nOK\r\n");
+        give("answer", monitor);
         let typing = Typing::new(Options::default().monitor_speed);
         give("", Self { page: At::Speed(typing), ..new() });
     }

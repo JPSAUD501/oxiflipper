@@ -33,13 +33,27 @@
       "names": {
         "type": "string",
         "maxLength": 480,
-        "description": "The first of them, one in each line. Those that were replaced are under the same path in \"/ext/.trash\"."
+        "description": "The first of them, one in each line. Those that were replaced are in the trash now: see \"trash.list\"."
+      },
+      "parts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many of those that were put back are parts of the firmware, which it loads from the card."
+      },
+      "parts_missing": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many parts of the firmware are still not there. The package is of another build of this version, so it has others."
       }
     },
     "required": [
       "back",
       "changed",
-      "names"
+      "names",
+      "parts",
+      "parts_missing"
     ]
   }
 }

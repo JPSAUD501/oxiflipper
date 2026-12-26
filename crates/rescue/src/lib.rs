@@ -32,8 +32,8 @@ pub use find::{find_updater, on_card};
 pub use flash::{Flash, NotWritten, PAGE, PIECES, Page, Piece, Torn, Vectors};
 pub use journal::{Journal, Path, State};
 pub use package::{Options, Package, PackageReader, Radio, Unread};
-pub use program::Program;
-pub use text::Text;
+pub use program::{Marked, Program};
+pub use text::{Digits, Text};
 pub use wait::finish;
 
 /// The file in the root of the card that says which package to install. Upstream has the same one.
@@ -45,4 +45,4 @@ pub const DESCRIPTION: &str = "update.fuf";
 /// Where the last updater left itself on the card, for a package that has none of ours.
 pub const SPARE: &str = "update/.updater";
 /// The most that an updater can have. Upstream takes up to 128 KB, and starts ours too.
-pub const LARGEST_UPDATER: usize = 128 * 1024;
+pub const LARGEST_UPDATER: usize = 144 * 1024;

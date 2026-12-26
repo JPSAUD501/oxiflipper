@@ -19,8 +19,6 @@ pub enum Step {
     Write,
     /// Read back what was written.
     Compare,
-    /// Bring back the settings.
-    Restore,
     /// Take away the files of the version before.
     Clean,
     /// Put in the new files.
@@ -55,6 +53,8 @@ pub enum Reason {
 /// Which file it was about.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
+    /// The one that says which package to install.
+    Pointer,
     Description,
     Loader,
     Firmware,
@@ -80,7 +80,7 @@ impl Step {
     /// The one with this name.
     pub fn named(name: &str) -> Option<Self> {
         use Step::*;
-        [Package, Check, Save, Bluetooth, Options, Write, Compare, Restore, Clean, Files]
+        [Package, Check, Save, Bluetooth, Options, Write, Compare, Clean, Files]
             .into_iter()
             .find(|step| step.name() == name)
     }
@@ -95,7 +95,6 @@ impl Step {
             Self::Options => "options",
             Self::Write => "write",
             Self::Compare => "compare",
-            Self::Restore => "restore",
             Self::Clean => "clean",
             Self::Files => "files",
         }
@@ -105,12 +104,13 @@ impl Step {
 impl Part {
     pub fn named(name: &str) -> Option<Self> {
         use Part::*;
-        [Description, Loader, Firmware, Radio, Resources, Backup].into_iter().find(|part| part.name() == name)
+        [Pointer, Description, Loader, Firmware, Radio, Resources, Backup].into_iter().find(|part| part.name() == name)
     }
 
     /// The name that the file has in most packages.
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Pointer => ".fupdate",
             Self::Description => "update.fuf",
             Self::Loader => "updater.bin",
             Self::Firmware => "firmware.dfu",
@@ -208,7 +208,6 @@ impl Problem {
             (Step::Check, _) => 9,
             (Step::Write, _) => 10,
             (Step::Compare, _) => 11,
-            (Step::Restore, _) => 12,
             (Step::Clean, _) => 13,
             (Step::Files, _) => 15,
         };
@@ -217,7 +216,7 @@ impl Problem {
             (1, Reason::OtherModel(_), _) => 50,
             (1, Reason::NotWhole, Some(Part::Firmware)) => 60,
             (1, Reason::NotWhole, Some(Part::Radio)) => 80,
-            (1, Reason::CardRead, _) => 20,
+            (1, Reason::CardRead, _) | (1, _, Some(Part::Pointer)) => 20,
             (1, ..) => 30,
             (3, Reason::Damaged, _) => 99,
             (9, Reason::NotWhole, _) => 0,

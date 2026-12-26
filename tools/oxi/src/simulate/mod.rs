@@ -6,6 +6,7 @@
 mod apps;
 mod card;
 mod device;
+mod people;
 mod update;
 
 use std::{

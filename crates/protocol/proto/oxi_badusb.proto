@@ -12,7 +12,8 @@ message BadusbCheck {
   // Of the file. Without one it is `text`.
   string path = 1 [(size) = {bytes: 255, is_target: true}];
   string text = 2 [(size) = {bytes: 255}];
-  // The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+  // The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one that is kept for this
+  // script, see "badusb.assign", or the one that the script says, or the one in the settings.
   string layout = 3 [(size) = {bytes: 48}];
 }
 
@@ -32,6 +33,8 @@ message BadusbCheckResult {
   string never_typed = 7 [(size) = {bytes: 24}];
   // The name that the script gives the device, as the computer sees it.
   string shown_as = 8 [(size) = {bytes: 31}];
+  // The first line that stops it, or 0.
+  uint32 stops_at = 9;
 }
 
 // A line of a script that stops it, or that does something else than what is written.
@@ -78,13 +81,15 @@ message BadusbType {
     CABLE = 1;
     BLUETOOTH = 2;
   }
-  // The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
-  string text = 1 [(size) = {bytes: 255, is_required: true}];
+  // The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
+  string text = 1 [(size) = {bytes: 255}];
   // As in "badusb.check".
   string layout = 2 [(size) = {bytes: 48}];
   By by = 3;
   // A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line.
   bool anyway = 4;
+  // Of a script that is on the SD card, in the place of `text`: "/ext/badusb/notes.txt".
+  string path = 5 [(size) = {bytes: 255, is_target: true}];
 }
 
 message BadusbTypeResult {
@@ -105,4 +110,30 @@ message BadusbLayoutsResult {
   string on_card = 1 [(size) = {bytes: 256}];
   // Files there that are no keyboard.
   string damaged = 2 [(size) = {bytes: 96}];
+}
+
+// Keeps a keyboard for one script alone, whoever runs it. What "badusb.type" says by itself still comes first.
+message BadusbAssign {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE, is_planned: true};
+  // Of the script, which has to be there.
+  string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
+  // As in "badusb.check". Without one the script has the usual keyboard again.
+  string layout = 2 [(size) = {bytes: 48}];
+}
+
+message BadusbAssignResult {
+  // The one that is kept now, or nothing.
+  string layout = 1 [(size) = {bytes: 48}];
+}
+
+// Gives the keyboard other numbers, that nobody can guess, so that a computer takes it for one that it never saw. It is
+// for the way to connect that is chosen in the settings: the numbers of the maker and the product by cable, and the
+// address by Bluetooth.
+message BadusbShuffle {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, is_planned: true};
+}
+
+message BadusbShuffleResult {
+  // The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth.
+  string now = 1 [(size) = {bytes: 12}];
 }

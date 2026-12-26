@@ -143,7 +143,9 @@ fn inside(name: &str, is_folder: bool) -> Result<Path, Damaged> {
     };
     let is_fine = |part: &str| {
         !matches!(part, "" | "." | "..")
-            && !part.contains(|letter: char| letter.is_control() || "\"*:<>?\\|".contains(letter))
+            && !part
+                .chars()
+                .any(|letter| letter.is_control() || matches!(letter, '"' | '*' | ':' | '<' | '>' | '?' | '\\' | '|'))
             && !part.ends_with(['.', ' '])
     };
     if is_folder && name.is_empty() || name.split('/').all(is_fine) {

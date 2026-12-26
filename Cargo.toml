@@ -5,13 +5,14 @@ resolver = "3"
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules",
     "firmware/program", "firmware/rescue",
-    "tools/budget", "tools/bundle", "tools/crash", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
-    "tools/oracle/recorder", "tools/oxi", "tools/starter",
+    "tools/budget", "tools/bundle", "tools/crash", "tools/libraries", "tools/modules", "tools/oracle/compare",
+    "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/starter",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash",
-    "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/starter",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash", "tools/libraries",
+    "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "tools/starter",
 ]
 
 [workspace.package]
@@ -61,6 +62,7 @@ oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-sketch = { path = "crates/sketch" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
+oxiflipper-tags = { path = "crates/tags" }
 oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-table = { path = "crates/table" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
@@ -69,6 +71,7 @@ oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
+oxiflipper-updating = { path = "crates/updating" }
 oxiflipper-usb = { path = "crates/usb" }
 oxiflipper-viewer = { path = "crates/viewer" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.

@@ -6,6 +6,7 @@ use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Problem, Repaired};
+use oxiflipper_updating::Reader;
 
 use crate::packages::{Package, Place};
 
@@ -21,11 +22,13 @@ pub enum Work {
     Check { place: Place },
     /// Reads all of a package, and restarts the device to install it. Until [`Found::Installing`] it can be stopped, and
     /// nothing has changed.
-    Install { place: Place, may_be_unsigned: bool },
+    Install { place: Place, may_be_unsigned: bool, reader: Reader },
     /// Reads what is new in a package.
     News { place: Place, language: Language },
     /// Reads how the last update ended.
     Last,
+    /// Reads a picture of those that the last package brought, counted from 0.
+    Picture { at: u8 },
     /// Finds the copies of the settings.
     Backups,
     /// Copies the settings, to a file with the date in its name when no other one is given.
@@ -34,8 +37,17 @@ pub enum Work {
     Restore { from: Place },
     /// Puts back the files that came with this version.
     Repair { replaces: bool },
-    /// Restarts the device into the bootloader of its chip.
-    Bootloader,
+    /// Restarts the device without its firmware.
+    Recovery(Recovery),
+}
+
+/// Where the device can be without its firmware.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Recovery {
+    /// The one of the chip, for a computer with a cable.
+    Chip,
+    /// Ours, with a light and three keys.
+    Ours,
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -47,11 +59,12 @@ impl oxiflipper_ui::Work for Work {
             | Self::Check { .. }
             | Self::News { .. }
             | Self::Last
+            | Self::Picture { .. }
             | Self::Backups => Effect::Reads,
             Self::Save { .. } | Self::Repair { replaces: false } => Effect::Changes,
             // What is critical cannot be stopped, and most of this one can. Its screen says when it cannot any more.
             Self::Install { .. } | Self::Restore { .. } | Self::Repair { replaces: true } => Effect::Replaces,
-            Self::Bootloader => Effect::Critical,
+            Self::Recovery(_) => Effect::Critical,
         }
     }
 
@@ -64,11 +77,12 @@ impl oxiflipper_ui::Work for Work {
             Self::Install { .. } => "update.install",
             Self::News { .. } => "update.news",
             Self::Last => "update.last",
+            Self::Picture { .. } => "update.picture",
             Self::Backups => "settings.list",
             Self::Save { .. } => "settings.save",
             Self::Restore { .. } => "settings.restore",
             Self::Repair { .. } => "update.repair",
-            Self::Bootloader => "device.recovery",
+            Self::Recovery(_) => "device.recovery",
         }
     }
 }
@@ -84,7 +98,6 @@ pub enum Found {
     /// All of the package was read, and it can be installed.
     Fits {
         kilobytes: u32,
-        has_other_options: bool,
     },
     /// The package cannot be installed. Nothing has changed.
     Refused(Problem),
@@ -95,6 +108,14 @@ pub enum Found {
     /// The next piece of a text.
     Text(Text<256>),
     Last(Last),
+    /// What [`Work::Picture`] reads is so large, in dots, and there are so many of them.
+    Picture {
+        width: u8,
+        height: u8,
+        count: u8,
+    },
+    /// The next rows of it. The first dot of a byte is its lowest bit.
+    Rows([u8; ROWS]),
     /// The name of a copy of the settings.
     Backup(Text<40>),
     /// The settings are in this file.
@@ -110,6 +131,9 @@ pub enum Found {
     Repaired(Repaired),
 }
 
+/// So many bytes of a picture come at once.
+pub const ROWS: usize = 256;
+
 /// How the last update ended.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Last {
@@ -122,6 +146,8 @@ pub struct Last {
     pub thrown: u32,
     /// The package, when it is still there and says what is new.
     pub news: Option<Place>,
+    /// It has pictures to show once the update is over.
+    pub has_pictures: bool,
     /// Only when it was asked for here.
     pub asked: Option<Asked>,
 }

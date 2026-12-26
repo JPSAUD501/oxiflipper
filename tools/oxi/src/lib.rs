@@ -13,6 +13,7 @@ mod ask;
 pub mod cli;
 mod console;
 mod find;
+mod log;
 pub mod mcp;
 pub mod picture;
 pub mod simulate;

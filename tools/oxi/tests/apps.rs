@@ -139,6 +139,7 @@ fn package(bench: &Bench, name: &str, info: &str, spoil: bool) -> String {
         updater: updater(&program(0x2000_0000, 900)),
         resources: Some(BTreeMap::from([("music/a.txt".to_owned(), b"a song".to_vec())])),
         time: 1_766_620_800,
+        ..Parts::default()
     };
     let mut files = parts.files();
     if spoil {
