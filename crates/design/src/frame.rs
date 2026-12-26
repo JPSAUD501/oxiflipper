@@ -391,6 +391,23 @@ impl Frame {
             Ink::Flip => *byte ^= bit,
         }
     }
+
+    /// All dots between these two columns and these two rows, with the last ones, eight at a time.
+    pub(crate) fn fill(&mut self, (left, right): (usize, usize), (top, bottom): (usize, usize), ink: Ink) {
+        for strip in top / STRIP_ROWS..=bottom / STRIP_ROWS {
+            let first = strip * STRIP_ROWS;
+            let over = 0xff_u8 << top.saturating_sub(first);
+            let under = 0xff_u8 >> (first + STRIP_ROWS - 1).saturating_sub(bottom);
+            let bits = over & under;
+            for byte in self.strips.get_mut(strip * WIDTH + left..=strip * WIDTH + right).unwrap_or_default() {
+                match ink {
+                    Ink::Dark => *byte |= bits,
+                    Ink::Clear => *byte &= !bits,
+                    Ink::Flip => *byte ^= bits,
+                }
+            }
+        }
+    }
 }
 
 /// A number that is almost never the same for two texts (FNV-1a).

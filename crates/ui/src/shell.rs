@@ -7,7 +7,7 @@
 
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
-    NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
+    Motion, NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START, Way},
 };
 use oxiflipper_protocol::oxi::Effect;
@@ -1737,12 +1737,17 @@ impl<A: App> Shell<A> {
 
     /// The picture as it is now, whether it is on the display or not.
     pub fn draw(&self) -> Frame {
-        self.draw_for(By::Person)
+        self.draw_for(By::Person, Motion::Full)
+    }
+
+    /// The same once whatever moves by itself is where it ends, for the pictures of the documentation.
+    pub fn draw_at_rest(&self) -> Frame {
+        self.draw_for(By::Person, Motion::Less)
     }
 
     /// What a program would see, or the person does. Names go by for the person only, and a program does not touch
     /// anything too early: it says which screen it read.
-    fn draw_for(&self, by: By) -> Frame {
+    fn draw_for(&self, by: By, motion: Motion) -> Frame {
         let mut frame = Frame::new();
         let is_program = by == By::Agent;
         let (too_early, armed) = if is_program { ([false; 6], None) } else { self.marks() };
@@ -1761,6 +1766,7 @@ impl<A: App> Shell<A> {
             reads_all: is_program,
             too_early,
             armed,
+            motion,
             hides_hold: self
                 .tapped
                 .map(|tapped| self.now.wrapping_sub(tapped) / BLINK)

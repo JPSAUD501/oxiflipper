@@ -37,14 +37,19 @@ A dolphin in the middle of a leap. Its body closes into the O of the name.
 
 The same animal as in the mark: a dark back, a light belly, a round eye and a short beak. Its body is written down once, as curves, in [`tools/dolphin`](../../tools/dolphin/src/dolphin.rs). A picture says how it bends, turns and looks, and the program places the dots. So it is the same dolphin in every picture, and a change to it reaches all of them.
 
-`cargo dolphin` draws both places where it lives:
+`cargo dolphin` draws the places where it lives:
 
 - **In the firmware,** as pieces: one body, three tails, two fins, a few eyes and five pictures of a leap. [`ours.rs`](../../crates/animations/src/ours.rs) puts them together, for a card without animations and for what is wrong.
+- **In [`curves.rs`](../../crates/design/src/puppet/curves.rs),** as the curves themselves, in whole numbers. The firmware bends them as it draws, for [the moments that are its own](interface.md#the-dolphin).
 - **In [`themes/Oxi`](../../themes/Oxi),** as the PNG and the text files that makers of themes use. Each animation is a small story without words, in [`stories.rs`](../../tools/dolphin/src/stories.rs). The first ones are there from the first level, more come as the dolphin grows, and two are for when nobody was there for long.
 
 - **To judge a new one,** `cargo dolphin sheets FOLDER` puts all its pictures side by side, also as they are when the display is upright, at half the size.
 - **Something always rests.** Between two movements it stands still for seconds, and a picture that is the same as the last one costs nothing.
 - **At night only its outline is light,** so that it stays a dark dolphin.
+
+## Names of versions
+
+Each version that brings something new has the name of a dolphin, and says it on its first page in the settings. 0.1 is Boto, the pink one of the Amazon. The name is one word that both languages write the same.
 
 ## Colors
 

@@ -79,6 +79,15 @@ impl Area {
     }
 }
 
+/// How much moves by itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Motion {
+    #[default]
+    Full,
+    /// Every picture is there at once, as it is at rest.
+    Less,
+}
+
 /// The time, as a picture needs it. All in milliseconds.
 #[derive(Clone, Copy, Default)]
 pub struct Moment {
@@ -102,6 +111,7 @@ pub struct Moment {
     pub too_early: [bool; 6],
     /// The key that is down for what is done as it comes up.
     pub armed: Option<Key>,
+    pub motion: Motion,
 }
 
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
@@ -399,10 +409,14 @@ impl<'f> Canvas<'f> {
         // Only what is in sight, so that a wrong size costs nothing.
         let visible = Area { x: self.visible.x - self.part.x, y: self.visible.y - self.part.y, ..self.visible };
         let area = area.common(visible);
-        for y in area.y..area.bottom() {
-            for x in area.x..area.right() {
-                self.dot(x, y, ink);
-            }
+        if area.width <= 0 || area.height <= 0 {
+            return;
+        }
+        // It is as straight on the display, whichever way that is held.
+        let corner = |x: i32, y: i32| self.on_display(self.part.x + x, self.part.y + y);
+        let corners = (corner(area.x, area.y), corner(area.right() - 1, area.bottom() - 1));
+        if let (Some((x, y)), Some((other_x, other_y))) = corners {
+            self.frame.fill((x.min(other_x), x.max(other_x)), (y.min(other_y), y.max(other_y)), ink);
         }
     }
 

@@ -83,7 +83,8 @@ enum Screen {
     Typing(Keyboard),
     Battery(Scroll),
     Card(Scroll),
-    About(Scroll),
+    /// The version, and all that is known of the device once the person goes on.
+    About(Option<Scroll>),
     /// The person may take the card out.
     Out,
     /// How far it is, once it measures.
@@ -441,7 +442,7 @@ impl Settings {
         match item {
             Item::Open(page) => return self.open_page(page, around.settings()),
             Item::Area(screen, _) => return Step::Go(Route::to(screen)),
-            Item::About => return self.open(Screen::About(top())),
+            Item::About => return self.open(Screen::About(None)),
             Item::Language(language) => {
                 around.change_device().language = language;
                 return self.back(around.settings());
@@ -648,7 +649,14 @@ impl Settings {
                 }
             }
             Screen::Speeds(..) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
-            Screen::Battery(scroll) | Screen::Card(scroll) | Screen::About(scroll) | Screen::Speeds(_, scroll) => {
+            Screen::About(None) if is_ok || touch == Touch::Press(Key::Down) => {
+                self.open(Screen::About(Some(Scroll::default())))
+            }
+            Screen::About(None) => stay,
+            Screen::Battery(scroll)
+            | Screen::Card(scroll)
+            | Screen::About(Some(scroll))
+            | Screen::Speeds(_, scroll) => {
                 scroll.touch(touch);
                 stay
             }
@@ -865,7 +873,7 @@ impl Area for Settings {
             "reset" => Screen::Asks(Asks::Reset, 0),
             "wipe" => Screen::Asks(Asks::Wipe, 0),
             "wiped" => Screen::Wiped { is_all: about != SOME_IS_LEFT },
-            "about" => Screen::About(Scroll::default()),
+            "about" => Screen::About(Some(Scroll::default())),
             entry => {
                 let page = Page::of(entry)?;
                 let item = row.and_then(|row| page.items(settings.clock.date).get(row).copied());
@@ -1153,9 +1161,10 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", Settings::new(Screen::Points(Dial::new("0120"))));
 
     give("", on(Page::Language, Item::Language(Language::English)));
-    give("", known(Settings::new(Screen::About(top()))));
-    give("rest", known(Settings::new(Screen::About(Scroll::down(24)))));
-    give("unknown", Settings::new(Screen::About(top())));
+    give("", Settings::new(Screen::About(None)));
+    give("", known(Settings::new(Screen::About(Some(top())))));
+    give("rest", known(Settings::new(Screen::About(Some(Scroll::down(24))))));
+    give("unknown", Settings::new(Screen::About(Some(top()))));
 }
 
 fn made_up_power() -> Power {

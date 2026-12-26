@@ -53,7 +53,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
                 let (area, screen) = area.map_or((own, screen), |area| (area, look.name()));
                 let dash = if words.is_empty() { "" } else { "-" };
                 let name = format!("{area}/{screen}{dash}{words}.{held}.{suffix}");
-                let frame = shell.draw();
+                let frame = shell.draw_at_rest();
                 gallery::check(&name, &frame, Fit::Shortened)?;
                 Sheet { scale: 4, columns: 1, turn }.save(&[frame], &folder.join(format!("{name}.png")))
             };
@@ -85,7 +85,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 25] = [
+const POSES: [Pose; 26] = [
     ("at-rest", false, |hand| hand.leaves_dolphin(18_000)),
     ("asleep", false, |hand| hand.leaves_dolphin(31_000)),
     ("", true, |hand| {
@@ -169,15 +169,10 @@ const POSES: [Pose; 25] = [
         hand.wait(1000);
         hand.press(Key::Down, TAP);
     }),
-    ("a-new-level", false, |hand| {
-        let dolphin = &mut hand.shell.home.dolphin;
-        dolphin.set_level(7);
-        // The last one of this level.
-        let left = dolphin.progress().map_or(0, |(now, all)| all - now);
-        dolphin.set_points(dolphin.points() + left);
-        _ = hand.shell.open("home.passport", None);
-        // Until nothing says that a program opened it.
-        hand.wait(5000);
+    ("a-new-level", false, |hand| hand.fills_level(7)),
+    ("grown-up", false, |hand| {
+        hand.fills_level(10);
+        hand.press(Key::Ok, TAP);
     }),
     ("", true, |hand| {
         hand.shell.has.turn_off = true;
@@ -256,6 +251,17 @@ impl Hand {
     fn leaves_dolphin(&mut self, milliseconds: u32) {
         _ = self.shell.open("home.dolphin", None);
         self.wait(milliseconds);
+    }
+
+    /// Its passport, with the last point that this level takes.
+    fn fills_level(&mut self, level: u8) {
+        let dolphin = &mut self.shell.home.dolphin;
+        dolphin.set_level(level);
+        let left = dolphin.progress().map_or(0, |(now, all)| all - now);
+        dolphin.set_points(dolphin.points() + left);
+        _ = self.shell.open("home.passport", None);
+        // Until nothing says that a program opened it.
+        self.wait(5000);
     }
 
     /// The beacon goes on, and there is no card.

@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Journey, Key, Line, List, Message, Picture, Row, Status, Touch, View, step,
-    system::{Lock, Passcode},
+    system::{Lock, Moon, Passcode},
 };
 
 use crate::{
@@ -516,12 +516,23 @@ impl Locked {
             date: date.as_ref().map_or("", Line::as_str),
             note: if state.is_waiting { say(words::WAITING) } else { "" },
             hint: if shows.hint { say(hint) } else { "" },
+            moon: known.and_then(|known| moon(known.clock, settings.language)).unwrap_or_default(),
             down_for,
             behind: draw.as_ref().map(|draw| draw as &dyn Fn(&mut Canvas<'_>)),
             status: None,
         };
         with_status(state, shows.line, |status| to.see("", "lock", Seen::Lock(&Lock { status, ..lock })));
     }
+}
+
+/// The moon of this moment, in seconds since 1970, by the mean length of its month. It is never a day off.
+fn moon(clock: u64, language: Language) -> Option<Moon> {
+    /// It was new on 6 January 2000, at 18:14 UTC.
+    const NEW: u64 = 947_182_440;
+    const MONTH: u64 = 2_551_443;
+    let days = clock.checked_sub(NEW)? % MONTH / 86_400;
+    // Nobody tells the device where it is, and most who speak Portuguese live in the south.
+    Some(Moon { days: days as u8, is_south: language == Language::Portuguese })
 }
 
 /// How the erasing went, with what OK does.

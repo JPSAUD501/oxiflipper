@@ -298,8 +298,8 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 
 | When | What moves | For how long |
 | --- | --- | --- |
-| The device starts | The dolphin leaps over the sea and leaves the name behind it | 1.5 s, or until any key |
-| It is turned off | The picture closes to a line, and to a dot | 0.5 s |
+| The device starts | A line of water comes out of the dark, and the dolphin leaps over it. The letters of the name fall out of it and float | 1.5 s, or until any key |
+| It is turned off | The picture closes to a line of water. The tail of the dolphin waves over it and goes down, and the water after it | 1 s |
 | It locks, or opens | The edge of the cover comes down over the screen, or goes up. What is on the cover stays in its place, so each dot changes once and the time can be read at once | 0.3 s, or until any key, unless the person turned it off |
 | An update, or another long job | A small dolphin leaps along the sea, and the water behind it fills | While it lasts |
 | Something is being looked for or loaded | A fin crosses the water | While it lasts, and only after 300 ms |
@@ -309,7 +309,8 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 | OK is held on the passport | The dolphin goes down and up with the water, and blinks | While OK is held |
 | It worked | The check is written, and shines | 0.4 s |
 | It did not, or the passcode is wrong | The warning, or the passcode, shakes | 0.3 s |
-| The first start, an empty list, the end of a long job | The dolphin goes around its circle once | 0.4 s |
+| A step of the first start | The dolphin leaps over the display, and the next step is behind it | 0.6 s |
+| One of [the dolphin's own moments](#the-dolphin) | A small act that says what the moment is | 1 to 2.5 s |
 
 - **It never delays a key.** What a key does is there on the next frame, whatever was moving. A result that shows its check for a moment can be left before it is written.
 - **What is done a hundred times a day does not move.** Going through a list, from tab to tab, into a screen and back, or into the quick panel is one frame.
@@ -332,9 +333,27 @@ If the person chose it, ten wrong passcodes in a row delete everything. The lock
 
 ## The dolphin
 
-It leaps when the device starts and along an update, and it sleeps on the cover of the lock, afloat under the moon. It is also at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
+It comes in seldom enough to stay a gift, and each time what it does says what the moment is. It is always the same animal: [one body](../../crates/design/src/puppet.rs) of curves that bends, turns and looks, in [water](../../crates/design/src/water.rs) that answers to it. No act is a row of pictures, so it is as large as its place, upright too, and costs few bytes.
 
-It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. There it plays what is on the card, and without that it is glad about a key, rests, and sleeps before the light goes off. When something is wrong, the thing itself swims beside it, and it says what it is in two or three words. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far. It has [a portrait](../../crates/design/src/portrait.rs) there: a calf up to level 10, grown up to level 20, and then old, with a bite out of its fin. The eye and the mouth say whether it is happy, calm or angry, which the words say too. It lives in water, is a dark dolphin as the one of the mark, and faces right as that one. The portrait stands still until OK is held, because it is beside words.
+| Moment | What it does |
+| --- | --- |
+| The device starts, or is turned off | It leaves the name behind it, or waves with its tail |
+| The very first start | It comes up under the name and says hello in both languages, because nobody chose one yet. Then it leaps from each step to the next, with Back the other way, and out of the last one to home |
+| An empty list | It comes up out of empty water, looks to both sides, and then at the words |
+| No card | It looks up at the place where one would be |
+| A long job is done | It leaps for joy |
+| The first card, the first remote and the first gate ever saved | It throws it up and catches it on its nose, once for each of the three |
+| A new level | It leaps over the old number, and its wave makes it the new one |
+| Its birthday, a year after the first start | It has a hat on |
+| The page of the version | It swims by and breathes out. Each version has the name of a dolphin |
+| The lock | It sleeps afloat and breathes, under the moon as it is tonight. After three breaths it is still |
+
+- **It ends where the words need it:** at rest, beside them, for as long as the screen is there. That is the picture of `cargo screens`, of an agent, and of who wants less motion.
+- **It never stands between the person and what they do.** So it is not there while a badge is held to a reader, beside a list, a failure or a question, and no key waits for its act. A gift never comes over a job or a lock: it waits.
+- **What was there before does not count as a first.** Whoever brings a card full of things along is not told about their first remote.
+- **All acts are side by side** in [`cargo gallery`](gallery/acts.landscape.png), [upright](gallery/acts.portrait.png) too, from the first picture to the last.
+
+It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. There it plays what is on the card, and without that it is glad about a key, rests, and sleeps before the light goes off. When something is wrong, the thing itself swims beside it, and it says what it is in two or three words. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far. It has [a photo](../../crates/design/src/act.rs) there, another one for each level: the dolphin is a little larger, and one more of the ten marks beside it is full. At level 11 it is grown up and the marks begin again, and from 21 it is old, with a bite out of its fin. The eye says whether it is happy, calm or angry, which the words say too. It comes up into the photo once, and is still until OK is held, because it is beside words.
 
 ## Words
 

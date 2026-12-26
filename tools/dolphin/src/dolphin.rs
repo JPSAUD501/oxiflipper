@@ -58,7 +58,7 @@ impl Dolphin {
 }
 
 /// How far the back and the belly are from the line, by the way from the beak to the tail. All of it in parts of the size.
-const BACK: [(f32, f32); 12] = [
+pub const BACK: [(f32, f32); 12] = [
     (0.0, 0.012),
     (0.02, 0.026),
     (0.08, 0.032),
@@ -72,7 +72,7 @@ const BACK: [(f32, f32); 12] = [
     (0.90, 0.038),
     (1.0, 0.030),
 ];
-const BELLY: [(f32, f32); 12] = [
+pub const BELLY: [(f32, f32); 12] = [
     (0.0, 0.012),
     (0.02, 0.030),
     (0.08, 0.044),
@@ -87,7 +87,7 @@ const BELLY: [(f32, f32); 12] = [
     (1.0, 0.028),
 ];
 /// Where the dark of the back ends and the light of the belly begins, as far from the line as here. It is the mouth, too.
-const SIDE: [(f32, f32); 9] = [
+pub const SIDE: [(f32, f32); 9] = [
     (0.0, 0.0),
     (0.10, -0.006),
     (0.15, 0.010),
@@ -100,7 +100,7 @@ const SIDE: [(f32, f32); 9] = [
 ];
 
 /// Between the points of a table, without corners.
-fn along(table: &[(f32, f32)], at: f32) -> f32 {
+pub fn along(table: &[(f32, f32)], at: f32) -> f32 {
     let last = table.len() - 1;
     if at <= table[0].0 {
         return table[0].1;
@@ -191,7 +191,7 @@ impl Line {
 }
 
 /// From the front of its foot, over the tip, and back under it.
-const BACK_FIN: [(f32, f32); 9] = [
+pub const BACK_FIN: [(f32, f32); 9] = [
     (0.36, 0.14),
     (0.42, 0.215),
     (0.48, 0.265),
@@ -202,7 +202,7 @@ const BACK_FIN: [(f32, f32); 9] = [
     (0.60, 0.15),
     (0.60, 0.08),
 ];
-const TAIL_FIN: [(f32, f32); 13] = [
+pub const TAIL_FIN: [(f32, f32); 13] = [
     (0.95, 0.030),
     (1.00, 0.055),
     (1.05, 0.105),
@@ -218,7 +218,7 @@ const TAIL_FIN: [(f32, f32); 13] = [
     (0.95, -0.030),
 ];
 /// Lying along the body, from its root back.
-const CHEST_FIN: [(f32, f32); 8] = [
+pub const CHEST_FIN: [(f32, f32); 8] = [
     (-0.035, 0.0),
     (0.00, 0.042),
     (0.07, 0.044),

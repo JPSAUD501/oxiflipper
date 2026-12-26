@@ -6,54 +6,14 @@
 
 use crate::{
     Drawing,
-    canvas::{Area, Canvas},
+    canvas::{Area, Canvas, Motion},
     drawing,
     frame::{Frame, Ink},
     motion::{STEP, ripple},
+    puppet::{Eye, FINE, Pose, Puppet, cos, sin},
+    water::Water,
 };
 
-/// Its back, its fin and its beak are out of the water, and its tail hangs.
-#[rustfmt::skip]
-const ASLEEP: Drawing = drawing!(
-    "...................##..........................."
-    "....................###........................."
-    "....................#####......................."
-    "....................######......................"
-    "....................############................"
-    "..................#################............."
-    "...............######################..........."
-    ".............#########################.........."
-    "...........############################........."
-    ".##.......##############################........"
-    ".####...#################################......."
-    "..#######################################......."
-    "...##########################.###.#######......."
-    "...###########################...#############.."
-    "...######......################################."
-    "...####..............######################....."
-    "...####...................#####................."
-    "...###....................####.................."
-    "...##....................####..................."
-    ".........................###...................."
-    "........................##......................"
-);
-/// The row of the water, from its top.
-const AFLOAT: i32 = 13;
-
-#[rustfmt::skip]
-const MOON: Drawing = drawing!(
-    "...####...."
-    "..###......"
-    ".###......."
-    ".###......."
-    "####......."
-    "####......."
-    "####......#"
-    ".####....##"
-    ".#########."
-    "..#######.."
-    "....###...."
-);
 /// Two breaths, the later one farther up. They are no words, and are the same in every language.
 #[rustfmt::skip]
 const BREATHS: [Drawing; 2] = [
@@ -72,39 +32,82 @@ const BREATHS: [Drawing; 2] = [
     ),
 ];
 
-/// The marks of the water under its surface: how far down, how long, how far apart, and where the first one is.
-const DEEP: [(i32, i32, i32, i32); 4] = [(5, 7, 17, 3), (8, 5, 23, 12), (11, 4, 19, 8), (14, 3, 29, 20)];
+/// The moon as it is tonight. Where the clock was never set nobody knows, and it is a few days old.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Moon {
+    /// Since it was new, from 0 to 29.
+    pub days: u8,
+    /// From the south one sees it the other way round.
+    pub is_south: bool,
+}
 
-/// In all of this part, but for the rows at its top that something else has. Where there is no room over the dolphin it
-/// has no moon, and where it is too wide the end of its tail is out of sight, and no breath touches the words beside it.
-pub(crate) fn draw(canvas: &mut Canvas<'_>, taken: i32) {
-    let (width, height) = (canvas.width(), canvas.height());
-    let x = ((width - ASLEEP.width()) / 2).min(width - ASLEEP.width());
-    let sky = (height - taken - ASLEEP.height()) * 2 / 3;
-    let y = taken + sky;
-    canvas.draw(&ASLEEP, x, y);
-    let has_room =
-        |column: i32, row: i32| !(-1..=1).any(|dy| (-1..=1).any(|dx| ASLEEP.is_dark(column - x + dx, row - y + dy)));
-    let surface = y + AFLOAT;
-    for column in 0..width {
-        let row = surface + ripple(column);
-        if has_room(column, row) {
-            canvas.dot(column, row, Ink::Dark);
-        }
-        for (under, long, apart, first) in DEEP {
-            let row = surface + under;
-            if (column + first) % apart < long && row < height - 1 && has_room(column, row) {
-                canvas.dot(column, row, Ink::Dark);
+impl Default for Moon {
+    fn default() -> Self {
+        Self { days: 5, is_south: false }
+    }
+}
+
+impl Moon {
+    const MONTH: i32 = 295;
+    /// How far its edge is from its middle in each row.
+    const HALVES: [i32; 11] = [1, 3, 4, 4, 5, 5, 5, 4, 4, 3, 1];
+
+    fn draw(self, canvas: &mut Canvas<'_>, x: i32, y: i32) {
+        let turned = 1024 - cos(i32::from(self.days) * 3_600 / Self::MONTH * FINE);
+        // The light comes in from one side until it is full, and leaves from there.
+        let is_left = (i32::from(self.days) * 20 > Self::MONTH) != self.is_south;
+        // Then only its edge can be told.
+        let is_new = turned < 120;
+        for (row, half) in (0..).zip(Self::HALVES) {
+            let lit = ((2 * half + 1) * turned + 1024) / 2048;
+            for column in 0..=2 * half {
+                let is_lit = if is_left { column < lit } else { column > 2 * half - lit };
+                if is_lit || is_new && (column == 0 || column == 2 * half) {
+                    canvas.dot(x + 5 - half + column, y + row, Ink::Dark);
+                }
             }
         }
     }
+}
+
+/// How long a breath takes, and how many it is seen to take. Then the picture is still, and the display rests as well.
+const BREATH: u32 = 4_000;
+const SEEN: u32 = 3 * BREATH;
+
+/// In all of this part, but for the rows at its top that something else has. Where there is no room over the dolphin it
+/// has no moon, and no breath touches the words beside it.
+pub(crate) fn draw(canvas: &mut Canvas<'_>, taken: i32, moon: Moon) {
+    const TALL: i32 = 22;
+    let (width, height) = (canvas.width(), canvas.height());
+    let sky = (height - taken - TALL) * 2 / 3;
+    let row = taken + sky + TALL * 2 / 3;
+    let moment = canvas.moment();
+    let time = if moment.motion == Motion::Less { SEEN } else { moment.age.min(SEEN) };
+    let breath = sin((time % BREATH) as i32 * 360 / BREATH as i32 * FINE);
+    let size = (width * 4 / 5).min(48);
+    // Asleep it hangs in the water with its head at the surface, as a log does.
+    let pose = Pose::at((width / 2 + 1) as i16, row as i16 - 4, 4).bent(26).fin(75).eye(Eye::Shut);
+    let mut puppet = Puppet::new(pose, size);
+    puppet.y -= 3 * FINE / 2 * breath / 1024;
+    puppet.draw(canvas);
+    // The water goes slower than by day.
+    Water::calm(row, time / 3).draw(canvas, 0..width);
+    if sky <= 11 {
+        return;
+    }
+    let (_, crown) = puppet.place(200, 160);
+    moon.draw(canvas, (width / 2 - 22).max(1), row - 34);
+    let (x, _) = puppet.place(0, 0);
     let [near, far] = &BREATHS;
-    if sky > MOON.height() {
-        canvas.draw(&MOON, (x + 2).max(1), y - MOON.height() - 1);
-        let end = x + 43 + far.width();
-        if end + 3 <= width {
-            canvas.draw(near, x + 40, y);
-            canvas.draw(far, x + 43, y - 8);
+    // One breath after the other, and at rest both.
+    let phase = time % BREATH;
+    let is_still = time == SEEN;
+    if x + 1 + far.width() < width {
+        if is_still || (600..3_200).contains(&phase) {
+            canvas.draw(near, x - 4, crown - 6);
+        }
+        if is_still || (1_300..3_600).contains(&phase) {
+            canvas.draw(far, x, crown - 14);
         }
     }
 }

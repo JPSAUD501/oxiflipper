@@ -4,7 +4,7 @@
 //! these screens and these words, and has none of its own.
 
 use oxiflipper_design::{
-    Action, Content, Details, Fact, Icon, Key, Line, Message, Picture, Scroll, Signal, Touch, View,
+    Act, Action, Content, Details, Fact, Icon, Key, Line, Message, Picture, Scroll, Signal, Touch, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Error;
@@ -282,7 +282,9 @@ impl Stand {
             Looks::Blocked => ("blocked", BLOCKED, say(DELETE_IT)),
         };
         let body = self.refused.map_or(body, say);
-        let message = Message { picture: Picture::Icon(Icon::SdCard), heading: say(heading), body, progress: None };
+        let is_out = matches!(self.looks(card), Looks::Missing | Looks::Gone);
+        let picture = if is_out { Picture::Act(Act::Misses) } else { Picture::Icon(Icon::SdCard) };
+        let message = Message { picture, heading: say(heading), body, progress: None };
         let [ok, down] = self.leads(card, cards);
         let words = |lead: Lead| match lead {
             Lead::Page(words, _) => words,

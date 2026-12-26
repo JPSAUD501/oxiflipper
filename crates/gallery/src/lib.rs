@@ -17,12 +17,14 @@ use oxiflipper_ui::{
     Settings, Shell, Shown, Spot, Work, settings::LockAfter,
 };
 
+mod acts;
 mod child;
 mod draw;
 mod guests;
 mod pieces;
 mod poses;
 
+pub use acts::{ACTS, Scene};
 pub use child::Child;
 use draw::Drawing;
 pub use pieces::PIECES;

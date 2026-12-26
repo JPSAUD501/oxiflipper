@@ -3,12 +3,12 @@
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
 use oxiflipper_animations::{Act, Ours, Piece, Play};
-use oxiflipper_design::{Action, Align, Area, Canvas, Content, LINE, Moment, Text, View, Weight, brand::MARK};
+use oxiflipper_design::{Canvas, Content, LevelUp, Moment, Text, View, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
 use oxiflipper_ui::{Around, Backdrop, Both, NoOptions, SdCard, Shown, Sight, settings::NextOne};
 
-use crate::{CELEBRATES, DOLPHIN, say_level};
+use crate::{DOLPHIN, say_level};
 
 /// How long it says that a card works, in milliseconds.
 pub const SAYS_FOR: u32 = 3_000;
@@ -284,16 +284,15 @@ impl Backdrop for Stage {
     }
 }
 
-/// The dolphin leaps, and the level is the one that it has by now.
+/// The level is the one that it has by now.
 pub fn show_level(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let level = say_level(sight.language(), sight.home().dolphin.level());
-    let draw = |canvas: &mut Canvas<'_>| {
-        let age = canvas.moment().age.min(CELEBRATES);
-        let (across, down) = (canvas.width(), canvas.height());
-        let words = Area::new(0, down - LINE - 2, across, LINE);
-        Ours::Leaps.draw(&mut canvas.part(Area::new(0, 0, across, words.y)), age, None);
-        canvas.write_lines(level.as_str(), words, Align::Center, Weight::Bold);
+    let level = sight.home().dolphin.level();
+    let words = say_level(sight.language(), level);
+    let more = match level {
+        11 => sight.say(Both("It grew up", "Ele cresceu")),
+        21 => sight.say(Both("Old and wise", "Velho e sábio")),
+        _ => "",
     };
-    let view = View::new(level.as_str(), Content::Drawing(&draw));
-    to.view("level", &View { action: None::<Action<'_>>, ..view });
+    let draw = |canvas: &mut Canvas<'_>| LevelUp { level, words: words.as_str(), more }.draw(canvas);
+    to.view("level", &View::new(words.as_str(), Content::Drawing(&draw)));
 }

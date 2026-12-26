@@ -2,8 +2,8 @@
 
 use crate::{
     Drawing, Icon, Portrait,
+    act::{self, Act},
     action::{Action, ROW},
-    brand::MARK,
     canvas::{Area, Canvas},
     drawing,
     frame::{Fit, Ink},
@@ -32,8 +32,10 @@ pub enum Picture<'a> {
     Emitting(Icon),
     /// It is listening, or waiting for something to come near. The waves come in.
     Receiving(Icon),
-    /// For the moments that are ours: the first start, an empty list, the end of a long job.
+    /// An empty list: our dolphin comes up out of empty water and looks around.
     Dolphin,
+    /// For the few other moments in which it comes in, such as the end of a long job.
+    Act(Act),
     Large(&'a Drawing<'a>),
     /// The dolphin of the person, as old as it is by now.
     Portrait(Portrait),
@@ -88,12 +90,14 @@ const WAVE: Drawing = drawing!(
 );
 
 impl Picture<'_> {
-    fn size(&self) -> (i32, i32) {
+    /// In a place that is this wide and this tall. A scene takes what there is, and all else is as large as it is.
+    fn size(&self, (room, tall): (i32, i32)) -> (i32, i32) {
         match self {
             Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) => (2 * Icon::SIZE, 2 * Icon::SIZE),
-            Self::Dolphin => (MARK.width(), MARK.height()),
+            // The water ends before the words, and before the line at the foot.
+            Self::Dolphin | Self::Act(_) => (room.min(60) - 4, tall.clamp(28, 44) - 1),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
-            Self::Portrait(_) => (Portrait::SIZE, Portrait::SIZE),
+            Self::Portrait(_) => Portrait::SIZE,
             Self::Number(number) => (numerals_width(number), NUMERAL_HEIGHT),
             Self::Pins(_) => (0, 0),
         }
@@ -102,14 +106,15 @@ impl Picture<'_> {
     /// How far its waves go on each side of it, when its place is this wide. The far ones may not fit.
     fn waves(&self, room: i32) -> i32 {
         match self {
-            Self::Emitting(_) | Self::Receiving(_) if room >= self.size().0 + 2 * 10 => 10,
+            Self::Emitting(_) | Self::Receiving(_) if room >= 2 * Icon::SIZE + 2 * 10 => 10,
             Self::Emitting(_) | Self::Receiving(_) => 5,
             _ => 0,
         }
     }
 
     /// `room` is how wide its place is.
-    fn draw(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, room: i32) {
+    fn draw(&self, canvas: &mut Canvas<'_>, area: Area, room: i32) {
+        let Area { x, y, .. } = area;
         match self {
             Self::Icon(Icon::Check) => draw_check(canvas, x, y),
             Self::Icon(Icon::Warning) => {
@@ -118,9 +123,10 @@ impl Picture<'_> {
                 canvas.draw_large(Icon::Warning.drawing(), x + aside, y);
             }
             Self::Icon(icon) => canvas.draw_large(icon.drawing(), x, y),
-            Self::Dolphin => motion::draw_mark(canvas, x, y, canvas.moment().age),
+            Self::Dolphin => act::look_around(&mut canvas.part(area)),
+            Self::Act(act) => act.draw(&mut canvas.part(area)),
             Self::Large(drawing) => canvas.draw(drawing, x, y),
-            Self::Portrait(portrait) => portrait.draw(canvas, x, y),
+            Self::Portrait(portrait) => portrait.draw(&mut canvas.part(area)),
             // They are over their words, and not beside them: see `Message::draw_under`.
             Self::Number(_) | Self::Pins(_) => {}
             Self::Emitting(icon) | Self::Receiving(icon) => {
@@ -232,7 +238,6 @@ impl Message<'_> {
 
     /// With this in the place of its body.
     fn draw_about(&self, body: Label<'_>, canvas: &mut Canvas<'_>) {
-        let (width, height) = self.picture.size();
         let lines = |width| count_lines(self.heading, width, Weight::Bold) + body.lines(width, Weight::Regular);
         // In landscape the words are in the middle of their height, beside the picture.
         let words = |canvas: &mut Canvas<'_>, mut area: Area, align| {
@@ -248,10 +253,13 @@ impl Message<'_> {
         // The words matter more than the picture, so a long text gets its place.
         let alone = area.inset(Self::edge(canvas.is_portrait()), 0);
         if canvas.is_portrait() {
-            let left = area.height - height - 6 - lines(alone.width) * LINE;
+            let room = area.height - 6 - lines(alone.width) * LINE;
+            let (width, height) = self.picture.size((area.width, room));
+            let left = room - height;
             if left >= 0 {
                 let air = (left / 2).min(16);
-                self.picture.draw(canvas, (area.width - width) / 2, area.y + air, area.width);
+                let place = Area::new((area.width - width) / 2, area.y + air, width, height);
+                self.picture.draw(canvas, place, area.width);
                 area.take_top(air + height + 6);
                 return words(canvas, Area { x: alone.x, width: alone.width, ..area }, Align::Center);
             }
@@ -262,17 +270,19 @@ impl Message<'_> {
                 // With a wave on each side.
                 Picture::Emitting(_) | Picture::Receiving(_) => 32,
                 // Its beak would touch the words.
-                Picture::Portrait(_) => Portrait::SIZE + 6,
+                Picture::Portrait(_) => Portrait::SIZE.0 + 6,
+                Picture::Dolphin | Picture::Act(_) => 36,
                 _ => 28,
             });
             let room = place.width;
             let left = place.x;
+            let (width, height) = self.picture.size((place.width, area.height));
             let place = place.center(width, height);
             beside.width -= 2;
             if height <= area.height && lines(beside.width) * LINE <= area.height {
                 // Close to the words, a wave would look like a bracket around them.
                 let x = if self.picture.waves(room) > 0 { left + self.picture.waves(room) } else { place.x };
-                self.picture.draw(canvas, x, place.y, room);
+                self.picture.draw(canvas, Area { x, ..place }, room);
                 return words(canvas, beside, Align::Left);
             }
         }

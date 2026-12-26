@@ -926,7 +926,7 @@ fn turning_it_off_and_on_again_does_not_open_it() {
     gallery = gallery.press(&[Key::Ok]);
     assert!(gallery.draw() != still, "the mark says that it has to be held");
     gallery = gallery.after(1000);
-    gallery = gallery.hold(Key::Ok).after(600);
+    gallery = gallery.hold(Key::Ok).after(1000);
     assert!(gallery.shell.is_off());
     gallery.down(Key::Back);
     gallery.up(Key::Back);

@@ -11,8 +11,9 @@ use crate::{
     cover,
     frame::{Fit, Ink},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
-    motion::{self, STEP},
+    motion::STEP,
     numerals::{NUMERAL_HEIGHT, numerals_width},
+    opening,
     signal::{Color, Light, Pattern},
     status::Status,
 };
@@ -125,18 +126,18 @@ impl Prompt<'_> {
 }
 
 pub use crate::{
-    cover::{SLIDING, Way, slide},
-    motion::{CLOSING, START},
+    cover::{Moon, SLIDING, Way, slide},
+    opening::{CLOSING, CROSSING, HELLO, START, cross, say_hello},
 };
 
 /// What the display shows while the device starts, for [`START`].
 pub fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
-    motion::draw_start(canvas, age);
+    opening::draw_start(canvas, age);
 }
 
 /// Closes the picture that is there, as the device goes off. After [`CLOSING`] there is nothing left of it.
 pub fn close(canvas: &mut Canvas<'_>, age: u32) {
-    motion::close(canvas, age);
+    opening::close(canvas, age);
 }
 
 /// A program acts for the person. Dashes go round the edge of whatever picture is there for as long as the program acts.
@@ -177,6 +178,7 @@ pub struct Lock<'a> {
     /// What goes on behind the words: over the whole display, and upright over all that is above them. Without
     /// it our dolphin is there, asleep.
     pub behind: Option<&'a dyn Fn(&mut Canvas<'_>)>,
+    pub moon: cover::Moon,
     /// For how long Back is down, in milliseconds, when that opens it. The hint fills as it gets to the end.
     pub down_for: u32,
 }
@@ -223,7 +225,7 @@ impl Lock<'_> {
         } else {
             // The line at the top is over it when the display is upright, and beside it when it is not.
             let picture = if portrait { Area { height: y, ..whole } } else { Area { width: area.x, ..whole } };
-            cover::draw(&mut canvas.part(picture), if portrait { area.y } else { 0 });
+            cover::draw(&mut canvas.part(picture), if portrait { area.y } else { 0 }, self.moon);
         }
         if let Some(status) = &self.status {
             status.draw_over(canvas);
