@@ -180,11 +180,13 @@ pub struct Sea<'a> {
     pub splashes: &'a [Splash],
     /// What lies in it.
     pub wading: &'a [Option<Wading>],
+    /// Up to this column all of it is dark, where it shows how far something is.
+    pub dark_to: i32,
 }
 
 impl<'a> Sea<'a> {
     pub fn new(row: i32, clock: u32, splashes: &'a [Splash]) -> Self {
-        Self { row, clock, tide: Tide::at(clock), large: Large::NONE, splashes, wading: &[] }
+        Self { row, clock, tide: Tide::at(clock), large: Large::NONE, splashes, wading: &[], dark_to: 0 }
     }
 
     /// How far the surface is under its row here, in dots.
@@ -233,7 +235,8 @@ impl<'a> Sea<'a> {
             // No dot of it stands alone.
             let row = if before == after { before } else { row };
             rows[x as usize + 1] = row;
-            canvas.fill(Area::new(x, row, 1, canvas.height() - row), Ink::Clear);
+            let water = if x < self.dark_to { Ink::Dark } else { Ink::Clear };
+            canvas.fill(Area::new(x, row, 1, canvas.height() - row), water);
             // Where it is steep it has no gaps.
             let (top, bottom) = (row.min(before + 1), row.max(before - 1));
             canvas.fill(Area::new(x, top, 1, bottom - top + 1), Ink::Dark);

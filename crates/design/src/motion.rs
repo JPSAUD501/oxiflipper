@@ -7,6 +7,10 @@ use crate::{
     Drawing,
     brand::{MARK, WORDMARK},
     canvas::{Area, Canvas},
+    dolphin::{
+        Dolphin, Eye, sine,
+        water::{Sea, Splash, nearest},
+    },
     drawing,
     frame::Ink,
 };
@@ -19,265 +23,6 @@ pub const START: u32 = 19 * STEP;
 /// How long the picture takes to close when the device goes off, in milliseconds.
 pub const CLOSING: u32 = 6 * STEP;
 
-/// The dolphin on its way up, over the top and down again.
-#[rustfmt::skip]
-const LARGE: [Drawing<'static>; 5] = [
-    drawing!(
-        "............................##"
-        ".........................#####"
-        "...................#...#####.."
-        "...............###########...."
-        "..............###########....."
-        ".........#...###########......"
-        "......#################......."
-        "....###################......."
-        "...###################........"
-        ".........############........."
-        ".........###########.........."
-        "........############.........."
-        "........#############........."
-        ".......##############........."
-        ".......#########..###........."
-        ".......########....##........."
-        "......########......#........."
-        "......#######................."
-        "......######.................."
-        "......#####..................."
-        "......####...................."
-        "......###....................."
-        "......###....................."
-        "......##......................"
-        "......##......................"
-        ".....##......................."
-        "....###......................."
-        "...####......................."
-        "..######......................"
-        "########......................"
-        "########......................"
-        "...#####......................"
-        ".....###......................"
-        "......##......................"
-        "......##......................"
-        ".......#......................"
-        ".......#......................"
-    ),
-    drawing!(
-        ".............######....................."
-        "..............#######...####............"
-        "................###############........."
-        ".................################......."
-        ".................#######################"
-        "................########################"
-        "...............##################......."
-        "..............#################........."
-        ".............################..........."
-        "............###############............."
-        "...........################............."
-        "...........###########..###............."
-        "..........#########.....##.............."
-        "..........#######.......##.............."
-        ".........#####..........#..............."
-        "........####............#..............."
-        "........###............................."
-        ".....#####.............................."
-        "..#######..............................."
-        "#########..............................."
-        ".#######................................"
-        "...#####................................"
-        "....###................................."
-        "....###................................."
-        "....###................................."
-        "....##.................................."
-        "....##.................................."
-        ".....#.................................."
-    ),
-    drawing!(
-        "...................##......................"
-        "....................####..................."
-        ".....................####.................."
-        ".....................#####................."
-        "......................#####................"
-        "......................######..............."
-        "..................#############............"
-        "................#################.........."
-        "..............####################........."
-        ".............######################........"
-        "...........#########################......."
-        "#.........###########################......"
-        "#######.###############################...."
-        ".###########.....########################.."
-        ".########................####........#####."
-        "..######................####............###"
-        "..#####.................###................"
-        "..####..................##................."
-        "..###...................#.................."
-        ".###......................................."
-        ".##........................................"
-        ".#........................................."
-        "#.........................................."
-    ),
-    drawing!(
-        "...........................#............."
-        "...........................##............"
-        "....##.....................###..........."
-        "....###....................####.........."
-        ".....####..................####.........."
-        ".....#####.....#################........."
-        ".....###########################........."
-        "....############################........."
-        "....######....###################........"
-        "..#####..........#################......."
-        ".####..............################......"
-        "##...................###############....."
-        "......................##############....."
-        "........................#############...."
-        "..........................###########...."
-        ".........................############...."
-        "........................#####.########..."
-        ".......................####.....######..."
-        ".......................#..........#####.."
-        "....................................####."
-        ".....................................###."
-        "......................................###"
-        ".......................................##"
-        "........................................#"
-    ),
-    drawing!(
-        ".......##........................"
-        ".......##........................"
-        ".......###......................."
-        "......#####......................"
-        ".....######......................"
-        "...#########....................."
-        "#############...................."
-        "......##########.............#..."
-        "............########........##..."
-        "..............########......###.."
-        "...............#########....###.."
-        "................##########..###.."
-        ".................##############.."
-        ".................##############.."
-        "..................#############.."
-        "...................###########..."
-        "....................##########..."
-        "....................###########.."
-        ".....................##########.."
-        "......................##########."
-        ".....................###########."
-        "...................#############."
-        "..................##############."
-        ".........................#######."
-        ".........................#######."
-        "..........................######."
-        "...........................#####."
-        "............................####."
-        ".............................###."
-        "..............................##."
-        "..............................##."
-        "..............................###"
-        "...............................##"
-        "...............................##"
-    ),
-];
-
-/// The same for a sea that is not the whole picture.
-#[rustfmt::skip]
-const SMALL: [Drawing<'static>; 5] = [
-    drawing!(
-        "..............###"
-        ".........######.."
-        ".......#######..."
-        "...##########...."
-        "..###########...."
-        ".....#######....."
-        "....########....."
-        "....########....."
-        "....#####..#....."
-        "....####........."
-        "...####.........."
-        "...###..........."
-        "...##............"
-        "...##............"
-        "...#............."
-        "..##............."
-        "####............."
-        "#####............"
-        "...##............"
-        "....#............"
-        "....#............"
-    ),
-    drawing!(
-        ".......#####..........."
-        ".........#########....."
-        "..........#############"
-        "........############..."
-        "........##########....."
-        ".......#########......."
-        "......#########........"
-        "......####....#........"
-        ".....###......#........"
-        "....##................."
-        ".####.................."
-        "#####.................."
-        "..##..................."
-        "..##..................."
-        "..##..................."
-        "..#...................."
-    ),
-    drawing!(
-        "............##..........."
-        "............###.........."
-        ".............###........."
-        "...........#######......."
-        ".........###########....."
-        ".......##############...."
-        "......################..."
-        ".#######.###############."
-        ".####.........##.......##"
-        ".###..........##........."
-        ".##......................"
-        ".#......................."
-        "#........................"
-    ),
-    drawing!(
-        "..............#......."
-        ".#............##......"
-        ".###......##..###....."
-        ".################....."
-        ".####.###########....."
-        "##.......##########..."
-        "...........########..."
-        "............########.."
-        ".............#######.."
-        "............###.####.."
-        "..................###."
-        "....................##"
-        ".....................#"
-    ),
-    drawing!(
-        "...#.............."
-        "..##.............."
-        "..###............."
-        "######............"
-        "########.......#.."
-        "......#####....#.."
-        ".......######..##."
-        "........#########."
-        ".........########."
-        "..........######.."
-        "..........#######."
-        "...........######."
-        "..........#######."
-        "..........#######."
-        ".............####."
-        "..............###."
-        "...............##."
-        "................#."
-        "................##"
-        "................##"
-    ),
-];
-
 const FIN: Drawing<'static> = drawing!(
     "##......"
     ".###...."
@@ -286,100 +31,96 @@ const FIN: Drawing<'static> = drawing!(
     "########"
 );
 
-/// One wave of the sea, from its top.
-const WAVES: [i32; 12] = [0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1];
-
-/// The same on calm water.
+/// The surface of calm water, from its top.
 fn ripple(at: i32) -> i32 {
-    WAVES[at.rem_euclid(WAVES.len() as i32) as usize] / 2
+    i32::from(at.rem_euclid(12) >= 6 && at.rem_euclid(12) < 10)
 }
 
-/// How high the drops of a splash fly, one row for each of its steps.
-const DROPS: [&[(i32, i32)]; 3] = [&[(3, 3), (5, 1)], &[(0, 5), (4, 6), (7, 3)], &[(5, 4), (9, 2)]];
-
-/// One leap out of the water.
-struct Leap<'a> {
-    dolphin: &'a [Drawing<'static>; 5],
-    from: i32,
-    to: i32,
+/// One leap out of the water, from the left to the right.
+struct Leap {
+    /// How large the dolphin is, and how deep its middle when nothing of it is to be seen.
+    size: f32,
+    deep: f32,
+    from: f32,
+    to: f32,
     /// The row of the water.
     sea: i32,
     /// How far over the water its middle gets.
-    height: i32,
+    height: f32,
+    /// In milliseconds.
+    long: u32,
+    /// How hard it goes through the water, out of it and in again.
+    hits: [u8; 2],
 }
 
-/// How much of a leap there is, whatever its length.
-const WHOLE: i32 = 1024;
-
-impl Leap<'_> {
-    /// How far under the water its middle is when nothing of it can be seen.
-    const DEEP: i32 = 14;
-
-    /// Where its middle is, `at` from 0 to [`WHOLE`].
-    fn middle(&self, at: i32) -> (i32, i32) {
-        let rise = self.height + Self::DEEP;
-        let x = self.from + (self.to - self.from) * at / WHOLE;
-        (x, self.sea + Self::DEEP - rise * (4 * at * (WHOLE - at) / WHOLE) / WHOLE)
+impl Leap {
+    /// Where its middle is, `at` from 0 to 1.
+    fn middle(&self, at: f32) -> (f32, f32) {
+        let rise = self.height + self.deep;
+        (self.from + (self.to - self.from) * at, self.sea as f32 + self.deep - rise * 4.0 * at * (1.0 - at))
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, at: i32) {
-        if at >= WHOLE {
-            return;
-        }
-        let rise = 4 * (self.height + Self::DEEP) * (WHOLE - 2 * at) / WHOLE;
-        let steep = 100 * rise / (self.to - self.from).max(1);
-        // Halfway between the angles that there are: 25 and 50 degrees.
-        let pose = match steep {
-            75.. => 0,
-            21.. => 1,
-            -20.. => 2,
-            -74.. => 3,
-            _ => 4,
-        };
-        let dolphin = &self.dolphin[pose];
+    /// It points where it goes, and bends the other way as it goes in.
+    fn dolphin(&self, time: u32) -> Option<Dolphin> {
+        let at = (time < self.long).then(|| time as f32 / self.long as f32)?;
         let (x, y) = self.middle(at);
-        let over = Area { height: self.sea, ..canvas.area() };
-        canvas.part(over).draw(dolphin, x - dolphin.width() / 2, y - dolphin.height() / 2);
+        // As steep as its way is at both ends, but it never stands on its beak.
+        let steep = 4.0 * (self.height + self.deep) / (self.to - self.from).max(1.0);
+        let most = (30.0 + 26.0 * steep).min(68.0);
+        let pose = Dolphin::new(x, y, self.size);
+        Some(Dolphin {
+            heading: most * (1.0 - 2.0 * at),
+            bend: 48.0,
+            tail: 20.0 * sine(at * 1.5 + 0.25),
+            fin: 25.0,
+            eye: Eye::GLAD,
+            ..pose
+        })
     }
 
-    /// Where it goes through the water, and how long before the end of the leap that is.
-    fn crossing(&self) -> i32 {
-        // The part of the way that is under the water, by its half: near enough for a few drops.
-        WHOLE * Self::DEEP / (self.height + Self::DEEP) / 4
+    /// The water where it comes out and where it goes in again, `time` after this leap began. The one before it began so
+    /// long before, if there was one.
+    fn splashes(&self, clock: u32, time: u32, each: Option<u32>) -> [Splash; 2] {
+        // The part of its way at which its middle is as high as the water.
+        let part = self.deep / (self.height + self.deep) / 3.2;
+        [(part, self.hits[0]), (1.0 - part, self.hits[1])].map(|(at, strength)| {
+            let hits = (at * self.long as f32) as u32;
+            let ago = time.checked_sub(hits).or_else(|| Some(time + each?.checked_sub(hits)?)).filter(|ago| *ago <= clock);
+            ago.map_or(Splash::NONE, |ago| {
+                Splash { at: clock - ago, x: nearest(self.middle(at).0) as i16, over: 0, strength }
+            })
+        })
     }
-}
 
-/// The surface of the water, with less and less of it below. It moves one dot to the left at each `step`.
-fn sea(canvas: &mut Canvas<'_>, y: i32, step: u32) {
-    let step = step as i32;
-    for x in 0..canvas.width() {
-        let wave = |at: i32| WAVES[at.rem_euclid(WAVES.len() as i32) as usize];
-        canvas.dot(x, y + wave(x + step), Ink::Dark);
-        for (under, most, apart) in [(5, 5, 14), (8, 3, 22)] {
-            if (x + step / 2 + 3 * under).rem_euclid(apart) < most {
-                canvas.dot(x, y + under, Ink::Dark);
-            }
+    /// All of it, with the water, which is dark up to the column `done`.
+    fn draw(&self, canvas: &mut Canvas<'_>, clock: u32, time: u32, each: Option<u32>, done: i32) {
+        let splashes = self.splashes(clock, time, each);
+        let sea = Sea::new(self.sea, clock, &splashes);
+        let dolphin = self.dolphin(time);
+        if let Some(dolphin) = dolphin {
+            dolphin.draw(canvas);
         }
-    }
-}
-
-fn splash(canvas: &mut Canvas<'_>, x: i32, sea: i32, step: i32) {
-    for (aside, up) in usize::try_from(step).ok().and_then(|step| DROPS.get(step)).into_iter().copied().flatten() {
-        for x in [x - aside, x + aside] {
-            canvas.fill(Area::new(x, sea - up - 1, 1 + i32::from(up % 2 == 0), 1), Ink::Dark);
-        }
+        sea.draw_drops(canvas);
+        let wades = dolphin.and_then(|dolphin| dolphin.wades(self.sea as f32 + 1.0 + sea.sinks(dolphin.at.0)));
+        Sea { wading: &[wades], dark_to: done, ..sea }.draw(canvas);
     }
 }
 
 /// The device starts: the dolphin leaps over the sea, and leaves the name behind it.
 pub(crate) fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
-    const LEAP: u32 = 12;
-    let step = age / STEP;
     let portrait = canvas.is_portrait();
     let (width, sea_row) = (canvas.width(), canvas.height() - if portrait { 26 } else { 10 });
-    let leap = Leap { dolphin: &LARGE, from: -4, to: width + 4, sea: sea_row, height: if portrait { 50 } else { 38 } };
-    let at = (step.min(LEAP) * WHOLE as u32 / LEAP) as i32;
-    let seen = if step >= LEAP { width } else { leap.middle(at).0 - LARGE[2].width() / 2 };
+    let leap = Leap {
+        size: 34.0,
+        deep: 16.0,
+        from: -6.0,
+        to: (width + 6) as f32,
+        sea: sea_row,
+        height: if portrait { 52.0 } else { 36.0 },
+        long: 12 * STEP,
+        hits: [2, 3],
+    };
+    let seen = leap.dolphin(age).map_or(width, |dolphin| nearest(dolphin.at.0) - 16);
     // In portrait it takes two lines: "Oxi" and "flipper".
     const FIRST: i32 = 23;
     let parts: &[(i32, i32, i32, i32)] = &if portrait {
@@ -395,13 +136,7 @@ pub(crate) fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
             }
         }
     }
-    leap.draw(canvas, at);
-    sea(canvas, sea_row, step);
-    let ends = [leap.crossing(), WHOLE - leap.crossing()];
-    for cross in ends {
-        let began = (cross as u32 * LEAP).div_ceil(WHOLE as u32);
-        splash(canvas, leap.middle(cross).0, sea_row, step as i32 - began as i32);
-    }
+    leap.draw(canvas, age, age, None, 0);
 }
 
 /// Takes the picture away: to a line, to a dot, and to nothing.
@@ -426,6 +161,9 @@ pub(crate) fn close(canvas: &mut Canvas<'_>, age: u32) {
     canvas.fill(Area { height: 1, ..left }, Ink::Dark);
     canvas.fill(Area { y: left.bottom() - 1, height: 1, ..left }, Ink::Dark);
 }
+
+/// How much of a way around there is, whatever its length.
+const WHOLE: i32 = 1024;
 
 /// The dolphin of the brand goes around its circle once, from the tail to the nose.
 pub(crate) fn draw_mark(canvas: &mut Canvas<'_>, x: i32, y: i32, age: u32) {
@@ -468,40 +206,36 @@ pub(crate) fn swim(canvas: &mut Canvas<'_>, age: u32) {
     let over = Area { height: water, ..canvas.area() };
     canvas.part(over).draw(&FIN, x, water - FIN.height() + under);
     for column in 0..width {
-        // The water is open where the fin has just been.
+        // The water is open where the fin has just been, and closes around it.
         let behind = x - column;
         if !(1..=9).contains(&behind) || behind % 4 == 0 {
-            canvas.dot(column, water + ripple(column + step), Ink::Dark);
+            let is_at_fin = (1 - FIN.width()..=0).contains(&behind);
+            canvas.dot(column, water + if is_at_fin { 0 } else { ripple(column + step) }, Ink::Dark);
         }
     }
 }
 
 /// A job with a known end, as the way of a small dolphin over the sea. What is behind it is done.
 pub(crate) fn travel(canvas: &mut Canvas<'_>, percent: u8, age: u32) {
-    /// How many steps a leap takes, and how many it is under the water until the next one.
-    const LEAP: u32 = 11;
-    const UNDER: u32 = 6;
+    /// How long a leap takes, and how long it is until the next one, in milliseconds.
+    const LEAP: u32 = 1_000;
+    const EACH: u32 = 1_500;
     const DEPTH: i32 = 6;
     let (width, sea_row) = (canvas.width(), canvas.height() - DEPTH);
     let done = width * i32::from(percent.min(100)) / 100;
-    let step = age / STEP;
     // It goes forward by itself as well, so that it leaps from behind its place to over it.
     let reach = (width / 6).min(20);
     let from = done.clamp(reach, width - reach) - reach;
-    let height = (sea_row - 9).clamp(4, 18);
-    let leap = Leap { dolphin: &SMALL, from, to: from + 2 * reach, sea: sea_row, height };
-    let turn = step % (LEAP + UNDER);
-    if turn < LEAP {
-        leap.draw(canvas, (turn * WHOLE as u32 / (LEAP - 1)) as i32);
-    }
-    let out = LEAP - 1 - (leap.crossing() as u32 * LEAP / WHOLE as u32);
-    splash(canvas, leap.to - reach * leap.crossing() / WHOLE, sea_row, turn as i32 - out as i32);
-    for column in 0..width {
-        let wave = ripple(column + step as i32);
-        canvas.dot(column, sea_row + wave, Ink::Dark);
-        if column < done {
-            canvas.fill(Area::new(column, sea_row + wave, 1, DEPTH - wave), Ink::Dark);
-        }
-    }
+    let leap = Leap {
+        size: 22.0,
+        deep: 11.0,
+        from: from as f32,
+        to: (from + 2 * reach) as f32,
+        sea: sea_row,
+        height: (sea_row - 9).clamp(4, 18) as f32,
+        long: LEAP,
+        hits: [1, 1],
+    };
+    leap.draw(canvas, age, age % EACH, Some(EACH), done);
     canvas.fill(Area::new(0, sea_row + DEPTH - 1, width, 1), Ink::Dark);
 }
