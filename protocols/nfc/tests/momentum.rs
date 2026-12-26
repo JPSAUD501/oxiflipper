@@ -131,11 +131,13 @@ fn ours(name: &str) -> Option<(&'static [&'static str], Result<(), Trouble>)> {
         "an answer in two parts" => (&["A36FC6", "0201993C", "B267C7", "B267C7", "B267C7"], Err(Trouble::Silent)),
         "a card that needs no time" => (&["B267C7"], Ok(())),
         "a card that needs 60 times as long" | "a block that is not the next one" => {
-            (BLOCK_AGAIN, Err(Trouble::Silent))
+            (BLOCK_AGAIN, Err(Trouble::Unexpected))
         }
-        "a broken answer" | "no answer" | "an answer with a wrong checksum" => (BLOCK_AGAIN, Err(Trouble::Silent)),
+        // Nothing comes after it, and that is still not a card that says nothing.
+        "a broken answer" | "an answer with a wrong checksum" => (BLOCK_AGAIN, Err(Trouble::Damaged)),
+        "no answer" => (BLOCK_AGAIN, Err(Trouble::Silent)),
         // No card may say so. What it wants is not clear, and it can always give its own answer once more.
-        "a card that asks for a block again" => (BLOCK_AGAIN, Err(Trouble::Silent)),
+        "a card that asks for a block again" => (BLOCK_AGAIN, Err(Trouble::Unexpected)),
         // A card that says nothing has to start over.
         "an ATS that is too short" | "an ATS with a wrong length" | "an ATS that does not come" => {
             (INTRODUCED_AGAIN, Err(Trouble::Gone))
