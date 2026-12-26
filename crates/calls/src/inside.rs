@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod air;
 mod bluetooth;
+mod cards;
 mod hardware;
 mod nfc;
+mod one_wire;
 mod wires;
 
 use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, BatteryDetails, Bytes, Change, Deed, Device, Entry, Fact, Files, Glow, Language,
-    LogLevel, MOST_FACTS, Modules, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Space, Stroke, Trouble,
-    Typed, With, bluetooth::Name,
+    Answer as Known, App, Ask, BatteryDetails, Block, Bytes, Change, Crypt, Deed, Device, Entry, Fact, Files, Glow,
+    Language, LogLevel, MOST_FACTS, Modules, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, SAMPLES, STROKES,
+    Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_FACTS, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request, Told,
-    Tune, Wish, entries, read_reply,
+    Answer, BLOCKS, Beats, Called, DESK, Did, Ends, Event, LONGEST_FACTS, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request,
+    Told, Tune, Wish, entries, read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -52,7 +55,9 @@ impl<A: App> Inside<A> {
     }
 
     /// Does what the message on the desk is about, and leaves what the app has to say there. It says how long that is.
-    pub fn answer(&mut self, length: usize, firmware: &mut dyn Firmware) -> Result<usize, TooMuch> {
+    ///
+    /// `room` is what [`App::ROOM`] asks for, and the same each time.
+    pub fn answer(&mut self, length: usize, room: &mut [u8], firmware: &mut dyn Firmware) -> Result<usize, TooMuch> {
         // Out of the desk, because the app may ask for something while it is at it.
         let mut word = Line::default();
         let desk = firmware.desk();
@@ -95,6 +100,7 @@ impl<A: App> Inside<A> {
             sound,
             device,
             hardware,
+            room,
         };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
@@ -104,10 +110,20 @@ impl<A: App> Inside<A> {
             (_, None) => return Err(TooMuch),
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
+            (Kept::Pulses { part, most }, Some(app)) => {
+                let is_for_it = const { A::RIGHTS.has(Right::Radio) };
+                return if is_for_it { Ok(air::pulses(app, part, most, with, firmware)) } else { Err(TooMuch) };
+            }
             (Kept::News, Some(app)) => {
                 // An app without rights hears none, and then these take no room in it.
                 let has_none = const { A::RIGHTS.bits() == 0 };
-                let did = if has_none { Change::Stay } else { news(app, length, with, firmware)? };
+                let raw =
+                    if const { A::RIGHTS.has(Right::Radio) } { air::raw(app, length, with, firmware) } else { None };
+                let did = match raw {
+                    Some(did) => did,
+                    None if has_none => Change::Stay,
+                    None => news(app, length, with, firmware)?,
+                };
                 let did = close(app, Some(did.by_itself()), with);
                 (&*app, did)
             }
@@ -163,6 +179,10 @@ enum Kept {
     /// It is still on the desk.
     News,
     Explain,
+    Pulses {
+        part: Part,
+        most: u8,
+    },
 }
 
 impl Event<'_> {
@@ -196,6 +216,7 @@ impl Event<'_> {
             Event::CardChanged => Kept::CardChanged,
             Event::News(_) => Kept::News,
             Event::Explain { file } => keep(file).map(|()| Kept::Explain)?,
+            Event::Pulses { part, most } => Kept::Pulses { part, most },
         })
     }
 }
@@ -203,10 +224,14 @@ impl Event<'_> {
 /// None when the app is over.
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
     Some(match event {
-        // It is open, and the samples, the strokes and the news were given before.
-        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::News | Kept::Explain => {
-            Change::Stay
-        }
+        // It is open, and what is made or heard was before.
+        Kept::Open { .. }
+        | Kept::Look
+        | Kept::Samples
+        | Kept::Strokes { .. }
+        | Kept::News
+        | Kept::Explain
+        | Kept::Pulses { .. } => Change::Stay,
         Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
         Kept::Back => match app.back(with) {
             Some(change) => change,
@@ -586,6 +611,25 @@ impl Body<'_, '_> {
     }
 }
 
+impl Body<'_, '_> {
+    /// Asks for what nobody else may see, and leaves nothing of it on the desk.
+    fn ask_secret<T>(
+        &mut self,
+        request: Request<'_>,
+        take: impl FnOnce(&mut Reader<'_>) -> Result<T, Bad>,
+    ) -> Result<T, NoKey> {
+        let mut firmware = self.0.try_borrow_mut().map_err(|_| NoKey::Silent)?;
+        let answer = ask(&mut **firmware, request).map_err(|_| NoKey::Silent);
+        let taken = answer.and_then(|mut answer| match answer.take::<Option<NoKey>>() {
+            Ok(None) => take(&mut answer).map_err(|Bad| NoKey::Silent),
+            Ok(Some(none)) => Err(none),
+            Err(Bad) => Err(NoKey::Silent),
+        });
+        firmware.desk()[..REQUEST].fill(0);
+        taken
+    }
+}
+
 impl Device for Body<'_, '_> {
     fn light(&mut self, glow: Option<Glow>) {
         self.act(Request::Light(glow));
@@ -622,6 +666,34 @@ impl Device for Body<'_, '_> {
 
     fn did(&mut self, deed: Deed) {
         self.act(Request::Tell(deed));
+    }
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        self.ask_secret(Request::OwnKey, |answer| answer.take())
+    }
+
+    fn use_slot(&mut self, slot: u8, crypt: Crypt, start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        let mut start = *start;
+        let mut work = |piece: &mut [Block]| {
+            let before = piece.last().copied().unwrap_or_default();
+            let request = Request::UseSlot { slot, crypt, start, blocks: piece.as_flattened() };
+            let done = self.ask_secret(request, |answer| {
+                let mut done = [Block::default(); BLOCKS];
+                let done_now = &mut done[..piece.len()];
+                done_now.as_flattened_mut().copy_from_slice(answer.raw(size_of_val(piece))?);
+                Ok(done)
+            })?;
+            piece.copy_from_slice(&done[..piece.len()]);
+            // The next ones go on from the last that is encrypted.
+            start = match crypt {
+                Crypt::Encrypt => piece.last().copied().unwrap_or_default(),
+                Crypt::Decrypt => before,
+            };
+            Ok(())
+        };
+        let done = blocks.chunks_mut(BLOCKS).try_for_each(&mut work);
+        // What is only half done, and what is still open, would look as if it was locked.
+        done.inspect_err(|_| blocks.fill(Block::default()))
     }
 
     fn fact(&mut self, fact: Fact) -> Option<Line> {

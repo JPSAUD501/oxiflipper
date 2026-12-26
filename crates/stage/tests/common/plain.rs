@@ -3,7 +3,7 @@
 //! An app with one screen, for what is not about screens.
 
 use oxiflipper_design::{Action, Key, Name, Touch, Turn, View};
-use oxiflipper_kit::{App, Card, Change, Language, News, Rights, Scene, With};
+use oxiflipper_kit::{App, Card, Change, Language, News, Part, Rights, Scene, With, signal::Pulse};
 use oxiflipper_stage::{Slot, Stage};
 
 use super::common;
@@ -11,6 +11,9 @@ use super::common;
 /// What such an app does. OK, Left and Right say on the picture that they send, and Up and Down do not.
 pub trait Does: Sized {
     const RIGHTS: Rights;
+    /// Whether what OK does cannot be taken back.
+    const COMMITS: bool = false;
+    const ROOM: usize = 0;
 
     fn open(with: &mut With<'_>) -> Self;
 
@@ -32,6 +35,10 @@ pub trait Does: Sized {
     fn card_changed(&mut self, _with: &mut With<'_>) -> Change {
         Change::Stay
     }
+
+    fn pulses(&mut self, _part: Part, _into: &mut [Pulse], _with: &mut With<'_>) -> usize {
+        0
+    }
 }
 
 pub struct Plain<D>(pub D);
@@ -39,6 +46,7 @@ pub struct Plain<D>(pub D);
 impl<D: Does> App for Plain<D> {
     const ABOUT: oxiflipper_kit::About = common::ABOUT;
     const RIGHTS: Rights = D::RIGHTS;
+    const ROOM: usize = D::ROOM;
     const SCENES: &'static [Scene] = &[];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -46,9 +54,10 @@ impl<D: Does> App for Plain<D> {
     }
 
     fn show(&self, _language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let action = Action::press("Do").sends();
         show(&View {
             title: Name("Thing").into(),
-            action: Some(Action::press("Do").sends()),
+            action: Some(if D::COMMITS { action.commits() } else { action }),
             left: Some(Action::press("This").sends()),
             right: Some(Action::press("That").sends()),
             ..common::screen("")
@@ -84,6 +93,10 @@ impl<D: Does> App for Plain<D> {
 
     fn card_changed(&mut self, with: &mut With<'_>) -> Change {
         self.0.card_changed(with)
+    }
+
+    fn pulses(&mut self, part: Part, into: &mut [Pulse], with: &mut With<'_>) -> usize {
+        self.0.pulses(part, into, with)
     }
 }
 

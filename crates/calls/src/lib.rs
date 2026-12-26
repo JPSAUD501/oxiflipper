@@ -14,8 +14,10 @@
 #[cfg(test)]
 extern crate std;
 
+mod air;
 mod bluetooth;
 mod card;
+mod cards;
 mod device;
 mod event;
 mod hardware;
@@ -23,6 +25,7 @@ mod inside;
 mod log;
 mod news;
 mod nfc;
+mod one_wire;
 mod report;
 mod request;
 mod said;
@@ -33,15 +36,18 @@ mod view;
 mod wire;
 mod wires;
 
+pub use air::{AirNews, LONGEST_MADE, Lengths, OnAir, read_pulses};
 pub use bluetooth::{LONGEST_ROLE, OnBluetooth, RoleBytes, answer_bluetooth};
 pub use card::{Card, LONGEST_CARD, Written};
+pub use cards::{CardNews, KeyUse, RfidUse};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
 pub use event::{Answer, Called, Event, LONGEST_NAME};
 pub use hardware::{Item, ROW, Rest, Row, put_answer, read_answer};
 pub use inside::{Firmware, Inside, TooMuch};
 pub use news::{Told, put_news};
 pub use nfc::{Families, LONGEST_FACTS, NfcNews, NfcRequest, Wave, read_facts};
-pub use request::{NO_MORE, Reply, Request, entries, put_entry, put_reply, read_reply};
+pub use one_wire::{Commands, WireUse};
+pub use request::{BLOCKS, NO_MORE, Reply, Request, entries, put_entry, put_reply, read_reply};
 pub use said::{Did, Ends, Said, Wish};
 pub use sound::{LONGEST_SAMPLES, Tune, read_samples};
 pub use view::show;

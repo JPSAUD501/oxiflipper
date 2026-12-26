@@ -43,12 +43,16 @@ pub(crate) enum Needs {
     Begun,
     /// A signal of this device, which may change without another key.
     Signal(Address, AddressKind),
+    /// What nobody can ever take back takes a key each time, and one that says so.
+    Final,
 }
 
 /// What the key does on the picture that the app is just told of. Without a key it does nothing.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub(crate) struct Press {
     pub sends: bool,
+    /// It cannot be taken back.
+    pub commits: bool,
 }
 
 /// What has rules.
@@ -109,7 +113,14 @@ impl Guard {
     }
 
     pub fn check(&self, asks: &impl Rules, press: impl FnOnce() -> Press) -> Result<(), Refusal> {
-        let Some(Takes { part, right, nature, needs }) = asks.takes(self.named) else { return Ok(()) };
+        if let Some(takes) = asks.takes(self.named) {
+            self.has(takes, press)?;
+        }
+        if asks.is_possible() { Ok(()) } else { Err(Refusal::NotPossible) }
+    }
+
+    fn has(&self, takes: Takes, press: impl FnOnce() -> Press) -> Result<(), Refusal> {
+        let Takes { part, right, nature, needs } = takes;
         let begun = self.begun[part as usize];
         let goes_on = needs == Needs::Begun && begun == Some(nature);
         // To send with a radio or to be a card, what counts is the key. To type takes both.
@@ -128,15 +139,13 @@ impl Guard {
                 begun == Some(nature) || !nature.needs_key() || press().sends
             }
             Needs::Start if nature == Nature::Sends && self.kept[part as usize] => true,
+            Needs::Final => {
+                let press = press();
+                press.sends && press.commits
+            }
             Needs::Start | Needs::Signal(..) => !nature.needs_key() || press().sends,
         };
-        if !has_key {
-            Err(Refusal::NotAllowed(Ban::Key))
-        } else if !asks.is_possible() {
-            Err(Refusal::NotPossible)
-        } else {
-            Ok(())
-        }
+        if has_key { Ok(()) } else { Err(Refusal::NotAllowed(Ban::Key)) }
     }
 
     /// The driver did it.

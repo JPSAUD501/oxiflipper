@@ -3,6 +3,7 @@
 //! Touch keys, against what Momentum answers, its sources and documentation, and the datasheets of the keys.
 
 mod bus;
+mod chip;
 mod files;
 mod keys;
 mod memory;

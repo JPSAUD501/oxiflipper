@@ -4,7 +4,8 @@
 
 use oxiflipper_edges::{Hold, Key};
 
-use crate::{Dallas, Model, Rom};
+use crate::picking::{Does, Picking, Rose};
+use crate::{Dallas, Model};
 
 /// A key of Dallas, as a reader sees it.
 ///
@@ -19,7 +20,8 @@ pub struct Slave<'a> {
     target: usize,
     /// Up to which place the scratchpad was written, and how that ended.
     status: u8,
-    is_fast: bool,
+    picking: Picking,
+    /// What goes on since the reader has picked this key.
     talk: Talk,
     news: Option<Served>,
 }
@@ -35,23 +37,12 @@ pub enum Served {
 
 #[derive(Clone, Copy, Debug)]
 enum Talk {
-    /// Quiet until the next reset.
     Idle,
-    /// The key says that it is there.
-    Presence,
     Take {
         what: Take,
         /// The bits that came so far, from the top.
         value: u8,
         count: u8,
-    },
-    /// Each bit of the number that the reader wants is compared with that of this key.
-    Match {
-        at: u8,
-    },
-    Search {
-        at: u8,
-        stage: Stage,
     },
     Say {
         what: Say,
@@ -63,8 +54,7 @@ enum Talk {
 /// What the next byte from the reader is.
 #[derive(Clone, Copy, Debug)]
 enum Take {
-    RomCommand,
-    MemoryCommand,
+    Command,
     /// The low half first.
     Address {
         command: AddressCommand,
@@ -85,7 +75,6 @@ enum AddressCommand {
 
 #[derive(Clone, Copy, Debug)]
 enum Say {
-    Rom,
     Memory,
     /// Where the scratchpad goes and how it ended, and then the scratchpad itself.
     Registers,
@@ -94,41 +83,27 @@ enum Say {
     Zeros,
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Stage {
-    Bit,
-    Opposite,
-    Choice,
-}
-
 const SCRATCH: usize = 32;
 /// The scratchpad was copied since it was written.
 const ACCEPTED: u8 = 0x80;
 /// Its last byte did not come whole.
 const PARTIAL: u8 = 0x20;
 
-/// How long a one may be at most. A reader pulls the wire for 1 to 15 us, and for 1 to 2 us at overdrive speed.
-const LONGEST_ONE: u32 = 20;
-const LONGEST_FAST_ONE: u32 = 2;
-/// From these on it is a reset.
-const RESET: u32 = 136;
-const FAST_RESET: u32 = 48;
-/// A reset that is longer than this also ends the overdrive.
-const LONGEST_FAST_RESET: u32 = 80;
-/// Beyond this the wire was not pulled by a reader. It is one without power, or held by something.
-const LONGEST_RESET: u32 = 1200;
-
 impl<'a> Slave<'a> {
     /// The memory has to be as large as that of the key, and nothing for one that has none.
     pub fn new(dallas: Dallas, memory: &'a mut [u8]) -> Option<Self> {
         let size = dallas.model.memory().map_or(0, |(_, size)| size);
+        let does = Does {
+            answers_old_read: matches!(dallas.model, Model::Ds1990 | Model::Ds1420),
+            knows_overdrive: dallas.model == Model::Ds1996,
+        };
         Some(Self {
             dallas,
             memory: memory.get_mut(..size)?,
             scratch: [0; SCRATCH],
             target: 0,
             status: 0,
-            is_fast: false,
+            picking: Picking::new(dallas.rom, does),
             talk: Talk::Idle,
             news: None,
         })
@@ -151,12 +126,11 @@ impl<'a> Slave<'a> {
         if let Talk::Take { what: Take::Scratch(_), count: 1.., .. } = self.talk {
             self.status |= PARTIAL;
         }
-        self.talk = Talk::Presence;
+        self.talk = Talk::Idle;
     }
 
     fn byte(&self, what: Say, at: usize) -> u8 {
         let byte = match what {
-            Say::Rom => self.dallas.rom.0.get(at),
             Say::Memory => self.memory.get(at),
             Say::Registers => return self.register(at),
             Say::Scratch => self.scratch.get(at % SCRATCH),
@@ -177,52 +151,22 @@ impl<'a> Slave<'a> {
     fn next(&mut self, bit: bool) -> Talk {
         match self.talk {
             Talk::Idle => Talk::Idle,
-            Talk::Presence => Talk::take(Take::RomCommand),
             Talk::Take { what, value, count } => {
                 let value = value >> 1 | u8::from(bit) << 7;
                 if count == 7 { self.took(what, value) } else { Talk::Take { what, value, count: count + 1 } }
             }
-            Talk::Match { at } if bit == self.dallas.rom.bit(at) => {
-                if at == Rom::BITS - 1 {
-                    self.identified()
-                } else {
-                    Talk::Match { at: at + 1 }
-                }
-            }
-            // The other ones of its kind have to go on at regular speed until the next reset.
-            Talk::Match { .. } => {
-                self.is_fast = false;
-                Talk::Idle
-            }
-            Talk::Search { at, stage: Stage::Bit } => Talk::Search { at, stage: Stage::Opposite },
-            Talk::Search { at, stage: Stage::Opposite } => Talk::Search { at, stage: Stage::Choice },
-            Talk::Search { at, stage: Stage::Choice } if bit != self.dallas.rom.bit(at) => Talk::Idle,
-            Talk::Search { at, .. } if at == Rom::BITS - 1 => self.identified(),
-            Talk::Search { at, .. } => Talk::Search { at: at + 1, stage: Stage::Bit },
             Talk::Say { what, at, bit: 7 } => match what {
-                Say::Rom if at == 7 => self.identified(),
-                Say::Rom | Say::Memory | Say::Registers | Say::Scratch => Talk::Say { what, at: at + 1, bit: 0 },
+                Say::Memory | Say::Registers | Say::Scratch => Talk::Say { what, at: at + 1, bit: 0 },
                 Say::Zeros => Talk::say(Say::Zeros),
             },
             Talk::Say { what, at, bit } => Talk::Say { what, at, bit: bit + 1 },
         }
     }
 
-    fn identified(&mut self) -> Talk {
-        self.news = self.news.or(Some(Served::Identified));
-        self.chosen()
-    }
-
-    /// The reader talks to this key from now on.
-    const fn chosen(&self) -> Talk {
-        if self.memory.is_empty() { Talk::Idle } else { Talk::take(Take::MemoryCommand) }
-    }
-
     fn took(&mut self, what: Take, byte: u8) -> Talk {
         let is_eeprom = self.dallas.model == Model::Ds1971;
         match what {
-            Take::RomCommand => self.rom_command(byte),
-            Take::MemoryCommand => match byte {
+            Take::Command => match byte {
                 0xF0 => {
                     if is_eeprom {
                         // It is read through the scratchpad.
@@ -260,24 +204,6 @@ impl<'a> Slave<'a> {
                     self.copy()
                 }
             }
-        }
-    }
-
-    const fn rom_command(&mut self, command: u8) -> Talk {
-        match (command, self.dallas.model) {
-            (0x33, _) | (0x0F, Model::Ds1990 | Model::Ds1420) => Talk::say(Say::Rom),
-            (0x55, _) => Talk::Match { at: 0 },
-            (0xF0, _) => Talk::Search { at: 0, stage: Stage::Bit },
-            (0xCC, _) => self.chosen(),
-            (0x3C, Model::Ds1996) => {
-                self.is_fast = true;
-                self.chosen()
-            }
-            (0x69, Model::Ds1996) => {
-                self.is_fast = true;
-                Talk::Match { at: 0 }
-            }
-            _ => Talk::Idle,
         }
     }
 
@@ -320,34 +246,33 @@ impl<'a> Slave<'a> {
 
 impl Key for Slave<'_> {
     fn answer(&self) -> Option<u32> {
-        let bit = match self.talk {
+        self.picking.answer(|| match self.talk {
             Talk::Say { what, at, bit } => self.byte(what, at) >> bit & 1 == 1,
-            Talk::Search { at, stage: Stage::Bit } => self.dallas.rom.bit(at),
-            Talk::Search { at, stage: Stage::Opposite } => !self.dallas.rom.bit(at),
-            _ => true,
-        };
-        (!bit).then_some(if self.is_fast { 3 } else { 30 })
+            Talk::Idle | Talk::Take { .. } => true,
+        })
     }
 
     fn rose(&mut self, low: u32) -> Option<Hold> {
-        if low > LONGEST_RESET {
-            self.is_fast = false;
-            self.talk = Talk::Idle;
-            return None;
+        match self.picking.rose(low) {
+            Rose::Dead => self.talk = Talk::Idle,
+            Rose::Reset(hold) => {
+                self.reset();
+                return Some(hold);
+            }
+            Rose::Picking => {}
+            Rose::Picked { is_identified } => {
+                if is_identified {
+                    self.news = self.news.or(Some(Served::Identified));
+                }
+                self.talk = if self.memory.is_empty() { Talk::Idle } else { Talk::take(Take::Command) };
+            }
+            Rose::Bit(bit) => self.talk = self.next(bit),
         }
-        if low >= if self.is_fast { FAST_RESET } else { RESET } {
-            self.is_fast &= low <= LONGEST_FAST_RESET;
-            self.reset();
-            // Upstream does not wait at overdrive speed, but takes about as long to get there as the datasheet asks for.
-            return Some(if self.is_fast { Hold { after: 2, low: 10 } } else { Hold { after: 20, low: 100 } });
-        }
-        let bit = low <= if self.is_fast { LONGEST_FAST_ONE } else { LONGEST_ONE };
-        self.talk = self.next(bit);
         None
     }
 
     fn is_fast(&self) -> bool {
-        self.is_fast
+        self.picking.is_fast()
     }
 }
 

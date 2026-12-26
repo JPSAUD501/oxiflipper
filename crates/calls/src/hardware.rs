@@ -5,11 +5,11 @@
 use core::fmt;
 
 use oxiflipper_kit::{
-    Ban, By, Ending, Lasts, Missing, Part, Refusal, Right,
-    signal::{Level, Pulse},
+    Ban, By, Ending, Lasts, Missing, Part, Refusal, Right, Try,
+    signal::{Carrier, Level, Pulse},
 };
 
-use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as};
+use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
 crosses_as!(Part {
     0 => Infrared,
@@ -38,13 +38,14 @@ crosses_as!(Refusal {
     5 => Overloaded,
     6 => Card(trouble),
     7 => Broken,
+    8 => File(trouble),
 });
 
 crosses_as!(By { 0 => App(part), 1 => Module, 2 => Other });
 
 crosses_as!(Missing { 0 => Radio, 1 => Card, 2 => Computer, 3 => Chip, 4 => File });
 
-crosses_as!(Ban { 0 => Right(right), 1 => Key, 2 => Person, 3 => Region, 4 => Locked });
+crosses_as!(Ban { 0 => Right(right), 1 => Key, 2 => Person, 3 => Region, 4 => Locked, 5 => Airtime { minutes } });
 
 crosses_as!(Right {
     0 => Keyboard,
@@ -61,9 +62,13 @@ crosses_as!(Right {
 
 crosses_as!(Ending { 0 => Whole, 1 => Stopped, 2 => Refused(refusal) });
 
+crosses_as!(Try { 0 => Nothing, 1 => Other, 2 => Refused, 3 => Part, 4 => Slow });
+
 crosses_as!(Lasts { 0 => Once, 1 => Times(times), 2 => WhileHeld, 3 => UntilStopped });
 
 crosses_as!(Level { 0 => Low, 1 => High });
+
+crosses_whole!(Carrier { frequency, duty });
 
 impl Crosses<'_> for Pulse {
     fn write(&self, to: &mut Writer<'_>) {
@@ -124,6 +129,10 @@ pub trait Item: Copy + for<'a> Crosses<'a> {
 
 impl Item for u16 {
     const SIZE: usize = 2;
+}
+
+impl Item for u32 {
+    const SIZE: usize = 4;
 }
 
 impl Item for Pulse {
@@ -203,6 +212,11 @@ impl<T: Item + fmt::Debug> fmt::Debug for Row<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.values()).finish()
     }
+}
+
+/// The same for whoever asks with them.
+pub(crate) fn row<T: Item>(values: &[T]) -> Result<Row<'_, T>, Refusal> {
+    Row::new(values).ok_or(Refusal::NotPossible)
 }
 
 /// Goes through something long a piece at a time, and says with each whether more come. Nothing at all is one empty piece.

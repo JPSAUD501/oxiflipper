@@ -19,7 +19,8 @@ use super::Crossed;
 /// The pieces of something long that is not whole yet.
 #[derive(Default)]
 pub struct Begun {
-    pulses: Vec<Pulse>,
+    pub pulses: Vec<Pulse>,
+    pub air: super::air::Gathered,
     bytes: Vec<u8>,
 }
 
@@ -110,15 +111,6 @@ fn answer(wired: Wired<'_>, begun: &mut Begun, hardware: &mut dyn Hardware, more
             hardware.serial().close(port);
             Ok(())
         }
-        Wired::OpenOneWire(pin) => hardware.one_wire().open(pin),
-        Wired::OneWire { write, read } => {
-            more.resize(read.into(), 0);
-            hardware.one_wire().exchange(write, more)
-        }
-        Wired::Next(after) => hardware.one_wire().next(after).map(|next| {
-            more.push(next.is_some().into());
-            more.extend(next.into_iter().flatten());
-        }),
         Wired::PowerOn => hardware.power().turn_on(),
         Wired::RestartPower { off } => hardware.power().restart(off),
         Wired::IsPowerOn => {
@@ -436,6 +428,6 @@ fn a_chip_stays_chosen_until_all_of_it_crossed() {
         event: Event::Open { file: None, random: 1 },
     });
     let length = to.finish().expect("an event is short");
-    assert!(Inside::<Reads>::new().answer(length, &mut memory).is_ok());
+    assert!(Inside::<Reads>::new().answer(length, &mut [], &mut memory).is_ok());
     assert_eq!(memory.chosen, [(4, 3), (700, 0), (700, 1_100_u32 as u8), (0, 0), (512, 1)]);
 }

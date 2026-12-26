@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_calls::{NfcRequest, OnBluetooth, REQUEST, Request, Wave, Ways, Wired, Writer, put_answer};
+use oxiflipper_calls::{
+    KeyUse, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, RfidUse, Wave, Ways, WireUse, Wired, Writer, put_answer,
+};
+use oxiflipper_design::Line;
 use oxiflipper_kit::{
-    Came, LONGEST_COMMAND, Part, Refusal,
+    Came, KeyRole, LONGEST_COMMAND, Part, Refusal, Role,
     nfc::{Frame, Listen, Send, Step},
 };
 
 use crate::{
     cage::Cage,
     drivers::Drivers,
+    files::Files,
     guard::{Guard, Press},
     guest::{End, give},
 };
@@ -17,8 +21,12 @@ use crate::{
 pub(crate) enum Asks<'a> {
     Stop(Part),
     KeepSending(KeepSending),
+    OnAir(OnAir<'a>),
     Nfc(NfcRequest<'a>),
+    Rfid(RfidUse<'a>),
+    ContactKey(KeyUse<'a>),
     Wired(Wired<'a>),
+    OneWire(WireUse<'a>),
     Bluetooth(OnBluetooth<'a>),
 }
 
@@ -28,8 +36,12 @@ impl<'a> Asks<'a> {
         let asks = match request {
             Request::Stop(part) => Ok(Self::Stop(part)),
             Request::KeepSending(part) => Ok(Self::KeepSending(KeepSending(part))),
+            Request::OnAir(ask) => ask.open().map(Self::OnAir),
             Request::Nfc(ask) => ask.open().map(Self::Nfc),
+            Request::Rfid(ask) => ask.open().map(Self::Rfid),
+            Request::ContactKey(ask) => ask.open().map(Self::ContactKey),
             Request::Wired(ask) => ask.open().map(Self::Wired),
+            Request::OneWire(ask) => ask.open().map(Self::OneWire),
             Request::Bluetooth(ask) => ask.open().map(Self::Bluetooth),
             _ => return Ok(None),
         };
@@ -44,6 +56,7 @@ pub(crate) struct KeepSending(pub Part);
 /// Does it when the app may, and says how long the answer is that is on the desk now.
 pub(crate) async fn act(
     cage: &mut impl Cage,
+    files: &mut impl Files,
     drivers: &mut impl Drivers,
     guard: &mut Guard,
     press: impl FnOnce() -> Press,
@@ -62,8 +75,20 @@ pub(crate) async fn act(
             Ok(()) => drivers.keep_sending(ask.0).await.inspect(|()| guard.keep(ask.0)),
             refused => refused,
         },
+        Asks::OnAir(ask) => match guard.check(&ask, press) {
+            Ok(()) => air(files, drivers, ask, &mut to).await.inspect(|()| guard.done(&ask)),
+            refused => refused,
+        },
         Asks::Nfc(ask) => match guard.check(&ask, press) {
-            Ok(()) => nfc(drivers, ask, &mut to).await.inspect(|()| guard.done(&ask)),
+            Ok(()) => nfc(files, drivers, ask, &mut to).await.inspect(|()| guard.done(&ask)),
+            refused => refused,
+        },
+        Asks::Rfid(ask) => match guard.check(&ask, press) {
+            Ok(()) => rfid(files, drivers, ask).await.inspect(|()| guard.done(&ask)),
+            refused => refused,
+        },
+        Asks::ContactKey(ask) => match guard.check(&ask, press) {
+            Ok(()) => contact_key(files, drivers, ask).await.inspect(|()| guard.done(&ask)),
             refused => refused,
         },
         Asks::Wired(ask) => match guard.check(&ask, press) {
@@ -74,6 +99,14 @@ pub(crate) async fn act(
                     Wired::Close(port) => guard.port(port, false),
                     _ => {}
                 }
+            }),
+            refused => refused,
+        },
+        Asks::OneWire(ask) => match guard.check(&ask, press) {
+            Ok(()) => drivers.one_wire(ask, &mut to).await.inspect(|()| match ask {
+                // It takes the place of the chip that the device was.
+                WireUse::Open(_) => guard.stop(Part::OneWire),
+                ask => guard.done(&ask),
             }),
             refused => refused,
         },
@@ -95,7 +128,58 @@ pub(crate) async fn act(
     give(cage, &answer[..length])
 }
 
-async fn nfc(drivers: &mut impl Drivers, ask: NfcRequest<'_>, to: &mut Writer<'_>) -> Result<(), Refusal> {
+/// Where the file is on the card for which the app has this name.
+async fn place<'w>(
+    files: &mut impl Files,
+    name: &str,
+    is_written: bool,
+    whole: &'w mut Line,
+) -> Result<&'w str, Refusal> {
+    *whole = files.place(name, is_written).await.map_err(Refusal::File)?;
+    Ok(whole.as_str())
+}
+
+async fn air(
+    files: &mut impl Files,
+    drivers: &mut impl Drivers,
+    mut ask: OnAir<'_>,
+    to: &mut Writer<'_>,
+) -> Result<(), Refusal> {
+    let whole = &mut Line::default();
+    if let OnAir::SendFile { file, .. } | OnAir::PressFile { file, .. } | OnAir::Buttons { file } = &mut ask {
+        *file = place(files, file, false, whole).await?;
+    }
+    drivers.air(ask, to).await
+}
+
+async fn rfid(files: &mut impl Files, drivers: &mut impl Drivers, ask: RfidUse<'_>) -> Result<(), Refusal> {
+    let whole = &mut Line::default();
+    let ask = match ask {
+        RfidUse::Record { file, field } => RfidUse::Record { file: place(files, file, true, whole).await?, field },
+        RfidUse::Play { file, lasts } => RfidUse::Play { file: place(files, file, false, whole).await?, lasts },
+        ask => ask,
+    };
+    drivers.rfid(ask).await
+}
+
+async fn contact_key(files: &mut impl Files, drivers: &mut impl Drivers, ask: KeyUse<'_>) -> Result<(), Refusal> {
+    let whole = &mut Line::default();
+    let ask = match ask {
+        KeyUse::Save(file) => KeyUse::Save(place(files, file, true, whole).await?),
+        KeyUse::Be(KeyRole::File(file)) => KeyUse::Be(KeyRole::File(place(files, file, false, whole).await?)),
+        KeyUse::Write(KeyRole::File(file)) => KeyUse::Write(KeyRole::File(place(files, file, false, whole).await?)),
+        ask => ask,
+    };
+    drivers.contact_key(ask).await
+}
+
+async fn nfc(
+    files: &mut impl Files,
+    drivers: &mut impl Drivers,
+    ask: NfcRequest<'_>,
+    to: &mut Writer<'_>,
+) -> Result<(), Refusal> {
+    let whole = &mut Line::default();
     let mut frame = Frame::new();
     let step = match ask {
         NfcRequest::Exchange { layer, say, most } => {
@@ -110,6 +194,13 @@ async fn nfc(drivers: &mut impl Drivers, ask: NfcRequest<'_>, to: &mut Writer<'_
             Step::Send(Send { technology, frame: &frame, gap, listen: Listen { within, receive } })
         }
         NfcRequest::Reset(time) => Step::Reset(time),
+        NfcRequest::Save(file) => return drivers.nfc(NfcRequest::Save(place(files, file, true, whole).await?)).await,
+        NfcRequest::Write(file) => {
+            return drivers.nfc(NfcRequest::Write(place(files, file, false, whole).await?)).await;
+        }
+        NfcRequest::Be(Role::File(file)) => {
+            return drivers.nfc(NfcRequest::Be(Role::File(place(files, file, false, whole).await?))).await;
+        }
         ask => return drivers.nfc(ask).await,
     };
     let mut heard = Frame::new();

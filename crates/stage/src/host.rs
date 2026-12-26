@@ -4,13 +4,13 @@ use std::cell::Cell;
 
 use oxiflipper_design::{
     Action, Alphabet, Canvas, Commands, Content, Detail, Dial, Dialing, Frame, Icon, Key, Keyboard, LONGEST, Line,
-    List, Message, Moment, Name, Picture, Progress, Row, Signal, Touch, Turn, Typing, View, free_name, is_same_name,
-    leap, within,
+    List, Meaning, Message, Moment, Name, Picture, Progress, Row, Signal, Touch, Turn, Typing, View, free_name,
+    is_same_name, leap, within,
 };
 use oxiflipper_kit::{
-    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, MOST_FACTS,
-    News, Next, OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named,
-    name_of, shipped_name,
+    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, MADE,
+    MOST_FACTS, News, Next, OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With,
+    file_named, name_of, shipped_name, signal::Pulse,
 };
 use oxiflipper_ui::{
     App as Screen, Change as Shown, Device, End, Favorites, Language as Spoken, Nature, NoWork, Says, Settings,
@@ -64,6 +64,7 @@ pub struct World {
     pub opened: u32,
     /// The files that come with the app, by their names.
     shipped: Slot,
+    room: Vec<u8>,
 }
 
 struct Asking {
@@ -212,6 +213,7 @@ impl World {
             set: now,
             opened: now,
             shipped: Slot::default(),
+            room: Vec::new(),
         }
     }
 
@@ -249,6 +251,7 @@ impl World {
             sound: &mut Mouth { speaker: &mut self.speaker, now, is_on },
             device: &mut Hands { body: &mut self.body, now, is_on, rights: self.rights },
             hardware: &mut Tools { bench: &mut self.bench, given: self.rights, now },
+            room: &mut self.room,
         })
     }
 
@@ -327,6 +330,7 @@ impl<A: App> Host<A> {
         world.bench.named = A::RIGHTS;
         world.slot.give_to(A::ABOUT.folder);
         A::FILES.iter().for_each(|file| world.shipped.put(file.name, file.bytes));
+        world.room = vec![0; A::ROOM];
         if let Some(OldFile { from, to }) = A::OLD_FILE {
             // It refuses a name that is taken. Whatever else goes wrong, the next time is another chance.
             let _ = world.slot.rename(&format!("/ext/{from}"), to);
@@ -424,6 +428,18 @@ impl<A: App> Host<A> {
             let mut samples = [0; SAMPLES];
             let count = self.call(|app, with| app.samples(&mut samples, with));
             self.world.speaker.feed(stream, &samples[..count], now);
+        }
+    }
+
+    /// Asks for the pulses of a signal that goes out while the app makes it.
+    pub fn make(&mut self) {
+        let now = self.world.age();
+        // An app that begins again each time that it is asked is asked again later.
+        for _ in 0..64 {
+            let Some((part, room)) = self.world.bench.hungry(now) else { return };
+            let mut pulses = [Pulse::low(0); MADE];
+            let count = self.call(|app, with| app.pulses(part, &mut pulses[..room], with));
+            self.world.bench.feed(part, &pulses[..count.min(room)]);
         }
     }
 
@@ -595,7 +611,7 @@ impl<A: App> Host<A> {
     }
 
     /// Whether the picture says that this touch makes the device act on something else.
-    fn sends(&self, touch: Touch, is_ok: bool) -> bool {
+    fn meaning(&self, touch: Touch, is_ok: bool) -> Option<Meaning> {
         let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
         // The shell already waited for a long name to go by.
         let moment = Moment { age: 1_000_000, ..Moment::default() };
@@ -604,8 +620,7 @@ impl<A: App> Host<A> {
         self.app.show(self.world.language, &mut |view| view.draw(canvas));
         // Where a held OK does nothing of its own, a slow press is still a press.
         let held = frame.held().filter(|_| touch == Touch::Hold(Key::Ok));
-        let meaning = held.or_else(|| frame.meaning(key));
-        (is_ok || key != Key::Ok) && meaning.is_some_and(|meaning| meaning.sends)
+        held.or_else(|| frame.meaning(key)).filter(|_| is_ok || key != Key::Ok)
     }
 
     fn answer(&mut self, answer: Answer<'_>) -> Shown {
@@ -1049,10 +1064,12 @@ impl<A: App> Screen for Host<A> {
                 None => return self.leave(),
             }
         } else {
-            let sends = A::RIGHTS != Rights::NONE && self.sends(touch, is_ok);
+            let meaning = if A::RIGHTS == Rights::NONE { None } else { self.meaning(touch, is_ok) };
+            let sends = meaning.is_some_and(|meaning| meaning.sends);
             self.world.bench.has_key = sends;
+            self.world.bench.is_final = sends && meaning.is_some_and(|meaning| meaning.commits);
             let change = self.call(|app, with| app.touch(touch, is_ok, with));
-            self.world.bench.has_key = false;
+            (self.world.bench.has_key, self.world.bench.is_final) = (false, false);
             match change {
                 Change::Ask(ask @ Ask::Type { through, count, .. })
                     if sends && A::RIGHTS.and(self.world.rights).has(Right::Keyboard) =>

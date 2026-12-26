@@ -7,7 +7,7 @@ use crate::{
     hid::Lamps,
     infrared::Signal,
     nfc, rfid,
-    subghz::{Code, Strength},
+    subghz::{Code, Quality, Strength},
 };
 
 /// What came of the hardware that the app uses, for [`App::news`](crate::App::news). An app takes what it asked for, and
@@ -31,8 +31,8 @@ pub enum News<'a> {
     Silence(Part),
     /// A code from [`Part::SubGhz`], and how loud it was. While a remote is held the same one comes again and again.
     Code(&'a Code, Strength),
-    /// What was in a packet, and how loud it was. One that came damaged is not here.
-    Packet(&'a [u8], Strength),
+    /// What was in a packet, how loud it was, and how well it could be read. One that came damaged is not here.
+    Packet(&'a [u8], Strength, Quality),
     /// A card of 13.56 MHz is there.
     Card(NfcCard),
     /// The card, or the key, is not there any more.
@@ -102,6 +102,30 @@ pub enum News<'a> {
     /// What a reader said to the card of [`Role::Frames`](crate::Role::Frames), just as it came, and after the answer that
     /// was prepared for it. What sends the card to sleep comes too.
     Frame(&'a nfc::Frame),
+    /// How one try went to write to a blank, of [`Part::Rfid`] or [`Part::ContactKey`]. The firmware goes on trying, and
+    /// [`News::Ended`] says when it is right.
+    Tried(Part, Try),
+    /// A reader took the number of the key that the device is, for [`Part::ContactKey`]. Whether it lets the person in, it
+    /// keeps to itself.
+    Served(Part),
+    /// A master gave this command to the chip of [`OneWire::be`](crate::OneWire::be), with the bytes that came after it.
+    /// They are fewer than the command takes when the master stopped before.
+    Told(u8, &'a [u8]),
+}
+
+/// What came of one try to write to a blank.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Try {
+    /// Nothing is there that answers.
+    Nothing,
+    /// Something answers, and it is not what it should become. A key with a memory is left as it is then.
+    Other,
+    /// It is there, and does not take it: it may be locked, or no blank.
+    Refused,
+    /// It was taken away before the end, so it has only a part.
+    Part,
+    /// It takes longer than it does with a good blank, so maybe it is held to the wrong place.
+    Slow,
 }
 
 /// Why something is over.

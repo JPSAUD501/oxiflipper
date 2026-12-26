@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{Icon, Message, Picture};
 
-use crate::{Both, Language, Part, Right, nfc::Trouble};
+use crate::{Both, Language, Part, Right, files, nfc::Trouble};
 
 /// Why the hardware does not do it, or stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,6 +20,8 @@ pub enum Refusal {
     Card(Trouble),
     /// A part of the device itself does not answer, or not as it should.
     Broken,
+    /// The file that this part was to write or to read has this.
+    File(files::Trouble),
 }
 
 /// Who has it.
@@ -58,6 +60,10 @@ pub enum Ban {
     /// Nobody may send there, in the region that the device is set to.
     Region,
     Locked,
+    /// The region allows only so much of an hour there, and that is used up. In so many minutes there is some again.
+    Airtime {
+        minutes: u8,
+    },
 }
 
 const fn message(icon: Icon, heading: &'static str, body: &'static str) -> Message<'static> {
@@ -68,6 +74,7 @@ impl Refusal {
     /// What to tell the person, so that it is said in the same way in every app.
     pub fn message(self, language: Language) -> Message<'static> {
         let words = match self {
+            Self::File(trouble) => return trouble.message(language),
             Self::InUse(By::App(_)) => Both {
                 english: message(Icon::Warning, "Already in use", "Stop the other part first"),
                 portuguese: message(Icon::Warning, "Já está em uso", "Pare a outra parte antes"),
@@ -119,6 +126,10 @@ impl Refusal {
             Self::NotAllowed(Ban::Locked) => Both {
                 english: message(Icon::Lock, "Locked", "Unlock the Flipper first"),
                 portuguese: message(Icon::Lock, "Bloqueado", "Desbloqueie o Flipper antes"),
+            },
+            Self::NotAllowed(Ban::Airtime { .. }) => Both {
+                english: message(Icon::Globe, "Not sent", "Limit of your region: wait a few minutes"),
+                portuguese: message(Icon::Globe, "Não foi enviado", "Limite da região: espere alguns minutos"),
             },
             Self::NotPossible => Both {
                 english: message(Icon::Warning, "Not possible", "The Flipper cannot do this"),
