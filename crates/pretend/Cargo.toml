@@ -12,6 +12,7 @@ oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-design.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true
@@ -24,7 +25,6 @@ oxiflipper-files.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-link.workspace = true
-oxiflipper-protocol.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
 prost = "0.14.6"
 serde_json = "1"

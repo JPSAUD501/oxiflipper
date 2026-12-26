@@ -43,7 +43,7 @@ pub use computer::{Computer, Told};
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
 pub use machine::Machine;
-pub use memory::Heap;
+pub use memory::{Heap, Small};
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};

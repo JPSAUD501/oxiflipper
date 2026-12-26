@@ -94,8 +94,8 @@ fn what_makes_room_is_there_again_on_the_way_back() {
 fn nothing_closes_what_would_be_lost() {
     for has_card in [true, false] {
         let mut device = things(0);
-        device.platform.has_card(has_card);
         device.does("Draft");
+        device.memory.has_card(has_card);
         let deep = if has_card { 5 } else { 3 };
         for number in 1..=deep {
             (0..number).for_each(|_| device.press(Key::Up));
@@ -116,8 +116,8 @@ fn nothing_closes_what_would_be_lost() {
 #[test]
 fn a_program_does_not_shorten_the_way_back() {
     let mut device = things(0);
-    device.platform.has_card(false);
     device.does("Draft");
+    device.memory.has_card(false);
     device.press(Key::Ok);
     device.press(Key::Ok);
     assert_eq!(device.shell.open("things", None), Err(ProblemCode::TooManyOpen));

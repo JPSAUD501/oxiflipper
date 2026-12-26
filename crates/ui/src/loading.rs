@@ -1,42 +1,73 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Between a key and the screen that it opens, while the code of that screen comes from the card.
+//! Between a key and the screen that it opens, while the code of that screen comes from the card: the state "opening",
+//! what a person sees of it, and what is said when it does not come.
 
+use oxiflipper_design::{Action, Content, Icon, Message, Picture, Signal, View};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_stays::Stays;
 
 use crate::{
+    app::{Nature, Says},
     area::{Answer, Returned, Route},
     memory::PartId,
+    sdcard::{READING, SdCard},
+    shown::Shown,
+    words::{Both, Language, card, common},
 };
 
-/// What waits for code that is on its way. The memory answered [`Loads::Waits`](crate::Loads::Waits), and
-/// [`Shell::arrived`](crate::Shell::arrived) ends this.
+/// For how long nothing says so, in milliseconds. Most parts are there by then, and a picture that only flashes makes a
+/// device look slow.
+const SILENT: u32 = 150;
+
+const PUT_ONE_IN: Both = Both("Put one in to open this", "Coloque um para abrir isto");
+const PART_MISSING: Both = Both("Part missing", "Falta uma parte");
+const NOT_ON_IT: Both = Both("It is not on the SD card", "Não está no cartão SD");
+const PART_DAMAGED: Both = Both("Part damaged", "Parte com defeito");
+const FILE_IS_ON_IT: Both = Both("Its file is on the SD card", "O arquivo está no cartão SD");
+const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
+const HAD_PROBLEM: Both = Both("It had a problem", "Teve um problema");
+const REPAIR: Both = Both("Put back", "Repor");
+
+/// What waits for code that is on its way, and what stands in its place when that does not come.
 ///
-/// - Nothing goes on meanwhile, and no key does anything but Back. Whoever asked stays open under it, and its picture
-///   stays on the display.
+/// - Nothing goes on meanwhile, and no key does anything but Back, which ends it at once. The last picture stays for a
+///   moment, and then one says that something opens.
 /// - What the key allowed is kept by the shell, with the time at which it did.
-/// - A program hears [`ProblemCode::Busy`], and whoever has its request asks for the same again once the part is there.
 #[derive(Stays)]
 pub struct Loading {
     pub part: PartId,
-    /// Why it did not come. A screen that is without its code then waits for OK, which tries again, or for Back.
+    /// Why it did not come. Its screen says so, over whoever asked, and waits for the person.
     pub failed: Option<ProblemCode>,
     pub(crate) what: What,
+    /// When the person began to wait, whatever had to come since.
+    pub(crate) since: u32,
 }
 
 #[derive(Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is one of it, and no heap to put the route in")]
 pub(crate) enum What {
-    /// It opens over the area that is on. With `came` it is one that folded: it opens again on the way back, and then hears
-    /// that.
-    Opens { route: Route, came: Option<Came> },
+    /// It opens over the area that is on.
+    Opens { route: Route },
+    /// The area that was under the last one had made room, and opens again. It hears then what came of the last one.
+    ComesBack { came: Came },
     /// The area that is on goes on with other code: its next screen is in another part, or it was under another area that
     /// needed the memory, and hears what came of that. `is_back` is whether Back was pressed meanwhile. It goes to the
     /// screen once that is there, because only the screen knows what is before it.
     GoesOn { came: Option<Came>, is_back: bool },
-    /// A program asked for it.
+    /// A program asked for it. Once it is there the program asks again, because nobody keeps a request.
     Asked,
+}
+
+impl What {
+    /// What it was to use at once only opens.
+    pub fn waits_for_a_key(&mut self) {
+        if let Self::Opens { route } = self
+            && let Route::Use(path) = route
+        {
+            *route = Route::File(path.clone());
+        }
+    }
 }
 
 /// A [`Returned`] that is kept: the one place where an [`Answer`] waits for whoever asked.
@@ -66,13 +97,124 @@ impl Came {
     }
 }
 
+/// Why it does not come, as a person understands it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trouble {
+    NoCard,
+    /// The card just went in, and it is tried again once somebody knows how that one is.
+    Reading,
+    NotRead,
+    Missing,
+    Damaged,
+    Other,
+}
+
+/// What OK does about it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lead {
+    Again,
+    /// To the area where parts are repaired.
+    Repair,
+}
+
 impl Loading {
-    pub(crate) const fn new(part: PartId, what: What) -> Self {
-        Self { part, failed: None, what }
+    /// Whether it is still on its way.
+    pub(crate) const fn waits(&self) -> bool {
+        self.failed.is_none()
     }
 
-    /// Whether the area that is on has no code, so that nothing but the last picture says where the person is.
-    pub(crate) const fn is_blank(&self) -> bool {
-        matches!(self.what, What::GoesOn { .. })
+    pub(crate) const fn is_asked(&self) -> bool {
+        matches!(self.what, What::Asked)
+    }
+
+    /// Whether the last picture is still there.
+    pub(crate) const fn is_silent(&self, now: u32) -> bool {
+        self.waits() && now.wrapping_sub(self.since) < SILENT
+    }
+
+    /// Whether it is about the card itself, so that it goes on by itself with one that can be read.
+    pub(crate) const fn is_about_card(&self) -> bool {
+        matches!(self.failed, Some(ProblemCode::NoCard | ProblemCode::CardUnreadable))
+    }
+
+    fn trouble(&self, card: Option<SdCard>) -> Option<Trouble> {
+        Some(match (self.failed?, card) {
+            (ProblemCode::NoCard | ProblemCode::CardUnreadable, Some(SdCard::Reading)) => Trouble::Reading,
+            (ProblemCode::NoCard | ProblemCode::CardUnreadable, Some(SdCard::Missing))
+            | (ProblemCode::NoCard, None) => Trouble::NoCard,
+            (ProblemCode::NoCard | ProblemCode::CardUnreadable, _) => Trouble::NotRead,
+            (ProblemCode::NotFound, _) => Trouble::Missing,
+            (ProblemCode::Damaged | ProblemCode::Changed | ProblemCode::Unsupported, _) => Trouble::Damaged,
+            _ => Trouble::Other,
+        })
+    }
+
+    /// `can_repair` is whether this device can put a part back, and is not on its way to that.
+    pub(crate) fn lead(&self, card: Option<SdCard>, can_repair: bool) -> Option<Lead> {
+        match self.trouble(card)? {
+            Trouble::Reading => None,
+            // It goes on by itself as soon as there is one, when somebody says how the card is.
+            Trouble::NoCard => card.is_none().then_some(Lead::Again),
+            Trouble::Missing | Trouble::Damaged if can_repair => Some(Lead::Repair),
+            Trouble::NotRead | Trouble::Missing | Trouble::Damaged | Trouble::Other => Some(Lead::Again),
+        }
+    }
+
+    /// What is on its way is awaited, however long it takes.
+    pub(crate) fn nature(&self, card: Option<SdCard>) -> Nature {
+        let says = match self.trouble(card) {
+            None | Some(Trouble::NoCard | Trouble::Reading) => Says::Nothing,
+            Some(_) => Says::Signal(Signal::Failed),
+        };
+        Nature { says, is_awaited: self.waits(), ..Nature::STILL }
+    }
+
+    /// `title` is that of the area whose code it is.
+    pub(crate) fn show(
+        &self,
+        to: &mut Shown<'_>,
+        title: Both,
+        card: Option<SdCard>,
+        can_repair: bool,
+        language: Language,
+    ) {
+        let say = |words: Both| words.of(language);
+        let (to, title) = (&mut to.of("opening"), say(title));
+        let Some(trouble) = self.trouble(card) else {
+            return to.view("", &View::new(title, Content::Loading(say(common::OPENING))));
+        };
+        let (name, icon, heading, body) = match trouble {
+            Trouble::Reading => return to.view("reading", &View::new(title, Content::Loading(say(READING)))),
+            Trouble::NoCard => ("no-card", Icon::SdCard, card::MISSING, PUT_ONE_IN),
+            Trouble::NotRead => ("not-read", Icon::SdCard, card::NOT_READ, card::TRY_ANOTHER),
+            Trouble::Missing => ("missing", Icon::SdCard, PART_MISSING, NOT_ON_IT),
+            Trouble::Damaged => ("damaged", Icon::SdCard, PART_DAMAGED, FILE_IS_ON_IT),
+            Trouble::Other => ("failed", Icon::Warning, DOES_NOT_OPEN, HAD_PROBLEM),
+        };
+        let action = self.lead(card, can_repair).map(|lead| match lead {
+            Lead::Again => Action::press(say(common::TRY_AGAIN)),
+            Lead::Repair => Action::press(say(REPAIR)),
+        });
+        // Back then does without what was there before, and not only without what was to open.
+        let leaves = matches!(self.what, What::ComesBack { .. } | What::GoesOn { came: Some(_), .. });
+        let back = leaves.then_some(say(card::LEAVE));
+        let message = Message { picture: Picture::Icon(icon), heading: say(heading), body: say(body), progress: None };
+        to.view(name, &View { action, back, ..View::new(title, Content::Message(message)) });
+    }
+
+    /// Each of these screens, for an area that is opened by this name, with the card as it is then.
+    pub(crate) fn scenes(part: PartId, area: &str, give: &mut dyn FnMut(SdCard, Self)) {
+        const READY: SdCard = SdCard::Ready { serial: 1, has_trash: true };
+        for (failed, card) in [
+            (None, READY),
+            (Some(ProblemCode::NoCard), SdCard::Missing),
+            (Some(ProblemCode::NoCard), SdCard::Reading),
+            (Some(ProblemCode::CardUnreadable), READY),
+            (Some(ProblemCode::NotFound), READY),
+            (Some(ProblemCode::Damaged), READY),
+            (Some(ProblemCode::Failed), READY),
+        ] {
+            give(card, Self { part, failed, what: What::Opens { route: Route::to(area) }, since: 0 });
+        }
     }
 }
