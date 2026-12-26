@@ -19,6 +19,7 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::join::join;
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Instant, Timer};
+use oxiflipper_choices::AFTER_RESET;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{
     Files, Folder, Path, Permit,
@@ -76,6 +77,7 @@ mod platform {
 }
 #[path = "../src/ports"]
 mod ports {
+    pub mod built;
     pub mod clock;
     pub mod files;
     pub mod machine;
@@ -237,8 +239,9 @@ async fn begin(parts: Parts) {
     let Parts { shared, keeper, identity, mailbox } = parts;
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let machine: &Machine =
-        defmt::unwrap!(cortex_m::singleton!(: Machine = Machine::new(identity, keeper, shared.bluetooth, arena)));
+    let machine: &Machine = defmt::unwrap!(
+        cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena))
+    );
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -314,7 +317,9 @@ async fn walk(tasks: Spawner, shared: &'static Shared, store: &'static Store, ma
             let wiped = ending::wiped();
             report.same("everything was erased", wiped, Some(Wiped::Whole));
             report.check("and that is told once", ending::wiped().is_none());
-            report.check("no setting is left", store.read(&SETTINGS, &mut [0; 64]).is_none());
+            let mut setting = [0; 128];
+            let length = store.read(&SETTINGS, &mut setting).unwrap_or_default();
+            report.check("no setting is left, and those of a card do not come", &setting[..length] == AFTER_RESET);
             report.check("the date goes on", calendar::now().year == DATE.year);
             card(&whole).await;
             let gone: Result<Info, Error> = Files::new(device.card()).stat(path("gone.txt")).await;

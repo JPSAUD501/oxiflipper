@@ -88,8 +88,8 @@ impl Card for Files<'_> {
     where
         Self: 'a;
 
-    async fn storage(&mut self) -> Self::Guard<'_> {
-        self.0.borrow_mut()
+    async fn storage(&mut self) -> Result<Self::Guard<'_>, oxiflipper_storage::Error> {
+        self.0.try_borrow_mut().map_err(|_| oxiflipper_storage::Error::InUse)
     }
 
     fn changed(&mut self) {
@@ -157,15 +157,16 @@ impl Device for Chip {
         some(setting);
     }
 
-    fn end(&mut self, end: End) {
+    fn end(&mut self, end: End) -> bool {
         some(end);
+        some(true)
     }
 
     fn light(&mut self, light: Light, level: u8) {
         some((light, level));
     }
 
-    fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
+    async fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
         some(is_on);
         some(Ok(()))
     }

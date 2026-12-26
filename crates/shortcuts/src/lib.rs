@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a favorite, a row of the main menu and an arrow can lead to: the places and the actions of the device by their
+//! names, how each is shown, and the files where the three are kept. No screens are here, because more than one area shows
+//! them.
+//!
+//! The other files that home looks at are here too: the dolphin, the reports of crashes, and what was read and waits to be
+//! saved. [`Table`] keeps the card and the screens the same.
+//!
+//! The other firmware has a file for each of the three, and none of them has a word for our places. So each change goes to
+//! a file of ours, whole, and to theirs with what they know. When they changed theirs meanwhile, [`bring`] takes over
+//! their order, and each row of ours stays after the one that it was after.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod crashes;
+mod home;
+mod keep;
+mod momentum;
+mod rows;
+mod waiting;
+
+use oxiflipper_design::{Icon, Label, Name, Text};
+use oxiflipper_ui::{Both, Language, Target};
+
+pub use crashes::keep_crash;
+pub use home::{Home, Table};
+pub use keep::{Brought, List, OLD_MENU, Reading, bring, each, edit, keep_arrows, keep_dolphin};
+pub use waiting::{Waiting, waits};
+
+/// A screen that somebody may want at hand.
+#[derive(Clone, Copy, Debug)]
+pub struct Place {
+    /// The same in every language, for the files and for a program.
+    pub name: &'static str,
+    pub words: Both,
+    pub icon: Icon,
+    /// Where it is, as in a [`Spot`](oxiflipper_ui::Spot).
+    pub screen: &'static str,
+}
+
+impl Place {
+    pub fn target(&self) -> Target {
+        Target::Place(Text::of(self.name))
+    }
+}
+
+/// Most places are called as their screens are.
+const fn place(name: &'static str, words: Both, icon: Icon) -> Place {
+    Place { name, words, icon, screen: name }
+}
+
+/// The tabs of home.
+pub const TABS: [Place; 5] = [
+    place("home.read", Both("Read", "Ler"), Icon::Read),
+    place("home.favorites", Both("Favorites", "Favoritos"), Icon::Star),
+    place("home.remotes", Both("Remotes", "Controles"), Icon::Remote),
+    place("home.cards", Both("Cards", "Cartões"), Icon::Card),
+    place("home.more", Both("More", "Mais"), Icon::All),
+];
+
+/// The main menu as it comes.
+pub const MENU: [Place; 9] = [
+    place("mods", Both("Mods", "Mods"), Icon::Mod),
+    place("mods.games", Both("Games", "Jogos"), Icon::Game),
+    place("files", Both("Files", "Arquivos"), Icon::Folder),
+    Place { name: "subghz.signals", words: Both("Signals", "Sinais"), icon: Icon::Radio, screen: "subghz" },
+    place("computer", Both("PC/phone", "PC/celular"), Icon::Computer),
+    place("scripts", Both("Scripts", "Scripts"), Icon::Program),
+    place("pins", Both("Pins", "Pinos"), Icon::Pins),
+    place("login", Both("Login key", "Login"), Icon::Shield),
+    place("settings", Both("Settings", "Ajustes"), Icon::Settings),
+];
+
+/// The areas by the names that people know from elsewhere.
+pub const TECHNICAL: [Place; 6] = [
+    place("nfc", Both("NFC", "NFC"), Icon::Card),
+    place("rfid", Both("RFID 125 kHz", "RFID 125 kHz"), Icon::Badge),
+    place("ibutton", Both("iButton", "iButton"), Icon::Contact),
+    place("infrared", Both("Infrared", "Infravermelho"), Icon::Remote),
+    place("subghz", Both("Sub-GHz", "Sub-GHz"), Icon::Radio),
+    Place { name: "gpio", words: Both("GPIO", "GPIO"), icon: Icon::Pins, screen: "pins" },
+];
+
+/// The pages of Settings. Each has its icon wherever it is put, so that "Sub-GHz" the page is not taken for the radio.
+pub const PAGES: [Place; 17] = [
+    place("settings.display", Both("Display", "Tela"), Icon::Settings),
+    place("settings.sound", Both("Sound", "Som"), Icon::Settings),
+    place("settings.lock", Both("Lock", "Bloqueio"), Icon::Settings),
+    place("settings.home", Both("Home", "Início"), Icon::Settings),
+    place("settings.line", Both("Status line", "Linha de estado"), Icon::Settings),
+    place("settings.dolphin", Both("Dolphin", "Golfinho"), Icon::Settings),
+    place("look", Both("Look", "Visual"), Icon::Settings),
+    place("look.animations", Both("Animations", "Animações"), Icon::Settings),
+    place("look.light", Both("Color light", "Cor da luz"), Icon::Settings),
+    place("settings.card", Both("SD card", "Cartão SD"), Icon::Settings),
+    place("settings.clock", Both("Clock", "Relógio"), Icon::Settings),
+    place("settings.battery", Both("Battery", "Bateria"), Icon::Settings),
+    place("connection", Both("Connection", "Conexão"), Icon::Settings),
+    place("settings.radio", Both("Sub-GHz", "Sub-GHz"), Icon::Settings),
+    place("settings.language", Both("Language", "Idioma"), Icon::Settings),
+    place("settings.advanced", Both("Advanced", "Avançado"), Icon::Settings),
+    place("settings.about", Both("About", "Sobre"), Icon::Settings),
+];
+
+/// The remotes of a computer or a phone.
+pub const REMOTES: [Place; 11] = [
+    place("computer.slides", Both("Slides", "Slides"), Icon::Computer),
+    place("computer.music", Both("Music", "Música"), Icon::Computer),
+    place("computer.keyboard", Both("Keyboard", "Teclado"), Icon::Keyboard),
+    place("computer.meeting", Both("Meeting", "Reunião"), Icon::Computer),
+    place("computer.mouse", Both("Mouse", "Mouse"), Icon::Mouse),
+    place("computer.numbers", Both("Numbers", "Números"), Icon::Keyboard),
+    place("computer.shorts", Both("Short videos", "Vídeo curto"), Icon::Computer),
+    place("computer.movie", Both("Movie", "Filme"), Icon::Computer),
+    place("computer.awake", Both("Stay awake", "Não dormir"), Icon::Computer),
+    place("computer.clicker", Both("Clicker", "Cliques"), Icon::Mouse),
+    place("computer.apple_music", Both("Apple Music", "Apple Music"), Icon::Computer),
+];
+
+/// What ends the lists of remotes and of cards: more to do with them, without one that is saved.
+pub const TOOLS: [Place; 2] = [
+    place("infrared.universal", Both("Universal", "Universal"), Icon::Remote),
+    place("rfid.tools", Both("Card tools", "Mais usos"), Icon::Tools),
+];
+
+/// All of them, in the order in which a person looks for them.
+pub fn places() -> impl Iterator<Item = &'static Place> {
+    TABS.iter().chain(&MENU).chain(&TECHNICAL).chain(&TOOLS).chain(&REMOTES).chain(&PAGES)
+}
+
+/// Every place, by its name.
+pub fn find(name: &str) -> Option<&'static Place> {
+    places().find(|place| place.name == name)
+}
+
+/// The rows that the main menu comes with.
+pub fn first_menu() -> impl Iterator<Item = Target> {
+    MENU.iter().map(Place::target)
+}
+
+/// What the device does at once, from wherever the person put it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    Shortcuts,
+    /// With the passcode.
+    Lock,
+    LockKeys,
+    LockAndTurnOff,
+    Clock,
+    Dolphin,
+    DarkDisplay,
+    ThisFlipper,
+    TurnOff,
+    DeleteAll,
+}
+
+impl Action {
+    pub const ALL: [Self; 10] = [
+        Self::Shortcuts,
+        Self::Lock,
+        Self::LockKeys,
+        Self::LockAndTurnOff,
+        Self::Clock,
+        Self::Dolphin,
+        Self::DarkDisplay,
+        Self::ThisFlipper,
+        Self::TurnOff,
+        Self::DeleteAll,
+    ];
+
+    /// The same in every language, for the files and for a program.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Shortcuts => "shortcuts",
+            Self::Lock => "lock",
+            Self::LockKeys => "lock_keys",
+            Self::LockAndTurnOff => "lock_and_turn_off",
+            Self::Clock => "clock",
+            Self::Dolphin => "dolphin",
+            Self::DarkDisplay => "dark_display",
+            Self::ThisFlipper => "this_flipper",
+            Self::TurnOff => "turn_off",
+            Self::DeleteAll => "delete_all",
+        }
+    }
+
+    pub fn find(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|action| action.name() == name)
+    }
+
+    pub fn target(self) -> Target {
+        Target::Action(Text::of(self.name()))
+    }
+
+    pub const fn words(self) -> Both {
+        match self {
+            Self::Shortcuts => Both("Shortcuts", "Atalhos"),
+            Self::Lock => Both("Lock", "Bloquear"),
+            Self::LockKeys => Both("Lock the keys only", "Bloquear só as teclas"),
+            Self::LockAndTurnOff => Both("Lock and turn off", "Bloquear e desligar"),
+            Self::Clock => Both("Clock", "Relógio"),
+            Self::Dolphin => Both("Dolphin", "Golfinho"),
+            Self::DarkDisplay => Both("Dark display", "Tela escura"),
+            Self::ThisFlipper => Both("This Flipper", "Este Flipper"),
+            Self::TurnOff => Both("Turn off", "Desligar"),
+            Self::DeleteAll => Both("Delete all", "Apagar tudo"),
+        }
+    }
+
+    pub const fn icon(self) -> Icon {
+        match self {
+            Self::Shortcuts => Icon::Tools,
+            Self::Lock | Self::LockKeys => Icon::Lock,
+            Self::LockAndTurnOff | Self::TurnOff => Icon::Power,
+            Self::Clock => Icon::Clock,
+            Self::Dolphin => Icon::Dolphin,
+            Self::DarkDisplay => Icon::Dark,
+            Self::ThisFlipper => Icon::Info,
+            Self::DeleteAll => Icon::Trash,
+        }
+    }
+
+    /// It cannot be taken back, so it takes a held key.
+    pub const fn is_held(self) -> bool {
+        matches!(self, Self::LockAndTurnOff)
+    }
+}
+
+/// What a held OK does with a thing from a list, without its screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AtOnce {
+    Send,
+    Use,
+}
+
+/// What a file with this name is, for the lists that have only names.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Kind {
+    pub end: &'static str,
+    pub icon: Icon,
+    pub at_once: Option<AtOnce>,
+}
+
+/// The things that people save. Of a remote nobody knows which key a held OK would send.
+pub const KINDS: [Kind; 5] = [
+    Kind { end: ".sub", icon: Icon::Gate, at_once: Some(AtOnce::Send) },
+    Kind { end: ".ir", icon: Icon::Remote, at_once: None },
+    Kind { end: ".nfc", icon: Icon::Card, at_once: Some(AtOnce::Use) },
+    Kind { end: ".rfid", icon: Icon::Badge, at_once: Some(AtOnce::Use) },
+    Kind { end: ".ibtn", icon: Icon::Contact, at_once: Some(AtOnce::Use) },
+];
+
+impl Kind {
+    pub fn of(path: &str) -> Option<Self> {
+        let is = |end: &str| {
+            path.len() > end.len() && path.as_bytes()[path.len() - end.len()..].eq_ignore_ascii_case(end.as_bytes())
+        };
+        KINDS.into_iter().find(|kind| is(kind.end))
+    }
+}
+
+/// The name of a thing as the person knows it: without the folders, and without the end that says what it is.
+pub fn name_of(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    Kind::of(name).map_or(name, |kind| &name[..name.len() - kind.end.len()])
+}
+
+/// What a target is called.
+pub fn words(target: &Target, language: Language) -> &str {
+    match target {
+        Target::Thing(path) | Target::File(path) => name_of(path.as_str()),
+        Target::Folder(path) => path.as_str().rsplit('/').next().unwrap_or_default(),
+        Target::Mod(name) => name.as_str(),
+        Target::Place(name) => find(name.as_str()).map_or(name.as_str(), |place| place.words.of(language)),
+        Target::Action(name) => Action::find(name.as_str()).map_or(name.as_str(), |action| action.words().of(language)),
+    }
+}
+
+/// How it is written in a row. Ours is there as a name too: the longest have no room beside an icon, and give way in the
+/// middle.
+pub fn label(target: &Target, language: Language) -> Label<'_> {
+    Name(words(target, language)).into()
+}
+
+pub fn icon(target: &Target) -> Icon {
+    match target {
+        Target::Thing(path) | Target::File(path) => Kind::of(path.as_str()).map_or(Icon::File, |kind| kind.icon),
+        Target::Folder(_) => Icon::Folder,
+        Target::Mod(_) => Icon::Mod,
+        Target::Place(name) => find(name.as_str()).map_or(Icon::Warning, |place| place.icon),
+        Target::Action(name) => Action::find(name.as_str()).map_or(Icon::Warning, Action::icon),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oxiflipper_ui::{Arrow, Arrows};
+
+    use super::*;
+
+    #[test]
+    fn what_the_arrows_come_with_is_there() {
+        let arrows = Arrows::default();
+        for target in Arrow::ALL.into_iter().filter_map(|arrow| arrows.get(arrow)) {
+            let is_known = match target {
+                Target::Place(name) => find(name.as_str()).is_some(),
+                Target::Action(name) => Action::find(name.as_str()).is_some(),
+                _ => false,
+            };
+            assert!(is_known, "{target:?}");
+        }
+    }
+}

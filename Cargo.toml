@@ -32,6 +32,7 @@ oxiflipper-choices = { path = "crates/choices" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-console = { path = "crates/console" }
 oxiflipper-design = { path = "crates/design" }
+oxiflipper-device = { path = "crates/device" }
 oxiflipper-edges = { path = "crates/edges" }
 oxiflipper-expansion = { path = "protocols/expansion" }
 oxiflipper-files = { path = "crates/files" }
@@ -57,6 +58,7 @@ oxiflipper-sandbox = { path = "crates/sandbox" }
 oxiflipper-scenery = { path = "crates/scenery" }
 oxiflipper-second-core = { path = "crates/second-core" }
 oxiflipper-services = { path = "crates/services" }
+oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-sketch = { path = "crates/sketch" }
 oxiflipper-speaker = { path = "crates/speaker" }
@@ -68,6 +70,7 @@ oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
+oxiflipper-typist = { path = "crates/typist" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
 oxiflipper-usb = { path = "crates/usb" }

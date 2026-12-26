@@ -78,6 +78,7 @@ mod platform {
 #[path = "../src/ports"]
 mod ports {
     pub mod clock;
+    #[expect(dead_code, reason = "this only asks at the desks")]
     pub mod files;
 }
 #[path = "../src/power.rs"]

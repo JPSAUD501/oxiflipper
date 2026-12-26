@@ -142,8 +142,9 @@ pub struct Bluetooth {
     /// Somebody took bytes out of `from_phone`. More may have come since.
     was_read: Signal<Raw, ()>,
     to_phone: Pipe<Raw, { serial::LONGEST as usize }>,
-    /// What is pressed on the keyboard, in order.
-    pub reports: Channel<Raw, Report, 8>,
+    reports: Channel<Raw, Report, 1>,
+    /// Whether the last of them is on its way.
+    reported: Signal<Raw, bool>,
     pub lamps: Signal<Raw, Lamps>,
     /// The computer went to sleep, or woke up.
     pub sleeps: Signal<Raw, bool>,
@@ -167,6 +168,7 @@ impl Bluetooth {
             was_read: Signal::new(),
             to_phone: Pipe::new(),
             reports: Channel::new(),
+            reported: Signal::new(),
             lamps: Signal::new(),
             sleeps: Signal::new(),
             pairings_changed: Signal::new(),
@@ -253,6 +255,15 @@ impl Bluetooth {
         self.to_phone.write(bytes).await
     }
 
+    /// What is pressed on the keyboard, one report at a time. It ends once the second core has it, so nothing that waits
+    /// here is lost with the session. False when nobody is there. Drop it when the session ends: see
+    /// [`Bluetooth::read`].
+    pub async fn report(&self, report: Report) -> bool {
+        self.reported.reset();
+        self.reports.send(report).await;
+        self.reported.wait().await
+    }
+
     fn say(&self, state: State) {
         self.state.sender().send(state);
     }
@@ -265,6 +276,7 @@ impl Bluetooth {
         self.from_phone.clear();
         self.to_phone.clear();
         self.reports.clear();
+        self.reported.reset();
         self.was_read.reset();
         self.lamps.reset();
         self.sleeps.reset();
@@ -440,6 +452,7 @@ impl Driver {
         let mut next = None;
         let mut message = [0; serial::LONGEST as usize];
         let mut look_at = Instant::now() + LOOK_EVERY;
+        let mut is_reporting = false;
         loop {
             while let Some(packet) = host.next(now()) {
                 self.mailbox.say(&packet).await;
@@ -455,6 +468,10 @@ impl Driver {
                 }
                 self.bluetooth.forget_the_session();
                 return Ok(next);
+            }
+            if is_reporting && host.is_free() {
+                is_reporting = false;
+                self.bluetooth.reported.signal(true);
             }
             if host.is_dead(now()) {
                 self.mailbox.lose().await;
@@ -541,7 +558,10 @@ impl Driver {
                     host.send(message.get(..length).unwrap_or(&[]));
                 }
                 Either::Second(Either4::Third(Either::Second(report))) => {
-                    host.report(report);
+                    is_reporting = host.report(report);
+                    if !is_reporting {
+                        bluetooth.reported.signal(false);
+                    }
                 }
                 Either::Second(Either4::Fourth(())) => {}
             }

@@ -163,6 +163,11 @@ impl<C: Commands> Shell<C> {
     ///
     /// Call it again when it was dropped where it waits.
     pub async fn close(&mut self, commands: &mut C, now: u64) {
+        if self.acts() > Some(Effect::Reads) {
+            // It may have been read and nothing more, and whoever left cannot know that.
+            self.console.drop_output();
+            self.work(commands, now).await;
+        }
         while let Now::Types = self.now
             && !self.heard.is_empty()
         {

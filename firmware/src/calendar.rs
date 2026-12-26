@@ -80,6 +80,10 @@ pub fn system() -> System {
     System(kept(register::SYSTEM))
 }
 
+pub fn keep_system(system: System) {
+    keep(register::SYSTEM, system.0);
+}
+
 /// Every setting that is kept with the date is as on a new device, and no alarm turns this one on. The date stays, and so
 /// does what the resident part counts of the starts of this firmware.
 pub fn forget() {
@@ -200,7 +204,7 @@ fn moment() -> u32 {
 }
 
 /// Changes the date, and says whether the chip can. It knows the years from 2000 to 2099.
-#[expect(dead_code, reason = "the settings come later")]
+#[allow(dead_code, reason = "only a program sets it yet")]
 pub fn set(stamp: Stamp) -> bool {
     let Some(moment) = seconds(stamp) else { return false };
     put(Some(stamp));

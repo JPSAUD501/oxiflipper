@@ -2219,6 +2219,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-client",
  "oxiflipper-console",
+ "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-link",
  "oxiflipper-protocol",
@@ -2338,6 +2339,7 @@ dependencies = [
  "cortex-m-rt",
  "defmt",
  "defmt-rtt",
+ "ecdsa",
  "embassy-executor",
  "embassy-futures",
  "embassy-stm32",
@@ -2355,9 +2357,11 @@ dependencies = [
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
  "oxiflipper-choices",
+ "oxiflipper-console",
  "oxiflipper-counter",
  "oxiflipper-desfire",
  "oxiflipper-design",
+ "oxiflipper-device",
  "oxiflipper-edges",
  "oxiflipper-expansion",
  "oxiflipper-felica",
@@ -2370,15 +2374,18 @@ dependencies = [
  "oxiflipper-iso15693",
  "oxiflipper-kept",
  "oxiflipper-kit",
+ "oxiflipper-link",
  "oxiflipper-modules",
  "oxiflipper-nfc",
  "oxiflipper-parts",
  "oxiflipper-ports",
+ "oxiflipper-protocol",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-services",
+ "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-slix",
  "oxiflipper-speaker",
@@ -2390,10 +2397,13 @@ dependencies = [
  "oxiflipper-theme",
  "oxiflipper-turns",
  "oxiflipper-type4",
+ "oxiflipper-typist",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-usb",
  "oxiflipper-whole",
+ "p256",
  "panic-probe",
 ]
 
@@ -3224,6 +3234,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-shortcuts"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-services",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
@@ -3513,6 +3537,20 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-nfc",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-typist"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-hid",
+ "oxiflipper-ports",
 ]
 
 [[package]]

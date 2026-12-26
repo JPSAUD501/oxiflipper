@@ -266,12 +266,24 @@ The Flipper is one thing at a time to a computer: one or two serial ports, a key
 - **While the device is locked the command line can be closed,** and then a computer sees nothing. A job that the person had started goes on, but one that keeps the command line on its first port, such as the bridge to a UART, has to close that port by itself.
 - **The memory of a role comes from the arena,** and goes back with the role: 2 to 5 KB, by its buffers, and 9 KB for a disk that is a file, with 4 KB of them its buffer. When there is none, the owner tries again every second.
 - **Between two roles a computer sees nothing for 500 ms,** or it can take the second for the first (**Read** in upstream).
-- **A cable that is out looks like a computer that sleeps:** the bus is silent. So the roles treat both the same, and the serial port goes on where it was when a computer wakes up. Only the charger knows the difference. It is asked every 2 s, and at once when the bus falls silent, so a cable that comes back is known as another one, and may lead to another computer. One that is swapped faster than the charger is asked, while the bus is silent anyway, passes for the same.
+- **A cable that is out looks like a computer that sleeps:** the bus is silent. So the roles treat both the same, and the serial port goes on where it was when a computer wakes up. Only the charger knows the difference. [`plug.rs`](../../firmware/src/platform/plug.rs) has it asked every 2 s, and at once when the bus falls silent, so a cable that comes back is known as another one, and may lead to another computer. One that is swapped faster than the charger is asked, while the bus is silent anyway, passes for the same.
 - **Embassy keeps in a static that the computer asked something.** A role that is dropped before it takes the question leaves it there, and the next one looks for it without end, so no task runs any more. Each role takes it before it goes. Without that, the emulator stands still within a few changes of role.
 - **A disk is a file of the card that nobody else can have meanwhile,** which [the card](jobs.md#the-card) sees to. [`image.rs`](../../crates/usb/src/image.rs) says when it is over. Nothing the computer was told that it wrote is only in memory, so a cable or a card that comes out loses only what was on its way. When the person presses Back or opens something else at the cable, the disk goes away once the computer was quiet for 100 ms, a starting point, and after 1 s at the latest. A computer that sleeps keeps its disk, but one whose cable came out does not get it back, because the next computer may be another one.
 - **A card in the reader is a program with time.** The reader is a role, and the program is the job that has the port, so the two run apart. While the program thinks, the reader asks the computer for more time once a second, a starting point, and the computer can stop it. The port takes short commands, of up to 261 bytes, because of what the rooms for more would always keep of the memory.
 - **The block needs its 48 MHz,** so there can be no deep sleep while a computer sees a role (**Read** in upstream). A role holds `sleep::stay_awake` for as long as it is there. Without a cable there is no role, not even the command line.
 - **A computer that resets the bus and then never asks what is there** gets the device anew after 2.5 s, as upstream does.
+
+## The keyboard
+
+A script and a remote type on the same keyboard, by the cable or by Bluetooth. [`oxiflipper-typist`](../../crates/typist/src/lib.rs) decides who has it and builds on a computer, and [`ports/keyboard.rs`](../../firmware/src/ports/keyboard.rs) gets the cable and the radio for it from their owners.
+
+- **There is one keyboard at a time.** A script comes first. A remote that is open meanwhile says that its way is in use, and goes on by itself after the script. Only the person's own script takes the keyboard from a remote that is in use.
+- **No key stays down.** A computer that comes, or comes back, first hears that nothing is pressed, because it may have missed that before. A job that ends lets go, however it ended, and so does a keyboard that has to leave the cable. By Bluetooth a keyboard that is taken away just leaves, and a computer lets go of the keys of one that left (**Assumed**, for all systems).
+- **A script goes on when its report is on its way.** At the cable that is when the computer took the one before it, and by Bluetooth when the second core has it. Nothing waits in a line, so a script knows where it was when the computer went away. One or two of the last reports can still be lost then, because no computer says what it read.
+- **A script never goes on by itself after somebody else had its way,** because the rest of its text would land anywhere. A remote does, half a second after the way is free.
+- **A remote that leaves the way open takes the cable** when a computer is there that no program talks to, and Bluetooth if not. While nobody is there by Bluetooth, it looks every half a second whether a computer came to the cable.
+
+**[`run.py`](../../scripts/keyboard-test/run.py) tests it** in the [emulator](emulator.md), with a computer that the script plays on both ways.
 
 ## The NFC chip
 
@@ -318,11 +330,14 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 **Three of upstream's flags in there mean nothing to us,** and stay as they are for the day the person goes back. *Lock* locks the next start, and here the person's setting for that decides, so a restart is no way around the code. *Format internal* erases a folder that we do not have. *C2 update* says that the installation of a radio stack goes on after the restart, and we never install one.
 
 **What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
+**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start puts it in the log and gives it its date. [`home.rs`](../../firmware/src/platform/home.rs) writes it to `oxiflipper/crashes` on the card, tells the person once, and only then is it gone from memory. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
 - **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
 - **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.
-- **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
+- **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and the record says no more than that.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.
+- **Without a card the record waits for one,** also over more restarts. Turning the device off loses it, and a crash after it takes its place.
+- **A loss of power is not told.** After it the chip starts as after being turned off, and nothing on the device knows which of the two it was.
 - **With a probe attached the chip stops instead,** so that somebody can look, and the watchdog stands still.
 - **The four comparators of the core are left to the probe,** which finds who writes to an address with them, at any size and with nothing built in. A debugger expects them all to be its own, so a program that set one would lose it or break a breakpoint. Without a probe, the memory protection stops what this chip can stop by itself. Upstream has functions for them that nothing calls.
 
@@ -332,15 +347,18 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **What upstream closed with them has each four bytes the other way round** from what the AES standard says, because it hands the chip numbers as they lie in memory (**Read** in `furi_hal_crypto.c`). The driver keeps the order of the standard, and who reads such a file turns the bytes. If this is wrong, no security key of upstream opens here, so it is the first thing to try on a device that has one.
 
-**A signature with P-256 will be made in software.** The security key needs two things of the curve: the public key of a private one, and a signature.
+**A signature with P-256 is made in software.** The security key needs two things of the curve: the public key of a private one, and a signature. The arithmetic is that of P256-Cortex-M4, and [`curve`](../../firmware/src/curve/mod.rs) joins it.
 
 | Way | Flash | Time at 64 MHz | Same time for every key |
 | --- | --- | --- | --- |
-| [P256-Cortex-M4](https://github.com/Emill/P256-Cortex-M4), assembly, MIT | 6.5 KB | about 4 ms | Yes, by design. Its count of instructions was the same for all keys tried |
+| [P256-Cortex-M4](https://github.com/Emill/P256-Cortex-M4), assembly, MIT | 7 KB | about 5 ms | Yes, by design. Its count of instructions was the same for all keys tried |
 | `p256` of RustCrypto, Apache 2.0 or MIT | 31 KB | about 200 ms | Yes, by design, and the same count too |
 | The accelerator of the chip (PKA) | Almost none | About 82 ms on average, with the CPU free | No |
 
-The first is the one to take. The times of the two are instructions counted in an emulator, at one cycle each, so a device needs longer (**Assumed**). Those of the accelerator are **Read** in RM0434, tables 152 and 153. It says there that they depend on how many ones the secret number has, and a computer that measures many signatures learns from that. The second core uses the accelerator too, for pairing, so it would have to be asked for with a semaphore.
+The times of the first two are instructions counted in an emulator, at one cycle each, so a device needs longer (**Assumed**). The authors of the first measured 5.9 ms for a signature on another Cortex-M4 at 64 MHz (**Read** in its README). Those of the accelerator are **Read** in RM0434, tables 152 and 153. It says there that they depend on how many ones the secret number has, and a computer that measures many signatures learns from that. The second core uses the accelerator too, for pairing, so it would have to be asked for with a semaphore.
+
+- **The work gives way about 35 times in a signature,** so the display and the keys go on meanwhile. The longest piece of the curve is an inversion, with less than 1 ms. What the security key hashes for a signature is longer, 3.5 ms in one piece, and one answer has several of these.
+- **The numbers of the chip can run out for a moment.** Then a site gets no key, and never one that is made of zeros.
 
 ## Traps
 

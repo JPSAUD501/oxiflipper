@@ -5,10 +5,10 @@
 
 use core::{
     alloc::Layout,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ops::Range,
     ptr::{self, NonNull},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use oxiflipper_modules::Shelf;
@@ -22,9 +22,20 @@ unsafe extern "C" {
     static _arena_end: u8;
 }
 
+/// For whoever cannot ask the arena any more, because what had it went wrong. There is none before it was taken.
+static FREE: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// How much of it was free after the last change, in bytes.
+#[allow(dead_code, reason = "not every program keeps a crash")]
+pub fn free_at_last() -> Option<u32> {
+    Some(FREE.load(Ordering::Relaxed)).filter(|free| *free != u32::MAX)
+}
+
 pub struct Arena {
     start: NonNull<u8>,
     shelf: RefCell<Shelf<MOST>>,
+    /// The least that was free.
+    least: Cell<usize>,
 }
 
 /// A piece of the arena, and nobody else's until it is dropped.
@@ -41,18 +52,47 @@ impl Arena {
         // It is no part of the program, so the compiler knows of nothing that is there.
         let start = NonNull::new(ptr::with_exposed_provenance_mut(start))?;
         let is_first = !IS_TAKEN.swap(true, Ordering::Relaxed);
-        is_first.then(|| Self { start, shelf: RefCell::new(Shelf::new(start.addr().get()..end)) })
+        is_first.then(|| {
+            let shelf = RefCell::new(Shelf::new(start.addr().get()..end));
+            let arena = Self { start, shelf, least: Cell::new(usize::MAX) };
+            arena.note();
+            arena
+        })
     }
 
     /// None when there is no gap for it.
     pub fn block(&self, layout: Layout) -> Option<Block<'_>> {
         let range = self.shelf.borrow_mut().take(layout.size(), layout.align())?;
+        self.note();
         Some(Block { arena: self, range })
     }
 
     /// In bytes, all together.
     pub fn free(&self) -> usize {
         self.shelf.borrow().free()
+    }
+
+    #[allow(dead_code, reason = "an app does not ask")]
+    pub fn size(&self) -> usize {
+        self.shelf.borrow().size()
+    }
+
+    /// The least that was free since the start, in bytes.
+    #[allow(dead_code, reason = "an app does not ask")]
+    pub fn least_free(&self) -> usize {
+        self.least.get()
+    }
+
+    /// What is free in one place, one after the other.
+    #[allow(dead_code, reason = "an app does not ask")]
+    pub fn gap(&self, number: usize) -> Option<Range<usize>> {
+        self.shelf.borrow().gaps().nth(number)
+    }
+
+    fn note(&self) {
+        let free = self.free();
+        self.least.set(self.least.get().min(free));
+        FREE.store(free as u32, Ordering::Relaxed);
     }
 }
 
@@ -78,5 +118,6 @@ impl<'a> Block<'a> {
 impl Drop for Block<'_> {
     fn drop(&mut self) {
         self.arena.shelf.borrow_mut().give_back(&self.range);
+        self.arena.note();
     }
 }
