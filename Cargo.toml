@@ -34,6 +34,7 @@ oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
+oxiflipper-packages = { path = "crates/packages" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-protocol = { path = "crates/protocol" }

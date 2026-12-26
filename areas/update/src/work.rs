@@ -3,11 +3,10 @@
 //! What the screens want done, and what comes of it.
 
 use oxiflipper_design::Text;
+use oxiflipper_packages::{Last, Package, Place};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Problem, Repaired};
-
-use crate::packages::{Package, Place};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Work {
@@ -108,57 +107,4 @@ pub enum Found {
     /// A file of ours that is not as it came.
     Changed(Place),
     Repaired(Repaired),
-}
-
-/// How the last update ended.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct Last {
-    /// None for a word that this version does not know.
-    pub result: Option<Outcome>,
-    pub problem: Option<Problem>,
-    pub name: Text<40>,
-    pub folder: Text<64>,
-    /// So many files that the person had changed are in the trash.
-    pub thrown: u32,
-    /// The package, when it is still there and says what is new.
-    pub news: Option<Place>,
-    /// Only when it was asked for here.
-    pub asked: Option<Asked>,
-}
-
-/// What is written down as an update is asked for, because nobody knows it after the restart.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct Asked {
-    pub from: Text<16>,
-    /// "2026-12-25 14:30".
-    pub date: Text<16>,
-    pub by_program: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Outcome {
-    Done,
-    /// The firmware is there, and its files for the card are not.
-    WithoutFiles,
-    /// Another firmware is there, or was until now.
-    AnotherFirmware,
-    Failed,
-}
-
-impl Outcome {
-    const ALL: [Self; 4] = [Self::Done, Self::WithoutFiles, Self::AnotherFirmware, Self::Failed];
-
-    /// As the updater writes it.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Done => "done",
-            Self::WithoutFiles => "without files",
-            Self::AnotherFirmware => "another firmware",
-            Self::Failed => "failed",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|outcome| outcome.name() == name)
-    }
 }

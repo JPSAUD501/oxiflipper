@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The packages of a firmware that are on the card: finds them, reads what each says about itself, hands one to the
+//! updater, and reads afterwards how it went. It is here because two areas do it, the one for updates and the one that
+//! puts the parts back, and it is code that has to be there when the card has nothing else.
+//!
+//! Whether a package can be installed is for [`oxiflipper_update::check`] to say, and for the updater once more.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod card;
+mod hand;
+mod last;
+mod look;
+mod package;
+pub mod words;
+
+pub use card::{OnCard, beside, is_file, kilobytes, path};
+pub use hand::{Word, is_too_low, leave_word, restart};
+pub use last::{Asked, Last, Outcome, last, screen_after};
+pub use look::{NEWS, Walk, described};
+pub use package::{Package, Packages, Place, Radios, Version, called, version};
+
+/// The one that is in use.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Beside the end of the last update: who asked for it, and from where. The updater does not know.
+const ASKED: &str = "update/.asked";

@@ -1901,9 +1901,9 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
- "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
@@ -2292,6 +2292,19 @@ dependencies = [
  "object",
  "oxiflipper-hash",
  "oxiflipper-modules",
+]
+
+[[package]]
+name = "oxiflipper-packages"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]

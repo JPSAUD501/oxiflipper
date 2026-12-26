@@ -3,11 +3,12 @@
 //! Each screen with made-up things in it.
 
 use oxiflipper_design::{Scroll, Text};
+use oxiflipper_packages::{Asked, Radios};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
 
-use crate::{Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Screen, Update};
+use crate::{Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Screen, Update};
 
 const HERE: &str = "1.3.0";
 
@@ -41,7 +42,12 @@ fn last(result: Outcome, problem: Option<Problem>) -> Last {
         folder: Text::of("update/oxiflipper-1.3.0"),
         thrown: 0,
         news: Some(Text::of("update/oxiflipper-1.3.0/update.fuf")),
-        asked: Some(Asked { from: Text::of("1.2.0"), date: Text::of("2026-12-25 14:30"), by_program: false }),
+        asked: Some(Asked {
+            from: Text::of("1.2.0"),
+            date: Text::of("2026-12-25 14:30"),
+            by_program: false,
+            wants: None,
+        }),
     }
 }
 
