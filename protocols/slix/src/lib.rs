@@ -128,6 +128,22 @@ impl Model {
             Password::Read | Password::Write => matches!(self, Self::SlixS | Self::Slix2),
         }
     }
+
+    /// Whether NXP signed its number.
+    pub const fn has_signature(self) -> bool {
+        matches!(self, Self::Slix2)
+    }
+
+    /// Whether its memory has two parts, each with a [`Condition`], and a block anywhere where the second one starts. The
+    /// memory of a SLIX-S is protected page by page.
+    pub const fn has_parts(self) -> bool {
+        matches!(self, Self::Slix2)
+    }
+
+    /// Whether it can be asked for what is protected and what is locked.
+    pub const fn has_info(self) -> bool {
+        matches!(self, Self::Slix2)
+    }
 }
 
 impl Password {

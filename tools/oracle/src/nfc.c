@@ -9,11 +9,13 @@
 #include <nfc/helpers/iso14443_crc.h>
 #include <nfc/helpers/nfc_data_generator.h>
 #include <nfc/protocols/felica/felica.h>
+#include <nfc/protocols/iso14443_3b/iso14443_3b_i.h>
 #include <nfc/protocols/iso14443_4a/iso14443_4a_i.h>
 #include <nfc/protocols/iso15693_3/iso15693_3_i.h>
 #include <nfc/protocols/mf_classic/mf_classic.h>
 #include <nfc/protocols/mf_desfire/mf_desfire_i.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight.h>
+#include <nfc/protocols/slix/slix.h>
 #include <string.h>
 
 #define INPUT_PATH     "/ext/in.nfc"
@@ -259,6 +261,81 @@ static void parse(Words* words) {
     if(parsed) put_saved();
 }
 
+// What Momentum says that one may do with a card, given its ATS or the three bytes of its ATQB that say how it talks.
+static void terms(Words* words) {
+    static const struct {
+        const char* name;
+        Iso14443_4aBitRate a;
+        Iso14443_3bBitRate b;
+    } rates[] = {
+        {"106", Iso14443_4aBitRateBoth106Kbit, Iso14443_3bBitRateBoth106Kbit},
+        {"card-212", Iso14443_4aBitRatePiccToPcd212Kbit, Iso14443_3bBitRatePiccToPcd212Kbit},
+        {"card-424", Iso14443_4aBitRatePiccToPcd424Kbit, Iso14443_3bBitRatePiccToPcd424Kbit},
+        {"card-848", Iso14443_4aBitRatePiccToPcd848Kbit, Iso14443_3bBitRatePiccToPcd848Kbit},
+        {"reader-212", Iso14443_4aBitRatePcdToPicc212Kbit, Iso14443_3bBitRatePcdToPicc212Kbit},
+        {"reader-424", Iso14443_4aBitRatePcdToPicc424Kbit, Iso14443_3bBitRatePcdToPicc424Kbit},
+        {"reader-848", Iso14443_4aBitRatePcdToPicc848Kbit, Iso14443_3bBitRatePcdToPicc848Kbit},
+    };
+    const char* kind = next_name(words);
+    bool is_a = strcmp(kind, "ats") == 0;
+    if(!is_a && strcmp(kind, "atqb") != 0) refuse("there are no terms in %s", kind);
+    Iso14443_4aData* a = iso14443_4a_alloc();
+    Iso14443_3bData* b = iso14443_3b_alloc();
+    if(is_a) {
+        if(!iso14443_4a_ats_parse(&a->ats_data, next_buffer(words))) refuse("this is no ATS");
+    } else {
+        next_exactly(words, &b->protocol_info, sizeof(b->protocol_info));
+    }
+    put_number("longest", is_a ? iso14443_4a_get_frame_size_max(a) : iso14443_3b_get_frame_size_max(b));
+    put_number("wait", is_a ? iso14443_4a_get_fwt_fc_max(a) : iso14443_3b_get_fwt_fc_max(b));
+    open_list("rates");
+    for(size_t i = 0; i < COUNT_OF(rates); i++) {
+        if(is_a ? iso14443_4a_supports_bit_rate(a, rates[i].a) : iso14443_3b_supports_bit_rate(b, rates[i].b)) {
+            put_text(NULL, rates[i].name);
+        }
+    }
+    close_list();
+    put_bool(
+        "address",
+        is_a ? iso14443_4a_supports_frame_option(a, Iso14443_4aFrameOptionNad) :
+               iso14443_3b_supports_frame_option(b, Iso14443_3bFrameOptionNad));
+    put_bool(
+        "number",
+        is_a ? iso14443_4a_supports_frame_option(a, Iso14443_4aFrameOptionCid) :
+               iso14443_3b_supports_frame_option(b, Iso14443_3bFrameOptionCid));
+}
+
+// What the models of a SLIX can do.
+static void slix(Words* words) {
+    static const struct {
+        const char* name;
+        SlixTypeFeatures feature;
+    } features[] = {
+        {"read", SLIX_TYPE_FEATURE_READ},
+        {"write", SLIX_TYPE_FEATURE_WRITE},
+        {"privacy", SLIX_TYPE_FEATURE_PRIVACY},
+        {"destroy", SLIX_TYPE_FEATURE_DESTROY},
+        {"eas", SLIX_TYPE_FEATURE_EAS},
+        {"signature", SLIX_TYPE_FEATURE_SIGNATURE},
+        {"protection", SLIX_TYPE_FEATURE_PROTECTION},
+        {"info", SLIX_TYPE_FEATURE_NFC_SYSTEM_INFO},
+    };
+    static const char* const models[SlixTypeCount] = {
+        [SlixTypeSlix] = "SLIX",
+        [SlixTypeSlixS] = "SLIX-S",
+        [SlixTypeSlixL] = "SLIX-L",
+        [SlixTypeSlix2] = "SLIX2",
+    };
+    UNUSED(words);
+    for(SlixType model = 0; model < SlixTypeCount; model++) {
+        open_list(models[model]);
+        for(size_t i = 0; i < COUNT_OF(features); i++) {
+            if(slix_type_has_features(model, features[i].feature)) put_text(NULL, features[i].name);
+        }
+        close_list();
+    }
+}
+
 // How a FeliCa Lite card and its reader prove to each other that they know the key.
 static void felica(Words* words) {
     uint8_t card_key[16], challenge[16], counter[3], blocks[4], data[3 * 16], session_key[16], mac[8];
@@ -296,6 +373,8 @@ void answer_nfc(Words* words) {
         {"access", access},
         {"version", version},
         {"parse", parse},
+        {"terms", terms},
+        {"slix", slix},
         {"felica", felica},
         {"describe", nfc_describe},
     };

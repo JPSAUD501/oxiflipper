@@ -9,18 +9,12 @@ use crate::{Code, Selection};
 /// inside, and upstream has nothing like it.
 pub const SILENCE: u32 = 150_000;
 
-/// Hears all protocols at once, in what comes out of [`Debounce`] or of a recording.
+/// Hears all protocols at once, in what comes out of [`Debounce`](signal::Debounce) or of a recording.
 #[derive(Clone, Debug)]
 pub struct Receiver {
     selection: Selection,
     listeners: Listeners,
     level: Option<Level>,
-}
-
-/// Joins what noise cut in pieces: a pulse that is too short to be sent on purpose belongs to the one before it.
-#[derive(Clone, Copy, Default, Debug)]
-pub struct Debounce {
-    held: Option<Pulse>,
 }
 
 impl Receiver {
@@ -58,26 +52,5 @@ impl signal::Decoder for Receiver {
     fn reset(&mut self) {
         self.listeners.reset();
         self.level = None;
-    }
-}
-
-impl Debounce {
-    /// In microseconds, from upstream (`subghz_worker.c`).
-    const SHORTEST: u32 = 30;
-
-    /// The pulse before this one, once it is sure to be over.
-    pub fn feed(&mut self, pulse: Pulse) -> Option<Pulse> {
-        match self.held {
-            Some(held) if pulse.length() < Self::SHORTEST || pulse.level() == held.level() => {
-                self.held = Some(Pulse::new(held.level(), held.length().saturating_add(pulse.length())));
-                None
-            }
-            _ => self.held.replace(pulse),
-        }
-    }
-
-    /// The last pulse, when nothing comes after it.
-    pub fn silence(&mut self) -> Option<Pulse> {
-        self.held.take()
     }
 }

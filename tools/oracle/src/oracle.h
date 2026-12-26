@@ -86,6 +86,7 @@ void answer_bluetooth(Words* words);
 void answer_console(Words* words);
 void answer_findmy(Words* words);
 void answer_infrared(Words* words);
+void answer_library(Words* words);
 void answer_format(Words* words);
 void answer_lfrfid(Words* words);
 void answer_lfrfid_tools(Words* words);

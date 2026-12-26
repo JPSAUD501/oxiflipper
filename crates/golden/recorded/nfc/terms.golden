@@ -1,0 +1,296 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[ats 01]
+longest: 16
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 0200]
+longest: 16
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 0204]
+longest: 48
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 0205]
+longest: 64
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 0206]
+longest: 96
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 0207]
+longest: 128
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 0208]
+longest: 256
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 020C]
+longest: 4096
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 020D]
+longest: 0
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 020F]
+longest: 0
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 031500]
+longest: 64
+wait: 1620
+rates: 
+address: false
+number: false
+
+[ats 031580]
+longest: 64
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 031511]
+longest: 64
+wait: 1620
+rates: card-212 reader-212
+address: false
+number: false
+
+[ats 031502]
+longest: 64
+wait: 1620
+rates: card-424
+address: false
+number: false
+
+[ats 031540]
+longest: 64
+wait: 1620
+rates: reader-848
+address: false
+number: false
+
+[ats 0315F7]
+longest: 64
+wait: 1620
+rates: card-212 card-424 card-848 reader-212 reader-424 reader-848
+address: false
+number: false
+
+[ats 031533]
+longest: 64
+wait: 1620
+rates: card-212 card-424 reader-212 reader-424
+address: false
+number: false
+
+[ats 03250F]
+longest: 64
+wait: 4096
+rates: 106
+address: false
+number: false
+
+[ats 032500]
+longest: 64
+wait: 4096
+rates: 106
+address: false
+number: false
+
+[ats 0325E0]
+longest: 64
+wait: 67108864
+rates: 106
+address: false
+number: false
+
+[ats 0325F0]
+longest: 64
+wait: 1620
+rates: 106
+address: false
+number: false
+
+[ats 034501]
+longest: 64
+wait: 1620
+rates: 106
+address: true
+number: false
+
+[ats 034502]
+longest: 64
+wait: 1620
+rates: 106
+address: false
+number: true
+
+[ats 034503]
+longest: 64
+wait: 1620
+rates: 106
+address: true
+number: true
+
+[ats 03150F]
+longest: 64
+wait: 1620
+rates: card-212 card-424 card-848
+address: false
+number: false
+
+[ats 067577810280]
+longest: 64
+wait: 1048576
+rates: card-212 card-424 card-848 reader-212 reader-424 reader-848
+address: false
+number: true
+
+[atqb 000000]
+longest: 16
+wait: 4096
+rates: 106
+address: false
+number: false
+
+[atqb 008171]
+longest: 256
+wait: 524288
+rates: 106
+address: false
+number: true
+
+[atqb 808171]
+longest: 256
+wait: 524288
+rates: 
+address: false
+number: true
+
+[atqb 118151]
+longest: 256
+wait: 131072
+rates: card-212 reader-212
+address: false
+number: true
+
+[atqb 028150]
+longest: 256
+wait: 131072
+rates: reader-424
+address: false
+number: false
+
+[atqb 408150]
+longest: 256
+wait: 131072
+rates: card-848
+address: false
+number: false
+
+[atqb F78152]
+longest: 256
+wait: 131072
+rates: card-212 card-424 card-848 reader-212 reader-424 reader-848
+address: true
+number: false
+
+[atqb 338153]
+longest: 256
+wait: 131072
+rates: card-212 card-424 reader-212 reader-424
+address: true
+number: true
+
+[atqb 0F8152]
+longest: 256
+wait: 131072
+rates: reader-212 reader-424 reader-848
+address: true
+number: false
+
+[atqb 0001E1]
+longest: 16
+wait: 67108864
+rates: 106
+address: false
+number: true
+
+[atqb 0051F0]
+longest: 64
+wait: 9000
+rates: 106
+address: false
+number: false
+
+[atqb 0061F1]
+longest: 96
+wait: 9000
+rates: 106
+address: false
+number: true
+
+[atqb 007142]
+longest: 128
+wait: 65536
+rates: 106
+address: true
+number: false
+
+[atqb 00C142]
+longest: 4096
+wait: 65536
+rates: 106
+address: true
+number: false
+
+[atqb 00D142]
+longest: 0
+wait: 65536
+rates: 106
+address: true
+number: false
+
+[atqb 00F142]
+longest: 0
+wait: 65536
+rates: 106
+address: true
+number: false
