@@ -22,6 +22,8 @@ mod calendar;
 mod card;
 mod clock;
 mod crash;
+#[expect(dead_code, reason = "no job runs yet")]
+mod curve;
 mod display;
 mod feedback;
 #[expect(dead_code, reason = "nobody writes it yet")]

@@ -47,6 +47,8 @@ mod calendar;
 mod card;
 #[path = "../src/clock.rs"]
 mod clock;
+#[path = "../src/curve/mod.rs"]
+mod curve;
 #[path = "../src/display.rs"]
 mod display;
 #[path = "../src/feedback.rs"]
