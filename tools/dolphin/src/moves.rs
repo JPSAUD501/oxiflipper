@@ -82,10 +82,11 @@ const SCENES: [Scene; 18] = [
     scene("celebrates", 4_000, DAY, &[(0, Does::Celebrates)]),
 ];
 
-pub fn save(folder: &Path) -> io::Result<()> {
-    for scene in SCENES {
+/// Those with these names, or all of them.
+pub fn save(folder: &Path, names: &[&str]) -> io::Result<()> {
+    for scene in SCENES.iter().filter(|scene| names.is_empty() || names.contains(&scene.name)) {
         for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
-            let pictures = draw(&scene, turn);
+            let pictures = draw(scene, turn);
             film(&pictures, turn, &folder.join(format!("{}.{held}.png", scene.name)))?;
             let some: Vec<&Frame> = pictures.iter().step_by((LATER / APART) as usize).collect();
             sheet(&some, turn, &folder.join(format!("{}.{held}.sheet.png", scene.name)))?;
