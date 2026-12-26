@@ -888,8 +888,19 @@ impl Area for Ibutton {
         guests: &[],
     };
     const PARTS: u8 = 2;
-    const LEADS: &'static [(Lead, u8)] =
-        &[(Lead::Tag(TagReadTechnology::Ibutton), 0), (Lead::Operation(Operation::TagCopy), 1)];
+    const LEADS: &'static [(Lead, u8)] = &[
+        (Lead::Tag(TagReadTechnology::Ibutton), 0),
+        (Lead::Operation(Operation::TagCopy), 1),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1990).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1992).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1996).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1971).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Ds1420).name()), 0),
+        (Lead::Kind(Protocol::Dallas(Model::Generic).name()), 0),
+        (Lead::Kind(subject::DALLAS), 0),
+        (Lead::Kind(Protocol::Cyfral.name()), 0),
+        (Lead::Kind(Protocol::Metakom.name()), 0),
+    ];
     type Options = Options;
     type Work = Work;
     type Found = Found;

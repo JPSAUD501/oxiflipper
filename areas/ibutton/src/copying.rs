@@ -330,6 +330,6 @@ impl Door<Ibutton> for Copying {
             Some(End::OtherKind) => TagCopyResultEnd::OtherKind,
             Some(End::NoChange) => TagCopyResultEnd::NoChange,
         };
-        JobFound::TagCopy(TagCopyResult { end, had, blank, written: *written, total: *total })
+        JobFound::TagCopy(TagCopyResult { end, had, blank, written: *written, total: *total, is_locked: false })
     }
 }

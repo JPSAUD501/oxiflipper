@@ -117,9 +117,12 @@ pub(crate) fn rom_of(number: &[u8]) -> Option<Rom> {
     }
 }
 
-/// By the name of the kind, however it is written. "Dallas" is what a key says that it is by the first byte.
+/// What a key says that it is by the first byte.
+pub(crate) const DALLAS: &str = "Dallas";
+
+/// By the name of the kind, however it is written.
 pub(crate) fn kind_of(name: &str, number: &[u8]) -> Option<Protocol> {
-    if name.eq_ignore_ascii_case("Dallas") {
+    if name.eq_ignore_ascii_case(DALLAS) {
         return Some(Protocol::Dallas(Model::of_family(*number.first()?)));
     }
     Protocol::ALL.into_iter().find(|kind| name.eq_ignore_ascii_case(kind.name()))
