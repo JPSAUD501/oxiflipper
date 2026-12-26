@@ -1,0 +1,20 @@
+[package]
+name = "oxiflipper-cntdown-tim"
+description = "A countdown with an alarm at its end"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-timepiece.workspace = true
+
+[dev-dependencies]
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

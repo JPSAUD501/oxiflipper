@@ -1,0 +1,21 @@
+[package]
+name = "oxiflipper-fmf-to-sub"
+description = "Turns a song into a signal for a radio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-subghz = { path = "../../protocols/subghz" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

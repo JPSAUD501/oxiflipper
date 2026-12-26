@@ -1,0 +1,18 @@
+[package]
+name = "oxiflipper-subghz-playlist-creator"
+description = "Puts saved signals in a playlist"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+
+[dev-dependencies]
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

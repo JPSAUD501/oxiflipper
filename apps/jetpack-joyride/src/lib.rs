@@ -15,7 +15,9 @@ mod world;
 mod tests;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Signal, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Card, Change, Fault, Group, Language, Origin, Scene, Step, Trouble, With};
+use oxiflipper_kit::{
+    About, App, Both, Card, Change, Fault, Group, Language, OldFile, Origin, Scene, Step, Trouble, With,
+};
 
 use draw::{count, meters};
 use save::Save;
@@ -204,6 +206,8 @@ impl App for JetpackJoyride {
             authors: "timstrasser",
         },
     };
+
+    const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/jetpack.save", to: "jetpack.save" });
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SCORES, steps: &[] },

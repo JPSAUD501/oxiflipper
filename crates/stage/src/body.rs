@@ -26,9 +26,14 @@ pub struct Shaken {
     pub until: u32,
 }
 
+/// A device that does nothing, for a test that calls the inside of an app and not the app on a stage.
+pub struct Still;
+
 impl Default for Body {
     fn default() -> Self {
-        Self::new(Battery { percent: Some(80), is_charging: false }, (1..=251).collect())
+        // Each byte up to 250 once, and not in their order, so that a password on a picture looks like one.
+        let random = (1..=251_u32).map(|at| (97 * at % 251) as u8).collect();
+        Self::new(Battery { percent: Some(80), is_charging: false }, random)
     }
 }
 
@@ -135,4 +140,23 @@ impl Device for Hands<'_> {
     fn did(&mut self, deed: Deed) {
         self.body.deeds.push(deed);
     }
+}
+
+impl Device for Still {
+    fn light(&mut self, _glow: Option<Glow>) {}
+
+    fn blink(&mut self, _color: Rgb, _milliseconds: u16) {}
+
+    fn vibrate(&mut self, beats: &[u16]) -> usize {
+        beats.len().min(BEATS)
+    }
+
+    fn backlight(&mut self, _percent: Option<u8>) {}
+
+    fn random_bytes(&mut self, into: &mut [u8]) -> Result<(), NoRandom> {
+        into.fill(0);
+        Err(NoRandom)
+    }
+
+    fn did(&mut self, _deed: Deed) {}
 }

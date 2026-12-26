@@ -25,6 +25,7 @@ oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
 oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
+oxiflipper-cards = { path = "crates/cards" }
 oxiflipper-catalog = { path = "crates/catalog" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-console = { path = "crates/console" }
@@ -48,15 +49,22 @@ oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-rescue = { path = "crates/rescue" }
 oxiflipper-sandbox = { path = "crates/sandbox" }
+oxiflipper-scenery = { path = "crates/scenery" }
 oxiflipper-second-core = { path = "crates/second-core" }
 oxiflipper-services = { path = "crates/services" }
 oxiflipper-signal = { path = "crates/signal" }
+oxiflipper-sketch = { path = "crates/sketch" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
+oxiflipper-table = { path = "crates/table" }
+oxiflipper-timepiece = { path = "crates/timepiece" }
+oxiflipper-tones = { path = "crates/tones" }
+oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
 oxiflipper-usb = { path = "crates/usb" }
+oxiflipper-viewer = { path = "crates/viewer" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.
 embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
@@ -103,6 +111,13 @@ opt-level = "z"
 
 # It has milliseconds for each decision.
 [profile.release.package.oxiflipper-second-core]
+opt-level = "z"
+
+# Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.
+[profile.release.package.oxiflipper-flipbip]
+opt-level = "z"
+
+[profile.release.package.k256]
 opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.

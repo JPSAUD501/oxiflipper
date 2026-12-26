@@ -2,7 +2,7 @@
 
 //! Momentum's recorded answers, for the tests of our protocols. The files are in `recorded`, and are made by
 //! `tools/oracle`, whose README says what the fields of each one mean. Those of the external apps, in `recorded/apps`,
-//! are made by `tools/codes`.
+//! are made by `tools/codes`, but for an app without a license, whose recorder stays out of this repository.
 //!
 //! ```
 //! for case in oxiflipper_golden::open("infrared/decode").cases() {

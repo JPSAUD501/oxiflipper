@@ -41,21 +41,27 @@ device-lint = [
     "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",
     "--package=oxiflipper-sandbox",
+    "--package=oxiflipper-scenery",
     "--package=oxiflipper-script",
     "--package=oxiflipper-second-core",
     "--package=oxiflipper-services",
     "--package=oxiflipper-signal",
+    "--package=oxiflipper-sketch",
     "--package=oxiflipper-slix",
     "--package=oxiflipper-st25r3916",
     "--package=oxiflipper-st25tb",
     "--package=oxiflipper-storage",
     "--package=oxiflipper-subghz",
+    "--package=oxiflipper-timepiece",
+    "--package=oxiflipper-tones",
+    "--package=oxiflipper-tunes",
     "--package=oxiflipper-turns",
     "--package=oxiflipper-type4",
     "--package=oxiflipper-u2f",
     "--package=oxiflipper-ultralight",
     "--package=oxiflipper-update",
     "--package=oxiflipper-usb",
+    "--package=oxiflipper-viewer",
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"
@@ -70,4 +76,8 @@ apps = "run --quiet --package oxiflipper-pack --bin apps --"
 bundle = "run --quiet --package oxiflipper-bundle --"
 
 [target.thumbv7em-none-eabihf]
-rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
+rustflags = [
+    "-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x",
+    # SHA-512 in 0.9 kB of flash and not in 27. It takes 1.3 times as many instructions.
+    "--cfg", "sha2_backend=\"soft\"", "--cfg", "sha2_backend_soft=\"compact\"",
+]
