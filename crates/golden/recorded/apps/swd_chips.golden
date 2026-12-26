@@ -1,0 +1,489 @@
+# What SWD Probe finds on its pins and in the chip there, and its names.
+# Made by tools/codes/debug/record.py, from Momentum-Apps 85b0cdb.
+
+[find 0 1]
+pins: 1 0 1
+id: 2ba01477
+
+[find 0 2]
+pins: 1 0 2
+id: 2ba01477
+
+[find 0 3]
+pins: 1 0 3
+id: 2ba01477
+
+[find 0 4]
+pins: 1 0 4
+id: 2ba01477
+
+[find 0 5]
+pins: 1 0 5
+id: 2ba01477
+
+[find 0 6]
+pins: 1 0 6
+id: 2ba01477
+
+[find 0 7]
+pins: 1 0 7
+id: 2ba01477
+
+[find 1 0]
+pins: 1 1 0
+id: 2ba01477
+
+[find 1 2]
+pins: 1 1 2
+id: 2ba01477
+
+[find 1 3]
+pins: 1 1 3
+id: 2ba01477
+
+[find 1 4]
+pins: 1 1 4
+id: 2ba01477
+
+[find 1 5]
+pins: 1 1 5
+id: 2ba01477
+
+[find 1 6]
+pins: 1 1 6
+id: 2ba01477
+
+[find 1 7]
+pins: 1 1 7
+id: 2ba01477
+
+[find 2 0]
+pins: 1 2 0
+id: 2ba01477
+
+[find 2 1]
+pins: 1 2 1
+id: 2ba01477
+
+[find 2 3]
+pins: 1 2 3
+id: 2ba01477
+
+[find 2 4]
+pins: 1 2 4
+id: 2ba01477
+
+[find 2 5]
+pins: 1 2 5
+id: 2ba01477
+
+[find 2 6]
+pins: 1 2 6
+id: 2ba01477
+
+[find 2 7]
+pins: 1 2 7
+id: 2ba01477
+
+[find 3 0]
+pins: 1 3 0
+id: 2ba01477
+
+[find 3 1]
+pins: 1 3 1
+id: 2ba01477
+
+[find 3 2]
+pins: 1 3 2
+id: 2ba01477
+
+[find 3 4]
+pins: 1 3 4
+id: 2ba01477
+
+[find 3 5]
+pins: 1 3 5
+id: 2ba01477
+
+[find 3 6]
+pins: 1 3 6
+id: 2ba01477
+
+[find 3 7]
+pins: 1 3 7
+id: 2ba01477
+
+[find 4 0]
+pins: 1 4 0
+id: 2ba01477
+
+[find 4 1]
+pins: 1 4 1
+id: 2ba01477
+
+[find 4 2]
+pins: 1 4 2
+id: 2ba01477
+
+[find 4 3]
+pins: 1 4 3
+id: 2ba01477
+
+[find 4 5]
+pins: 1 4 5
+id: 2ba01477
+
+[find 4 6]
+pins: 1 4 6
+id: 2ba01477
+
+[find 4 7]
+pins: 1 4 7
+id: 2ba01477
+
+[find 5 0]
+pins: 1 5 0
+id: 2ba01477
+
+[find 5 1]
+pins: 1 5 1
+id: 2ba01477
+
+[find 5 2]
+pins: 1 5 2
+id: 2ba01477
+
+[find 5 3]
+pins: 1 5 3
+id: 2ba01477
+
+[find 5 4]
+pins: 1 5 4
+id: 2ba01477
+
+[find 5 6]
+pins: 1 5 6
+id: 2ba01477
+
+[find 5 7]
+pins: 1 5 7
+id: 2ba01477
+
+[find 6 0]
+pins: 1 6 0
+id: 2ba01477
+
+[find 6 1]
+pins: 1 6 1
+id: 2ba01477
+
+[find 6 2]
+pins: 1 6 2
+id: 2ba01477
+
+[find 6 3]
+pins: 1 6 3
+id: 2ba01477
+
+[find 6 4]
+pins: 1 6 4
+id: 2ba01477
+
+[find 6 5]
+pins: 1 6 5
+id: 2ba01477
+
+[find 6 7]
+pins: 1 6 7
+id: 2ba01477
+
+[find 7 0]
+pins: 1 7 0
+id: 2ba01477
+
+[find 7 1]
+pins: 1 7 1
+id: 2ba01477
+
+[find 7 2]
+pins: 1 7 2
+id: 2ba01477
+
+[find 7 3]
+pins: 1 7 3
+id: 2ba01477
+
+[find 7 4]
+pins: 1 7 4
+id: 2ba01477
+
+[find 7 5]
+pins: 1 7 5
+id: 2ba01477
+
+[find 7 6]
+pins: 1 7 6
+id: 2ba01477
+
+[inside]
+base: e00ff000
+part: e00ff000 1 STM32F40/41 | (ROM Table)
+part: e000e000 0 Cortex-M4 SCS | (System Control Space)
+part: e0001000 0 Cortex-M3 DWT | (Data Watchpoint and Trace)
+part: e0002000 0 Cortex-M3 FPB | (Flash Patch and Breakpoint)
+part: e0000000 0 Cortex-M3 ITM | (Instrumentation Trace Module)
+part: e0040000 0 Cortex-M4 TPIU | (Trace Port Interface Unit)
+part: e0041000 0 Cortex-M4 ETM | (Embedded Trace)
+
+[names]
+part: 23b 000 Cortex-M3 SCS | (System Control Space)
+part: 23b 001 Cortex-M3 ITM | (Instrumentation Trace Module)
+part: 23b 002 Cortex-M3 DWT | (Data Watchpoint and Trace)
+part: 23b 003 Cortex-M3 FPB | (Flash Patch and Breakpoint)
+part: 23b 008 Cortex-M0 SCS | (System Control Space)
+part: 23b 00a Cortex-M0 DWT | (Data Watchpoint and Trace)
+part: 23b 00b Cortex-M0 BPU | (Breakpoint Unit)
+part: 23b 00c Cortex-M4 SCS | (System Control Space)
+part: 23b 00d CoreSight ETM11 | (Embedded Trace)
+part: 23b 00e Cortex-M7 FPB | (Flash Patch and Breakpoint)
+part: 23b 193 SoC-600 TSGEN | (Timestamp Generator)
+part: 23b 470 Cortex-M1 ROM | (ROM Table)
+part: 23b 471 Cortex-M0 ROM | (ROM Table)
+part: 23b 490 Cortex-A15 GIC | (Generic Interrupt Controller)
+part: 23b 492 Cortex-R52 GICD | (Distributor)
+part: 23b 493 Cortex-R52 GICR | (Redistributor)
+part: 23b 4a1 Cortex-A53 ROM | (v8 Memory Map ROM Table)
+part: 23b 4a2 Cortex-A57 ROM | (ROM Table)
+part: 23b 4a3 Cortex-A53 ROM | (v7 Memory Map ROM Table)
+part: 23b 4a4 Cortex-A72 ROM | (ROM Table)
+part: 23b 4a9 Cortex-A9 ROM | (ROM Table)
+part: 23b 4aa Cortex-A35 ROM | (v8 Memory Map ROM Table)
+part: 23b 4af Cortex-A15 ROM | (ROM Table)
+part: 23b 4b5 Cortex-R5 ROM | (ROM Table)
+part: 23b 4b8 Cortex-R52 ROM | (ROM Table)
+part: 23b 4c0 Cortex-M0+ ROM | (ROM Table)
+part: 23b 4c3 Cortex-M3 ROM | (ROM Table)
+part: 23b 4c4 Cortex-M4 ROM | (ROM Table)
+part: 23b 4c7 Cortex-M7 PPB ROM | (Private Peripheral Bus ROM Table)
+part: 23b 4c8 Cortex-M7 ROM | (ROM Table)
+part: 23b 4e0 Cortex-A35 ROM | (v7 Memory Map ROM Table)
+part: 23b 4e4 Cortex-A76 ROM | (ROM Table)
+part: 23b 906 CoreSight CTI | (Cross Trigger)
+part: 23b 907 CoreSight ETB | (Trace Buffer)
+part: 23b 908 CoreSight CSTF | (Trace Funnel)
+part: 23b 909 CoreSight ATBR | (Advanced Trace Bus Replicator)
+part: 23b 910 CoreSight ETM9 | (Embedded Trace)
+part: 23b 912 CoreSight TPIU | (Trace Port Interface Unit)
+part: 23b 913 CoreSight ITM | (Instrumentation Trace Macrocell)
+part: 23b 914 CoreSight SWO | (Single Wire Output)
+part: 23b 917 CoreSight HTM | (AHB Trace Macrocell)
+part: 23b 920 CoreSight ETM11 | (Embedded Trace)
+part: 23b 921 Cortex-A8 ETM | (Embedded Trace)
+part: 23b 922 Cortex-A8 CTI | (Cross Trigger)
+part: 23b 923 Cortex-M3 TPIU | (Trace Port Interface Unit)
+part: 23b 924 Cortex-M3 ETM | (Embedded Trace)
+part: 23b 925 Cortex-M4 ETM | (Embedded Trace)
+part: 23b 930 Cortex-R4 ETM | (Embedded Trace)
+part: 23b 931 Cortex-R5 ETM | (Embedded Trace)
+part: 23b 932 CoreSight MTB-M0+ | (Micro Trace Buffer)
+part: 23b 941 CoreSight TPIU-Lite | (Trace Port Interface Unit)
+part: 23b 950 Cortex-A9 PTM | (Program Trace Macrocell)
+part: 23b 955 Cortex-A5 ETM | (Embedded Trace)
+part: 23b 95a Cortex-A72 ETM | (Embedded Trace)
+part: 23b 95b Cortex-A17 PTM | (Program Trace Macrocell)
+part: 23b 95d Cortex-A53 ETM | (Embedded Trace)
+part: 23b 95e Cortex-A57 ETM | (Embedded Trace)
+part: 23b 95f Cortex-A15 PTM | (Program Trace Macrocell)
+part: 23b 961 CoreSight TMC | (Trace Memory Controller)
+part: 23b 962 CoreSight STM | (System Trace Macrocell)
+part: 23b 975 Cortex-M7 ETM | (Embedded Trace)
+part: 23b 9a0 CoreSight PMU | (Performance Monitoring Unit)
+part: 23b 9a1 Cortex-M4 TPIU | (Trace Port Interface Unit)
+part: 23b 9a4 CoreSight GPR | (Granular Power Requester)
+part: 23b 9a5 Cortex-A5 PMU | (Performance Monitor Unit)
+part: 23b 9a7 Cortex-A7 PMU | (Performance Monitor Unit)
+part: 23b 9a8 Cortex-A53 CTI | (Cross Trigger)
+part: 23b 9a9 Cortex-M7 TPIU | (Trace Port Interface Unit)
+part: 23b 9ae Cortex-A17 PMU | (Performance Monitor Unit)
+part: 23b 9af Cortex-A15 PMU | (Performance Monitor Unit)
+part: 23b 9b6 Cortex-R52 PMU/CTI/ETM | (Performance Monitor Unit/Cross Trigger/ETM)
+part: 23b 9b7 Cortex-R7 PMU | (Performance Monitor Unit)
+part: 23b 9d3 Cortex-A53 PMU | (Performance Monitor Unit)
+part: 23b 9d7 Cortex-A57 PMU | (Performance Monitor Unit)
+part: 23b 9d8 Cortex-A72 PMU | (Performance Monitor Unit)
+part: 23b 9da Cortex-A35 PMU/CTI/ETM | (Performance Monitor Unit/Cross Trigger/ETM)
+part: 23b 9e2 SoC-600 APB-AP | (APB4 Memory Access Port)
+part: 23b 9e3 SoC-600 AHB-AP | (AHB5 Memory Access Port)
+part: 23b 9e4 SoC-600 AXI-AP | (AXI Memory Access Port)
+part: 23b 9e5 SoC-600 APv1 Adapter | (Access Port v1 Adapter)
+part: 23b 9e6 SoC-600 JTAG-AP | (JTAG Access Port)
+part: 23b 9e7 SoC-600 TPIU | (Trace Port Interface Unit)
+part: 23b 9e8 SoC-600 TMC ETR/ETS | (Embedded Trace Router/Streamer)
+part: 23b 9e9 SoC-600 TMC ETB | (Embedded Trace Buffer)
+part: 23b 9ea SoC-600 TMC ETF | (Embedded Trace FIFO)
+part: 23b 9eb SoC-600 ATB Funnel | (Trace Funnel)
+part: 23b 9ec SoC-600 ATB Replicator | (Trace Replicator)
+part: 23b 9ed SoC-600 CTI | (Cross Trigger)
+part: 23b 9ee SoC-600 CATU | (Address Translation Unit)
+part: 23b c05 Cortex-A5 Debug | (Debug Unit)
+part: 23b c07 Cortex-A7 Debug | (Debug Unit)
+part: 23b c08 Cortex-A8 Debug | (Debug Unit)
+part: 23b c09 Cortex-A9 Debug | (Debug Unit)
+part: 23b c0e Cortex-A17 Debug | (Debug Unit)
+part: 23b c0f Cortex-A15 Debug | (Debug Unit)
+part: 23b c14 Cortex-R4 Debug | (Debug Unit)
+part: 23b c15 Cortex-R5 Debug | (Debug Unit)
+part: 23b c17 Cortex-R7 Debug | (Debug Unit)
+part: 23b d03 Cortex-A53 Debug | (Debug Unit)
+part: 23b d04 Cortex-A35 Debug | (Debug Unit)
+part: 23b d07 Cortex-A57 Debug | (Debug Unit)
+part: 23b d08 Cortex-A72 Debug | (Debug Unit)
+part: 23b d0b Cortex-A76 Debug | (Debug Unit)
+part: 23b d0c Neoverse N1 | (Debug Unit)
+part: 23b d13 Cortex-R52 Debug | (Debug Unit)
+part: 23b d49 Neoverse N2 | (Debug Unit)
+part: 017 120 TI SDTI | (System Debug Trace Interface)
+part: 017 343 TI DAPCTL |
+part: 017 9af MSP432 ROM | (ROM Table)
+part: 01f cd0 Atmel CPU with DSU | (CPU)
+part: 041 1db XMC4500 ROM | (ROM Table)
+part: 041 1df XMC4700/4800 ROM | (ROM Table)
+part: 041 1ed XMC1000 ROM | (ROM Table)
+part: 065 000 SHARC+/Blackfin+ |
+part: 070 440 Qualcomm QDSS Component v1 | (Qualcomm Designed CoreSight Component v1)
+part: 0bf 100 Brahma-B53 Debug | (Debug Unit)
+part: 0bf 9d3 Brahma-B53 PMU | (Performance Monitor Unit)
+part: 0bf 4a1 Brahma-B53 ROM | (ROM Table)
+part: 0bf 721 Brahma-B53 ROM | (ROM Table)
+part: 1eb 181 Tegra 186 ROM | (ROM Table)
+part: 1eb 202 Denver ETM | (Denver Embedded Trace)
+part: 1eb 211 Tegra 210 ROM | (ROM Table)
+part: 1eb 302 Denver Debug | (Debug Unit)
+part: 1eb 402 Denver PMU | (Performance Monitor Unit)
+part: 020 410 STM32F10 (med) | (ROM Table)
+part: 020 411 STM32F2 | (ROM Table)
+part: 020 412 STM32F10 (low) | (ROM Table)
+part: 020 413 STM32F40/41 | (ROM Table)
+part: 020 414 STM32F10 (high) | (ROM Table)
+part: 020 415 STM32L47/48 | (ROM Table)
+part: 020 416 STM32L1xxx6/8/B | (ROM Table)
+part: 020 417 STM32L05/06 | (ROM Table)
+part: 020 418 STM32F105xx/107 | (ROM Table)
+part: 020 419 STM32F42/43 | (ROM Table)
+part: 020 420 STM32F10 (med) | (ROM Table)
+part: 020 421 STM32F446xx | (ROM Table)
+part: 020 422 STM32FF358/02/03 | (ROM Table)
+part: 020 423 STM32F401xB/C | (ROM Table)
+part: 020 425 STM32L031/41 | (ROM Table)
+part: 020 427 STM32L1xxxC | (ROM Table)
+part: 020 428 STM32F10 (high) | (ROM Table)
+part: 020 429 STM32L1xxx6A/8A/BA | (ROM Table)
+part: 020 430 STM32F10 (xl) | (ROM Table)
+part: 020 431 STM32F411xx | (ROM Table)
+part: 020 432 STM32F373/8 | (ROM Table)
+part: 020 433 STM32F401xD/E | (ROM Table)
+part: 020 434 STM32F469/79 | (ROM Table)
+part: 020 435 STM32L43/44 | (ROM Table)
+part: 020 436 STM32L1xxxD | (ROM Table)
+part: 020 437 STM32L1xxxE | (ROM Table)
+part: 020 438 STM32F303/34/28 | (ROM Table)
+part: 020 439 STM32F301/02/18	 | (ROM Table)
+part: 020 440 STM32F03/5 | (ROM Table)
+part: 020 441 STM32F412xx | (ROM Table)
+part: 020 442 STM32F03/9 | (ROM Table)
+part: 020 444 STM32F03xx4 | (ROM Table)
+part: 020 445 STM32F04/7 | (ROM Table)
+part: 020 446 STM32F302/03/98 | (ROM Table)
+part: 020 447 STM32L07/08 | (ROM Table)
+part: 020 448 STM32F070/1/2 | (ROM Table)
+part: 020 449 STM32F74/5 | (ROM Table)
+part: 020 450 STM32H74/5 | (ROM Table)
+part: 020 451 STM32F76/7 | (ROM Table)
+part: 020 452 STM32F72/3 | (ROM Table)
+part: 020 457 STM32L01/2 | (ROM Table)
+part: 020 458 STM32F410xx | (ROM Table)
+part: 020 460 STM32G07/8 | (ROM Table)
+part: 020 461 STM32L496/A6 | (ROM Table)
+part: 020 462 STM32L45/46 | (ROM Table)
+part: 020 463 STM32F413/23 | (ROM Table)
+part: 020 464 STM32L412/22 | (ROM Table)
+part: 020 466 STM32G03/04 | (ROM Table)
+part: 020 468 STM32G431/41 | (ROM Table)
+part: 020 469 STM32G47/48 | (ROM Table)
+part: 020 470 STM32L4R/S | (ROM Table)
+part: 020 471 STM32L4P5/Q5 | (ROM Table)
+part: 020 479 STM32G491xx | (ROM Table)
+part: 020 480 STM32H7A/B | (ROM Table)
+part: 020 495 STM32WB50/55 | (ROM Table)
+part: 020 497 STM32WLE5xx | (ROM Table)
+maker: 019 Xicor
+maker: 032 Panasonic
+maker: 04b Protocol Engines
+maker: 064 Crystal Semiconductor
+maker: 07d Media Vision
+maker: 096 Lanstar Semiconductor
+maker: 0af Rohm Company Ltd
+maker: 0c8 Tower Semiconductor
+maker: 0e1 Wintec Industries
+maker: 0fa Apacer Technology
+maker: 113 Telocity
+maker: 12c Tezzaron Semiconductor
+maker: 145 Ishoni Networks
+maker: 15e Tenx Technologies
+maker: 177 Realchip
+maker: 190 Agere Systems
+maker: 1a9 eMemory Technology
+maker: 1c2 Simtek
+maker: 1db Nazomi Communications
+maker: 1f4 Raqia Networks
+maker: 20d Patriot Scientific
+maker: 226 MediaTek
+maker: 23f Pericom
+maker: 258 ARC International
+maker: 271 Toshiba Corporation
+maker: 28a SCM Microsystems
+maker: 2a3 Tzero
+maker: 2bc Kian Tech LLC
+maker: 2d5 iVivity Inc
+maker: 2ee Haier (Beijing) IC Design Co
+maker: 307 Octasic
+maker: 320 Achronix Semiconductor
+maker: 339 Virident Systems
+maker: 352 Ability Industries Ltd
+maker: 36b TwinMOS
+maker: 384 ALi Corp (Abilis Systems)
+maker: 39d Greenliant Systems Ltd
+maker: 3b6 HiSilicon Technologies
+maker: 3cf Orca Systems
+maker: 3e8 KingboMars Technology Co Ltd
+maker: 401 3D PLUS
+maker: 41a Xi'an UniIC Semiconductors Co Ltd
+maker: 433 Memorysolution GmbH
+maker: 44c Shenzhen Pango Microsystems Co Ltd
+maker: 465 Dosilicon Co Ltd
+maker: 47e Starsway Technology Limited
+maker: 497 Uhnder Inc
+maker: 4b0 Shenzhen Larix Technology Co Ltd
+maker: 4c9 OM Nanotech Pvt. Ltd
+maker: 4e2 Hyundai Technology
+maker: 4fb Beijing Tongfang Microelectronics Co
+maker: 514 V-GEN
+maker: 52d PUSKILL
+maker: 546 Astera Labs Inc
+maker: 55f Seeker Technology Limited
+maker: 578 Exascend
+maker: 591 Xi'an Morebeck Semiconductor Tech Co
+maker: 5aa Monolithic Power Systems Inc
+maker: 5c3 Xiamen Pengpai Microelectronics Co Ltd
+maker: 5dc ASUS
+maker: 5f5 Beijing Welldisk Electronics Co Ltd
+maker: 60e EM Microelectronic-Marin SA
+maker: 627 ICMAX Technologies Co Limited
+maker: 640 Biostar Microtech International Corp
+maker: 659 e-peas
+maker: 672 Addlink
+maker: 68b Shenzhen Quanji Technology Co Ltd
+maker: 6a4 NEUCHIPS Corporation
+maker: 6bd ONiO As
+maker: 6d6 Hengchi Zhixin (Dongguan) Technology
+maker: 6ef Qorvo Inc

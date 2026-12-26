@@ -46,6 +46,10 @@ NOT_AS_UPSTREAM = {
     "SIRC20 0x1FFF 0x7F, held": ["SIRC20 0x1FFF 0x7F"] * 3,
 }
 
+HELD = 100
+"""For how many milliseconds a key is down that the trial cannot do without. The example looks at its keys between two
+pictures, and one that takes longer than a touch would hide it."""
+
 Pulses = list[int]
 """Lengths, which are negative while the pin is low or the light is off."""
 
@@ -199,7 +203,20 @@ class Signals(Trial):
             raise Stuck(f"the program stopped: {fault}")
 
     def touch(self, key: str) -> None:
-        self.ask(f"sendkey {'ret' if key == 'ok' else key} 30")
+        self.ask(f"sendkey {'ret' if key == 'ok' else key} {HELD if key in ('ok', 'right') else 30}")
+
+    def touch_until(self, is_so: Callable[[], bool], what: str, *keys: str) -> None:
+        """Goes on with keys that no trial wants."""
+        end = time.monotonic() + PATIENCE
+        while True:
+            for key in keys:
+                self.touch(key)
+            if is_so():
+                return
+            self.check()
+            if time.monotonic() > end:
+                raise Stuck(f"{what} did not come to an end")
+            time.sleep(0.02)
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
@@ -221,15 +238,8 @@ class Signals(Trial):
         before = self.report()
         self.trace_starts = self.trace.stat().st_size
         self.touch("ok")
-        time.sleep(0.05)
-        while True:
-            for key in ("up", "left", "down"):
-                self.touch(key)
-            now = self.report()
-            if now.done > before.done:
-                break
-            self.check()
-            time.sleep(0.05)
+        self.touch_until(lambda: self.report().done > before.done, "what OK began", "up", "left", "down")
+        now = self.report()
         self.tell_load(before, now)
         return now, now.said(before.said_length)
 
@@ -271,8 +281,7 @@ class Signals(Trial):
     def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
         before = self.report()
         self.give(part, "rx", ",".join(map(str, pulses)))
-        while self.look_at(part, "rx"):
-            self.touch("up")
+        self.touch_until(lambda: not self.look_at(part, "rx"), "the signal", "up")
         after = self.pass_time(millis)
         return after.heard(before.heard_length), after.said(before.said_length)
 
@@ -451,8 +460,8 @@ class Signals(Trial):
                 line += [-one, slot - one + gap]
             start = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
-            while (said := self.look_at("ibutton", "line")) == "busy":
-                self.touch("up")
+            self.touch_until(lambda: self.look_at("ibutton", "line") != "busy", "the reader", "up")
+            said = self.look_at("ibutton", "line")
             self.tell_load(start, self.pass_time(50))
             moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
             pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]

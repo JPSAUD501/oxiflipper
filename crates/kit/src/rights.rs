@@ -10,6 +10,7 @@ pub enum Right {
     AllFiles,
     /// Changes and deletes files that are not its own.
     Write,
+    /// Gives signals and power on the pins, and talks to the chips on them.
     Pins,
     /// Listens to a radio or to infrared. This never lets it send: each signal takes a key that the person presses.
     Radio,
@@ -17,6 +18,10 @@ pub enum Right {
     Card,
     /// Talks to the internet through a phone or a computer.
     Internet,
+    /// Is something else than a keyboard to a computer or a phone: a disk, a serial port, an accessory of its own.
+    Accessory,
+    /// Answers commands in the terminal while it is open.
+    Terminal,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -24,8 +29,17 @@ pub struct Rights(u16);
 
 impl Right {
     /// In the order in which a person reads them.
-    pub const ALL: [Self; 7] =
-        [Self::Keyboard, Self::AllFiles, Self::Write, Self::Pins, Self::Radio, Self::Card, Self::Internet];
+    pub const ALL: [Self; 9] = [
+        Self::Keyboard,
+        Self::AllFiles,
+        Self::Write,
+        Self::Pins,
+        Self::Radio,
+        Self::Card,
+        Self::Internet,
+        Self::Accessory,
+        Self::Terminal,
+    ];
 
     /// Packages have these numbers, so they never change.
     const fn bit(self) -> u16 {
@@ -37,6 +51,8 @@ impl Right {
             Self::Radio => 1 << 4,
             Self::Card => 1 << 5,
             Self::Internet => 1 << 6,
+            Self::Accessory => 1 << 7,
+            Self::Terminal => 1 << 8,
         }
     }
 }

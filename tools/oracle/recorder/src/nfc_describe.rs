@@ -19,9 +19,9 @@ struct Described {
 }
 
 #[derive(Deserialize, PartialEq)]
-struct Description {
-    plugin: String,
-    text: String,
+pub struct Description {
+    pub plugin: String,
+    pub text: String,
 }
 
 pub fn record(oracle: &mut Oracle, book: &mut Book) {
@@ -133,7 +133,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect()
 }
 
-fn describe(oracle: &mut Oracle, text: &str) -> Vec<Description> {
+pub fn describe(oracle: &mut Oracle, text: &str) -> Vec<Description> {
     let question = format!("nfc describe {}", quote(text.as_bytes()));
     oracle.ask(&question).map_or_else(|_| Vec::new(), |Described { described }| described)
 }
