@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Ciphers, hashes and encodings, to try and to learn. Each has its lesson, and what comes out can be saved, shown as a
-//! QR code, or go into the next one.
+//! QR code, read by a phone as an NFC tag, or go into the next one.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -15,6 +15,7 @@ mod method;
 mod parts;
 mod scenes;
 mod sha2;
+mod tag;
 mod words;
 mod work;
 
@@ -31,8 +32,8 @@ use oxiflipper_design::{
     Question, Row, Scroll, Touch, View, leap, step, within,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, Group as Kind, Language, License, Origin, Over, Scene, Trouble, With,
-    file_named,
+    About, Answer, App, Ask, Both, CardId, Change, Ending, Group as Kind, Language, License, News, Origin, Over, Part,
+    Refusal, Right, Rights, Role, Scene, Trouble, With, file_named,
 };
 use oxiflipper_qr::{LAST, Level, Mode};
 use parts::{end, parts};
@@ -92,6 +93,10 @@ enum Screen {
         job: Job,
         code: oxiflipper_qr::Code,
     },
+    /// The device is a tag with the result.
+    Tag {
+        job: Job,
+    },
     Saved {
         job: Job,
         name: Line,
@@ -141,6 +146,8 @@ enum Problem {
     NoText,
     Empty,
     CodeTooLong,
+    TagTooLong,
+    Tag(Refusal),
     Card(Trouble),
 }
 
@@ -167,10 +174,11 @@ enum Need {
 enum Use {
     Save,
     Code,
+    Tag,
     Next,
 }
 
-const USES: [Use; 3] = [Use::Save, Use::Code, Use::Next];
+const USES: [Use; 4] = [Use::Save, Use::Code, Use::Tag, Use::Next];
 
 impl Job {
     fn verb(self, words: &Words) -> &'static str {
@@ -401,7 +409,23 @@ impl FlipCrypt {
         self.open_screen(screen)
     }
 
-    fn use_result(&mut self, chosen: Use, job: Job, words: &Words) -> Change {
+    /// The device is a tag from now on, until the person goes back.
+    fn be_tag(&mut self, job: Job, with: &mut With<'_>) -> Change {
+        let Some(memory) = tag::Memory::new(self.made.as_str(), with.language) else {
+            return self.fail(Problem::TagTooLong, After::Options(job));
+        };
+        // The number of NXP comes first, and then any. A tag that looks new each time is read each time.
+        let random: [u8; 6] = core::array::from_fn(|_| with.random.below(256) as u8);
+        let [a, b, c, d, e, f] = random;
+        let begun = CardId::new(&[4, a, b, c, d, e, f]).ok_or(Refusal::NotPossible);
+        match begun.and_then(|id| with.hardware.nfc().be(Role::Ntag { id, memory: memory.as_slice() })) {
+            Ok(()) => self.open_screen(Screen::Tag { job }),
+            Err(refusal) => self.fail(Problem::Tag(refusal), After::Options(job)),
+        }
+    }
+
+    fn use_result(&mut self, chosen: Use, job: Job, with: &mut With<'_>) -> Change {
+        let words = WORDS.of(with.language);
         match chosen {
             Use::Save => {
                 self.asked = Asked::Name;
@@ -411,6 +435,7 @@ impl FlipCrypt {
                 Some(code) => self.open_screen(Screen::Code { job, code }),
                 None => self.fail(Problem::CodeTooLong, After::Options(job)),
             },
+            Use::Tag => self.be_tag(job, with),
             Use::Next if self.is_unsaved && !self.gives_back(job) => self.ask_whether(Then::Next(job)),
             Use::Next => self.go_on(job),
         }
@@ -509,6 +534,7 @@ fn show_problem(problem: Problem, title: &str, language: Language, show: &mut dy
     let body;
     let (heading, body) = match problem {
         Problem::Card(trouble) => return show(&View::new(title, Content::Message(trouble.message(language)))),
+        Problem::Tag(refusal) => return show(&View::new(title, Content::Message(refusal.message(language)))),
         Problem::Wrong(Wrong::KeyLetters) => (words.key_letters, words.key_letters_body),
         Problem::Wrong(Wrong::KeyLength(count)) => {
             body = numbered(words.key_length_body, count);
@@ -528,6 +554,10 @@ fn show_problem(problem: Problem, title: &str, language: Language, show: &mut dy
         Problem::NoText => (words.no_text, words.no_text_body),
         Problem::Empty => (words.empty, words.empty_body),
         Problem::CodeTooLong => (words.code_too_long, words.code_too_long_body),
+        Problem::TagTooLong => {
+            body = numbered(words.too_long_body, tag::ROOM);
+            (words.tag_too_long, body.as_str())
+        }
     };
     let message = Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None };
     show(&View::new(title, Content::Message(message)));
@@ -551,6 +581,9 @@ impl App for FlipCrypt {
             notice: include_str!("../NOTICE"),
         },
     };
+
+    /// To be a tag.
+    const RIGHTS: Rights = Rights::NONE.with(Right::Card);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
@@ -636,14 +669,20 @@ impl App for FlipCrypt {
                     show(match USES[at] {
                         Use::Save => Row::of(Action::press(words.save)),
                         Use::Code => Row::new(words.show_code, Action::press(words.show)),
+                        Use::Tag => Row::new(words.tag, Action::press(words.start).sends()),
                         Use::Next => Row::new(words.use_it, Action::press(words.use_action)),
                     });
                 };
                 let list = List { count: USES.len(), selected: *selected, row: &row, empty: None };
-                show(&View::new(job.method.name(language), Content::List(list)));
+                show(&View::new(Name(job.method.name(language)), Content::Menu(list)));
             }
             Screen::Code { job, code } => {
                 show(&View::new(job.method.name(language), Content::Drawing(&|canvas| draw(code, canvas))));
+            }
+            Screen::Tag { job } => {
+                let picture = Picture::Emitting(Icon::Card);
+                let message = Message { picture, heading: words.hold, body: words.hold_body, progress: None };
+                show(&View::new(job.method.name(language), Content::Message(message)));
             }
             Screen::Saved { name, .. } => {
                 let picture = Picture::Icon(Icon::Check);
@@ -733,7 +772,7 @@ impl App for FlipCrypt {
             Screen::Options { job, selected } => {
                 let (job, chosen) = (*job, USES.get(*selected).copied());
                 match chosen {
-                    Some(chosen) if is_ok => self.use_result(chosen, job, words),
+                    Some(chosen) if is_ok => self.use_result(chosen, job, with),
                     _ => {
                         *selected = step(*selected, USES.len(), touch);
                         Change::Moved
@@ -757,7 +796,7 @@ impl App for FlipCrypt {
                 *selected = step(*selected, 2, touch);
                 Change::Moved
             }
-            Screen::Code { .. } | Screen::Saved { .. } | Screen::Problem { .. } => Change::Stay,
+            Screen::Code { .. } | Screen::Tag { .. } | Screen::Saved { .. } | Screen::Problem { .. } => Change::Stay,
         }
     }
 
@@ -772,7 +811,8 @@ impl App for FlipCrypt {
             Screen::Setup { job, .. } => Self::method(job.method, job.way),
             Screen::Parts { job, .. } | Screen::Result { job, .. } => self.setup(*job),
             Screen::Options { job, .. } => Screen::Result { job: *job, scroll: Scroll::default() },
-            Screen::Code { job, .. } => Screen::Options { job: *job, selected: 1 },
+            Screen::Code { job, .. } => Screen::Options { job: *job, selected: Use::Code as usize },
+            Screen::Tag { job } => Screen::Options { job: *job, selected: Use::Tag as usize },
             Screen::Saved { job, .. } => Screen::Options { job: *job, selected: 0 },
             Screen::Problem { after, .. } => match *after {
                 After::Home => Screen::Home { selected: 0 },
@@ -782,6 +822,20 @@ impl App for FlipCrypt {
             Screen::Sure { then, .. } => self.keep(*then),
         };
         Some(Change::Returned)
+    }
+
+    fn news(&mut self, news: News<'_>, _with: &mut With<'_>) -> Change {
+        match (news, &self.screen) {
+            (News::Ended(Part::Nfc, Ending::Refused(refusal)), Screen::Tag { job }) => {
+                let job = *job;
+                self.fail(Problem::Tag(refusal), After::Options(job))
+            }
+            (News::Ended(Part::Nfc, _), Screen::Tag { job }) => {
+                self.screen = Screen::Options { job: *job, selected: Use::Tag as usize };
+                Change::Returned
+            }
+            _ => Change::Stay,
+        }
     }
 
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {

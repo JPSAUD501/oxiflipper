@@ -19,7 +19,7 @@ use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Touch, View, step,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With, name_of,
+    About, Answer, App, Ask, Both, Card, Change, Group, Language, License, Origin, Scene, Shipped, Step, With, name_of,
 };
 use oxiflipper_player::{Heard, Mark, time};
 
@@ -32,6 +32,12 @@ const ENDS: &[&str] = &[".wav"];
 /// Where Momentum's player keeps its sounds.
 const SOUNDS: &str = "/ext/wav_player";
 const CARD: &str = "/ext";
+/// The sounds that come with the app, and where it reads them. `tools/codes/wav_samples.py` made them.
+const SAMPLES: [Shipped; 2] = [
+    Shipped::new("Ding dong.wav", include_bytes!("../files/Ding dong.wav")),
+    Shipped::new("Bip bip.wav", include_bytes!("../files/Bip bip.wav")),
+];
+const OURS: &str = "/assets/";
 /// How often the picture goes on, in milliseconds.
 const PICTURE: u32 = 50;
 
@@ -49,6 +55,9 @@ pub struct WavPlayer {
 #[derive(Clone, Copy)]
 enum Screen {
     Home,
+    Samples {
+        selected: usize,
+    },
     Player,
     /// The answers are to play it again and to look for another.
     Over {
@@ -80,10 +89,11 @@ enum Home {
     GoOn,
     Sounds,
     Card,
+    Samples,
     Repeat,
 }
 
-const HOME: [Home; 4] = [Home::GoOn, Home::Sounds, Home::Card, Home::Repeat];
+const HOME: [Home; 5] = [Home::GoOn, Home::Sounds, Home::Card, Home::Samples, Home::Repeat];
 
 impl Song {
     fn open(file: &str, with: &mut With<'_>) -> Result<Self, Wrong> {
@@ -221,6 +231,16 @@ impl WavPlayer {
         Change::Ask(Ask::Browse { title, ends: ENDS, empty, top, at })
     }
 
+    fn touch_samples(&mut self, selected: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        match SAMPLES.get(selected) {
+            Some(sample) if is_ok => self.load(Line::from_format(format_args!("{OURS}{}", sample.name)).as_str(), with),
+            _ => {
+                self.screen = Screen::Samples { selected: step(selected, SAMPLES.len(), touch) };
+                Change::Moved
+            }
+        }
+    }
+
     fn touch_home(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let words = WORDS.of(with.language);
         let rows = self.rows();
@@ -228,6 +248,10 @@ impl WavPlayer {
             Some(Home::GoOn) if is_ok => self.again(with),
             Some(Home::Sounds) if is_ok => self.browse(SOUNDS, words),
             Some(Home::Card) if is_ok => self.browse(CARD, words),
+            Some(Home::Samples) if is_ok => {
+                self.screen = Screen::Samples { selected: 0 };
+                Change::Opened
+            }
             Some(Home::Repeat) if is_ok || matches!(touch, Touch::Press(Key::Left | Key::Right)) => {
                 self.settings.repeats = !self.settings.repeats;
                 Change::Moved
@@ -270,6 +294,7 @@ impl WavPlayer {
             }
             Home::Sounds => show(Row::new(words.sounds, Action::press(words.open)).icon(Icon::Sound)),
             Home::Card => show(Row::new(words.card, Action::press(words.open)).icon(Icon::SdCard)),
+            Home::Samples => show(Row::new(words.samples, Action::press(words.open)).icon(Icon::Play)),
             Home::Repeat => {
                 let detail = Detail::Switch(self.settings.repeats);
                 show(Row::new(words.repeat, Action::press(words.change)).icon(Icon::Turn).detail(detail));
@@ -278,6 +303,15 @@ impl WavPlayer {
         let list = List { count: rows.len(), selected: self.home, row: &row, empty: None };
         show(&View::new(words.title, Content::List(list)));
     }
+}
+
+fn show_samples(selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+    let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+        let name = Name(name_of(SAMPLES[at].name, ENDS[0]));
+        show(Row::new(name, Action::press(words.play)).icon(Icon::Sound));
+    };
+    let list = List { count: SAMPLES.len(), selected, row: &row, empty: None };
+    show(&View::new(words.samples, Content::List(list)));
 }
 
 impl App for WavPlayer {
@@ -297,6 +331,8 @@ impl App for WavPlayer {
             notice: include_str!("../NOTICE"),
         },
     };
+
+    const FILES: &'static [Shipped] = &SAMPLES;
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SONGS, steps: &[] },
@@ -322,6 +358,12 @@ impl App for WavPlayer {
             card: SONGS,
             steps: &[Step::Press(Key::Up), OK, Step::Press(Key::Down), OK, OK, Step::Wait(9_000)],
         },
+        Scene { name: "to try", card: Card::In(&[]), steps: TRY },
+        Scene {
+            name: "one of ours that plays",
+            card: Card::In(&[]),
+            steps: &[Step::Press(Key::Up), Step::Press(Key::Up), OK, OK, Step::Wait(200)],
+        },
         Scene { name: "a file that is not one", card: OTHER, steps: PLAY },
         Scene { name: "a file that is packed", card: PACKED, steps: PLAY },
         Scene { name: "a file with nothing in it", card: EMPTY, steps: PLAY },
@@ -345,6 +387,7 @@ impl App for WavPlayer {
         let name = self.song.as_ref().map_or("", |song| name_of(song.file.as_str(), ENDS[0]));
         match (self.screen, &self.song) {
             (Screen::Home, _) => self.show_home(words, show),
+            (Screen::Samples { selected }, _) => show_samples(selected, words, show),
             (Screen::Player, Some(song)) => {
                 let player = Player {
                     name,
@@ -383,10 +426,19 @@ impl App for WavPlayer {
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         match &mut self.screen {
             Screen::Home => self.touch_home(touch, is_ok, with),
+            Screen::Samples { selected } => {
+                let selected = *selected;
+                self.touch_samples(selected, touch, is_ok, with)
+            }
             Screen::Player => self.touch_player(touch, with),
             Screen::Over { selected: 0 } if is_ok => self.again(with),
             Screen::Over { .. } if is_ok => {
                 let file = self.song.as_ref().map_or("", |song| song.file.as_str());
+                if let Some(name) = file.strip_prefix(OURS) {
+                    let selected = SAMPLES.iter().position(|sample| sample.name == name).unwrap_or(0);
+                    self.screen = Screen::Samples { selected };
+                    return Change::Returned;
+                }
                 let top = if file.starts_with(SOUNDS) { SOUNDS } else { CARD };
                 self.browse(top, WORDS.of(with.language))
             }
@@ -461,6 +513,7 @@ impl App for WavPlayer {
 }
 
 const OK: Step = Step::Press(Key::Ok);
+const TRY: &[Step] = &[Step::Press(Key::Up), Step::Press(Key::Up), OK];
 const PLAY: &[Step] = &[OK, OK, Step::Wait(400)];
 
 const SONGS: Card =

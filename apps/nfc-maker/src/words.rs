@@ -39,6 +39,9 @@ pub struct Words {
     pub too_much_body: [&'static str; 2],
     pub too_much_for_all: &'static str,
     pub too_much_for_all_body: &'static str,
+    pub other_number: &'static str,
+    /// Before the tag, and before how its number begins.
+    pub other_number_body: [&'static str; 2],
 }
 
 impl Words {
@@ -110,6 +113,8 @@ pub const WORDS: Both<Words> = Both {
         too_much_body: [" has ", " bytes, not "],
         too_much_for_all: "Too much for a tag",
         too_much_for_all_body: "Make the text shorter",
+        other_number: "Another tag's UID",
+        other_number_body: ["That of a ", " can begin with "],
     },
     portuguese: Words {
         title: "Criador NFC",
@@ -168,5 +173,7 @@ pub const WORDS: Both<Words> = Both {
         too_much_body: [" tem ", " bytes, e não "],
         too_much_for_all: "Não cabe em uma tag",
         too_much_for_all_body: "Deixe o texto mais curto",
+        other_number: "UID de outra tag",
+        other_number_body: ["O de um ", " pode começar com "],
     },
 };

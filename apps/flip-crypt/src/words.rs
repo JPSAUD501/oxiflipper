@@ -37,6 +37,11 @@ pub struct Words {
     pub name: &'static str,
     pub show_code: &'static str,
     pub show: &'static str,
+    pub tag: &'static str,
+    pub start: &'static str,
+    /// While the device is a tag.
+    pub hold: &'static str,
+    pub hold_body: &'static str,
     pub use_it: &'static str,
     pub use_action: &'static str,
     pub saved: &'static str,
@@ -69,6 +74,7 @@ pub struct Words {
     pub empty_body: &'static str,
     pub code_too_long: &'static str,
     pub code_too_long_body: &'static str,
+    pub tag_too_long: &'static str,
 }
 
 impl Words {
@@ -178,6 +184,10 @@ pub const WORDS: Both<Words> = Both {
         name: "Name",
         show_code: "QR code",
         show: "Show",
+        tag: "NFC tag",
+        start: "Start",
+        hold: "Hold a phone to it",
+        hold_body: "The phone reads the result as a tag",
         use_it: "Go on with it",
         use_action: "Use",
         saved: "Saved",
@@ -211,6 +221,7 @@ pub const WORDS: Both<Words> = Both {
         empty_body: "Choose another one",
         code_too_long: "Too long for a QR code",
         code_too_long_body: "The display has no room for it",
+        tag_too_long: "Too long for a tag",
     },
     portuguese: Words {
         title: "FlipCrypt",
@@ -245,6 +256,10 @@ pub const WORDS: Both<Words> = Both {
         name: "Nome",
         show_code: "QR code",
         show: "Mostrar",
+        tag: "Tag NFC",
+        start: "Iniciar",
+        hold: "Encoste um celular",
+        hold_body: "Ele lê o resultado como uma tag",
         use_it: "Seguir com ele",
         use_action: "Usar",
         saved: "Salvo",
@@ -278,5 +293,6 @@ pub const WORDS: Both<Words> = Both {
         empty_body: "Escolha outro",
         code_too_long: "Longo demais para um QR code",
         code_too_long_body: "Ele não cabe na tela",
+        tag_too_long: "Longo demais para uma tag",
     },
 };
