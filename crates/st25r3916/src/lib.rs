@@ -65,9 +65,6 @@ pub enum Fault {
     Stuck,
 }
 
-/// The top five bits of [`Register::Identity`]. The others are the revision.
-const IDENTITY: u8 = 0b00101;
-
 /// When the supply is below this, the regulators have to know that it is not the 5 V one. It is 3.6 V, in steps of
 /// 23.4 mV.
 const LOW_SUPPLY: u8 = 154;
@@ -75,6 +72,9 @@ const LOW_SUPPLY: u8 = 154;
 /// The longest that the chip takes for a measurement. The data sheet says 5 ms.
 const MEASURED_WITHIN: Cycles = Cycles::millis(100);
 const STARTS_WITHIN: Cycles = Cycles::millis(10);
+
+/// How often whoever waits for a reader looks whether the chip is still there. One that is gone or broken pulls no line.
+const LOOK: Cycles = Cycles::millis(1000);
 
 /// How often the line can be high with nothing to tell, before it is not the chip that holds it.
 const RIDDLES: usize = 8;
@@ -104,7 +104,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     }
 
     /// Waits for one of the interrupts that pull the line. Nothing is when the other moment came first.
-    async fn next(&mut self, until: Option<Moment>) -> Result<Option<(Interrupts, Moment)>, Fault> {
+    async fn next(&mut self, until: Moment) -> Result<Option<(Interrupts, Moment)>, Fault> {
         for _ in 0..RIDDLES {
             let Some(at) = self.line.rise(until).await else { return Ok(None) };
             let happened = self.bus.interrupts()?;
@@ -115,6 +115,16 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         Err(Fault::Stuck)
     }
 
+    /// The same for whoever waits for a reader, which may never come. Nothing is when the chip is there and had nothing to
+    /// tell for a while.
+    async fn attend(&mut self) -> Result<Option<(Interrupts, Moment)>, Fault> {
+        let happened = self.next(self.line.now().plus(LOOK)).await?;
+        if happened.is_none() {
+            self.bus.identify()?;
+        }
+        Ok(happened)
+    }
+
     /// Starts the oscillator and whatever else is asked for.
     async fn turn_on(&mut self, parts: u8) -> Result<(), Fault> {
         self.bus.listen_for(Interrupts::OSCILLATOR)?;
@@ -123,7 +133,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         // only once.
         if !self.is_running()? {
             let until = self.line.now().plus(STARTS_WITHIN);
-            self.next(Some(until)).await?;
+            self.next(until).await?;
             if !self.is_running()? {
                 return Err(Fault::Oscillator);
             }
@@ -143,7 +153,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     async fn measure(&mut self, command: Command) -> Result<(), Fault> {
         self.bus.command(command)?;
         let until = self.line.now().plus(MEASURED_WITHIN);
-        self.next(Some(until)).await?.map(drop).ok_or(Fault::Stuck)
+        self.next(until).await?.map(drop).ok_or(Fault::Stuck)
     }
 }
 
@@ -152,10 +162,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
 pub fn rest(spi: impl SpiDevice) -> Result<(), Fault> {
     let mut bus = Bus::new(spi);
     bus.rest()?;
-    let [identity] = bus.read(Register::Identity)?;
-    if identity >> 3 != IDENTITY {
-        return Err(Fault::WrongChip);
-    }
+    bus.identify()?;
     let [operation] = bus.read(Register::Operation)?;
     if operation == 0 { Ok(()) } else { Err(Fault::Stuck) }
 }
@@ -166,11 +173,12 @@ struct Job<'a, S: SpiDevice, L: Line>(&'a mut Radio<S, L>);
 impl<S: SpiDevice, L: Line> Job<'_, S, L> {
     /// What every job begins with. One that was dropped in here leaves it to the next.
     async fn prepare(&mut self) -> Result<(), Fault> {
-        if !self.0.is_set_up {
-            self.set_up().await?;
-            self.0.bus.rest()?;
-            self.0.is_set_up = true;
+        if self.0.is_set_up {
+            return self.0.bus.identify();
         }
+        self.set_up().await?;
+        self.0.bus.rest()?;
+        self.0.is_set_up = true;
         Ok(())
     }
 
@@ -182,10 +190,7 @@ impl<S: SpiDevice, L: Line> Job<'_, S, L> {
         // No clock for the processor, which has its own. The pins of the chip are strong, because the wires are fast.
         const STRONG: u8 = 0x04;
         radio.bus.write(Register::Pins, &[0x07, STRONG])?;
-        let [identity] = radio.bus.read(Register::Identity)?;
-        if identity >> 3 != IDENTITY {
-            return Err(Fault::WrongChip);
-        }
+        radio.bus.identify()?;
         settings::prepare(&mut radio.bus)?;
         radio.bus.interrupts()?;
 

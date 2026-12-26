@@ -346,6 +346,8 @@ impl<B: Board> Receiving<B, Packets> {
 
     /// Whether a packet came. It goes to the start of `buffer`, and the chip listens again before this returns. One whose
     /// checksum is wrong is passed over. One look each millisecond is enough.
+    ///
+    /// Nothing means that the chip does listen, so whoever goes on asking does not wait for one that never will.
     pub fn look(&mut self, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Option<Received>, Trouble> {
         let held = &mut self.held;
         match held.chip.state()? {
@@ -356,11 +358,15 @@ impl<B: Board> Receiving<B, Packets> {
                 held.chip.order(Strobe::FlushReceived)?;
                 held.confirm(State::Idle)?;
                 held.chip.order(Strobe::Receive)?;
+                if received.is_none() {
+                    held.chip.reach_listening()?;
+                }
                 Ok(received)
             }
             // It calibrated after the last packet, and without a frequency it hears nothing more.
             Some(State::Receiving) if !held.chip.holds()? => Err(Trouble::NoLock),
-            _ => Ok(None),
+            Some(State::Receiving) => Ok(None),
+            _ => held.chip.reach_listening().map(|()| None),
         }
     }
 }

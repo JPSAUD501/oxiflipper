@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Runs firmware/examples/nfc_radio_test.rs in the emulator, and is the cards and the readers around its ST25R3916.
+"""Runs firmware/examples/nfc_radio_test.rs in the emulator, is the cards and the readers around its ST25R3916, and breaks
+it.
 
     cargo firmware --example nfc_radio_test
     nfc.py target/thumbv7em-none-eabihf/release/examples/nfc_radio_test EMULATOR
@@ -64,12 +65,28 @@ SAID_A = [
     f"a 7 52 > {bits(bytes([0x04, 0x00]))} @1172 itself",
 ]
 READER_F = ["field on", "wait 6000", f"f {frame('f', WHO_F)}", f"f {frame('f', LETTER)}", "field off"]
-READER_V = ["field on", "wait 6000", f"v {frame('v', WHO_V)}", f"v256 {frame('v', WHO_V)}", "field off"]
+READER_V = ["field on", "wait 6000", *[f"v {frame('v', WHO_V)}"] * 3, *[f"v256 {frame('v', WHO_V)}"] * 3, "field off"]
+"""It asks more than once. The example hears of each pause in an interrupt, and while the clock of the tasks is being set
+that one waits for up to 5 microseconds: then an answer is late, or a question is lost. The wires of the firmware capture
+the pauses instead, and are not here."""
+READERS = {"a": ("type A", READER_A), "f": ("FeliCa", READER_F), "v": ("ISO15693", READER_V)}
+LATE = 32 + 68
+"""In cycles, what a reader of ISO15693 takes, and those 5 microseconds."""
+DROPS = 60
+"""How many cards the example drops, each a little later than the one before."""
 
 
-def times(trial: Trial, state: str) -> int:
-    """How often the chip was in it."""
-    return sum(line.endswith(f" {state}") for line in trial.look_at("nfc", "states").splitlines())
+
+Known = Iterator[tuple[str, object, object] | None]
+
+
+def states(trial: Trial) -> list[str]:
+    """What the chip did."""
+    return [line.split()[1] for line in trial.look_at("nfc", "states").splitlines()]
+
+
+def is_now(trial: Trial, wanted: str) -> bool:
+    return states(trial)[-1:] == [wanted]
 
 
 def said(trial: Trial) -> list[str]:
@@ -79,23 +96,48 @@ def said(trial: Trial) -> list[str]:
     return [line.split(" ", 2)[2] for line in lines]
 
 
-def others(trial: Trial) -> Iterator[tuple[str, object, object] | None]:
-    while not times(trial, "ready"):
+def others(trial: Trial) -> Known:
+    while not trial.found("it is there, and is ready"):
         yield
     trial.give("nfc", "cards", "\n".join(CARDS))
-    yield "fields that came on before OK", times(trial, "field"), 0
+    yield "fields that came on before OK", states(trial).count("field"), 0
     trial.press()
-    while not times(trial, "waits"):
+    while not trial.found("a long question to it, and a long answer"):
         yield
     yield "questions that the cards heard", len(said(trial)), 8
 
+    while not trial.found("no field is there"):
+        yield
+    trial.give("nfc", "asks", "field on\nwait 200000\nfield off")
+    while not trial.found("and goes"):
+        yield
+    trial.give("nfc", "fault", "absent")
+    while not trial.found("and for the next job"):
+        yield
+    trial.give("nfc", "fault", "none")
+
+    trial.give("nfc", "states", "none")
+    trial.press()
+    while not is_now(trial, "waits"):
+        yield
+    # Longer than all the cards that are dropped, after the first time that the field goes.
+    trial.give("nfc", "asks", "\n".join((READER_A + READER_F + READER_V) * 200))
+    while not trial.found("many cards are dropped"):
+        yield
+    yield "and the chip rests", states(trial)[-1], "rest"
+    trial.give("nfc", "asks", "field off")
+    while trial.look_at("nfc", "asks"):
+        yield
+    yield "the reader asked them", len(said(trial)) > DROPS / 2, True
+    trial.give("nfc", "states", "none")
+    trial.press()
+
     # A reader for each kind of card that the chip can be. It comes when the chip waits for one.
-    for turn, (kind, asks) in enumerate({"a": READER_A, "f": READER_F, "v": READER_V}.items(), start=1):
-        # After each one it waits once more, until the example looks.
-        while times(trial, "waits") < 2 * turn - 1:
+    for kind, (name, asks) in READERS.items():
+        while not is_now(trial, "waits"):
             yield
         trial.give("nfc", "asks", "\n".join(asks))
-        while trial.look_at("nfc", "asks"):
+        while not trial.found(f"choices as a card of {name}"):
             yield
         lines = said(trial)
         if kind == "a":
@@ -111,13 +153,24 @@ def others(trial: Trial) -> Iterator[tuple[str, object, object] | None]:
             yield "in which slot", chosen.split(" @")[1], "32768 itself"
             yield "and then", answered.split(" @")[0], f"f {frame('f', LETTER)} > {frame('f', REPLY)}"
         else:
-            for got in lines:
-                line, moment = got.split(" @")
-                yield "what ISO15693's reader heard", line, CARDS[-1]
-                late = int(moment) - 4352
-                yield "how late, where a reader takes 32 cycles", late if abs(late) > 32 else 0, 0
+            answers = [line.split(" @") for line in lines if not line.endswith("> -")]
+            yield "ISO15693's reader heard an answer to each kind of question", all(
+                any(not line.endswith("> -") for line in kind) for kind in (lines[:3], lines[3:])
+            ), True
+            yield "and nothing else", {line for line, _ in answers}, {CARDS[-1]}
+            late = [int(moment) - 4352 for _, moment in answers]
+            yield "how many cycles late, when it is too many", [cycles for cycles in late if abs(cycles) > LATE], []
 
+    while not is_now(trial, "waits"):
+        yield
+    trial.give("nfc", "fault", "absent")
+    while not trial.found("a chip that is gone while it is a card"):
+        yield
+    # Twice for each reader, to set the chip up and when the field came, and once for the last wait. A chip that waits for a
+    # reader all day has nothing else on.
+    yield "how often the oscillator started", states(trial).count("starts"), 2 * len(READERS) + 1
     yield "what the data sheet forbids", trial.look_at("nfc", "misuse"), ""
+    trial.press()
 
 
 if __name__ == "__main__":

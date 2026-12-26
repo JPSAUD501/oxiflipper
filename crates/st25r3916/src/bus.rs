@@ -15,6 +15,9 @@ const TO_MEMORY_F: u8 = 0xA8;
 const TO_SECOND_SPACE: u8 = 0xFB;
 const TO_TEST_REGISTERS: u8 = 0xFC;
 
+/// The top five bits of [`Register::Identity`]. The others are the revision.
+const IDENTITY: u8 = 0b00101;
+
 pub(crate) struct Bus<S>(S);
 
 /// What waits in the FIFO to be read.
@@ -49,13 +52,24 @@ impl<S: SpiDevice> Bus<S> {
         Ok(values)
     }
 
+    /// Whether the chip is there. It says so in any state.
+    pub fn identify(&mut self) -> Result<(), Fault> {
+        let [identity] = self.read(Register::Identity)?;
+        if identity >> 3 == IDENTITY { Ok(()) } else { Err(Fault::WrongChip) }
+    }
+
     pub fn command(&mut self, command: Command) -> Result<(), Fault> {
         self.0.write(&[command as u8]).map_err(|_| Fault::Bus)
     }
 
     /// What happened since the last time. The chip forgets it, and lets the line go.
     pub fn interrupts(&mut self) -> Result<Interrupts, Fault> {
-        Ok(Interrupts(u32::from_le_bytes(self.read(Register::Interrupts)?)))
+        let happened = u32::from_le_bytes(self.read(Register::Interrupts)?);
+        // All of them at once is what a line says that nobody drives.
+        if happened == u32::MAX {
+            self.identify()?;
+        }
+        Ok(Interrupts(happened))
     }
 
     /// Only these pull the line. The others are still told together with one that does.

@@ -115,6 +115,9 @@ class Cards(Trial):
             before, after = self.press("right")
             left, ended = (after.words[word] - before.words[word] for word in ("left", "ended"))
             self.compare(f"it is read after {left} readings that were left halfway and {ended} whole", after.file, wanted)
+            forbidden = self.look_at("nfc", "misuse")
+            self.tell("the data sheet forbids none of it", not forbidden, forbidden)
+            self.give("nfc", "misuse", "none")
 
 
 def made(kind: str, uid: bytes) -> tuple[str, str]:

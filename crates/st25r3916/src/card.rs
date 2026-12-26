@@ -119,9 +119,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
             self.bus.write(Register::MaskReceiveTimer, &[MASK, 0, 0, timers::LONG_MASK])?;
             self.bus.listen_for(Interrupts::FIELD_ON)?;
             self.bus.write(Register::Operation, &[operation::DETECTOR])?;
-            if self.display()? & display::OTHER_FIELD == 0 {
-                self.next(None).await?;
-            }
+            while self.display()? & display::OTHER_FIELD == 0 && self.attend().await?.is_none() {}
             self.turn_on(operation::RECEIVER | operation::DETECTOR).await?;
             self.bus.write(Register::MaskReceiveTimer, &[MASK, 0, 0, 0])?;
             if self.display()? & display::OTHER_FIELD != 0 {
@@ -148,7 +146,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
 
         let mut since = Interrupts::NONE;
         loop {
-            let Some((happened, at)) = self.next(None).await? else { continue };
+            let Some((happened, at)) = self.attend().await? else { continue };
             if happened.has(Interrupts::FIELD_OFF) {
                 return Ok(());
             }
@@ -262,7 +260,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         let until = self.line.now().plus(LONGEST);
         loop {
             // The reader asks again when it did not hear this one.
-            let Some((happened, _)) = self.next(Some(until)).await? else { return Ok(true) };
+            let Some((happened, _)) = self.next(until).await? else { return Ok(true) };
             if happened.has(Interrupts::FIELD_OFF) {
                 return Ok(false);
             }
@@ -279,7 +277,11 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         let mut is_fast = true;
         while self.display()? & display::OTHER_FIELD != 0 {
             let mut open = Open::new(&mut self.bus, &mut self.line, wires)?;
-            let Some(end) = open.hear(&mut self.frame).await else { continue };
+            let Some(end) = open.hear(&mut self.frame).await else {
+                drop(open);
+                self.bus.identify()?;
+                continue;
+            };
             // The reader says how fast it wants the answer. When it only asks on, that is as it was.
             if let [flags, ..] = self.frame.bytes() {
                 is_fast = flags & 0x02 != 0;

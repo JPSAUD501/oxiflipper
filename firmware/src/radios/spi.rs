@@ -6,7 +6,7 @@
 
 use core::{convert::Infallible, marker::PhantomData};
 
-use cortex_m::asm;
+use cortex_m::peripheral::DWT;
 use embassy_stm32::{
     Peri,
     gpio::{AfType, Flex, Output, Pull},
@@ -61,9 +61,8 @@ impl<'b> Wires<'b> {
         reset(&mut self.spi);
         // SAFETY: both have the same settings, and each call of a bus ends what it began, so none finds the other at work.
         let spi = unsafe { self.spi.clone_unchecked() };
-        let inside = Bus::shared(spi, self.clock, self.output, Flex::new(self.input), Pull::None);
-        // With nobody on it, it is high, which a CC1101 that is ready never has.
-        let outside = Bus::shared(self.spi, clock, output, Flex::new(input), Pull::Up);
+        let inside = Bus::shared(spi, self.clock, self.output, Flex::new(self.input));
+        let outside = Bus::shared(self.spi, clock, output, Flex::new(input));
         (inside, outside)
     }
 }
@@ -74,10 +73,14 @@ pub struct HeaderWires<'b> {
     pub input: Peri<'b, PA6>,
 }
 
+/// Without it the line from the chip goes anywhere when no chip answers, and a missing CC1101 could look ready.
+const PULL: Pull = Pull::Up;
+
 fn config(mode: spi::Mode, frequency: Hertz) -> spi::Config {
     let mut config = spi::Config::default();
     config.mode = mode;
     config.frequency = frequency;
+    config.input_pull = PULL;
     config
 }
 
@@ -86,7 +89,7 @@ pub struct Bus<'b> {
     spi: Spi<'b, Blocking, Master>,
     /// When another one shares SPI1. Two pins that lead into it at once would be mixed, so this one does only while its
     /// chip is talked to.
-    input: Option<(Flex<'b>, Pull)>,
+    input: Option<Flex<'b>>,
 }
 
 impl<'b> Bus<'b> {
@@ -95,20 +98,19 @@ impl<'b> Bus<'b> {
         clock: Peri<'b, impl SckPin<SPI1>>,
         output: Peri<'b, impl MosiPin<SPI1>>,
         mut input: Flex<'b>,
-        pull: Pull,
     ) -> Self {
-        input.set_as_input(pull);
+        input.set_as_input(PULL);
         let spi = Spi::new_blocking_txonly(spi, clock, output, config(spi::MODE_0, SUBGHZ));
-        Self { spi, input: Some((input, pull)) }
+        Self { spi, input: Some(input) }
     }
 
     fn joined<T>(&mut self, job: impl FnOnce(&mut Spi<'b, Blocking, Master>) -> T) -> T {
         /// The same for both pins.
         const SPI_1: u8 = 5;
-        let Some((input, pull)) = &mut self.input else { return job(&mut self.spi) };
-        input.set_as_af_unchecked(SPI_1, AfType::input(*pull));
+        let Some(input) = &mut self.input else { return job(&mut self.spi) };
+        input.set_as_af_unchecked(SPI_1, AfType::input(PULL));
         let done = job(&mut self.spi);
-        input.set_as_input(*pull);
+        input.set_as_input(PULL);
         done
     }
 }
@@ -197,13 +199,17 @@ impl InputPin for Ready {
     }
 }
 
+/// By the cycle counter. The loop of `asm::delay` takes two or three times as long as it is asked to, and a driver that waits
+/// for a chip that is gone would keep all others waiting for that.
 pub struct Pause;
 
 impl DelayNs for Pause {
     fn delay_ns(&mut self, time: u32) {
         /// Of the core, in a microsecond.
         const BEATS: u64 = 64;
-        asm::delay((u64::from(time) * BEATS).div_ceil(1_000) as u32);
+        let start = DWT::cycle_count();
+        let beats = (u64::from(time) * BEATS).div_ceil(1_000) as u32;
+        while DWT::cycle_count().wrapping_sub(start) < beats {}
     }
 }
 
