@@ -28,7 +28,7 @@ const NOT_THERE: Both = Both("This radio cannot reach it", "Este rádio não alc
 const FREQUENCIES: Both = Both("Frequencies", "Frequências");
 const COUNTRY: Both = Both("Country", "País");
 const BANDS: Both = Both("Bands, in MHz", "Faixas, em MHz");
-const ALLOW_MORE: Both = Both("Allow, in MHz:", "Liberar, em MHz:");
+const ALLOW_MORE: Both = Both("Allow, in MHz:", "Liberar MHz:");
 const WAIT: Both = Both("Wait", "Espere");
 const NOT_SET: Both = Both("Not set", "Nenhum");
 /// What the switches are called where the name of one has to fit beside its value, also in portrait.
@@ -151,12 +151,12 @@ fn country(region: &Region) -> Option<Text<4>> {
     str::from_utf8(&region.country).ok().map(Text::of)
 }
 
-/// "433.05 to 434.79", and "up to 12 dBm, 10%".
+/// "433.05 to 434.79", and "12 dBm, 10%".
 fn between(band: &Band, sight: &Sight<'_, Options>) -> (Text<32>, Text<32>) {
     let number = |hertz: u32| Text::<12>::of(long(hertz).as_str().trim_end_matches('0').trim_end_matches('.'));
     let (from, to) = (number(band.from), number(band.to));
     let name = format_args!("{} {} {}", from.as_str(), sight.say(Both("to", "a")), to.as_str());
-    let most = format_args!("{} {} dBm, {}%", sight.say(Both("up to", "até")), band.power, band.duty);
+    let most = format_args!("{} dBm, {}%", band.power, band.duty);
     (Text::from_format(name), Text::from_format(most))
 }
 
@@ -663,7 +663,7 @@ impl Subghz {
         facts[0] = Fact::new(sight.say(COUNTRY), country.as_str());
         let mut count = 1;
         for (at, (name, most)) in bands.iter().enumerate().filter_map(|(at, band)| Some((at, band.as_ref()?))) {
-            facts[count] = Fact::new(name.as_str(), most.as_str());
+            facts[count] = Fact::new(most.as_str(), name.as_str());
             count += 1;
             if waits[at] > 0 {
                 facts[count] = Fact::new(sight.say(WAIT), minutes[at].as_str());

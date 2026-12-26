@@ -31,7 +31,6 @@ const AS_USUAL: Both = Both("As usual", "Normal");
 const HOW_IT_MOVES: Both = Both("How it moves", "Como anda");
 const FAR: Both = Both("A big leap", "Salto grande");
 const OLD_MAY_STOP: Both = Both("The old remote may stop", "O antigo pode parar");
-const SAVE_ANYWAY: Both = Both("Save anyway", "Salvar assim");
 
 /// A row of what can be done with one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -245,9 +244,9 @@ impl Subghz {
                     };
                     match changed {
                         Ok(()) => Change::Moved.into(),
-                        Err(code) => self
-                            .card_trouble(code)
-                            .unwrap_or_else(|| self.fail(Problem::file(words::NOT_SAVED, code))),
+                        Err(code) => {
+                            self.card_trouble(code).unwrap_or_else(|| self.fail(Problem::file(words::NOT_SAVED, code)))
+                        }
                     }
                 }
                 Some(Edit::Remove) => self.remove_heard(),
@@ -369,7 +368,7 @@ impl Subghz {
             }
             Screen::TypeCounter => self.show_typing("counter.value", words::COUNTER, to, sight),
             Screen::FarAhead => {
-                let action = Some(Action::press(sight.say(SAVE_ANYWAY)).commits());
+                let action = Some(Action::press(sight.say(words::SAVE)).commits());
                 let view = View::new(name, message(Icon::Warning, FAR, OLD_MAY_STOP));
                 to.view("counter.far", &View { action, ..view });
             }

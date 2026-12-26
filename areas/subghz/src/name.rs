@@ -37,7 +37,11 @@ pub(crate) const PROPOSED: [(Both, Icon); 3] = [
 /// What a name that begins like one of these opens, in either language.
 pub(crate) fn icon_of(name: &str) -> Option<Icon> {
     let begins = |with: &str| name.strip_prefix(with).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
-    PROPOSED.iter().chain(&[(GATE, Icon::Gate)]).find(|(Both(one, other), _)| begins(one) || begins(other)).map(|of| of.1)
+    PROPOSED
+        .iter()
+        .chain(&[(GATE, Icon::Gate)])
+        .find(|(Both(one, other), _)| begins(one) || begins(other))
+        .map(|of| of.1)
 }
 
 #[derive(Default)]

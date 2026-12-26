@@ -360,12 +360,9 @@ fn each_lesson(give: &mut dyn FnMut(&'static str, Subghz)) {
             (area.way.top_mut().sent, area.is_quiet) = (sent, is_quiet);
             area
         };
-        match stage.task().name {
-            "master-hear" => {
-                give("heard", after(Sent::Done, false));
-                give("quiet", after(Sent::Nothing, true));
-            }
-            _ => {}
+        if stage.task().name == "master-hear" {
+            give("heard", after(Sent::Done, false));
+            give("quiet", after(Sent::Nothing, true));
         }
     }
     each_moment(give);

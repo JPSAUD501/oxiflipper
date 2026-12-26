@@ -776,9 +776,10 @@ impl Area for Subghz {
                 | Screen::Asked(Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat),
             ) => Says::Signal(Signal::Sending),
             (_, Screen::Asked(_)) => Says::Signal(Signal::Working),
-            (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Made(_) | Screen::Taught | Screen::Done(_)) => {
-                Says::Signal(Signal::Done)
-            }
+            (
+                _,
+                Screen::Found | Screen::Recorded | Screen::Saved | Screen::Made(_) | Screen::Taught | Screen::Done(_),
+            ) => Says::Signal(Signal::Done),
             (_, Screen::Broken | Screen::Refused | Screen::Problem) => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
