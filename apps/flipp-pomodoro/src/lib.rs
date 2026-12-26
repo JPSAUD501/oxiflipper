@@ -7,6 +7,7 @@
 
 mod art;
 pub mod hints;
+mod icon;
 mod session;
 mod settings;
 pub mod stage;
@@ -425,6 +426,7 @@ impl App for Pomodoro {
         old_folder: None,
         origin: Origin::Behavior { source: "https://github.com/Th3Un1q3/flipp_pomodoro", authors: "Th3Un1q3" },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

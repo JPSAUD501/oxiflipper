@@ -10,6 +10,7 @@ mod effects;
 mod example;
 mod file;
 mod grid;
+mod icon;
 mod list;
 mod param;
 mod player;
@@ -596,6 +597,7 @@ impl App for FlizzerTracker {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::ALL;
 

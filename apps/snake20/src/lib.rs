@@ -9,6 +9,7 @@
 mod draw;
 mod file;
 mod game;
+mod icon;
 mod words;
 
 use oxiflipper_arcade::{Best, Record, number};
@@ -263,6 +264,7 @@ impl App for Snake20 {
             authors: "Willzvul",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

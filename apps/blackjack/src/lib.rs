@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod round;
 mod saved;
 mod settings;
@@ -417,6 +418,7 @@ impl App for Blackjack {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: ".blackjack.settings", to: "blackjack.settings" });
 

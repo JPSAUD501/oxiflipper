@@ -19,7 +19,8 @@ mod words;
 use core::marker::PhantomData;
 
 use oxiflipper_design::{
-    Action, Area, Canvas, Content, Icon, Line, List, Message, Name, Picture, Row, Touch, View, is_same_name, step,
+    Action, Area, Canvas, Content, Drawing, Icon, Line, List, Message, Name, Picture, Row, Touch, View, is_same_name,
+    step,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Change, Fault, Files, Glow, Language, Note, Over, Rgb, Scene, Trouble, With, file_named,
@@ -36,6 +37,7 @@ use words::{WORDS, Words};
 /// What tells one app to draw with from another.
 pub trait Kind {
     const ABOUT: About;
+    const ICON: Drawing<'static>;
     const SCENES: &'static [Scene];
     /// How many dots wide and high a cell is.
     const CELL: i32;
@@ -277,6 +279,7 @@ impl<K: Kind> Sketch<K> {
 
 impl<K: Kind> App for Sketch<K> {
     const ABOUT: About = K::ABOUT;
+    const ICON: Option<Drawing<'static>> = Some(K::ICON);
     const SCENES: &'static [Scene] = K::SCENES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {

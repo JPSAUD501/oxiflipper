@@ -27,6 +27,7 @@ pub use tilt::Tilt;
 /// The rules and the picture of a game. Time only comes in steps.
 pub trait Game: Sized {
     const ABOUT: About;
+    const ICON: Drawing<'static>;
     const SCENES: &'static [Scene];
     const BEST: Best;
     /// Milliseconds from one step to the next.
@@ -251,6 +252,7 @@ impl<G: Game> Arcade<G> {
 
 impl<G: Game> App for Arcade<G> {
     const ABOUT: About = G::ABOUT;
+    const ICON: Option<Drawing<'static>> = Some(G::ICON);
     const SCENES: &'static [Scene] = G::SCENES;
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {

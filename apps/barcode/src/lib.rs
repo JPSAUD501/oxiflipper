@@ -7,6 +7,7 @@
 
 mod draw;
 mod file;
+mod icon;
 mod words;
 
 pub mod bars;
@@ -351,6 +352,7 @@ impl App for Barcode {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     /// The tables of Momentum's app are in the folder where it unpacks its own files.
     const RIGHTS: Rights = Rights::NONE.with(Right::AllFiles);

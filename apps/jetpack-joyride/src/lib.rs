@@ -7,6 +7,7 @@
 
 mod art;
 mod draw;
+mod icon;
 mod save;
 mod words;
 mod world;
@@ -206,6 +207,7 @@ impl App for JetpackJoyride {
             authors: "timstrasser",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/jetpack.save", to: "jetpack.save" });
 

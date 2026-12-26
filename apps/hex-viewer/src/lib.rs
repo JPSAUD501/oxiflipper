@@ -5,6 +5,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod icon;
+
 use oxiflipper_design::{Action, Area, Canvas, Icon, Key, Row, Touch, Turn};
 use oxiflipper_kit::{About, Answer, Both, Card, Change, Group, Language, License, Origin, Scene, Step, Trouble, With};
 use oxiflipper_viewer::{
@@ -66,6 +68,7 @@ impl Viewer for Hex {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = SCENES;
     const INVITE: Both<&'static str> =
         Both { english: "Choose any file on the SD card", portuguese: "Escolha um no cartão SD" };

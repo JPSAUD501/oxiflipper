@@ -10,6 +10,7 @@
 
 pub mod album;
 mod draw;
+mod icon;
 pub mod pen;
 pub mod png;
 pub mod read;
@@ -895,6 +896,7 @@ impl App for IconEdit {
             authors: "Roberto De Feo (rdefeo)",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     /// It types the picture on a computer.
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard);

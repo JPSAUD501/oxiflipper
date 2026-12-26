@@ -5,6 +5,8 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
+
 use oxiflipper_design::{Area, Canvas, Drawing, drawing};
 use oxiflipper_kit::{About, Both, Card, Group, License, Note, Origin, Pitch, Rgb, Scene};
 use oxiflipper_sketch::{Kind, Sketch, keys};
@@ -52,6 +54,7 @@ impl Kind for Etch {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "with the pencil down", card: Card::In(&[]), steps: keys!(spiral!()) },

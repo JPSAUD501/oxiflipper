@@ -9,6 +9,7 @@
 mod board;
 mod falling;
 mod game;
+mod icon;
 mod saved;
 mod tunes;
 mod words;
@@ -266,6 +267,7 @@ impl App for Solitaire {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 

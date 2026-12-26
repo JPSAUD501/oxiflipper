@@ -8,6 +8,7 @@
 
 mod brightness;
 mod draw;
+mod icon;
 mod words;
 
 use oxiflipper_design::{Action, Content, Key, Line, Touch, View};
@@ -88,6 +89,7 @@ impl App for Nightstand {
         old_folder: None,
         origin: Origin::Behavior { source: "https://github.com/nymda/FlipperNightStand", authors: "nymda" },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::Out, steps: &[] },

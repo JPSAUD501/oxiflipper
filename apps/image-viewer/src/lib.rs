@@ -8,6 +8,7 @@
 
 pub mod bits;
 mod bmp;
+mod icon;
 mod scenes;
 
 use oxiflipper_design::{Action, Canvas, Detail, Icon, Ink, Key, Line, Row, Touch, Turn};
@@ -127,6 +128,7 @@ impl Viewer for Image {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = SCENES;
     const ENDS: &'static [&'static str] = &[".bm", ".bmp", ".bmx"];
     const INVITE: Both<&'static str> =

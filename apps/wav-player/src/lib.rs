@@ -7,6 +7,7 @@
 
 mod draw;
 mod example;
+mod icon;
 mod settings;
 mod volume;
 mod wave;
@@ -331,6 +332,7 @@ impl App for WavPlayer {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const FILES: &'static [Shipped] = &SAMPLES;
 

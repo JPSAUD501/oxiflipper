@@ -5,6 +5,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod icon;
+
 use oxiflipper_design::{Action, Content, Fact, Key, Line, Touch, Value, View};
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
 
@@ -42,6 +44,7 @@ impl App for Counter {
         old_folder: None,
         origin: Origin::Behavior { source: "https://github.com/Krulknul/dolphin-counter", authors: "Krulknul" },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::Out, steps: &[] },

@@ -11,6 +11,7 @@
 mod draw;
 mod editor;
 mod faces;
+mod icon;
 mod options;
 mod scenes;
 mod uri;
@@ -933,6 +934,7 @@ impl App for Authenticator {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     /// The lock of the secrets has the number of the chip in it.
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard).with(Right::Identity);

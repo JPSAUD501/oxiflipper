@@ -9,6 +9,7 @@
 mod best;
 mod draw;
 mod game;
+mod icon;
 mod json;
 mod ours;
 mod point;
@@ -540,6 +541,7 @@ impl App for Pinball0 {
             authors: "rdefeo",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 

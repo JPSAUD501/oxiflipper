@@ -224,7 +224,7 @@ Turning the picture keeps everything: the screen, the selection, what was typed,
 They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a message is the same icon at twice the size, smoothed by the code.
 
 - An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
-- What a mod, a script or a theme brings goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
+- Each external app has a picture of its own, drawn by the rules of [app icons](app-icons.md). It, and what a mod, a script or a theme brings, goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
 - An icon never stands alone, except on a tab, and there the title says its name.
 
 ## Marks

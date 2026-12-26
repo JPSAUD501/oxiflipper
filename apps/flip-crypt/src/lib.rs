@@ -10,6 +10,7 @@ mod bytes;
 mod ciphers;
 mod codes;
 mod hashes;
+mod icon;
 mod lessons;
 mod method;
 mod parts;
@@ -581,6 +582,7 @@ impl App for FlipCrypt {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     /// To be a tag.
     const RIGHTS: Rights = Rights::NONE.with(Right::Card);

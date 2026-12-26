@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod file;
+mod icon;
 mod words;
 
 pub mod codes;
@@ -92,6 +93,7 @@ impl App for Em4100Generator {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
 

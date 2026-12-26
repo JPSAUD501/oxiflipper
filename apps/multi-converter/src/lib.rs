@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod draw;
+mod icon;
 pub mod unit;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key as Button, Line, List, Row, Touch, View, step};
@@ -348,6 +349,7 @@ impl App for MultiConverter {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::Out, steps: &[] },
