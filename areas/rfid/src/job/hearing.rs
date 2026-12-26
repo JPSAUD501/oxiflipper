@@ -285,7 +285,12 @@ async fn capture(
 }
 
 /// Pairs a high and the gap that follows into a wave, and writes a chunk when it is full. Gives whether a wave was made.
-async fn put(chunk: &mut Chunk, high: &mut Option<u32>, pulse: Pulse, saving: &mut Saving<'_>) -> Result<bool, Trouble> {
+async fn put(
+    chunk: &mut Chunk,
+    high: &mut Option<u32>,
+    pulse: Pulse,
+    saving: &mut Saving<'_>,
+) -> Result<bool, Trouble> {
     if pulse.level() == Level::High {
         *high = Some(pulse.length());
         return Ok(false);

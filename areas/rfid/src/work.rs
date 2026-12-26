@@ -299,7 +299,10 @@ pub enum Found {
     /// How many waves a recording kept.
     Pulses(u32),
     /// How long a send played, in milliseconds, and how many holes it had.
-    Played { ms: u32, holes: u32 },
+    Played {
+        ms: u32,
+        holes: u32,
+    },
     /// What an analysis measured.
     Looked(Looked),
 }

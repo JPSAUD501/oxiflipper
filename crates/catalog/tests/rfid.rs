@@ -13,8 +13,8 @@ use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{self as ports, Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
-    Effect, JobFound, ProblemCode, Request, RfidRecord, RfidSend, RfidUnlock, TagCopy, TagCopyPart, TagCopyResultEnd,
-    TagEdit, TagRead, TagReadTechnology, TagReadWay, TagSave, TagSaveOnTaken, TagUse,
+    Effect, JobFound, ProblemCode, Request, RfidAnalyze, RfidKinds, RfidRecord, RfidSend, RfidUnlock, TagCopy,
+    TagCopyPart, TagCopyResultEnd, TagEdit, TagRead, TagReadTechnology, TagReadWay, TagSave, TagSaveOnTaken, TagUse,
 };
 use oxiflipper_rfid::{Card, Encoder, Protocol};
 use oxiflipper_signal::Pulse;
@@ -491,4 +491,27 @@ fn a_program_records_and_sends_a_recording() {
     let send = Request::RfidSend(RfidSend { path: "/ext/lfrfid/Record 1.ask.raw", seconds: 1 });
     let JobFound::RfidSend(result) = port.ask(&send, 4000).expect("it sends") else { panic!("not a send") };
     assert!(result.played > 0, "it played for a while");
+}
+
+#[test]
+fn a_program_finds_the_card_in_a_recording() {
+    let mut port = Port::new();
+    port.world.hold(a_card(), false);
+    let record = Request::RfidRecord(RfidRecord { path: "", seconds: 2, way: TagReadWay::Most });
+    port.ask(&record, 9000).expect("it records");
+    port.wait(1500);
+
+    let analyze = Request::RfidAnalyze(RfidAnalyze { path: "/ext/lfrfid/Record 1.ask.raw" });
+    let JobFound::RfidAnalyze(result) = port.ask(&analyze, 3000).expect("it analyzes") else { panic!("not analyze") };
+    assert!(result.waves > 0, "it measured the waves");
+    assert_eq!(result.kind, "EM4100", "it found the card");
+}
+
+#[test]
+fn a_program_lists_the_card_kinds() {
+    let mut port = Port::new();
+    let request = Request::RfidKinds(RfidKinds { from: 0 });
+    let JobFound::RfidKinds(result) = port.ask(&request, 1000).expect("it lists") else { panic!("not kinds") };
+    assert_eq!(result.total, 25, "all the kinds are counted");
+    assert_eq!(result.kinds.first().expect("a kind").name, "EM4100");
 }

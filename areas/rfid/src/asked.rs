@@ -95,7 +95,8 @@ impl Rfid {
                 if unlock.passwords.len() % 4 != 0 {
                     return Err(ProblemCode::Invalid);
                 }
-                let first = First::of(unlock.passwords.as_chunks::<4>().0.iter().map(|bytes| u32::from_be_bytes(*bytes)));
+                let first =
+                    First::of(unlock.passwords.as_chunks::<4>().0.iter().map(|bytes| u32::from_be_bytes(*bytes)));
                 // An unlocked T5577 reads as an EM4100, so the number it will say is read as one.
                 let there = match unlock.over {
                     [] => None,
@@ -152,7 +153,8 @@ impl Rfid {
             Some(Operation::RfidUnlock) => JobFound::RfidUnlock(self.unlock_result()),
             Some(Operation::RfidRecord) => JobFound::RfidRecord(self.record_result()),
             Some(Operation::RfidSend) => {
-                let (played, holes) = if let Done::Sent { played, holes } = self.done { (played, holes) } else { (0, 0) };
+                let (played, holes) =
+                    if let Done::Sent { played, holes } = self.done { (played, holes) } else { (0, 0) };
                 JobFound::RfidSend(RfidSendResult { played, holes })
             }
             Some(Operation::RfidAnalyze) => JobFound::RfidAnalyze(self.analyze_result()),
