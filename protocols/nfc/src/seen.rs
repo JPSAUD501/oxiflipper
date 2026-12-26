@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::fmt::{self, Write};
 use core::ops::Range;
+
+use oxiflipper_files::Items;
 
 /// Which parts of a card were read: its pages, blocks or sectors. It has room for 32 of them in each word.
 ///
@@ -49,5 +52,16 @@ impl<const WORDS: usize> Seen<WORDS> {
             at = (start..self.total).find(|at| self.has(*at)).unwrap_or(self.total);
             Some(start..at)
         })
+    }
+}
+
+/// The numbers of the parts that are missing, for a line of a file.
+impl<const WORDS: usize> Items for Seen<WORDS> {
+    fn count(&self) -> usize {
+        self.missing().map(|hole| hole.len()).sum()
+    }
+
+    fn write(&self, at: usize, out: &mut dyn Write) -> fmt::Result {
+        self.missing().flatten().nth(at).map_or(Ok(()), |part| write!(out, "{part}"))
     }
 }

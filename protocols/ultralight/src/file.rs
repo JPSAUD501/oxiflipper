@@ -12,6 +12,8 @@ use crate::{Card, Counters, Model};
 
 /// The layout of the lines. The first one did not say which model it is, nor how many pages were read.
 const LAYOUT: u32 = 2;
+/// Only in our files, when the number of the pages that were read does not say which ones.
+const NO_PAGES: &str = "Pages not read";
 /// Only in our files, with the number of a counter that has a zero there because nobody read it. Momentum opens no file without
 /// the counters, and skips lines that it does not know.
 const NO_COUNTER: &str = "Counter not read";
@@ -58,6 +60,8 @@ pub struct Loading<'a> {
     has_failed: bool,
     /// The counters whose zeros are none, and their flags.
     lacks: [[bool; 3]; 2],
+    /// The pages that are said to be missing.
+    holes: Seen<{ MOST_PAGES.div_ceil(32) as usize }>,
 }
 
 impl<'a> Loading<'a> {
@@ -74,6 +78,7 @@ impl<'a> Loading<'a> {
             has_version: false,
             has_failed: false,
             lacks: [[false; 3]; 2],
+            holes: Seen::new(MOST_PAGES),
         }
     }
 
@@ -112,13 +117,22 @@ impl<'a> Loading<'a> {
 
         let total = self.total.unwrap_or(0);
         let read = self.read.unwrap_or(total);
-        let hidden = self.card.model.hidden();
-        let lacks_hidden = self.card.model.settings().is_some() && hidden.end <= total && read == total - 2;
+        let has_holes = self.holes.count() > 0;
         self.card.seen = Seen::new(total);
-        let is_read = |at: &u16| if lacks_hidden { !hidden.contains(at) } else { *at < read };
-        (0..total).filter(is_read).for_each(|at| self.card.seen.mark(at));
+        for at in 0..total {
+            if if has_holes { !self.holes.has(at) } else { is_read(self.card.model, total, read, at) } {
+                self.card.seen.mark(at);
+            }
+        }
         Ok(())
     }
+}
+
+/// Whether this page is one of those that were read, by their number in the file.
+fn is_read(model: Model, total: u16, read: u16, at: u16) -> bool {
+    let hidden = model.hidden();
+    let lacks_hidden = model.settings().is_some() && hidden.end <= total && read == total - 2;
+    if lacks_hidden { !hidden.contains(&at) } else { at < read }
 }
 
 impl Load for Loading<'_> {
@@ -158,6 +172,11 @@ impl Load for Loading<'_> {
             "Failed authentication attempts" if !self.has_failed => {
                 self.card.failed_logins = value.numbers().one()?;
                 self.has_failed = true;
+            }
+            NO_PAGES => {
+                for page in value.numbers() {
+                    self.holes.mark(page?);
+                }
             }
             key => {
                 let Some((name, Ok(number))) = key.rsplit_once(' ').map(|(name, number)| (name, number.parse::<u16>()))
@@ -224,6 +243,7 @@ impl Stored for Card {
     }
 
     fn part(&self) -> impl Iterator<Item = Line<'_, Key>> {
+        let (total, read) = (self.total(), self.read_in_file());
         let start = [
             Line::Comment("NTAG/Ultralight specific data"),
             Line::Field("Data format version".into(), Data::Number(LAYOUT)),
@@ -249,12 +269,13 @@ impl Stored for Card {
             [line(NO_COUNTER, has_counter && counter.is_none()), line(NO_TEARING, has_tearing && tearing.is_none())]
         });
         let counts = [
-            Line::Field("Pages total".into(), Data::Number(self.total().into())),
-            Line::Field("Pages read".into(), Data::Number(self.read_in_file().into())),
+            Line::Field("Pages total".into(), Data::Number(total.into())),
+            Line::Field("Pages read".into(), Data::Number(read.into())),
         ];
-        let pages = (0..self.total())
-            .zip(&self.pages)
-            .map(|(at, page)| Line::Field(Key::Numbered("Page", at), Data::Bytes(page)));
+        let is_told = (0..total).all(|at| self.seen.has(at) == is_read(self.model, total, read, at));
+        let holes = (!is_told).then_some(Line::Field(NO_PAGES.into(), Data::Items(&self.seen)));
+        let pages =
+            (0..total).zip(&self.pages).map(|(at, page)| Line::Field(Key::Numbered("Page", at), Data::Bytes(page)));
         let failed = Line::Field("Failed authentication attempts".into(), Data::Number(self.failed_logins));
         self.identity
             .lines()
@@ -262,6 +283,7 @@ impl Stored for Card {
             .chain(counters)
             .chain(lacks.flatten())
             .chain(counts)
+            .chain(holes)
             .chain(pages)
             .chain([failed])
     }

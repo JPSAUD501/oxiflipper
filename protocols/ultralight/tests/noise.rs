@@ -327,6 +327,16 @@ fn a_counter_that_nobody_read_is_not_zero_in_the_file() {
 }
 
 #[test]
+fn a_hole_is_where_it_was_after_it_was_saved() {
+    let mut original = tag(Model::NtagI2cPlus2k, 1, Some((8, true)));
+    let mut card = Card::new();
+    assert_eq!(read(&mut card, &mut original, None, |_| Harm::None).result, Ok(()));
+    let (first, last) = (card.missing().next().expect("a hole"), card.missing().last().expect("another"));
+    assert!(first.end < last.start && last.end == card.total());
+    assert_eq!(reopened(&card).missing().collect::<Vec<_>>(), card.missing().collect::<Vec<_>>());
+}
+
+#[test]
 fn a_password_that_locks_the_tag_is_sent_once() {
     let mut original = tag(Model::Ntag216, 3, Some((4, true)));
     original.set(228, [0x83, 5, 0, 0]);
