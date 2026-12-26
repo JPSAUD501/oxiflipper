@@ -139,8 +139,8 @@ pub mod app_get_result {
         }
     }
 }
-/// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version
-/// that was there goes to the trash.
+/// Puts an app that is in a file on the card where the person finds it. The file is moved there, and not copied. All of it
+/// is checked first, and the version that was there goes to the trash.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AppInstall {
     #[prost(string, tag = "1")]

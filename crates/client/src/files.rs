@@ -136,6 +136,35 @@ impl Device {
         })
     }
 
+    /// Whether this very file is there already.
+    pub fn has(&self, path: &str, content: &[u8]) -> Result<bool, Error> {
+        self.read(|session| {
+            let there = session.stat(path)?.filter(|there| there.r#type() == FileType::File);
+            let is_as_long = there.is_some_and(|there| there.size as usize == content.len());
+            Ok(is_as_long && session.md5(path)? == hex(&Md5::digest(content)))
+        })
+    }
+
+    /// Whether something has this name.
+    pub fn is_there(&self, path: &str) -> Result<bool, Error> {
+        self.read(|session| session.stat(path)).map(|there| there.is_some())
+    }
+
+    /// Makes a folder under "/ext", and those that it is in. One that is there stays as it is.
+    pub fn make_folder(&self, path: &str) -> Result<(), Error> {
+        let above = path.match_indices('/').map(|(at, _)| &path[..at]).filter(|above| above.len() > CARD.len());
+        self.change(|session| {
+            for folder in above.chain([path]) {
+                let asked = MkdirRequest { path: folder.into() };
+                match session.tell(Content::StorageMkdirRequest(asked)) {
+                    Err(error) if !error.is(Code::Exists) => return Err(error),
+                    _ => {}
+                }
+            }
+            Ok(())
+        })
+    }
+
     fn space(&self) -> Result<FilesSpaceResult, Error> {
         self.read(|session| {
             let mut space = FilesSpaceResult::default();

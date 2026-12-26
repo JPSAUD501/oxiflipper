@@ -21,14 +21,14 @@ use oxiflipper_client::{
 use serde_json::{Map, Value, json};
 
 use crate::{
-    console, find as finder, mcp,
+    app, console, find as finder, mcp,
     picture::Picture,
     simulate::{Act, Clock, Simulator, WORDS},
-    text,
+    text, update,
 };
 
 /// What a person does with one command of their own, and not with the operation behind it.
-const BY_HAND: [&str; 4] = ["hello", "pair", "events.follow", "events.leave"];
+const BY_HAND: [&str; 6] = ["hello", "pair", "events.follow", "events.leave", "app.list", "app.delete"];
 
 const EXAMPLES: &str = "\
 Start here:
@@ -38,6 +38,7 @@ Start here:
   oxi files list /ext
   oxi files get /ext/infrared/tv.ir            copy a file to this computer
   oxi console                                  type commands on the Flipper itself
+  oxi app new \"Lap timer\"                    begin an app of your own
 
 With no Flipper at hand, `oxi simulate` runs one, and `--device sim:4242` talks to it.
 
@@ -145,11 +146,13 @@ pub fn command() -> Command {
         let of_group = operations().iter().filter(|known| is_generated(known) && group_of(known) == group);
         // What this computer does by itself, or out of several operations.
         let by_hand = match group {
+            "app" => app::commands(),
             "files" => vec![get(), put()],
             "find" => vec![finder::keys()],
+            "update" => update::commands(),
             _ => Vec::new(),
         };
-        let is_planned = by_hand.is_empty() && of_group.clone().all(|known| known.is_planned);
+        let is_planned = by_hand.iter().all(Command::is_hide_set) && of_group.clone().all(|known| known.is_planned);
         let command = match of_group.clone().next() {
             Some(alone) if !alone.name.contains('.') => command_of(alone, group),
             _ => {
@@ -195,7 +198,7 @@ pub fn command() -> Command {
                     .default_value(PORT)
                     .help("Where it listens, on this computer alone"),
             )
-            .arg(planned("Also pretends to read tags and to send signals, which no firmware does yet")),
+            .arg(planned("Also pretends to do what no firmware does yet: tags, signals, apps and updates")),
     )
     .subcommand(Command::new("skill").about("Prints the skill that teaches an agent to use oxi"))
     .subcommand(
@@ -356,7 +359,13 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
             let (made, text) = finder::make(typed, device)?;
             say(&made, is_json, &text);
         }
+        ("update", Some(("send", typed))) => return update::send(typed, device, is_json),
         (_, action) => {
+            if let ("app", Some((action, typed))) = (group, action)
+                && let Some(done) = app::obey(action, typed, device, is_json)
+            {
+                return done;
+            }
             let (name, typed) = match action {
                 Some((action, typed)) => (format!("{group}.{action}"), typed),
                 None => (group.to_owned(), inner),
@@ -530,7 +539,7 @@ fn copy_there(device: &Device, typed: &ArgMatches, is_json: bool) -> Result<(), 
     Ok(())
 }
 
-fn given<'a>(typed: &'a ArgMatches, name: &str) -> &'a str {
+pub(crate) fn given<'a>(typed: &'a ArgMatches, name: &str) -> &'a str {
     typed.get_one::<String>(name).map(String::as_str).unwrap_or_default()
 }
 
@@ -561,7 +570,7 @@ fn print(text: &str) {
     let _ = writeln!(io::stdout(), "{text}");
 }
 
-fn say(value: &Value, is_json: bool, text: &str) {
+pub(crate) fn say(value: &Value, is_json: bool, text: &str) {
     print(&if is_json { value.to_string() } else { text.to_owned() });
 }
 
