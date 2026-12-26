@@ -5,6 +5,7 @@
 use oxiflipper_design::{
     Action, Content, Detail, Found as Choices, Graph, Icon, Line, List, Marks, Name, Row, Text, View,
 };
+use oxiflipper_ports::Copies;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_subghz::Strength;
 use oxiflipper_ui::{
@@ -136,7 +137,7 @@ impl Subghz {
 
     /// What was set changed. A file has one frequency and one modulation, so with others the recording begins again.
     pub(crate) fn set_radio(&mut self, radio: Radio) {
-        let of_file = |radio: &Radio| Setting { has_sound: false, ..radio.listening.setting };
+        let of_file = |radio: &Radio| Setting { copies: Copies::default(), ..radio.listening.setting };
         let (old, new) = (self.recording(), radio.recording(None));
         let is_same = of_file(&self.radio) == of_file(&radio);
         self.radio = radio;

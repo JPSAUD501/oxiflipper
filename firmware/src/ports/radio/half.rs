@@ -3,11 +3,12 @@
 use core::task::{Context, Poll};
 
 use embassy_time::{Duration, Instant};
-use oxiflipper_cc1101::{self as cc1101, Board, Direct, Payload, Radio, Station, Strength, Trouble, Tuner};
-use oxiflipper_ports::{Ear, Emitter, LONGEST_PACKET, Late, Limits, Meter, Packet, RadioGone, Unheard};
+use oxiflipper_cc1101::{
+    self as cc1101, Board, Direct, Law, Payload, Radio, Station, Strength, Trouble, Tuner, barred,
+};
+use oxiflipper_ports::{Copies, Ear, Emitter, LONGEST_PACKET, Late, Limits, Meter, Packet, RadioGone, Unheard};
 use oxiflipper_signal::{Carrier, Pulse};
 
-use super::{Law, barred};
 use crate::signals::wake_after;
 
 const _: () = assert!(LONGEST_PACKET == cc1101::LONGEST_PACKET);
@@ -24,7 +25,7 @@ pub trait Side {
     fn answers(&mut self) -> bool;
 
     /// Goes there and is silent. [`Trouble::Absent`] is a chip that is not there.
-    fn tune(&mut self, to: &Station<Direct>, has_sound: bool) -> Result<(), Trouble>;
+    fn tune(&mut self, to: &Station<Direct>, copies: Copies) -> Result<(), Trouble>;
 
     /// Has the chip listen where it was tuned to.
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
@@ -49,8 +50,8 @@ pub trait Side {
 /// To send goes `ready`, the order to the chip, `drive`, pulses, `leave`, the end of the order, and `Ear::rest`. So the pin
 /// always has one who holds it low when the chip is on the air, and never two who drive it.
 pub trait Wire: Ear {
-    /// Whether what the ear hears goes to the speaker too.
-    fn hear_aloud(&mut self, is_loud: bool);
+    /// Where the signal goes as well from the next time on that it listens or sends.
+    fn copy_to(&mut self, copies: Copies);
 
     /// Stops to listen, and holds the pin low, but so weakly that the chip can still drive it. False when somebody else has
     /// what it takes to send.
@@ -148,15 +149,15 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         self.off();
         self.packets.lend(&mut self.signals.0);
         // A chip that can be tuned remembers what it is told, and holds a frequency.
-        let anywhere = Station { preset: cc1101::Preset::AM650, frequency: ANYWHERE };
+        let anywhere = Station::new(cc1101::Preset::AM650, ANYWHERE);
         let answers = self.signals.0.tune(&anywhere).is_ok();
         self.signals.0.rest();
         answers
     }
 
-    fn tune(&mut self, to: &Station<Direct>, has_sound: bool) -> Result<(), Trouble> {
+    fn tune(&mut self, to: &Station<Direct>, copies: Copies) -> Result<(), Trouble> {
         self.silence();
-        self.wire.hear_aloud(has_sound);
+        self.wire.copy_to(copies);
         self.packets.lend(&mut self.signals.0);
         self.signal = Some(*to);
         self.signals.0.tune(to)

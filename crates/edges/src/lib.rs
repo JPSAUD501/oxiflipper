@@ -28,7 +28,7 @@ pub use capture::{Edges, Heard, Inbox};
 pub use left::Left;
 pub use plan::{Entry, Plan};
 pub use queue::{Progress, Queue};
-pub use waves::{Tick, Waves, Width};
+pub use waves::{Tick, Waves, Width, low_and_high};
 pub use wire::{Action, Contact, Hold, Key, Responder, Slot, Step};
 
 /// How fast the core and both timers count.

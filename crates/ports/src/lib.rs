@@ -58,7 +58,7 @@ pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
 pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
 pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, RadioGone, Unheard};
 pub use person::{Battery, Charge, Person, Random};
-pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
+pub use radio::{Antenna, Band, Barred, Copies, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use reader::{AtDoor, DoorCode, DoorReader};
 pub use serial::{
     Bridge, BridgeNews, Bridging, Broken, ByteFormat, Computer, HeardByte, Parity, Passed, SerialBridge, SerialEar,

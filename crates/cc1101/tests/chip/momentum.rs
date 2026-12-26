@@ -273,7 +273,7 @@ fn the_analyzer_listens_as_momentum_does() {
     {
         let bench = Bench::new(None);
         let tuned = bench.radio("inside").tune(&preset, Frequency::new(hertz).expect("the chip has it"));
-        let _receiving = tuned.expect("it tunes").isolate().receive().expect("it listens");
+        let _receiving = tuned.expect("it tunes").isolate(true).receive().expect("it listens");
         let ours = bench.chip().seen();
         let name = format!("inside, analyzer, {width}");
         let case = golden.cases().iter().find(|case| case.name() == name).expect("it was recorded");

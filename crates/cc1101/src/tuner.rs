@@ -10,6 +10,14 @@ use crate::{
 pub struct Station<M> {
     pub preset: Preset<M>,
     pub frequency: Frequency,
+    /// As [`Tuned::isolate`].
+    pub isolated: bool,
+}
+
+impl<M> Station<M> {
+    pub const fn new(preset: Preset<M>, frequency: Frequency) -> Self {
+        Self { preset, frequency, isolated: false }
+    }
 }
 
 /// The chip for whoever is asked for one thing after another, in any order. Each call goes there from whatever the chip
@@ -77,14 +85,14 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         self.step(|doing| {
             let radio = match doing.silent() {
                 Ok(tuned) if has_preset => match tuned.retune(to.frequency) {
-                    Ok(tuned) => return Ok(Doing::Silent(tuned)),
+                    Ok(tuned) => return Ok(Doing::Silent(tuned.isolate(to.isolated))),
                     // One that forgot what it knew may take it all again.
                     Err(failed) => failed.radio,
                 },
                 Ok(tuned) => tuned.off(),
                 Err(failed) => failed.radio,
             };
-            radio.tune(&to.preset, to.frequency).map(Doing::Silent)
+            radio.tune(&to.preset, to.frequency).map(|tuned| Doing::Silent(tuned.isolate(to.isolated)))
         })
     }
 
@@ -93,6 +101,7 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         if let Some(Doing::Listening(receiving)) = &self.doing
             && self.preset == Some(to.preset)
             && receiving.frequency() == to.frequency
+            && receiving.is_isolated() == to.isolated
         {
             return Ok(());
         }
@@ -123,7 +132,7 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         if !is_there || self.preset != Some(to.preset) {
             self.tune(to)?;
         }
-        self.step(|doing| start(doing.silent()?))
+        self.step(|doing| start(doing.silent()?.isolate(to.isolated)))
     }
 
     fn step(

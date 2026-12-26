@@ -20,7 +20,7 @@ use embassy_stm32::{
     },
 };
 use embassy_time::{Duration, Instant};
-use oxiflipper_edges::{Entry, Left, PER_MICRO, Plan, Progress, Queue};
+use oxiflipper_edges::{Entry, Left, PER_MICRO, Plan, Progress, Queue, low_and_high};
 use oxiflipper_ports::{Late, Piece};
 use oxiflipper_signal::{Pulse, Source};
 
@@ -89,6 +89,12 @@ impl<'b, P: Plan, C: Connect> Player<'b, P, C> {
         Self { playing: Playing::new(feed, &plan), plan, pin: connect }
     }
 
+    /// Has somebody hear each pulse once it went out. The plan has to be one that [`low_and_high`] knows.
+    pub fn aloud(mut self, hear: Option<&'b dyn Fn(Pulse)>) -> Self {
+        self.playing.hear = hear;
+        self
+    }
+
     /// Takes the pulses that come next, as many as there is room for and at least one, or wakes the task when there is
     /// room.
     pub fn poll_play(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
@@ -146,7 +152,12 @@ struct Playing<'b> {
     ahead: u32,
     has_started: bool,
     stage: Stage,
+    hear: Option<&'b dyn Fn(Pulse)>,
 }
+
+/// How often whoever hears the signal gets what went out of it. A speaker that is asked less often than its memory is
+/// long has holes in what it says.
+const ALOUD: Duration = Duration::from_millis(4);
 
 impl<'b> Playing<'b> {
     fn new(feed: Feed<'b>, plan: &dyn Plan) -> Self {
@@ -178,6 +189,7 @@ impl<'b> Playing<'b> {
             ahead: plan.ahead(),
             has_started: false,
             stage: Stage::Filling,
+            hear: None,
         }
     }
 
@@ -198,6 +210,9 @@ impl<'b> Playing<'b> {
             return Poll::Ready(Ok(taken));
         }
         self.start(pin);
+        if self.hear.is_some() {
+            wake_after(cx, ALOUD);
+        }
         Poll::Pending
     }
 
@@ -227,7 +242,8 @@ impl<'b> Playing<'b> {
         }
         self.start(pin);
         // It may still not be over then, because a time of ours is a little less than one of the timer.
-        wake_after(cx, Duration::from_micros((left / u64::from(PER_MICRO)).max(500)));
+        let time = Duration::from_micros((left / u64::from(PER_MICRO)).max(500));
+        wake_after(cx, if self.hear.is_some() { time.min(ALOUD) } else { time });
         Poll::Pending
     }
 
@@ -292,8 +308,14 @@ impl<'b> Playing<'b> {
         }
         self.queue.follow(self.ring.to_go());
         let now = now();
-        let Self { queue, left, ring, step, .. } = self;
-        let over = || queue.over().map(|place| length(ring.memory.time(place), *step));
+        let Self { queue, left, ring, step, hear, .. } = self;
+        let over = || {
+            let place = queue.over()?;
+            if let Some(hear) = hear {
+                low_and_high(ring.memory.entry(place)).into_iter().for_each(hear);
+            }
+            Some(length(ring.memory.time(place), *step))
+        };
         left.follow(now, core::iter::from_fn(over));
     }
 
@@ -361,6 +383,11 @@ impl Rings<'_> {
 
     fn time(&self, place: usize) -> u32 {
         self.first[place].load(Relaxed)
+    }
+
+    /// Of a plan that has both of its parts at the same place.
+    fn entry(&self, place: usize) -> Entry {
+        Entry { time: self.time(place), pin: self.second[place].load(Relaxed) }
     }
 }
 

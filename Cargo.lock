@@ -2280,6 +2280,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
 ]
 
@@ -3140,6 +3141,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-subghz",
  "oxiflipper-bluetooth",
+ "oxiflipper-cc1101",
  "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-files",

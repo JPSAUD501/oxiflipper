@@ -210,7 +210,7 @@ impl Radio {
 
     const fn repeating(&self) -> Repeating {
         // What it hears would be heard twice.
-        let setting = Setting { has_sound: false, ..self.listening.setting };
+        let setting = self.listening.setting.silent();
         let (hop, each) = (self.listening.hop, self.each);
         Repeating { setting, hop, each, limits: self.limits, seconds: self.repeats_for }
     }
@@ -536,8 +536,9 @@ impl Subghz {
 
     /// As the options of the radio want it.
     fn sending(&self, what: What, which: Which, how: How) -> Sending {
-        let Radio { moves, limits, module, .. } = self.radio;
-        Sending { what, which, how, seed: None, moves, limits, antenna: module.antenna() }
+        let Radio { listening: Listening { setting: Setting { antenna, copies, .. }, .. }, moves, limits, .. } =
+            self.radio;
+        Sending { what, which, how, seed: None, moves, limits, antenna, copies }
     }
 
     /// Whether this screen has a recording, and it goes out.
@@ -1135,6 +1136,10 @@ impl Area for Subghz {
             }
             Found::NoRadio => {
                 self.why = Some(Why::NoRadio);
+                Change::Stay.into()
+            }
+            Found::BadModulation => {
+                self.why = Some(Why::BadModulation);
                 Change::Stay.into()
             }
             Found::NoModulation => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Signal, Text};
-use oxiflipper_ports::{Limits, SerialPins};
+use oxiflipper_ports::{Copies, Limits, SerialPins};
 use oxiflipper_subghz::{Group, Hidden, Name, Preset, Selection, Settings, Step, Strength, is_frequency};
 use oxiflipper_ui::{
     Both, Choice, options,
@@ -66,6 +66,10 @@ impl Options {
             (true, false) => Limits::Beyond,
             (false, false) => Limits::Region,
         }
+    }
+
+    pub(crate) const fn copies(&self) -> Copies {
+        Copies { on_speaker: self.sound, on_pin: self.data_pin }
     }
 
     /// Where and how fast the GPS speaks. None while it is off.

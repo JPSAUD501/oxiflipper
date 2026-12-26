@@ -7,8 +7,8 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{Place, Writer};
 use oxiflipper_ports::{
-    Antenna, Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning, Unsent,
-    Untuned, Used,
+    Antenna, Clock, Files, Gps, Heard, Limits, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning,
+    Unsent, Untuned, Used,
 };
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
@@ -101,7 +101,8 @@ impl<'r> There<'r> {
 
 fn tune(radio: &mut dyn Radio, setting: &Setting, preset: &Preset, hertz: u32) -> Result<Used, Untuned> {
     let registers = preset.registers().bytes();
-    radio.tune(&Tuning { hertz, registers, from: setting.antenna, has_sound: setting.has_sound })
+    let Setting { antenna: from, copies, .. } = *setting;
+    radio.tune(&Tuning { hertz, registers, from, is_isolated: false, copies })
 }
 
 /// The radio of one work, and which one the person was told that it is.
@@ -650,14 +651,34 @@ impl Tape for OnCard<'_, '_> {
     }
 }
 
-/// What nobody wants any more ends where it is.
-struct WhileWanted<'s, S>(S, &'s Stop);
+/// A recording that goes out, and begins again right behind its end for as long as somebody wants more of it. When nobody
+/// wants it any more, it ends where it is.
+struct Rounds<'f, 'p, G> {
+    player: Player<OnCard<'f, 'p>>,
+    from: Place,
+    stop: &'f Stop,
+    /// Asked at the end of each one.
+    goes_on: G,
+    /// A file can have no pulse at all, and then once is enough.
+    has_any: bool,
+}
 
-impl<S: Source> Source for WhileWanted<'_, S> {
-    type Error = S::Error;
+impl<G: FnMut() -> bool> Source for Rounds<'_, '_, G> {
+    type Error = Trouble;
 
-    async fn fill(&mut self, out: &mut [Pulse]) -> Result<usize, S::Error> {
-        if self.1.is_wanted() { self.0.fill(out).await } else { Ok(0) }
+    async fn fill(&mut self, out: &mut [Pulse]) -> Result<usize, Trouble> {
+        while self.stop.is_wanted() {
+            let count = self.player.fill(out).await?;
+            if count > 0 {
+                self.has_any = true;
+                return Ok(count);
+            }
+            if !(self.goes_on)() || !self.has_any {
+                break;
+            }
+            self.player.go_to(self.from).at = self.from.offset.into();
+        }
+        Ok(0)
     }
 }
 
@@ -826,26 +847,26 @@ pub async fn send(
     let end = match signal {
         Out::Code(code) => whole(&mut sender, carrier, code, least, goes_on).await,
         Out::Bits => whole(&mut sender, carrier, bits.play(), least, goes_on).await,
-        Out::Recording(mut file, from) => loop {
+        Out::Recording(mut file, from) => {
             let tape = OnCard { files, file: &mut file, at: from.offset.into(), tell };
-            if let Err(error) = sender.play(carrier, &mut WhileWanted(Player::new(tape, from), stop)).await {
-                break Err(error);
-            }
-            if !goes_on() {
-                break Ok(());
-            }
-        },
+            let player = Player::new(tape, from);
+            sender.play(carrier, &mut Rounds { player, from, stop, goes_on, has_any: false }).await
+        }
     };
     tell.fact(Found::Sent(sent.get())).await;
     match end {
         Ok(()) | Err(Unsent::Stopped) => Ok(()),
-        Err(Unsent::Late) => Err(late(how.antenna, radio)),
+        Err(Unsent::Late) => Err(late(tuned.frequency, how.limits, how.antenna, radio)),
         Err(Unsent::Source(trouble)) => Err(trouble),
     }
 }
 
-/// A radio outside that was pulled out ends a signal as a slow card does.
-pub fn late(antenna: Antenna, radio: &mut dyn Radio) -> Trouble {
+/// Why a signal ended too early. The time of a region that is up ends it as a slow card does, and so does a radio outside
+/// that was pulled out.
+pub fn late(hertz: u32, limits: Limits, antenna: Antenna, radio: &mut dyn Radio) -> Trouble {
+    if let Err(barred) = radio.may_send(hertz, limits) {
+        return barred.into();
+    }
     if antenna == Antenna::Outside && !radio.has_module() { Untuned::NoModule.into() } else { Trouble::Late }
 }
 
@@ -899,7 +920,8 @@ async fn prepare(
     };
     radio.may_send(tuned.frequency, how.limits)?;
     let registers = tuned.preset.registers().bytes();
-    radio.tune(&Tuning { hertz: tuned.frequency, registers, from: how.antenna, has_sound: false })?;
+    let Sending { antenna: from, copies, .. } = *how;
+    radio.tune(&Tuning { hertz: tuned.frequency, registers, from, is_isolated: false, copies })?;
 
     let signal = match signal {
         (Signal::BinRaw, _) => Out::Bits,

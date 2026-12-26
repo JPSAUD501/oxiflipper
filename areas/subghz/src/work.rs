@@ -7,7 +7,7 @@ use core::num::NonZeroU32;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Decimal;
 use oxiflipper_gps::{self as gps, Time};
-use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
+use oxiflipper_ports::{Antenna, Barred, Copies, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{self as subghz, Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
@@ -124,7 +124,7 @@ pub struct Setting {
     pub frequency: u32,
     pub modulation: Chosen,
     pub antenna: Antenna,
-    pub has_sound: bool,
+    pub copies: Copies,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -272,6 +272,7 @@ pub struct Sending {
     pub moves: Step,
     pub limits: Limits,
     pub antenna: Antenna,
+    pub copies: Copies,
 }
 
 /// Which button of the remote.
@@ -501,6 +502,8 @@ pub enum Found {
     NoModule,
     /// The radio did not get to its frequency.
     NoRadio,
+    /// The chip cannot be set as the modulation says.
+    BadModulation,
     /// The person does not have a modulation of that name any more.
     NoModulation,
     Fault(Fault),
@@ -681,8 +684,13 @@ impl Setting {
             frequency: options.frequency.get(),
             modulation: options.modulation,
             antenna: options.module.antenna(),
-            has_sound: options.sound,
+            copies: options.copies(),
         }
+    }
+
+    /// The same without the speaker.
+    pub(crate) const fn silent(self) -> Self {
+        Self { copies: Copies { on_speaker: false, ..self.copies }, ..self }
     }
 }
 

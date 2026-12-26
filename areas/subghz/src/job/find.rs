@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_app::Tell;
-use oxiflipper_ports::{Clock, Files, Radio, Tuning, Untuned};
+use oxiflipper_ports::{Clock, Copies, Files, Radio, Tuning, Untuned};
 use oxiflipper_subghz::{Preset, Registers, Settings, Strength};
 
 use super::Trouble;
@@ -51,7 +51,9 @@ async fn strongest(
     let (bytes, count) = registers(width);
     let mut best: Option<Strongest> = None;
     for hertz in all {
-        let tuning = Tuning { hertz, registers: &bytes[..count], from: how.antenna, has_sound: false };
+        // Without the antenna only the remote in the hand is loud, and not one of a neighbor.
+        let copies = Copies::default();
+        let tuning = Tuning { hertz, registers: &bytes[..count], from: how.antenna, is_isolated: true, copies };
         match radio.tune(&tuning) {
             // A person can have one in the list that no radio reaches.
             Err(Untuned::OutOfReach) => continue,

@@ -227,8 +227,7 @@ impl Subghz {
                 let setting = Setting {
                     frequency: opened.frequency,
                     modulation: Chosen::Ours(opened.modulation.unwrap_or(Modulation::Am650)),
-                    antenna: self.radio.module.antenna(),
-                    has_sound: false,
+                    ..self.radio.listening.setting.silent()
                 };
                 let wants = match (ear, stage.seed) {
                     (Ear::Remote, Some(seed)) => Wants::Remote { maker: lesson.key(), seed },

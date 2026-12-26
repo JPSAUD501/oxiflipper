@@ -566,6 +566,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("gone", problem(Problem::sending(None, ProblemCode::NotFound)));
     give("radio", problem(Problem::radio(Some(&Why::NoRadio))));
     give("modulation", problem(Problem::radio(Some(&Why::NoModulation))));
+    give("modulation-wrong", problem(Problem::radio(Some(&Why::BadModulation))));
     let mut wrong_numbers = asked(Asked::Edit);
     wrong_numbers.was_done(Asked::Edit, Some(ProblemCode::Invalid));
     give("wrong-numbers", wrong_numbers);

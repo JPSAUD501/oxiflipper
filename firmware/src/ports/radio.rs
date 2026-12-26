@@ -12,44 +12,17 @@ use core::{
     task::{Context, Poll},
 };
 
-use oxiflipper_cc1101::{
-    self as cc1101, Airtime, Direct, Frequency, Place, Preset, Range, Refusal, Rules, Station, Trouble,
-};
+pub use oxiflipper_cc1101::Law;
+use oxiflipper_cc1101::{self as cc1101, Direct, Station, Trouble};
 use oxiflipper_ports::{
-    Antenna, Band, Barred, Ear, Emitter, LONGEST_PACKET, Limits, Meter, Packet, Packets, Radio, RadioGone, Region,
-    Tuning, Unheard, Untuned, Used,
+    Antenna, Barred, Ear, Emitter, LONGEST_PACKET, Limits, Meter, Packet, Packets, Radio, RadioGone, Region, Tuning,
+    Unheard, Untuned, Used,
 };
 
 pub mod half;
 pub mod inside;
 
 use half::Side;
-
-/// What both sides ask before they send. The time is the one of the device, whichever of the two is on the air.
-#[derive(Clone, Copy)]
-pub struct Law<'b> {
-    pub region: Option<&'b cc1101::Region>,
-    pub airtime: &'b Airtime,
-}
-
-impl<'b> Law<'b> {
-    fn rules(&self, limits: Limits) -> Rules<'b> {
-        match limits {
-            Limits::Region => Rules { range: Range::Usual, place: Place::of(self.region) },
-            Limits::Beyond => Rules { range: Range::Usual, place: Place::Ignored },
-            Limits::Wider => Rules { range: Range::Extended, place: Place::Ignored },
-        }
-    }
-}
-
-const fn barred(refusal: Refusal) -> Barred {
-    match refusal {
-        Refusal::OutsideUsualRange => Barred::Usual,
-        Refusal::UnknownPlace => Barred::NoRegion,
-        Refusal::OutsideBands => Barred::Region,
-        Refusal::TimeUp { minutes } => Barred::TimeUp { minutes },
-    }
-}
 
 /// The radio of one job, for signals and for packets. It is at rest when this is dropped, wherever the job was.
 pub struct SubGhz<'b> {
@@ -109,36 +82,19 @@ impl<'b> SubGhz<'b> {
     }
 }
 
-/// A preset that the chip cannot use counts as a place that it cannot reach, because [`Untuned`] has no word for it.
-fn station<M>(to: &Tuning<'_>, read: fn(&[u8]) -> Result<Preset<M>, cc1101::Problem>) -> Result<Station<M>, Untuned> {
-    let frequency = Frequency::new(to.hertz).ok_or(Untuned::OutOfReach)?;
-    let preset = read(to.registers).map_err(|problem| {
-        defmt::warn!("no preset: {}", defmt::Debug2Format(&problem));
-        Untuned::OutOfReach
-    })?;
-    Ok(Station { preset, frequency })
-}
-
 impl Radio for SubGhz<'_> {
     fn tune(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned> {
-        let station = station(to, Preset::<Direct>::read)?;
-        self.choose(to.from, |side| side.tune(&station, to.has_sound))
+        let station = Station::<Direct>::of(to)?;
+        self.choose(to.from, |side| side.tune(&station, to.copies))
     }
 
     fn may_send(&self, hertz: u32, limits: Limits) -> Result<(), Barred> {
         self.limits.set(limits);
-        let frequency = Frequency::new(hertz).ok_or(Barred::OutOfReach)?;
-        self.law.airtime.allows(&self.law.rules(limits), frequency).map_err(barred)
+        self.law.may_send(hertz, limits)
     }
 
     fn region(&self) -> Option<Region> {
-        let region = self.law.region?;
-        let mut bands = [None; Region::BANDS];
-        for (place, band) in bands.iter_mut().zip(region.bands()) {
-            let cc1101::Band { from, to, power, duty } = *band;
-            *place = Some(Band { from, to, power, duty });
-        }
-        Some(Region { country: region.country, bands })
+        self.law.region()
     }
 
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter) {
@@ -157,7 +113,7 @@ impl Radio for SubGhz<'_> {
 
 impl Packets for SubGhz<'_> {
     fn listen(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned> {
-        let station = station(to, Preset::<cc1101::Packets>::read)?;
+        let station = Station::<cc1101::Packets>::of(to)?;
         self.choose(to.from, |side| side.listen_for_packets(&station))
     }
 

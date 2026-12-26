@@ -22,6 +22,7 @@ const MISSING: Both = Both("missing", "faltando");
 const WRONG: Both = Both("not right", "errado");
 const LINE: Both = Both("Line", "Linha");
 const NO_MODULATION: Both = Both("Its modulation is gone", "A modulação não existe");
+const BAD_MODULATION: Both = Both("Its modulation is not right", "A modulação está errada");
 const NOT_YET: Both = Both("Not in this version yet", "Ainda não nesta versão");
 
 /// Why a work failed, when the code alone does not say it.
@@ -30,6 +31,7 @@ pub(crate) enum Why {
     Barred(Barred),
     NoModule,
     NoRadio,
+    BadModulation,
     NoModulation,
     Fault(Fault),
 }
@@ -59,6 +61,7 @@ impl Problem {
         match why {
             Some(Why::NoModule) => Self::new(words::DID_NOT_START, words::NO_MODULE),
             Some(Why::NoModulation) => Self::new(words::DID_NOT_START, NO_MODULATION),
+            Some(Why::BadModulation) => Self::new(words::DID_NOT_START, BAD_MODULATION),
             Some(Why::Barred(Barred::OutOfReach)) => Self::new(words::OUT_OF_REACH, CANNOT_REACH),
             _ => Self::new(words::DID_NOT_START, words::OFF_AND_ON),
         }
@@ -69,6 +72,7 @@ impl Problem {
         match why {
             Some(Why::NoModule) => Self::new(words::NOT_SENT, words::NO_MODULE),
             Some(Why::NoRadio) => Self::new(words::NOT_SENT, words::DID_NOT_START),
+            Some(Why::BadModulation) => Self::new(words::NOT_SENT, BAD_MODULATION),
             _ if code == ProblemCode::Unsupported => Self::new(words::NOT_SENT, words::NO_KEYS),
             None if code == ProblemCode::Invalid => Self::new(words::NOT_SENT, words::NUMBERS_WRONG),
             _ => Self::file(words::NOT_SENT, code),

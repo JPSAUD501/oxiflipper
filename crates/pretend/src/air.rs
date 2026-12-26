@@ -7,6 +7,7 @@ use std::task::{Context, Poll};
 
 use oxiflipper_ports::{self as ports, Clock as _, Heard, Late, WakerSlot};
 use oxiflipper_signal::{Carrier, Level, Pulse};
+use oxiflipper_subghz::Debounce;
 
 use crate::Clock;
 
@@ -20,6 +21,8 @@ struct Hearing {
     silence: Option<u32>,
     waiting: VecDeque<Waiting>,
     taker: WakerSlot,
+    /// The one of the radio leaves out the cuts of noise, as the driver does, so a pulse is only heard with the next one.
+    debounce: Option<Debounce>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,6 +40,10 @@ impl Ear {
         Self::default()
     }
 
+    pub(crate) fn of_radio() -> Self {
+        Self(Rc::new(RefCell::new(Hearing { debounce: Some(Debounce::default()), ..Hearing::default() })))
+    }
+
     pub fn is_listening(&self) -> bool {
         self.0.borrow().silence.is_some()
     }
@@ -47,28 +54,44 @@ impl Ear {
             let mut hearing = self.0.borrow_mut();
             let Some(silence) = hearing.silence else { return };
             if pulse.level() == Level::Low && pulse.length() >= silence {
-                hearing.put(Waiting::Silence);
+                hearing.be_silent();
             }
-            hearing.put(Waiting::Pulse(pulse));
+            let whole = hearing.debounce.as_mut().map_or(Some(pulse), |debounce| debounce.feed(pulse));
+            if let Some(pulse) = whole {
+                hearing.put(Waiting::Pulse(pulse));
+            }
         });
     }
 
     /// Nothing is sent for a long time.
     pub fn give_silence(&self) {
         if self.is_listening() {
-            self.0.borrow_mut().put(Waiting::Silence);
+            self.0.borrow_mut().be_silent();
         }
     }
 
     /// Some pulses came too fast.
     pub fn lose(&self) {
         if self.is_listening() {
-            self.0.borrow_mut().put(Waiting::Lost);
+            let mut hearing = self.0.borrow_mut();
+            hearing.forget();
+            hearing.put(Waiting::Lost);
         }
     }
 }
 
 impl Hearing {
+    fn be_silent(&mut self) {
+        if let Some(last) = self.debounce.as_mut().and_then(Debounce::silence) {
+            self.put(Waiting::Pulse(last));
+        }
+        self.put(Waiting::Silence);
+    }
+
+    fn forget(&mut self) {
+        self.debounce = self.debounce.map(|_| Debounce::default());
+    }
+
     fn put(&mut self, new: Waiting) {
         match self.waiting.back() {
             // A silence is told once, and what follows a loss is lost with it until somebody looks.
@@ -116,6 +139,7 @@ impl ports::Ear for Ear {
         let mut hearing = self.0.borrow_mut();
         hearing.silence = None;
         hearing.waiting.clear();
+        hearing.forget();
     }
 }
 
@@ -128,6 +152,8 @@ struct Sending {
     plays: Vec<Play>,
     /// In microseconds, when the last pulse that it has ends. None while it is at rest.
     ends_at: Option<u64>,
+    /// Whoever has the pulses had to wait for it, so they go out.
+    is_out: bool,
     /// How many pulses it still takes before it is late.
     is_late_after: Option<usize>,
 }
@@ -146,7 +172,13 @@ impl Emitter {
     pub const ROOM: usize = 64;
 
     pub(crate) fn new(clock: Clock) -> Self {
-        Self(Rc::new(RefCell::new(Sending { clock, plays: Vec::new(), ends_at: None, is_late_after: None })))
+        Self(Rc::new(RefCell::new(Sending {
+            clock,
+            plays: Vec::new(),
+            ends_at: None,
+            is_out: false,
+            is_late_after: None,
+        })))
     }
 
     pub fn is_sending(&self) -> bool {
@@ -197,6 +229,20 @@ impl Sending {
         let moment = self.ends_at.unwrap_or(0).saturating_sub(left);
         self.clock.poll_until(cx, moment.div_ceil(1000))
     }
+
+    /// Nothing went out while the pulses were brought.
+    fn hold(&mut self) {
+        let now = self.now();
+        if let (false, Some(ends_at), Some(play)) = (self.is_out, &mut self.ends_at, self.plays.last_mut()) {
+            *ends_at += now - play.started_at;
+            play.started_at = now;
+        }
+    }
+
+    /// There is nothing more to send, and there should be.
+    fn is_late(&self) -> bool {
+        self.is_out && self.ends_at.is_some_and(|ends_at| ends_at < self.now())
+    }
 }
 
 impl ports::Emitter for Emitter {
@@ -204,21 +250,21 @@ impl ports::Emitter for Emitter {
         let mut sending = self.0.borrow_mut();
         assert!(sending.ends_at.is_none(), "two send at once");
         let now = sending.now();
-        sending.ends_at = Some(now);
+        (sending.ends_at, sending.is_out) = (Some(now), false);
         sending.plays.push(Play { carrier, pulses: Vec::new(), started_at: now });
     }
 
     fn poll_play(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
         let mut sending = self.0.borrow_mut();
         let sending = &mut *sending;
-        let now = sending.now();
-        let ends_at = sending.ends_at.expect("nobody started it");
-        let play = sending.plays.last_mut().expect("the one that started");
-        let has_begun = !play.pulses.is_empty();
-        if sending.is_late_after == Some(0) || has_begun && ends_at < now {
+        if sending.is_late_after == Some(0) || sending.is_late() {
             sending.is_late_after = None;
             return Poll::Ready(Err(Late));
         }
+        sending.hold();
+        let now = sending.now();
+        let ends_at = sending.ends_at.expect("nobody started it");
+        let play = sending.plays.last_mut().expect("the one that started");
         let mut ahead = 0;
         let mut end = ends_at;
         for pulse in play.pulses.iter().rev() {
@@ -232,6 +278,7 @@ impl ports::Emitter for Emitter {
             // It asks for more once half of it is out.
             let half = play.pulses.iter().rev().take(Self::ROOM / 2).map(|pulse| u64::from(pulse.length())).sum();
             let _ = sending.poll_left(cx, half);
+            sending.is_out = true;
             return Poll::Pending;
         }
         let count = pulses.len().min(Self::ROOM - ahead).min(sending.is_late_after.unwrap_or(usize::MAX));
@@ -244,7 +291,14 @@ impl ports::Emitter for Emitter {
     }
 
     fn poll_left(&mut self, cx: &mut Context<'_>, microseconds: u32) -> Poll<Result<(), Late>> {
-        self.0.borrow().poll_left(cx, microseconds.into()).map(Ok)
+        let mut sending = self.0.borrow_mut();
+        if microseconds > 0 && sending.is_late() {
+            return Poll::Ready(Err(Late));
+        }
+        sending.hold();
+        let left = sending.poll_left(cx, microseconds.into());
+        sending.is_out |= left.is_pending();
+        left.map(Ok)
     }
 
     fn rest(&mut self) {

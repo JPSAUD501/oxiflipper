@@ -83,6 +83,8 @@ impl Needs {
     pub const SUBGHZ: Self = Self::of(&[Radio, Tim2, Spi1, Dma2Channel1, Dma2Channel2, Dma2Channel6, Dma2Channel7]);
     /// While the person hears what the chip does.
     pub const SUBGHZ_ON_SPEAKER: Self = Self(Self::SUBGHZ.0 | Self::SPEAKER.0);
+    /// While pin 17 does what the data pin of the chip does.
+    pub const SUBGHZ_ON_17: Self = Self(Self::SUBGHZ.0 | Self::of(&[Dma2Channel3, Dma2Channel4, IbuttonPin]).0);
     /// With a CC1101 on the header. Its select is A4 or C3, and the other one can turn on an amplifier.
     pub const SUBGHZ_OUTSIDE: Self = Self::of(&[
         Radio,

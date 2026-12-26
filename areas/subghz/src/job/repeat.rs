@@ -121,7 +121,7 @@ pub async fn repeat(
             match end {
                 Ok(()) => echo = Echo { code, until: clock.now() + ECHO },
                 Err(Unsent::Stopped) => return Ok(()),
-                Err(Unsent::Late) => return Err(late(how.setting.antenna, radio)),
+                Err(Unsent::Late) => return Err(late(carrier.frequency, how.limits, how.setting.antenna, radio)),
                 Err(Unsent::Source(trouble)) => return Err(trouble),
             }
         }

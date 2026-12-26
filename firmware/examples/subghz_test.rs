@@ -25,8 +25,8 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_design::Key;
 use oxiflipper_parts::{identity, keys::Contacts};
 use oxiflipper_ports::{
-    Antenna, Barred, Exchange, Heard, LONGEST_PACKET, Limits, Listening, Permit, Radio, Sender, Stop, Tuning, Unheard,
-    Unsent, Untuned,
+    Antenna, Barred, Copies, Exchange, Heard, LONGEST_PACKET, Limits, Listening, Permit, Radio, Sender, Stop, Tuning,
+    Unheard, Unsent, Untuned,
 };
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_subghz::{Preset, SILENCE};
@@ -99,7 +99,11 @@ mod watch;
 
 use board::Board;
 use keys::Keys;
-use ports::radio::{Law, SubGhz, half::Half, inside::InsideWire};
+use ports::radio::{
+    Law, SubGhz,
+    half::Half,
+    inside::{InsideWire, Outlets},
+};
 use radios::subghz::{Data, Wires, airtime, inside, region};
 use report::Findings;
 use shared::Shared;
@@ -167,14 +171,19 @@ macro_rules! radio {
             second: bench.dma2_channel_2.reborrow(),
             rings: $rings.reborrow(),
         });
-        let wire = InsideWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, $speaker);
+        let wire = InsideWire::new(
+            bench.timer_2.reborrow(),
+            bench.subghz_data.reborrow(),
+            &lane,
+            Outlets { speaker: $speaker, pin_17: None },
+        );
         let mut half = Half::new(chip!(bench), wire, $law);
         let mut $radio = SubGhz::new(&mut half, None, $law);
     };
 }
 
 fn at(hertz: u32, registers: &[u8]) -> Tuning<'_> {
-    Tuning { hertz, registers, from: Antenna::Automatic, has_sound: false }
+    Tuning { hertz, registers, from: Antenna::Automatic, is_isolated: false, copies: Copies::default() }
 }
 
 fn am650() -> &'static [u8] {
@@ -493,7 +502,7 @@ struct Listened {
 /// time how loud it is.
 async fn listen(radio: &mut dyn Radio) -> Listened {
     let mut heard = Listened { right: 0, wrong: 0, loud: true };
-    if radio.tune(&Tuning { has_sound: true, ..at(REMOTE, am650()) }).is_err() {
+    if radio.tune(&Tuning { copies: Copies { on_speaker: true, on_pin: false }, ..at(REMOTE, am650()) }).is_err() {
         return heard;
     }
     let (ear, meter) = radio.listen();

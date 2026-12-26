@@ -11,8 +11,9 @@ use core::{
 use embassy_stm32::{
     Peri,
     gpio::{AfType, Flex, OutputType, Pull, Speed},
+    pac,
     peripherals::{PA1, TIM2},
-    timer::UpDma,
+    timer::{Ch2, Dma as TimerDma, UpDma},
 };
 use oxiflipper_edges::{Tick, Waves, Width};
 use oxiflipper_ports::{Heard, Late};
@@ -20,9 +21,10 @@ use oxiflipper_signal::{Level, Pulse, Source};
 use oxiflipper_subghz::Debounce;
 
 use super::{
-    Clocked, Dma, Stopped,
+    Clocked, Dma, Pin17, Stopped,
+    mirror::Mirror,
     player::{Connect, Feed, Player},
-    recorder::{Filter, Input, Recorder},
+    recorder::{Filter, Input, Recorder, request},
     wave::{self, wave},
 };
 
@@ -30,6 +32,8 @@ const TIMER_2: u8 = 1;
 
 /// What the chip hears, without the cuts that noise makes. A receiver and a recording both start from this.
 pub struct Air<'b> {
+    /// It goes before the timer.
+    _mirror: Option<Mirror<'b>>,
     recorder: Recorder<'b>,
     debounce: Debounce,
     /// The last pulse before a silence went out, and the silence comes next.
@@ -38,13 +42,21 @@ pub struct Air<'b> {
 
 impl<'b> Air<'b> {
     /// Nothing for `silence` microseconds is a silence.
-    pub fn new(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Peri<'b, PA1>, silence: u32) -> Self {
+    pub fn new(
+        timer: Peri<'b, TIM2>,
+        dma: Dma<'b>,
+        pin: Peri<'b, PA1>,
+        silence: u32,
+        mirror: Option<Pin17<'b>>,
+    ) -> Self {
         let mut pin = Flex::new(pin);
         pin.set_as_af_unchecked(TIMER_2, AfType::input(Pull::None));
         // The noise that is shorter than this would only keep the core busy.
         let input = Input { channel: 1, high: Level::High, filter: Filter::Micros16, remap: 0 };
+        let edges = [1, 0].map(|channel| request(channel, &dma.first));
+        let mirror = mirror.map(|parts| Mirror::new(parts, edges));
         let recorder = Recorder::new(timer, dma, pin, input, silence);
-        Self { recorder, debounce: Debounce::default(), is_silent: false }
+        Self { _mirror: mirror, recorder, debounce: Debounce::default(), is_silent: false }
     }
 
     /// What comes next. Dropped halfway, it loses nothing.
@@ -105,27 +117,42 @@ impl<'b> Quiet<'b> {
 
 /// Drives the pin while the chip is on the air. It is low, where the chip sends nothing, before a signal and after it.
 pub struct Sender<'b> {
-    /// It goes before the timer.
+    /// These two go before the timer.
+    mirror: Option<Mirror<'b>>,
     player: Player<'b, Waves, Driven<'b>>,
     timer: Clocked<'b, TIM2>,
 }
 
 impl<'b> Sender<'b> {
-    /// Only once the chip is on the air, because until then it drives the pin too.
-    pub fn new(Quiet(mut pin): Quiet<'b>, timer: Peri<'b, TIM2>, dma: Dma<'b>) -> Self {
+    /// Only once the chip is on the air, because until then it drives the pin too. `hear` gets each pulse once it went
+    /// out.
+    pub fn new(
+        Quiet(mut pin): Quiet<'b>,
+        timer: Peri<'b, TIM2>,
+        dma: Dma<'b>,
+        hear: Option<&'b dyn Fn(Pulse)>,
+        mirror: Option<Pin17<'b>>,
+    ) -> Self {
         pin.set_low();
         pin.set_as_output(Speed::Low);
         let timer = Clocked::new(timer);
         let request = UpDma::<TIM2>::request(&*dma.first);
         let feed = Feed { dma, request, to: wave(wave::Output::Two, Tick::Microsecond) };
         let plan = Waves::new(Tick::Microsecond, Width::ThirtyTwo, Level::Low);
-        Self { player: Player::new(feed, plan, Driven(pin)), timer }
+        let mirror = mirror.map(|parts| {
+            // The level goes up where the timer compares, and down where it goes around.
+            let up = TimerDma::<TIM2, Ch2>::request(&*parts.high);
+            pac::TIM2.dier().modify(|w| w.set_ccde(1, true));
+            Mirror::new(parts, [up, request])
+        });
+        Self { mirror, player: Player::new(feed, plan, Driven(pin)).aloud(hear), timer }
     }
 
     /// Lets go of the pin, also in the middle of a pulse. The chip leaves the air after this, and before the weak pull goes.
     pub fn stop(self) -> Quiet<'b> {
-        let Self { player, timer } = self;
+        let Self { mirror, player, timer } = self;
         let Driven(mut pin) = player.stop();
+        drop(mirror);
         drop(timer);
         pin.set_as_input(Pull::Down);
         Quiet(pin)
