@@ -6,7 +6,8 @@
 //! - [`Edges`] makes pulses of the times at which a pin rose and fell.
 //! - [`Waves`] and [`Bursts`] make of pulses what a timer has to be told, and [`Queue`] says how far it got.
 //! - [`Left`] says how long that lasts, for whoever brings the next pulses.
-//! - [`Beat`] is a carrier in the steps that the timer has, and [`field`] judges the one of somebody else.
+//! - [`Beat`] is a carrier in the steps that the timer has, and [`field`] judges the one of somebody else, once or for as
+//!   long as it is there.
 //! - [`Slot`] and [`Responder`] are the two sides of a 1-Wire bus.
 
 #![no_std]

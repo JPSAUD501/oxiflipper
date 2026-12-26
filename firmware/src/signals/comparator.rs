@@ -2,6 +2,11 @@
 
 //! The analog way in, which RFID and two kinds of iButton share.
 
+use core::{
+    future::poll_fn,
+    task::{Context, Poll, ready},
+};
+
 use embassy_stm32::{
     Peri,
     gpio::Flex,
@@ -11,13 +16,15 @@ use embassy_stm32::{
     },
     peripherals::{COMP1, PC5, TIM2},
 };
-use embassy_time::Timer;
-use oxiflipper_edges::Heard;
-use oxiflipper_signal::Level;
+use embassy_time::{Duration, Instant};
+use oxiflipper_edges as edges;
+use oxiflipper_ports::Heard;
+use oxiflipper_signal::{Level, Pulse};
 
 use super::{
     Dma,
     recorder::{Filter, Input, Recorder},
+    wake_after,
 };
 
 /// What it takes to hear the antenna.
@@ -34,9 +41,19 @@ const COMPARATOR_1: u32 = 0b01 << 2;
 /// In microseconds. A card never stops, so this is when there is none.
 const SILENCE: u32 = 50_000;
 
+/// The reference takes up to 200 us to get there, and until then the comparator says anything.
+const START: Duration = Duration::from_millis(1);
+
 impl<'b> Ear<'b> {
     /// Hears whatever is on the antenna by then.
     pub async fn listen(self) -> Listener<'b> {
+        let mut listener = self.open();
+        poll_fn(|cx| listener.poll_ready(cx)).await;
+        listener
+    }
+
+    /// The same for whoever cannot wait. The first thing it hears comes a little later.
+    pub fn open(self) -> Listener<'b> {
         let Self { timer, dma, comparator, pin } = self;
         pac::COMP1.csr().write(|w| {
             w.set_pwrmode(PowerMode::MediumSpeed);
@@ -50,22 +67,44 @@ impl<'b> Ear<'b> {
             w.set_en(true);
         });
         let comparator = On(comparator);
-        // The reference has to get there first, which takes up to 200 us.
-        Timer::after_millis(1).await;
         let input = Input { channel: 3, high: Level::High, filter: Filter::None, remap: COMPARATOR_1 };
-        Listener { recorder: Recorder::new(timer, dma, Flex::new(pin), input, SILENCE), _comparator: comparator }
+        Listener {
+            recorder: Recorder::new(timer, dma, Flex::new(pin), input, SILENCE),
+            _comparator: comparator,
+            starts_at: Some(Instant::now() + START),
+        }
     }
 }
 
 pub struct Listener<'b> {
     recorder: Recorder<'b>,
     _comparator: On<'b>,
+    /// None once the comparator is there.
+    starts_at: Option<Instant>,
 }
 
 impl Listener<'_> {
     /// What comes next. Dropped halfway, it loses nothing.
-    pub async fn hear(&mut self) -> Heard {
+    pub async fn hear(&mut self) -> edges::Heard {
         self.recorder.hear().await
+    }
+
+    /// What was heard since the last time, or it wakes the task when there may be more.
+    pub fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [Pulse]) -> Poll<Heard> {
+        ready!(self.poll_ready(cx));
+        self.recorder.poll_hear(cx, into)
+    }
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let Some(starts_at) = self.starts_at else { return Poll::Ready(()) };
+        let left = starts_at.saturating_duration_since(Instant::now());
+        if left > Duration::MIN {
+            wake_after(cx, left);
+            return Poll::Pending;
+        }
+        self.recorder.forget();
+        self.starts_at = None;
+        Poll::Ready(())
     }
 }
 

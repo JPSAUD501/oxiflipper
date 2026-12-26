@@ -145,7 +145,7 @@ impl<'b> Recorder<'b> {
         }
         self.had_others_a_turn = false;
         if !self.look() {
-            self.lose();
+            self.forget();
             return Poll::Ready(Heard::Lost);
         }
         let count = self.tell(into);
@@ -198,7 +198,7 @@ impl<'b> Recorder<'b> {
     }
 
     /// Starts again with nothing, and with both rings at the same edge.
-    fn lose(&mut self) {
+    pub(super) fn forget(&mut self) {
         self.listen(false);
         self.rose.clear();
         self.fell.clear();

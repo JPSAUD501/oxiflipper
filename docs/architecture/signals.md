@@ -1,6 +1,6 @@
 # Pulses in and out
 
-[`signals`](../../firmware/src/signals/mod.rs) hears and plays pulses with a timer and DMA, and [`ports`](../../firmware/src/ports/mod.rs) gives that to a job as the [`Ear`](../../crates/ports/src/ear.rs) and the [`Emitter`](../../crates/ports/src/emitter.rs) of infrared. What the drivers do for each radio is in [Hardware](hardware.md#pulses-in-and-out). This page has what all of them count on, and how to find out on a device whether it is true.
+[`signals`](../../firmware/src/signals/mod.rs) hears and plays pulses with a timer and DMA, and [`ports`](../../firmware/src/ports/mod.rs) gives that to a job as the [`Ear`](../../crates/ports/src/ear.rs) and the [`Emitter`](../../crates/ports/src/emitter.rs) of infrared, and as the [`Coil`](../../crates/ports/src/coil.rs) of RFID. What the drivers do for each radio is in [Hardware](hardware.md#pulses-in-and-out). This page has what all of them count on, and how to find out on a device whether it is true.
 
 ## What a job can count on
 
@@ -40,7 +40,7 @@ The other direction has less to prove. A timer that goes around asks DMA for its
 
 ## The first test on a device
 
-**It comes before any other test of a radio, and it takes any remote.** [`signals_test`](../../firmware/examples/signals_test.rs) begins with it. Nothing is sent there. The field of RFID comes on after Right three times and then OK, and the light after Right nine times and then OK.
+**It comes before any other test of a radio, and it takes any remote.** [`signals_test`](../../firmware/examples/signals_test.rs) begins with it. Nothing is sent there. The field of RFID comes on after Right three times and then OK, and the light after Right nine times and then OK. RFID has [a test of its own](#the-first-test-of-rfid), which comes after this one.
 
 The display shows four lines. This is what they do in the emulator, and have to do when the remote points at the top of the Flipper and one key is pressed once:
 
@@ -65,5 +65,67 @@ And if they do not:
 Then, in this order:
 
 1. **Hold a key of the remote for a minute** and press Up and Down on the Flipper meanwhile. Pulses goes up all the time, and the display goes on. Nothing is lost.
-2. **Sub-GHz and RFID** use the same way with other channels: 2 and 1 for the chip, and 4 and 3 for the comparator (`OR1.TI4_RMP` = 01, 28.4.22). Each needs a look of its own.
+2. **Sub-GHz and RFID** use the same way with other channels: 2 and 1 for the chip, and 4 and 3 for the comparator (`OR1.TI4_RMP` = 01, 28.4.22). Each needs a look of its own. The one of RFID is below.
 3. **The light, only when the person says so.** The tenth trial sends at 10, 38 and 56 kHz and at 1 MHz, one signal for each press of OK. An oscilloscope on a photodiode, or a second Flipper that reads raw, has to see the lengths that `made` in [`run.py`](../../scripts/signals-test/run.py) says, each edge within half a wave. After each one, and when Back or Right cuts it, the light is off.
+
+## The antenna of RFID
+
+One job has all of it, as one port that does one thing at a time: hear a card in a field of ours, write a blank, or be a card in the field of a reader. This is what it adds to the list at the top:
+
+- **The field is on from the start of reading or writing until the port rests,** and at no other time. A job that is dropped, by Back or by anything else, rests it in the middle of a pulse too. Between writing and hearing the field stays on, and only what pulls at the antenna changes.
+- **Any carrier from 10 kHz to 1 MHz that is off for a part of each wave.** One that is never off would be a steady current through the coil, so there is no field, and a write says `Late` at once. A blank is written at 125 kHz and 50 %, whatever card it becomes. A card that turns the phase is then read in a field of 62.5 kHz, so the field goes off in between, as upstream has it.
+- **A card is ahead of its reader by 50 ms at most, also when there is no reader.** Its pulses count the waves of the reader, so without one nothing goes out. What waits then does not grow with the time that passes.
+- **The low before a pulse counts only when the pulse is known,** because the timer takes both as one. With the pulses of a card, that is less than a millisecond. In a recording with long pauses, that much more can be waiting.
+- **A card that turns the phase is 32 ms ahead, and not 40.** It needs an entry every 16 µs. All its numbers fit in sixteen bits, so a place of the ring holds two, and DMA fills the upper half of the register with zeros (**Read** in 13.4, on the width of data). The longest picture took 23 ms in the emulator. What keeps the tasks waiting for longer than the ring makes a hole, and the job hears `Late` and goes on after it.
+- **A reader is there when its waves say so.** TIM2 counts them while we are a card. Between 80 and 200 kHz over 10 ms is a reader, and 100 ms without is none, because many readers turn their field off for a moment.
+- **In a field of our own no reader can be felt.** The answer is no then.
+
+### What the emulator says about it, and what not
+
+[`run.py`](../../scripts/signals-test/run.py) lays each capture of [`protocols/rfid`](../../protocols/rfid/src/lib.rs) on the antenna, lets the example write a blank and looks at the blocks that it has then, and compares what a reader would get with what upstream sends.
+
+- **Its comparator is one bit with exact times.** Whether that bit follows a card of ours is what nobody knows: the distance, the shape of an edge, a coil that rings on after a gap, 0.6 V as the limit, the hysteresis. Without a card it makes noise, but not the one of a room.
+- **Its T5577 takes gaps by their length in waves,** and answers in the field that its card needs. How fast a real field falls in a gap, and so how much shorter the chip sees it, is not there.
+- **There is no EM4305.** What goes out for one is compared with what upstream sends for it, edge by edge, and nothing takes it.
+- **The field costs nothing there.** Neither the battery nor the charger notices it.
+
+### The first test of RFID
+
+It is the last trial of the same example: Right sixteen times. The title of the page says what OK does next, and nothing happens without OK. Back ends a step at once, and it starts over.
+
+It takes a card of 125 kHz that is no secret, a T5577 or an EM4305 without a password, and any reader that shows a number, such as a second Flipper with Momentum.
+
+| Step | What has to come |
+| --- | --- |
+| Before OK | `Field` is off, `Reader` is none. |
+| **OK: read a card**, without a card | `Field` changes between 125000 and 62500 Hz every 2 to 3 s, and `Pulses` goes up now and then or not at all. An oscilloscope on the coil sees the same two. |
+| Then with the card on the back | A sound, green light, and its name and data under `Last`, within 3 s. Momentum has to say the same. `Field` is off again. |
+| **OK: write a blank**, with only the blank there | `T5577` or `EM4305` and a sound within a few seconds, or `no blank` after the last try. |
+| Then Momentum reads the blank | The same card. |
+| **OK: be the card**, away from the reader | `Reader` is none, and the light is blue. |
+| At the reader | `Reader` is there, a short push and purple light, and the reader says the number of the card. |
+| Away from it | `Reader` is none, within 200 ms. |
+| Back in each of these | `Field` is off, `Reader` is none, and `Last` is `stopped`. If it says that something is not at rest, that is a mistake of ours. |
+
+And if they do not:
+
+| What it shows | What it means |
+| --- | --- |
+| `Field` has a number and the coil is quiet | PB13 or its alternate function is wrong. |
+| The field is there, and with a card `Pulses` stays where it was | The comparator does not follow: its input PC5, the 0.6 V, or its way into the timer (`OR1.TI4_RMP`). |
+| `Pulses` races up, and there is no name | It hears noise, or the pulses are off. Trials 4 and 5 hear only one way, for a longer look. |
+| It is read, and the blank never changes | The gaps. On an oscilloscope they are 18, 24, 30 and 56 waves long for a T5577. If the field takes many waves to fall, the chip sees less. |
+| `Reader` stays none at a reader | PA15 does not count its waves (`SMCR.ECE`, and the filter and the edge of `ETR`). |
+| `Reader` stays there after the reader left | The pin moves without a field. Then the watch needs another way to know. |
+| `Reader` is there, and the reader hears nothing | PA2 does not load the antenna, or does it the other way round. Or DMA does not fill the upper half of `ARR` and `CCR3` with zeros, which a look at the two shows. |
+
+### To try once it works
+
+None of this is known, and none of it shows in the emulator:
+
+- **Charging.** Upstream stops the charger while Sub-GHz listens, and not for RFID (**Read** in `subghz.c`, and in `lfrfid`, which has nothing like it). Read the same card with a cable and without, from the distance at which it just works. If the cable makes that shorter, a job of RFID has to hold `power::pause_charging`.
+- **The noise of the field.** Read a card while music plays, the display draws and the SD card is at work, and compare the distance. The field itself may disturb the gauge of the battery and the keys as well.
+- **What the field draws.** The gauge says it. Look after a minute of reading with nothing there, and whether the coil gets warm.
+- **How long the field needs.** Upstream waits 450 ms before it believes what it hears. Note after how many the first right card comes. The comparator gets 1 ms before the first edge counts.
+- **A reader that turns its field off now and then.** Whether 100 ms without waves are enough for the ones that people have.
+- **TIM2 with no field at all.** We make it go around by hand while its clock stands still (`EGR.UG` with `SMCR.ECE`), so that a card is ready when the reader comes. The manual does not say that this works without a wave.

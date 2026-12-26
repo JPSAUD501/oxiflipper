@@ -61,6 +61,7 @@ oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-kit.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
+oxiflipper-rfid = { path = "../protocols/rfid" }
 oxiflipper-tetris = { path = "../apps/tetris" }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 

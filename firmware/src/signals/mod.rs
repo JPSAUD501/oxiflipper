@@ -10,7 +10,7 @@
 //!
 //! What this rests on, and what the first test on a device has to show, is in docs/architecture/signals.md.
 
-#![expect(dead_code, unused_imports, reason = "no service sends or hears yet")]
+#![expect(dead_code, reason = "no service sends or hears yet")]
 
 use core::{cell::Cell, sync::atomic::AtomicU32, task::Context};
 
@@ -37,11 +37,12 @@ mod wave;
 
 pub use comparator::{Ear, Listener};
 pub use player::Stopped;
+pub(crate) use player::now;
 pub use recorder::Recorder;
 
 /// The memory that DMA goes round in, one ring for each channel, as large as the job needs. What a ring holds is how long
 /// nobody has to come: with infrared, 512 places last for seconds, and with a card that turns the phase of its field,
-/// which needs one every 16 us, 1024 last for 16 ms.
+/// which needs one every 16 us, 1024 with two in each last for 32 ms.
 ///
 /// The memory itself is there for ever, also when a driver is forgotten and DMA goes on. The lifetime says who has it.
 pub struct Rings<'b> {
@@ -55,7 +56,7 @@ impl Rings<'static> {
         const {
             assert!(LENGTH.is_multiple_of(2), "DMA says when it is halfway");
             assert!(LENGTH >= 64, "a look takes 32 of them");
-            assert!(LENGTH <= u16::MAX as usize, "DMA counts no further");
+            assert!(LENGTH <= u16::MAX as usize / 2, "DMA counts no further");
         }
         let [first, second] = memory;
         Self { first, second }
@@ -129,7 +130,7 @@ impl Drop for Taken<'_> {
 }
 
 /// The task is woken then, or before if something else wakes it.
-fn wake_after(cx: &Context<'_>, time: Duration) {
+pub(crate) fn wake_after(cx: &Context<'_>, time: Duration) {
     embassy_time_driver::schedule_wake((Instant::now() + time).as_ticks(), cx.waker());
 }
 

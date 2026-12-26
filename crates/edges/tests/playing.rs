@@ -2,7 +2,7 @@
 
 //! What is played, against a timer that does with the entries what the manual of the chip says.
 
-use oxiflipper_edges::{Beat, Bursts, Entry, Left, PER_MICRO, Plan, Progress, Queue, Tick, Waves, Width};
+use oxiflipper_edges::{Beat, Bursts, Entry, Left, PER_MICRO, Plan, Progress, Queue, Tick, Waves, Width, field::Watch};
 use oxiflipper_infrared::{Decoder, Found, SILENCE};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
 use proptest::prelude::*;
@@ -183,6 +183,7 @@ proptest! {
             left.follow(now, core::iter::from_fn(|| {
                 entries.next_if(|entry| ends_at + **entry <= played).inspect(|entry| ends_at += **entry).copied()
             }));
+            left.is_at(entries.peek().map_or(0, |entry| **entry));
             // Off by the time between two looks, and by what the clocks differ in one entry. It never adds up.
             prop_assert!(left.until_over().abs_diff(all - played) <= longest_gap + 100_000 / 100);
         }
@@ -211,6 +212,40 @@ proptest! {
         prop_assert!(played.len() < wanted.len());
         prop_assert_eq!(played.as_slice(), &wanted[..played.len()]);
     }
+}
+
+const MILLI: u64 = 1000 * PER_MICRO as u64;
+
+#[test]
+fn what_is_left_stays_when_the_reader_goes_away() {
+    let mut left = Left::new(0);
+    (0..10).for_each(|_| left.wrote(5 * MILLI));
+    left.start(0);
+    left.is_at(5 * MILLI);
+    left.follow(MILLI, core::iter::empty());
+    assert_eq!(left.until_over(), 49 * MILLI);
+    // Our clock goes on for a minute, and nothing of the card goes out but maybe the entry that it is at.
+    left.follow(60_000 * MILLI, core::iter::empty());
+    assert_eq!(left.until_over(), 45 * MILLI);
+}
+
+#[test]
+fn a_reader_is_there_from_its_first_waves_and_gone_when_it_was_quiet_for_a_while() {
+    let start = 1 << 40;
+    let mut watch = Watch::new(start);
+    // The count goes around under way.
+    let mut waves = u32::MAX - 1000;
+    let mut look = |at: u64, per_milli: u32| {
+        waves = waves.wrapping_add(10 * per_milli);
+        watch.look(waves, start + at * MILLI)
+    };
+    // The noise of an antenna, and the field of a phone, which is NFC.
+    assert!(!look(10, 0) && !look(20, 3) && !look(30, 13_560));
+    assert!(look(40, 125) && look(50, 134));
+    // It stops for a moment, and then for good.
+    assert!((60..150).step_by(10).all(|at| look(at, 0)));
+    assert!(!look(150, 0) && !look(160, 0));
+    assert!(look(170, 125));
 }
 
 #[test]
