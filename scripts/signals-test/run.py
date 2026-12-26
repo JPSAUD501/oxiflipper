@@ -46,8 +46,11 @@ NOT_AS_UPSTREAM = {
     # It ends 525 us after its last mark, which is one bit too many for NEC. In the air that space goes on, and what is left
     # is a NEC code to the bit.
     "Pioneer at 105 percent": ["NEC 0x12 0x35"],
-    # Only 6.6 ms are between these codes, and Momentum wants 9 to hear that one ends, so it hears the first.
+    # Only 6.6 ms are between these codes, and Momentum wants 9 to hear that one ends, so it hears only the last.
     "SIRC20 0x1FFF 0x7F, held": ["SIRC20 0x1FFF 0x7F"] * 3,
+    # The same with two remotes that leave 25.4 ms, where Momentum wants 26.
+    "audio 421 Play": ["Pioneer 0xA2 0x17"] * 2,
+    "audio 578 Vol_up": ["Pioneer 0xA5 0xA"] * 3,
 }
 
 Pulses = list[int]

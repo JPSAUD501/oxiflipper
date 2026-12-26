@@ -187,9 +187,11 @@ fn what_upstream_recorded_is_heard_as_it_was() {
         found.extend(edges.next(now.wrapping_add(1)).and_then(|pulse| decoder.feed(pulse)));
         found.extend(decoder.silence());
         let mut names: Vec<&str> = case.all("message").map(|text| text.split(' ').next().unwrap_or_default()).collect();
-        if case.name() == "SIRC20 0x1FFF 0x7F, held" {
-            // Only 6.6 ms are between these codes, and upstream wants 9 to hear one end. We hear them all.
-            names = vec![names[0]; 3];
+        // Upstream wants a longer silence than there is between these codes, and hears only the last. We hear them all.
+        match case.name() {
+            "SIRC20 0x1FFF 0x7F, held" | "audio 578 Vol_up" => names = vec![names[0]; 3],
+            "audio 421 Play" => names = vec![names[0]; 2],
+            _ => {}
         }
         assert_eq!(found.len(), names.len(), "{}", case.name());
         for (found, name) in found.iter().zip(names) {
