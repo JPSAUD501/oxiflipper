@@ -41,10 +41,12 @@ pub use history::{Added, Heard, History, WhenFull};
 pub use keys::{Cipher, Learning, MakerKey, SecretReader, Secrets};
 pub use last::{Feedback, Hidden, LastSettings, LastSettingsReader, Repeater};
 pub use owner::{Needs, Owner, Search, Secret};
+/// What the radio hears goes through it before the [`Receiver`].
+pub use oxiflipper_signal::Debounce;
 pub use preset::{Preset, Registers};
 pub use protocol::{Group, Protocol, Selection};
 pub use raw::{Player, RawReader, Recorder, Recording, Text};
-pub use receiver::{Debounce, Receiver, SILENCE};
+pub use receiver::{Receiver, SILENCE};
 pub use remote::{Key, New, Press, Refused, Remote, Sending, Step};
 pub use sender::Sender;
 pub use settings::{Settings, SettingsReader, is_frequency};

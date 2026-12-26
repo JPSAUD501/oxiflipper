@@ -45,6 +45,11 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid_tools settings` | the bits of each setting of both chips |
 | `lfrfid_tools open_raw FILE` | what a recording (`.ask.raw`, `.psk.raw`) has: each time that the signal is high, and that with the low one after it |
 | `lfrfid_tools save_raw FREQUENCY WAVES...` | a recording of those |
+| `library digest 8\|8-reflected\|16 GENERATOR KEY BYTES` | the sum with a key for each bit that some sensors send |
+| `library spread left\|right COUNT LENGTH BYTES` | so many bits as pulses. On the right, the last bit is the last one of its byte |
+| `library manchester HALF BITS` | bits, written as 0 and 1, in a Manchester code |
+| `library join PULSES...`, `library filter SHORTEST PULSES...` | the pulses with those of the same level joined, two at a time as a timer gives them, and as the worker of the radio does it with those that are too short |
+| `library keys BYTES...` | the keys that a terminal sent, each as its modifiers and its code. After each word nothing comes for a moment |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
 | `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
@@ -213,6 +218,10 @@ and one digit per pulse that says which value it is.
 - **`lfrfid_tools/settings`**: the bits of each setting of a T5577 and an EM4305, in the word that has all of them.
 - **`lfrfid_tools/raw`**: the bytes of a recording, and its `waves` until the end or the first error. The writer of these
   files drops the last buffer when a person stops it. In the ones here that buffer is there.
+- **`library/digests`**, **`library/pulses`**: the name is the question, as in the table above. `join` keeps the last ones
+  to itself, and `filter` starts with the silence before the first one.
+- **`library/keys`**: `bytes` are those that came at once. A `key` is the sum of its modifiers (2 for Alt, 4 for Ctrl, 8 for
+  Meta) and its code: a letter, or 81 to 86 for Left, Right, Up, Down, Home and End, and 00 for one without a name.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
 - **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not come
   here. The real names are all those that `keeloq.c`, `kinggates_stylo_4k.c` and `faac_slh.c` treat in a way of their own,

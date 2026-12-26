@@ -10,11 +10,13 @@ pub mod bits;
 mod carrier;
 mod checksum;
 mod code;
+mod join;
 mod manchester;
 mod pulse;
 
 pub use carrier::Carrier;
-pub use checksum::Crc;
+pub use checksum::{Crc, Digest};
 pub use code::{Decoder, Encoder, Repeat, Source};
+pub use join::{Debounce, Joined};
 pub use manchester::{Manchester, OutOfStep, Width};
 pub use pulse::{Level, Pulse};

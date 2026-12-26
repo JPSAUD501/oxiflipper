@@ -3130,6 +3130,7 @@ dependencies = [
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-golden",
  "proptest",
 ]
 

@@ -32,6 +32,8 @@ NEEDS_POINTER_TO_CLOSE = NEEDS_POINTER | {"inside"}
 ASKS_FOR_LESS = set(CLASSES) - {"person", "asset"}
 # What stands in evidence beside the paths in the repository. None of it closes a line without a path.
 AGENT, CLASS, DEVICE, OUR_READING, YES = "agent: ", "class: ", "device: ", "only from our reading", "yes: "
+# What stands there in place of a path.
+LANGUAGE = "language: "
 # A place in Momentum, as file:line or file:first-last. What another program does is a permanent link to its source.
 PLACE, WEB = re.compile(r"([^:]+):(\d+)(?:-(\d+))?"), "https://"
 
@@ -128,14 +130,14 @@ def faults(row, page, owners, ports):
 
     evidence = row.get("evidence")
     evidence = evidence if is_texts(evidence) else []
-    paths = [one for one in evidence if one != OUR_READING and not one.startswith((AGENT, CLASS, DEVICE, YES))]
+    paths = [one for one in evidence if one != OUR_READING and not one.startswith((AGENT, CLASS, DEVICE, LANGUAGE, YES))]
     for one in paths:
         if not is_here(one):
             yield f"evidence {one} is not in the repository, or is the ledger itself"
     if state == "dropped" and not any(one.startswith(YES) for one in evidence):
         yield "only the owner's yes drops a line, and it is written in evidence"
     if closed:
-        if not paths:
+        if not paths and not any(one.startswith(LANGUAGE) for one in evidence):
             yield "closed without evidence"
         if kind in ASKS_FOR_LESS and not any(one.startswith(CLASS) for one in evidence):
             yield f"closed as {kind} without a second reading of its class"
