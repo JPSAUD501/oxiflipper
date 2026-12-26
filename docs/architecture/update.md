@@ -28,7 +28,7 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 **It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not.
 
-**It stops both radio chips before anything else.** A restart of the processor does not reach them, so one that was sending when a firmware hung goes on with that (**Read** in the wiring, not seen on a device). It tells them over plain pins, in 0.5 KB, and the updater does the same, because another firmware can have started it.
+**It stops both radio chips before anything else.** A restart of the processor does not reach them, so one that was sending when a firmware hung goes on with that (**Read** in the wiring, not seen on a device). It tells them over plain pins, in 0.5 KB, and the updater does the same, because another firmware can have started it. A start gets 3 to 4 ms longer by it, or 28 to 45 with a CC1101 that never says that it is ready, by the instructions that ran in the emulator and what the manual of the core says of each.
 
 ## The store
 
@@ -107,6 +107,6 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 ## How it is tested
 
 - **On the computer,** against a pretend chip and a pretend card. The power goes at every write and at every erase, with the piece untouched, torn or weak, and after each the device has to start something. The packages of the tests were made by Momentum's scripts and by ours.
-- **In the emulator,** [`run.py`](../../scripts/update-test/run.py) goes through whole updates with the battery taken out on the way, through the recovery with its keys and its light, and to a release of Momentum and back.
+- **In the emulator,** [`run.py`](../../scripts/update-test/run.py) goes through whole updates with the battery taken out on the way, through the recovery with its keys and its light, and to a release of Momentum and back. It hears what both programs tell the radio chips before anything else, bit by bit, with a CC1101 that answers and with one that never does. A step that fails says what it waited for, what the light did meanwhile, and where the firmware stopped.
 
-**What the emulator cannot say:** it takes a write whole or not at all, so it has no torn piece and no error of a page that lost its power. Its models of the radio chips hear SPI1 and not plain pins, so nobody has seen them stop. It does not look for an empty flash, so what the chip does then was not seen. ST's bootloader is only a place where it stops. It says nothing of how long a flash takes to erase, and nothing of a real card. Assumed until a device says so are the wait of 20 ms for the keys, and that the words beside the clock can be read before the slow crystal runs.
+**What the emulator cannot say:** it takes a write whole or not at all, so it has no torn piece and no error of a page that lost its power. Its radio chips sleep after what they were told, but none was sending, and the way that they hear plain pins is ours ([patch 30](emulator.md#what-our-patches-assume)). It does not look for an empty flash, so what the chip does then was not seen. ST's bootloader is only a place where it stops. It says nothing of how long a flash takes to erase, and nothing of a real card. Assumed until a device says so are the wait of 20 ms for the keys, and that the words beside the clock can be read before the slow crystal runs.
