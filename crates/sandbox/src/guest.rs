@@ -3,8 +3,9 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, Learned, Many, REQUEST,
-    Reader, Request, Said, TRAIN, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_NEWS, LONGEST_SAMPLES, LONGEST_STROKES, Learned, Many,
+    Packed, REQUEST, Reader, Request, Said, TRAIN, Tune, Writer, put_entry, put_reply, read_samples, read_strokes,
+    show,
 };
 use oxiflipper_design::{Canvas, Frame, Key, Moment, Scroll, Signal, Touch, Turn, View};
 use oxiflipper_kit::{
@@ -220,12 +221,18 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
     pub async fn news(&mut self, news: &News<'_>, now: Now, mut hear: impl FnMut(Did<'_>)) -> Result<bool, End> {
         if let News::Pulses(part, pulses) = *news {
             for piece in pulses.chunks(TRAIN) {
-                self.tell(Event::News(Learned::Pulses(part, Many::new(piece))), now, &mut hear).await?;
+                self.learn(Learned::Pulses(part, Many::new(piece)), now, &mut hear).await?;
             }
             return Ok(true);
         }
         let Some(learned) = Learned::of(news) else { return Ok(false) };
-        self.tell(Event::News(learned), now, hear).await.map(|()| true)
+        self.learn(learned, now, hear).await.map(|()| true)
+    }
+
+    async fn learn(&mut self, learned: Learned<'_>, now: Now, hear: impl FnOnce(Did<'_>)) -> Result<(), End> {
+        let mut room = [0; LONGEST_NEWS];
+        let learned = Packed::new(learned, &mut room).ok_or(End::Nonsense)?;
+        self.tell(Event::News(learned), now, hear).await
     }
 
     /// Asks the app for the next samples of its stream, a while before they are heard, and says how many it gave. Fewer than
@@ -301,6 +308,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
                     } else if let Request::Use(work) = request {
                         let (cage, files, hardware) = (&mut self.cage, &mut self.files, &mut self.hardware);
                         let press = || self.screen.0.borrow().press(event, turn);
+                        let work = work.open().map_err(|Bad| End::Nonsense)?;
                         hardware::act(cage, files, hardware, self.permit, press, work).await?
                     } else {
                         act(&mut self.cage, &mut self.files, request).await?

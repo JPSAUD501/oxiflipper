@@ -23,8 +23,9 @@ use oxiflipper_kit::{
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Beats, Called, Card, DESK, Did, Ends, Event, KeyUse, Learned, Many, Reader, Request, RfidUse, Said, Tune,
-    Use, WireAnswer, WireUse, Wish, Writer, Written, put_refusal, read_samples, read_strokes,
+    Answer, Beats, Called, Card, DESK, Did, Ends, Event, KeyUse, LONGEST_NEWS, Learned, Many, Packed, REQUEST, Reader,
+    Request, RfidUse, Said, Tune, Use, WireAnswer, WireUse, Wish, Writer, Written, put_refusal, read_samples,
+    read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
@@ -243,8 +244,14 @@ const CLOCK: Clock = Clock {
     order: Order::YearMonthDay,
 };
 
-fn each_event() -> Vec<Vec<u8>> {
+fn called(event: Event<'_>, clock: Clock) -> Called<'_> {
     let reached = Some(Reached { at: (12, 70_000), steps: -1, pages: 2, follows: true });
+    let battery = Battery { percent: Some(80), is_charging: true };
+    let (language, units, turn) = (Language::Portuguese, Units::Imperial, Turn::Portrait);
+    Called { now: 77, language, units, name: "Flipper", turn, clock, battery, reached, event }
+}
+
+fn each_event() -> Vec<Vec<u8>> {
     let mut events = vec![
         Event::Open { file: Some("/ext/nfc/Casa.nfc"), random: 0xDEAD_BEEF },
         Event::Open { file: None, random: 1 },
@@ -269,7 +276,6 @@ fn each_event() -> Vec<Vec<u8>> {
     for end in [End::Whole, End::Stopped, End::Lost, End::NotAllowed] {
         events.push(Event::Answered(Answer::Typed(Typed { end, count: 70_000, left_out: 2 })));
     }
-    events.extend(each_news().iter().filter_map(Learned::of).map(Event::News));
     for key in Key::ALL {
         let touches = [Touch::Press(key), Touch::Repeat(key), Touch::Hold(key), Touch::Release(key)];
         events.extend(touches.map(|touch| Event::Touch { touch, is_ok: key == Key::Ok }));
@@ -279,13 +285,14 @@ fn each_event() -> Vec<Vec<u8>> {
         Clock { hours: Hours::Half { midnight: 12 }, order: Order::MonthDayYear, ..CLOCK },
         CLOCK,
     ];
-    let battery = Battery { percent: Some(80), is_charging: true };
-    let called = |event, clock| {
-        let (language, units, turn) = (Language::Portuguese, Units::Imperial, Turn::Portrait);
-        Called { now: 77, language, units, name: "Flipper", turn, clock, battery, reached, event }
-    };
     let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
-    events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
+    let events = events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock))));
+    let news = each_news();
+    let news = news.iter().filter_map(Learned::of).map(|learned| {
+        let mut room = [0; LONGEST_NEWS];
+        as_bytes(called(Event::News(Packed::new(learned, &mut room).expect("it is short")), CLOCK))
+    });
+    events.chain(news).collect()
 }
 
 fn each_request() -> Vec<Vec<u8>> {
@@ -457,7 +464,10 @@ fn each_use() -> Vec<Vec<u8>> {
     wires.extend(pins.map(WireUse::Open));
     let uses = PARTS.map(Use::Stop).into_iter().chain([Use::KeepSending(Part::Rfid)]);
     let uses = uses.chain(work.into_iter().map(Use::Rfid)).chain(keys.map(Use::ContactKey));
-    let uses = uses.chain(wires.into_iter().map(Use::OneWire)).map(Request::Use);
+    let uses = uses.chain(wires.into_iter().map(Use::OneWire)).map(|work| {
+        let mut room = [0; REQUEST];
+        as_bytes(Request::Use(Packed::new(work, &mut room).expect("it is short")))
+    });
     let answers = [WireAnswer::Done, WireAnswer::Bit(true), WireAnswer::Chip(None), WireAnswer::Chip(Some([3; 8]))];
     let refusals = each_refusal().into_iter().map(Some).chain([None]).map(|refusal| {
         let mut bytes = [0; 16];
@@ -466,7 +476,7 @@ fn each_use() -> Vec<Vec<u8>> {
         let length = to.finish().expect("it is short");
         bytes[..length].to_vec()
     });
-    let uses = uses.chain([Request::Pulses(Many::new(PULSES))]).map(as_bytes);
+    let uses = uses.chain([as_bytes(Request::Pulses(Many::new(PULSES)))]);
     uses.chain(answers.map(as_bytes)).chain(refusals).collect()
 }
 
@@ -530,7 +540,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["5b0835e0", "6d01044a", "df50ab35", "ba388f5a", "69a84cce"],
+        ["97f8baf3", "6d01044a", "df50ab35", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }
@@ -698,7 +708,9 @@ fn no_bytes_from_an_app_stop_the_firmware() {
         }
         let message = change(message.get(&messages));
         let _ = Said::read(&message).map(|said| format!("{said:?}"));
-        let _ = Reader::new(&message).take::<Request<'_>>();
+        if let Ok(Request::Use(work)) = Reader::new(&message).take() {
+            let _ = work.open();
+        }
         let _ = Card::read(&message);
     });
 }

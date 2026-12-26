@@ -3,7 +3,7 @@
 //! What an app does with the radios, the readers and the pins, as it crosses.
 
 use oxiflipper_kit::{
-    Ban, By, ContactKey, KeyRole, Lasts, Missing, Part, Pin, Refusal, Right, Trouble, Which, WireTalk,
+    Ban, By, ContactKey, KeyRole, Lasts, Missing, Part, Pin, Refusal, Right, Which, WireTalk,
     ibutton::{Command, Speed},
     rfid::{
         Card, Demodulation, Protocol, em4305,
@@ -314,12 +314,4 @@ impl<'a> Crosses<'a> for em4305::Image {
 pub fn put_refusal(to: &mut Writer<'_>, refusal: Option<Refusal>) {
     crate::put_reply(to, Ok(()));
     to.put(refusal);
-}
-
-/// Why it could not even be asked.
-pub(crate) const fn unasked(trouble: Trouble) -> Refusal {
-    match trouble {
-        Trouble::Damaged => Refusal::Damaged,
-        trouble => Refusal::File(trouble),
-    }
 }

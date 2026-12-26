@@ -3,9 +3,9 @@
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, KeyUse, Learned, REQUEST, Reader,
-    Request, RfidUse, Said, Tune, Use, WireAnswer, WireUse, Wish, Writer, put_entry, put_refusal, put_reply,
-    read_samples, read_strokes, show,
+    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, KeyUse, LONGEST_NEWS, Learned, Packed,
+    REQUEST, Reader, Request, RfidUse, Said, Tune, Use, WireAnswer, WireUse, Wish, Writer, put_entry, put_refusal,
+    put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Action, Content, Drawing, Key, Line, Name, Page, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
@@ -126,15 +126,18 @@ impl Firmware for Outside<'_> {
                 to.put(given.ok().map(|()| &bytes[..]));
             }
             Request::Tell(deed) => put_done(to, || self.device.did(deed)),
-            Request::Use(Use::Rfid(work)) if work.pulses() > 0 => {
-                self.train = Some((request.clone(), Vec::new()));
-                put_refusal(to, None);
-            }
-            Request::Use(work) => use_hardware(self.hardware, work, &[], to),
+            Request::Use(work) => match work.open().expect("a use") {
+                Use::Rfid(work) if work.pulses() > 0 => {
+                    self.train = Some((request.clone(), Vec::new()));
+                    put_refusal(to, None);
+                }
+                work => use_hardware(self.hardware, work, &[], to),
+            },
             Request::Pulses(more) => {
                 let (work, mut pulses) = self.train.take().expect("it began to send");
                 pulses.extend(more.iter());
-                let Ok(Request::Use(Use::Rfid(waits))) = Reader::new(&work).take() else { panic!("it has pulses") };
+                let Ok(Request::Use(waits)) = Reader::new(&work).take() else { panic!("it was one before") };
+                let Ok(Use::Rfid(waits)) = waits.open() else { panic!("it has pulses") };
                 if pulses.len() < waits.pulses() {
                     put_refusal(to, None);
                     self.train = Some((work, pulses));
@@ -386,6 +389,8 @@ impl<A: App> App for Crossed<A> {
 
     fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
         let learned = Learned::of(&news).expect("the tests have no others");
+        let mut room = [0; LONGEST_NEWS];
+        let learned = Packed::new(learned, &mut room).expect("it is short");
         self.call(Event::News(learned), with).expect("only Back closes it")
     }
 

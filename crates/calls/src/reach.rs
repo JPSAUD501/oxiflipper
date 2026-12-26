@@ -2,36 +2,48 @@
 
 //! The hardware as an app behind the wall has it: each call asks the firmware.
 
+use core::marker::PhantomData;
+
 use oxiflipper_kit::{
-    Bluetooth, By, ContactKeys, Hardware, I2c, Infrared, KeyRole, Lasts, Nfc, NoHardware, OneWire, PULSES, Part, Pin,
-    Pins, Power, Refusal, Rfid, Serial, Spi, SubGhz, Terminal, Usb, Which, WireChip, WireTalk,
+    App, Bluetooth, By, ContactKeys, Hardware, I2c, Infrared, KeyRole, Lasts, Nfc, NoHardware, OneWire, PULSES, Part,
+    Pin, Pins, Power, Refusal, Rfid, Right, Rights, Serial, Spi, SubGhz, Terminal, Trouble, Usb, Which, WireChip,
+    WireTalk,
     ibutton::{Chip, Speed},
     rfid::{Card, Demodulation, em4305, t5577},
     signal::{Carrier, Pulse},
 };
 
 use crate::{
-    Request,
-    inside::{Shared, ask},
+    REQUEST, Request,
+    inside::{Shared, ask, send},
     many::Many,
-    uses::{KeyUse, RfidUse, TRAIN, Use, WireAnswer, WireUse, unasked},
+    packed::Packed,
+    uses::{KeyUse, RfidUse, TRAIN, Use, WireAnswer, WireUse},
+    wire::{Bad, Reader, Writer},
 };
 
-pub(crate) struct Reach<'a, 'f> {
+/// What the app names no right for is not in its program, which would be a tenth of it or more.
+pub(crate) struct Reach<'a, 'f, A> {
     firmware: &'a Shared<'f>,
     /// For the parts that do not cross yet. Each needs a [`Use`] of its own, and a driver in the firmware that answers it.
     others: NoHardware,
+    app: PhantomData<A>,
 }
 
 type Done = Result<(), Refusal>;
 
-impl<'a, 'f> Reach<'a, 'f> {
+/// Whether an app with these rights has a part that crosses.
+pub(crate) const fn crosses(rights: Rights) -> bool {
+    rights.has(Right::Card) || rights.has(Right::Pins)
+}
+
+impl<'a, 'f, A: App> Reach<'a, 'f, A> {
     pub const fn new(firmware: &'a Shared<'f>) -> Self {
-        Self { firmware, others: NoHardware }
+        Self { firmware, others: NoHardware, app: PhantomData }
     }
 
     fn begin(&mut self, work: Use<'_>) -> Done {
-        self.say(Request::Use(work), &mut []).map(drop)
+        self.say(work, |_| Ok(()))
     }
 
     fn rfid_use(&mut self, work: RfidUse<'_>) -> Done {
@@ -44,37 +56,61 @@ impl<'a, 'f> Reach<'a, 'f> {
             return Err(Refusal::NotPossible);
         }
         self.rfid_use(work(pulses.len() as u16))?;
-        pulses.chunks(TRAIN).try_for_each(|piece| self.say(Request::Pulses(Many::new(piece)), &mut []).map(drop))
+        pulses.chunks(TRAIN).try_for_each(|piece| {
+            let mut firmware = self.firmware.try_borrow_mut().map_err(|_| BUSY)?;
+            began(ask(&mut **firmware, Request::Pulses(Many::new(piece)))).map(drop)
+        })
     }
 
     /// Asks, and gives what the answer has besides the refusal. Nothing comes of it while a call of
     /// [`Files`](oxiflipper_kit::Files) runs, because the desk has what that one is about.
-    fn say(&mut self, request: Request<'_>, read: &mut [u8]) -> Result<WireAnswer, Refusal> {
-        let mut firmware = self.firmware.try_borrow_mut().map_err(|_| Refusal::InUse(By::Other))?;
-        let mut answer = ask(&mut **firmware, request).map_err(unasked)?;
-        if let Some(refusal) = answer.take().map_err(|_| Refusal::Damaged)? {
-            return Err(refusal);
-        }
-        if !matches!(request, Request::Use(Use::OneWire(_))) {
-            return Ok(WireAnswer::Done);
-        }
-        let given = answer.take().map_err(|_| Refusal::Damaged)?;
-        read.copy_from_slice(answer.raw(read.len()).map_err(|_| Refusal::Damaged)?);
-        Ok(given)
+    fn say<T>(&mut self, work: Use<'_>, hear: impl FnOnce(&mut Reader<'_>) -> Result<T, Bad>) -> Result<T, Refusal> {
+        let mut firmware = self.firmware.try_borrow_mut().map_err(|_| BUSY)?;
+        let mut to = Writer::new(&mut firmware.desk()[..REQUEST]);
+        to.put(Request::Use(Packed::NOTHING));
+        to.put(work);
+        // Only a name is longer than there is room for.
+        let length = to.finish().ok_or(Refusal::File(Trouble::BadName))?;
+        let mut answer = began(send(&mut **firmware, length))?;
+        hear(&mut answer).map_err(|Bad| Refusal::Damaged)
     }
 
     fn wire(&mut self, work: WireUse<'_>, read: &mut [u8]) -> Result<WireAnswer, Refusal> {
-        self.say(Request::Use(Use::OneWire(work)), read)
+        self.say(Use::OneWire(work), |answer| {
+            let given = answer.take()?;
+            read.copy_from_slice(answer.raw(read.len())?);
+            Ok(given)
+        })
     }
 }
 
-impl Hardware for Reach<'_, '_> {
+const BUSY: Refusal = Refusal::InUse(By::Other);
+
+/// Whether what was asked for goes on now. The answer may have more.
+fn began(answer: Result<Reader<'_>, Trouble>) -> Result<Reader<'_>, Refusal> {
+    let mut answer = answer.map_err(|trouble| match trouble {
+        Trouble::Damaged => Refusal::Damaged,
+        trouble => Refusal::File(trouble),
+    })?;
+    match answer.take() {
+        Ok(None) => Ok(answer),
+        Ok(Some(refusal)) => Err(refusal),
+        Err(Bad) => Err(Refusal::Damaged),
+    }
+}
+
+impl<A: App> Hardware for Reach<'_, '_, A> {
     fn stop(&mut self, part: Part) {
-        // It has nothing to say, and there is nobody to tell that it went wrong.
-        let _ = self.begin(Use::Stop(part));
+        if crosses(A::RIGHTS) {
+            // It has nothing to say, and there is nobody to tell that it went wrong.
+            let _ = self.begin(Use::Stop(part));
+        }
     }
 
     fn keep_sending(&mut self, part: Part) -> Done {
+        if !crosses(A::RIGHTS) {
+            return Err(Refusal::NotPossible);
+        }
         self.begin(Use::KeepSending(part))
     }
 
@@ -91,11 +127,11 @@ impl Hardware for Reach<'_, '_> {
     }
 
     fn rfid(&mut self) -> &mut dyn Rfid {
-        self
+        if A::RIGHTS.has(Right::Card) { self } else { &mut self.others }
     }
 
     fn contact_keys(&mut self) -> &mut dyn ContactKeys {
-        self
+        if A::RIGHTS.has(Right::Card) { self } else { &mut self.others }
     }
 
     fn usb(&mut self) -> &mut dyn Usb {
@@ -123,7 +159,7 @@ impl Hardware for Reach<'_, '_> {
     }
 
     fn one_wire(&mut self) -> &mut dyn OneWire {
-        self
+        if A::RIGHTS.has(Right::Pins) { self } else { &mut self.others }
     }
 
     fn power(&mut self) -> &mut dyn Power {
@@ -135,7 +171,7 @@ impl Hardware for Reach<'_, '_> {
     }
 }
 
-impl Rfid for Reach<'_, '_> {
+impl<A: App> Rfid for Reach<'_, '_, A> {
     fn read(&mut self) -> Done {
         self.rfid_use(RfidUse::Read)
     }
@@ -203,7 +239,7 @@ impl Rfid for Reach<'_, '_> {
     }
 }
 
-impl ContactKeys for Reach<'_, '_> {
+impl<A: App> ContactKeys for Reach<'_, '_, A> {
     fn read(&mut self) -> Done {
         self.begin(Use::ContactKey(KeyUse::Read))
     }
@@ -221,7 +257,7 @@ impl ContactKeys for Reach<'_, '_> {
     }
 }
 
-impl OneWire for Reach<'_, '_> {
+impl<A: App> OneWire for Reach<'_, '_, A> {
     fn open(&mut self, pin: Pin) -> Done {
         self.wire(WireUse::Open(pin), &mut []).map(drop)
     }

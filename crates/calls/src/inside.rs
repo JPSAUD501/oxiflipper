@@ -11,7 +11,7 @@ use oxiflipper_kit::{
 use crate::{
     Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries,
     learned::Room,
-    reach::Reach,
+    reach::{Reach, crosses},
     read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
@@ -75,7 +75,7 @@ impl<A: App> Inside<A> {
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
         let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
-        let hardware = &mut Reach::new(firmware);
+        let hardware = &mut Reach::<A>::new(firmware);
         let name = name.as_str();
         let with =
             &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
@@ -86,7 +86,7 @@ impl<A: App> Inside<A> {
             (_, None) => return Err(TooMuch),
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
-            (Kept::News, Some(app)) => {
+            (Kept::News, Some(app)) if crosses(A::RIGHTS) => {
                 let did = learn(app, length, with, firmware)?;
                 (&*app, Some(did))
             }
@@ -235,7 +235,7 @@ fn learn<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Sha
         let mut firmware = firmware.borrow_mut();
         let called = Reader::new(&firmware.desk()[..length]).take::<Called<'_>>().map_err(|Bad| TooMuch)?;
         let Event::News(learned) = called.event else { return Err(TooMuch) };
-        room.news(learned)?
+        room.news(learned.open().map_err(|Bad| TooMuch)?)?
     };
     Ok(app.news(news, with))
 }
@@ -319,7 +319,7 @@ pub(crate) fn ask<'d>(firmware: &'d mut dyn Firmware, request: Request<'_>) -> R
     send(firmware, length)
 }
 
-fn send(firmware: &mut dyn Firmware, length: usize) -> Result<Reader<'_>, Trouble> {
+pub(crate) fn send(firmware: &mut dyn Firmware, length: usize) -> Result<Reader<'_>, Trouble> {
     let length = firmware.ask(length);
     let mut from = Reader::new(firmware.desk().get(..length).ok_or(Trouble::Damaged)?);
     read_reply(&mut from).map_err(odd)??;

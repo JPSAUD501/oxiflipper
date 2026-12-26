@@ -6,8 +6,8 @@ use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending}
 
 use embassy_futures::select::select;
 use oxiflipper_calls::{
-    Call, Called, Crosses, DESK, Did, Event, KeyUse, Learned, Many, REQUEST, Reader, Request, RfidUse, TRAIN, Tune,
-    Use, WireAnswer, WireUse, Writer, entries, read_reply,
+    Call, Called, Crosses, DESK, Did, Event, KeyUse, Learned, Many, Packed, REQUEST, Reader, Request, RfidUse, TRAIN,
+    Tune, Use, WireAnswer, WireUse, Writer, entries, read_reply,
 };
 use oxiflipper_design::{Action, Key, Signal, Touch, Turn};
 use oxiflipper_kit::{
@@ -683,6 +683,14 @@ impl Drivers for &Bench {
     }
 }
 
+fn put_use(to: &mut Writer<'_>, work: Use<'_>) {
+    to.put(Request::Use(Packed::new(work, &mut [0; REQUEST]).expect("it is short")));
+}
+
+fn uses(work: Use<'static>) -> Step {
+    Box::new(move |desk, _| left(Call::Ask, write(desk, |to| put_use(to, work))))
+}
+
 /// A screen on which OK does this.
 fn offers(action: Action<'static>) -> Step {
     Box::new(move |desk, _| {
@@ -757,7 +765,7 @@ fn what_sends_takes_the_right_and_a_key_that_says_so() {
         // What it asks for is in the test, and a step stays for as long as the app.
         let bytes = {
             let mut bytes = [0; REQUEST];
-            let length = self::write(&mut bytes, |to| to.put(Request::Use(work)));
+            let length = self::write(&mut bytes, |to| put_use(to, work));
             bytes[..length].to_vec()
         };
         let asks: Step = Box::new(move |desk, _| {
@@ -778,7 +786,7 @@ fn what_sends_takes_the_right_and_a_key_that_says_so() {
 fn a_long_signal_comes_whole_or_not_at_all() {
     static PULSES: [Pulse; 300] = [Pulse::high(9); 300];
     let room = Room::new();
-    let begin = |count| asks(Request::Use(Use::Rfid(RfidUse::BePulses { count, lasts: Lasts::Once })));
+    let begin = |count| uses(Use::Rfid(RfidUse::BePulses { count, lasts: Lasts::Once }));
     let piece = |count| asks(Request::Pulses(Many::new(&PULSES[..count])));
     let go_on = |then| went(None, &[], then);
     let ok = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
@@ -814,8 +822,8 @@ fn a_driver_gets_no_file_that_the_app_may_not_have() {
     let room = Room::new();
     let (screen, bench) = (Screen::new(), Bench::default());
     let field = Demodulation::Ask.field();
-    let record = |file| asks(Request::Use(Use::Rfid(RfidUse::Record { file, field })));
-    let key = |file| asks(Request::Use(Use::ContactKey(KeyUse::Be(KeyRole::File(file)))));
+    let record = |file| uses(Use::Rfid(RfidUse::Record { file, field }));
+    let key = |file| uses(Use::ContactKey(KeyUse::Be(KeyRole::File(file))));
     let refused = |trouble, then| went(Some(Refusal::File(trouble)), &[], then);
     let steps = vec![
         offers(Action::press("Be").sends()),
@@ -850,14 +858,15 @@ fn an_app_hears_the_news_and_what_a_chip_answers() {
     let hears = |count: usize, mut then: Step| -> Step {
         Box::new(move |desk, length| {
             let called: Called<'_> = Reader::new(&desk[..length]).take().expect("the firmware wrote it");
-            let Event::News(Learned::Pulses(Part::Rfid, pulses)) = called.event else { panic!("{called:?}") };
+            let Event::News(learned) = called.event else { panic!("{called:?}") };
+            let Ok(Learned::Pulses(Part::Rfid, pulses)) = learned.open() else { panic!("{learned:?}") };
             assert_eq!(pulses.count(), count);
             then(desk, length)
         })
     };
     let steps = vec![
         hears(TRAIN, says(Did::Moved, None)),
-        hears(2, asks(Request::Use(Use::OneWire(talk)))),
+        hears(2, uses(Use::OneWire(talk))),
         went(None, &[0, 7, 7, 7], says(Did::Progress, None)),
         says(Did::Stay, None),
     ];

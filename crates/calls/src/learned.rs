@@ -9,6 +9,9 @@ use crate::{
     wire::{crosses_as, crosses_whole},
 };
 
+/// How many bytes the longest of them takes, which are pulses.
+pub const LONGEST_NEWS: usize = 4 * TRAIN + 4;
+
 /// The [`News`] that cross. Those of a part that does not cross yet are not here.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Learned<'a> {

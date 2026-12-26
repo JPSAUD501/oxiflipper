@@ -4,6 +4,7 @@ use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble, signal::Pulse};
 
 use crate::device::Beats;
 use crate::many::Many;
+use crate::packed::Packed;
 use crate::sound::Tune;
 use crate::uses::Use;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
@@ -91,7 +92,7 @@ pub enum Request<'a> {
     },
     /// The radios, the readers and the pins. The answer has the [`Refusal`](oxiflipper_kit::Refusal), if there is one, and
     /// then what the use gives.
-    Use(Use<'a>),
+    Use(Packed<'a, Use<'a>>),
     /// The next ones of a use that said how many come. The answer is as to the use itself.
     Pulses(Many<'a, Pulse>),
 }
