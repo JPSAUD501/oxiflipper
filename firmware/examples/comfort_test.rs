@@ -187,7 +187,7 @@ async fn see(shared: &Shared, found: &mut Findings) {
     Timer::after(SETTLED).await;
     found.check("both of them dimmed", number(lights(shared).await), number([0, 102, 0, 127]));
 
-    let person = person::Person::new();
+    let person = ports::person::Person::new();
     person.signal(Signal::Done);
     Timer::after_millis(50).await;
     found.is("a job vibrates", is_vibrating());
@@ -258,7 +258,7 @@ async fn color(shared: &Shared, found: &mut Findings) {
     found.is("and their wire does not vibrate", !is_vibrating());
     feedback::hush();
 
-    let backlight = backlight::Backlight::new();
+    let backlight = ports::backlight::Backlight::new();
     backlight.show([[255, 0, 0]; 3]);
     Timer::after(SETTLED).await;
     found.is("a job shows others", sent() == Some([[127, 0, 0].into(); 3]));
@@ -275,7 +275,7 @@ fn sample(width: i32, half: i32) -> i16 {
 
 /// The tones and the two streams that run.py waits for.
 async fn hear_app(speaker: &Turns<Speaker>, found: &mut Findings) {
-    let person = person::Person::new();
+    let person = ports::person::Person::new();
     person.signal(Signal::Done);
     Timer::after_millis(400).await;
 
