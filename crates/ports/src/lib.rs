@@ -26,6 +26,7 @@ pub mod codes;
 pub mod computer;
 pub mod contact;
 mod ear;
+pub mod ears;
 mod emitter;
 mod gps;
 mod header;

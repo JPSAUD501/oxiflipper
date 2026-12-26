@@ -3,12 +3,12 @@
 //! What sensors and pages say, in the words and the units of the person.
 
 use oxiflipper_design::{Line, Text};
-use oxiflipper_pocsag::{Call, Function};
+use oxiflipper_ports::ears::pages::{Call, Function};
+use oxiflipper_ports::ears::weather::{Battery, Pressure, Wind};
 use oxiflipper_ui::{
     Both, Language,
     settings::{Settings, Units},
 };
-use oxiflipper_weather::{Battery, Pressure, Wind};
 
 use crate::{Celsius, Gist, Page, Report, facts::Value, words};
 

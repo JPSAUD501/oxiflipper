@@ -1914,13 +1914,11 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-gps",
- "oxiflipper-pocsag",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-ui",
- "oxiflipper-weather",
 ]
 
 [[package]]
@@ -2102,6 +2100,15 @@ name = "oxiflipper-design"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-ears"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-pocsag",
+ "oxiflipper-signal",
+ "oxiflipper-weather",
+]
+
+[[package]]
 name = "oxiflipper-edges"
 version = "0.1.0"
 dependencies = [
@@ -2160,6 +2167,7 @@ dependencies = [
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-edges",
  "oxiflipper-expansion",
  "oxiflipper-files",
@@ -2455,10 +2463,13 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-codes",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-pocsag",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-weather",
 ]
 
 [[package]]
@@ -2470,6 +2481,7 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-client",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",

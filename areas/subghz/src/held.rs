@@ -8,8 +8,8 @@ use oxiflipper_ports::codes::{
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Stamp;
 
-use oxiflipper_pocsag::{Call, Function, Speed};
-use oxiflipper_weather::{Reading, Sensor, Tire, TireSensor};
+use oxiflipper_ports::ears::pages::{Call, Function, Speed};
+use oxiflipper_ports::ears::weather::{Reading, Sensor, Tire, TireSensor};
 
 use crate::{Found, Gist, Heard, Modulation, Of, Page, Repeats, Report, WhenFull, Where, heard::Rows};
 

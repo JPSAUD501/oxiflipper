@@ -6,13 +6,13 @@ use core::num::NonZeroU32;
 
 use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Text};
 use oxiflipper_gps::Time;
-use oxiflipper_pocsag::{Call, Function, Speed};
 use oxiflipper_ports::codes::{Code, Extra, Fact, Maker, Name, Owner, Pace, Protocol, Remote, Strength};
+use oxiflipper_ports::ears::pages::{Call, Function, Speed};
+use oxiflipper_ports::ears::weather::{Reading, Sensor, Tire, TireSensor};
 use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::Choice;
-use oxiflipper_weather::{Reading, Sensor, Tire, TireSensor};
 
 use crate::{
     About, Asked, Brand, Counter, Fault, Folder, For, FromCard, Gist, Gps, Heard, HearsFrom, Kind, List, ListEdit,

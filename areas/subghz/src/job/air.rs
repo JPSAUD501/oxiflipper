@@ -12,7 +12,7 @@ use oxiflipper_ports::codes::{
 };
 use oxiflipper_ports::{
     Antenna, Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning, Unsent,
-    Untuned, Used,
+    Untuned, Used, ears,
 };
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
@@ -151,7 +151,7 @@ pub struct Catcher<'p> {
     /// Of the last signal that nobody knows.
     pub bits: BinRaw,
     hearing: Hearing,
-    senses: Senses,
+    senses: Senses<'p>,
     finder: BinRawFinder<'p>,
     finds_unknown: bool,
     hops: [u32; HOPS],
@@ -176,7 +176,7 @@ impl<'p> Catcher<'p> {
         codes: &mut dyn Codes,
         frequency: u32,
         selection: Selection,
-        senses: Senses,
+        senses: Senses<'p>,
         finds_unknown: bool,
         pulses: &'p mut [Pulse],
     ) -> Self {
@@ -295,6 +295,7 @@ pub async fn listen(
     gps: &mut dyn Gps,
     cipher: &mut dyn Cipher,
     codes: &mut dyn Codes,
+    ears: &mut dyn ears::Ears,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<u8>, Trouble> {
@@ -308,7 +309,7 @@ pub async fn listen(
     }
     let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
-    let senses = Senses::new(&tuner.preset, how.reports);
+    let senses = Senses::new(ears, &tuner.preset, how.reports);
     let mut catcher = Catcher::new(codes, how.setting.frequency, how.selection, senses, how.finds_unknown, &mut pulses);
     if let Some(over) = how.hop {
         catcher.hop(over, files, |_| true).await;
@@ -730,15 +731,16 @@ pub async fn keep_to<'f>(
     gps: &mut dyn Gps,
     cipher: &mut dyn Cipher,
     codes: &mut dyn Codes,
+    ears: &mut dyn ears::Ears,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Saving<'f>, Trouble> {
     // Nobody presses a key again because of a name.
     let to = card::is_free(path, files).await?;
     let at = match from {
-        Origin::Air(how) => listen(how, files, clock, radio, gps, cipher, codes, held, tell).await?,
+        Origin::Air(how) => listen(how, files, clock, radio, gps, cipher, codes, ears, held, tell).await?,
         Origin::Recording { path, which } => {
-            decode(&What::File(path.clone()), Some(*which), files, cipher, codes, held, tell).await?
+            decode(&What::File(path.clone()), Some(*which), files, cipher, codes, ears, held, tell).await?
         }
     };
     let (kept, tuned, _) = at.and_then(|at| held.get(at)).ok_or(Trouble::Gone)?;
@@ -746,12 +748,14 @@ pub async fn keep_to<'f>(
 }
 
 /// Finds the remotes and sensors that are in a recording, and gives the place of the one that it opens.
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
 pub async fn decode(
     what: &What,
     opens: Option<u8>,
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
     codes: &mut dyn Codes,
+    ears: &mut dyn ears::Ears,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<u8>, Trouble> {
@@ -771,7 +775,7 @@ pub async fn decode(
         of: Of::Recording,
     };
     let mut hearing = Hearing::new(codes, Selection::ALL);
-    let mut senses = Senses::new(&saved.radio.preset, Reports::ALL);
+    let mut senses = Senses::new(ears, &saved.radio.preset, Reports::ALL);
     let mut news = Numbered { next: 0, wanted: opens, at: None };
     let mut keep = async |codes: &dyn Codes, code: Option<Code>, report: Option<Report>| {
         let kept = match (code, report) {

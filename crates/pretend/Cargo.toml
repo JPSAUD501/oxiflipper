@@ -19,6 +19,7 @@ oxiflipper-storage.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-client.workspace = true
+oxiflipper-ears.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }

@@ -7,6 +7,7 @@ use oxiflipper_ports::Limits;
 use oxiflipper_ports::codes::{
     Code, Extra, Maker, Name as KeyName, Pace, Protocol, Radio as Tuned, Selection, Strength,
 };
+use oxiflipper_ports::ears::weather::{Battery, Temperature};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzBand, SubghzCreate, SubghzCreateResult,
     SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult,
@@ -17,7 +18,6 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
-use oxiflipper_weather::{Battery, Temperature};
 
 use crate::{
     Brand, Celsius, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Meaning, Model,

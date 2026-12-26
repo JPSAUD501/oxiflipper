@@ -13,6 +13,7 @@ device-lint = [
     "--package=oxiflipper-catalog",
     "--package=oxiflipper-cc1101",
     "--package=oxiflipper-codes",
+    "--package=oxiflipper-ears",
     "--package=oxiflipper-edges",
     "--package=oxiflipper-expansion",
     "--package=oxiflipper-files",

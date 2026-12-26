@@ -13,6 +13,7 @@ use oxiflipper_area_subghz::{
     Sending, Serial, Setting, Tables, Tools, Wants, Watching, What, WhenFull, Where, Which, Work, work,
 };
 use oxiflipper_design::Line;
+use oxiflipper_ears::Listener;
 use oxiflipper_ports::{self as ports, Antenna, Band, Barred, Desk, Files, Limits, Region, SerialPins, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -81,7 +82,7 @@ impl Room {
     }
 
     async fn work(&self) {
-        let (mut held, mut codes) = (Held::default(), Engine::default());
+        let (mut held, mut codes, mut ears) = (Held::default(), Engine::default(), Listener::default());
         loop {
             let (running, asked) = self.jobs.next().await;
             let mut radio = self.device.radio.clone();
@@ -93,6 +94,7 @@ impl Room {
                 gps: &mut self.device.gps.clone(),
                 cipher: &mut NoKeys,
                 codes: &mut codes,
+                ears: &mut ears,
                 random: &self.device.random,
                 permit: matches!(asked, Work::Send(_) | Work::Repeat(_)).then_some(&Permit),
                 language: Language::English,

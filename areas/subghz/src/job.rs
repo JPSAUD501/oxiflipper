@@ -16,6 +16,7 @@ use oxiflipper_files::{self as files, Place, Update};
 use oxiflipper_ports::codes::{
     BinRaw, Cipher, Code, Codes, Needs, Owner, Refused, Saved, Search, Secret, SecretReader, Secrets, SubReader,
 };
+use oxiflipper_ports::ears::Ears;
 use oxiflipper_ports::{Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Untuned};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File};
@@ -45,6 +46,8 @@ pub struct Tools<'t, P> {
     pub cipher: &'t mut dyn Cipher,
     /// How each protocol does it. It hears and says for one work at a time.
     pub codes: &'t mut dyn Codes,
+    /// Hears what is no remote, also for one work at a time.
+    pub ears: &'t mut dyn Ears,
     /// For the numbers of a new remote, which no other one should have.
     pub random: &'t dyn Random,
     /// None for a work that sends nothing.
@@ -64,11 +67,11 @@ pub async fn work<P: Permit>(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let Tools { mut files, clock, radio, gps, cipher, codes, random, permit, language, change } = tools;
+    let Tools { mut files, clock, radio, gps, cipher, codes, ears, random, permit, language, change } = tools;
     let files = &mut files;
     let done = match work {
         Work::Listen(how) => {
-            let heard = stop.race(|| air::listen(how, files, clock, radio, gps, cipher, codes, held, tell)).await;
+            let heard = stop.race(|| air::listen(how, files, clock, radio, gps, cipher, codes, ears, held, tell)).await;
             heard.map(|heard| heard.map(|_| ()))
         }
         Work::Recall => stop.race(|| log::recall(files, codes, held, tell)).await,
@@ -85,13 +88,13 @@ pub async fn work<P: Permit>(
             Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, codes, held, stop, tell).await)
         }
         Work::Decode { what, opens } => {
-            let found = stop.race(|| air::decode(what, *opens, files, cipher, codes, held, tell)).await;
+            let found = stop.race(|| air::decode(what, *opens, files, cipher, codes, ears, held, tell)).await;
             found.map(|found| found.map(|_| ()))
         }
         Work::Keep { path, from } => {
             let to = path.as_str();
             card::finish(
-                stop.race(|| air::keep_to(to, from, files, clock, radio, gps, cipher, codes, held, tell)).await,
+                stop.race(|| air::keep_to(to, from, files, clock, radio, gps, cipher, codes, ears, held, tell)).await,
             )
             .await
         }
