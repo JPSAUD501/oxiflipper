@@ -228,7 +228,8 @@ impl<B: Blocks> Storage<B> {
     /// not likely to have.
     ///
     /// When this is dropped, or the power goes, the card is either ready or has no file system at all. After any error
-    /// no card is mounted. With [`Error::BadName`], which is about the label, nothing on it has changed.
+    /// no card is mounted. With [`Error::BadName`], which is about the label, and with [`Error::Locked`], nothing on it has
+    /// changed.
     pub async fn format(&mut self, label: &str, serial: u32, progress: Progress<'_>) -> Result<System, Error> {
         let mut format = self.start_format(label, serial).await?;
         loop {

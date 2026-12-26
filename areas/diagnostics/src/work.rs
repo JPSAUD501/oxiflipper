@@ -10,7 +10,7 @@ use oxiflipper_ports::bench::{
 };
 use oxiflipper_protocol::oxi::Effect;
 
-use crate::tune::Mistake;
+use crate::{health::Health, tune::Mistake};
 
 /// The longest tune that a program can bring, in bytes.
 pub(crate) const TUNE: usize = 256;
@@ -28,6 +28,8 @@ pub enum What {
     /// The first ones read, and read again until nobody wants it any more.
     Memory,
     Tasks,
+    /// What is wrong with the device, looked for once.
+    Health,
     Log {
         after: u32,
         level: Level,
@@ -96,6 +98,7 @@ impl oxiflipper_ui::Work for Work {
         match self.what {
             What::Memory
             | What::Tasks
+            | What::Health
             | What::Log { .. }
             | What::LogPins
             | What::Power
@@ -121,6 +124,7 @@ impl oxiflipper_ui::Work for Work {
         match self.what {
             What::Memory => "memory.read",
             What::Tasks => "tasks.read",
+            What::Health => "device.check",
             What::Log { .. } | What::LogPins => "log.read",
             What::Power | What::Registers => "registers.read",
             What::Cable => "usb.look",
@@ -180,6 +184,7 @@ pub enum Found {
         count: usize,
         idle: u16,
     },
+    Health(Health),
     Line(LogLine),
     LogPins(Option<Holder>),
     Power(Power),
