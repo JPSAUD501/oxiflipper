@@ -22,6 +22,7 @@ publish = false
 [workspace.dependencies]
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
+oxiflipper-arcade = { path = "crates/arcade" }
 oxiflipper-catalog = { path = "crates/catalog" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-design = { path = "crates/design" }
@@ -43,6 +44,7 @@ oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
+oxiflipper-tags = { path = "crates/tags" }
 oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
