@@ -5,4 +5,5 @@ Weather and tire sensors follow two apps, which come under the GNU General Publi
 
 Both learned the codes from rtl_433, https://github.com/merbanan/rtl_433, by Benjamin Larsson, Christian W. Zuckschwerdt
 and its other contributors, under the GNU General Public License, version 2 or later. The wind of two sensors, the unit of
-a tire's pressure and the place of two battery bits come from the comments and the code of rtl_433 itself.
+a tire's pressure, its number, flags and checksum, and the place of two battery bits come from the comments and the code
+of rtl_433 itself.
