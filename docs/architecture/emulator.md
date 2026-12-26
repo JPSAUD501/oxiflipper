@@ -38,6 +38,7 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
 | Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10. It counts 16 ns for each instruction there, and access to a device takes no more. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
+| Reading NFC cards | What is said, with cards of each family that [`run.py`](../../scripts/nfc-test/run.py) holds to it one at a time: their files are the same afterwards. The air is perfect and the chip answers at once, so no two cards collide, no frame is damaged, no FIFO runs full, and no time is measured. |
 | Other limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
