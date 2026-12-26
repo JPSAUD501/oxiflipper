@@ -12,7 +12,7 @@ use oxiflipper_firmware_rescue::{
     clock::{self, wait},
     has_card, jump, kept,
     light::{self, Light},
-    open_slot, radios,
+    open_slot, pins, radios,
 };
 use oxiflipper_rescue::{
     Disk, Flash, Journal, LARGEST_UPDATER, Mode, Notes, Page, Seen, Start, State, Vectors, find_updater, finish, start,
@@ -23,6 +23,8 @@ type Room = &'static mut [u8; LARGEST_UPDATER];
 
 #[entry]
 fn main() -> ! {
+    // The reset left them open, and the rest takes a millisecond and more.
+    pins::hold();
     radios::stop();
     let mode = kept::take_mode();
     if mode == Mode::Rom {
