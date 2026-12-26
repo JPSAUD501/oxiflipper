@@ -10,13 +10,13 @@ use core::{
 use oxiflipper_calls::{Families, NfcNews};
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
-    Ban, By, Came, CardId, Ending, Layer, Leaves, Nature, NfcCard, Refusal, Role,
+    Ban, By, Came, Ending, Layer, Leaves, Nature, NfcCard, Refusal,
     nfc::{Cycles, Frame, Front, Listen, Technology, blocks::Message},
 };
 use oxiflipper_nfc::Bytes;
 use oxiflipper_ports::{Permit, WakerSlot};
 
-use crate::shared::{Answer, End, LONGEST_NEWS, Shared, Side};
+use crate::shared::{End, LONGEST_NEWS, Shared, Start};
 
 /// Where the app, whoever runs it and the [`Worker`](crate::Worker) meet.
 pub struct Desk {
@@ -77,13 +77,11 @@ impl Does {
 }
 
 /// What the app waits for. There is one, because the app stands still meanwhile.
-#[expect(clippy::large_enum_variant, reason = "there is one of it")]
 pub(crate) enum Mail {
     Nothing,
     Save(Line),
     /// What just began is not ready yet.
     Begin,
-    BeginNtag(CardId, Bytes<{ Role::LONGEST_MEMORY }>),
     Exchange {
         layer: Layer,
         say: Message,
@@ -188,7 +186,7 @@ impl Desk {
         state.end(Refusal::NotAllowed(Ban::Key));
         drop(state);
         if was_ready.is_some() {
-            self.shared.set_side(Side::Nothing);
+            self.shared.start(&Start::Nothing);
         }
         // What was not ready yet is refused, and the app hears nothing more of it.
         if was_ready != Some(false) || kept {
@@ -236,7 +234,7 @@ impl Desk {
         (state.listens, state.keeps) = (None, false);
         state.end(refusal);
         drop(state);
-        self.shared.set_side(Side::Nothing);
+        self.shared.start(&Start::Nothing);
         if is_all {
             self.shared.end(End::Lost(refusal));
         }
@@ -325,35 +323,34 @@ impl Desk {
         // Something that sends goes on first.
         if state.begun.is_none() {
             state.change();
-            self.shared.set_side(Side::Nothing);
+            self.shared.start(&Start::Nothing);
         }
         drop(state);
         self.wake();
         Ok(())
     }
 
-    /// Something with this side that needs nothing to be ready.
-    pub(crate) fn begin(&self, does: Does, side: Side) -> Result<(), Refusal> {
+    /// Something that needs nothing to be ready.
+    pub(crate) fn begin(&self, does: Does, start: &Start<'_>) -> Result<(), Refusal> {
         self.check(Nature::Sends)?;
-        self.start(Begun { does, is_ready: true }, side);
+        self.start(Begun { does, is_ready: true }, start);
         Ok(())
     }
 
     /// Something that is only there once the worker has it ready.
-    pub(crate) async fn begin_slowly(&self, does: Does, mail: Mail) -> Result<(), Refusal> {
+    pub(crate) async fn begin_slowly(&self, does: Does, start: &Start<'_>) -> Result<(), Refusal> {
         self.check(Nature::Sends)?;
-        let side = if let Does::IsProgram { .. } = does { Side::Program(Answer::Nobody) } else { Side::Nothing };
-        self.start(Begun { does, is_ready: false }, side);
-        done(self.ask(mail).await)
+        self.start(Begun { does, is_ready: false }, start);
+        done(self.ask(Mail::Begin).await)
     }
 
-    fn start(&self, begun: Begun, side: Side) {
+    fn start(&self, begun: Begun, start: &Start<'_>) {
         let mut state = self.state();
         state.end(Refusal::NotAllowed(Ban::Key));
         // What listens starts from the beginning after it: a card that is there then is a new one.
         (state.begun, state.is_fresh) = (Some(begun), true);
         drop(state);
-        self.shared.set_side(side);
+        self.shared.start(start);
         self.wake();
     }
 
@@ -379,7 +376,7 @@ impl Desk {
         (state.listens, state.keeps) = (None, false);
         state.end(Refusal::NotAllowed(Ban::Key));
         drop(state);
-        self.shared.set_side(Side::Nothing);
+        self.shared.start(&Start::Nothing);
         self.wake();
     }
 
@@ -467,7 +464,7 @@ impl Desk {
         self.worker.register(cx.waker());
         let mut state = self.state();
         match state.mail {
-            Mail::BeginNtag(..) | Mail::Exchange { .. } | Mail::Say(_) | Mail::TurnOff(_) => {
+            Mail::Exchange { .. } | Mail::Say(_) | Mail::TurnOff(_) => {
                 Poll::Ready(mem::replace(&mut state.mail, Mail::Taken))
             }
             _ => Poll::Pending,

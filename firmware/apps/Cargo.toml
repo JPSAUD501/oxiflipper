@@ -36,6 +36,19 @@ bench = false
 name = "hostile"
 test = false
 
+# These use the cards of 13.56 MHz, for the trial of that.
+[[example]]
+name = "nfc_hostile"
+test = false
+
+[[example]]
+name = "nfc_own_reader"
+test = false
+
+[[example]]
+name = "nfc_reads"
+test = false
+
 [lib]
 test = false
 bench = false

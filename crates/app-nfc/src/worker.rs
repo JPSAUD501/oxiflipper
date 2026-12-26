@@ -15,8 +15,9 @@ use oxiflipper_sandbox::Files;
 use crate::{
     Desk, Held,
     act::{self, Acts, End},
+    apart::apart,
     desk::{Does, Job, Listens, Mail, Outcome},
-    dump::{Dump, identity},
+    dump::identity,
     file,
     read::Reads,
     talk,
@@ -70,9 +71,10 @@ impl<'a, F: Files> Worker<'a, F> {
                 continue;
             }
             let desk = self.desk;
-            let outcome = match select(self.go_on(near, job), desk.changed(number)).await {
-                Either::First(outcome) => Some(outcome),
-                Either::Second(()) => None,
+            // What is not to be done any more does nothing more, so it is asked last.
+            let outcome = match select(desk.changed(number), self.go_on(near, job)).await {
+                Either::First(()) => None,
+                Either::Second(outcome) => Some(outcome),
             };
             let kept = self.keep().await;
             if let Some(outcome) = outcome {
@@ -108,8 +110,8 @@ impl<'a, F: Files> Worker<'a, F> {
                     self.held.there = None;
                 }
                 let (shared, clock) = (&self.desk.shared, self.clock);
-                let result = Reads { near, shared, clock, held: &mut *self.held, families }.run().await;
-                over(result)
+                let mut reads = Reads { near, shared, clock, held: &mut *self.held, families };
+                over(apart(|| reads.run()).await)
             }
             Job::Listen(Listens::Field, _) => {
                 let shared = &self.desk.shared;
@@ -118,15 +120,15 @@ impl<'a, F: Files> Worker<'a, F> {
                 };
                 lost(near.watch(hear).await)
             }
-            Job::Do(does) => self.begin(near, does).await,
+            Job::Do(does) => apart(|| self.begin(near, does)).await,
         }
     }
 
     async fn begin(&mut self, near: &mut impl Reach, does: Does) -> Outcome {
         let (shared, clock) = (&self.desk.shared, self.clock);
         match does {
-            Does::Talks(technology) => over(talk::talk(self.desk, near, clock, technology).await),
-            Does::Reads => over(talk::steps(self.desk, near).await),
+            Does::Talks(technology) => over(apart(|| talk::talk(self.desk, near, clock, technology)).await),
+            Does::Reads => over(apart(|| talk::steps(self.desk, near)).await),
             Does::Holds => {
                 let mut field = near.field();
                 match field.on(Technology::A).await {
@@ -143,7 +145,8 @@ impl<'a, F: Files> Worker<'a, F> {
                     return Outcome::Refused(Refusal::NotPossible);
                 }
                 self.desk.ready();
-                let written = Writes { near, shared, clock }.write(&mut self.held.dump).await;
+                let mut writes = Writes { near, shared, clock };
+                let written = apart(|| writes.write(&mut self.held.dump)).await;
                 written.map_or_else(lost, Outcome::Ended)
             }
             Does::IsFile(name) => {
@@ -160,15 +163,13 @@ impl<'a, F: Files> Worker<'a, F> {
             }
             Does::IsNtag => {
                 self.held.card = None;
-                let dump = match poll_fn(|cx| self.desk.poll_mail(cx)).await {
-                    Mail::BeginNtag(id, memory) => act::ntag(id, &memory),
-                    _ => None,
-                };
-                self.be_made(near, dump).await
+                let made = act::make_ntag(shared, &mut self.held.dump);
+                self.be_made(near, made).await
             }
             Does::IsNumber(card) => {
                 self.held.card = None;
-                self.be_made(near, Dump::of_number(&card)).await
+                let made = self.held.dump.make_number(&card);
+                self.be_made(near, made).await
             }
             Does::IsProgram { card, history } => {
                 let Some(identity) = identity(&card) else { return Outcome::Refused(Refusal::NotPossible) };
@@ -182,10 +183,8 @@ impl<'a, F: Files> Worker<'a, F> {
         }
     }
 
-    async fn be_made(&mut self, near: &mut impl Reach, dump: Option<Dump>) -> Outcome {
-        let Some(dump) = dump else { return Outcome::Refused(Refusal::NotPossible) };
-        self.held.dump = dump;
-        self.be(near).await
+    async fn be_made(&mut self, near: &mut impl Reach, made: Option<()>) -> Outcome {
+        if made.is_some() { self.be(near).await } else { Outcome::Refused(Refusal::NotPossible) }
     }
 
     /// The device is the card in the memory, and keeps what a reader changes whenever that is quiet.

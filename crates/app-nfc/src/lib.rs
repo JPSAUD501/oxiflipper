@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 mod act;
+mod apart;
 mod desk;
 mod dump;
 mod file;

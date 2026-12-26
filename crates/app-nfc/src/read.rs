@@ -18,6 +18,7 @@ use oxiflipper_slix::{Model, Opening, Slix};
 use oxiflipper_type4::Tag;
 
 use crate::{
+    apart::apart,
     dump::{Dump, Held, MESSAGE, ROOM},
     shared::Shared,
 };
@@ -228,14 +229,14 @@ impl<N: Near> Reads<'_, N> {
     async fn take(&mut self, who: Who) -> Result<bool, NearFault> {
         self.held.card = None;
         let got = match who {
-            Who::A(card) => self.read_a(card).await?,
-            Who::V(card) => self.read_v(card).await?,
+            Who::A(card) => apart(|| self.read_a(card)).await?,
+            Who::V(card) => apart(|| self.read_v(card)).await?,
             Who::B(card) => {
                 self.held.dump = if card.has_blocks() { Dump::BlocksB(CardB(card)) } else { Dump::B(card) };
                 Got::read(Family::TypeB, true, Some(Ok(())))
             }
-            Who::F(_) => self.read_felica().await?,
-            Who::St25tb(_) => self.read_st25tb().await?,
+            Who::F(_) => apart(|| self.read_felica()).await?,
+            Who::St25tb(_) => apart(|| self.read_st25tb()).await?,
         };
         self.shared.forget_progress();
         let Got::Read { family, is_whole, trouble } = got else { return Ok(false) };
@@ -263,26 +264,26 @@ impl<N: Near> Reads<'_, N> {
     async fn read_a(&mut self, card: a::Identity) -> Result<Got, NearFault> {
         // From the one that gives most. The next one starts from nothing, so none is in the way of another.
         if card.sak == 0 && self.wants(Family::Ultralight) {
-            let got = self.read_ultralight().await?;
+            let got = apart(|| self.read_ultralight()).await?;
             if !matches!(got, Got::NotThis) {
                 return Ok(got);
             }
         }
         if card.has_blocks() {
             if self.wants(Family::Desfire) {
-                let got = self.read_desfire(card).await?;
+                let got = apart(|| self.read_desfire(card)).await?;
                 if !matches!(got, Got::NotThis) {
                     return Ok(got);
                 }
             }
             if self.wants(Family::Emv) {
-                let got = self.read_bank(card).await?;
+                let got = apart(|| self.read_bank(card)).await?;
                 if !matches!(got, Got::NotThis) {
                     return Ok(got);
                 }
             }
             if self.wants(Family::Type4) || self.wants(Family::Ntag4xx) {
-                let got = self.read_type_4().await?;
+                let got = apart(|| self.read_type_4()).await?;
                 if !matches!(got, Got::NotThis) {
                     return Ok(got);
                 }
@@ -307,8 +308,8 @@ impl<N: Near> Reads<'_, N> {
     }
 
     async fn read_ultralight(&mut self) -> Result<Got, NearFault> {
-        self.held.dump = Dump::Ultralight(oxiflipper_ultralight::Card::new());
-        let Dump::Ultralight(card) = &mut self.held.dump else { return Ok(Got::Lost) };
+        let make = || Dump::Ultralight(oxiflipper_ultralight::Card::new());
+        let Dump::Ultralight(card) = self.held.dump.renew(make) else { return Ok(Got::Lost) };
         let mut reader = a::Reader::new(oxiflipper_ultralight::Reading::new(card));
         let mut telling = Telling::new(self.shared, &mut reader, |reader: &a::Reader<_>| {
             let card = oxiflipper_ultralight::Reading::card(reader.dialog());
@@ -323,9 +324,8 @@ impl<N: Near> Reads<'_, N> {
     }
 
     async fn read_desfire(&mut self, card: a::Identity) -> Result<Got, NearFault> {
-        self.held.dump =
-            Dump::Desfire { card: CardA { identity: card, ats: Ats::default() }, used: 0, memory: [0; ROOM] };
-        let Dump::Desfire { card, used, memory } = &mut self.held.dump else { return Ok(Got::Lost) };
+        let make = || Dump::Desfire { card: CardA { identity: card, ats: Ats::default() }, used: 0, memory: [0; ROOM] };
+        let Dump::Desfire { card, used, memory } = self.held.dump.renew(make) else { return Ok(Got::Lost) };
         let mut reader = a::Reader::new(Asking::new(oxiflipper_desfire::Reading::new(Memory::new(memory))));
         self.near.talk(&mut reader).await?;
         if let Some(identity) = reader.identity() {
@@ -352,14 +352,14 @@ impl<N: Near> Reads<'_, N> {
             return Ok(Got::other(result));
         }
         let is_whole = data.is_whole();
-        self.held.dump = Dump::Bank { card: CardA { identity, ats }, data };
+        self.held.dump.renew(|| Dump::Bank { card: CardA { identity, ats }, data });
         Ok(Got::read(Family::Emv, is_whole, result))
     }
 
     async fn read_type_4(&mut self) -> Result<Got, NearFault> {
-        self.held.dump = Dump::Type4 { rest: Tag::new(&mut []).rest(), memory: [0; MESSAGE] };
         let wants = (self.wants(Family::Type4), self.wants(Family::Ntag4xx));
-        let Dump::Type4 { rest, memory } = &mut self.held.dump else { return Ok(Got::Lost) };
+        let make = || Dump::Type4 { rest: Tag::new(&mut []).rest(), memory: [0; MESSAGE] };
+        let Dump::Type4 { rest, memory } = self.held.dump.renew(make) else { return Ok(Got::Lost) };
         let mut tag = Tag::new(memory);
         let mut reader = a::Reader::new(Asking::new(oxiflipper_type4::Reading::new(&mut tag)));
         let mut telling = Telling::new(self.shared, &mut reader, |reader: &a::Reader<Asking<_>>| {
@@ -383,8 +383,8 @@ impl<N: Near> Reads<'_, N> {
         if !is_slix && !self.wants(Family::Iso15693) {
             return Ok(Got::NotThis);
         }
-        self.held.dump = Dump::V { card: oxiflipper_iso15693::Card::new(), slix: is_slix.then(Slix::new) };
-        let Dump::V { card, slix } = &mut self.held.dump else { return Ok(Got::Lost) };
+        let make = || Dump::V { card: oxiflipper_iso15693::Card::new(), slix: is_slix.then(Slix::new) };
+        let Dump::V { card, slix } = self.held.dump.renew(make) else { return Ok(Got::Lost) };
         let count = |card: &oxiflipper_iso15693::Card| {
             (u32::from(card.blocks()) - card.missing().count() as u32, card.blocks().into())
         };
@@ -415,8 +415,8 @@ impl<N: Near> Reads<'_, N> {
     }
 
     async fn read_felica(&mut self) -> Result<Got, NearFault> {
-        self.held.dump = Dump::Felica(oxiflipper_felica::Card::new());
-        let Dump::Felica(card) = &mut self.held.dump else { return Ok(Got::Lost) };
+        let make = || Dump::Felica(oxiflipper_felica::Card::new());
+        let Dump::Felica(card) = self.held.dump.renew(make) else { return Ok(Got::Lost) };
         let mut reader = oxiflipper_felica::Reader::new(oxiflipper_felica::Reading::new(card));
         self.near.talk(&mut reader).await?;
         let (result, has_begun) = (reader.result(), reader.identity().is_some());
@@ -437,7 +437,7 @@ impl<N: Near> Reads<'_, N> {
         let result = reader.result();
         let Some(memory) = reader.into_dialog().into_memory() else { return Ok(Got::other(result)) };
         let is_whole = memory.missing().next().is_none();
-        self.held.dump = Dump::St25tb(memory);
+        self.held.dump.renew(|| Dump::St25tb(memory));
         Ok(Got::read(Family::St25tb, is_whole, result))
     }
 }

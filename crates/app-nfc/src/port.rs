@@ -4,7 +4,7 @@ use oxiflipper_calls::NfcRequest;
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
     Ban, By, Came, Family, LONGEST_COMMAND, Layer, Missing, Nature, Part, Refusal, Role, Technology,
-    nfc::{self, Frame, Prepared, Step, blocks::Message, frame::LONGEST_FRAME},
+    nfc::{self, Frame, Step, blocks::Message, frame::LONGEST_FRAME},
 };
 use oxiflipper_nfc::Bytes;
 use oxiflipper_sandbox::Nfc;
@@ -13,7 +13,7 @@ use crate::{
     Desk,
     desk::{Does, Listens, Mail, Say, done},
     read::can_read,
-    shared::Side,
+    shared::Start,
 };
 
 /// The side of the app. When this goes, all that it did with the radio is over.
@@ -48,26 +48,24 @@ impl Port<'_> {
         // Who may not begin anything hears that, whatever it wanted to be.
         desk.check(Nature::Sends)?;
         match card {
-            Role::File(file) => desk.begin_slowly(Does::IsFile(name(file)?), Mail::Begin).await,
+            Role::File(file) => desk.begin_slowly(Does::IsFile(name(file)?), &Start::Nothing).await,
             Role::Ntag { id, memory } => {
-                let mut bytes = Bytes::new();
-                bytes.extend(memory);
-                if bytes.is_cut() || id.as_slice().len() != 7 {
+                if memory.len() > Role::LONGEST_MEMORY || id.as_slice().len() != 7 {
                     return Err(Refusal::NotPossible);
                 }
-                desk.begin_slowly(Does::IsNtag, Mail::BeginNtag(id, bytes)).await
+                desk.begin_slowly(Does::IsNtag, &Start::Ntag(id, memory)).await
             }
-            Role::Id(card) if can_be(card.family) => desk.begin_slowly(Does::IsNumber(card), Mail::Begin).await,
+            Role::Id(card) if can_be(card.family) => desk.begin_slowly(Does::IsNumber(card), &Start::Nothing).await,
             Role::Program { card, history } => {
                 let mut bytes = Bytes::new();
                 bytes.extend(history);
                 if bytes.is_cut() {
                     return Err(Refusal::NotPossible);
                 }
-                desk.begin_slowly(Does::IsProgram { card, history: bytes }, Mail::Begin).await
+                desk.begin_slowly(Does::IsProgram { card, history: bytes }, &Start::Program).await
             }
             Role::Id(_) => Err(Refusal::NotPossible),
-            Role::Frames(front) => desk.begin(Does::IsFrames(front), Side::Frames(Prepared::new(front))),
+            Role::Frames(front) => desk.begin(Does::IsFrames(front), &Start::Frames(front)),
         }
     }
 }
@@ -96,7 +94,7 @@ impl Nfc for Port<'_> {
                     // Nothing here knows how to choose one yet.
                     Technology::PicoPass => return Err(Refusal::NotPossible),
                 };
-                desk.begin(Does::Talks(technology), Side::Nothing)
+                desk.begin(Does::Talks(technology), &Start::Nothing)
             }
             NfcRequest::Be(card) => self.be(card).await,
             NfcRequest::Answer(bytes) => {
@@ -109,10 +107,10 @@ impl Nfc for Port<'_> {
             }
             NfcRequest::Write(file) => {
                 desk.check(Nature::Sends)?;
-                desk.begin_slowly(Does::Writes(name(file)?), Mail::Begin).await
+                desk.begin_slowly(Does::Writes(name(file)?), &Start::Nothing).await
             }
-            NfcRequest::HoldField => desk.begin(Does::Holds, Side::Nothing),
-            NfcRequest::BeReader => desk.begin(Does::Reads, Side::Nothing),
+            NfcRequest::HoldField => desk.begin(Does::Holds, &Start::Nothing),
+            NfcRequest::BeReader => desk.begin(Does::Reads, &Start::Nothing),
             NfcRequest::Prepare { start, answer } => {
                 desk.does(|does| matches!(does, Does::IsFrames(_)))?;
                 let mut frame = Frame::new();

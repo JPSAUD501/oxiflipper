@@ -8,9 +8,10 @@ use embassy_sync::{
 };
 use oxiflipper_calls::{Crosses as _, NfcNews, Reader, Writer};
 use oxiflipper_kit::{
-    Ending, LONGEST_COMMAND, Refusal,
-    nfc::{Card as _, Cycles, Frame, Prepared, Reply, blocks::Message, frame::LONGEST_FRAME},
+    CardId, Ending, LONGEST_COMMAND, Refusal, Role,
+    nfc::{Card as _, Cycles, Frame, Front, Prepared, Reply, blocks::Message, frame::LONGEST_FRAME},
 };
+use oxiflipper_nfc::Bytes;
 
 /// What one piece of news takes at most: a frame with a parity of its own, and a few bytes that say what it is.
 pub const LONGEST_NEWS: usize = LONGEST_FRAME + LONGEST_FRAME / 8 + 12;
@@ -30,11 +31,22 @@ pub(crate) enum End {
 
 /// What the card that the device is needs in the middle of a conversation.
 #[expect(clippy::large_enum_variant, reason = "there is one of it")]
-pub(crate) enum Side {
+enum Side {
     /// It knows all by itself, or there is none.
     Nothing,
     Frames(Prepared),
     Program(Answer),
+    /// It is to be made of this. The worker takes it as soon as it can.
+    Ntag(CardId, Bytes<{ Role::LONGEST_MEMORY }>),
+}
+
+/// What such a card begins with.
+pub(crate) enum Start<'a> {
+    Nothing,
+    Frames(Front),
+    Program,
+    /// At most [`Role::LONGEST_MEMORY`] bytes.
+    Ntag(CardId, &'a [u8]),
 }
 
 #[expect(clippy::large_enum_variant, reason = "there is one of it")]
@@ -158,12 +170,22 @@ impl Shared {
 
     /// Another use of the radio begins, or none. What the one before did not tell is of no use any more, and neither is how
     /// it ended.
-    pub fn set_side(&self, side: Side) {
+    #[inline(never)] // The large ones go over the stack.
+    pub fn start(&self, start: &Start<'_>) {
         self.with(|inner| {
             (inner.start, inner.end, inner.asks) = (0, 0, 0);
             inner.progress = None;
             inner.ending = None;
-            inner.side = side;
+            inner.side = match start {
+                Start::Nothing => Side::Nothing,
+                Start::Frames(front) => Side::Frames(Prepared::new(*front)),
+                Start::Program => Side::Program(Answer::Nobody),
+                Start::Ntag(id, memory) => {
+                    let mut bytes = Bytes::new();
+                    bytes.extend(memory);
+                    Side::Ntag(*id, bytes)
+                }
+            };
         });
         self.taken.wake();
     }
@@ -209,6 +231,25 @@ impl Shared {
     /// Gets an answer ready. None is that the device is no such card.
     pub fn prepare(&self, start: &[u8], answer: Option<&Frame>) -> Option<Result<(), Refusal>> {
         self.with_frames(|card| card.prepare(start, answer).map_err(|_| Refusal::NotPossible))
+    }
+
+    /// The number of the card that is to be made, and how much memory comes with it.
+    pub fn ntag(&self) -> Option<(CardId, usize)> {
+        self.with(|inner| match &inner.side {
+            Side::Ntag(id, bytes) => Some((*id, bytes.len())),
+            _ => None,
+        })
+    }
+
+    /// Four bytes of that memory, and zeros after its end.
+    pub fn ntag_page(&self, at: usize) -> [u8; 4] {
+        self.with(|inner| {
+            let mut page = [0; 4];
+            if let Side::Ntag(_, bytes) = &inner.side {
+                bytes.iter().skip(at * 4).zip(&mut page).for_each(|(byte, place)| *place = *byte);
+            }
+            page
+        })
     }
 
     /// Does this to the card of prepared answers.

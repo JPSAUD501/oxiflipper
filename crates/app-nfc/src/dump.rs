@@ -70,6 +70,14 @@ pub(crate) enum Dump {
 }
 
 impl Dump {
+    /// Begins another card in the place of this one. It is never a part of who calls it, because a card goes over the stack
+    /// on its way here.
+    #[inline(never)]
+    pub fn renew(&mut self, make: impl FnOnce() -> Self) -> &mut Self {
+        *self = make();
+        self
+    }
+
     fn uid(&self) -> &[u8] {
         match self {
             Self::Nothing => &[],
@@ -99,23 +107,26 @@ impl Dump {
         Some(NfcCard { family, id: CardId::new(self.uid())?, kind })
     }
 
-    /// A card that is only this number. None is that the device cannot be it.
-    pub fn of_number(card: &NfcCard) -> Option<Self> {
-        Some(match card.family {
+    /// Makes a card that is only this number. None is that the device cannot be it.
+    pub fn make_number(&mut self, card: &NfcCard) -> Option<()> {
+        match card.family {
             Family::Felica => {
                 // Nobody knows what it can do, so it says what a phone says that is such a card.
                 let identity = oxiflipper_felica::Identity { idm: card.id.as_slice().try_into().ok()?, pmm: [0xFF; 8] };
-                let mut felica = oxiflipper_felica::Card::new();
+                let Self::Felica(felica) = self.renew(|| Self::Felica(oxiflipper_felica::Card::new())) else {
+                    return None;
+                };
                 felica.clear(identity, identity.kind());
-                Self::Felica(felica)
             }
             Family::Iso15693 | Family::Slix => {
-                let mut tag = oxiflipper_iso15693::Card::new();
-                tag.uid = card.id.as_slice().try_into().ok()?;
-                Self::V { card: tag, slix: None }
+                let uid = card.id.as_slice().try_into().ok()?;
+                let make = || Self::V { card: oxiflipper_iso15693::Card::new(), slix: None };
+                let Self::V { card, .. } = self.renew(make) else { return None };
+                card.uid = uid;
             }
-            _ => Self::A(identity(card)?),
-        })
+            _ => *self = Self::A(identity(card)?),
+        }
+        Some(())
     }
 }
 

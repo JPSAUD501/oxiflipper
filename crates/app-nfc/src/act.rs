@@ -7,12 +7,9 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use embassy_futures::select::{Either, select};
 use oxiflipper_calls::{NfcNews, Wave};
 use oxiflipper_desfire::NumberOnly;
-use oxiflipper_kit::{
-    CardId, Role,
-    nfc::{
-        Card, Cycles, Frame, Front, Reply, a,
-        blocks::{Answering, Application, Ats, CardA, Message, Work},
-    },
+use oxiflipper_kit::nfc::{
+    Card, Cycles, Frame, Front, Reply, a,
+    blocks::{Answering, Application, Ats, CardA, Message, Work},
 };
 use oxiflipper_ports::{Clock, Near, NearFault, Permit};
 use oxiflipper_slix::{Model as SlixModel, Nxp};
@@ -318,29 +315,25 @@ fn introduction(history: &[u8]) -> Ats {
     Ats::new(&bytes).unwrap_or_default()
 }
 
-/// The smallest tag that has room for this, with its user memory closed for good. None is that no tag has, or that none has
-/// such a number.
-pub(crate) fn ntag(id: CardId, bytes: &[u8]) -> Option<Dump> {
+/// Makes the smallest tag that has room for what the app left, with its user memory closed for good. None is that no tag has,
+/// or that none has such a number.
+pub(crate) fn make_ntag(shared: &Shared, dump: &mut Dump) -> Option<()> {
+    let (id, length) = shared.ntag()?;
     let uid = a::Uid::Seven(id.as_slice().try_into().ok()?);
     let (model, late, settings) = [(Model::Ntag213, 40, 41), (Model::Ntag215, 130, 131), (Model::Ntag216, 226, 227)]
         .into_iter()
         .find(|(model, ..)| {
             let [pages, _] = model.user_pages();
-            bytes.len() <= pages.len() * 4
+            length <= pages.len() * 4
         })?;
-    debug_assert!(bytes.len() <= Role::LONGEST_MEMORY);
-    let mut card = oxiflipper_ultralight::Card::new();
+    let Dump::Ultralight(card) = dump.renew(|| Dump::Ultralight(oxiflipper_ultralight::Card::new())) else {
+        return None;
+    };
     card.renew(model, false, [0; 6]);
     card.set_uid(uid);
     // All that the app does not say is zeros, not the empty message of a new tag.
     let [pages, _] = model.user_pages();
-    let mut chunks = bytes.chunks(4);
-    for at in pages {
-        let mut page = [0; 4];
-        let chunk = chunks.next().unwrap_or_default();
-        page[..chunk.len()].copy_from_slice(chunk);
-        card.set(at, page);
-    }
+    pages.enumerate().for_each(|(number, at)| card.set(at, shared.ntag_page(number)));
     // The locks of all pages, and those of the locks themselves. Then no reader can write to it, and it says so.
     let [check, inside, ..] = card.page(2)?;
     card.set(2, [check, inside, 0xFF, 0xFF]);
@@ -352,5 +345,5 @@ pub(crate) fn ntag(id: CardId, bytes: &[u8]) -> Option<Dump> {
     let [access, more @ ..] = card.page(settings + 1)?;
     let [a, b, c] = more;
     card.set(settings + 1, [access | 0x40, a, b, c]);
-    Some(Dump::Ultralight(card))
+    Some(())
 }

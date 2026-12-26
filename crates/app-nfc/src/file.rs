@@ -17,7 +17,10 @@ use oxiflipper_sandbox::{Files, Piece, Pieces};
 use oxiflipper_slix::Slix;
 use oxiflipper_type4::Tag;
 
-use crate::dump::{BLOCKS, Dump, MESSAGE, ROOM};
+use crate::{
+    apart::apart,
+    dump::{Dump, MESSAGE, ROOM},
+};
 
 const NOTHING_IN_IT: Refusal = Refusal::Missing(Missing::File);
 
@@ -94,6 +97,7 @@ async fn try_to_load(files: &mut impl Files, name: &str, dump: &mut Dump) -> Res
     });
     let (head, from) = found.await?.flatten().ok_or(NOTHING_IN_IT)?;
     let mut rest = Rest { files, name, head, from };
+    let rest = &mut rest;
     match rest.head.protocol {
         Protocol::Iso14443_3a => {
             let mut loading = a::Loading::default();
@@ -105,72 +109,83 @@ async fn try_to_load(files: &mut impl Files, name: &str, dump: &mut Dump) -> Res
             rest.load(&mut loading).await?;
             *dump = loading.card().map_or(Dump::Nothing, Dump::Blocks);
         }
-        Protocol::Iso14443_3b => {
+        Protocol::Iso14443_3b | Protocol::Iso14443_4b => {
             let mut loading = b::Loading::default();
             rest.load(&mut loading).await?;
-            *dump = loading.identity().map_or(Dump::Nothing, Dump::B);
-        }
-        Protocol::Iso14443_4b => {
-            let mut loading = b::Loading::default();
-            rest.load(&mut loading).await?;
-            *dump = loading.identity().map_or(Dump::Nothing, |card| Dump::BlocksB(blocks::CardB(card)));
+            *dump = match loading.identity() {
+                Some(card) if rest.head.protocol == Protocol::Iso14443_4b => Dump::BlocksB(blocks::CardB(card)),
+                card => card.map_or(Dump::Nothing, Dump::B),
+            };
         }
         Protocol::Ultralight => {
-            *dump = Dump::Ultralight(oxiflipper_ultralight::Card::new());
-            if let Dump::Ultralight(card) = dump {
+            if let Dump::Ultralight(card) = dump.renew(|| Dump::Ultralight(oxiflipper_ultralight::Card::new())) {
                 rest.load(&mut oxiflipper_ultralight::Loading::new(card)).await?;
             }
         }
         Protocol::Type4 | Protocol::Ntag4xx => {
-            *dump = Dump::Type4 { rest: Tag::new(&mut []).rest(), memory: [0; MESSAGE] };
-            if let Dump::Type4 { rest: known, memory } = dump {
-                let mut tag = Tag::new(memory);
-                rest.load(&mut oxiflipper_type4::Loading::new(&mut tag)).await?;
-                *known = tag.rest();
+            let make = || Dump::Type4 { rest: Tag::new(&mut []).rest(), memory: [0; MESSAGE] };
+            if let Dump::Type4 { rest: known, memory } = dump.renew(make) {
+                apart(|| load_type_4(rest, known, memory)).await?;
             }
         }
         Protocol::Desfire => {
-            let nobody = blocks::CardA { identity: Tag::new(&mut []).identity, ats: blocks::Ats::default() };
-            *dump = Dump::Desfire { card: nobody, used: 0, memory: [0; ROOM] };
-            if let Dump::Desfire { card, used, memory } = dump {
+            let nobody = || blocks::CardA { identity: Tag::new(&mut []).identity, ats: blocks::Ats::default() };
+            let make = || Dump::Desfire { card: nobody(), used: 0, memory: [0; ROOM] };
+            if let Dump::Desfire { card, used, memory } = dump.renew(make) {
                 let mut loading = oxiflipper_desfire::Loading::new(Memory::new(memory));
                 rest.load(&mut loading).await?;
                 *card = loading.talk().ok_or(NOTHING_IN_IT)?;
                 *used = loading.into_memory().used();
             }
         }
-        Protocol::Emv => {
-            let mut loading = oxiflipper_emv::Loading::default();
-            rest.load(&mut loading).await?;
-            let card = loading.talk().ok_or(NOTHING_IN_IT)?;
-            *dump = Dump::Bank { card, data: loading.into_card() };
-        }
-        Protocol::St25tb => {
-            let mut loading = oxiflipper_st25tb::Loading::default();
-            rest.load(&mut loading).await?;
-            *dump = Dump::St25tb(loading.into_memory());
-        }
+        Protocol::Emv => apart(|| load_bank(rest, dump)).await?,
+        Protocol::St25tb => apart(|| load_st25tb(rest, dump)).await?,
         Protocol::Felica => {
-            *dump = Dump::Felica(oxiflipper_felica::Card::new());
-            if let Dump::Felica(card) = dump {
+            if let Dump::Felica(card) = dump.renew(|| Dump::Felica(oxiflipper_felica::Card::new())) {
                 rest.load(&mut oxiflipper_felica::Loading::new(card)).await?;
             }
         }
         Protocol::Iso15693_3 => {
-            *dump = Dump::V { card: oxiflipper_iso15693::Card::<[u8; BLOCKS]>::new(), slix: None };
-            if let Dump::V { card, .. } = dump {
+            let make = || Dump::V { card: oxiflipper_iso15693::Card::new(), slix: None };
+            if let Dump::V { card, .. } = dump.renew(make) {
                 rest.load(&mut oxiflipper_iso15693::Loading::new(card)).await?;
             }
         }
         Protocol::Slix => {
-            *dump = Dump::V { card: oxiflipper_iso15693::Card::new(), slix: Some(Slix::new()) };
-            if let Dump::V { card, slix: Some(slix) } = dump {
+            let make = || Dump::V { card: oxiflipper_iso15693::Card::new(), slix: Some(Slix::new()) };
+            if let Dump::V { card, slix: Some(slix) } = dump.renew(make) {
                 rest.load(&mut oxiflipper_slix::Loading::new(card, slix)).await?;
             }
         }
         _ => return Err(Refusal::NotPossible),
     }
     if let Dump::Nothing = dump { Err(NOTHING_IN_IT) } else { Ok(()) }
+}
+
+async fn load_type_4(
+    rest: &mut Rest<'_, impl Files>,
+    known: &mut oxiflipper_type4::Rest,
+    memory: &mut [u8],
+) -> Result<(), Refusal> {
+    let mut tag = Tag::new(memory);
+    rest.load(&mut oxiflipper_type4::Loading::new(&mut tag)).await?;
+    *known = tag.rest();
+    Ok(())
+}
+
+async fn load_bank(rest: &mut Rest<'_, impl Files>, dump: &mut Dump) -> Result<(), Refusal> {
+    let mut loading = oxiflipper_emv::Loading::default();
+    rest.load(&mut loading).await?;
+    let card = loading.talk().ok_or(NOTHING_IN_IT)?;
+    dump.renew(|| Dump::Bank { card, data: loading.into_card() });
+    Ok(())
+}
+
+async fn load_st25tb(rest: &mut Rest<'_, impl Files>, dump: &mut Dump) -> Result<(), Refusal> {
+    let mut loading = oxiflipper_st25tb::Loading::default();
+    rest.load(&mut loading).await?;
+    dump.renew(|| Dump::St25tb(loading.into_memory()));
+    Ok(())
 }
 
 /// Does the same with the text of whatever card is in the memory.

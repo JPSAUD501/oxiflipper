@@ -331,8 +331,7 @@ impl Room {
     /// Goes on until the desk has it, and no further.
     pub fn begin(&self, request: NfcRequest<'static>) -> Pending<Result<(), Refusal>> {
         let port = self.port;
-        let pending =
-            self.add(async move { port.lock().await.as_mut().expect("the app is open").act(request).await });
+        let pending = self.add(async move { port.lock().await.as_mut().expect("the app is open").act(request).await });
         while !self.desk.is_sending() {
             assert!(self.tasks.borrow_mut().step(), "it never begins");
         }

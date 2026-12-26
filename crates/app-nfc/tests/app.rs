@@ -13,7 +13,7 @@ use oxiflipper_kit::{
     Ban, By, Came, CardId, Ending, Family, Layer, Leaves, Missing, NfcCard, Refusal, Role, Technology,
     nfc::{
         self, Card, Checksum, Cycles, Frame, Front, Heard, Listen, Reader, Receive, Reply, Send, Step, Trouble, a, b,
-        blocks::{Answering, Ats, Asking, Introduced, Message, Next, Talk},
+        blocks::{Answering, Asking, Ats, Introduced, Message, Next, Talk},
     },
 };
 use oxiflipper_ports::NearFault;
@@ -180,7 +180,8 @@ fn a_card_is_read_and_saved_and_leaves() {
     assert_eq!(room.hear(), Some(NfcNews::Gone));
     // The last one can still be saved.
     assert_eq!(room.act(NfcRequest::Save("b.nfc")), Ok(()));
-    let lines = |text: &str| text.lines().filter(|line| line.starts_with("Page")).map(str::to_owned).collect::<Vec<_>>();
+    let lines =
+        |text: &str| text.lines().filter(|line| line.starts_with("Page")).map(str::to_owned).collect::<Vec<_>>();
     // A new one has a password that no card tells.
     let wanted = lines(&String::from_utf8(file).expect("a text"));
     assert_eq!(lines(&room.file("a.nfc"))[..wanted.len() - 2], wanted[..wanted.len() - 2]);
@@ -211,7 +212,8 @@ fn each_family_is_found_and_only_the_ones_that_the_app_wants() {
     (0..memory.model.blocks()).for_each(|at| memory.set(oxiflipper_st25tb::Place::Block(at), [at; 4]));
     memory.set(oxiflipper_st25tb::Place::System, [0xFF; 4]);
     let felica = keep(oxiflipper_felica::Card::<[u8; 1000]>::new());
-    let identity = oxiflipper_felica::Identity { idm: [1, 2, 3, 4, 5, 6, 7, 8], pmm: [0x00, 0xF1, 0, 0, 0, 1, 0x43, 0] };
+    let identity =
+        oxiflipper_felica::Identity { idm: [1, 2, 3, 4, 5, 6, 7, 8], pmm: [0x00, 0xF1, 0, 0, 0, 1, 0x43, 0] };
     felica.clear(identity, identity.kind());
     let b = b::Identity { uid: [1, 2, 3, 4], application: [0; 4], protocol: [0, 0x70, 0x70] };
     let cards: [Lying; 4] = [
@@ -227,7 +229,12 @@ fn each_family_is_found_and_only_the_ones_that_the_app_wants() {
             Box::new(oxiflipper_st25tb::Chip::new(memory)),
             &[0xD0, 0x02, 0x1C, 4, 5, 6, 7, 8],
         ),
-        (Family::Felica, nfc::Technology::F, Box::new(oxiflipper_felica::Chip::new(felica, 1)), &[1, 2, 3, 4, 5, 6, 7, 8]),
+        (
+            Family::Felica,
+            nfc::Technology::F,
+            Box::new(oxiflipper_felica::Chip::new(felica, 1)),
+            &[1, 2, 3, 4, 5, 6, 7, 8],
+        ),
         (Family::TypeB, nfc::Technology::B, Box::new(b::Chip::new(b, ())), &[1, 2, 3, 4]),
     ];
     let room = Room::new();
@@ -237,7 +244,8 @@ fn each_family_is_found_and_only_the_ones_that_the_app_wants() {
         let news = room.hear_result();
         let Some(NfcNews::Card(read)) = news else { panic!("{family:?}: {news:?}") };
         assert_eq!((read.family, read.id.as_slice()), (family, id));
-        let others = [Family::Ultralight, Family::Type4, Family::Iso15693, Family::St25tb, Family::Felica, Family::TypeB];
+        let others =
+            [Family::Ultralight, Family::Type4, Family::Iso15693, Family::St25tb, Family::Felica, Family::TypeB];
         let others: Vec<_> = others.into_iter().filter(|other| *other != family).collect();
         assert_eq!(room.act(NfcRequest::Read(Families::of(&others))), Ok(()));
         assert_eq!(room.hear_result(), None, "{family:?}");
