@@ -4,7 +4,7 @@
 //! nothing about other tags: `momentum.rs` is for that.
 
 use oxiflipper_nfc::air::{Harm, meet};
-use oxiflipper_nfc::{Card as Chip, Frame, Technology, Trouble, a};
+use oxiflipper_nfc::{Card as Chip, Checksum, Frame, Reply, Technology, Trouble, a};
 use oxiflipper_ultralight::{Card, Counters, Emulated, Login, Model, Reading, Secret, Writing};
 use proptest::prelude::*;
 
@@ -253,6 +253,42 @@ fn what_a_tag_has_is_asked_as_often_as_its_model() {
         let theirs = (original.signature, original.counters, original.tearing);
         assert_eq!((card.signature, card.counters, card.tearing), theirs, "{command:02X}");
     }
+}
+
+/// A tag that gives a page too many at once.
+struct Generous<'a> {
+    chip: a::Chip<Emulated<'a>>,
+    answer: Frame,
+}
+
+impl Chip for Generous<'_> {
+    fn heard(&mut self, frame: &Frame) -> Reply<'_> {
+        let is_read = frame.bytes().first() == Some(&0x30);
+        match self.chip.heard(frame) {
+            Reply::Send { frame, after, is_last } if is_read && frame.bytes().len() == 18 => {
+                self.answer.clear();
+                self.answer.extend(&[7; 20]);
+                self.answer.push_checksum(Checksum::A);
+                Reply::Send { frame: &self.answer, after, is_last }
+            }
+            reply => reply,
+        }
+    }
+
+    fn field_lost(&mut self) {
+        self.chip.field_lost();
+    }
+}
+
+#[test]
+fn an_answer_that_is_too_long_is_not_a_password() {
+    let mut original = tag(Model::Ultralight, 1, None);
+    let mut card = Card::new();
+    let chip = a::Chip::new(original.identity, Emulated::new(&mut original, 99));
+    let mut chip = Generous { chip, answer: Frame::new() };
+    let mut reader = a::Reader::new(Reading::new(&mut card));
+    assert!(meet(&mut reader, &mut [(Technology::A, &mut chip)], |_| Harm::None, 20_000));
+    assert_eq!((reader.result(), card.known()), (Some(Err(Trouble::Unexpected)), 0));
 }
 
 #[test]

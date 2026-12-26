@@ -270,6 +270,8 @@ impl Dialog<a::Identity> for Reading<'_> {
                     Said::Bytes(bytes) if bytes.len() == length => self.keep_pages(at, bytes),
                     _ if is_fast => self.goes_fast = false,
                     Said::Lost(trouble) => self.trouble = Some(trouble),
+                    // It gave something, so it is not a no either.
+                    Said::Bytes(_) => self.trouble = Some(Trouble::Unexpected),
                     // The rest of these pages is behind the password too.
                     _ => {
                         self.goes_fast = true;
