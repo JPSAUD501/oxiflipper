@@ -2,7 +2,7 @@
 
 //! What the screens want done, and what comes of it, as values.
 
-use oxiflipper_design::{Line, Text};
+use oxiflipper_design::{Line, Text, Touch};
 use oxiflipper_infrared::Message;
 use oxiflipper_ports::bench::{
     Field, Holder, Level, LogLine, Look, Memory, Panel, Piece, Plug, Power, Refused, Register, Rgb, Sample, Stack,
@@ -40,8 +40,8 @@ pub enum What {
     Pictures,
     /// Of one signal, which [`Held`](crate::Held) may still have.
     Timings(u32),
-    /// The keys come to the screen. This only waits.
-    Keys,
+    /// The keys come to the screen. This writes them to the log.
+    Keys(Strokes),
     Lamp(Lamp),
     /// The motor, with the green light.
     Shake,
@@ -63,7 +63,10 @@ pub enum What {
     Bursts,
     Field(Field),
     /// A smart card in its reader.
-    Card,
+    Card {
+        /// Also when a program is on the cable. Without this it says who that is, and does nothing.
+        takes_over: bool,
+    },
     Usb(Plug),
 }
 
@@ -102,7 +105,7 @@ impl oxiflipper_ui::Work for Work {
             | What::Pictures
             | What::Timings(_) => Effect::Reads,
             // A light, a sound and the contrast leave nothing behind.
-            What::Keys
+            What::Keys(_)
             | What::Lamp(_)
             | What::Shake
             | What::Play { .. }
@@ -110,7 +113,7 @@ impl oxiflipper_ui::Work for Work {
             | What::Signals
             | What::Listen(_) => Effect::Listens,
             What::Usb(_) => Effect::Changes,
-            What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card => Effect::Sends,
+            What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card { .. } => Effect::Sends,
         }
     }
 
@@ -124,7 +127,7 @@ impl oxiflipper_ui::Work for Work {
             What::Stack => "bluetooth.look",
             What::Pictures | What::Panel(_) => "display.test",
             What::Timings(_) => "infrared.timings",
-            What::Keys => "keys.follow",
+            What::Keys(_) => "keys.follow",
             What::Lamp(_) => "light.set",
             What::Shake => "vibration.set",
             What::Play { .. } => "sound.play",
@@ -133,9 +136,37 @@ impl oxiflipper_ui::Work for Work {
             What::Send(_) | What::Hop { .. } => "radio.send",
             What::Bursts => "infrared.test",
             What::Field(_) => "field.set",
-            What::Card => "card.follow",
+            What::Card { .. } => "card.follow",
             What::Usb(_) => "usb.set",
         }
+    }
+
+    fn becomes(&self, next: &Self) -> bool {
+        matches!((&self.what, &next.what), (What::Keys(_), What::Keys(_))) && self.longest == next.longest
+    }
+}
+
+/// The last things that the keys did, and how many there ever were. Whoever writes them down looks often enough to miss
+/// none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Strokes {
+    last: [Option<Touch>; Self::KEPT],
+    count: u32,
+}
+
+impl Strokes {
+    const KEPT: usize = 8;
+
+    pub(crate) fn push(&mut self, touch: Touch) {
+        self.last.rotate_left(1);
+        self.last[Self::KEPT - 1] = Some(touch);
+        self.count = self.count.wrapping_add(1);
+    }
+
+    /// Those that were not there yet in the ones from before.
+    pub(crate) fn since(&self, before: &Self) -> impl Iterator<Item = Touch> + use<> {
+        let new = self.count.wrapping_sub(before.count).min(Self::KEPT as u32) as usize;
+        self.last.into_iter().skip(Self::KEPT - new).flatten()
     }
 }
 

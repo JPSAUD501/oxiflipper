@@ -11,7 +11,7 @@
       "tune": {
         "type": "string",
         "maxLength": 256,
-        "description": "In RTTTL, such as \"Scale:d=8,o=5,b=140:c,d,e,f,g\". Without one it is a tone."
+        "description": "In RTTTL, such as \"Scale:d=8,o=5,b=140:c,d,e,f,g\". Without one it is a tone. One with a mistake makes no sound: the job ends as INVALID, and says where it is."
       },
       "hertz": {
         "type": "integer",
@@ -40,10 +40,22 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295
+      },
+      "wrong_at": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The letter of the tune where its mistake begins, from 1 on, and what is there. 0 is for none."
+      },
+      "wrong": {
+        "type": "string",
+        "maxLength": 16
       }
     },
     "required": [
-      "lasts_ms"
+      "lasts_ms",
+      "wrong_at",
+      "wrong"
     ]
   }
 }

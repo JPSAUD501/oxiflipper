@@ -16,7 +16,7 @@ const APPS: &str = "/ext/apps";
 const DATA: &str = "/ext/apps_data";
 
 /// The most that a screen says about one.
-const FACTS: usize = 9;
+const FACTS: usize = 10;
 
 pub(crate) struct Known {
     pub about: About,
@@ -131,6 +131,7 @@ impl Known {
             (MADE_BY, maker.as_str()),
             (SIZE, takes.as_str()),
             (MAY_DO, may),
+            (SENDS, if about.transmits { ON_A_KEY.of(language) } else { "" }),
             (PINS, pins.as_str()),
             (MADE_FOR, about.made_for.as_str()),
             (LICENSE, about.license.as_str()),
@@ -180,6 +181,7 @@ impl Known {
             file_bytes: about.file_bytes.unwrap_or_default(),
             rights: &self.rights[..self.asked],
             pins: self.pins.as_str(),
+            transmits: about.transmits,
             refusal: about.refused.map_or(AppRefusal::Runs, |refusal| match refusal {
                 Refusal::Gone => AppRefusal::Gone,
                 Refusal::Damaged => AppRefusal::Broken,

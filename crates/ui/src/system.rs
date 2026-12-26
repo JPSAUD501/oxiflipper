@@ -207,15 +207,17 @@ impl<R: Registry> System<R> {
         });
     }
 
-    /// Of the area that does what a program asks for.
-    fn card_for(request: &Request<'_>) -> Result<&'static Card, ProblemCode> {
+    /// Of the areas that do what a program asks for, in the order of the menu. There is at least one.
+    fn cards_for(request: &Request<'_>) -> Result<impl Iterator<Item = &'static Card>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let target = request.target();
-        let mut cards = Self::cards().filter(|card| card.operations.contains(&operation)).peekable();
+        let mut cards = Self::cards().filter(move |card| card.operations.contains(&operation)).peekable();
         cards.peek().ok_or(ProblemCode::Unsupported)?;
         // Two areas may do the same, each with its own files. One that opens no kind of its own does it with any.
-        let takes = |card: &&Card| target.is_empty() || card.files.is_empty() || card.opens(target);
-        cards.find(takes).ok_or(ProblemCode::Invalid)
+        let takes = move |card: &&Card| target.is_empty() || card.files.is_empty() || card.opens(target);
+        let mut cards = cards.filter(takes).peekable();
+        cards.peek().ok_or(ProblemCode::Invalid)?;
+        Ok(cards)
     }
 
     fn links(&self) -> impl DoubleEndedIterator<Item = Link> {
@@ -679,7 +681,7 @@ impl<R: Registry> App for System<R> {
     }
 
     fn does(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Option<Result<R::Work, ProblemCode>> {
-        let card = Self::card_for(request).ok()?;
+        let card = Self::cards_for(request).ok()?.next()?;
         R::does(card.name, request, &mut With { options: &mut self.options, device })
     }
 
@@ -694,7 +696,8 @@ impl<R: Registry> App for System<R> {
     }
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
-        let card = Self::card_for(request)?;
+        let mut cards = Self::cards_for(request)?;
+        let card = cards.next().ok_or(ProblemCode::Unsupported)?;
         if R::CARDS.first().is_some_and(|first| first.name == card.name) {
             let first = R::First::ask(card.name, request, &mut With { options: &mut self.options, device })?;
             self.close(device);
@@ -702,8 +705,16 @@ impl<R: Registry> App for System<R> {
             return Ok(Change::Opened);
         }
         let room = self.room(true)?;
-        let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, device })?;
-        Ok(self.put(room, here, true))
+        let with = &mut With { options: &mut self.options, device };
+        let mut here = R::Here::ask(card.name, request, with);
+        // Not all that is asked for is in a target, such as what sort of card is to be read. The one that it is for
+        // knows best what is wrong with it.
+        while matches!(here, Err(ProblemCode::Unsupported))
+            && let Some(card) = cards.next()
+        {
+            here = R::Here::ask(card.name, request, with);
+        }
+        Ok(self.put(room, here?, true))
     }
 
     fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {

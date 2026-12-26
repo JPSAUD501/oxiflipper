@@ -11,7 +11,7 @@
       "text": {
         "type": "string",
         "maxLength": 255,
-        "description": "The script itself, such as \"GUI r\\nDELAY 500\\nSTRINGLN notepad\"."
+        "description": "The script itself, such as \"GUI r\\nDELAY 500\\nSTRINGLN notepad\". A longer one is a file, and goes in `path`."
       },
       "layout": {
         "type": "string",
@@ -30,10 +30,15 @@
       "anyway": {
         "type": "boolean",
         "description": "A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line."
+      },
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Of a script that is on the SD card, in the place of `text`: \"/ext/badusb/notes.txt\"."
       }
     },
     "required": [
-      "text"
+      "path"
     ],
     "additionalProperties": false
   },

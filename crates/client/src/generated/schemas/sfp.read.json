@@ -48,6 +48,11 @@
         "contentEncoding": "base64",
         "maxLength": 128,
         "description": "Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there."
+      },
+      "facts": {
+        "type": "string",
+        "maxLength": 512,
+        "description": "All that it says about itself, a fact on each line, such as \"Wavelength: 1310 nm\"."
       }
     },
     "required": [
@@ -58,7 +63,8 @@
       "connector",
       "is_right",
       "measured",
-      "raw"
+      "raw",
+      "facts"
     ]
   }
 }

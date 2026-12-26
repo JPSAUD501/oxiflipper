@@ -5,6 +5,7 @@
 
 mod card;
 mod device;
+mod people;
 
 use std::{
     collections::HashMap,

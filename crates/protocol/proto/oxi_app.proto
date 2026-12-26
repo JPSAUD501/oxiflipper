@@ -48,7 +48,7 @@ message AppGetResult {
       // Changes files that are not its own.
       WRITE = 3;
       PINS = 4;
-      // Listens. Sending is asked for each time.
+      // Listens. Whether it sends is in `transmits`.
       RADIO = 5;
       // Reads cards.
       CARD = 6;
@@ -89,6 +89,9 @@ message AppGetResult {
   // The numbers beside the pins that it uses, as they are set for all apps: "13 14".
   string pins = 13 [(size) = {bytes: 24}];
   AppRefusal refusal = 14;
+  // It sends: by radio, by infrared, over Bluetooth, or as a card. The display says so each time before it opens, and it
+  // sends only on a key that is pressed in it.
+  bool transmits = 15;
 }
 
 // Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version
