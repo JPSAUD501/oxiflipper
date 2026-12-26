@@ -8,7 +8,7 @@ use oxiflipper_design::Signal;
 use super::Shell;
 use crate::{
     app::App,
-    lock::{Code, Erase, Erased, LockRecord, Locked, Opens, Tries, Unreadable},
+    lock::{Code, Erase, LockRecord, Locked, Opens, Tries, Unreadable},
 };
 
 /// After it could not be kept, the same is not given out again for this long, in milliseconds. A flash that refuses it
@@ -60,12 +60,6 @@ impl<A: App> Shell<A> {
         self.settings.tries = Tries::brought_back(record.wrong, now);
         self.settings.was_locked = record.is_locked;
         self.keeper = Keeper { kept: Some(record), erase: record.erase, ..Keeper::default() };
-    }
-
-    /// Everything was deleted before this start, and the record of the lock with it. The lock says so until somebody read
-    /// it, also after another start.
-    pub fn was_erased(&mut self, what: Erased) {
-        self.keeper = Keeper { erase: Erase::Over(what), ..Keeper::default() };
     }
 
     /// What is to be written down now, if anything is, and each only once. Whoever keeps it asks after every key and every
@@ -126,8 +120,8 @@ impl<A: App> Shell<A> {
     /// the device and the person wants it. It is written down by then, so that a restart goes on with it.
     ///
     /// Whoever does it says how far it is with [`Shell::has_erased`], and starts the device again when all is gone. The
-    /// record of the lock goes last, because without it a cut would open a device that is half erased. The next start
-    /// says [`Shell::was_erased`].
+    /// record of the lock goes last, because without it a cut would open a device that is half erased. In its place comes
+    /// one with [`Erase::Over`], and the lock says so until somebody read it, also after another start.
     pub fn is_erasing(&self) -> bool {
         self.keeper.kept.is_some_and(|kept| kept.erase == Erase::Going)
             && self.locked.as_ref().is_some_and(Locked::is_erasing)

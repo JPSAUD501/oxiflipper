@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 use embassy_futures::{poll_once, yield_now};
 use oxiflipper_kept::{
-    Key, Moment, Next, NotWritten, PAGE, Pages, Piece, Store, Ticket, Torn, Unkept, Waiting, Writer,
+    First, Key, Moment, Next, NotWritten, PAGE, Pages, Piece, Store, Ticket, Torn, Unkept, Waiting, Writer,
 };
 use oxiflipper_rescue::finish;
 
@@ -59,7 +59,7 @@ fn put(waiting: &mut Desk, name: &'static str, value: &[u8]) -> Result<(), Unkep
 }
 
 fn there(flash: &Flash, name: &'static str) -> Option<Vec<u8>> {
-    let store = Store::open(flash);
+    let store = Store::open(flash)?;
     let value = store.find(flash, &key(name))?;
     let mut bytes = vec![0; value.len()];
     value.read(flash, 0, &mut bytes).expect("all of it");
@@ -77,8 +77,8 @@ fn next(waiting: &Desk, moment: Moment) -> Ticket<'static> {
 fn a_value_that_changes_while_it_is_written_is_never_half_there_and_the_newest_comes_last() {
     for polls in 0.. {
         let mut flash = Flash(vec![0xff; 2 * PAGE]);
-        let mut store = Store::open(&flash);
-        finish(store.keep(&mut flash, &key("settings"), 1, &[1; 90][..])).expect("room for it");
+        let first = First { key: key("settings"), version: 1, value: &[1; 90] };
+        let mut store = finish(Store::begin(&mut flash, first)).expect("room for it");
         let waiting = RefCell::new(Desk::new());
         put(&mut waiting.borrow_mut(), "settings", &[1; 30]).expect("room for it");
         put(&mut waiting.borrow_mut(), "lock", &[9; 20]).expect("room for it");

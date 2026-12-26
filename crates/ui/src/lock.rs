@@ -246,6 +246,8 @@ pub enum Erased {
     All,
     /// Some of what is on the card may still be there.
     AllButCard,
+    /// What the device keeps on itself, and nobody wanted more. The card is as it was.
+    Settings,
 }
 
 /// The device kept something of its lock, and this firmware cannot read it: it is damaged, or of a later firmware.
@@ -265,6 +267,7 @@ impl LockRecord {
             Erase::Going => 1,
             Erase::Over(Erased::All) => 2,
             Erase::Over(Erased::AllButCard) => 3,
+            Erase::Over(Erased::Settings) => 4,
         };
         bytes[0] = erase | if self.is_locked { Self::IS_LOCKED } else { 0 };
         bytes[1] = self.wrong;
@@ -288,6 +291,7 @@ impl LockRecord {
             1 => Erase::Going,
             2 => Erase::Over(Erased::All),
             3 => Erase::Over(Erased::AllButCard),
+            4 => Erase::Over(Erased::Settings),
             _ => return None,
         };
         let count = usize::from(*count);
@@ -521,6 +525,7 @@ impl Locked {
                 let (icon, heading, body) = match what {
                     Erased::All => (Icon::Check, words::ERASED, words::IS_AS_NEW),
                     Erased::AllButCard => (Icon::Warning, words::CARD_STAYED, words::CARD_IS_READABLE),
+                    Erased::Settings => (Icon::Check, words::RESET, words::CARD_IS_AS_IT_WAS),
                 };
                 notice(to, "lock.erased", settings, (icon, heading, body, Action::press(say(words::GOT_IT))));
             }
@@ -613,7 +618,8 @@ mod tests {
     fn what_is_kept_comes_back_as_it_was_and_no_other_bytes_do() {
         let longest = [Key::Left, Key::Ok, Key::Up, Key::Down, Key::Right, Key::Right, Key::Up, Key::Ok, Key::Ok];
         for code in [None, Code::new(&RIGHT), Code::new(&longest), Code::new(&[longest[0]; LONGEST])] {
-            for erase in [Erase::No, Erase::Going, Erase::Over(Erased::All), Erase::Over(Erased::AllButCard)] {
+            let over = [Erased::All, Erased::AllButCard, Erased::Settings].map(Erase::Over);
+            for erase in [Erase::No, Erase::Going].into_iter().chain(over) {
                 for is_locked in [false, true] {
                     let record = LockRecord { code, wrong: 7, is_locked, erase };
                     assert!(LockRecord::from_bytes(&record.to_bytes()) == Ok(record));
@@ -622,7 +628,7 @@ mod tests {
         }
         let bytes = LockRecord { code: Code::new(&RIGHT), ..LockRecord::default() }.to_bytes();
         // Something else that is erased, a passcode that is too short or too long, and a key that there is not.
-        for (at, wrong) in [(0, 4), (2, 3), (2, 11), (2, 255), (3, 0xFF)] {
+        for (at, wrong) in [(0, 5), (2, 3), (2, 11), (2, 255), (3, 0xFF)] {
             let mut bytes = bytes;
             bytes[at] = wrong;
             assert!(LockRecord::from_bytes(&bytes).is_err(), "{at}: {wrong}");

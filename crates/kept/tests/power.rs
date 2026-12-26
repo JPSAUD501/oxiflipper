@@ -2,146 +2,15 @@
 
 //! The power goes at every single write and at every page that is erased, and every value has to be there.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use embassy_futures::{poll_once, yield_now};
-use oxiflipper_kept::{Key, NotWritten, PAGE, Pages, Piece, Store, Torn, Unkept, Writer};
+use embassy_futures::poll_once;
+use oxiflipper_kept::{First, Key, PAGE, Store, Unkept, Writer};
 use oxiflipper_rescue::finish;
 
-const PIECES: usize = PAGE / size_of::<Piece>();
+mod flash;
 
-/// How the flash is after the power went in the middle of something.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Cut {
-    /// It was not begun.
-    Before,
-    /// What is there cannot be read. For an erase, that is all of the page.
-    Torn,
-    /// It reads as if nothing was written, but takes no other write. For an erase, it reads as if it was done.
-    Hidden,
-    /// It reads as if it was done, and at the start after the next one it cannot be read anymore.
-    Fading,
-}
-
-/// So many pages of flash.
-#[derive(Clone)]
-struct Flash<const COUNT: usize> {
-    bytes: Vec<u8>,
-    torn: BTreeSet<usize>,
-    hidden: BTreeSet<usize>,
-    fading: BTreeSet<usize>,
-    /// Places that take no write anymore.
-    worn: BTreeSet<usize>,
-    erased: [usize; COUNT],
-    /// The power goes after so many of them.
-    left: Option<usize>,
-    cut: Cut,
-    is_gone: bool,
-    writes: usize,
-}
-
-impl<const COUNT: usize> Flash<COUNT> {
-    /// With what somebody's program left there.
-    fn new() -> Self {
-        Self {
-            bytes: (0..COUNT * PAGE).map(|at| (at * 31 / 8) as u8).collect(),
-            torn: BTreeSet::new(),
-            hidden: BTreeSet::new(),
-            fading: BTreeSet::new(),
-            worn: BTreeSet::new(),
-            erased: [0; COUNT],
-            left: None,
-            cut: Cut::Before,
-            is_gone: false,
-            writes: 0,
-        }
-    }
-
-    fn restart(&mut self) {
-        (self.left, self.is_gone) = (None, false);
-    }
-
-    /// True when it goes now.
-    fn goes(&mut self) -> Result<bool, NotWritten> {
-        if self.is_gone {
-            return Err(NotWritten);
-        }
-        self.writes += 1;
-        self.is_gone = self.left == Some(0);
-        self.left = self.left.map(|left| left.saturating_sub(1));
-        Ok(self.is_gone)
-    }
-}
-
-impl<const COUNT: usize> Pages for Flash<COUNT> {
-    const COUNT: usize = COUNT;
-
-    fn read(&self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
-        if self.torn.range(from / 8..(from + into.len()).div_ceil(8)).next().is_some() {
-            return Err(Torn);
-        }
-        into.copy_from_slice(&self.bytes[from..from + into.len()]);
-        Ok(())
-    }
-}
-
-impl<const COUNT: usize> Writer for Flash<COUNT> {
-    type Pages = Self;
-
-    fn pages(&self) -> &Self {
-        self
-    }
-
-    async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
-        let pieces = page * PIECES..(page + 1) * PIECES;
-        let goes = self.goes()?;
-        self.erased[page] += 1;
-        match self.cut {
-            Cut::Before if goes => return Err(NotWritten),
-            Cut::Torn if goes => {
-                self.torn.extend(pieces);
-                return Err(NotWritten);
-            }
-            _ => {}
-        }
-        for marks in [&mut self.torn, &mut self.hidden, &mut self.fading] {
-            marks.retain(|piece| !pieces.contains(piece));
-        }
-        self.bytes[pieces.start * 8..pieces.end * 8].fill(0xff);
-        if goes {
-            self.hidden.extend(pieces);
-            return Err(NotWritten);
-        }
-        // As on the device, where others have a turn after each.
-        yield_now().await;
-        Ok(())
-    }
-
-    async fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
-        let place = piece * 8..piece * 8 + 8;
-        let is_erased = self.bytes[place.clone()] == [0xff; 8] && !self.torn.contains(&piece);
-        assert!(is_erased || self.is_gone, "piece {piece} is written twice");
-        if self.goes()? {
-            match self.cut {
-                Cut::Before => {}
-                Cut::Torn => _ = self.torn.insert(piece),
-                Cut::Hidden => _ = self.hidden.insert(piece),
-                Cut::Fading => {
-                    self.bytes[place].copy_from_slice(bytes);
-                    self.fading.insert(piece);
-                }
-            }
-            return Err(NotWritten);
-        }
-        if self.hidden.remove(&piece) || self.worn.contains(&piece) {
-            self.torn.insert(piece);
-            return Err(NotWritten);
-        }
-        self.bytes[place].copy_from_slice(bytes);
-        yield_now().await;
-        Ok(())
-    }
-}
+use flash::{Cut, Flash, PIECES};
 
 type Values = BTreeMap<&'static str, (u8, Vec<u8>)>;
 
@@ -150,7 +19,8 @@ enum Change {
     Keep(&'static str, u8, usize),
     Forget(&'static str),
     MakeRoom,
-    Clear,
+    /// With nothing but this.
+    BeginAgain(&'static str, usize),
 }
 
 impl Change {
@@ -164,12 +34,15 @@ impl Change {
             Self::Keep(name, version, length) => _ = values.insert(name, (version, Self::value(seed, length))),
             Self::Forget(name) => _ = values.remove(name),
             Self::MakeRoom => {}
-            Self::Clear => values.clear(),
+            Self::BeginAgain(name, length) => {
+                values.clear();
+                values.insert(name, (1, Self::value(seed, length)));
+            }
         }
     }
 
     fn run<const COUNT: usize>(self, flash: &mut Flash<COUNT>, seed: usize) -> Result<(), Unkept> {
-        finish(self.to(&mut Store::open(flash), flash, seed))
+        finish(self.to(&mut open(flash), flash, seed))
     }
 
     async fn to(self, store: &mut Store, flash: &mut impl Writer, seed: usize) -> Result<(), Unkept> {
@@ -179,7 +52,10 @@ impl Change {
             }
             Self::Forget(name) => store.forget(flash, &key(name)).await,
             Self::MakeRoom => store.make_room(flash, &key("large")).await,
-            Self::Clear => store.clear(flash).await.map_err(Unkept::from),
+            Self::BeginAgain(name, length) => {
+                let value = Self::value(seed, length);
+                store.begin_again(flash, &[First { key: key(name), version: 1, value: &value }]).await
+            }
         }
     }
 }
@@ -190,9 +66,17 @@ fn key(name: &str) -> Key<'_> {
 
 const NAMES: [&str; 5] = ["lock", "large", "alarms", "of a later firmware", "n"];
 
+const FIRST: &str = "lock";
+
+/// As the device has it, which gives a new one its first value.
+fn open<const COUNT: usize>(flash: &mut Flash<COUNT>) -> Store {
+    let first = First { key: key(FIRST), version: 1, value: &[0; 8] };
+    Store::open(flash).unwrap_or_else(|| finish(Store::begin(flash, first)).expect("a store"))
+}
+
 fn read<const COUNT: usize>(flash: &Flash<COUNT>) -> Values {
-    let store = Store::open(flash);
     let mut values = Values::new();
+    let Some(store) = Store::open(flash) else { return values };
     for name in NAMES {
         if let Some(value) = store.find(flash, &key(name)) {
             let mut bytes = vec![0; value.len()];
@@ -205,7 +89,7 @@ fn read<const COUNT: usize>(flash: &Flash<COUNT>) -> Values {
 
 /// Enough to go from one half to the other several times.
 fn changes() -> Vec<Change> {
-    use Change::{Clear, Forget, Keep, MakeRoom};
+    use Change::{BeginAgain, Forget, Keep, MakeRoom};
     let round = |at: usize| {
         [
             Keep("lock", 1, 40 + at),
@@ -218,15 +102,17 @@ fn changes() -> Vec<Change> {
     };
     let mut changes = vec![Keep("of a later firmware", 200, 333)];
     changes.extend((0..18).flat_map(round));
-    changes.extend([MakeRoom, Keep("large", 2, 900), Clear, Keep("lock", 1, 30)]);
+    changes.extend([MakeRoom, Keep("large", 2, 900), BeginAgain("alarms", 90), Keep("lock", 1, 30)]);
+    changes.extend([BeginAgain("lock", 8), BeginAgain("lock", 40), Keep("n", 0, 1)]);
     changes
 }
 
 fn cut_everywhere<const COUNT: usize>() {
     let changes = changes();
     let mut flash = Flash::<COUNT>::new();
-    let mut before = Values::new();
-    assert_eq!(read(&flash), before);
+    assert_eq!(read(&flash), Values::new());
+    open(&mut flash);
+    let mut before = read(&flash);
     for (seed, change) in changes.iter().enumerate() {
         let mut after = before.clone();
         change.on(&mut after, seed);
@@ -235,7 +121,7 @@ fn cut_everywhere<const COUNT: usize>() {
         change.run(&mut whole, seed).expect("nobody cuts it");
         assert_eq!(read(&whole), after, "{seed} {change:?}");
 
-        for cut in [Cut::Before, Cut::Torn, Cut::Hidden, Cut::Fading] {
+        for cut in Cut::ALL {
             for at in 0..whole.writes {
                 let place = format!("{seed} {change:?}, {cut:?} at {at}");
                 let mut other = flash.clone();
@@ -245,14 +131,13 @@ fn cut_everywhere<const COUNT: usize>() {
                 other.restart();
                 let there = read(&other);
                 assert!(there == before || there == after, "{place}: {there:?}");
-                let store = Store::open(&other);
+                let store = Store::open(&other).expect("it began");
                 assert!(NAMES.iter().all(|name| (0..3).all(|version| !store.is_damaged(&other, &key(name), version))));
 
                 // Somebody else's value is written next, and holds whatever becomes of the one that was cut.
                 let next = Change::Keep("n", 9, 70);
                 next.run(&mut other, seed).unwrap_or_else(|error| panic!("{place}: {error:?}"));
-                let fading = std::mem::take(&mut other.fading);
-                other.torn.extend(fading);
+                other.fade();
                 let there = read(&other);
                 let [old, new] = [&before, &after].map(|values| {
                     let mut values = values.clone();
@@ -278,13 +163,14 @@ fn a_cut_at_any_write_leaves_the_old_value_or_the_new_one_and_every_other() {
 #[test]
 fn a_change_that_is_dropped_halfway_leaves_the_store_and_the_flash_of_one_mind() {
     let mut flash = Flash::<2>::new();
-    let mut before = Values::new();
+    open(&mut flash);
+    let mut before = read(&flash);
     for (seed, change) in changes().into_iter().enumerate() {
         let mut after = before.clone();
         change.on(&mut after, seed);
         for turns in 0.. {
             let mut other = flash.clone();
-            let mut store = Store::open(&other);
+            let mut store = open(&mut other);
             let mut dropped = Box::pin(change.to(&mut store, &mut other, seed));
             let is_done = (0..=turns).any(|_| poll_once(dropped.as_mut()).is_ready());
             drop(dropped);
@@ -309,7 +195,7 @@ fn a_change_that_is_dropped_halfway_leaves_the_store_and_the_flash_of_one_mind()
 #[test]
 fn every_page_wears_out_alike_and_slowly() {
     let mut flash = Flash::<4>::new();
-    let mut store = Store::open(&flash);
+    let mut store = open(&mut flash);
     for at in 0..2000 {
         let name = NAMES[at % NAMES.len()];
         finish(store.keep(&mut flash, &key(name), 1, &Change::value(at, 100)[..])).expect("room for it");
@@ -324,7 +210,7 @@ fn a_place_that_is_worn_out_is_left_behind() {
     let mut flash = Flash::<2>::new();
     // One of the two numbers of each half, and some of what comes after them.
     flash.worn.extend([0, 5, 60, PIECES + 1, PIECES + 20]);
-    let mut store = Store::open(&flash);
+    let mut store = open(&mut flash);
     for at in 0..60 {
         finish(store.keep(&mut flash, &key("lock"), 1, &Change::value(at, 300)[..])).expect("another place");
         assert_eq!(read(&flash)["lock"].1, Change::value(at, 300), "{at}");
@@ -335,14 +221,13 @@ fn a_place_that_is_worn_out_is_left_behind() {
 fn what_is_damaged_is_not_taken_for_a_cut() {
     let lock = Key::new("a passcode", 32).expect("a key");
     let mut flash = Flash::<2>::new();
-    assert!(Store::open(&flash).is_new());
+    let mut store = finish(Store::begin(&mut flash, First { key: lock, version: 1, value: &[1; 8] })).expect("a store");
     for (at, value) in [[1; 8], [2; 8]].iter().enumerate() {
-        finish(Store::open(&flash).keep(&mut flash, &lock, 1, &value[..])).expect("room for it");
+        finish(store.keep(&mut flash, &lock, 1, &value[..])).expect("room for it");
         // After the two numbers. The first eight bytes have the length and the sum, and the name begins after them.
         let first = 2 + 4 * at;
         let found = |flash: &Flash<2>| {
-            let store = Store::open(flash);
-            assert!(!store.is_new());
+            let store = Store::open(flash).expect("it began");
             (store.find(flash, &lock).is_some(), store.is_damaged(flash, &lock, 1))
         };
         assert_eq!(found(&flash), (true, false));
@@ -355,7 +240,7 @@ fn what_is_damaged_is_not_taken_for_a_cut() {
         other.bytes[(first + 2) * 8 + 3] ^= 1;
         assert_eq!(found(&other), (at > 0, true), "{at}");
         // What is kept after it is right again.
-        finish(Store::open(&other).keep(&mut other, &lock, 1, &[3; 8][..])).expect("room for it");
+        finish(open(&mut other).keep(&mut other, &lock, 1, &[3; 8][..])).expect("room for it");
         assert_eq!(found(&other), (true, false));
     }
 }
@@ -363,9 +248,11 @@ fn what_is_damaged_is_not_taken_for_a_cut() {
 #[test]
 fn what_does_not_fit_leaves_the_value_of_before() {
     let mut flash = Flash::<2>::new();
-    let mut store = Store::open(&flash);
+    let mut store = open(&mut flash);
     let small = Key::new("small", 100).expect("a key");
     let large = Key::new("large", 5000).expect("a key");
+    // The room for all is without the first one.
+    finish(store.forget(&mut flash, &key(FIRST))).expect("it is there");
     finish(store.keep(&mut flash, &small, 1, &[1; 100][..])).expect("room for it");
     assert_eq!(finish(store.keep(&mut flash, &small, 1, &[2; 101][..])), Err(Unkept::TooLong));
     let rest = Store::room::<Flash<2>>() - small.room();

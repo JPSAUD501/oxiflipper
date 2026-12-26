@@ -26,8 +26,8 @@ pub struct Item {
 }
 
 macro_rules! table {
-    ($($(#[$about:meta])* $item:ident: $name:expr, version $version:literal, up to $limit:expr;)+) => {
-        $($(#[$about])* pub const $item: Item = item($name, $version, $limit);)+
+    ($($(#[$about:meta])* $item:ident: $name:expr, version $version:literal, up to $limit:expr $(, $twice:ident)?;)+) => {
+        $($(#[$about])* pub const $item: Item = item($name, $version, $limit)$(.$twice())?;)+
         pub const ALL: [Item; [$($name),+].len()] = [$($item),+];
     };
 }
@@ -37,8 +37,8 @@ table! {
     /// in it too.
     SETTINGS: oxiflipper_choices::NAME, version 1, up to 2048;
     /// The passcode, how many wrong ones there were in a row, whether the device was locked, and whether everything is
-    /// being deleted. Every store gets it first, so one without it lost it.
-    LOCK: "lock", version 1, up to 32;
+    /// being deleted. Every store begins with it, so one without it lost it.
+    LOCK: "lock", version 1, up to 32, twice;
     /// The programs that the person let in: for each of eight its name, its secret and when it was here last.
     PROGRAMS: "programs", version 1, up to 480;
     /// The phones that know the device, as in upstream's `.bt.keys`.
@@ -55,6 +55,13 @@ table! {
     BEACON: LeftOn::NAME, version 1, up to LeftOn::LONGEST;
     /// How often the security key signed. A site refuses a number that it saw before.
     LOGINS: "logins", version 1, up to 16;
+}
+
+impl Item {
+    /// See [`Key::twice`].
+    const fn twice(self) -> Self {
+        Self { key: self.key.twice(), ..self }
+    }
 }
 
 const fn item(name: &'static str, version: u8, limit: usize) -> Item {

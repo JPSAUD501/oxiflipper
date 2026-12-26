@@ -108,7 +108,6 @@ pub fn turn_off() {
 /// Waits until that is done, for who restarts the device after it. The LEDs of any color would go on with what they show
 /// through an update and the recovery, which know nothing of them. It takes 0.2 s, and has no end when the part of the
 /// lights does not answer, so it wants a limit.
-#[expect(dead_code, reason = "who ends the device in every way is not here yet")]
 pub async fn went_out() {
     WENT_OUT.wait().await;
 }

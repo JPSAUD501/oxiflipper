@@ -82,17 +82,18 @@ impl Flipper {
         self.is_erasing = false;
         self.keeps = Keeps::AndSaysSo;
         self.machine.give_up();
+        if core::mem::take(&mut self.is_empty) {
+            let record = LockRecord { erase: Erase::Over(Erased::All), ..LockRecord::default() };
+            self.store.put(RECORD, record.to_bytes());
+        }
         let found = self.found();
-        let is_empty = core::mem::take(&mut self.is_empty);
         let shell = &mut self.device.shell;
         shell.settings.lock.erase_after_ten = self.erases;
         if let Some(condition) = &mut shell.condition {
             condition.clock = self.clock;
         }
-        match found {
-            Some(found) => shell.bring_back_lock(found, 0),
-            None if is_empty => shell.was_erased(Erased::All),
-            None => {}
+        if let Some(found) = found {
+            shell.bring_back_lock(found, 0);
         }
         shell.start_up(0);
         // Whoever has the driver begins at once.

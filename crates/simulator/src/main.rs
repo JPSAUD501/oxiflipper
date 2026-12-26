@@ -86,7 +86,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 23] = [
+const POSES: [Pose; 24] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -146,6 +146,9 @@ const POSES: [Pose; 23] = [
     }),
     ("but-not-the-card", true, |hand| {
         hand.wakes(LockRecord { erase: Erase::Over(Erased::AllButCard), ..LockRecord::default() });
+    }),
+    ("only-the-settings", true, |hand| {
+        hand.wakes(LockRecord { erase: Erase::Over(Erased::Settings), ..LockRecord::default() });
     }),
     ("", true, |hand| {
         hand.shell.settings.code = Code::new(&CODE);

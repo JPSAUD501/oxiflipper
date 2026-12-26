@@ -133,6 +133,9 @@ pub(crate) const CARD_IS_READABLE: Both = Both(
     "The settings are gone. Some of the card may be readable",
     "Os ajustes sumiram. Ainda dá para ler algo do cartão",
 );
+pub(crate) const RESET: Both = Both("Reset", "Restaurado");
+pub(crate) const CARD_IS_AS_IT_WAS: Both =
+    Both("Settings and passcode are gone. The card is as it was", "Sem ajustes nem código. O cartão está como estava");
 /// It was kept, and nothing here can read it.
 pub(crate) const CODE_LOST: Both = Both("Passcode lost", "Código perdido");
 pub(crate) const ONLY_ERASING: Both = Both("It only opens if you delete everything", "Só abre se você apagar tudo");

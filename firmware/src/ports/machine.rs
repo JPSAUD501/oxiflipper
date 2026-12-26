@@ -119,7 +119,7 @@ impl Machine {
             Deed::Erase(Erase::Settings) => end(End { next: Next::Again, settings: Settings::Erased(None) }).await,
             Deed::Erase(Erase::Everything) => {
                 let working = working()?;
-                // When the power goes now, the next start says so.
+                // When the power goes now, the next start says so. The settings are still there then, and the lock.
                 calendar::keep(Wiped::WORD, Wiped::Halfway.word());
                 let wiped = self.format(progress).await.map_or_else(Wiped::ButTheCard, |()| Wiped::Whole);
                 let settings = Settings::Erased(Some(wiped));

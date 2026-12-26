@@ -28,7 +28,7 @@ use oxiflipper_catalog::System;
 use oxiflipper_design::Key;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ui::{Code, LockRecord, Settings, Shell};
-use oxiflipper_whole::Kind;
+use oxiflipper_whole::{self as whole, End, Kind, Next};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -122,7 +122,7 @@ use platform::{
 };
 use ports::{
     machine::{self, Machine},
-    store::{self, Store, Unusable, table::LOCK},
+    store::{self, Store, Unusable},
 };
 use shared::Shared;
 
@@ -201,6 +201,8 @@ enum Step {
     Deletes,
     /// Reads that everything is deleted.
     Reads,
+    /// Takes all settings back, from a device that is open or not.
+    Resets,
 }
 
 impl Step {
@@ -222,6 +224,7 @@ impl Step {
             9 => Self::TriesAll,
             10 => Self::Deletes,
             11 => Self::Reads,
+            12 => Self::Resets,
             _ => Self::Looks,
         }
     }
@@ -413,7 +416,7 @@ fn take_place(arena: &'static Arena) -> Place {
 async fn walk(store: &'static Store, lock: &'static Lock, shell: &'static mut Shell<System>) {
     let report = Report::open();
     let now = 0;
-    report.found = match store.find(&LOCK, &mut [0; LockRecord::SIZE]) {
+    report.found = match store.find_lock(&mut [0; LockRecord::SIZE]) {
         Ok(None) => 0,
         Ok(Some(_)) => 1,
         Err(Unusable::Lost) => 2,
@@ -424,7 +427,7 @@ async fn walk(store: &'static Store, lock: &'static Lock, shell: &'static mut Sh
     shell.settings.lock.erase_after_ten = step == Step::GivesTen;
     // Else it is always locked now, and nobody sees what was kept.
     shell.settings.lock.at_start = false;
-    lock.bring_back(shell, now);
+    _ = lock.bring_back(shell, now);
     shell.start_up(now);
     let mut hand = Hand { shell, store, lock, report, now };
     hand.follow();
@@ -497,6 +500,7 @@ async fn walk(store: &'static Store, lock: &'static Lock, shell: &'static mut Sh
             hand.press(Key::Ok, BETWEEN);
             hand.all_written().await;
         }
+        Step::Resets => ending::ask(End { next: Next::Again, settings: whole::Settings::Erased(None) }),
         Step::Deletes => {
             hand.press(Key::Back, BETWEEN);
             hand.press(Key::Ok, HELD);

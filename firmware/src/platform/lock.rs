@@ -16,12 +16,12 @@ use oxiflipper_ports::{
     machine::{Erase, Machine, Whole},
 };
 use oxiflipper_services::log::Level;
-use oxiflipper_ui::{App, Erased, LockRecord, Shell, Unreadable};
+use oxiflipper_ui::{self as ui, App, LockRecord, Shell, Unreadable};
 use oxiflipper_whole::Wiped;
 
 use super::ending;
 use crate::{
-    log,
+    calendar, log,
     ports::store::{Store, Unusable, table::LOCK},
 };
 
@@ -71,20 +71,22 @@ impl Lock {
         }
     }
 
-    /// Before `start_up`. Nobody else asks for [`ending::wiped`], because it is told only once.
-    pub fn bring_back<A: App>(&self, shell: &mut Shell<A>, now: u32) {
+    /// Before `start_up`. When everything was deleted, the record says so and the lock tells it.
+    ///
+    /// What this gives is for the guest of the settings, once the device is open: the power went while the card was being
+    /// emptied, and the rest is as it was. Nobody else hears of it, because [`ending::wiped`] is told only once.
+    #[must_use = "the person has to hear that some of the card is gone"]
+    pub fn bring_back<A: App>(&self, shell: &mut Shell<A>, now: u32) -> Option<Wiped> {
         let wiped = ending::wiped();
         let mut bytes = [0; LockRecord::SIZE];
-        let found = match self.store.find(&LOCK, &mut bytes) {
-            Ok(None) => {
-                match wiped {
-                    None => {}
-                    Some(Wiped::Whole) => shell.was_erased(Erased::All),
-                    Some(Wiped::Halfway | Wiped::ButTheCard(_)) => shell.was_erased(Erased::AllButCard),
-                }
-                return;
+        let found = match self.store.find_lock(&mut bytes) {
+            // Nothing was ever kept here, so the shell gives its record at once.
+            Ok(None) => return wiped,
+            Ok(Some(length)) => {
+                // The flash may not hold what was cut as it was written, and then this one is written once more.
+                _ = self.store.keep(&LOCK, &bytes[..length]);
+                LockRecord::from_bytes(&bytes[..length])
             }
-            Ok(Some(length)) => LockRecord::from_bytes(&bytes[..length]),
             // It stays as it is, and a later firmware can still read it.
             Err(Unusable::Foreign) => Err(Unreadable),
             Err(Unusable::Lost) => {
@@ -98,6 +100,16 @@ impl Lock {
             log::say!(Level::Error, "lock", "its record cannot be read, so nothing opens it");
         }
         shell.bring_back_lock(found, now);
+        match found.map_or(ui::Erase::No, |record| record.erase) {
+            ui::Erase::No => wiped,
+            // It goes on.
+            ui::Erase::Going => None,
+            // The person hears it now. What is kept with the date goes last, so the power can have gone before that.
+            ui::Erase::Over(_) => {
+                calendar::forget();
+                None
+            }
+        }
     }
 
     /// Takes what the shell has to give, and tells it what came of the last time. It never waits. The answer is for the

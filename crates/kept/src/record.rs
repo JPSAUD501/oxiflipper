@@ -104,15 +104,21 @@ impl Walk {
         None
     }
 
-    /// Whether the newest one of this name was whole and is not anymore.
+    /// Whether the newest one of this name was whole and is not anymore. The first piece has the sum of all of it, so
+    /// nothing is lost when the one before it has the same.
     pub fn ends_damaged(mut self, pages: &impl Pages, key: &Key<'_>, version: u8) -> bool {
-        let mut is_damaged = false;
+        let (mut is_damaged, mut last) = (false, None);
         while self.at < self.end {
+            let first = piece(pages, self.at).ok();
             if let Some(record) = Record::read(pages, self.at, self.end) {
-                is_damaged &= record.name() != key.name().as_bytes();
+                if record.name() == key.name().as_bytes() {
+                    (is_damaged, last) = (false, first);
+                }
                 self.at += record.size;
             } else {
-                is_damaged |= Record::was_here(pages, self.at, self.end, key, version);
+                if Record::was_here(pages, self.at, self.end, key, version) {
+                    is_damaged = first != last;
+                }
                 self.at += PIECE;
             }
         }

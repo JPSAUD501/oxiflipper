@@ -18,16 +18,20 @@ use core::{
 use embassy_futures::select::select;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::MultiWakerRegistration};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use oxiflipper_kept::{self as kept, Moment, Next, Ticket, Unkept, Waiting};
+use oxiflipper_choices::AFTER_RESET;
+use oxiflipper_kept::{self as kept, First, Moment, Next, Ticket, Unkept, Waiting};
 use oxiflipper_ports as ports;
 use oxiflipper_services::log::Level;
+use oxiflipper_ui::{Erase, Erased, LockRecord};
 
 use crate::{
     flash::{Flash, KeptPages, KeptWriter},
     log,
     second_core::SecondCore,
 };
-use table::{ALL, HELD, Item};
+use table::{ALL, HELD, Item, LOCK, SETTINGS};
+
+pub use kept::Unusable;
 
 /// It is made in a task, for tasks of the same executor.
 pub struct Store {
@@ -39,26 +43,20 @@ pub struct Store {
     timed: Cell<u32>,
     /// How many wait until everything is written.
     awaited: Cell<u32>,
-    clearing: Cell<Clearing>,
+    reset: Cell<Reset>,
     /// For [`run`].
     changed: Signal<NoopRawMutex, ()>,
     /// Whoever waits until [`run`] is so far. When there are more, they look more often.
     onlookers: RefCell<MultiWakerRegistration<4>>,
 }
 
-/// Why a value that is there says nothing.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Unusable {
-    /// It is damaged, or gone from a store that has other values.
-    Lost,
-    /// It is whole, and a later firmware wrote it in its own way.
-    Foreign,
-}
-
+/// How far it is with [`Store::reset`].
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Clearing {
+enum Reset {
     No,
-    Asked,
+    Asked(Erased),
+    /// The device starts again now. Whoever still wants to keep something has it from before, so nothing is taken.
+    Done,
     Failed,
 }
 
@@ -93,7 +91,7 @@ impl Store {
             last_key: Cell::new(None),
             timed: Cell::new(0),
             awaited: Cell::new(0),
-            clearing: Cell::new(Clearing::No),
+            reset: Cell::new(Reset::No),
             changed: Signal::new(),
             onlookers: RefCell::new(MultiWakerRegistration::new()),
         }
@@ -112,24 +110,14 @@ impl Store {
         (is_whole && length <= into.len()).then_some(length)
     }
 
-    /// As [`Store::read`], for whoever cannot take what is damaged for nothing, or for the one from before. It is right for
-    /// a value that every store is given before all others.
-    pub fn find(&self, item: &Item, into: &mut [u8]) -> Result<Option<usize>, Unusable> {
-        if self.waiting.borrow().find(&item.key).is_none() {
-            let store = kept::Store::open(&KeptPages);
-            if store.is_damaged(&KeptPages, &item.key, item.version) {
-                return Err(Unusable::Lost);
-            }
-            match store.find(&KeptPages, &item.key) {
-                None if store.is_new() => return Ok(None),
-                None => return Err(Unusable::Lost),
-                Some(value) if value.version() != item.version || value.len() > into.len() => {
-                    return Err(Unusable::Foreign);
-                }
-                Some(_) => {}
-            }
+    /// The record of the lock. As [`Store::read`], but what is damaged is not taken for nothing, nor for the one from
+    /// before. There is none only when nothing was ever kept, because every store begins with it.
+    pub fn find_lock(&self, into: &mut [u8]) -> Result<Option<usize>, Unusable> {
+        if self.waiting.borrow().find(&LOCK.key).is_none() {
+            let Some(store) = kept::Store::open(&KeptPages) else { return Ok(None) };
+            store.insist(&KeptPages, &LOCK.key, LOCK.version, into.len())?;
         }
-        self.read(item, into).map(Some).ok_or(Unusable::Lost)
+        self.read(&LOCK, into).map(Some).ok_or(Unusable::Lost)
     }
 
     /// Gives all of a value, in parts, and says whether there was one.
@@ -142,7 +130,7 @@ impl Store {
             return ticket.length().is_some();
         }
         let store = kept::Store::open(&KeptPages);
-        let Some(value) = store.find(&KeptPages, &item.key) else { return false };
+        let Some(value) = store.as_ref().and_then(|store| store.find(&KeptPages, &item.key)) else { return false };
         if value.version() != item.version || value.len() > item.key.limit() {
             let (version, length) = (value.version(), value.len());
             log::say!(Level::Warning, "store", "{name} is of version {version} with {length} bytes, and is left out");
@@ -176,6 +164,7 @@ impl Store {
     }
 
     fn fill(&self, item: &Item, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Unkept> {
+        self.takes()?;
         let result = self.waiting.borrow_mut().keep(item.key, item.version, fill);
         if let Err(why) = result {
             log::say!(Level::Error, "store", "{} is not kept: {why:?}", item.key.name());
@@ -184,8 +173,16 @@ impl Store {
         result
     }
 
-    /// From now on there is no such value. Its bytes can stay in the flash until [`Store::clear`].
+    fn takes(&self) -> Result<(), Unkept> {
+        match self.reset.get() {
+            Reset::No | Reset::Failed => Ok(()),
+            Reset::Asked(_) | Reset::Done => Err(Unkept::NotWritten),
+        }
+    }
+
+    /// From now on there is no such value. Its bytes can stay in the flash until [`Store::reset`].
     pub fn forget(&self, item: &Item) -> Result<(), Unkept> {
+        self.takes()?;
         let result = self.waiting.borrow_mut().forget(item.key);
         self.changed.signal(());
         result
@@ -219,17 +216,23 @@ impl Store {
             && self.waiting.borrow().find(&item.key).is_none()
     }
 
-    /// Erases all of it, with every byte that was ever there and with what another firmware kept.
-    pub async fn clear(&self, limit: Duration) -> bool {
+    /// Erases all of it, with every byte that was ever there. A device that is open and says that it was deleted is what
+    /// the next start finds, or everything as it was when the power went before that. After it nothing is kept until the
+    /// device starts again.
+    pub async fn reset(&self, erased: Erased, limit: Duration) -> bool {
         self.waiting.borrow_mut().clear();
-        self.clearing.set(Clearing::Asked);
+        self.reset.set(Reset::Asked(erased));
         self.changed.signal(());
-        self.until(limit, || self.clearing.get() != Clearing::Asked).await && self.clearing.get() == Clearing::No
+        let is_over = || !matches!(self.reset.get(), Reset::Asked(_));
+        self.until(limit, is_over).await && self.reset.get() == Reset::Done
     }
 
     /// How many bytes there are for more, without what still waits to be written.
     pub async fn free(&self) -> usize {
-        kept::Store::open(&KeptPages).free(&KeptPages).await
+        match kept::Store::open(&KeptPages) {
+            Some(store) => store.free(&KeptPages).await,
+            None => kept::Store::room::<KeptPages>(),
+        }
     }
 
     async fn until(&self, limit: Duration, is_over: impl Fn() -> bool) -> bool {
@@ -260,18 +263,47 @@ impl Store {
         poll_fn(|cx| if self.timed.get() > 0 { Poll::Ready(None) } else { work.as_mut().poll(cx).map(Some) }).await
     }
 
-    async fn write(&self, there: &mut kept::Store, ticket: Ticket<'static>) -> Result<(), Unkept> {
-        let writer = self.flash.take(self.core).await.map_err(|_| Unkept::NotWritten)?;
-        let mut writer = KeptWriter(writer);
+    async fn write(&self, there: &mut Option<kept::Store>, ticket: Ticket<'static>) -> Result<(), Unkept> {
+        let mut writer = self.writer().await?;
+        let there = begun(there, &mut writer).await?;
         match ticket.length() {
             Some(_) => there.keep(&mut writer, ticket.key(), ticket.version(), ticket.bytes(&self.waiting)).await,
             None => there.forget(&mut writer, ticket.key()).await,
         }
     }
 
-    async fn erase(&self, there: &mut kept::Store) -> Clearing {
-        let Ok(writer) = self.flash.take(self.core).await else { return Clearing::Failed };
-        if there.clear(&mut KeptWriter(writer)).await.is_ok() { Clearing::No } else { Clearing::Failed }
+    async fn begin_again(&self, there: &mut Option<kept::Store>, erased: Erased) -> Result<(), Unkept> {
+        let mut writer = self.writer().await?;
+        let there = begun(there, &mut writer).await?;
+        let record = LockRecord { erase: Erase::Over(erased), ..LockRecord::default() }.to_bytes();
+        let lock = First { key: LOCK.key, version: LOCK.version, value: &record };
+        // A card that still has the settings of another firmware does not bring them again.
+        let settings = First { key: SETTINGS.key, version: SETTINGS.version, value: AFTER_RESET };
+        there.begin_again(&mut writer, &[lock, settings]).await
+    }
+
+    /// Ends what a loss of power left open.
+    async fn tidy(&self, there: &mut kept::Store) -> Result<(), Unkept> {
+        Ok(there.tidy(&mut self.writer().await?).await?)
+    }
+
+    async fn writer(&self) -> Result<KeptWriter<'_>, Unkept> {
+        self.flash.take(self.core).await.map(KeptWriter).map_err(|_| Unkept::NotWritten)
+    }
+}
+
+/// A store that is new begins with the lock of an open device, whoever keeps something first.
+async fn begun<'t>(
+    there: &'t mut Option<kept::Store>,
+    writer: &mut KeptWriter<'_>,
+) -> Result<&'t mut kept::Store, Unkept> {
+    match there {
+        Some(there) => Ok(there),
+        None => {
+            let record = LockRecord::default().to_bytes();
+            let lock = First { key: LOCK.key, version: LOCK.version, value: &record };
+            Ok(there.insert(kept::Store::begin(writer, lock).await?))
+        }
     }
 }
 
@@ -292,17 +324,30 @@ impl ports::Store for Store {
 #[embassy_executor::task]
 pub async fn run(store: &'static Store) -> ! {
     let mut there = kept::Store::open(&KeptPages);
+    if let Some(there) = &mut there
+        && let Err(why) = store.tidy(there).await
+    {
+        log::say!(Level::Warning, "store", "something of before may be left: {why:?}");
+    }
     loop {
         // Something may have come to its end since the last time.
         store.onlookers.borrow_mut().wake();
-        if store.clearing.get() == Clearing::Asked {
-            match store.unless_timed(store.erase(&mut there)).await {
-                Some(result) => store.clearing.set(result),
+        if let Reset::Asked(erased) = store.reset.get() {
+            match store.unless_timed(store.begin_again(&mut there, erased)).await {
+                Some(Ok(())) => store.reset.set(Reset::Done),
+                Some(Err(why)) => {
+                    log::say!(Level::Error, "store", "it is not reset: {why:?}");
+                    store.reset.set(Reset::Failed);
+                }
                 None => store.changed.wait().await,
             }
             continue;
         }
-        let next = store.waiting.borrow().next(store.moment(), |key| there.needs_erase::<KeptPages>(key));
+        let needs_erase = |key: &kept::Key<'_>| match &there {
+            Some(there) => there.needs_erase::<KeptPages>(key),
+            None => true,
+        };
+        let next = store.waiting.borrow().next(store.moment(), needs_erase);
         match next {
             Next::Write(ticket) => match store.unless_timed(store.write(&mut there, ticket)).await {
                 Some(Ok(())) => store.waiting.borrow_mut().written(&ticket),

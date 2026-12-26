@@ -8,8 +8,10 @@ lock held.
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. The test needs mtools and mkfs.vfat for the card. Each start
 of the program does one thing, which this puts in its flash, and the power goes after it. A wrong passcode that the screen
-told of has to count at the next start, wherever the cut was. Ten of them delete everything only when that was chosen, and
-then no cut stops it, and nothing opens the device before it is done. A lock that cannot be read opens to nothing.
+told of has to count at the next start, wherever the cut was. After a reset it says that it was deleted and is open, and one
+that was cut leaves it like that or locked with its passcode. Ten wrong ones delete everything only when that was
+chosen, and then no cut stops it, and nothing opens the device before it is done. A lock that cannot be read opens to
+nothing.
 
 It ends with 0 when all is right, 1 when something is not, and 4 when the emulator did not run.
 """
@@ -43,11 +45,12 @@ def pages(name: str) -> tuple[int, int]:
     return int(found[1], 16), int(found[2]) * 1024
 
 
+PAGE = 4096
 STEP = pages("THEME")[0]
 """Where the program reads what to do."""
 STORE, HALF = pages("STORE")[0], pages("STORE")[1] // 2
 """Where the store is. It has two halves."""
-LOOKS, SETS, UNWRITTEN, UNTOLD, GIVES, GIVES_ALL, OPENS, THIRTEEN, TEN, TRIES_ALL, DELETES, READS = range(12)
+LOOKS, SETS, UNWRITTEN, UNTOLD, GIVES, GIVES_ALL, OPENS, THIRTEEN, TEN, TRIES_ALL, DELETES, READS, RESETS = range(13)
 """As in the program."""
 NOTHING, RECORD, LOST, FOREIGN = range(4)
 SECRET = "SECRET.TXT"
@@ -163,6 +166,10 @@ def changed(flash: bytes, at: int, size: int, offset: int, to: bytes) -> bytes:
     return flash[:at] + record + flash[at + size :]
 
 
+def flipped(flash: bytes, at: int) -> bytes:
+    return flash[:at] + bytes([flash[at] ^ 1]) + flash[at + 1 :]
+
+
 def holds(report: Report, what: str, **wanted: object) -> None:
     wrong = {name: got for name, want in wanted.items() if (got := getattr(report, name)) != want}
     if wrong:
@@ -203,6 +210,38 @@ def tries(device: Device, cuts: int) -> None:
     holds(device.run(LOOKS), "and it stays open after a cut", found=RECORD, wrong=0, is_locked=0)
 
 
+def resets(device: Device, cuts: int) -> None:
+    device.run(SETS)
+    asked = []
+
+    def is_reset(now: Report) -> bool:
+        if now.is_ready and not asked:
+            asked.append(time.monotonic())
+        return now.starts > 1 and bool(now.is_ready)
+
+    report = device.run(RESETS, is_reset, seconds=0.01)
+    took = time.monotonic() - asked[0]
+    holds(report, f"a reset deletes the passcode, and says so, after {took:.1f} s", found=RECORD, screen="lock.erased")
+    holds(device.run(LOOKS), "still after a cut", found=RECORD, screen="lock.erased")
+    holds(device.run(READS), "and it is open when that is read", is_locked=0)
+    holds(device.run(LOOKS), "also after a cut", found=RECORD, is_locked=0, screen="home.favorites")
+
+    opened = 0
+    for cut in range(cuts):
+        device.run(SETS)
+        device.run(RESETS, seconds=random.uniform(0, took))
+        now = device.run(LOOKS)
+        if now.screen == "lock.erased":
+            holds(now, f"cut {cut + 1} of a reset: it is deleted, and says so", found=RECORD)
+            holds(device.run(READS), "and it is open when that is read", is_locked=0)
+            opened += 1
+        else:
+            what = f"cut {cut + 1} of a reset: it is as it was, with its passcode"
+            holds(now, what, found=RECORD, is_locked=1, screen="lock.passcode")
+            holds(device.run(OPENS), "which opens it", is_locked=0)
+    print(f"    {opened} of them after it was deleted")
+
+
 def deleting(device: Device, cuts: int) -> None:
     device.run(SETS)
     holds(device.run(THIRTEEN), "13 wrong ones delete nothing", told=13, is_erasing=0, is_locked=1, starts=1)
@@ -236,7 +275,7 @@ def deleting(device: Device, cuts: int) -> None:
 def is_over(device: Device, step: int, card: bool = True) -> None:
     """It deletes everything, starts again by itself, and says so."""
     report = device.run(step, lambda now: now.starts > 1 and now.is_ready, card=card)
-    holds(report, "everything is deleted, and it says so", found=NOTHING, wrong=0, screen="lock.erased")
+    holds(report, "everything is deleted, and it says so", found=RECORD, wrong=0, screen="lock.erased")
     holds(device.run(LOOKS), "still after a cut", found=RECORD, wrong=0, screen="lock.erased")
     holds(device.run(READS), "and it is as new when that is read", is_locked=0)
     holds(device.run(LOOKS), "also after a cut", is_locked=0)
@@ -246,16 +285,35 @@ def unreadable(device: Device) -> None:
     device.run(SETS)
     whole = device.flash
     assert whole
-    at, size = list(records(whole))[-1]
+    # It is there twice.
+    (first, size), (last, _) = list(records(whole))[-2:]
+    if whole[first : first + size] != whole[last : last + size]:
+        raise Wrong("the lock is there only once")
+    begin = first - first % PAGE
+    numbers = flipped(flipped(whole, begin), begin + 8)
+    for what, flash, torn in [
+        ("one of the two cannot be read", whole, (last + 16, 8)),
+        ("another bit in the first one", flipped(whole, first + 16), None),
+        ("another bit in the last one", flipped(whole, last + 16), None),
+        ("another bit in both numbers of the store", numbers, None),
+    ]:
+        device.flash = flash
+        is_there = {"found": RECORD, "is_locked": 1, "screen": "lock.passcode"}
+        holds(device.run(LOOKS, torn=torn), f"{what}: it is locked with its passcode", **is_there)
+        holds(device.run(OPENS), "which opens it", is_locked=0)
+
     without = whole
     for other, its_size in records(whole):
         without = changed(without, other, its_size, 8, b"cool")
-    flipped = whole[: at + 16] + bytes([whole[at + 16] ^ 1]) + whole[at + 17 :]
+
+    def both(offset: int, to: bytes) -> bytes:
+        return changed(changed(whole, first, size, offset, to), last, size, offset, to)
+
     for what, flash, torn, found, later in [
-        ("a piece that cannot be read", whole, (at + 16, 8), LOST, RECORD),
-        ("another bit in its value", flipped, None, LOST, RECORD),
-        ("bytes that say nothing", changed(whole, at, size, 12, b"\x7f"), None, RECORD, RECORD),
-        ("one of another firmware", changed(whole, at, size, 6, b"\x02"), None, FOREIGN, FOREIGN),
+        ("two that cannot be read", whole, (first + 16, last + size - first - 16), LOST, RECORD),
+        ("another bit in the value of both", flipped(flipped(whole, first + 16), last + 16), None, LOST, RECORD),
+        ("bytes that say nothing", both(12, b"\x7f"), None, RECORD, RECORD),
+        ("one of another firmware", both(6, b"\x02"), None, FOREIGN, FOREIGN),
         ("a store that lost only this", without, None, LOST, RECORD),
     ]:
         device.flash = flash
@@ -281,6 +339,7 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="lock-") as scratch:
             device = Device(given, Path(scratch))
             tries(device, given.cuts)
+            resets(device, given.cuts)
             deleting(device, given.cuts)
             unreadable(device)
     except Wrong as wrong:
