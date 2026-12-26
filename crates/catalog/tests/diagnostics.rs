@@ -129,6 +129,10 @@ impl bench::Inside for Bench {
         None
     }
 
+    fn crystal_runs(&self) -> bool {
+        true
+    }
+
     fn idle(&self) -> u16 {
         1000
     }

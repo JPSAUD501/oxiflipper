@@ -734,7 +734,7 @@
                         "TERMINAL",
                         "IDENTITY"
                       ],
-                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards."
+                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards. ACCESSORY: Is a disk, a serial port or an accessory of its own for a computer or a phone. TERMINAL: Answers commands in the terminal while it is open. IDENTITY: Knows which device this is, out of all that there are."
                     },
                     "is_allowed": {
                       "type": "boolean"
