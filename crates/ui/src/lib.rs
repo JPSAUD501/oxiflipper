@@ -64,7 +64,7 @@ pub use shown::{Known, Shown};
 pub use system::{OPEN, System};
 pub use ticket::Ticket;
 pub use window::Window;
-pub use words::{Both, Language, Words};
+pub use words::{Both, Language, Spoken, Words};
 pub use work::{By, Ending, NoWork, Order, Permit, Place, Told, Work};
 /// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.
 #[doc(hidden)]
