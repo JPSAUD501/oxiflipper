@@ -2,6 +2,8 @@
 
 //! Who has a pin when several want it, whatever the order in which they come and go.
 
+#![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
+
 use core::task::{Poll, Waker};
 use std::{
     sync::{

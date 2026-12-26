@@ -75,6 +75,12 @@ impl Parts {
         Self(self.0 & !other.0)
     }
 
+    /// The ones that are in both.
+    #[must_use]
+    pub const fn both(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }

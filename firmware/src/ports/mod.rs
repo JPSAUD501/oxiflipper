@@ -9,3 +9,5 @@ pub mod contact;
 pub mod ear;
 pub mod emitter;
 pub mod log;
+pub mod pins;
+pub mod power;
