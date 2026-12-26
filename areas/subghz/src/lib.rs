@@ -42,6 +42,7 @@ mod make;
 mod name;
 mod options;
 mod pages;
+mod pictures;
 mod position;
 mod recipes;
 mod record;
@@ -72,7 +73,7 @@ pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
 pub use report::{Celsius, Gist, Page, Report, Reports};
 use sheet::{Few, Sheet};
-use teach::Stage;
+use teach::{Clock, Stage};
 use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
@@ -113,6 +114,7 @@ pub struct Subghz {
     lately: [u32; 4],
     /// Nothing came for so long that something may be wrong.
     is_quiet: bool,
+    clock: Clock,
     hears_from: HearsFrom,
     /// None while the GPS is off, or before it said anything.
     sky: Option<Sky>,
@@ -240,6 +242,7 @@ impl Subghz {
             finder: Finder::default(),
             lately: [433_920_000, 868_350_000, 315_000_000, 434_420_000],
             is_quiet: false,
+            clock: Clock::default(),
             hears_from: HearsFrom::Inside,
             sky: None,
             has_module: None,
@@ -751,7 +754,9 @@ impl Area for Subghz {
                 Says::Signal(Signal::Working)
             }
             (Sent::Nothing, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Working),
-            (_, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Done),
+            (Sent::Done, Screen::Teach(stage)) if stage.hears() || stage.waits().is_some() => {
+                Says::Signal(Signal::Done)
+            }
             // Also while it waits, because it sends without another key.
             (
                 _,
@@ -766,8 +771,7 @@ impl Area for Subghz {
             _ => Says::Nothing,
         };
         let end = match (place.sent, place.screen) {
-            (Sent::Done, Screen::Teach(stage)) => stage.hears().then_some(End::Screen(1000)),
-            (Sent::Nothing, Screen::Teach(stage)) if stage.hears() && !self.is_quiet => Some(End::Mark(20_000)),
+            (_, Screen::Teach(stage)) => self.end_of_stage(stage),
             (Sent::Nothing | Sent::Done, Screen::Gate) if self.closes() => {
                 Some(End::Screen(u32::from(self.closes_after) * 1000))
             }
@@ -781,7 +785,7 @@ impl Area for Subghz {
             place.screen,
             Screen::Asked(_) | Screen::Decode { is_on: true } | Screen::Repeater { is_on: true }
         ) || self.is_sending_recording()
-            || matches!((place.sent, place.screen), (Sent::Nothing, Screen::Teach(stage)) if stage.hears());
+            || matches!((place.sent, place.screen), (Sent::Nothing, Screen::Teach(stage)) if stage.hears() || stage.waits().is_some());
         let keeps = self.goes_on().map(|goes_on| match goes_on {
             GoesOn::Recording => Signal::Working,
             GoesOn::Listening => self.listens(),
@@ -837,6 +841,7 @@ impl Area for Subghz {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+        self.clock.now = around.now;
         let is_typing = matches!(self.screen(), Screen::TypeName(_) | Screen::TypeCounter | Screen::TypeNumber(_));
         let step = match touch {
             _ if is_typing => self.type_on(touch, is_ok, around),
@@ -844,6 +849,9 @@ impl Area for Subghz {
                 let is_it = matches!(self.way.top().sent, Sent::Now(sent) if gate::key_of(sent) == key);
                 if !is_it {
                     return Change::Stay.into();
+                }
+                if let Screen::Teach(stage) = self.screen() {
+                    return self.let_go_of(stage);
                 }
                 if self.is_sending_recording() {
                     self.way.top_mut().sent = Sent::ToItsEnd;
@@ -884,7 +892,8 @@ impl Area for Subghz {
         step
     }
 
-    fn end(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
+    fn end(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
+        self.clock.now = around.now;
         let closes = self.closes();
         let place = self.way.top_mut();
         match (place.sent, place.screen) {
@@ -900,7 +909,8 @@ impl Area for Subghz {
         Change::Moved.into()
     }
 
-    fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
+    fn stop(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
+        self.clock.now = around.now;
         let is_top = matches!(self.screen(), Screen::Listen { .. } | Screen::Decode { .. });
         let was_sending = self.way.top().sent.is_going();
         match self.work() {
@@ -1028,6 +1038,7 @@ impl Area for Subghz {
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
+        self.clock.now = around.now;
         let found = match told {
             Told::Found(found) => found,
             Told::Progress { done, total } => {

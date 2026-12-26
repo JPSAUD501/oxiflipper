@@ -36,6 +36,10 @@ pub(crate) struct Task {
     seconds: u8,
     /// How often, when that is more than once.
     times: u8,
+    /// So many seconds have to go by before it.
+    pub pause: u8,
+    /// On the display it is one step with the one before it: there is no time to read between them.
+    pub follows: bool,
 }
 
 /// Who does it.
@@ -43,6 +47,8 @@ pub(crate) struct Task {
 pub(crate) enum Does {
     /// The person, with this.
     Person(Icon),
+    /// Nobody. It is over after its seconds.
+    Waits,
     /// The device sends, for as long as OK is down. The button is as [`Which::named`](crate::Which::named) takes it.
     Sends(Whose, &'static str),
     /// The device waits for the old remote.
@@ -97,6 +103,23 @@ impl Task {
         Self { times, ..self }
     }
 
+    const fn after(self, pause: u8) -> Self {
+        Self { pause, ..self }
+    }
+
+    const fn follows(self) -> Self {
+        Self { follows: true, ..self }
+    }
+
+    pub const fn seconds(&self) -> u8 {
+        self.seconds
+    }
+
+    /// How often it is done, which is at least once.
+    pub const fn count(&self) -> u8 {
+        if self.times == 0 { 1 } else { self.times }
+    }
+
     /// As a program gets it, which says it in words of its own.
     pub fn told(&self) -> SubghzStep<'static> {
         let step = SubghzStep {
@@ -106,7 +129,7 @@ impl Task {
             ..SubghzStep::default()
         };
         match self.does {
-            Does::Person(_) => step,
+            Does::Person(_) | Does::Waits => step,
             Does::Sends(whose, button) => {
                 SubghzStep { does: SubghzStepDoes::Sends, is_old: whose == Whose::Old, button, ..step }
             }
@@ -118,11 +141,15 @@ impl Task {
 }
 
 const fn task(name: &'static str, does: Does, heading: Both, body: Both) -> Task {
-    Task { name, heading, body, does, seconds: 0, times: 0 }
+    Task { name, heading, body, does, seconds: 0, times: 0, pause: 0, follows: false }
 }
 
 const fn person(name: &'static str, icon: Icon, heading: Both, body: Both) -> Task {
     task(name, Does::Person(icon), heading, body)
+}
+
+const fn waits(name: &'static str, seconds: u8, body: Both) -> Task {
+    task(name, Does::Waits, WAIT, body).lasts(seconds)
 }
 
 const fn sends(name: &'static str, whose: Whose, button: &'static str, heading: Both, body: Both) -> Task {
@@ -139,16 +166,16 @@ const fn teaches(name: &'static str, button: &'static str, heading: Both, body: 
     sends(name, Whose::New, button, heading, body)
 }
 
+const WAIT: Both = Both("Wait", "Espere");
 const STAND_CLOSE: Both = Both("Stand close", "Chegue perto");
-const ON_THE_OLD: Both = Both("On the old remote", "No controle velho");
+const ON_THE_OLD: Both = Both("On the old remote", "No controle antigo");
 const HOLD_OK: Both = Both("Hold OK", "Segure OK");
-const HOLD_TO_SEND: Both = Both("Hold OK to send it", "Segure OK para enviar");
-const PRESS_OK_ONCE: Both = Both("Press OK once", "Aperte OK");
-const PRESS_AGAIN: Both = Both("Press OK again", "Repita OK");
-const PRESS_ITS_BUTTON: Both = Both("Press its button", "Aperte o botão");
-const HOLD_F: Both = Both("Hold F for 3 s", "Segure F por 3 s");
+const HOLD_FOR_ONE: Both = Both("Hold OK for 1 s", "Segure OK 1 s");
+const HOLD_FOR_TWO: Both = Both("Hold OK for 2 s", "Segure OK 2 s");
+const HOLD_FOR_FOUR: Both = Both("Hold OK for 4 s", "Segure OK 4 s");
+const HOLD_FOR_FIVE: Both = Both("Hold OK for 5 s", "Segure OK 5 s");
+const HOLD_F: Both = Both("Hold F for 3 s", "Segure F 3 s");
 const GOES_OFF: Both = Both("The light goes off", "A luz apaga");
-const FOR_THIS_GATE: Both = Both("The one for this gate", "O deste portão");
 
 const OPEN: Task = person(
     "open",
@@ -160,8 +187,7 @@ const NEAR: Task = person("near", Icon::Gate, STAND_CLOSE, Both("Within 3 m of t
 const NEAR_DOOR: Task =
     person("near-door", Icon::Door, STAND_CLOSE, Both("1 to 2 m from the motor", "A 1 ou 2 m do motor"));
 /// The last one of every way that ends at the gate, so that the person knows whether it worked.
-const TRY: Task =
-    own("try", Both("Wait 5 s, try it", "Espere 5 s e teste"), Both("Hold OK for 2 s", "Segure OK por 2 s")).lasts(2);
+const TRY: Task = own("try", HOLD_FOR_TWO, Both("To try it", "Para testar")).lasts(2).after(5);
 
 const FIND_BUTTON: Task = person(
     "find-button",
@@ -172,8 +198,8 @@ const FIND_BUTTON: Task = person(
 const FAAC_BOTH: Task = teaches(
     "faac-both",
     "10",
-    Both("Hold it and OK", "Segure ele e OK"),
-    Both("Its light blinks twice, then stays on", "A luz pisca 2 vezes e fica acesa"),
+    Both("Both together", "Os dois juntos"),
+    Both("Hold the board's button and OK. It blinks twice", "Segure o botão da placa e OK. Pisca 2 vezes"),
 );
 const FAAC_RELEASE: Task = person(
     "faac-release",
@@ -181,12 +207,15 @@ const FAAC_RELEASE: Task = person(
     Both("Let go of both", "Solte os dois"),
     Both("The light stays on", "A luz fica acesa"),
 );
-const SEND_SOME: Task =
-    own("send-some", HOLD_OK, Both("1 to 3 s, a few times", "1 a 3 s, algumas vezes")).lasts(2).times(3);
+const SEND_SOME: Task = own("send-some", HOLD_FOR_TWO, Both("3 times", "3 vezes")).lasts(2).times(3);
 const MASTER: Task =
     person("master", Icon::Remote, ON_THE_OLD, Both("Hold two buttons until it lights", "Segure 2 botões até acender"));
-const MASTER_HEAR: Task =
-    task("master-hear", Does::Hears(Ear::Seed), Both("Now its button", "Agora o botão"), FOR_THIS_GATE);
+const MASTER_HEAR: Task = task(
+    "master-hear",
+    Does::Hears(Ear::Seed),
+    ON_THE_OLD,
+    Both("Press the one for this gate", "Aperte o botão deste portão"),
+);
 
 const MANUAL: Task = person(
     "manual",
@@ -194,8 +223,9 @@ const MANUAL: Task = person(
     Both("See its manual", "Veja o manual"),
     Both("How the gate adds a remote", "Como o portão cadastra"),
 );
-const HIDDEN: Task = teaches("hidden", "F", Both("Its hidden button", "Botão escondido"), HOLD_TO_SEND);
-const NORMAL: Task = own("normal", Both("Its gate button", "Botão do portão"), HOLD_TO_SEND);
+const HIDDEN: Task =
+    teaches("hidden", "F", HOLD_OK, Both("It sends its hidden button", "Envia o botão escondido dele"));
+const NORMAL: Task = own("normal", HOLD_OK, Both("Now the one of the gate", "Agora o botão do portão"));
 
 const LEARN_ONCE: Task = person(
     "learn-once",
@@ -203,13 +233,17 @@ const LEARN_ONCE: Task = person(
     Both("Press Learn once", "Aperte Learn"),
     Both("The light goes on", "A luz acende"),
 );
-const SEND_OFF: Task = own("send-off", PRESS_OK_ONCE, GOES_OFF);
-const SEND_BLINK: Task = own("send-blink", PRESS_AGAIN, Both("The light blinks, then goes off", "A luz pisca e apaga"));
+const SEND_OFF: Task = own("send-off", words::PRESS_OK, GOES_OFF);
+const SEND_BLINK: Task = own(
+    "send-blink",
+    Both("Press OK again", "Aperte OK de novo"),
+    Both("The light blinks, then goes off", "A luz pisca e apaga"),
+);
 const ALUTECH: Task = task(
     "alutech",
     Does::Makes("Alutech"),
-    Both("Make an Alutech", "Faça um Alutech"),
-    Both("This board learns those", "Esta placa aceita esse"),
+    Both("Alutech board", "Placa Alutech"),
+    Both("It only takes an Alutech remote", "Ela só aceita controle Alutech"),
 );
 
 const F_HOLD: Task = person("f-hold", Icon::Pins, HOLD_F, Both("It shows Pr", "Aparece Pr")).lasts(3);
@@ -218,11 +252,11 @@ const F_LR: Task =
 const FREE: Task = person(
     "free",
     Icon::Pins,
-    Both("Press + or \u{2212}", "Aperte + ou \u{2212}"),
-    Both("To a number with no red dot", "Até um número sem ponto"),
+    Both("Find a free one", "Procure um livre"),
+    Both("With + and \u{2212}, to a number with no dot", "Com + e \u{2212}, até um número sem ponto"),
 );
-const SEND_DOT: Task = own("send-dot", PRESS_OK_ONCE, Both("A red dot shows up", "Aparece um ponto"));
-const F_END: Task = person("f-end", Icon::Pins, HOLD_F, Both("It is done", "Pronto")).lasts(3);
+const SEND_DOT: Task = own("send-dot", words::PRESS_OK, Both("A red dot shows up", "Aparece um ponto"));
+const F_END: Task = person("f-end", Icon::Pins, HOLD_F, Both("To save it", "Para salvar")).lasts(3);
 
 const FOUR: Task = person(
     "four",
@@ -230,9 +264,8 @@ const FOUR: Task = person(
     ON_THE_OLD,
     Both("Hold all 4 buttons until the beep", "Segure os 4 botões até apitar"),
 );
-const SEND_TWO: Task = own("send-two", HOLD_OK, Both("For 2 seconds", "Por 2 segundos")).lasts(2);
-const BEEP_END: Task =
-    person("beep-end", Icon::Clock, Both("Wait", "Espere"), Both("Until the beep ends", "Até parar de apitar"));
+const SEND_TWO: Task = own("send-two", HOLD_FOR_TWO, Both("While it beeps", "Enquanto apita")).lasts(2);
+const BEEP_END: Task = person("beep-end", Icon::Clock, WAIT, Both("Until the beep ends", "Até parar de apitar"));
 
 const FREQUENCY: Task = own(
     "frequency",
@@ -251,9 +284,8 @@ const R_TR: Task = person(
     Both("Press R or TR", "Aperte R ou TR"),
     Both("The one that is there", "O que tiver na placa"),
 );
-const SEND_TWICE: Task =
-    own("send-twice", Both("Press OK twice", "2 vezes OK"), Both("1 s each time", "1 s cada vez")).lasts(1).times(2);
-const WAIT_TEN: Task = person("wait-ten", Icon::Clock, Both("Wait 10 s", "Espere 10 s"), GOES_OFF).lasts(10);
+const SEND_TWICE: Task = own("send-twice", HOLD_FOR_ONE, Both("Twice", "2 vezes")).lasts(1).times(2);
+const WAIT_TEN: Task = waits("wait-ten", 10, GOES_OFF);
 const TWO_ONE: Task = person(
     "two-one",
     Icon::Remote,
@@ -264,35 +296,26 @@ const TWO_ONE: Task = person(
 const ITS_OWN: Task = person(
     "its-own",
     Icon::Remote,
-    Both("Then its button", "Depois o botão"),
-    Both("Hold it 1 s. The gate beeps", "Por 1 s. O portão apita"),
+    ON_THE_OLD,
+    Both("Hold the one for this gate 1 s. It beeps", "Segure o deste portão 1 s. Ele apita"),
 )
 .lasts(1);
 /// Its body is for who has no such remote here.
 const WHICH: Task = task(
     "which",
     Does::Chooses,
-    Both("Which is the old?", "Qual é o velho?"),
-    Both("Read the old remote first", "Leia o velho antes"),
+    Both("Which is the old one?", "Qual é o antigo?"),
+    Both("Copy the old remote first", "Copie o antigo antes"),
 );
-const COPY_LEFT: Task = sends(
-    "copy-left",
-    Whose::Old,
-    "8",
-    Both("Hold OK for 1 s", "OK por 1 s"),
-    Both("First of three, in 5 s", "1 de 3, em 5 s"),
-)
-.lasts(1);
-const COPY_RIGHT: Task =
-    sends("copy-right", Whose::Old, "A", Both("Again for 1 s", "Mais 1 s"), Both("Second of three", "2 de 3")).lasts(1);
-const COPY_OWN: Task = sends(
-    "copy-own",
-    Whose::Old,
-    OWN,
-    Both("Once more, 1 s", "Mais uma, 1 s"),
-    Both("The gate beeps", "O portão apita"),
-)
-.lasts(1);
+const COPY_LEFT: Task = copies("copy-left", "8");
+const COPY_RIGHT: Task = copies("copy-right", "A").follows();
+const COPY_OWN: Task = copies("copy-own", OWN).follows();
+
+/// The receiver waits five seconds for all three.
+const fn copies(name: &'static str, button: &'static str) -> Task {
+    let words = Both("3 times within 5 s. The gate beeps", "3 vezes, em até 5 s. O portão apita");
+    sends(name, Whose::Old, button, HOLD_FOR_ONE, words).lasts(1)
+}
 
 const PROG_OLD: Task =
     person("prog-old", Icon::Remote, ON_THE_OLD, Both("Hold Prog until the blind moves", "Segure Prog até mexer"));
@@ -304,31 +327,28 @@ const CLIP: Task = person(
     ON_THE_OLD,
     Both("Hold 1 and 2, or the hidden one, until it lights", "Segure 1 e 2, ou o escondido, até acender"),
 );
-const OLD_ONCE: Task = person("old-once", Icon::Remote, PRESS_ITS_BUTTON, FOR_THIS_GATE);
-const SEND_LEARN: Task = teaches("send-learn", "F", HOLD_OK, Both("For 3 to 5 s", "De 3 a 5 s")).lasts(4);
+const OLD_ONCE: Task =
+    person("old-once", Icon::Remote, ON_THE_OLD, Both("Press the one for this gate", "Aperte o botão deste portão"));
+const SEND_LEARN: Task =
+    teaches("send-learn", "F", HOLD_FOR_FOUR, Both("It asks to be added", "Ele pede para entrar")).lasts(4);
 const SEND_PICK: Task = own("send-pick", words::PRESS_OK, Both("This opens the gate later", "Este vai abrir o portão"));
-const SEND_LEARN_END: Task = teaches("send-learn-end", "F", PRESS_AGAIN, Both("To finish", "Para terminar"));
+const SEND_LEARN_END: Task =
+    teaches("send-learn-end", "F", Both("OK once more", "OK mais uma vez"), Both("To finish", "Para terminar"));
 const BOARD_MENU: Task = person(
     "board-menu",
     Icon::Pins,
-    Both("On its menu", "No menu dela"),
+    Both("On the board's menu", "No menu da placa"),
     Both("Choose to add a remote", "Escolha cadastrar"),
 );
 const SEED_HEAR: Task =
     task("seed-hear", Does::Hears(Ear::Seed), ON_THE_OLD, Both("Hold all its buttons", "Segure todos os botões"));
-const OLD_HEAR: Task = task(
-    "old-hear",
-    Does::Hears(Ear::Remote),
-    Both("Now one button", "Agora um botão"),
-    Both("The one to copy", "O que vai copiar"),
-);
+const OLD_HEAR: Task =
+    task("old-hear", Does::Hears(Ear::Remote), ON_THE_OLD, Both("Press the one to copy", "Aperte o botão a copiar"));
 
 const OLD_TEN: Task =
     person("old-ten", Icon::Remote, ON_THE_OLD, Both("Hold its button for 10 s", "Segure o botão por 10 s")).lasts(10);
-const SEND_FOUR: Task = own("send-four", HOLD_OK, Both("3 to 4 s, within 20 s", "3 a 4 s, em até 20 s")).lasts(4);
-const WAIT_TWENTY: Task =
-    person("wait-twenty", Icon::Clock, Both("Wait 20 s", "Espere 20 s"), Both("It ends by itself", "Termina sozinho"))
-        .lasts(20);
+const SEND_FOUR: Task = own("send-four", HOLD_FOR_FOUR, Both("Within 20 s", "Em até 20 s")).lasts(4);
+const WAIT_TWENTY: Task = waits("wait-twenty", 20, Both("It ends by itself", "Termina sozinho"));
 const CHANNEL: Task = person(
     "channel",
     Icon::Pins,
@@ -338,7 +358,7 @@ const CHANNEL: Task = person(
 const CLEAR: Task =
     person("clear", Icon::Pins, Both("Press Clear once", "Aperte Clear"), Both("Or wait 20 s", "Ou espere 20 s"));
 
-const SEND_FIVE: Task = own("send-five", HOLD_OK, Both("5 s, then let go", "5 s e solte")).lasts(5);
+const SEND_FIVE: Task = own("send-five", HOLD_FOR_FIVE, Both("So the gate hears it", "Para o portão ouvir")).lasts(5);
 const OLD_THREE: Task = person(
     "old-three",
     Icon::Remote,
@@ -346,21 +366,20 @@ const OLD_THREE: Task = person(
     Both("Press its button 3 times, slowly", "O botão, 3 vezes, devagar"),
 )
 .times(3);
-const SEND_SLOW: Task = own("send-slow", PRESS_OK_ONCE, Both("Slowly", "Devagar"));
+const SEND_SLOW: Task = own("send-slow", words::PRESS_OK, Both("Slowly", "Devagar"));
 const LEARN_TWO: Task = person(
     "learn-two",
     Icon::Pins,
-    PRESS_ITS_BUTTON,
-    Both("For 1 to 2 s. It lights for 5 s", "1 a 2 s. Acende por 5 s"),
+    Both("On the board", "Na placa"),
+    Both("Hold its button for 2 s. It lights for 5 s", "Segure o botão 2 s. Acende por 5 s"),
 )
 .lasts(2);
 const SEND_UNTIL_OFF: Task = own("send-until-off", HOLD_OK, Both("Until its light goes off", "Até a luz apagar"));
-const WAIT_TWO: Task =
-    person("wait-two", Icon::Clock, Both("Wait 2 s", "Espere 2 s"), Both("Then go on", "Depois continue")).lasts(2);
+const WAIT_TWO: Task = waits("wait-two", 2, Both("Then go on", "Depois continue"));
 const SEND_THREE: Task = own("send-three", words::PRESS_OK, Both("The light blinks 3 times", "A luz pisca 3 vezes"));
 
-const THE_BOX: Both = Both("The box", "A caixa");
-const A_REMOTE: Both = Both("A remote", "Um controle");
+const THE_BOX: Both = Both("The motor's box", "Caixa do motor");
+const A_REMOTE: Both = Both("An old remote", "Controle antigo");
 
 const fn way(name: &'static str, words: Both, tasks: &'static [Task]) -> Way {
     Way { name, words, risks_the_old: false, tasks }
@@ -385,8 +404,8 @@ const MAKERS: &[Maker] = &[
         protocol: Protocol::KeeLoq,
         key: "AN-Motors",
         ways: &[
-            way("learn", Both("Board: Learn", "Placa: Learn"), &[OPEN, LEARN_ONCE, SEND_OFF, SEND_BLINK, TRY]),
-            way("f", Both("Board: F", "Placa: F"), &[ALUTECH]),
+            way("learn", Both("Learn button", "Botão Learn"), &[OPEN, LEARN_ONCE, SEND_OFF, SEND_BLINK, TRY]),
+            way("f", Both("F button", "Botão F"), &[ALUTECH]),
         ],
     },
     Maker {
@@ -399,12 +418,12 @@ const MAKERS: &[Maker] = &[
         protocol: Protocol::KeeLoq,
         key: "DoorHan",
         ways: &[
-            way("radio", Both("Board: Radio", "Placa: Radio"), &[FREQUENCY, OPEN, RADIO, SEND_TWICE, WAIT_TEN, TRY]),
-            way("r-tr", Both("Board: R, TR", "Placa: R, TR"), &[FREQUENCY, OPEN, R_TR, SEND_TWICE, WAIT_TEN, TRY]),
+            way("radio", Both("Radio button", "Botão Radio"), &[FREQUENCY, OPEN, RADIO, SEND_TWICE, WAIT_TEN, TRY]),
+            way("r-tr", Both("R or TR button", "Botão R ou TR"), &[FREQUENCY, OPEN, R_TR, SEND_TWICE, WAIT_TEN, TRY]),
             way("remote", A_REMOTE, &[NEAR_DOOR, TWO_ONE, ITS_OWN, SEND_TWICE, TRY]),
             way(
                 "copy",
-                Both("A copy here", "Uma cópia"),
+                Both("A saved copy", "Cópia salva dele"),
                 &[NEAR_DOOR, WHICH, COPY_LEFT, COPY_RIGHT, COPY_OWN, SEND_TWICE, TRY],
             ),
         ],
@@ -418,7 +437,7 @@ const MAKERS: &[Maker] = &[
             way("box", THE_BOX, &[OPEN, BOARD_MENU, SEND_LEARN, TRY]),
             Way {
                 name: "copy-old",
-                words: Both("Copy the old", "Copiar velho"),
+                words: Both("Copy the old one", "Copiar o antigo"),
                 risks_the_old: true,
                 tasks: &[SEED_HEAR, OLD_HEAR],
             },

@@ -21,7 +21,7 @@ use crate::{
     lessons::{Course, Does, Whose},
     make::Making,
     name::Naming,
-    teach::stages,
+    teach::{later, stages},
     words,
 };
 
@@ -311,7 +311,7 @@ fn each_new(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("new-no-keys", no_keys);
 }
 
-const OLD: &str = "/ext/subghz/Casa/Controle velho.sub";
+const OLD: &str = "/ext/subghz/Casa/Controle antigo.sub";
 /// More steps than all lessons have.
 const STEPS: usize = 80;
 
@@ -344,7 +344,7 @@ fn each_lesson(give: &mut dyn FnMut(&'static str, Subghz)) {
                         with(of(Screen::Teach(stage)), Sheet::Copies(folder))
                     };
                     give("opening", area);
-                    give("", copies(&["Controle velho.sub", "Casa da praia/Portão da garagem.sub"]));
+                    give("", copies(&["Controle antigo.sub", "Casa da praia/Portão da garagem.sub"]));
                     give("empty", copies(&[]));
                 }
                 Does::Sends(Whose::Old, _) => give(task.name, with(area, Sheet::Old(Line::of(OLD)))),
@@ -365,9 +365,45 @@ fn each_lesson(give: &mut dyn FnMut(&'static str, Subghz)) {
                 give("heard", after(Sent::Done, false));
                 give("quiet", after(Sent::Nothing, true));
             }
-            "send-some" => give("sent", after(Sent::Done, false)),
             _ => {}
         }
+    }
+    each_moment(give);
+}
+
+/// What a step looks like while its time goes by, and how it ends.
+fn each_moment(give: &mut dyn FnMut(&'static str, Subghz)) {
+    let of = |protocol, maker, way, task: &str| {
+        let lesson = Course::of(protocol, maker).lesson(way)?;
+        stages(lesson, NonZeroU32::MIN).find(|stage| stage.task().name == task)
+    };
+    let at = |stage, sent, pressed, is_short, has_paused, passed| {
+        let mut area = known(blank(Screen::Teach(stage)), About::File, rolling());
+        area.way.top_mut().sent = sent;
+        later(&mut area, pressed, is_short, has_paused, passed);
+        with(area, Sheet::Old(Line::of(OLD)))
+    };
+    let (now, done) = (Sent::Now(oxiflipper_ports::codes::Key::Ok), Sent::Done);
+    if let Some(wait) = of(Protocol::KeeLoq, "DoorHan", "radio", "wait-ten") {
+        give("counts", at(wait, Sent::Nothing, 0, false, true, 3_400));
+        give("waited", at(wait, done, 0, false, true, 10_000));
+    }
+    if let Some(attempt) = of(Protocol::KeeLoq, "DoorHan", "remote", "try") {
+        give("before-try", at(attempt, Sent::Nothing, 0, false, false, 1_200));
+        give("tried", at(attempt, done, 1, false, true, 0));
+    }
+    if let Some(learn) = of(Protocol::KeeLoq, "BFT", "box", "send-learn") {
+        give("holding", at(learn, now, 0, false, true, 2_600));
+        give("let-go", at(learn, now, 0, false, true, 4_100));
+        give("too-short", at(learn, done, 0, true, true, 0));
+    }
+    if let Some(copy) = of(Protocol::KeeLoq, "DoorHan", "copy", "copy-left") {
+        give("two-more", at(copy, done, 1, false, true, 0));
+        give("once-more", at(copy, done, 2, false, true, 0));
+    }
+    if let Some(off) = of(Protocol::KeeLoq, "AN-Motors", "learn", "send-off") {
+        give("sending", at(off, now, 0, false, true, 600));
+        give("sent", at(off, done, 1, false, true, 0));
     }
 }
 

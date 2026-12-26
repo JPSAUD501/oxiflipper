@@ -7,10 +7,11 @@ use core::iter::successors;
 use core::num::NonZeroU32;
 
 use oxiflipper_design::{
-    Action, Battery, Content, Gauge, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Status, View,
+    Action, Battery, Content, Gauge, Icon, Key, Line, List, Message, Name, Picture, Progress, Question, Row, Signal,
+    Status, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, End, Language, Shown, Sight, Step, words::common};
 
 use crate::{
     About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY,
@@ -18,7 +19,7 @@ use crate::{
     finder::NOTHING_YET,
     lessons::{Course, Does, Ear, Lesson, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE, NO_KEYS, NOT_ON_CARD},
-    name_of, words,
+    name_of, pictures, words,
 };
 
 const WHAT_DO_YOU_HAVE: Both = Both("What do you have?", "O que você tem?");
@@ -27,8 +28,15 @@ const OF: Both = Both("of", "de");
 const HEARD: Both = Both("Heard", "Ouvido");
 const HOLD_CLOSER: Both = Both("Hold it closer", "Chegue mais perto");
 const NONE_HERE: Both = Both("None here", "Nenhum aqui");
-const MAY_STOP: Both = Both("The old one may stop", "O velho pode parar");
-const THE_OLD: Both = Both("The old remote", "O controle velho");
+const MAY_STOP: Both = Both("The old one may stop", "O antigo pode parar");
+const THE_OLD: Both = Both("The old remote", "O controle antigo");
+const MAKE_ONE: Both = Both("Make one", "Criar um");
+const WAIT: Both = Both("Wait", "Espere");
+const THEN_TRY: Both = Both("Then try it", "Depois teste");
+const DONE: Both = Both("Done", "Pronto");
+const LET_GO: Both = Both("Let go now", "Solte agora");
+const TOO_SHORT: Both = Both("A bit too short", "Faltou um pouco");
+const ONCE_MORE: Both = Both("Once more", "Mais uma vez");
 const NO: Both = Both("No", "Não");
 const COPY: Both = Both("Copy", "Copiar");
 
@@ -39,11 +47,43 @@ pub(crate) struct Stage {
     at: u8,
     /// What the old remote said, once it was heard.
     seed: Option<NonZeroU32>,
+    /// How often OK was held for long enough here, where that is more than once.
+    pressed: u8,
+    /// OK came up too early, so that one does not count.
+    is_short: bool,
+    /// The seconds before it went by.
+    has_paused: bool,
+}
+
+/// For how long a step waits, or OK is down in it. The time is the one of the last thing that happened.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Clock {
+    pub now: u32,
+    since: u32,
+    /// Whether it was said that it is over.
+    is_told: bool,
+}
+
+impl Clock {
+    /// How often the picture looks at it.
+    const EACH: u32 = 100;
+
+    pub const fn begin(&mut self) {
+        (self.since, self.is_told) = (self.now, false);
+    }
+
+    const fn passed(&self) -> u32 {
+        self.now.wrapping_sub(self.since)
+    }
 }
 
 impl Stage {
     pub const fn first(lesson: Lesson) -> Self {
-        Self { lesson, at: 0, seed: None }
+        Self::at(lesson, 0, None)
+    }
+
+    const fn at(lesson: Lesson, at: u8, seed: Option<NonZeroU32>) -> Self {
+        Self { lesson, at, seed, pressed: 0, is_short: false, has_paused: false }
     }
 
     pub fn task(self) -> &'static Task {
@@ -58,15 +98,48 @@ impl Stage {
         matches!(self.does(), Does::Hears(_))
     }
 
+    /// The seconds that nobody has anything to do in now.
+    pub fn waits(self) -> Option<u8> {
+        let Task { does, pause, .. } = *self.task();
+        match does {
+            Does::Waits => Some(self.task().seconds()),
+            _ => (pause > 0 && !self.has_paused).then_some(pause),
+        }
+    }
+
+    /// The tasks that are one step on the display: where that begins, and how many there are.
+    fn group(self) -> (usize, usize) {
+        let (tasks, at) = (self.lesson.tasks(), usize::from(self.at));
+        let first = tasks[..=at].iter().rposition(|task| !task.follows).unwrap_or(0);
+        (first, 1 + tasks[first + 1..].iter().take_while(|task| task.follows).count())
+    }
+
+    /// How often OK is held in all of the step.
+    fn times(self) -> u8 {
+        self.group().1 as u8 * self.task().count()
+    }
+
+    /// Which step it is, and of how many.
+    fn number(self) -> (usize, usize) {
+        let count = |tasks: &[Task]| tasks.iter().filter(|task| !task.follows).count();
+        let tasks = self.lesson.tasks();
+        (count(&tasks[..=usize::from(self.at)]), count(tasks))
+    }
+
     /// None after the last one.
     pub fn next(self) -> Option<Self> {
-        let next = Self { at: self.at + 1, ..self };
-        (usize::from(next.at) < self.lesson.tasks().len()).then_some(next)
+        let (first, count) = self.group();
+        let next = first + count;
+        // Nobody waits twice.
+        let has_paused = self.does() == Does::Waits;
+        let stage = Self { has_paused, ..Self::at(self.lesson, next as u8, self.seed) };
+        (next < self.lesson.tasks().len()).then_some(stage)
     }
 
     /// None before the first one.
     pub fn before(self) -> Option<Self> {
-        Some(Self { at: self.at.checked_sub(1)?, ..self })
+        let last = Self::at(self.lesson, self.group().0.checked_sub(1)? as u8, self.seed);
+        Some(Self { at: last.group().0 as u8, ..last })
     }
 }
 
@@ -96,6 +169,7 @@ impl Subghz {
 
     fn begin_lesson(&mut self, lesson: Lesson) -> Step {
         self.is_quiet = false;
+        self.clock.begin();
         self.go(Screen::Teach(Stage::first(lesson)))
     }
 
@@ -109,10 +183,14 @@ impl Subghz {
             },
             Screen::TeachWarning(_) if row == 0 => self.leave(),
             Screen::TeachWarning(lesson) => self.go_to_stage(Stage::first(lesson)),
+            Screen::Teach(stage) if stage.waits().is_some() => self.end_wait(stage),
             Screen::Teach(stage) => match stage.does() {
-                Does::Person(_) => self.go_on(stage),
+                Does::Person(_) | Does::Waits => self.go_on(stage),
                 Does::Sends(whose, _) if self.sent_from(whose).is_some() => {
-                    self.way.top_mut().sent = Sent::Now(oxiflipper_ports::codes::Key::Ok);
+                    let top = self.way.top_mut();
+                    top.screen = Screen::Teach(Stage { is_short: false, ..stage });
+                    top.sent = Sent::Now(oxiflipper_ports::codes::Key::Ok);
+                    self.clock.begin();
                     Change::Moved.into()
                 }
                 Does::Sends(..) | Does::Hears(_) => STAY,
@@ -121,6 +199,28 @@ impl Subghz {
             },
             _ => STAY,
         }
+    }
+
+    /// OK came up. What has to be done more than once goes on by itself after the last one, because the receiver does not
+    /// wait for anybody who reads.
+    pub(crate) fn let_go_of(&mut self, stage: Stage) -> Step {
+        self.is_old = true;
+        let is_short = self.clock.passed() < 1000 * u32::from(stage.task().seconds());
+        let pressed = stage.pressed + u8::from(!is_short);
+        if !is_short && pressed == stage.times() && pressed > 1 {
+            return self.go_on(stage);
+        }
+        let (first, count) = stage.group();
+        // Each of them has a button of its own.
+        let at = if count > 1 { (first + usize::from(pressed)) as u8 } else { stage.at };
+        let top = self.way.top_mut();
+        (top.screen, top.sent) = (Screen::Teach(Stage { at, pressed, is_short, ..stage }), Sent::Done);
+        Change::Moved.into()
+    }
+
+    /// The seconds are over, or the person does not want to wait for them.
+    fn end_wait(&mut self, stage: Stage) -> Step {
+        if stage.does() == Does::Waits { self.go_on(stage) } else { self.go_to_stage(Stage { has_paused: true, ..stage }) }
     }
 
     /// Right goes on from what was sent. Every other arrow would only be a way to lose the step.
@@ -133,6 +233,7 @@ impl Subghz {
     /// Another step takes the place of this one, so that the way back stays short.
     fn go_to_stage(&mut self, stage: Stage) -> Step {
         self.is_quiet = false;
+        self.clock.begin();
         self.way.replace(Screen::Teach(stage));
         Change::Opened.into()
     }
@@ -257,15 +358,40 @@ impl Subghz {
         Change::Opened.into()
     }
 
-    /// What was heard stays on the screen for a moment.
+    /// When the step goes on by itself.
+    pub(crate) fn end_of_stage(&self, stage: Stage) -> Option<End> {
+        match self.way.top().sent {
+            Sent::Done => (stage.hears() || stage.waits().is_some()).then_some(End::Screen(1000)),
+            Sent::Nothing if stage.waits().is_some() => Some(End::Screen(Clock::EACH)),
+            Sent::Nothing => (stage.hears() && !self.is_quiet).then_some(End::Mark(20_000)),
+            Sent::Now(_) | Sent::ToItsEnd => (stage.task().seconds() > 0).then_some(End::Screen(Clock::EACH)),
+        }
+    }
+
+    /// What was heard, and that a wait is over, stays on the screen for a moment.
     pub(crate) fn end_stage(&mut self, stage: Stage) -> Step {
-        match (stage.does(), self.way.top().sent) {
-            (Does::Hears(_), Sent::Done) => self.go_on(stage),
-            (Does::Hears(_), _) => {
+        let is_over = |seconds: u8| self.clock.passed() >= 1000 * u32::from(seconds);
+        match (self.way.top().sent, stage.waits()) {
+            (Sent::Done, Some(_)) => self.end_wait(stage),
+            (Sent::Done, None) if stage.hears() => self.go_on(stage),
+            (Sent::Done, None) => STAY,
+            (Sent::Nothing, Some(seconds)) if is_over(seconds) => {
+                self.way.top_mut().sent = Sent::Done;
+                Change::Opened.into()
+            }
+            (Sent::Nothing, Some(_)) => Change::Progress.into(),
+            (Sent::Nothing, None) if stage.hears() => {
                 self.is_quiet = true;
                 Change::Moved.into()
             }
-            _ => STAY,
+            (Sent::Nothing, None) => STAY,
+            (Sent::Now(_) | Sent::ToItsEnd, _) if is_over(stage.task().seconds()) => {
+                if core::mem::replace(&mut self.clock.is_told, true) {
+                    return STAY;
+                }
+                Change::Heard(Signal::Done).into()
+            }
+            (Sent::Now(_) | Sent::ToItsEnd, _) => Change::Progress.into(),
         }
     }
 
@@ -331,13 +457,14 @@ impl Subghz {
 
     fn show_stage(&self, stage: Stage, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let task = stage.task();
-        let (at, count) = (stage.at + 1, stage.lesson.tasks().len());
+        let (at, count) = stage.number();
         let state = Line::from_format(format_args!("{at} {} {count}", sight.say(OF)));
         let battery = Battery { gauge: Gauge::Hidden, ..Battery::default() };
         let status = Some(Status { time: state.as_str(), battery, ..Status::default() });
+        if let Does::Chooses = task.does {
+            return self.show_copies(task, status, to, sight);
+        }
 
-        let sends_from = if let Does::Sends(whose, _) = task.does { self.sent_from(whose) } else { None };
-        let title = Line::of(name_of(sends_from.unwrap_or(&self.path).as_str()));
         let message = |picture, heading: Both, body: Both| Message {
             picture,
             heading: sight.say(heading),
@@ -345,35 +472,110 @@ impl Subghz {
             progress: None,
         };
         let icon = |icon| Picture::Icon(icon);
-        let (content, action) = match (task.does, self.way.top().sent) {
-            (Does::Chooses, _) => return self.show_copies(task, status, to, sight),
-            (Does::Person(with), _) => {
-                (Content::Message(message(icon(with), task.heading, task.body)), Some(Action::press(sight.say(NEXT))))
+        let sent = self.way.top().sent;
+        let number;
+        let (content, action) = match (task.does, sent) {
+            _ if let Some(seconds) = stage.waits() => {
+                if sent == Sent::Done {
+                    (message(icon(Icon::Check), DONE, words::NOTHING), None)
+                } else {
+                    let left = (1000 * u32::from(seconds)).saturating_sub(self.clock.passed());
+                    number = Line::from_format(format_args!("{}", left.div_ceil(1000)));
+                    let body = if task.does == Does::Waits { task.body } else { THEN_TRY };
+                    (message(Picture::Number(number.as_str()), WAIT, body), Some(NEXT))
+                }
             }
-            (Does::Makes(_), _) => {
-                let content = Content::Message(message(icon(Icon::Info), task.heading, task.body));
-                (content, Some(Action::press(sight.say(CHOOSE))))
+            (Does::Sends(whose, _), sent) => {
+                return self.show_sending(stage, self.sent_from(whose), sent, status, to, sight);
             }
-            (Does::Sends(..), sent) => {
-                let content = match sent {
-                    Sent::Done => Content::Message(message(icon(Icon::Check), words::SENT, task.body)),
-                    Sent::Now(_) | Sent::ToItsEnd => {
-                        Content::Invite(message(Picture::Emitting(Icon::Gate), words::SENDING, task.body))
-                    }
-                    Sent::Nothing => Content::Invite(message(icon(Icon::Gate), task.heading, task.body)),
-                };
-                (content, Some(Action::at_once(sight.say(common::SEND)).sends()))
-            }
-            (Does::Hears(_), Sent::Done) => (Content::Message(message(icon(Icon::Check), HEARD, words::NOTHING)), None),
+            (Does::Person(with), _) => (message(icon(with), task.heading, task.body), Some(NEXT)),
+            (Does::Makes(_), _) => (message(icon(Icon::Info), task.heading, task.body), Some(MAKE_ONE)),
+            (Does::Hears(_), Sent::Done) => (message(icon(Icon::Check), HEARD, words::NOTHING), None),
             (Does::Hears(_), _) => {
                 let (heading, body) =
                     if self.is_quiet { (NOTHING_YET, HOLD_CLOSER) } else { (task.heading, task.body) };
-                (Content::Message(message(Picture::Receiving(Icon::Remote), heading, body)), None)
+                (message(Picture::Receiving(Icon::Remote), heading, body), None)
+            }
+            // They are above.
+            (Does::Waits | Does::Chooses, _) => return,
+        };
+        let action = action.map(|words| Action::press(sight.say(words)));
+        let content = Content::Message(content);
+        // The name is there as the lesson begins, and wherever OK sends. In between it would only take the room away.
+        let name = self.title();
+        let view = if at == 1 {
+            View { action, status, ..View::new(Name(name.as_str()), content) }
+        } else {
+            View { action, ..View::new(state.as_str(), content) }
+        };
+        to.view("teach", &view);
+    }
+
+    /// A step in which OK sends. How long it has to be down is a bar that fills, over all of the times.
+    fn show_sending(
+        &self,
+        stage: Stage,
+        from: Option<&Line>,
+        sent: Sent,
+        status: Option<Status<'_>>,
+        to: &mut Shown<'_>,
+        sight: &Sight<'_, Options>,
+    ) {
+        let task = stage.task();
+        let (length, times) = (1000 * u32::from(task.seconds()), u32::from(stage.times()));
+        let is_timed = length > 0;
+        let percent = |held: u32| ((u32::from(stage.pressed) * length + held.min(length)) * 100 / (times * length).max(1)) as u8;
+        let left = stage.times() - stage.pressed;
+        let more;
+        let (picture, heading, body, progress) = match sent {
+            Sent::Now(_) | Sent::ToItsEnd => {
+                let held = self.clock.passed();
+                let (heading, body) = match is_timed {
+                    true if held >= length => (LET_GO, words::SENDING),
+                    true => (task.heading, words::SENDING),
+                    false => (words::SENDING, task.body),
+                };
+                let progress = if is_timed { Progress::Known(percent(held)) } else { Progress::Unknown };
+                (Picture::Emitting(Icon::Gate), sight.say(heading), sight.say(body), Some(progress))
+            }
+            Sent::Done if stage.is_short || stage.pressed > 0 && left > 0 => {
+                let heading = match left {
+                    _ if stage.is_short => sight.say(TOO_SHORT),
+                    1 => sight.say(ONCE_MORE),
+                    left => {
+                        more = match sight.settings.language {
+                            Language::English => Line::from_format(format_args!("{left} more times")),
+                            Language::Portuguese => Line::from_format(format_args!("Mais {left} vezes")),
+                        };
+                        more.as_str()
+                    }
+                };
+                let picture = Picture::Large(&pictures::PRESS_HERE);
+                (picture, heading, sight.say(task.heading), Some(Progress::Paused(percent(0))))
+            }
+            Sent::Done => {
+                let body = if is_timed { words::NOTHING } else { task.body };
+                (Picture::Icon(Icon::Check), sight.say(words::SENT), sight.say(body), None)
+            }
+            Sent::Nothing => {
+                (Picture::Large(&pictures::PRESS_HERE), sight.say(task.heading), sight.say(task.body), None)
             }
         };
-        let is_sent = matches!(content, Content::Message(_)) && matches!(task.does, Does::Sends(..));
-        let right = is_sent.then(|| Action::press(sight.say(NEXT)));
-        to.view("teach", &View { status, action, right, ..View::new(Name(title.as_str()), content) });
+        let message = Message { picture, heading, body, progress };
+        let is_over = sent == Sent::Done;
+        let content = if is_over && !stage.is_short && progress.is_none() {
+            Content::Message(message)
+        } else {
+            Content::Invite(message)
+        };
+        let title = Line::of(name_of(from.unwrap_or(&self.path).as_str()));
+        let view = View {
+            status,
+            action: Some(Action::at_once(sight.say(common::SEND)).sends()),
+            right: is_over.then(|| Action::press(sight.say(NEXT))),
+            ..View::new(Name(title.as_str()), content)
+        };
+        to.view("teach", &view);
     }
 
     fn show_copies(&self, task: &Task, status: Option<Status<'_>>, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -414,6 +616,15 @@ impl Subghz {
 pub(crate) fn stages(lesson: Lesson, said: NonZeroU32) -> impl Iterator<Item = Stage> {
     successors(Some(Stage::first(lesson)), move |stage| {
         let seed = if stage.does() == Does::Hears(Ear::Seed) { Some(said) } else { stage.seed };
-        Some(Stage { seed, ..stage.next()? })
+        Some(Stage { seed, has_paused: true, ..stage.next()? })
     })
+}
+
+/// The same step in another moment: how often OK was held, whether the last one was too short, whether its pause is over,
+/// and for how long it goes on.
+pub(crate) fn later(area: &mut Subghz, pressed: u8, is_short: bool, has_paused: bool, passed: u32) {
+    if let Screen::Teach(stage) = &mut area.way.top_mut().screen {
+        (stage.pressed, stage.is_short, stage.has_paused) = (pressed, is_short, has_paused);
+    }
+    area.clock.now = passed;
 }
