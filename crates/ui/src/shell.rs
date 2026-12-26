@@ -5,9 +5,11 @@
 //! [`Nature`](crate::Nature), and only gets the touches that are meant for it. What each rule is for is in
 //! docs/design/shell.md.
 
+use core::cell::RefCell;
+
 use oxiflipper_design::{
-    Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
-    NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
+    Action, Begins, Canvas, Color, Content, Detail, FRAME, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message,
+    Moment, NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Trail, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -216,6 +218,8 @@ pub struct Shell<A: App> {
     /// The picture that the person sees, and when it was drawn.
     shown: Option<Frame>,
     drawn: u32,
+    /// Where things were on it, for the next one to go on from there.
+    trail: RefCell<Trail>,
     /// The [`Shell::marks`] on it.
     marked: ([bool; 6], Option<Key>),
     /// Something changed since then.
@@ -315,6 +319,7 @@ impl<A: App> Shell<A> {
             names_read: NamesRead::NONE,
             shown: None,
             drawn: 0,
+            trail: RefCell::default(),
             marked: ([false; 6], None),
             is_stale: true,
             is_new: false,
@@ -753,7 +758,11 @@ impl<A: App> Shell<A> {
         let is_idle = self.scene.is_none()
             && !self.fingers.keys.is_down()
             && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
-        let pause = if is_idle { 10 * PAUSE } else { PAUSE };
+        let pause = match self.trail.get_mut().is_moving() {
+            true => FRAME,
+            false if is_idle => 10 * PAUSE,
+            false => PAUSE,
+        };
         self.is_stale |= self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked;
         self.catch_up();
         self.shown.as_ref().filter(|_| core::mem::take(&mut self.is_new))
@@ -1393,6 +1402,9 @@ impl<A: App> Shell<A> {
         let is_yes =
             is_ok && commits && !self.is_covered() && !self.guests.is_on() && self.nature().says == Says::Asking;
         let turn = self.settings.turn;
+        if matches!(touch, Touch::Press(_) | Touch::Repeat(_)) {
+            self.trail.get_mut().press(key, self.now);
+        }
         (self.is_stale, self.tapped, self.turns) = (true, None, None);
         if !matches!(touch, Touch::Release(_)) {
             self.take_back_command();
@@ -1707,11 +1719,11 @@ impl<A: App> Shell<A> {
         if is_silent && !self.is_covered() && !self.guests.is_on() && self.shown.is_some() {
             return false;
         }
-        let mut frame = self.draw();
+        let mut frame = self.draw_moving();
         // A name that something brought goes by from its beginning, however long the screen has been there.
         if self.shown.as_ref().is_none_or(|shown| shown.names() != frame.names()) {
             self.named = self.now;
-            frame = self.draw();
+            frame = self.draw_moving();
         }
         // The last line of a long name is only there now, and nobody read it yet.
         let is_named = |key: &Key| {
@@ -1723,7 +1735,7 @@ impl<A: App> Shell<A> {
         let named = Key::ALL.map(|key| is_named(&key).then_some(key));
         if named.iter().any(Option::is_some) {
             named.into_iter().flatten().for_each(|key| self.fingers.guards.wait(key, SETTLE, self.now));
-            frame = self.draw();
+            frame = self.draw_moving();
         }
         (self.drawn, self.marked) = (self.now, self.marks());
         self.is_stale = false;
@@ -1745,14 +1757,23 @@ impl<A: App> Shell<A> {
         (Key::ALL.map(|key| self.fingers.guards.is_too_early(key, self.now)), self.fingers.keys.armed())
     }
 
-    /// The picture as it is now, whether it is on the display or not.
+    /// The picture as it is now, whether it is on the display or not. Everything on it is in its place.
     pub fn draw(&self) -> Frame {
         self.draw_for(By::Person)
+    }
+
+    /// The same for the display, with what is still on its way there.
+    fn draw_moving(&self) -> Frame {
+        self.draw_with(By::Person, self.trail.try_borrow_mut().ok().as_deref_mut())
     }
 
     /// What a program would see, or the person does. Names go by for the person only, and a program does not touch
     /// anything too early: it says which screen it read.
     fn draw_for(&self, by: By) -> Frame {
+        self.draw_with(by, None)
+    }
+
+    fn draw_with(&self, by: By, mut trail: Option<&mut Trail>) -> Frame {
         let mut frame = Frame::new();
         let is_program = by == By::Agent;
         let (too_early, armed) = if is_program { ([false; 6], None) } else { self.marks() };
@@ -1776,17 +1797,22 @@ impl<A: App> Shell<A> {
                 .is_some_and(|part| part < 4 && part % 2 == 0),
         };
         let marks = if self.is_covered() { Marks::default() } else { Marks::default().goes(self.goes()) };
-        self.paint(&mut frame, moment, marks);
+        self.paint(&mut frame, moment, marks, trail.as_deref_mut());
         // The marks are the first to go where the screen needs all of its room.
         if !marks.all().is_empty() && frame.fit() == Fit::Broken {
             frame = Frame::new();
-            self.paint(&mut frame, moment, Marks::default());
+            self.paint(&mut frame, moment, Marks::default(), trail);
         }
         frame
     }
 
-    fn paint(&self, frame: &mut Frame, moment: Moment, marks: Marks) {
-        let canvas = &mut Canvas::new(frame, self.settings.turn, moment);
+    fn paint(&self, frame: &mut Frame, moment: Moment, marks: Marks, trail: Option<&mut Trail>) {
+        let mut canvas = Canvas::new(frame, self.settings.turn, moment);
+        if let Some(trail) = trail {
+            trail.begin(self.now, self.began, self.settings.turn);
+            canvas = canvas.with_trail(trail);
+        }
+        let canvas = &mut canvas;
         match self.scene {
             Some((Scene::Start, since)) => system::draw_start(canvas, self.now.wrapping_sub(since)),
             scene => {

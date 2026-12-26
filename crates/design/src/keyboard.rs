@@ -7,6 +7,7 @@ use crate::{
     action::{Action, ROW, draw_wait},
     canvas::{Area, Canvas},
     frame::Ink,
+    glide::{LANDS, Part as Moves},
     keys::{Key, Touch, Turn},
     letters::{Align, LINE, MORE, Name, Weight, more, number_of, started},
     line::{LONGEST, Line, Text},
@@ -555,6 +556,8 @@ impl Keyboard {
             canvas.offer(&Action::press(words.save).commits());
         }
         self.command_keys(&mut canvas.part(commands), words);
+        // Between two letters, or from them to a word beside them.
+        canvas.move_cursor();
     }
 
     /// The letters and, on Save, all of a text that the field has no room for: nobody keeps what they could not read. A
@@ -624,15 +627,28 @@ impl Keyboard {
                 break;
             }
             line.write(shown(at, letter).encode_utf8(&mut [0; 4]), x, 1, Align::Left, Weight::Regular);
+            if at + 1 == self.cursor
+                && let Some(then) = self.new_letter
+            {
+                // It comes up from the keys.
+                let under = line.lands(now.wrapping_sub(then)) * LINE / 256;
+                if under > 0 {
+                    line.again(Area::new(x, 0, width, LINE), |line| {
+                        let letter = shown(at, letter);
+                        line.write(letter.encode_utf8(&mut [0; 4]), x, 1 + under, Align::Left, Weight::Regular);
+                    });
+                }
+            }
             x += width;
         }
         if is_cut {
             line.write(MORE, x, 1, Align::Left, Weight::Regular);
         }
-        line.fill(Area::new(dots + before, 1, 1, 8), Ink::Dark);
+        let caret = line.glide(Moves::Caret, dots + before, LANDS);
+        line.fill(Area::new(caret, 1, 1, 8), Ink::Dark);
         if self.place == Place::Field {
             // Arrows on both sides of the cursor would cover the letters, so the whole field is selected.
-            canvas.select(canvas.area().inset(1, 1));
+            canvas.select_cursor(canvas.area().inset(1, 1));
         }
         first == 0 && !is_cut
     }
@@ -773,7 +789,7 @@ impl Keyboard {
                 {
                     canvas.outline(key);
                 } else if canvas.moment().armed != Some(Key::Ok) {
-                    canvas.select(key);
+                    canvas.select_cursor(key);
                 }
             }
         }
@@ -786,7 +802,7 @@ fn key_cap(canvas: &mut Canvas<'_>, area: Area, letter: char, selected: bool) {
     let x = area.x + (area.width - Weight::Regular.width(text.as_str())) / 2;
     canvas.write(text.as_str(), x, area.y + 2, Align::Left, Weight::Regular);
     if selected {
-        canvas.select(area);
+        canvas.select_cursor(area);
     }
 }
 

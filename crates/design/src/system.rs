@@ -6,10 +6,11 @@
 
 use crate::{
     Icon,
-    action::{Action, Foot, ROW, filled},
+    action::{Action, Foot, ROW},
     brand::MARK,
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
+    glide::{Part, SLIDES},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
     motion::{self, STEP},
     numerals::{NUMERAL_HEIGHT, numerals_width},
@@ -236,7 +237,8 @@ impl Lock<'_> {
         }
         let width = Weight::Regular.width(self.hint) + 4;
         let hint = Area::new(area.x + (area.width - width) / 2, y + tall - LINE - 1, width, ROW);
-        canvas.select(Area { width: filled(width, self.down_for), ..hint });
+        let full = canvas.filled(width, self.down_for);
+        canvas.fill_to(hint, full);
     }
 }
 
@@ -255,6 +257,7 @@ impl Passcode<'_> {
         let whole = canvas.area();
         let x = whole.width / 2;
         const SLOT: i32 = 10;
+        const GROWN: i32 = 16;
         let length = self.length as i32;
         // A long one takes two rows.
         let in_row = if length * SLOT > whole.width { (length + 1) / 2 } else { length };
@@ -263,12 +266,19 @@ impl Passcode<'_> {
         let aside = [3, -3, 2, -1].get(step).copied().unwrap_or(0);
         canvas.draw(Icon::Lock.drawing(), x - Icon::SIZE / 2 + aside, slots.y - 24);
         canvas.write(self.heading, x, slots.y - 11, Align::Center, Weight::Bold);
+        // The one that came last grows into its place, and one that is taken back goes the same way.
+        let given = canvas.glide(Part::Dots, self.given as i32 * GROWN, SLIDES);
         for slot in 0..length {
             let place =
                 Area::new(slots.x + aside + slot % in_row * SLOT, slots.y + slot / in_row * SLOT, SLOT - 2, SLOT - 2);
             canvas.outline(place);
-            if slot < self.given as i32 {
+            let size = (given - slot * GROWN).clamp(0, GROWN);
+            if size == GROWN {
                 canvas.fill(place.inset(2, 2), Ink::Dark);
+            } else if size > 0 {
+                // It is larger than it will be right before it gets there.
+                let less = if size < GROWN / 2 { 3 } else { 1 };
+                canvas.fill(place.inset(less, less), Ink::Dark);
             }
         }
         let mut below = whole.inset(2, 0);

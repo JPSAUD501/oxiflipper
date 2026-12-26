@@ -8,6 +8,7 @@ use crate::{
     action::{Aside, ROW},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
+    glide::{Part as Moves, SLIDES},
     keys::{Key, Touch},
     letters::{Align, ExactLine, LINE, Weight, count_lines, exact_value, exact_width, shortened, wrap},
     line::Line,
@@ -106,7 +107,7 @@ impl Value<'_> {
             area.take_left(48)
         };
         let place = place.center(number, NUMERAL_HEIGHT);
-        canvas.write_numerals(self.number, place.x, place.y);
+        canvas.roll_numerals(self.number, place.x, place.y);
         // The arrows go over the digits and leave out the unit.
         let middle = place.x + numerals_width(self.number.trim_end_matches('°')) / 2;
         let (more, less) = (self.step("+"), self.step("−"));
@@ -207,6 +208,12 @@ impl Fact<'_> {
         let mut width = weight.width(self.value);
         if width <= room {
             canvas.write(self.value, right, y, Align::Right, weight);
+            if self.sideways {
+                let window = Area::new(right - width - 2, y - 1, width + 3, LINE);
+                canvas.slide_choice(self.value, window, &|canvas, text, aside| {
+                    canvas.write(text, right + aside, y, Align::Right, weight);
+                });
+            }
         } else {
             let short = shortened(self.value, room, weight);
             width = weight.width(short.as_str());
@@ -348,7 +355,10 @@ impl Dial {
             (place, Area::new(whole.right() - wide, whole.bottom() - 7, wide, LINE))
         };
         canvas.write(unit, beside.x + (wide - weight.width(unit)) / 2, beside.y, Align::Left, weight);
-        digits.write(canvas, text, place.x, place.y);
+        match digits {
+            Digits::Large => canvas.roll_numerals(text, place.x, place.y),
+            Digits::Small(_) => digits.write(canvas, text, place.x, place.y),
+        }
         let (middle, top, bottom) = if self.at == text.len() {
             (beside.x + wide / 2, beside.y, beside.y + 7)
         } else {
@@ -356,6 +366,8 @@ impl Dial {
             let part = |from| digits.width(text.get(from..=self.at).unwrap_or(""));
             (place.x + part(0) - part(self.at) + part(self.at) / 2, place.y, place.bottom())
         };
+        // They go from digit to digit.
+        let middle = canvas.glide(Moves::Left, middle, SLIDES);
         canvas.draw_arrow(Key::Up, middle - 2, top - 6, None);
         canvas.draw_arrow(Key::Down, middle - 2, bottom + 3, None);
     }
@@ -643,6 +655,29 @@ impl<'a> Details<'a> {
             }
             y += if index > first { part.height() } else { 0 };
         });
+        let first_at = |wanted: &dyn Fn(usize, Place) -> bool| {
+            let (mut y, mut index, mut found) = (0, 0, None);
+            self.each(width, is_exact, &mut |start, part| {
+                found = if wanted(index, start) { Some((start, y)) } else { found };
+                (y, index) = (y + part.height(), index + 1);
+            });
+            found
+        };
+        if let Some((place, over)) = first_at(&|index, _| index == first) {
+            let down_to = |place| first_at(&|_, start| start == place).map(|(_, y)| y);
+            let left = canvas.scroll_text(place, &down_to);
+            if left != 0 {
+                canvas.again(Area { width, ..canvas.area() }, |canvas| {
+                    let mut y = left - over;
+                    self.each(width, is_exact, &mut |_, part| {
+                        if y + part.height() > 0 && y < height {
+                            Self::draw_part(canvas, part, y, width, is_exact);
+                        }
+                        y += part.height();
+                    });
+                });
+            }
+        }
         if furthest > 0 {
             let bar = canvas.area().take_right(3);
             scroll_bar(&mut canvas.part(bar), first as i32, count - furthest as i32, count);
@@ -698,16 +733,22 @@ impl Graph<'_> {
         canvas.write(self.unit, place.x + place.width / 2, place.bottom() - LINE + 1, Align::Center, Weight::Regular);
 
         let mut plot = area.inset(3, 3);
-        if let Some(Marks { every, since }) = self.marks.filter(|marks| marks.every > 0) {
+        let marks = self.marks.filter(|marks| marks.every > 0);
+        // What came goes in from the right, and takes all of it along, with one more at the far end.
+        let aside = canvas.move_graph(self.samples, marks.map(|marks| (marks.since, marks.every)));
+        let columns = plot.width / 3 + (aside + 2) / 3;
+        let canvas = &mut canvas.part(plot);
+        plot = canvas.area();
+        if let Some(Marks { every, since }) = marks {
             let under = plot.take_bottom(3);
-            for column in (since as i32..plot.width / 3).step_by(every) {
-                canvas.fill(Area::new(plot.right() - 2 - 3 * column, under.bottom() - 2, 2, 2), Ink::Dark);
+            for column in (since as i32..columns).step_by(every) {
+                canvas.fill(Area::new(plot.right() - 2 - 3 * column + aside, under.bottom() - 2, 2, 2), Ink::Dark);
             }
         }
         let height = |sample: u8| plot.height * i32::from(sample.min(100)) / 100;
-        for (sample, column) in self.samples.iter().rev().zip(0..plot.width / 3) {
+        for (sample, column) in self.samples.iter().rev().zip(0..columns) {
             let tall = height(*sample).max(1);
-            canvas.fill(Area::new(plot.right() - 2 - 3 * column, plot.bottom() - tall, 2, tall), Ink::Dark);
+            canvas.fill(Area::new(plot.right() - 2 - 3 * column + aside, plot.bottom() - tall, 2, tall), Ink::Dark);
         }
         for x in (plot.x..plot.right()).step_by(2) {
             canvas.dot(x, plot.bottom() - height(self.threshold), Ink::Flip);

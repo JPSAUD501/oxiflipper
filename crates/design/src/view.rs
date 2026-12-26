@@ -7,6 +7,7 @@ use crate::{
     action::{Action, Foot, Needs},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
+    glide::{Part, SLIDES},
     keyboard::{Commands, Keyboard},
     letters::{Align, LINE, Label, Rule, Weight, count_lines, fits},
     line::Line,
@@ -354,7 +355,12 @@ impl Tabs<'_> {
     fn draw(&self, canvas: &mut Canvas<'_>) {
         let portrait = canvas.is_portrait();
         let (width, height) = (canvas.width(), canvas.height());
+        const LIFT: i32 = 8;
         let count = self.icons.len() as i32;
+        // Its icon comes up over its place, and then down on it.
+        let lifted = canvas.glide(Part::Icon, self.selected as i32 * LIFT, SLIDES);
+        let lift = i32::from(lifted != self.selected as i32 * LIFT);
+        let mut chosen = Area::new(0, 0, 0, 0);
         for (icon, at) in self.icons.iter().zip(0..) {
             // The places share the length so that no dot is left at the end.
             let place = if portrait {
@@ -363,11 +369,19 @@ impl Tabs<'_> {
                 Area::new(0, at * height / count, width - 1, (at + 1) * height / count - at * height / count)
             };
             let middle = place.center(Icon::SIZE, Icon::SIZE);
-            canvas.draw(icon.drawing(), middle.x, middle.y);
-            if at as usize == self.selected {
-                canvas.fill(place, Ink::Flip);
-            }
+            let is_chosen = at as usize == self.selected;
+            canvas.draw(icon.drawing(), middle.x, middle.y - if is_chosen { lift } else { 0 });
+            chosen = if is_chosen { place } else { chosen };
         }
+        let (start, end) = if portrait { (chosen.x, chosen.right()) } else { (chosen.y, chosen.bottom()) };
+        let start = canvas.glide(Part::TabStart, start, SLIDES);
+        let length = canvas.glide(Part::TabEnd, end, SLIDES) - start;
+        let place = if portrait {
+            Area { x: start, width: length, ..chosen }
+        } else {
+            Area { y: start, height: length, ..chosen }
+        };
+        canvas.fill(place, Ink::Flip);
         let line = if portrait { Area::new(0, height - 1, width, 1) } else { Area::new(width - 1, 0, 1, height) };
         canvas.fill(line, Ink::Dark);
     }

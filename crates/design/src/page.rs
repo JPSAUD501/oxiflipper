@@ -154,6 +154,32 @@ impl<'a> Page<'a> {
         if let Some(y) = marked.filter(|_| !is_past) {
             canvas.fill(Area::new(0, y, canvas.width() - BAR, LINE), Ink::Flip);
         }
+        let first_at = |wanted: &dyn Fn(usize, Place) -> bool| {
+            let (mut y, mut index, mut found) = (0, 0, None);
+            each(&mut |start, part| {
+                found = if wanted(index, start) { Some((start, y)) } else { found };
+                (y, index) = (y + part.height(), index + 1);
+            });
+            found
+        };
+        if let Some((place, over)) = first_at(&|index, _| index == first) {
+            let left = canvas.scroll_text(place, &|place| first_at(&|_, start| start == place).map(|(_, y)| y));
+            if left != 0 {
+                let area = Area { width: canvas.width() - BAR, ..canvas.area() };
+                canvas.again(area, |canvas| {
+                    let mut y = left - over;
+                    each(&mut |_, part| {
+                        if y + part.height() > 0 && y < height {
+                            part.draw(canvas, y + 1, further);
+                        }
+                        y += part.height();
+                    });
+                    if let Some(y) = marked.filter(|_| !is_past) {
+                        canvas.fill(Area { y: y + left, height: LINE, ..area }, Ink::Flip);
+                    }
+                });
+            }
+        }
         if self.before + self.after > 0 {
             // How many lines there are in the whole is not known, so the bar goes by the bytes.
             let start = seen.0.min(seen.1);
@@ -172,7 +198,7 @@ impl<'a> Page<'a> {
         let left = canvas.width() - BAR - place(across - 1) - Weight::Regular.width("00");
         let (count, shown) = (bytes.count.div_ceil(across), (canvas.height() / LINE) as usize);
         let first = self.scroll.first_of(count, across, shown);
-        for (row, y) in (first..count.min(first + shown)).zip((1..).step_by(LINE as usize)) {
+        let draw_row = |canvas: &mut Canvas<'_>, row: usize, y: i32| {
             let from = row * across;
             let name = bytes.name.map_or_else(|| place_of(from, bytes.count, across), |name| name(from));
             if Weight::Regular.width(name.as_str()) > left - air {
@@ -188,6 +214,18 @@ impl<'a> Page<'a> {
             if self.mark.is_some_and(|mark| (from..from + across).contains(&mark)) {
                 canvas.fill(Area::new(0, y - 1, canvas.width() - BAR, LINE), Ink::Flip);
             }
+        };
+        let y_of = |row: usize| 1 + (row as i32).wrapping_sub(first as i32).wrapping_mul(LINE);
+        (first..count.min(first + shown)).for_each(|row| draw_row(canvas, row, y_of(row)));
+        let off = canvas.scroll_text((1, first * across), &|(_, byte)| Some(y_of(byte / across)));
+        if off != 0 {
+            let area = Area { width: canvas.width() - BAR, height: shown as i32 * LINE + 1, ..canvas.area() };
+            canvas.again(area, |canvas| {
+                let more = (off.abs() / LINE + 1) as usize;
+                for row in first.saturating_sub(more)..count.min(first + shown + more) {
+                    draw_row(canvas, row, y_of(row) + off);
+                }
+            });
         }
         for y in (0..canvas.height()).step_by(2) {
             canvas.dot(left - (air + 1) / 2, y, Ink::Flip);

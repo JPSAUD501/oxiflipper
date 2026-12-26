@@ -98,6 +98,21 @@ pub enum Fit {
     Broken,
 }
 
+/// All that a picture says beside its dots.
+pub(crate) struct Said {
+    fit: Fit,
+    offer: Option<Meaning>,
+    waiting: Option<Waiting>,
+    held: Held,
+    arrows: [Option<Meaning>; 4],
+    /// Its target, values, names and title.
+    digests: [u32; 4],
+    /// Whether its name is cut, its words are unclear, its target has a name, OK answers, and the arrows are held.
+    marks: [bool; 5],
+    name_passed: Option<u8>,
+    names_read: NamesRead,
+}
+
 impl Frame {
     pub const fn new() -> Self {
         Self {
@@ -371,6 +386,43 @@ impl Frame {
 
     pub(crate) fn worsen(&mut self, fit: Fit) {
         self.fit = self.fit.max(fit);
+    }
+
+    /// To be given back to [`Self::say`], when something is drawn again and says nothing new.
+    pub(crate) const fn said(&self) -> Said {
+        // Without "..", so that nothing new is forgotten here.
+        let Self {
+            strips: _,
+            fit,
+            offer,
+            waiting,
+            held,
+            arrows,
+            target,
+            values,
+            names,
+            is_name_cut,
+            are_words_unclear,
+            has_named_target,
+            name_passed,
+            names_read,
+            title,
+            is_answered,
+            are_arrows_held,
+        } = *self;
+        let marks = [is_name_cut, are_words_unclear, has_named_target, is_answered, are_arrows_held];
+        let digests = [target, values, names, title];
+        Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read }
+    }
+
+    pub(crate) const fn say(&mut self, said: Said) {
+        let Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read } = said;
+        (self.fit, self.offer, self.waiting) = (fit, offer, waiting);
+        (self.held, self.arrows) = (held, arrows);
+        [self.target, self.values, self.names, self.title] = digests;
+        [self.is_name_cut, self.are_words_unclear, self.has_named_target, self.is_answered, self.are_arrows_held] =
+            marks;
+        (self.name_passed, self.names_read) = (name_passed, names_read);
     }
 
     /// The strips from top to bottom.
