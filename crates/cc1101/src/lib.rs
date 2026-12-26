@@ -15,7 +15,7 @@
 //! same, and gives the [`Radio`] back with its reason.
 //!
 //! To send takes the [`Rules`] of the person's device and its [`Airtime`] each time, so nothing can go on the air without
-//! asking them, and nothing is on the air without being counted.
+//! asking them, and nothing is on the air without being counted. The [`Law`] of the device has both.
 //!
 //! Whoever is asked for one thing after another, by somebody who does not know these states, keeps a [`Tuner`], which goes
 //! from any of them to any other.
@@ -40,6 +40,7 @@
 mod airtime;
 mod chip;
 mod frequency;
+mod law;
 mod preset;
 mod radio;
 mod region;
@@ -51,6 +52,7 @@ pub use airtime::Airtime;
 pub use chip::{Board, Front, Wiring};
 pub use embedded_hal::spi::{ErrorKind, MODE_0 as BUS_MODE};
 pub use frequency::{Frequency, Path};
+pub use law::{Damaged, Law, Limits, Switches};
 pub use preset::{Direct, Packets, Preset, Problem};
 pub use radio::{
     DataPin, Failed, Identity, LONGEST_PACKET, Payload, Pull, Radio, Received, Receiving, Sending, Strength, Trouble,

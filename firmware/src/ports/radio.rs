@@ -12,9 +12,7 @@ use core::{
     task::{Context, Poll},
 };
 
-use oxiflipper_cc1101::{
-    self as cc1101, Airtime, Direct, Frequency, Place, Preset, Range, Refusal, Rules, Station, Trouble,
-};
+use oxiflipper_cc1101::{self as cc1101, Direct, Frequency, Law, Preset, Refusal, Station, Trouble};
 use oxiflipper_ports::{
     Antenna, Band, Barred, Ear, Emitter, Gone, LONGEST_PACKET, Limits, Meter, Packet, Packets, Radio, Region, Tuning,
     Unheard, Untuned, Used,
@@ -25,20 +23,11 @@ pub mod inside;
 
 use half::Side;
 
-/// What both sides ask before they send. The time is the one of the device, whichever of the two is on the air.
-#[derive(Clone, Copy)]
-pub struct Law<'b> {
-    pub region: Option<&'b cc1101::Region>,
-    pub airtime: &'b Airtime,
-}
-
-impl<'b> Law<'b> {
-    fn rules(&self, limits: Limits) -> Rules<'b> {
-        match limits {
-            Limits::Region => Rules { range: Range::Usual, place: Place::of(self.region) },
-            Limits::Beyond => Rules { range: Range::Usual, place: Place::Ignored },
-            Limits::Wider => Rules { range: Range::Extended, place: Place::Ignored },
-        }
+const fn asked(limits: Limits) -> cc1101::Limits {
+    match limits {
+        Limits::Region => cc1101::Limits::Region,
+        Limits::Beyond => cc1101::Limits::Beyond,
+        Limits::Wider => cc1101::Limits::Wider,
     }
 }
 
@@ -57,15 +46,16 @@ pub struct SubGhz<'b> {
     outside: Option<&'b mut dyn Side>,
     /// Which one the last tuning was for. The other one rests.
     used: Used,
-    law: Law<'b>,
-    /// What the job last asked [`Radio::may_send`] about. Nothing else tells how far the person lets it go, and who never
-    /// asks has the narrowest.
+    /// The one of the device, whichever of the two is on the air.
+    law: &'b Law,
+    /// What the job last asked [`Radio::may_send`] about. Nothing else tells how far it wants to go, and who never asks has
+    /// the narrowest.
     limits: Cell<Limits>,
 }
 
 impl<'b> SubGhz<'b> {
     /// `outside` is there while the header is this job's.
-    pub fn new(inside: &'b mut dyn Side, outside: Option<&'b mut dyn Side>, law: Law<'b>) -> Self {
+    pub fn new(inside: &'b mut dyn Side, outside: Option<&'b mut dyn Side>, law: &'b Law) -> Self {
         Self { inside, outside, used: Used::Inside, law, limits: Cell::new(Limits::Region) }
     }
 
@@ -128,11 +118,11 @@ impl Radio for SubGhz<'_> {
     fn may_send(&self, hertz: u32, limits: Limits) -> Result<(), Barred> {
         self.limits.set(limits);
         let frequency = Frequency::new(hertz).ok_or(Barred::OutOfReach)?;
-        self.law.airtime.allows(&self.law.rules(limits), frequency).map_err(barred)
+        self.law.allows(frequency, asked(limits)).map_err(barred)
     }
 
     fn region(&self) -> Option<Region> {
-        let region = self.law.region?;
+        let region = self.law.region()?;
         let mut bands = [None; Region::BANDS];
         for (place, band) in bands.iter_mut().zip(region.bands()) {
             let cc1101::Band { from, to, power, duty } = *band;
@@ -163,6 +153,10 @@ impl Packets for SubGhz<'_> {
 
     fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>> {
         self.side().poll_packet(cx, into)
+    }
+
+    fn is_hearing(&mut self) -> bool {
+        self.side().is_hearing()
     }
 
     fn send(&mut self, bytes: &[u8], limits: Limits) -> Result<(), Unheard> {

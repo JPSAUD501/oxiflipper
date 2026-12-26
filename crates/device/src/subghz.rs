@@ -60,9 +60,25 @@ pub trait SubGhz {
     fn say(&mut self, text: &[u8]) -> bool;
     /// What others said. When it is after a pause, it is a new message, and the device vibrates.
     fn hear(&mut self, into: &mut [u8]) -> usize;
+    /// What went wrong in the chat since the last time, once.
+    fn chat_trouble(&mut self) -> Option<ChatTrouble>;
 
     /// Encrypts a file with keys or with raw data, for the key of all devices.
     async fn encrypt(&mut self, what: Plain, from: &str, to: &str, iv: &[u8; 16]) -> Result<(), NotEncrypted>;
+}
+
+/// What a person in the chat would not know. Momentum says nothing about any of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatTrouble {
+    /// It may not send there any more, so the text did not go out. The phone gave the device another country meanwhile.
+    Restricted,
+    /// The text did not go out, because the device was on the air for its share of the hour. In so many minutes there is
+    /// some again.
+    TimeUp { minutes: u8 },
+    /// Others said more than there was room for.
+    Lost,
+    /// The radio does not answer any more, so nothing comes and nothing goes out.
+    Gone,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -576,7 +592,25 @@ impl<S: SubGhz> SubGhzCommands<S> {
     /// The lines of others go above what the person types.
     #[inline(never)]
     fn show_others(&mut self, input: &Text<192>, output: &mut Text<256>, page: &mut Page<'_>) {
-        while page.room() > 80 + 256 + 192 + 64 {
+        const ROOM: usize = 80 + 256 + 192 + 64;
+        if page.room() > ROOM
+            && let Some(trouble) = self.subghz.chat_trouble()
+        {
+            page.text("\r").spaces(80).text("\r\x1b[0;31m");
+            match trouble {
+                ChatTrouble::Restricted => page.text("Not sent: your settings/region do not allow it here any more"),
+                ChatTrouble::TimeUp { minutes } => {
+                    page.text("Not sent: your region allows no more in this hour. Try again in ");
+                    page.number(minutes.into()).text(" min")
+                }
+                ChatTrouble::Lost => page.text("Others said more than there was room for, and some of it is lost"),
+                ChatTrouble::Gone => page.text("The radio does not answer. Press CTRL+C to stop"),
+            };
+            page.text("\x1b[0m\r\n");
+            self.say_own_name(page);
+            page.raw(input.bytes());
+        }
+        while page.room() > ROOM {
             let mut bytes = [0; 64];
             let count = self.subghz.hear(&mut bytes);
             if count == 0 {

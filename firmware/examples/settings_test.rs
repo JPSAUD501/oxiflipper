@@ -20,8 +20,10 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Duration, Instant, Ticker};
+use oxiflipper_cc1101::{Limits, Place, Range, Rules};
 use oxiflipper_choices::{Choices, NAME};
 use oxiflipper_design::{Content, Name, Text, Touch, View};
+use oxiflipper_parts::identity;
 use oxiflipper_ports::Store as _;
 use oxiflipper_ui::{
     App, Both, Change, Device, Favorites, Groups, Nature, NoWork, Settings, Shell, Shown, groups, options,
@@ -75,6 +77,8 @@ mod log;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
+    #[allow(dead_code, reason = "nothing is sent here")]
+    pub mod region;
     pub mod settings;
 }
 #[path = "../src/ports"]
@@ -124,6 +128,7 @@ mod usb;
 mod watch;
 
 use board::Board;
+use platform::region::Country;
 use ports::store::{Store, table::SETTINGS};
 use shared::Shared;
 
@@ -135,9 +140,10 @@ struct Report {
     mark: [u8; 16],
     /// Since the start, by the clock of the firmware.
     millis: AtomicU32,
-    /// How often a card was asked for its region, and how long the last one is. It is one more, and 0 is for none.
-    regions: AtomicU32,
-    region: AtomicU32,
+    /// The letters of the country that counts, and 0 for a device that nobody told where it is.
+    country: AtomicU32,
+    /// 1 when the person goes beyond the region, and 2 more when they go beyond the usual ranges.
+    switches: AtomicU32,
     /// How often the shell could not keep something.
     unkept: AtomicU32,
     /// The text of the settings, as it counts now.
@@ -148,8 +154,8 @@ struct Report {
 static REPORT: Report = Report {
     mark: *b"oxi settings 1\0\0",
     millis: AtomicU32::new(0),
-    regions: AtomicU32::new(0),
-    region: AtomicU32::new(0),
+    country: AtomicU32::new(0),
+    switches: AtomicU32::new(0),
     unkept: AtomicU32::new(0),
     length: AtomicU32::new(0),
     text: [const { AtomicU8::new(0) }; MOST],
@@ -170,12 +176,21 @@ options! {
     }
 }
 
+options! {
+    /// Those of the area of Sub-GHz. There only the person may change them, and here nobody is there to say yes.
+    struct Radio {
+        beyond: bool = false => Both("", ""),
+        wider: bool = false => Both("", ""),
+    }
+}
+
 #[derive(Default)]
 struct Areas {
     computer: Remote,
+    subghz: Radio,
 }
 
-groups! { Areas { computer } }
+groups! { Areas { computer subghz } }
 
 impl App for Areas {
     type Work = NoWork;
@@ -227,6 +242,7 @@ fn main() -> ! {
 struct Parts {
     shared: &'static Shared,
     keeper: &'static card::Keeper,
+    region: Option<identity::Region>,
 }
 
 /// What this takes of the stack is free again after it, as in the firmware.
@@ -238,7 +254,11 @@ fn start() {
     let keeper: &card::Keeper =
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(Parts { shared, keeper })));
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(Parts {
+        shared,
+        keeper,
+        region: board.identity.region
+    })));
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -246,7 +266,7 @@ fn start() {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper } = parts;
+    let Parts { shared, keeper, region } = parts;
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
@@ -255,11 +275,9 @@ async fn begin(parts: Parts) {
     let desks = platform::card::start(tasks, keeper, &ports::clock::Ticking);
 
     let shell = shell(store);
-    let choices = platform::settings::start(tasks, keeper, desks.settings, store, &|region| {
-        REPORT.region.store(region.map_or(0, |bytes| bytes.len() as u32 + 1), Relaxed);
-        REPORT.regions.fetch_add(1, Relaxed);
-    });
-    tasks.spawn(defmt::unwrap!(run(shell, choices, store)));
+    let country = platform::region::start(region);
+    let choices = platform::settings::start(tasks, keeper, desks.settings, store, country);
+    tasks.spawn(defmt::unwrap!(run(shell, choices, store, country)));
 }
 
 #[inline(never)]
@@ -271,9 +289,18 @@ fn shell(store: &Store) -> &'static mut Shell<Areas> {
     shell
 }
 
+fn switches(rules: &Rules<'_>) -> u32 {
+    u32::from(rules.place == Place::Ignored) + 2 * u32::from(rules.range == Range::Extended)
+}
+
 /// As the task of the interface does it.
 #[embassy_executor::task]
-async fn run(shell: &'static mut Shell<Areas>, choices: &'static Choices, store: &'static Store) {
+async fn run(
+    shell: &'static mut Shell<Areas>,
+    choices: &'static Choices,
+    store: &'static Store,
+    country: &'static Country,
+) {
     let mut ticker = Ticker::every(Duration::from_millis(50));
     loop {
         if shell.is_locked() {
@@ -287,6 +314,11 @@ async fn run(shell: &'static mut Shell<Areas>, choices: &'static Choices, store:
         if choices.turn(shell, store, None).is_err() {
             REPORT.unkept.fetch_add(1, Relaxed);
         }
+        country.follow(shell);
+        let law = country.law();
+        let letters = law.region().map_or(0, |region| u16::from_be_bytes(region.country).into());
+        REPORT.country.store(letters, Relaxed);
+        REPORT.switches.store(law.with(Limits::Wider, switches), Relaxed);
         let mut length = 0;
         store.show(NAME, &mut |part| {
             REPORT.text[length..].iter().zip(part).for_each(|(place, byte)| place.store(*byte, Relaxed));

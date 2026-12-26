@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The CC1101 inside: its wires, the country that it follows, and the clock of its time on the air. What it does is in
-//! `crates/cc1101`.
+//! The CC1101 inside, and its wires. What it does is in `crates/cc1101`.
 
 #![expect(dead_code, reason = "no port uses it yet")]
 
@@ -11,9 +10,7 @@ use embassy_stm32::{
     gpio::{self, Flex, Output},
     peripherals::PA1,
 };
-use embassy_time::Instant;
-use oxiflipper_cc1101::{Airtime, DataPin, Front, Pull, Radio, Region, Wiring};
-use oxiflipper_parts::identity;
+use oxiflipper_cc1101::{DataPin, Front, Pull, Radio, Wiring};
 
 pub use super::spi::{Inside, Wires};
 use super::spi::{Pause, Ready};
@@ -48,21 +45,4 @@ impl DataPin for Data<'_> {
         asm::delay(TEN_MICROSECONDS);
         self.0.is_high()
     }
-}
-
-/// The country that this device follows, or `None` when it is not known, and then nothing is sent. The file of the phone's
-/// app wins over what the factory wrote, and one that is damaged is as none.
-pub fn region(factory: Option<identity::Region>, file: Option<&[u8]>) -> Option<Region> {
-    file.and_then(Region::read).or(match factory {
-        None => Some(Region::UNMARKED),
-        Some(identity::Region::Europe) => Some(Region::EUROPE),
-        Some(identity::Region::America) => Some(Region::AMERICA),
-        Some(identity::Region::Japan) => Some(Region::JAPAN),
-        Some(identity::Region::World) => None,
-    })
-}
-
-/// There is one for the device, for both radios and for as long as it is on.
-pub const fn airtime() -> Airtime {
-    Airtime::new(|| Instant::now().as_millis())
 }

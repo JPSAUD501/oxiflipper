@@ -2112,6 +2112,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-chat"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-console",
+ "oxiflipper-design",
+ "oxiflipper-device",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+]
+
+[[package]]
 name = "oxiflipper-choices"
 version = "0.1.0"
 dependencies = [
@@ -2344,6 +2355,7 @@ dependencies = [
  "oxiflipper-card",
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
+ "oxiflipper-chat",
  "oxiflipper-choices",
  "oxiflipper-counter",
  "oxiflipper-desfire",

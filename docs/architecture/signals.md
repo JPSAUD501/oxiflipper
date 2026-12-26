@@ -18,9 +18,11 @@
 - **The pin has somebody who holds it low before the chip lets go of it, and until the chip is off the air.** To send goes: a weak pull to low, the order to the chip, the pin as an output, the pulses. To stop goes the same way back, so nothing goes out that no job said, also when a job is dropped in the middle of a pulse.
 - **It listens again after a signal without being tuned.** Another frequency costs a millisecond and another preset two, and the core waits for them.
 - **A chip that went away is found out by asking.** The strength comes with a look at whether the chip still listens, so a job that asks for it ten times a second knows. While it sends, the port asks four times a second whether the chip still does, and whether the band has time left. If not, the signal ends and the job hears `Late`. Then `may_send` says for how long.
-- **How far the person lets it send is what the job last asked `may_send` about.** It is asked of the rules again when the signal starts. A job that never asked has the region.
+- **What may be sent is one law for the device.** [`region.rs`](../../firmware/src/platform/region.rs) makes it from the number of the factory, the file `/int/.region_data` that the phone or qFlipper writes, and the two switches of the person, and both radios and all that asks have the same one. A new file or a switch counts from the next signal on, and what is on the air ends by the law that it began with. A file that cannot be read changes nothing.
+- **A job says how far it wants to go when it asks `may_send`,** and never gets further than the switches let it. It is asked again when the signal starts. A job that never asked has the region.
 - **The sound is what the job heard, a pulse at a time.** Whoever runs the job takes the bench and then the speaker, and has `Hears::tend` go on beside the job, or the last pulses come again and again.
 - **A packet has a port of its own,** [`Packets`](../../crates/ports/src/packets.rs), on the same radio. The chip is asked every millisecond whether one came. It could say so on the data pin, but that belongs to a timer here, and a packet waits in the chip until it was read.
+- **The chat of the command line speaks as Momentum's does,** so that both understand each other: raw text in packets of up to 60 bytes, that nobody answers and nobody sends again. What [`Chat`](../../crates/chat/src/lib.rs) does better, it does alone: it does not send over a packet that is on its way in, and it says what did not go out and what was lost.
 
 ## What the capture rests on
 

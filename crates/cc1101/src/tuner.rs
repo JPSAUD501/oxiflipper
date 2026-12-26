@@ -179,6 +179,13 @@ impl<'a, B: Board> Tuner<'a, B, Packets> {
         self.or_rest(received)
     }
 
+    /// As [`Receiving::is_hearing`]. To send now would cut that packet.
+    pub fn is_hearing(&mut self) -> Result<bool, Trouble> {
+        let Some(Doing::Listening(receiving)) = &mut self.doing else { return Ok(false) };
+        let is_hearing = receiving.is_hearing();
+        self.or_rest(is_hearing)
+    }
+
     /// Sends a packet off, if the rules allow it and there is time left.
     pub fn send(
         &mut self,
