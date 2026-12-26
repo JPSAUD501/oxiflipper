@@ -1883,6 +1883,16 @@ name = "oxiflipper-design"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-edges"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-emv"
 version = "0.1.0"
 dependencies = [
@@ -2033,6 +2043,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-ibutton"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-edges",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-oracle",
+ "oxiflipper-signal",
+ "proptest",
+ "serde",
+]
+
+[[package]]
 name = "oxiflipper-infrared"
 version = "0.1.0"
 dependencies = [
@@ -2129,6 +2152,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-oracle"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

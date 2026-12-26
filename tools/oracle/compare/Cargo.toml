@@ -1,0 +1,16 @@
+[package]
+name = "oxiflipper-oracle"
+description = "Asks the oracle, and compares a protocol of ours with what it answers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+proptest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,103 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[Cyfral 1234]
+sent: -83 41 -83 41 -83 41 -41 83 -83 41 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -83 41 -41 83 -83 41 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -41 83 -41 83 -83 41 -41 83
+
+[Cyfral 1234, as it is sent]
+heard: Cyfral 1234
+after_pulses: 296
+
+[Cyfral 1234, from the middle]
+heard: nothing
+
+[Cyfral 1234, 10% slower]
+heard: Cyfral 1234
+after_pulses: 296
+
+[Cyfral 1234, 10% faster]
+heard: Cyfral 1234
+after_pulses: 296
+
+[Cyfral 1234, 40% slower]
+heard: Cyfral 1234
+after_pulses: 296
+
+[Cyfral 1234, 40% faster]
+heard: Cyfral 1234
+after_pulses: 296
+
+[Cyfral 1234, one pulse is cut short]
+heard: Cyfral 1234
+after_pulses: 296
+
+[Cyfral 1234, upside down]
+heard: nothing
+
+[Cyfral 0000]
+sent: -83 41 -83 41 -83 41 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83
+
+[Cyfral 0000, as it is sent]
+heard: Cyfral 0000
+after_pulses: 296
+
+[Cyfral FFFF]
+sent: -83 41 -83 41 -83 41 -41 83 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41 -41 83 -41 83 -41 83 -83 41
+
+[Cyfral FFFF, as it is sent]
+heard: Cyfral FFFF
+after_pulses: 296
+
+[Metakom 12355678]
+sent: -125 41 -83 83 -41 41 -83 41 -83 83 -41 83 -41 83 -41 83 -41 41 -83 41 -83 41 -83 41 -83 83 -41 41 -83 83 -41 41 -83 83 -41 83 -41 41 -83 41 -83 41 -83 83 -41 83 -41 41 -83 83 -41 41 -83 83 -41 41 -83 41 -83 41 -83 83 -41 41 -83 41 -83 83 -41 41 -208 41 -83 83
+
+[Metakom 12355678, as it is sent]
+heard: Metakom 12355678
+after_pulses: 147
+
+[Metakom 12355678, from the middle]
+heard: Metakom 12355678
+after_pulses: 109
+
+[Metakom 12355678, 10% slower]
+heard: Metakom 12355678
+after_pulses: 147
+
+[Metakom 12355678, 10% faster]
+heard: Metakom 12355678
+after_pulses: 147
+
+[Metakom 12355678, 40% slower]
+heard: Metakom 12355678
+after_pulses: 147
+
+[Metakom 12355678, 40% faster]
+heard: Metakom 12355678
+after_pulses: 147
+
+[Metakom 12355678, one pulse is cut short]
+heard: Metakom 12355678
+after_pulses: 147
+
+[Metakom 12355678, upside down]
+heard: nothing
+
+[Metakom 12345678]
+sent: -125 41 -83 83 -41 41 -83 41 -83 83 -41 83 -41 83 -41 83 -41 41 -83 41 -83 41 -83 41 -83 83 -41 41 -83 83 -41 41 -83 83 -41 83 -41 41 -83 41 -83 41 -83 83 -41 83 -41 41 -83 83 -41 41 -83 41 -83 41 -83 41 -83 41 -83 83 -41 41 -83 41 -83 83 -41 41 -208 41 -83 83
+
+[Metakom 12345678, as it is sent]
+heard: nothing
+
+[Metakom 00000000]
+sent: -125 41 -83 83 -41 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -83 41 -208 41 -83 83
+
+[Metakom 00000000, as it is sent]
+heard: Metakom 00000000
+after_pulses: 147
+
+[Metakom FFFFFFFF]
+sent: -125 41 -83 83 -41 41 -83 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -41 83 -166 41 -83 83
+
+[Metakom FFFFFFFF, as it is sent]
+heard: Metakom FFFFFFFF
+after_pulses: 147
