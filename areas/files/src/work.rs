@@ -4,12 +4,12 @@
 
 use core::ops::Deref;
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_protocol::oxi::{Effect, OnTaken};
 use oxiflipper_storage::{Info, Stamp};
 use oxiflipper_trash::{Kept, Measured};
-use oxiflipper_ui::{Needs, Kinds, settings::Order};
+use oxiflipper_ui::Stays;
+use oxiflipper_ui::{Kinds, Needs, settings::Order};
 
 use crate::rows::{From, Rows, Window};
 
@@ -82,6 +82,11 @@ pub enum Work {
         on_taken: OnTaken,
     },
     Unpack {
+        from: Line,
+        to: Line,
+    },
+    /// Into a new .tar archive.
+    Pack {
         from: Line,
         to: Line,
     },
@@ -165,6 +170,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Move { .. }
             | Self::Copy { .. }
             | Self::Unpack { .. }
+            | Self::Pack { .. }
             | Self::ToTrash { .. }
             | Self::Restore { .. } => Effect::Changes,
             Self::Delete { .. } | Self::Remove { .. } | Self::Empty => Effect::Replaces,
@@ -173,7 +179,24 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self {
-            Self::List { .. } | Self::Trash { .. } | Self::Find { .. } | Self::FoundAgain | Self::Answer { .. } | Self::Read { .. } | Self::Details { .. } | Self::Weigh { .. } | Self::MakeFolder { .. } | Self::Move { .. } | Self::Copy { .. } | Self::Unpack { .. } | Self::ToTrash { .. } | Self::Restore { .. } | Self::Delete { .. } | Self::Remove { .. } | Self::Empty => Needs::NOTHING,
+            Self::List { .. }
+            | Self::Trash { .. }
+            | Self::Find { .. }
+            | Self::FoundAgain
+            | Self::Answer { .. }
+            | Self::Read { .. }
+            | Self::Details { .. }
+            | Self::Weigh { .. }
+            | Self::MakeFolder { .. }
+            | Self::Move { .. }
+            | Self::Copy { .. }
+            | Self::Unpack { .. }
+            | Self::Pack { .. }
+            | Self::ToTrash { .. }
+            | Self::Restore { .. }
+            | Self::Delete { .. }
+            | Self::Remove { .. }
+            | Self::Empty => Needs::NOTHING,
         }
     }
 
@@ -190,6 +213,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Move { .. } => "files.move",
             Self::Copy { .. } => "files.copy",
             Self::Unpack { .. } => "files.unpack",
+            Self::Pack { .. } => "files.pack",
             Self::ToTrash { .. } => "files.to_trash",
             Self::Restore { .. } => "files.restore",
             Self::Delete { .. } | Self::Remove { .. } => "files.delete",
@@ -258,8 +282,10 @@ pub enum Found {
     Trashed(u32),
     /// So many bytes more are needed on the card.
     Missing(u64),
-    /// How many got a number when two folders became one, or how many files came out of an archive.
+    /// How many got a number when two folders became one, or how many files are in an archive.
     Count(u32),
+    /// The card is out in the middle of a job, which goes on when it is back. Then this is no.
+    Waits(bool),
     /// What went for good, and how many things are still in the trash.
     Freed {
         bytes: u64,

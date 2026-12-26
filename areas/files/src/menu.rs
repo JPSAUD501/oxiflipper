@@ -62,7 +62,8 @@ pub enum Of {
 pub struct Menu([Option<Do>; 12]);
 
 impl Menu {
-    pub fn new(of: Of, is_favorite: bool) -> Self {
+    /// Nothing for what no favorite can lead to.
+    pub fn new(of: Of, is_favorite: Option<bool>) -> Self {
         let mut all = [None; 12];
         let mut count = 0;
         let mut add = |rows: &[Do]| {
@@ -88,8 +89,12 @@ impl Menu {
                 add(&[Do::Copy]);
             }
         }
-        add(&[Do::Rename, Do::Favorite]);
-        add(if is_favorite { &[Do::Move] } else { &[] });
+        add(&[Do::Rename]);
+        add(match is_favorite {
+            Some(true) => &[Do::Favorite, Do::Move],
+            Some(false) => &[Do::Favorite],
+            None => &[],
+        });
         add(&[Do::MoveTo, Do::Details, Do::Delete]);
         Self(all)
     }

@@ -1659,6 +1659,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -1742,6 +1743,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -1843,6 +1845,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-area-parts"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-area-pins"
 version = "0.1.0"
 dependencies = [
@@ -1917,6 +1926,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-oracle",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -1939,6 +1949,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-parts",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -1973,6 +1984,7 @@ dependencies = [
  "oxiflipper-area-look",
  "oxiflipper-area-mods",
  "oxiflipper-area-nfc",
+ "oxiflipper-area-parts",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
@@ -2038,6 +2050,9 @@ dependencies = [
 [[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays",
+]
 
 [[package]]
 name = "oxiflipper-edges"
@@ -2066,6 +2081,7 @@ name = "oxiflipper-files"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2077,6 +2093,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hash",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -2177,6 +2194,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-oracle",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -2189,6 +2207,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-oracle",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -2201,6 +2220,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-oracle",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -2276,6 +2296,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-findmy",
  "oxiflipper-link",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-ui",
  "p224",
@@ -2323,6 +2344,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "oxiflipper-storage",
 ]
 
@@ -2432,6 +2454,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "oxiflipper-ui",
 ]
@@ -2452,6 +2475,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-gallery",
  "oxiflipper-kit",
+ "oxiflipper-pretend",
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
@@ -2490,6 +2514,9 @@ version = "0.1.0"
 [[package]]
 name = "oxiflipper-storage"
 version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays",
+]
 
 [[package]]
 name = "oxiflipper-subghz"
@@ -2498,6 +2525,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2520,7 +2548,9 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-stays",
  "oxiflipper-storage",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -2540,6 +2570,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hash",
+ "oxiflipper-stays",
  "p256",
  "proptest",
  "sha2",
@@ -2567,6 +2598,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "proptest",
 ]

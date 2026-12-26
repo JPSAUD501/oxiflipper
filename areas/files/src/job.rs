@@ -2,10 +2,10 @@
 
 //! Something that changes the card, from the key that began it to what came of it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Line;
 use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
 use oxiflipper_ui::Both;
+use oxiflipper_ui::Stays;
 
 use crate::work::{Parts, Work};
 
@@ -15,8 +15,12 @@ pub enum Task {
     Move {
         /// Two folders with the same name become one.
         merges: bool,
+        /// Between the card and a disk image, so it is a copy, and what it was made from is deleted.
+        is_copy: bool,
     },
     Unpack,
+    /// Only a program asks for it.
+    Pack,
     /// The keyboard is on until it is done.
     Rename,
     ToTrash,
@@ -59,6 +63,8 @@ pub enum State {
         done: u32,
         total: u32,
     },
+    /// For the card, which is out.
+    Waiting,
     Done,
     Stopped,
     Failed(ProblemCode),
@@ -71,7 +77,7 @@ impl State {
 impl Task {
     pub const fn on_screen(self) -> &'static str {
         match self {
-            Self::Copy | Self::Move { .. } | Self::Unpack => "job",
+            Self::Copy | Self::Move { .. } | Self::Unpack | Self::Pack => "job",
             Self::Rename => "name.saved",
             Self::ToTrash | Self::Delete | Self::Remove(_) => "deleted",
             Self::Restore(_) => "trash.back",
@@ -84,6 +90,7 @@ impl Task {
             Self::Copy => Both("Copying", "Copiando"),
             Self::Move { .. } => Both("Moving", "Levando"),
             Self::Unpack => Both("Unpacking", "Extraindo"),
+            Self::Pack => Both("Packing", "Fazendo pacote"),
             Self::Rename => Both("Renaming", "Renomeando"),
             Self::ToTrash | Self::Delete | Self::Remove(_) => Both("Deleting", "Apagando"),
             Self::Restore(_) => Both("Restoring", "Devolvendo"),
@@ -96,6 +103,7 @@ impl Task {
             Self::Copy => Both("Copied", "Copiado"),
             Self::Move { .. } => Both("Moved", "Movido"),
             Self::Unpack => Both("Unpacked", "Extraído"),
+            Self::Pack => Both("Packed", "Pacote feito"),
             Self::Rename => Both("Renamed", "Renomeado"),
             Self::ToTrash => Both("In the trash", "Na lixeira"),
             Self::Delete | Self::Remove(_) => Both("Deleted", "Apagado"),
@@ -109,6 +117,7 @@ impl Task {
             Self::Copy => Both("The copy failed", "A cópia falhou"),
             Self::Move { .. } => Both("Not moved", "Não moveu"),
             Self::Unpack => Both("Not unpacked", "Não extraiu"),
+            Self::Pack => Both("Not packed", "Não fez o pacote"),
             Self::Rename => Both("Not renamed", "Não renomeou"),
             Self::ToTrash | Self::Delete | Self::Remove(_) => Both("Not deleted", "Não apagou"),
             Self::Restore(_) => Both("Not restored", "Não devolveu"),
@@ -125,8 +134,12 @@ impl Task {
         }
     }
 
-    pub const fn why(self, code: ProblemCode) -> Both {
+    /// `in_image` is for what was to be written in a disk image.
+    pub const fn why(self, code: ProblemCode, in_image: bool) -> Both {
         match (self, code) {
+            (_, ProblemCode::Full | ProblemCode::FolderFull) if in_image => {
+                Both("The disk image is full", "A imagem de disco está cheia")
+            }
             (Self::ToTrash, ProblemCode::Unsupported) => {
                 Both("It is too big for the trash", "É grande demais para a lixeira")
             }
@@ -143,7 +156,10 @@ impl Task {
             (Self::Unpack, ProblemCode::Invalid | ProblemCode::Damaged) => {
                 Both("The archive is damaged. Nothing has changed", "O pacote está com defeito. Nada mudou")
             }
-            (Self::Copy | Self::Unpack, _) => {
+            (Self::Copy | Self::Move { is_copy: true, .. } | Self::Unpack | Self::Pack, ProblemCode::Changed) => {
+                Both("This is another card. Nothing has changed", "Este é outro cartão. Nada mudou")
+            }
+            (Self::Copy | Self::Unpack | Self::Pack, _) => {
                 Both("Check the SD card. Nothing has changed", "Veja o cartão SD. Nada mudou")
             }
             (Self::Empty, _) => LEFT_IN_TRASH,
@@ -154,7 +170,16 @@ impl Task {
     /// Whether it can take so long that the person wants to know how far it is, and to stop it. The others change a name
     /// on the card and are over before anybody could.
     pub const fn is_long(self) -> bool {
-        matches!(self, Self::Copy | Self::Unpack | Self::Delete | Self::Remove(_) | Self::Empty)
+        matches!(
+            self,
+            Self::Copy
+                | Self::Move { is_copy: true, .. }
+                | Self::Unpack
+                | Self::Pack
+                | Self::Delete
+                | Self::Remove(_)
+                | Self::Empty
+        )
     }
 }
 
@@ -168,16 +193,17 @@ impl Job {
     }
 
     pub fn work(&self, path: &Line, parts: &Parts) -> Option<Work> {
-        if !matches!(self.state, State::Going { .. }) {
+        if !matches!(self.state, State::Going { .. } | State::Waiting) {
             return None;
         }
         let (path, to, on_taken) = (path.clone(), self.to.clone(), self.on_taken);
         let parts = parts.clone();
         Some(match self.task {
             Task::Copy => Work::Copy { from: path, to, parts, on_taken },
-            Task::Move { merges } => Work::Move { from: path, to, parts, on_taken, merges },
+            Task::Move { merges, .. } => Work::Move { from: path, to, parts, on_taken, merges },
             Task::Rename => Work::Move { from: path, to, parts, on_taken, merges: false },
             Task::Unpack => Work::Unpack { from: path, to },
+            Task::Pack => Work::Pack { from: path, to },
             Task::ToTrash => Work::ToTrash { path, parts, favorite: self.favorite },
             Task::Delete => Work::Delete { path, parts },
             Task::Remove(id) => Work::Remove { id },
