@@ -12,8 +12,8 @@ use crate::{
     button::{Button, Climate, Kind, Mode},
     keys::{Heard, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
-        Again, Asked, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library, Naming,
-        Pressed, ROOT, SECOND, Screen, Sent, Source, Used, VERTICAL, Write,
+        Again, Asked, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library, Models,
+        Naming, Pressed, ROOT, SECOND, Screen, Sent, Source, TriedRow, Used, VERTICAL, Write,
     },
     words,
     work::{Edit, How, What, Work},
@@ -194,6 +194,7 @@ impl Infrared {
             Goal::Learn => Self::listen(if let Keys::Learned(learned) = &self.keys { learned.next() } else { 0 }),
             Goal::Learned => Screen::Learned { selected: 0 },
             Goal::Remote => self.remote(),
+            Goal::Rest => return self.teach(Learned::more_for),
             Goal::Keys(selected) => Screen::Keys { selected, sent: nothing },
             Goal::Details => Screen::Details { scroll: Scroll::default() },
             Goal::Edit(selected) => Screen::Edit { selected },
@@ -203,7 +204,7 @@ impl Infrared {
             Goal::Universal(selected) => Screen::Universal { selected },
             Goal::Library(selected) => Screen::Library { selected },
             Goal::Options(selected) => Screen::Options { selected, is_looking: false },
-            Goal::Tried { at, number } => Screen::Tried { at, number, is_sending: false },
+            Goal::Tried { at, number } => Self::tried(at, number, Models::default()),
         };
         Change::Returned.into()
     }
@@ -218,6 +219,10 @@ impl Infrared {
         self.keys = Keys::Saved(Names::default());
         self.screen = Screen::Opening { then };
         Change::Opened.into()
+    }
+
+    pub const fn tried(at: usize, number: u32, models: Models) -> Screen {
+        Screen::Tried { at, number, selected: 0, is_sending: false, models }
     }
 
     pub fn opened(&mut self, screen: Screen) -> Step {
@@ -290,6 +295,7 @@ impl Infrared {
                 let then = *then;
                 return self.reopen(then);
             }
+            Screen::SavedSome => return self.reopen(Goal::Remote),
             Screen::Pad { layer, .. } if Some(*layer) != self.first_layer() => {
                 let layer = self.first_layer().unwrap_or(*layer);
                 self.screen = Screen::Pad { layer, pressed: None };
@@ -318,17 +324,12 @@ impl Infrared {
         self.go(goal)
     }
 
-    /// Out of what went on, to where nothing begins by itself.
+    /// Out of what went on, to where nothing but reading begins by itself.
     pub fn cut_short(&mut self) -> Step {
-        if let (Screen::Learn { .. }, Keys::Learned(learned)) = (&self.screen, &self.keys)
-            && learned.purpose() != Purpose::New
+        if let Screen::Trying { at, sent, models, .. } = &self.screen
+            && self.signals(*at) == 0
         {
-            return self.go(self.from);
-        }
-        if let Screen::Trying { at, sent, .. } = self.screen
-            && self.signals(at) == 0
-        {
-            self.screen = Screen::Tried { at, number: sent.max(1), is_sending: false };
+            self.screen = Self::tried(*at, (*sent).max(1), models.until(*sent));
             return Change::Returned.into();
         }
         let step = self.back();
@@ -654,8 +655,10 @@ impl Infrared {
         match &mut self.screen {
             Screen::Pad { pressed, .. } => *pressed = None,
             Screen::Learn { sent, .. } | Screen::Keys { sent, .. } if *sent == Sent::Now => *sent = Sent::Done,
-            Screen::Key { is_sending: is_sending @ true, .. } | Screen::Tried { is_sending: is_sending @ true, .. } => {
-                *is_sending = false;
+            Screen::Key { is_sending: is_sending @ true, .. } => *is_sending = false,
+            // It worked or it did not, and mostly the first one.
+            Screen::Tried { is_sending: is_sending @ true, selected, .. } => {
+                (*is_sending, *selected) = (false, TriedRow::Save as usize);
             }
             _ => return Change::Stay.into(),
         }
@@ -731,9 +734,9 @@ impl Infrared {
                 Change::Moved.into()
             }
             // There may be more of them than a program wanted.
-            Screen::Trying { at, sent, to: Some(_), .. } => {
-                let (at, number) = (*at, (*sent).max(1));
-                self.opened(Screen::Tried { at, number, is_sending: false })
+            Screen::Trying { at, sent, to: Some(_), models, .. } => {
+                let tried = Self::tried(*at, (*sent).max(1), models.until(*sent));
+                self.opened(tried)
             }
             Screen::Trying { at, .. } => {
                 let at = *at;
@@ -773,9 +776,10 @@ impl Infrared {
         let (heading, body, then) = match write {
             Write::New(source) => {
                 self.path = Self::new_path(name);
-                if source == Source::Learned {
-                    self.from = self.out(0);
+                if source != Source::Learned {
+                    return self.opened(Screen::SavedSome);
                 }
+                self.from = self.out(0);
                 (words::SAVED, words::IN_REMOTES, Goal::Remote)
             }
             Write::Learned => {

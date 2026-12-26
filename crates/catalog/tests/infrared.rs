@@ -881,11 +881,11 @@ fn a_program_sends_what_is_not_saved_and_tries_a_library() {
     // The person can send that one again, and look at the rest of the library.
     assert_eq!(port.device.screen(), "infrared.tried");
     port.world.forget();
-    port.press(&[Key::Ok, Key::Right, Key::Ok]);
+    port.press(&[Key::Ok, Key::Down, Key::Down, Key::Right, Key::Up, Key::Up, Key::Up, Key::Ok, Key::Down, Key::Down]);
     // One that is held goes on, and nothing goes out for that.
     port.press_for(Key::Right, 1000);
     port.press_for(Key::Left, 3000);
-    port.press(&[Key::Ok]);
+    port.press(&[Key::Up, Key::Up, Key::Up, Key::Ok]);
     let tried = |command, address| Message::new(Protocol::Nec, address, command).expect("it fits");
     assert_eq!(port.messages(), [tried(1, 1), tried(2, 7), tried(1, 1)]);
     port.press(&[Key::Back]);
@@ -1422,28 +1422,38 @@ fn find_by_trying(index: Option<&[u8]>) {
     assert_eq!(port.device.screen(), "infrared.universal");
     port.press(&[Key::Ok]);
     port.wait(500);
-    // One signal that two of them share is one.
-    assert!(port.device.screen() == "infrared.universal.keys" && port.read().contains("\"2\""), "{}", port.read());
+    assert_eq!(port.device.screen(), "infrared.universal.keys");
     assert!(port.world.plays().is_empty(), "it waits for the person");
     // The second one goes out, and the TV answers.
     port.device.press_for(Key::Ok, 50, &mut |device| port.world.run(device));
     assert_eq!(port.device.screen(), "infrared.trying");
+    // One signal that two of them share is one.
+    assert!(port.read().contains("of 2"), "{}", port.read());
     assert!(["One", "Two", "Three"].iter().any(|model| port.read().contains(model)), "{}", port.read());
     port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "infrared.tried");
     let tried = |command, address| Message::new(Protocol::Nec, address, command).expect("it fits");
     assert_eq!(port.messages().last(), Some(&tried(2, 7)));
     port.world.forget();
-    port.press(&[Key::Right, Key::Ok]);
+    port.press(&[Key::Down; 3]);
+    port.press(&[Key::Right, Key::Up, Key::Up, Key::Up, Key::Ok]);
     assert_eq!(port.messages(), [tried(2, 7)]);
 
-    // All that is of the same TV comes with it.
-    port.press(&[Key::Up]);
+    // After the test the next OK saves it, and all that is of the same TV comes with it.
+    port.wait(1000);
+    port.press(&[Key::Ok]);
     port.choose("Bedroom TV");
     port.wait(2000);
     let saved = port.world.file("infrared/Bedroom TV.ir").expect("it is on the card");
     let three = LIBRARY.split_once("# Model: Three\n#\n").expect("it is there").1;
     assert_eq!(saved, format!("Filetype: IR signals file\nVersion: 1\n#\n{three}"));
+    // The person is told once that the rest can be learned, and goes to the remote from there.
+    assert_eq!(port.device.screen(), "infrared.done");
+    port.press(&[Key::Ok]);
+    port.wait(1000);
+    assert_eq!(port.device.screen(), "infrared.learn", "{}", port.read());
+    port.press(&[Key::Back]);
+    port.wait(1000);
     assert_eq!(port.device.screen(), "infrared.remote");
 }
 
@@ -1483,7 +1493,7 @@ fn trying_goes_on_where_it_stopped() {
     assert_eq!(port.device.screen(), "infrared.tried");
     port.wait(1000);
     port.world.forget();
-    port.press(&[Key::Down]);
+    port.choose("No, go on");
     port.wait(1000);
     assert_eq!(port.device.screen(), "infrared.trying.none");
     assert_eq!(port.messages(), [Message::new(Protocol::Nec, 7, 2).expect("it fits")]);

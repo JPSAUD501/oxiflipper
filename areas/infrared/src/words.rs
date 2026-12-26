@@ -127,9 +127,16 @@ pub const NONE_WORKED: Both = Both("None worked?", "Nenhum serviu?");
 pub const LEARN_INSTEAD: Both = Both("Learn its remote instead", "Aprenda o controle dele");
 pub const LIBRARY_MISSING: Both = Both("Library missing", "Falta a lista");
 pub const UPDATE_BRINGS_IT: Both = Both("Update puts it back on the SD card", "Atualize para repor no cartão SD");
+pub const POINT_AT_TV: Both = Both("Point at the TV", "Aponte para a TV");
+pub const POINT_AT_IT: Both = Both("Point at it", "Aponte para ele");
+/// Whether the signal with the number in the place of the star is the one that worked.
+pub const WAS_IT: Both = Both("Was it *?", "Foi o *?");
+pub const NO_GO_ON: Both = Both("No, go on", "Não, seguir");
+pub const SIGNAL: Both = Both("Signal", "Sinal");
+/// A remote from a library has only the buttons that the library knows.
+pub const THE_REST: Both = Both("The rest can be learned", "Falta aprender o resto");
 pub const PREVIOUS: Both = Both("Prev.", "Ant.");
 pub const NEXT: Both = Both("Next", "Próx.");
-pub const NEW_REMOTE: Both = Both("New remote", "Novo controle");
 
 pub const SEND_FROM: Both = Both("Send from", "Enviar por");
 pub const POWER_MODULE: Both = Both("5 V out", "Saída 5 V");

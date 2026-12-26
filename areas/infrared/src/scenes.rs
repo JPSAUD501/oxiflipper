@@ -12,7 +12,7 @@ use crate::{
     ASSETS, Gave, Infrared, Looks, Reason, Trouble,
     button::{Button, Kind},
     keys::{Called, Heard, Keys, Learned, Mark, Names, Slot, State},
-    screen::{Again, Asked, Goal, Heading, Layer, Naming, Pressed, Screen, Sent, Source, Used, Wanted, Write},
+    screen::{Again, Asked, Goal, Heading, Layer, Models, Naming, Pressed, Screen, Sent, Source, Used, Wanted, Write},
     words,
     work::{Given, How},
 };
@@ -287,12 +287,22 @@ fn universal(give: Give<'_>) {
     give("", tv(Screen::Universal { selected: 0 }));
     give("", tv(Screen::Library { selected: 0 }));
     give("favorite", library(Screen::Library { selected: 4 }, "digital_sign.ir"));
-    let trying = |model: &str| Screen::Trying { at: 0, from: 1, sent: 86, to: None, model: Line::of(model) };
+    let models = |model: &str| {
+        let mut models = Models::default();
+        models.change(Line::of(model), 80);
+        models.until(87)
+    };
+    let trying = |model: &str| Screen::Trying { at: 0, from: 1, sent: 86, to: None, models: models(model) };
     give("", tv(trying("LG 32LB5600")));
     give("no-model", tv(trying("")));
     give("", tv(Screen::NoneWorked { at: 0 }));
-    give("", tv(Screen::Tried { at: 0, number: 86, is_sending: false }));
-    give("projector", library(Screen::Tried { at: 1, number: 7, is_sending: false }, "projectors.ir"));
+    let tried =
+        |selected| Screen::Tried { at: 0, number: 86, selected, is_sending: false, models: models("LG 32LB5600") };
+    give("", tv(tried(0)));
+    give("tested", tv(tried(1)));
+    give("signal", tv(tried(3)));
+    give("projector", library(trying("Epson EB-S41"), "projectors.ir"));
+    give("some", Infrared { path: Line::of(TV), ..tv(Screen::SavedSome) });
     let source = Source::Library { at: 0, number: 86 };
     give("library", tv(Screen::Names { source, selected: 1, taken: 0, is_ready: true }));
 }

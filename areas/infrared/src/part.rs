@@ -76,7 +76,7 @@ impl Goal {
     const fn part(self) -> Option<u8> {
         Some(match self {
             Self::Leave => return None,
-            Self::Root(_) | Self::Options(_) | Self::Remote | Self::Keys(_) => Remote::PART,
+            Self::Root(_) | Self::Options(_) | Self::Remote | Self::Rest | Self::Keys(_) => Remote::PART,
             Self::Kinds | Self::Learn => Learning::PART,
             Self::Learned => Saving::PART,
             Self::Universal(_) | Self::Library(_) | Self::Tried { .. } => Universal::PART,
@@ -99,9 +99,10 @@ impl Infrared {
             Screen::Kinds { .. } | Screen::SetIt | Screen::Learn { .. } => Learning::PART,
             // A program gets its answer from the part that heard it. It is for the person from the first key on.
             Screen::Learned { .. } if self.gave.operation.is_some() => self.on,
-            Screen::Learned { .. } | Screen::Names { .. } | Screen::Writing(Write::New(_) | Write::Learned, _) => {
-                Saving::PART
-            }
+            Screen::Learned { .. }
+            | Screen::Names { .. }
+            | Screen::SavedSome
+            | Screen::Writing(Write::New(_) | Write::Learned, _) => Saving::PART,
             Screen::Universal { .. }
             | Screen::Library { .. }
             | Screen::Trying { .. }
@@ -202,7 +203,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
             | Screen::Tried { is_sending: true, .. }
             | Screen::Pad { pressed: Some(Pressed { is_held: true, .. }), .. } => Says::SendingWhileHeld,
             Screen::Learn { .. } => Says::Signal(Signal::Working),
-            Screen::Learned { .. } | Screen::Sent { is_stopped: false } | Screen::Done { .. } => {
+            Screen::Learned { .. } | Screen::Sent { is_stopped: false } | Screen::Done { .. } | Screen::SavedSome => {
                 Says::Signal(Signal::Done)
             }
             Screen::Sending { .. } | Screen::Trying { .. } => Says::Signal(Signal::Sending),

@@ -124,8 +124,7 @@ pub enum Screen {
         sent: u32,
         /// The last one that a program wants.
         to: Option<u32>,
-        /// The device that it is of, when the file says it.
-        model: Line,
+        models: Models,
     },
     NoneWorked {
         at: usize,
@@ -134,8 +133,12 @@ pub enum Screen {
     Tried {
         at: usize,
         number: u32,
+        selected: usize,
         is_sending: bool,
+        models: Models,
     },
+    /// What worked is a remote now, which has only some of its buttons.
+    SavedSome,
     Options {
         selected: usize,
         /// The person wants to know whether the module is there.
@@ -165,6 +168,58 @@ pub enum Screen {
         before: Goal,
         scroll: Scroll,
     },
+}
+
+/// The devices that the last signals are of, when the file says it.
+#[derive(Clone, Default, Stays)]
+pub struct Models {
+    now: Line,
+    before: Line,
+    /// The first signal of each.
+    now_from: u32,
+    before_from: u32,
+    /// Nobody knows it of those after this one, because they did not go out.
+    last: u32,
+}
+
+impl Models {
+    /// From this signal on they are of another one.
+    pub fn change(&mut self, name: Line, from: u32) {
+        self.before = core::mem::replace(&mut self.now, name);
+        self.before_from = core::mem::replace(&mut self.now_from, from);
+    }
+
+    pub fn until(&self, last: u32) -> Self {
+        Self { last, ..self.clone() }
+    }
+
+    pub fn now(&self) -> &str {
+        self.now.as_str()
+    }
+
+    pub fn of(&self, number: u32) -> &str {
+        if number > self.last || number < self.before_from {
+            ""
+        } else if number < self.now_from {
+            self.before.as_str()
+        } else {
+            self.now.as_str()
+        }
+    }
+}
+
+/// A row of the question whether a signal worked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TriedRow {
+    Test,
+    Save,
+    GoOn,
+    /// Which one it is, for whoever pressed a moment too late.
+    Signal,
+}
+
+impl TriedRow {
+    pub const ALL: [Self; 4] = [Self::Test, Self::Save, Self::GoOn, Self::Signal];
 }
 
 /// What a program wants to send.
@@ -220,6 +275,8 @@ pub enum Goal {
     Learned,
     /// The remote itself: its pad, its climates or all of its buttons.
     Remote,
+    /// The buttons that the remote lacks, to learn them.
+    Rest,
     Keys(usize),
     Details,
     Edit(usize),

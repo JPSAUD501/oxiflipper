@@ -3,8 +3,7 @@
 //! The part with the signals of many devices: a library, and what goes out of it until something answers.
 
 use oxiflipper_design::{
-    Action, Axis, Content, Detail, Icon, Key, Line, Message, Name, Pad, Picture, Progress, Row, Side, Text, Touch,
-    View, Weight, leap,
+    Action, Content, Detail, Icon, Key, Line, Message, Name, Picture, Progress, Row, Touch, View, Weight, leap, step,
 };
 use oxiflipper_protocol::oxi::{ProblemCode, Request};
 use oxiflipper_ui::{Around, At, Both, Change, Language, Shown, Step, words::common};
@@ -15,7 +14,7 @@ use crate::{
     button::Kind,
     keys::{Keys, Learned, Mark, Names},
     part::Scenes,
-    screen::{Asked, Goal, LIBRARIES, Screen, Source},
+    screen::{Asked, Goal, LIBRARIES, Models, Screen, Source, TriedRow},
     show::{Give, See, list, message, reader},
     words,
     work::{How, What, Work},
@@ -47,7 +46,8 @@ impl Scenes for Universal {
                     return Err(ProblemCode::Invalid);
                 }
                 area.keys = Keys::Library(names);
-                area.is_asked(asked.path, Screen::Trying { at: 0, from, sent: from - 1, to, model: Line::default() })
+                let models = Models::default();
+                area.is_asked(asked.path, Screen::Trying { at: 0, from, sent: from - 1, to, models })
             }
             _ => Err(ProblemCode::Unsupported),
         }
@@ -72,32 +72,31 @@ impl Scenes for Universal {
                         return show(area.favorite(sight));
                     }
                     let name = area.keys.say(at, reader(sight));
-                    let count = Text::<12>::from_format(format_args!("{}", area.signals(at)));
-                    let test = Action::press(sight.say(words::TEST)).sends();
-                    show(Row::new(Name(name.as_str()), test).detail(Detail::Text(count.as_str().into())));
+                    show(Row::new(Name(name.as_str()), Action::press(sight.say(words::TEST)).sends()));
                 };
                 let title = area.title(sight.language());
                 let list = list(area.keys.count() + 1, *selected, &row);
                 to.view("universal.keys", &View::new(Name(title.as_str()), Content::Menu(list)));
             }
-            Screen::Trying { at, sent, model, .. } => {
+            Screen::Trying { at, sent, models, .. } => {
                 let (total, sent) = (area.signals(*at), *sent);
-                let heading = area.keys.say(*at, reader(sight));
-                let of = sight.say(Both("of", "de"));
-                let (body, progress) = match total {
-                    0 => (Line::from_format(format_args!("{sent}")), Progress::Unknown),
-                    _ => {
-                        let done = (sent.min(total) * 100 / total) as u8;
-                        (Line::from_format(format_args!("{sent} {of} {total}")), Progress::Known(done))
-                    }
+                let progress = match total {
+                    0 => Progress::Unknown,
+                    _ => Progress::Known((sent.min(total) * 100 / total) as u8),
                 };
-                let body = match model.as_str() {
+                // The person has the Flipper in the hand, and looks at the device.
+                let is_tv = area.library().is_some_and(|library| library.kind == Kind::Tv);
+                let heading = if is_tv { words::POINT_AT_TV } else { words::POINT_AT_IT };
+                let name = area.keys.say(*at, reader(sight));
+                let body =
+                    Line::from_format(format_args!("{}, {}", name.as_str(), of_all(sent, total, sight).as_str()));
+                let body = match models.now() {
                     "" => body,
                     model => Line::from_format(format_args!("{}\n{}", body.as_str(), brief(model).as_str())),
                 };
                 let message = Message {
                     picture: Picture::Emitting(area.library().map_or(Icon::Remote, |library| library.icon)),
-                    heading: heading.as_str(),
+                    heading: sight.say(heading),
                     body: body.as_str(),
                     progress: Some(progress),
                 };
@@ -113,31 +112,44 @@ impl Scenes for Universal {
                 let action = Some(Action::press(sight.say(words::LEARN)));
                 to.view("trying.none", &View { action, ..View::new(Name(title.as_str()), content) });
             }
-            Screen::Tried { at, number, is_sending } => {
-                let (title, name) = (area.title(sight.language()), area.keys.say(*at, reader(sight)));
-                let title = Line::from_format(format_args!("{} {} {number}", title.as_str(), name.as_str()));
-                let shows = |words| Some(Side::shows(sight.say(words)));
-                let pad = Pad {
-                    vertical: Axis::Pair(shows(words::NEW_REMOTE), Some(Side::once(sight.say(words::GO_ON)))),
-                    horizontal: Axis::Pair(shows(words::PREVIOUS), shows(words::NEXT)),
-                    center: Action::at_once(sight.say(common::SEND)).sends(),
-                    pressed: is_sending.then_some(Key::Ok),
+            Screen::Tried { at, number, selected, models, .. } => {
+                let of_all = of_all(*number, area.signals(*at), sight);
+                let model = models.of(*number);
+                let row = |at: usize, show: Give<'_>| {
+                    show(match TriedRow::ALL.get(at) {
+                        Some(TriedRow::Test) => Row::of(Action::at_once(sight.say(words::TEST)).sends()),
+                        Some(TriedRow::Save) => Row::of(Action::press(sight.say(words::SAVE))),
+                        Some(TriedRow::GoOn) => Row::of(Action::press(sight.say(words::NO_GO_ON)).sends()),
+                        Some(TriedRow::Signal) => {
+                            Row::new(sight.say(words::SIGNAL), Action::press(sight.say(common::CHANGE)))
+                                .detail(Detail::Choice(of_all.as_str().into()))
+                        }
+                        None => Row::fact(Name(model), ""),
+                    });
                 };
-                to.view("tried", &View::new(Name(title.as_str()), Content::Pad(pad)));
+                // What is sent from here is this one, and the key that went down for it sends no other.
+                let title = words::with(words::WAS_IT, number, sight.language());
+                let list = list(area.tried_rows(), *selected, &row);
+                to.view("tried", &View::new(Name(title.as_str()), Content::Menu(list)));
             }
             _ => area.see_any(to, sight),
         }
     }
 
     fn arrow(area: &mut Infrared, touch: Touch, _: &mut Around<'_, '_, Options>) -> Step {
-        let count = area.keys.count();
+        let (count, tried) = (area.keys.count(), area.tried_rows());
         match &mut area.screen {
             Screen::Universal { selected } => *selected = leap(*selected, LIBRARIES.len() + 1, touch),
             Screen::Library { selected } => *selected = leap(*selected, count + 1, touch),
-            Screen::Tried { at, number, .. } => {
-                let (at, number) = (*at, *number);
-                return area.touch_tried(at, number, touch);
-            }
+            Screen::Tried { selected, is_sending, .. } => match (TriedRow::ALL.get(*selected), touch) {
+                (
+                    Some(TriedRow::Signal),
+                    Touch::Press(key @ (Key::Left | Key::Right)) | Touch::Repeat(key @ (Key::Left | Key::Right)),
+                ) => {
+                    area.take_beside(key);
+                }
+                _ => (*selected, *is_sending) = (step(*selected, tried, touch), false),
+            },
             _ => return area.arrow_any(touch),
         }
         Change::Moved.into()
@@ -158,21 +170,32 @@ impl Scenes for Universal {
             },
             Screen::Library { selected } if *selected < area.keys.count() => {
                 let at = *selected;
-                area.opened(Screen::Trying { at, from: 1, sent: 0, to: None, model: Line::default() })
+                area.opened(Screen::Trying { at, from: 1, sent: 0, to: None, models: Models::default() })
             }
             Screen::Library { .. } => area.turn_favorite(around),
-            Screen::Trying { at, from, sent, .. } => {
+            Screen::Trying { at, from, sent, models, .. } => {
                 // It takes a person a moment to press the key, and one more went out by then.
-                let (at, number) = (*at, sent.saturating_sub(1).max(*from));
-                area.opened(Screen::Tried { at, number, is_sending: false })
+                let tried = Infrared::tried(*at, sent.saturating_sub(1).max(*from), models.until(*sent));
+                area.opened(tried)
             }
             Screen::NoneWorked { .. } => {
                 let kind = area.library().map_or(Kind::Any, |library| library.kind);
                 area.learn(Learned::new(kind));
                 area.opened(if kind == Kind::Air { Screen::SetIt } else { Infrared::listen(0) })
             }
-            Screen::Tried { is_sending, .. } => {
-                *is_sending = true;
+            Screen::Tried { at, number, selected, is_sending, .. } => {
+                let (at, number) = (*at, *number);
+                match TriedRow::ALL.get(*selected) {
+                    Some(TriedRow::Test) => *is_sending = true,
+                    Some(TriedRow::Save) => return area.opened(Infrared::names(Source::Library { at, number })),
+                    Some(TriedRow::GoOn) if number < area.most_signals(at) => {
+                        let models = Models::default();
+                        return area.opened(Screen::Trying { at, from: number + 1, sent: number, to: None, models });
+                    }
+                    Some(TriedRow::GoOn) => return area.opened(Screen::NoneWorked { at }),
+                    Some(TriedRow::Signal) => area.take_beside(Key::Right),
+                    None => return Change::Stay.into(),
+                }
                 Change::Moved.into()
             }
             _ => area.ok_any(),
@@ -190,7 +213,7 @@ impl Scenes for Universal {
                 to: *to,
                 from: area.through,
             }),
-            Screen::Tried { at, number, is_sending: true } => {
+            Screen::Tried { at, number, is_sending: true, .. } => {
                 let what = What::Numbered { path: path(), name: area.keys.name(*at), number: *number };
                 Some(area.sends(what, How::Held))
             }
@@ -209,8 +232,8 @@ impl Scenes for Universal {
                     names.push(name.as_str(), Mark::Group(count));
                 }
             }
-            (Found::Model(name), Screen::Trying { model, .. }, _) => {
-                *model = name;
+            (Found::Model(name), Screen::Trying { sent, models, .. }, _) => {
+                models.change(name, *sent + 1);
                 return Change::Progress.into();
             }
             (found, ..) => return area.finds_any(found),
@@ -220,28 +243,38 @@ impl Scenes for Universal {
 }
 
 impl Infrared {
-    fn touch_tried(&mut self, at: usize, number: u32, touch: Touch) -> Step {
-        let (Touch::Press(key) | Touch::Repeat(key @ (Key::Left | Key::Right))) = touch else {
-            return Change::Stay.into();
-        };
-        let most = match self.signals(at) {
+    /// Nobody counted them for a program.
+    fn most_signals(&self, at: usize) -> u32 {
+        match self.signals(at) {
             0 => u32::MAX,
             count => count,
-        };
-        match key {
-            Key::Left | Key::Right => {
-                let step = if key == Key::Left { number.saturating_sub(1) } else { number + 1 };
-                let number = step.clamp(1, most);
-                self.screen = Screen::Tried { at, number, is_sending: false };
-                Change::Moved.into()
-            }
-            Key::Up => self.opened(Self::names(Source::Library { at, number })),
-            Key::Down if number < most => {
-                self.opened(Screen::Trying { at, from: number + 1, sent: number, to: None, model: Line::default() })
-            }
-            Key::Down => self.opened(Screen::NoneWorked { at }),
-            Key::Ok | Key::Back => Change::Stay.into(),
         }
+    }
+
+    /// The signal before the one that may have worked, or the one after it.
+    fn take_beside(&mut self, key: Key) {
+        let Screen::Tried { at, number, .. } = self.screen else { return };
+        let beside = if key == Key::Left { number - 1 } else { number + 1 };
+        let beside = beside.clamp(1, self.most_signals(at));
+        if let Screen::Tried { number, .. } = &mut self.screen {
+            *number = beside;
+        }
+    }
+
+    /// Of what the device is has a row of its own, when that is known.
+    fn tried_rows(&self) -> usize {
+        match &self.screen {
+            Screen::Tried { number, models, .. } => TriedRow::ALL.len() + usize::from(!models.of(*number).is_empty()),
+            _ => 0,
+        }
+    }
+}
+
+/// "86 of 324", or only the number when nobody counted them.
+fn of_all(number: u32, total: u32, sight: &See<'_>) -> Line {
+    match total {
+        0 => Line::from_format(format_args!("{number}")),
+        _ => Line::from_format(format_args!("{number} {} {total}", sight.say(Both("of", "de")))),
     }
 }
 
