@@ -52,7 +52,7 @@ impl<'a> Line<'a> {
 }
 
 fn is_inside(name: &str) -> bool {
-    !name.contains('\\') && name.split('/').all(|part| !matches!(part, "" | "." | ".."))
+    name.bytes().all(|letter| letter != b'\\') && name.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
 fn bytes(text: &str) -> Result<[u8; 16], Damaged> {

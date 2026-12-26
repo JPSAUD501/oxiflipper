@@ -2,9 +2,8 @@
 
 use core::{ops::ControlFlow, pin::pin, str};
 
-use oxiflipper_files::{Data, Line, Writer, header};
 use oxiflipper_rescue::{
-    DESCRIPTION, Flash, Journal, PACKAGES, POINTER, Page, Path, Program, SPARE, State, finish, on_card,
+    DESCRIPTION, Digits, Flash, Journal, PACKAGES, POINTER, Page, Path, Program, SPARE, State, Text, finish, on_card,
 };
 use oxiflipper_storage::{Blocks, Error, Place, Storage};
 
@@ -61,7 +60,7 @@ pub fn run<B: Blocks, F: Flash>(
     // The update does not fail because nobody can be told how it went.
     let (name, folder) =
         package.as_ref().map_or(("", ""), |checked: &Checked| (&*checked.package.info, &*checked.folder));
-    _ = remember(files, name, folder, &end, thrown, work.desk().input);
+    _ = remember(files, name, folder, &end, thrown);
     _ = finish(files.unmount());
     end
 }
@@ -270,13 +269,13 @@ fn store<B: Blocks>(files: &mut Storage<B>, path: &str, bytes: &[u8]) -> Result<
     finish(files.replace(&new, path)).map_err(Reason::writing)
 }
 
+#[inline(never)]
 fn remember<B: Blocks>(
     files: &mut Storage<B>,
     name: &str,
     folder: &str,
     end: &Result<End, Problem>,
     thrown: u32,
-    text: &mut [u8],
 ) -> Result<(), Reason> {
     let (result, problem) = match end {
         Ok(End::Ours(None)) => ("done", None),
@@ -285,29 +284,21 @@ fn remember<B: Blocks>(
         Err(problem) => ("failed", Some(problem)),
     };
     let (step, percent) = problem.map_or((0, 0), Problem::code);
-    let [kind, version] = header("Oxiflipper last update", 1);
-    let lines = [
-        kind,
-        version,
-        Line::Field("Package", Data::Text(name)),
-        Line::Field("Folder", Data::Text(folder)),
-        Line::Field("Result", Data::Text(result)),
-        Line::Field("Step", Data::Text(problem.map_or("", |problem| problem.step.name()))),
-        Line::Field("Reason", Data::Text(problem.map_or("", |problem| problem.reason.name()))),
-        Line::Field("File", Data::Text(problem.and_then(|problem| problem.part).map_or("", Part::name))),
-        Line::Field("Stage", Data::Number(step.into())),
-        Line::Field("Percent", Data::Number(percent.into())),
+    let mut text = Text::<1024>::EMPTY;
+    let mut write = || {
+        text.field("Filetype", &["Oxiflipper last update"])?;
+        text.field("Version", &["1"])?;
+        text.field("Package", &[name])?;
+        text.field("Folder", &[folder])?;
+        text.field("Result", &[result])?;
+        text.field("Step", &[problem.map_or("", |problem| problem.step.name())])?;
+        text.field("Reason", &[problem.map_or("", |problem| problem.reason.name())])?;
+        text.field("File", &[problem.and_then(|problem| problem.part).map_or("", Part::name)])?;
+        text.field("Stage", &[&Digits::of(step.into())])?;
+        text.field("Percent", &[&Digits::of(percent.into())])?;
         // How many files that the person had changed are in the trash now.
-        Line::Field("In the trash", Data::Number(thrown)),
-    ];
-    let mut writer = Writer::new(lines);
-    let mut length = 0;
-    loop {
-        let count = writer.fill(&mut text[length..]);
-        if count == 0 {
-            break;
-        }
-        length += count;
-    }
-    store(files, LAST, &text[..length])
+        text.field("In the trash", &[&Digits::of(thrown)])
+    };
+    write().ok_or(Reason::CardWrite)?;
+    store(files, LAST, text.as_bytes())
 }

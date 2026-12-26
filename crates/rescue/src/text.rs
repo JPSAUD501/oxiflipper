@@ -21,17 +21,50 @@ impl<const ROOM: usize> Text<ROOM> {
         Some(text)
     }
 
-    fn push(&mut self, part: &str) -> Option<()> {
+    /// A line as the files of a Flipper have it. The end of a line inside of the value becomes a space, so that no name
+    /// can write a line of its own.
+    pub fn field(&mut self, key: &str, value: &[&str]) -> Option<()> {
+        self.push(key)?;
+        self.push(": ")?;
+        for part in value {
+            for (at, line) in part.split(['\n', '\r']).enumerate() {
+                self.push(if at > 0 { " " } else { "" })?;
+                self.push(line)?;
+            }
+        }
+        self.push("\n")
+    }
+
+    pub fn push(&mut self, part: &str) -> Option<()> {
         self.bytes.get_mut(self.length..self.length + part.len())?.copy_from_slice(part.as_bytes());
         self.length += part.len();
         Some(())
     }
 }
 
-/// What does not fit is an error, and nothing of it is there.
-impl<const ROOM: usize> fmt::Write for Text<ROOM> {
-    fn write_str(&mut self, part: &str) -> fmt::Result {
-        self.push(part).ok_or(fmt::Error)
+/// A number in digits. What the language has for that would take more than a kilobyte of the updater.
+#[derive(Clone, Copy)]
+pub struct Digits([u8; 10], usize);
+
+impl Digits {
+    pub const fn of(mut number: u32) -> Self {
+        let (mut digits, mut start) = ([b'0'; 10], 10);
+        loop {
+            start -= 1;
+            digits[start] = b'0' + (number % 10) as u8;
+            number /= 10;
+            if number == 0 {
+                return Self(digits, start);
+            }
+        }
+    }
+}
+
+impl Deref for Digits {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        str::from_utf8(&self.0[self.1..]).unwrap_or_default()
     }
 }
 

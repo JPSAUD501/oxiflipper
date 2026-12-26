@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{fmt::Write, ops::ControlFlow};
+use core::ops::ControlFlow;
 
-use oxiflipper_rescue::{Path, Text};
+use oxiflipper_rescue::{Digits, Path, Text};
 use oxiflipper_storage::{Error, Info, Place, Stamp};
 
 use crate::{Files, Reason, files::make_folder, settings::append};
@@ -38,29 +38,36 @@ impl<'a> Trash<'a> {
 
         // The record goes first. One whose thing never came is swept away by whoever empties the trash.
         let (folder, own) = name.rsplit_once('/').unwrap_or(("", name));
-        let mut record = Text::<512>::EMPTY;
-        let mut write = || {
-            let between = if folder.is_empty() { "" } else { "/" };
-            write!(record, "Filetype: Oxiflipper trash\nVersion: 1\nName: {own}\nWas in: /ext{between}{folder}\n")?;
-            if let Some(Stamp { year, month, day, hour, minute, second }) = self.when {
-                writeln!(record, "Deleted: {year} {month} {day} {hour} {minute} {second}")?;
-            }
-            let by = if self.who.is_some() { "program" } else { "person" };
-            write!(record, "By: {by}\nWho: {}\nParts: \n", self.who.unwrap_or_default())
-        };
-        write().map_err(|_| Reason::CardWrite)?;
-        let mut path = Path::EMPTY;
-        write!(path, "{FOLDER}/{id}-{bytes}.txt").map_err(|_| Reason::CardWrite)?;
+        let record = self.record(folder, own).ok_or(Reason::CardWrite)?;
+        let (id_digits, bytes) = (Digits::of(id), Digits::of(bytes.try_into().unwrap_or(u32::MAX)));
+        let path = Path::of(&[FOLDER, "/", &id_digits, "-", &bytes, ".txt"]).ok_or(Reason::CardWrite)?;
         let mut file = files.create(&path).await.map_err(Reason::writing)?;
         append(files, &mut file, &mut 0, record.as_bytes()).await?;
 
-        path = Path::EMPTY;
-        write!(path, "{FOLDER}/{id}").map_err(|_| Reason::CardWrite)?;
+        let path = Path::of(&[FOLDER, "/", &id_digits]).ok_or(Reason::CardWrite)?;
         make_folder(files, &path).await?;
-        write!(path, "/{own}").map_err(|_| Reason::CardWrite)?;
+        let path = Path::of(&[&path, "/", own]).ok_or(Reason::CardWrite)?;
         files.rename(name, &path).await.map_err(Reason::writing)?;
         self.last = Some(id);
         Ok(())
+    }
+
+    fn record(&self, folder: &str, name: &str) -> Option<Text<512>> {
+        let mut record = Text::EMPTY;
+        record.field("Filetype", &["Oxiflipper trash"])?;
+        record.field("Version", &["1"])?;
+        record.field("Name", &[name])?;
+        record.field("Was in", &["/ext", if folder.is_empty() { "" } else { "/" }, folder])?;
+        if let Some(Stamp { year, month, day, hour, minute, second }) = self.when {
+            let [month, day, hour, minute, second] =
+                [month, day, hour, minute, second].map(|part| Digits::of(part.into()));
+            let year = Digits::of(year.into());
+            record.field("Deleted", &[&year, " ", &month, " ", &day, " ", &hour, " ", &minute, " ", &second])?;
+        }
+        record.field("By", &[if self.who.is_some() { "program" } else { "person" }])?;
+        record.field("Who", &[self.who.unwrap_or_default()])?;
+        record.field("Parts", &[])?;
+        Some(record)
     }
 }
 
