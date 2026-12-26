@@ -13,7 +13,7 @@ use oxiflipper_kit::{
 
 use crate::{
     Request,
-    computer::Far,
+    computer::{Computer, Far},
     inside::{Shared, ask},
     wire::{Bad, Crosses, Reader, Writer, crosses_as},
 };
@@ -90,6 +90,13 @@ crosses_as!(News<'a> {
     37 => Waiting,
 }, _ => refused);
 
+/// The one news that takes no right. It is here again, so an app without any only reads this one.
+pub(crate) enum Letter {
+    Typed(char),
+}
+
+crosses_as!(Letter { 31 => Typed(letter) });
+
 impl<const N: usize> Crosses<'_> for Name<N> {
     fn write(&self, to: &mut Writer<'_>) {
         to.put(self.as_str());
@@ -103,20 +110,24 @@ impl<const N: usize> Crosses<'_> for Name<N> {
     }
 }
 
-/// Does what an app asked about any part of the hardware, and writes the answer. It gives back what is about something else.
+/// Reads what an app asked for. When it is about any part of the hardware this does it, and writes the answer. It gives back
+/// what is about something else.
 pub fn serve<'a>(
-    request: Request<'a>,
+    request: &'a [u8],
     hardware: &mut dyn Hardware,
     to: &mut Writer<'_>,
 ) -> Result<Option<Request<'a>>, Bad> {
-    match request {
-        Request::Stop(part) => {
-            hardware.stop(part);
-            put_done(to, Ok(()));
-        }
-        Request::Computer(request) => request.serve(hardware, to)?,
-        _ => return Ok(Some(request)),
+    let mut from = Reader::new(request);
+    let request = from.take()?;
+    if let Request::Computer = request {
+        let request: Computer<'_> = from.take()?;
+        from.finish()?;
+        return request.serve(hardware, to).map(|()| None);
     }
+    from.finish()?;
+    let Request::Stop(part) = request else { return Ok(Some(request)) };
+    hardware.stop(part);
+    put_done(to, Ok(()));
     Ok(None)
 }
 
@@ -142,6 +153,9 @@ impl<'a, 'f, A> Parts<'a, 'f, A> {
 
 impl<A: App> Parts<'_, '_, A> {
     const HAS_ANY: bool = A::RIGHTS.bits() & !Rights::NONE.with(Right::AllFiles).with(Right::Write).bits() != 0;
+
+    /// Whether anything comes of what it may use. Without that it only hears a [`Letter`].
+    pub const HEARS: bool = Self::HAS_ANY || A::IS_LED;
 
     const fn has(part: Part) -> bool {
         A::RIGHTS.and(part.rights()).bits() != 0

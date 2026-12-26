@@ -13,11 +13,11 @@ use oxiflipper_kit::{
 use crate::{
     Request,
     hardware::put_done,
-    inside::{Shared, ask},
+    inside::{Shared, ask_with},
     wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole},
 };
 
-/// What an app wants from a computer, for a [`Request`]. The answer to each says first whether it was refused.
+/// What an app wants from a computer, after a [`Request::Computer`]. The answer to each says first whether it was refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Computer<'a> {
     /// These are the calls of [`Usb`].
@@ -356,7 +356,8 @@ impl Far<'_, '_> {
     ) -> Result<T, Refusal> {
         let mut firmware = self.0.try_borrow_mut().map_err(|_| Refusal::NotPossible)?;
         // It is refused here when it is longer than it may be.
-        let mut answer = ask(&mut **firmware, Request::Computer(request)).map_err(|_| Refusal::NotPossible)?;
+        let mut answer =
+            ask_with(&mut **firmware, Request::Computer, |to| to.put(request)).map_err(|_| Refusal::NotPossible)?;
         match answer.take() {
             Ok(None) => take(&mut answer).map_err(|Bad| Refusal::Damaged),
             Ok(Some(refusal)) => Err(refusal),

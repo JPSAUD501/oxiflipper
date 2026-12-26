@@ -648,19 +648,27 @@ fn an_app_hears_what_came_of_the_hardware_and_asks_it_for_more() {
             then(desk, length)
         })
     };
+    let wants = |what: Computer<'static>| -> Step {
+        let write = move |to: &mut Writer<'_>| {
+            to.put(Request::Computer);
+            to.put(what);
+        };
+        Box::new(move |desk, _| left(Call::Ask, self::write(desk, write)))
+    };
     let steps = vec![
-        Box::new(|desk: &mut [u8], length| {
-            let called: Called<'_> = Reader::new(&desk[..length]).take().expect("it is called");
-            assert_eq!(called.event, Event::News(News::Command("to 5")));
-            asks(Request::Computer(Computer::Print("5")))(desk, length)
+        Box::new(move |desk: &mut [u8], length| {
+            let mut from = Reader::new(&desk[..length]);
+            let called: Called<'_> = from.take().expect("it is called");
+            assert_eq!((called.event, from.take()), (Event::News, Ok(News::Command("to 5"))));
+            wants(Computer::Print("5"))(desk, length)
         }) as Step,
         is_refused(asks(Request::Stop(Part::Terminal))),
         hears("stop", Ok(()), says(Did::Progress, None)),
-        asks(Request::Computer(Computer::Be(Role::Crossed(&[4, 1])))),
+        wants(Computer::Be(Role::Crossed(&[4, 1]))),
     ];
     let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen).with_hardware(NoHardware);
     let told = room.run(async {
-        let command = guest.tell(Event::News(News::Command("to 5")), NOW, |did| did == Did::Progress).await;
+        let command = guest.news(News::Command("to 5"), NOW, |did| did == Did::Progress).await;
         (command, guest.tell(Event::Wake, NOW, |_| ()).await)
     });
     assert_eq!(told, (Ok(true), Err(End::Nonsense)));

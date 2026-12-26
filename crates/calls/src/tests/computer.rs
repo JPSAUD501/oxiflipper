@@ -107,7 +107,7 @@ fn each_call(each: &mut dyn FnMut(Computer<'_>)) {
 
 fn calls() -> Vec<Vec<u8>> {
     let mut all = Vec::from([as_bytes(Request::Stop(Part::Terminal))]);
-    each_call(&mut |call| all.push(as_bytes(Request::Computer(call))));
+    each_call(&mut |call| all.push([as_bytes(Request::Computer), as_bytes(call)].concat()));
     all
 }
 
@@ -144,8 +144,6 @@ fn no_bytes_of_an_app_stop_what_has_the_cable() {
             }
         }
         message.truncate(if cut % 4 == 0 { cut } else { REQUEST });
-        if let Ok(request) = Reader::new(&message).take::<Request<'_>>() {
-            let _ = serve(request, &mut NoHardware, &mut Writer::new(&mut [0; REQUEST]));
-        }
+        let _ = serve(&message, &mut NoHardware, &mut Writer::new(&mut [0; REQUEST]));
     });
 }

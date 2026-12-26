@@ -519,7 +519,10 @@ impl Bench {
     }
 
     fn parts(&self, which: impl Fn(&Use) -> bool) -> Vec<Part> {
-        self.uses.iter().filter(|(_, with)| which(with)).map(|(part, _)| *part).collect()
+        let mut parts: Vec<_> = self.uses.iter().filter(|(_, with)| which(with)).map(|(part, _)| *part).collect();
+        // A test runs the same way each time.
+        parts.sort_by_key(|part| *part as u8);
+        parts
     }
 
     fn log(&mut self, now: u32, act: Act) {

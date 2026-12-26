@@ -3,8 +3,8 @@
 //! An app behind the wall, for whoever takes an app: all that it hears and says crosses as bytes.
 
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
-    Wish, Writer, put_entry, put_reply, read_samples, read_strokes, serve, show,
+    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Request, Said, Tune, Wish,
+    Writer, put_entry, put_reply, read_samples, read_strokes, serve, show,
 };
 use oxiflipper_design::{Drawing, Line, Scroll, Touch, View};
 use oxiflipper_kit::{
@@ -45,8 +45,7 @@ impl Firmware for Outside<'_> {
         let request = self.desk[..length].to_vec();
         let mut answer = [0; REQUEST];
         let to = &mut Writer::new(&mut answer);
-        let request = Reader::new(&request).take().expect("a request");
-        let Some(request) = serve(request, self.hardware, to).expect("it makes sense") else {
+        let Some(request) = serve(&request, self.hardware, to).expect("it makes sense") else {
             let length = to.length();
             self.desk[..length].copy_from_slice(&answer[..length]);
             return length;
@@ -120,7 +119,7 @@ impl Firmware for Outside<'_> {
                 to.put(given.ok().map(|()| &bytes[..]));
             }
             Request::Tell(deed) => put_done(to, || self.device.did(deed)),
-            Request::Stop(_) | Request::Computer(_) => unreachable!("the hardware took it"),
+            Request::Stop(_) | Request::Computer => unreachable!("the hardware took it"),
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
@@ -149,7 +148,7 @@ fn put_found<T: for<'a> Crosses<'a>>(to: &mut Writer<'_>, found: Result<T, Troub
 
 impl<A: App> Crossed<A> {
     /// Gives what the app hears on this desk, and says how long its answer is there.
-    fn send(&mut self, event: Event<'_>, with: &mut With<'_>, desk: &mut [u8; DESK]) -> usize {
+    fn send(&mut self, event: Event<'_>, news: Option<News<'_>>, with: &mut With<'_>, desk: &mut [u8; DESK]) -> usize {
         let called = Called {
             now: with.now,
             language: with.language,
@@ -163,6 +162,7 @@ impl<A: App> Crossed<A> {
         };
         let mut to = Writer::new(desk);
         to.put(called);
+        news.into_iter().for_each(|news| to.put(news));
         let length = to.finish().expect("an event is short");
         let With { files, sound, device, hardware, .. } = with;
         let mut outside =
@@ -171,8 +171,12 @@ impl<A: App> Crossed<A> {
     }
 
     fn call(&mut self, event: Event<'_>, with: &mut With<'_>) -> Option<Change> {
+        self.call_with(event, None, with)
+    }
+
+    fn call_with(&mut self, event: Event<'_>, news: Option<News<'_>>, with: &mut With<'_>) -> Option<Change> {
         let mut desk = [0; DESK];
-        self.length = self.send(event, with, &mut desk);
+        self.length = self.send(event, news, with, &mut desk);
         self.desk = desk;
         let said = Said::read(&self.desk[..self.length]).expect("it was just written");
         self.scroll = Scroll::default();
@@ -301,7 +305,7 @@ impl<A: App> App for Crossed<A> {
     fn samples(&mut self, into: &mut [i16], with: &mut With<'_>) -> usize {
         // What the app said last stays.
         let mut desk = [0; DESK];
-        let length = self.send(Event::Samples, with, &mut desk);
+        let length = self.send(Event::Samples, None, with, &mut desk);
         let mut samples = [0; SAMPLES];
         let count = read_samples(&desk[..length], &mut samples).expect("samples");
         into[..count].copy_from_slice(&samples[..count]);
@@ -310,7 +314,7 @@ impl<A: App> App for Crossed<A> {
 
     fn strokes(&mut self, from: u32, into: &mut [Stroke], with: &mut With<'_>) -> usize {
         let mut desk = [0; DESK];
-        let length = self.send(Event::Strokes { from, most: into.len() as u8 }, with, &mut desk);
+        let length = self.send(Event::Strokes { from, most: into.len() as u8 }, None, with, &mut desk);
         read_strokes(&desk[..length], into).expect("strokes").len()
     }
 
@@ -319,7 +323,7 @@ impl<A: App> App for Crossed<A> {
     }
 
     fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
-        self.call(Event::News(news), with).expect("only Back closes it")
+        self.call_with(Event::News, Some(news), with).expect("only Back closes it")
     }
 
     fn pause(&mut self, with: &mut With<'_>) {

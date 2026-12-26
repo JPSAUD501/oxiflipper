@@ -63,6 +63,8 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 **A message has a form of its own,** and not that of a Rust type, because two builds do not agree on how a type lies in memory. A value that has no meaning, a text that is not UTF-8, a count that says more than is there, or a byte too many ends the app. What is right in form can still cost too much, so there are limits where a number says how much work it is. For `Reached` a test with random bytes found that an app could ask the firmware to turn two billion pages. A question for bytes or for a number has to have an answer that a person can give, because the keyboards count on it.
 
+**What only some apps need goes after a message, and not in it.** The code that reads or writes an enum has all of its cases, whether the app uses them or not. With the news of the hardware and the calls of the cable among them, a counter took 2.7 KB more and a game 6.5 KB. So `Event::News` and `Request::Computer` only say what comes next on the desk, and an app without a right for it has none of that code. A news that an app does not know, because the firmware is newer, is no news to it.
+
 **The version goes up with every change** of a message, and is in the package. A firmware runs what is as old as `OLDEST` or newer, and says of an app that came after it that it needs a newer Oxiflipper. A test in [`tests.rs`](../../crates/calls/src/tests.rs) has the bytes of version 1. When they change, that is a new version, and the old one still has to be read. That begins with the first release: until then nobody has an app, and all that is there is version 1.
 
 ## What an app may do

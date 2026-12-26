@@ -2,7 +2,6 @@
 
 use oxiflipper_kit::{Deed, Entry, Glow, Over, Part, Rgb, Trouble};
 
-use crate::computer::Computer;
 use crate::device::Beats;
 use crate::sound::Tune;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
@@ -91,7 +90,9 @@ pub enum Request<'a> {
     /// The app does nothing any more with this part of the hardware. This one and those after it are the calls of
     /// [`Hardware`](oxiflipper_kit::Hardware), which [`serve`](crate::serve) does.
     Stop(Part),
-    Computer(Computer<'a>),
+    /// A [`Computer`](crate::Computer) goes after it. It is not in here, so an app that wants nothing from a computer has
+    /// nothing in it that writes one.
+    Computer,
 }
 
 /// How the answer to each of them starts.
@@ -121,7 +122,7 @@ crosses_as!(Request<'a> {
     20 => Tell(deed),
     21 => Make { name, size },
     22 => Stop(part),
-    23 => Computer(request),
+    23 => Computer,
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

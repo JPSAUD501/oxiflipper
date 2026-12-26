@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Reached, Touch, Turn};
-use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, News, Order, Typed, Units};
+use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Typed, Units};
 
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
 /// How long the name of a device can be. All of ours are shorter.
 pub const LONGEST_NAME: usize = 32;
 
-/// How much comes at once with a [`News`], such as what a computer sent. The app has a place of its own for it while it
-/// works with it.
+/// How much comes at once with a [`News`](oxiflipper_kit::News), such as what a computer sent. The app has a place of its
+/// own for it while it works with it.
 pub const LONGEST_NEWS: usize = 1024;
 /// With all that is around it.
 pub(crate) const NEWS: usize = LONGEST_NEWS + 128;
@@ -32,7 +32,7 @@ pub struct Called<'a> {
 }
 
 /// Each is a method of [`App`](oxiflipper_kit::App).
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Event<'a> {
     /// The first one, and only once. `random` is where its [`Random`](oxiflipper_kit::Random) starts.
     Open {
@@ -62,8 +62,9 @@ pub enum Event<'a> {
         from: u32,
         most: u8,
     },
-    /// What came of the hardware, with at most [`LONGEST_NEWS`] bytes or letters.
-    News(News<'a>),
+    /// Something came of the hardware. The [`News`](oxiflipper_kit::News) goes after the [`Called`], with at most
+    /// [`LONGEST_NEWS`] bytes or letters. It is not in here, so an app that hears none has nothing in it that reads them.
+    News,
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -98,7 +99,7 @@ crosses_as!(Event<'a> {
     8 => ClockSet,
     9 => Samples,
     10 => Strokes { from, most },
-    11 => News(news),
+    11 => News,
 });
 
 crosses_as!(Answer<'a> {
