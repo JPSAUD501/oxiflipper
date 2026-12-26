@@ -14,8 +14,7 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Change, Data, Place, Update};
 use oxiflipper_ports::{Blanking, Clock, Coil, Files, Heard, Random, Reading, Stop};
 use oxiflipper_rfid::{
-    Card, Demodulation, Progress, Reader, Writing,
-    em4305,
+    Card, Demodulation, Progress, Reader, Writing, em4305,
     t5577::{self, Open, Password},
 };
 use oxiflipper_signal::Pulse;
@@ -189,9 +188,7 @@ async fn write_and_read(
             continue;
         };
         let settled = clock.now().saturating_sub(start) >= u64::from(Reader::SETTLE);
-        if settled
-            && let Some(card) = feed(buffer.get(..count).unwrap_or_default(), &mut reader)
-        {
+        if settled && let Some(card) = feed(buffer.get(..count).unwrap_or_default(), &mut reader) {
             return Ok(Some(card));
         }
     }

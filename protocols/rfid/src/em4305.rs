@@ -280,9 +280,9 @@ fn place(at: u8) -> u64 {
 fn data(word: u32) -> u64 {
     let bytes = word.to_le_bytes();
     let columns = bytes.into_iter().fold(0, |columns, byte| columns ^ byte);
-    let rows = bytes.into_iter().fold(0, |bits, byte| {
-        bits << 9 | u64::from(byte.reverse_bits()) << 1 | even_parity(byte.into())
-    });
+    let rows = bytes
+        .into_iter()
+        .fold(0, |bits, byte| bits << 9 | u64::from(byte.reverse_bits()) << 1 | even_parity(byte.into()));
     rows << 9 | u64::from(columns.reverse_bits()) << 1
 }
 

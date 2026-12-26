@@ -100,11 +100,7 @@ impl Bits {
 
     /// Takes a pulse, and gives what `find` finds in the bits until now. Where nobody knows which level is a one, or how
     /// long a bit is, they are given in each way that they may be.
-    pub fn feed<Found>(
-        &mut self,
-        pulse: Pulse,
-        find: impl Fn(&Register<[u32]>) -> Option<Found>,
-    ) -> Option<Found> {
+    pub fn feed<Found>(&mut self, pulse: Pulse, find: impl Fn(&Register<[u32]>) -> Option<Found>) -> Option<Found> {
         // Waves are as short as noise.
         if let Heard::Waves(waves) = &mut self.line {
             waves.feed(pulse);

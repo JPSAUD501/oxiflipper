@@ -145,7 +145,11 @@ fn the_device_is_a_card_at_the_pace_of_the_reader() {
 
 /// A blank of one of the two pretend chips, written as the card and then read back from the chip itself (not from pulses
 /// a test feeds). It proves the chip follows the gaps and sends what it was made into.
-fn written_and_read(blank: impl Into<oxiflipper_pretend::Chip>, demod: Demodulation, write_gaps: Vec<Pulse>) -> Option<Card> {
+fn written_and_read(
+    blank: impl Into<oxiflipper_pretend::Chip>,
+    demod: Demodulation,
+    write_gaps: Vec<Pulse>,
+) -> Option<Card> {
     let device = Device::new();
     device.coil.hold(blank);
     let found = Rc::new(Cell::new(None));

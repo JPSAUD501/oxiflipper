@@ -344,10 +344,12 @@ impl Em4305 {
             [false, true, false] => {
                 let (at, data) = (Self::place(&bits[5..12]), Self::data(&bits[12..]));
                 let may = has_login(Self::LOCKS_WRITING);
-                at.zip(data).filter(|(at, _)| may && *at != 1 && *at < 14 && !self.is_protected(*at)).map(|(at, data)| {
-                    self.words[at] = data;
-                    Vec::new()
-                })
+                at.zip(data).filter(|(at, _)| may && *at != 1 && *at < 14 && !self.is_protected(*at)).map(
+                    |(at, data)| {
+                        self.words[at] = data;
+                        Vec::new()
+                    },
+                )
             }
             _ => {
                 let may = has_login(Self::LOCKS_READING);
