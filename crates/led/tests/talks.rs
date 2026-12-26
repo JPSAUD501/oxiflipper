@@ -339,6 +339,8 @@ fn a_phone_uses_a_remote_by_the_names_and_the_places_of_its_buttons() {
     assert_eq!(flipper.say(phone, status()), ["locked"]);
     assert_eq!(flipper.say(phone, start("Sub-GHz")), ["ERROR_APP_SYSTEM_LOCKED"], "one at a time");
     assert_eq!(flipper.say(phone, press("Power", 0)), [REFUSED], "there is no file yet");
+    assert_eq!(flipper.say(phone, load("/ext/infrared/None.ir")), [REFUSED]);
+    assert_eq!(flipper.say(phone, error()), ["1 Failed to load the file"]);
     assert_eq!(flipper.say(phone, load(TV)), [OK]);
     assert_eq!(flipper.shell.look(0).name(), "infrared.remote.keys");
     assert!(flipper.acted.is_empty(), "to open it sends nothing");
@@ -372,6 +374,41 @@ fn a_phone_uses_a_remote_by_the_names_and_the_places_of_its_buttons() {
     assert_eq!(flipper.shell.look(0).name(), "home.favorites");
     assert_eq!(flipper.say(phone, release()), [NOT_RUNNING]);
     assert_eq!(flipper.say(phone, status()), ["free"]);
+}
+
+/// Flipper's app for Android opens and closes the app for each button (**Read**). It goes on as soon as it has its
+/// answer, and does not try again when it hears that another app is open.
+#[test]
+fn a_phone_does_all_of_it_again_for_the_next_button() {
+    let (mut flipper, phone) = Flipper::with_phone();
+    flipper.takes = 100;
+    let mut at_once = |content, last: &str| {
+        let main = Main { command_id: 5, content: Some(content), ..Main::default() };
+        flipper.link.feed(phone, &main.encode_length_delimited_to_vec());
+        let mut heard = Vec::new();
+        for _ in 0..100 {
+            flipper.wait(10);
+            heard.extend(flipper.heard(phone));
+            if heard.last().is_some_and(|heard| heard == last) {
+                return heard;
+            }
+        }
+        panic!("it only heard {heard:?}")
+    };
+    for place in [0, 1, 0] {
+        assert_eq!(at_once(start("Infrared"), "started"), [OK, "started"]);
+        assert_eq!(at_once(load(TV), OK), [OK]);
+        assert_eq!(at_once(tap("", place), OK), [OK]);
+        assert_eq!(at_once(exit(), "closed"), [OK, "closed"]);
+    }
+    for _ in 0..2 {
+        assert_eq!(at_once(start("Sub-GHz"), "started"), [OK, "started"]);
+        assert_eq!(at_once(load(GATE), OK), [OK]);
+        assert_eq!(at_once(press("", 0), OK), [OK]);
+        assert_eq!(at_once(release(), OK), [OK]);
+        assert_eq!(at_once(exit(), "closed"), [OK, "closed"]);
+    }
+    assert_eq!(flipper.acted, ["Power Times(1)", "Mute Times(1)", "Power Times(1)", "Gate Held", "Gate Held"]);
 }
 
 #[test]
@@ -444,15 +481,22 @@ fn what_a_phone_holds_ends_with_the_connection_with_the_lock_and_with_back() {
         assert!(flipper.acts.is_some());
         (flipper, phone)
     };
-    let (mut flipper, phone) = hold();
-    flipper.link.close(phone);
-    flipper.run();
-    assert_eq!(flipper.acts, None, "at once, and not after a while");
-    flipper.wait(500);
-    assert_eq!(flipper.shell.look(0).name(), "home.favorites");
-    let phone = flipper.connect();
-    assert_eq!(flipper.say(phone, release()), [NOT_RUNNING]);
-    assert_eq!(flipper.say(phone, status()), ["free"]);
+    for (name, path) in [("Sub-GHz", GATE), ("Infrared", TV), ("iButton", DOOR)] {
+        let (mut flipper, phone) = Flipper::with_phone();
+        assert_eq!(flipper.say(phone, start(name)), [OK, "started"]);
+        assert_eq!(flipper.say(phone, load(path)), [OK]);
+        // A key has no button, and is there already.
+        flipper.say(phone, press("", 0));
+        assert!(flipper.acts.is_some());
+        flipper.link.close(phone);
+        flipper.run();
+        assert_eq!(flipper.acts, None, "at once, and not after a while");
+        flipper.wait(500);
+        assert_eq!(flipper.shell.look(0).name(), "home.favorites");
+        let phone = flipper.connect();
+        assert_eq!(flipper.say(phone, release()), [NOT_RUNNING]);
+        assert_eq!(flipper.say(phone, status()), ["free"]);
+    }
 
     let (mut flipper, _) = hold();
     flipper.shell.lock();

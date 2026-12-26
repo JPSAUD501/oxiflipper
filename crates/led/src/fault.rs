@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What a program reads when it asks what went wrong. The numbers and the words are upstream's (**Read**), because the
-//! phone app goes by the number and may show the text.
+//! phone app may go by the number and show the text. Only of a remote upstream says the path too, which the program has.
 
 use oxiflipper_protocol::{app::GetErrorResponse, oxi::ProblemCode};
 
