@@ -789,11 +789,12 @@ impl Others {
 /// What a reader of doors says on its two wires, one bit each millisecond, with the pulls of the chip itself: the driver
 /// leaves those alone. One bit may not come at all, and one may come on both wires at once.
 fn show_card(value: u64, count: u32, without: Option<u32>, both: Option<u32>) {
-    let start = Instant::now();
     pull(true, true, Pupdr::PullUp);
     cpu::delay(64 * 100);
     for place in 0..count {
-        while start.elapsed() < Duration::from_millis(u64::from(place) + 1) {}
+        // From the bit before, and not from the first: an emulator that was held up would put the late ones together.
+        let before = Instant::now();
+        while before.elapsed() < Duration::from_millis(1) {}
         let is_one = value >> ((count - 1 - place) % 64) & 1 == 1;
         let (zero, one) = if both == Some(place) { (true, true) } else { (!is_one, is_one) };
         if without != Some(place) {
