@@ -92,3 +92,32 @@ let a = []; for (let i = 0; i < 400; i++) { a = [a]; if (i % 100 === 0) { '' + a
 let t = 'aé'; while (true) { t = `${t}-${t}${1 / 3}${t}`; }
 //-- new
 let F = function(a) { this.a = a; this.b = [a]; }; F.prototype.up = 1; let o = null; while (true) { o = new F(o); o.up; o instanceof F; }
+//-- parents above parents
+let o = {}; for (let i = 0; i < 3000; i++) { o = Object.create(o); if (i % 100 === 0) { o.a; 'a' in o; o.a = 1; Object.prototype.isPrototypeOf.call({}, o); for (let k in o) { k; } } }
+//-- a class above a class
+let A = class { a() { return this; } }; for (let i = 0; i < 300; i++) { A = class extends A { a() { return super.a(); } }; if (i % 20 === 0) { new A().a(); } }
+//-- many fields
+let o = {}; for (let i = 0; i < 4000; i++) { o['f' + i] = i; if (i % 200 === 0) { for (let k in o) { k; } Object.keys(o); delete o['f' + i / 2]; } }
+//-- fields with everything they can have
+let o = {}; for (let i = 0; i < 900; i++) { Object.defineProperty(o, 'f' + i, { get() { return i; }, configurable: i % 2 === 0 }); if (i % 90 === 0) { Object.freeze(o); Object.isFrozen(o); o = Object.create(o); } }
+//-- hidden fields that go away
+let F = function() {}; while (true) { for (let i = 0; i < 90; i++) { Object.defineProperty(F, 'f' + i, { value: i, configurable: true, writable: true }); } for (let i = 0; i < 90; i++) { delete F['f' + i]; } F.a = 1; }
+//-- a getter that gets itself
+let o = { get a() { return this.a; }, set a(v) { this.a = v; } }; try { o.a; } catch { } o.a = 1;
+//-- bind on bind
+let f = function(...all) { return all.length; }; for (let i = 0; i < 3000; i++) { f = f.bind(f, i); if (i % 100 === 0) { f(1); try { new f(2); } catch { } f.name; f.length; } }
+//-- call on call
+let f = gc; for (let i = 0; i < 200; i++) { f = f.call.bind(f.call, f); try { f(1, 2, 3); } catch { } }
+//-- all the arguments of a class
+let A = class { constructor(...all) { this.all = all; } }; let B = class extends A { constructor(a) { super(a); } }; let C = class extends B { };
+let a = []; for (let n = 100; n < 12000; n = n * 2) { a.length = n; let D = C.bind.apply(C, a); new D(1); }
+//-- keys that a script puts on what everybody has
+for (let i = 0; i < 2000; i++) { Array.prototype['f' + i] = i; Object['g' + i] = i; if (i % 100 === 0) { [].nothing; for (let k in []) { k; } } }
+//-- what a value is asked for on its way to another one
+let o = { get [Symbol.toPrimitive]() { return undefined; }, get valueOf() { return () => ({}); }, get toString() { return () => o; } }; while (true) { try { o + 1; } catch { } }
+//-- a class that asks itself about its objects
+let A = class { static [Symbol.hasInstance](v) { return v instanceof A; } }; ({}) instanceof A;
+//-- private names
+let all = []; for (let i = 0; i < 2000; i++) { class A { #a = i; static has(o) { return #a in o; } get b() { return this.#a++; } } let a = new A(); a.b; if (i % 9 === 0) { all.push(a); } A.has(all[0] ?? a); }
+//-- symbols
+let o = {}; for (let i = 0; i < 3000; i++) { o[Symbol('a' + i)] = i; Symbol.for('b' + i); if (i % 300 === 0) { Object.getOwnPropertySymbols(o); } }

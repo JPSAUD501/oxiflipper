@@ -459,6 +459,7 @@ impl<'m> Memory<'m> {
         self.task.add_work(work);
     }
 
+    #[inline(never)]
     pub fn word(&self, at: usize) -> u32 {
         self.words.get(at).map_or(0, |word| u32::from_le_bytes(*word))
     }
@@ -468,6 +469,7 @@ impl<'m> Memory<'m> {
         Value::from_bits(self.word(at))
     }
 
+    #[inline(never)]
     pub fn set_word(&mut self, at: usize, word: u32) {
         if let Some(place) = self.words.get_mut(at) {
             *place = word.to_le_bytes();
@@ -793,6 +795,7 @@ impl<'m> Memory<'m> {
         Value::from_bits(self.word(self.place(index)))
     }
 
+    #[inline(never)]
     pub fn set_stack(&mut self, index: usize, value: Value) {
         self.set_word(self.place(index), value.to_bits());
     }
