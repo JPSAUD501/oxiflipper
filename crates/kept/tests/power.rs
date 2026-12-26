@@ -169,7 +169,7 @@ impl Change {
     async fn to(self, store: &mut Store, flash: &mut impl Writer, seed: usize) -> Result<(), Unkept> {
         match self {
             Self::Keep(name, version, length) => {
-                store.keep(flash, &key(name), version, &Self::value(seed, length)).await
+                store.keep(flash, &key(name), version, &Self::value(seed, length)[..]).await
             }
             Self::Forget(name) => store.forget(flash, &key(name)).await,
             Self::MakeRoom => store.make_room(flash, &key("large")).await,
@@ -304,7 +304,7 @@ fn every_page_wears_out_alike_and_slowly() {
     let mut store = Store::open(&flash);
     for at in 0..2000 {
         let name = NAMES[at % NAMES.len()];
-        finish(store.keep(&mut flash, &key(name), 1, &Change::value(at, 100))).expect("room for it");
+        finish(store.keep(&mut flash, &key(name), 1, &Change::value(at, 100)[..])).expect("room for it");
     }
     let [first, .., last] = flash.erased;
     // A change of 100 bytes takes 120 to 136 of the 8 KB that are erased for all of them.
@@ -318,7 +318,7 @@ fn a_place_that_is_worn_out_is_left_behind() {
     flash.worn.extend([0, 5, 60, PIECES + 1, PIECES + 20]);
     let mut store = Store::open(&flash);
     for at in 0..60 {
-        finish(store.keep(&mut flash, &key("lock"), 1, &Change::value(at, 300))).expect("another place");
+        finish(store.keep(&mut flash, &key("lock"), 1, &Change::value(at, 300)[..])).expect("another place");
         assert_eq!(read(&flash)["lock"].1, Change::value(at, 300), "{at}");
     }
 }
@@ -329,13 +329,13 @@ fn what_does_not_fit_leaves_the_value_of_before() {
     let mut store = Store::open(&flash);
     let small = Key::new("small", 100).expect("a key");
     let large = Key::new("large", 5000).expect("a key");
-    finish(store.keep(&mut flash, &small, 1, &[1; 100])).expect("room for it");
-    assert_eq!(finish(store.keep(&mut flash, &small, 1, &[2; 101])), Err(Unkept::TooLong));
+    finish(store.keep(&mut flash, &small, 1, &[1; 100][..])).expect("room for it");
+    assert_eq!(finish(store.keep(&mut flash, &small, 1, &[2; 101][..])), Err(Unkept::TooLong));
     let rest = Store::room::<Flash<2>>() - small.room();
-    assert_eq!(finish(store.keep(&mut flash, &large, 1, &vec![3; rest])), Err(Unkept::NoRoom));
+    assert_eq!(finish(store.keep(&mut flash, &large, 1, &vec![3; rest][..])), Err(Unkept::NoRoom));
     let most = rest - 16;
-    finish(store.keep(&mut flash, &large, 1, &vec![4; most])).expect("all of the room");
-    finish(store.keep(&mut flash, &large, 1, &vec![5; most])).expect("in the place of the one before");
+    finish(store.keep(&mut flash, &large, 1, &vec![4; most][..])).expect("all of the room");
+    finish(store.keep(&mut flash, &large, 1, &vec![5; most][..])).expect("in the place of the one before");
     assert_eq!(store.find(&flash, &large).map(|value| value.len()), Some(most));
     assert_eq!(store.find(&flash, &small).map(|value| value.len()), Some(100));
 }

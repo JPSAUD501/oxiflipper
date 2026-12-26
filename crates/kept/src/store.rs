@@ -6,7 +6,7 @@ use embassy_futures::yield_now;
 use oxiflipper_rescue::{Crc, NotWritten, PAGE, Piece, Torn};
 
 use crate::{
-    Key, Pages, Writer,
+    Bytes, Changed, Key, Pages, Writer,
     pages::{PIECE, is_blank, piece, set, wipe},
     record::{Record, Source, Walk},
 };
@@ -20,11 +20,26 @@ pub enum Unkept {
     NoRoom,
     /// The flash did not take it.
     NotWritten,
+    /// There is a newer one by now, and nothing counts of what was written of this one.
+    Changed,
 }
 
 impl From<NotWritten> for Unkept {
     fn from(_: NotWritten) -> Self {
         Self::NotWritten
+    }
+}
+
+/// What was to be copied cannot be read.
+impl From<Torn> for Unkept {
+    fn from(_: Torn) -> Self {
+        Self::NotWritten
+    }
+}
+
+impl From<Changed> for Unkept {
+    fn from(_: Changed) -> Self {
+        Self::Changed
     }
 }
 
@@ -95,15 +110,15 @@ impl Store {
         pages: &mut W,
         key: &Key<'_>,
         version: u8,
-        value: &[u8],
+        value: impl Bytes,
     ) -> Result<(), Unkept> {
-        if value.len() > key.limit() {
+        if value.length() > key.limit() {
             return Err(Unkept::TooLong);
         }
-        if self.find(pages, key).is_some_and(|there| there.version == version && there.is(pages, value)) {
+        if self.find(pages, key).is_some_and(|there| there.version == version && there.is(pages, &value)) {
             return Ok(());
         }
-        self.change(pages, Source::New { name: key.name().as_bytes(), version, value: Some(value) }).await
+        self.change(pages, Source::New { name: key.name().as_bytes(), version, value: Some(&value) }).await
     }
 
     /// The value does not count anymore. Its bytes stay in the flash until the erases that come later, or until
@@ -161,10 +176,11 @@ impl Store {
 
     async fn change<W: Writer>(&mut self, pages: &mut W, change: Source<'_>) -> Result<(), Unkept> {
         self.settle(pages).await;
-        if let Some(now) = &mut self.now
-            && now.append(pages, &change).await.is_ok()
-        {
-            return Ok(());
+        if let Some(now) = &mut self.now {
+            match now.append(pages, &change).await {
+                Err(Unkept::NotWritten) => {}
+                done => return done,
+            }
         }
         if self.live(pages, Some(&change)).await > Self::room::<W>() {
             return Err(Unkept::NoRoom);
@@ -276,7 +292,7 @@ impl Half {
     }
 
     /// A place that does not take it, because it was cut there or is worn out, is left behind.
-    async fn append<W: Writer>(&mut self, pages: &mut W, change: &Source<'_>) -> Result<(), NotWritten> {
+    async fn append<W: Writer>(&mut self, pages: &mut W, change: &Source<'_>) -> Result<(), Unkept> {
         const TRIES: usize = 3;
         for _ in 0..TRIES {
             let at = self.end;
@@ -284,11 +300,12 @@ impl Half {
                 break;
             }
             self.end += change.size();
-            if change.write(pages, at).await.is_ok() {
-                return Ok(());
+            match change.write(pages, at).await {
+                Err(Unkept::NotWritten) => {}
+                done => return done,
             }
         }
-        Err(NotWritten)
+        Err(Unkept::NotWritten)
     }
 }
 
@@ -325,12 +342,14 @@ impl Value<'_> {
         Ok(count)
     }
 
-    fn is(&self, pages: &impl Pages, value: &[u8]) -> bool {
+    fn is(&self, pages: &impl Pages, value: &impl Bytes) -> bool {
         const PART: usize = 64;
-        let mut there = [0; PART];
-        self.length == value.len()
-            && value.chunks(PART).enumerate().all(|(at, part)| {
-                self.read(pages, at * PART, &mut there[..part.len()]).is_ok() && there.starts_with(part)
+        let (mut there, mut new) = ([0; PART], [0; PART]);
+        self.length == value.length()
+            && (0..self.length).step_by(PART).all(|from| {
+                let count = PART.min(self.length - from);
+                let (there, new) = (&mut there[..count], &mut new[..count]);
+                self.read(pages, from, there).is_ok() && value.read(from, new).is_ok() && there == new
             })
     }
 }
