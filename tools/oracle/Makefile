@@ -150,7 +150,7 @@ THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES)) \
 	$(VARIANTS:%=$(OBJECTS)/variants/%.o)
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(RADIOS:%=$(OBJECTS)/%.o)
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(RADIOS:%=$(OBJECTS)/%.o) $(OBJECTS)/console.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -262,5 +262,113 @@ $(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
 $(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
 $(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
+# The command line and the messages, with Momentum's own storage service, FatFs and command threads. The other areas have
+# stand-ins with the same names, so all but one name of this part stays inside of it.
+CONSOLE_INCLUDES := -Iconsole/include -I$(OBJECTS)/messages \
+	$(addprefix -I$(MOMENTUM)/, lib/nanopb lib/fatfs targets/f7/fatfs targets/f7 targets/f7/inc lib/drivers lib/momentum \
+	lib/flipper_application lib/update_util)
+
+MESSAGES := flipper application desktop gpio gui property storage system
+
+CONSOLE_SOURCES := \
+	furi/core/log.c furi/core/pubsub.c lib/print/printf_tiny.c lib/print/wrappers.c lib/datetime/datetime.c \
+	lib/fatfs/diskio.c lib/fatfs/ff.c lib/fatfs/ff_gen_drv.c lib/fatfs/option/unicode.c \
+	targets/f7/fatfs/fatfs.c targets/f7/fatfs/user_diskio.c targets/f7/furi_hal/furi_hal_info.c \
+	lib/nanopb/pb_common.c lib/nanopb/pb_decode.c lib/nanopb/pb_encode.c \
+	lib/toolbox/args.c lib/toolbox/dir_walk.c lib/toolbox/md5_calc.c lib/toolbox/path.c lib/toolbox/property.c \
+	lib/toolbox/stream/file_stream.c lib/toolbox/stream/stream.c \
+	lib/toolbox/cli/cli_ansi.c lib/toolbox/cli/cli_command.c lib/toolbox/cli/cli_registry.c \
+	lib/toolbox/cli/shell/cli_shell.c lib/toolbox/cli/shell/cli_shell_completions.c \
+	lib/toolbox/cli/shell/cli_shell_line.c \
+	applications/services/cli/cli_main_commands.c applications/services/cli/cli_main_shell.c \
+	applications/services/input/input_cli.c applications/services/power/power_cli.c \
+	applications/services/rpc/rpc.c applications/services/rpc/rpc_cli.c applications/services/rpc/rpc_property.c \
+	applications/services/rpc/rpc_storage.c applications/services/rpc/rpc_system.c \
+	applications/services/storage/filesystem_api.c applications/services/storage/storage_cli.c \
+	applications/services/storage/storage_external_api.c applications/services/storage/storage_glue.c \
+	applications/services/storage/storage_internal_api.c applications/services/storage/storage_processing.c \
+	applications/services/storage/storage_sd_api.c applications/services/storage/storages/storage_ext.c
+
+# The commands of the areas. What they talk to is in console/areas.c.
+CONSOLE_SOURCES += \
+	applications/services/cli/cli_command_gpio.c applications/services/cli/commands/buzzer.c \
+	applications/services/crypto/crypto_cli.c applications/services/loader/loader_cli.c \
+	applications/services/bt/bt_cli.c applications/system/updater/cli/updater_cli.c \
+	applications/main/onewire/onewire_cli.c applications/main/ibutton/ibutton_cli.c \
+	applications/main/lfrfid/lfrfid_cli.c applications/main/infrared/infrared_cli.c \
+	$(addprefix applications/main/nfc/cli/, nfc_cli.c nfc_cli_commands.c nfc_cli_command_processor.c) \
+	$(addprefix applications/main/nfc/cli/commands/, nfc_cli_command_emulate.c nfc_cli_command_field.c \
+	nfc_cli_command_scanner.c helpers/nfc_cli_format.c helpers/nfc_cli_protocol_parser.c helpers/nfc_cli_scanner.c \
+	mfu/nfc_cli_command_mfu.c mfu/nfc_cli_action_info.c mfu/nfc_cli_action_rdbl.c mfu/nfc_cli_action_wrbl.c \
+	raw/nfc_cli_command_raw.c apdu/nfc_cli_command_apdu.c dump/nfc_cli_command_dump.c \
+	$(foreach kind, iso14443_3a iso14443_3b felica iso15693_3, raw/protocol_handlers/$(kind)/nfc_cli_raw_$(kind).c) \
+	$(foreach kind, iso14443_4a iso14443_4b iso15693_3, apdu/protocol_handlers/$(kind)/nfc_cli_apdu_$(kind).c) \
+	$(foreach kind, iso14443_3a mf_ultralight, dump/protocols/$(kind)/nfc_cli_dump_$(kind).c)) \
+	$(addprefix applications/main/nfc/helpers/protocol_support/, mf_ultralight/mf_ultralight_render.c \
+	iso14443_3a/iso14443_3a_render.c) applications/services/notification/notification_messages_notes.c \
+	lib/flipper_format/flipper_format.c lib/flipper_format/flipper_format_stream.c \
+	lib/toolbox/stream/buffered_file_stream.c lib/toolbox/stream/string_stream.c lib/toolbox/stream/stream_cache.c \
+	lib/lfrfid/lfrfid_raw_file.c lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c \
+	lib/infrared/signal/infrared_brute_force.c lib/toolbox/strint.c
+
+SUBGHZ_OBJECTS := $(patsubst %, $(OBJECTS)/console/subghz/%.o, subghz_cli helpers/subghz_chat)
+
+CONSOLE_OBJECTS := $(patsubst console/%.c, $(OBJECTS)/console/ours/%.o, $(wildcard console/*.c)) \
+	$(patsubst %.c, $(OBJECTS)/console/theirs/%.o, $(CONSOLE_SOURCES)) \
+	$(MESSAGES:%=$(OBJECTS)/console/messages/%.o) $(OBJECTS)/console/power_info.o \
+	$(SUBGHZ_OBJECTS)
+
+$(OBJECTS)/console.o: $(CONSOLE_OBJECTS) shim/symbols.txt console/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(CONSOLE_OBJECTS) -o $(OBJECTS)/console-parts.o
+	@objcopy --redefine-syms=shim/symbols.txt --redefine-syms=console/symbols.txt $(OBJECTS)/console-parts.o
+	@ld -r -m elf_i386 $(OBJECTS)/console-parts.o -o $@
+	@objcopy --keep-global-symbol=answer_console $@
+
+$(OBJECTS)/messages/done: $(wildcard $(MOMENTUM)/assets/protobuf/*)
+	@mkdir -p $(@D)
+	@$(FOLDER)/python/bin/python $(MOMENTUM)/lib/nanopb/generator/nanopb_generator.py -q \
+		-I$(MOMENTUM)/assets/protobuf -D$(@D) $(MESSAGES:%=$(MOMENTUM)/assets/protobuf/%.proto)
+	@touch $@
+
+$(CONSOLE_OBJECTS): $(OBJECTS)/messages/done
+
+# Where memory starts, which the storage service compares its pointers with.
+CONSOLE_THEIRS := $(CONSOLE_INCLUDES) $(THEIRS) -DSRV_CLI -DSRAM_BASE=0 -DPB_ENABLE_MALLOC
+
+$(OBJECTS)/console/ours/%.o: console/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_INCLUDES) $(OURS) $(SYSROOT) -MMD -c $< -o $@
+
+# They include all of the app, by a path from where they lie. The copies find ours.
+SUBGHZ := $(MOMENTUM)/applications/main/subghz
+$(OBJECTS)/console/subghz/copied: console/subghz_i.h $(wildcard $(SUBGHZ)/subghz_cli.? $(SUBGHZ)/helpers/subghz_chat.?)
+	@mkdir -p $(@D)/helpers
+	@cp console/subghz_i.h $(SUBGHZ)/subghz_cli.[ch] $(@D)
+	@cp $(SUBGHZ)/helpers/subghz_chat.[ch] $(@D)/helpers
+	@touch $@
+
+$(SUBGHZ_OBJECTS): %.o: $(OBJECTS)/console/subghz/copied Makefile
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $(@:.o=.c) -o $@
+
+$(OBJECTS)/console/theirs/%.o: $(MOMENTUM)/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $< -o $@
+
+# These find the real headers of Furi beside them before the shim. Read from a pipe they have no folder.
+$(OBJECTS)/console/theirs/furi/core/%.o: $(MOMENTUM)/furi/core/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -iquote shim/furi/core -iquote $(MOMENTUM)/furi/core -x c -c - -o $@ < $<
+
+$(MESSAGES:%=$(OBJECTS)/console/messages/%.o): $(OBJECTS)/console/messages/%.o: $(OBJECTS)/messages/done Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $(OBJECTS)/messages/$*.pb.c -o $@
+
+# Only the two functions at its end, which say what is known of the battery. The rest of the file is the chip.
+$(OBJECTS)/console/power_info.o: $(MOMENTUM)/targets/f7/furi_hal/furi_hal_power.c Makefile
+	@mkdir -p $(@D)
+	@{ echo '#include "power_info.h"'; sed -n '/^void furi_hal_power_info_get/,$$p' $<; } > $(@:.o=.c)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $(@:.o=.c) -o $@
+
 -include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) \
-	$(foreach radio, $(RADIOS), $($(radio)_PARTS:.o=.d) $(OBJECTS)/ours/src/$(radio).d)
+	$(foreach radio, $(RADIOS), $($(radio)_PARTS:.o=.d) $(OBJECTS)/ours/src/$(radio).d) \
+	$(CONSOLE_OBJECTS:.o=.d)

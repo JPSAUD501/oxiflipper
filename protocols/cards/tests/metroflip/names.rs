@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_cards::calypso::{navigo, opus, ravkav};
-use oxiflipper_cards::desfire::systems::SYSTEMS;
-use oxiflipper_cards::felica::japan::Station;
-use oxiflipper_cards::lists::Lookup;
-use oxiflipper_cards::st25tb::intertic::city_of;
+use oxiflipper_known_cards::calypso::{navigo, opus, ravkav};
+use oxiflipper_known_cards::desfire::systems::SYSTEMS;
+use oxiflipper_known_cards::felica::japan::Station;
+use oxiflipper_known_cards::lists::Lookup;
+use oxiflipper_known_cards::st25tb::intertic::city_of;
 
 use super::{JAPAN, PARIS, look_up, text, theirs};
 

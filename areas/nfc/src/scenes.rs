@@ -3,10 +3,10 @@
 //! Every screen, and each way that it goes wrong, for the pictures and for the tests. Those that send or write are not
 //! here, because only the person gets to them: the shell leaves such a screen when no key opened it.
 
-use oxiflipper_cards::{Currency, Date, Moment, Money, Time, lists::List};
 use oxiflipper_desfire::Generation;
 use oxiflipper_design::{Alphabet, Keyboard, Line, Scroll, Text};
 use oxiflipper_files::{Error, Fault};
+use oxiflipper_known_cards::{Currency, Date, Moment, Money, Time, lists::List};
 use oxiflipper_ports::NearFault;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::{Broken, Hearing, Naming};

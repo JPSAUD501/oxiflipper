@@ -12,8 +12,8 @@ mod names;
 #[path = "metroflip/others.rs"]
 mod others;
 
-use oxiflipper_cards::lists::Lookup;
-use oxiflipper_cards::{Date, Money};
+use oxiflipper_known_cards::lists::Lookup;
+use oxiflipper_known_cards::{Date, Money};
 
 const PARIS: &[u8] = include_bytes!("../lists/navigo.csv");
 const JAPAN: &[u8] = include_bytes!("../lists/suica.csv");

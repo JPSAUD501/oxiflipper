@@ -1,0 +1,1928 @@
+# Padlocks: the resistance, two grooves with the third numbers, and the rest.
+# Made by tools/codes/record.py, from Momentum-Apps 85b0cdb.
+
+[labels]
+numbers: 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39
+halves: 0.0 0.5 1.0 1.5 2.0 2.5 3.0 3.5 4.0 4.5 5.0 5.5 6.0 6.5 7.0 7.5 8.0 8.5 9.0 9.5 10.0 10.5 11.0 11.5 12.0 12.5 13.0 13.5 14.0 14.5 15.0 15.5 16.0 16.5 17.0 17.5 18.0 18.5 19.0 19.5 20.0 20.5 21.0 21.5 22.0 22.5 23.0 23.5 24.0 24.5 25.0 25.5 26.0 26.5 27.0 27.5 28.0 28.5 29.0 29.5 30.0 30.5 31.0 31.5 32.0 32.5 33.0 33.5 34.0 34.5 35.0 35.5 36.0 36.5 37.0 37.5 38.0 38.5 39.0 39.5
+letters: Y Y.5 A A.5 B B.5 C C.5 D D.5 E E.5 F F.5 G G.5 H H.5 I I.5 L L.5 M M.5 N N.5 O O.5 P P.5 R R.5 S S.5 T T.5 U U.5 W W.5
+quarters: Y.00 Y.25 Y.50 Y.75 A.00 A.25 A.50 A.75 B.00 B.25 B.50 B.75 C.00 C.25 C.50 C.75 D.00 D.25 D.50 D.75 E.00 E.25 E.50 E.75 F.00 F.25 F.50 F.75 G.00 G.25 G.50 G.75 H.00 H.25 H.50 H.75 I.00 I.25 I.50 I.75 L.00 L.25 L.50 L.75 M.00 M.25 M.50 M.75 N.00 N.25 N.50 N.75 O.00 O.25 O.50 O.75 P.00 P.25 P.50 P.75 R.00 R.25 R.50 R.75 S.00 S.25 S.50 S.75 T.00 T.25 T.50 T.75 U.00 U.25 U.50 U.75 W.00 W.25 W.50 W.75
+
+[resistance 0]
+first: 5
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 34 22,
+thirds: 11 6, 21 1
+thirds: 7 12, 17 37
+thirds: 15 27, 25 37 5 17
+thirds: 0 30,
+thirds: 25 6, 25 5
+thirds: 29 15, 29 25 9 5
+thirds: 34 36,
+thirds: 27 19, 37 29 17 9
+thirds: 32 10,
+thirds: 3 19, 13 29 33 9
+thirds: 39 20, 9 29
+thirds: 29 36, 29 9
+thirds: 25 10, 25 5
+thirds: 27 12, 37 17
+thirds: 15 18, 25 5
+thirds: 35 24, 5 25
+thirds: 23 19, 33 29 13 9
+thirds: 7 19, 17 29 37 9
+thirds: 26 20,
+
+[resistance 1]
+first: 6
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 10 36, 10 6 30 26
+thirds: 22 32, 22 2 2 22
+thirds: 24 13, 34 14
+thirds: 24 18, 18 34 38 14
+thirds: 35 10, 10 30
+thirds: 35 17,
+thirds: 35 16, 26 6
+thirds: 2 33, 2 22
+thirds: 2 2, 2 2 22 22
+thirds: 26 2, 26 2 6 22
+thirds: 20 33, 30 10
+thirds: 34 16, 34 26 14 6
+thirds: 17 38, 38 18
+thirds: 16 20, 26 30 6 10
+thirds: 0 37, 10 30
+thirds: 18 5, 18 38
+thirds: 28 32, 38 2 18 22
+thirds: 17 8, 18 38
+thirds: 21 2, 2 22
+thirds: 26 10, 26 10 6 30
+
+[resistance 2]
+first: 6
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 4 24, 14 34 34 14
+thirds: 26 37, 26 6
+thirds: 1 34, 34 14
+thirds: 1 6, 6 26
+thirds: 23 2, 2 22
+thirds: 1 35,
+thirds: 9 25,
+thirds: 10 15, 10 30
+thirds: 38 19, 38 18
+thirds: 10 32, 10 2 30 22
+thirds: 36 28, 6 38 26 18
+thirds: 8 5, 18 38
+thirds: 14 12, 14 22 34 2
+thirds: 16 39, 26 6
+thirds: 5 6, 6 26
+thirds: 36 34, 34 6 14 26
+thirds: 15 3,
+thirds: 31 36, 6 26
+thirds: 9 38, 38 18
+thirds: 24 21, 34 14
+
+[resistance 3]
+first: 7
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 0 20,
+thirds: 3 25, 3 35 23 15
+thirds: 28 9, 19 39
+thirds: 7 32, 7 27
+thirds: 31 29, 31 39 11 19
+thirds: 22 37, 7 27
+thirds: 9 22, 19 39
+thirds: 30 31, 31 11
+thirds: 7 23, 7 23 27 3
+thirds: 20 38,
+thirds: 19 34, 19 39
+thirds: 33 31, 31 3 11 23
+thirds: 6 33, 3 23
+thirds: 25 36, 35 15
+thirds: 33 16, 3 23
+thirds: 6 17, 27 7
+thirds: 29 7, 7 39 27 19
+thirds: 22 8,
+thirds: 4 37, 7 27
+thirds: 28 35, 35 15
+
+[resistance 4]
+first: 7
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 25 12, 35 15
+thirds: 9 10, 19 39
+thirds: 17 22, 27 7
+thirds: 38 21, 31 11
+thirds: 1 24, 11 31
+thirds: 6 30,
+thirds: 25 38, 35 15
+thirds: 37 18, 7 27
+thirds: 37 17, 7 27 27 7
+thirds: 4 35, 35 15
+thirds: 22 16,
+thirds: 8 31, 31 11
+thirds: 28 14,
+thirds: 22 5, 15 35
+thirds: 13 22, 23 3
+thirds: 1 36, 11 31
+thirds: 10 39, 39 19
+thirds: 10 23, 23 3
+thirds: 18 38,
+thirds: 21 20, 31 11
+
+[resistance 5]
+first: 8
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 20 32, 20 32 0 12
+thirds: 36 21, 36 16
+thirds: 26 13, 36 16
+thirds: 39 3,
+thirds: 7 17,
+thirds: 7 33,
+thirds: 22 31, 32 12
+thirds: 29 6, 16 36
+thirds: 37 35,
+thirds: 38 9, 8 28
+thirds: 5 16, 16 36
+thirds: 27 9,
+thirds: 4 17, 4 24
+thirds: 16 25, 16 36
+thirds: 35 25,
+thirds: 6 2, 16 12 36 32
+thirds: 29 3,
+thirds: 26 24, 24 36 4 16
+thirds: 38 13, 8 28
+thirds: 13 9,
+
+[resistance 6]
+first: 8
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 39 37,
+thirds: 37 37,
+thirds: 32 20, 32 20 12 0
+thirds: 15 25,
+thirds: 5 20, 20 0
+thirds: 0 2, 0 12 20 32
+thirds: 16 34, 16 4 36 24
+thirds: 5 22, 32 12
+thirds: 39 36, 36 16
+thirds: 4 7, 4 24
+thirds: 31 14, 24 4
+thirds: 16 38, 16 8 36 28
+thirds: 18 21, 28 8
+thirds: 8 24, 8 24 28 4
+thirds: 19 3,
+thirds: 31 6, 16 36
+thirds: 28 18, 28 28 8 8
+thirds: 30 10, 0 20 20 0
+thirds: 13 25,
+thirds: 26 34, 36 4 16 24
+
+[resistance 7]
+first: 9
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 39 23, 9 33 29 13
+thirds: 14 20,
+thirds: 29 38, 29 9
+thirds: 32 35, 5 25
+thirds: 9 9, 9 9 29 29
+thirds: 1 25, 1 25 21 5
+thirds: 15 15, 25 25 5 5
+thirds: 9 17, 9 17 29 37
+thirds: 13 18, 13 33
+thirds: 36 16,
+thirds: 3 9, 9 13 29 33
+thirds: 25 23, 25 33 5 13
+thirds: 24 37, 37 17
+thirds: 11 22, 21 1
+thirds: 15 12, 25 5
+thirds: 8 12,
+thirds: 14 14,
+thirds: 7 35, 17 5 37 25
+thirds: 33 8, 33 13
+thirds: 20 15, 25 5
+
+[resistance 8]
+first: 9
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 13 36, 13 33
+thirds: 0 13, 13 33
+thirds: 0 8,
+thirds: 27 25, 25 37 5 17
+thirds: 3 33, 33 13 13 33
+thirds: 14 23, 33 13
+thirds: 26 0,
+thirds: 3 5, 5 13 25 33
+thirds: 18 34,
+thirds: 8 16,
+thirds: 33 20, 33 13
+thirds: 12 2,
+thirds: 24 26,
+thirds: 29 4, 29 9
+thirds: 39 11, 9 21 29 1
+thirds: 5 30, 5 25
+thirds: 35 27, 5 37 25 17
+thirds: 8 29, 29 9
+thirds: 3 11, 13 21 33 1
+thirds: 39 24, 9 29
+
+[resistance 9]
+first: 10
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 32 31, 2 22
+thirds: 27 2, 2 22
+thirds: 27 18, 18 38
+thirds: 13 24, 34 14
+thirds: 20 18, 18 30 38 10
+thirds: 1 17,
+thirds: 34 24, 34 34 14 14
+thirds: 16 6, 6 26 26 6
+thirds: 8 34, 34 18 14 38
+thirds: 20 22, 22 30 2 10
+thirds: 13 0, 10 30
+thirds: 5 36, 6 26
+thirds: 1 21,
+thirds: 28 20, 38 30 18 10
+thirds: 8 33, 18 38
+thirds: 2 34, 2 34 22 14
+thirds: 5 24, 34 14
+thirds: 31 26, 26 6
+thirds: 38 2, 38 2 18 22
+thirds: 30 29, 30 10
+
+[resistance 10]
+first: 10
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 28 38, 38 38 18 18
+thirds: 20 24, 30 34 10 14
+thirds: 15 22, 22 2
+thirds: 28 11, 38 18
+thirds: 24 22, 22 34 2 14
+thirds: 37 2, 2 22
+thirds: 27 3,
+thirds: 35 32, 2 22
+thirds: 11 39,
+thirds: 17 35,
+thirds: 32 4, 2 14 22 34
+thirds: 13 5,
+thirds: 8 18, 18 18 38 38
+thirds: 25 13,
+thirds: 31 24, 34 14
+thirds: 28 28, 38 38 18 18
+thirds: 11 3,
+thirds: 29 10, 10 30
+thirds: 38 11, 38 18
+thirds: 25 37,
+
+[resistance 11]
+first: 11
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 34 15, 15 35
+thirds: 12 37, 7 27
+thirds: 3 15, 3 15 23 35
+thirds: 13 8, 23 3
+thirds: 27 13, 27 23 7 3
+thirds: 25 9, 35 19 15 39
+thirds: 31 20, 31 11
+thirds: 36 30,
+thirds: 11 32, 11 31
+thirds: 32 33, 3 23
+thirds: 36 14,
+thirds: 18 31, 31 11
+thirds: 16 23, 23 3
+thirds: 4 19, 19 39
+thirds: 20 36,
+thirds: 10 4,
+thirds: 27 22, 27 7
+thirds: 38 26,
+thirds: 9 14, 19 39
+thirds: 21 31, 31 31 11 11
+
+[resistance 12]
+first: 11
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 39 8, 39 19
+thirds: 28 24,
+thirds: 6 12,
+thirds: 21 35, 35 31 15 11
+thirds: 3 34, 3 23
+thirds: 30 3, 3 23
+thirds: 29 32, 39 19
+thirds: 20 2,
+thirds: 23 14, 23 3
+thirds: 15 0, 15 35
+thirds: 6 6,
+thirds: 14 3, 3 23
+thirds: 9 0, 19 39
+thirds: 3 21, 3 31 23 11
+thirds: 37 33, 7 3 27 23
+thirds: 17 21, 27 31 7 11
+thirds: 39 28, 39 19
+thirds: 25 19, 19 35 39 15
+thirds: 23 7, 23 7 3 27
+thirds: 5 38, 15 35
+
+[resistance 13]
+first: 12
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 27 32, 32 12
+thirds: 18 6, 28 16 8 36
+thirds: 12 32, 12 32 32 12
+thirds: 21 33,
+thirds: 30 35, 0 20
+thirds: 7 30, 0 20
+thirds: 17 39,
+thirds: 0 26, 0 36 20 16
+thirds: 6 20, 20 16 0 36
+thirds: 31 27,
+thirds: 22 34, 32 4 12 24
+thirds: 4 29, 4 24
+thirds: 10 34, 20 4 0 24
+thirds: 4 9, 4 24
+thirds: 39 22, 32 12
+thirds: 27 30, 0 20
+thirds: 28 30, 28 0 8 20
+thirds: 6 8, 8 16 28 36
+thirds: 13 10, 20 0
+thirds: 25 20, 20 0
+
+[resistance 14]
+first: 12
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 29 21,
+thirds: 5 29,
+thirds: 4 36, 4 36 24 16
+thirds: 19 32, 32 12
+thirds: 36 4, 36 4 16 24
+thirds: 2 1, 12 32
+thirds: 13 11,
+thirds: 32 29, 32 12
+thirds: 21 37,
+thirds: 2 16, 16 12 36 32
+thirds: 0 29, 0 20
+thirds: 1 5,
+thirds: 30 13, 0 20
+thirds: 17 26, 36 16
+thirds: 32 24, 32 24 12 4
+thirds: 36 37, 36 16
+thirds: 32 16, 32 16 12 36
+thirds: 16 27, 16 36
+thirds: 26 15, 36 16
+thirds: 28 15, 28 8
+
+[resistance 15]
+first: 13
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 31 37, 37 1 17 21
+thirds: 23 6, 33 13
+thirds: 20 30,
+thirds: 6 27, 37 17
+thirds: 39 6, 9 29
+thirds: 39 30, 9 29
+thirds: 9 27, 9 37 29 17
+thirds: 19 11, 29 21 9 1
+thirds: 16 24,
+thirds: 1 19, 1 29 21 9
+thirds: 26 27, 37 17
+thirds: 10 29, 29 9
+thirds: 38 5, 5 25
+thirds: 31 0, 1 21
+thirds: 24 32,
+thirds: 38 15, 25 5
+thirds: 8 1, 1 21
+thirds: 23 1, 1 33 21 13
+thirds: 35 11, 5 21 25 1
+thirds: 29 39, 29 9 9 29
+
+[resistance 16]
+first: 13
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 23 34, 33 13
+thirds: 26 36,
+thirds: 30 38,
+thirds: 9 37, 9 37 29 17
+thirds: 5 31, 5 1 25 21
+thirds: 6 1, 1 21
+thirds: 24 0,
+thirds: 32 15, 25 5
+thirds: 1 9, 1 9 21 29
+thirds: 0 7, 17 37
+thirds: 15 23, 25 33 5 13
+thirds: 34 39, 9 29
+thirds: 13 39, 13 9 33 29
+thirds: 18 14,
+thirds: 7 34, 17 37
+thirds: 16 13, 13 33
+thirds: 18 0,
+thirds: 15 21, 21 25 1 5
+thirds: 22 17, 17 37
+thirds: 20 16,
+
+[resistance 17]
+first: 14
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 22 39, 22 2
+thirds: 12 6, 6 22 26 2
+thirds: 17 1,
+thirds: 5 35,
+thirds: 24 5, 34 14
+thirds: 8 20, 18 30 38 10
+thirds: 2 22, 2 22 22 2
+thirds: 15 13,
+thirds: 15 7,
+thirds: 34 3, 34 14
+thirds: 2 28, 2 38 22 18
+thirds: 31 16, 26 6
+thirds: 19 22, 22 2
+thirds: 12 25, 22 2
+thirds: 21 0, 10 30
+thirds: 21 13,
+thirds: 1 15,
+thirds: 16 31, 26 6
+thirds: 5 1,
+thirds: 4 25, 14 34
+
+[resistance 18]
+first: 14
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 5 32, 2 22
+thirds: 33 28, 38 18
+thirds: 17 28, 38 18
+thirds: 15 33,
+thirds: 25 30, 30 10
+thirds: 22 26, 22 26 2 6
+thirds: 7 6, 6 26
+thirds: 25 32, 2 22
+thirds: 36 9, 6 26
+thirds: 30 14, 30 14 10 34
+thirds: 36 12, 6 22 26 2
+thirds: 2 30, 2 30 22 10
+thirds: 27 26, 26 6
+thirds: 35 28, 38 18
+thirds: 8 4, 18 14 38 34
+thirds: 15 8, 18 38
+thirds: 9 13,
+thirds: 24 14, 14 34 34 14
+thirds: 23 17,
+thirds: 21 24, 34 14
+
+[resistance 19]
+first: 15
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 7 9, 7 19 27 39
+thirds: 3 18, 3 23
+thirds: 20 31, 31 11
+thirds: 29 33, 39 3 19 23
+thirds: 20 10,
+thirds: 17 7, 7 27 27 7
+thirds: 2 4,
+thirds: 7 21, 7 31 27 11
+thirds: 38 16,
+thirds: 23 12, 23 3
+thirds: 9 32, 19 39
+thirds: 3 16, 3 23
+thirds: 36 25, 35 15
+thirds: 25 21, 35 31 15 11
+thirds: 9 24, 19 39
+thirds: 6 10,
+thirds: 27 36, 27 7
+thirds: 26 5, 15 35
+thirds: 16 8,
+thirds: 23 24, 23 3
+
+[resistance 20]
+first: 15
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 28 13, 23 3
+thirds: 36 0,
+thirds: 37 3, 3 7 23 27
+thirds: 29 17, 39 27 19 7
+thirds: 37 4, 7 27
+thirds: 23 21, 23 31 3 11
+thirds: 3 1, 3 11 23 31
+thirds: 3 23, 3 23 23 3
+thirds: 27 14, 27 7
+thirds: 27 17, 27 27 7 7
+thirds: 13 13, 23 23 3 3
+thirds: 37 27, 27 7 7 27
+thirds: 24 15, 15 35
+thirds: 24 11, 11 31
+thirds: 15 39, 15 39 35 19
+thirds: 14 33, 3 23
+thirds: 20 35, 35 15
+thirds: 34 21, 31 11
+thirds: 14 34,
+thirds: 18 24,
+
+[resistance 21]
+first: 16
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 22 10, 32 20 12 0
+thirds: 19 1,
+thirds: 36 13, 36 16
+thirds: 12 15, 12 32
+thirds: 20 4, 20 4 0 24
+thirds: 5 34, 4 24
+thirds: 2 7, 12 32
+thirds: 19 23,
+thirds: 11 26, 36 16
+thirds: 26 26, 36 36 16 16
+thirds: 32 12, 32 12 12 32
+thirds: 32 2, 32 12 12 32
+thirds: 24 39, 24 4
+thirds: 39 4, 4 24
+thirds: 24 10, 24 20 4 0
+thirds: 35 22, 32 12
+thirds: 16 36, 16 36 36 16
+thirds: 1 12, 12 32
+thirds: 1 28, 28 8
+thirds: 18 35, 28 8
+
+[resistance 22]
+first: 16
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 36 26, 36 36 16 16
+thirds: 12 31, 12 32
+thirds: 19 31,
+thirds: 0 1, 0 20
+thirds: 10 37, 20 0
+thirds: 19 8, 8 28
+thirds: 38 22, 8 32 28 12
+thirds: 38 24, 24 8 4 28
+thirds: 27 6, 16 36
+thirds: 23 33,
+thirds: 6 23, 16 36
+thirds: 32 5, 32 12
+thirds: 21 27,
+thirds: 6 0, 0 16 20 36
+thirds: 28 3, 28 8
+thirds: 14 16, 16 24 36 4
+thirds: 23 10, 20 0
+thirds: 18 3, 28 8
+thirds: 33 39,
+thirds: 36 15, 36 16
+
+[resistance 23]
+first: 17
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 0 39, 9 29
+thirds: 21 7, 21 17 1 37
+thirds: 34 19, 29 9
+thirds: 10 3, 13 33
+thirds: 11 24, 21 1
+thirds: 16 21, 21 1
+thirds: 7 38, 17 37
+thirds: 0 34,
+thirds: 5 27, 5 37 25 17
+thirds: 3 38, 13 33
+thirds: 19 17, 17 29 37 9
+thirds: 31 19, 1 29 21 9
+thirds: 17 14, 17 37
+thirds: 15 17, 17 25 37 5
+thirds: 36 18,
+thirds: 1 8, 1 21
+thirds: 4 30,
+thirds: 33 3, 33 13 13 33
+thirds: 28 22,
+thirds: 1 10, 1 21
+
+[resistance 24]
+first: 17
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 3 24, 13 33
+thirds: 5 37, 5 37 25 17
+thirds: 0 21, 21 1
+thirds: 4 4,
+thirds: 26 33, 33 13
+thirds: 24 19, 29 9
+thirds: 8 25, 25 5
+thirds: 9 33, 9 33 29 13
+thirds: 14 13, 13 33
+thirds: 10 16,
+thirds: 4 18,
+thirds: 27 10, 37 17
+thirds: 32 22,
+thirds: 13 17, 13 17 33 37
+thirds: 23 20, 33 13
+thirds: 22 14,
+thirds: 35 19, 5 29 25 9
+thirds: 17 30, 17 37
+thirds: 22 9, 9 29
+thirds: 15 32, 25 5
+
+[resistance 25]
+first: 18
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 33 6, 6 26
+thirds: 28 33, 38 18
+thirds: 17 31,
+thirds: 38 29, 38 18
+thirds: 2 26, 2 26 22 6
+thirds: 27 29,
+thirds: 23 22, 22 2
+thirds: 25 22, 22 2
+thirds: 24 17, 34 14
+thirds: 19 0, 10 30
+thirds: 32 1, 2 22
+thirds: 10 27, 10 30
+thirds: 12 26, 26 22 6 2
+thirds: 19 20, 30 10
+thirds: 18 15, 18 38
+thirds: 2 38, 2 38 22 18
+thirds: 11 33,
+thirds: 2 25, 2 22
+thirds: 25 18, 18 38
+thirds: 29 22, 22 2
+
+[resistance 26]
+first: 18
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 16 29, 26 6
+thirds: 29 27,
+thirds: 34 25, 34 14
+thirds: 5 13,
+thirds: 5 2, 2 22
+thirds: 0 14, 14 10 34 30
+thirds: 35 6, 6 26
+thirds: 12 30, 30 22 10 2
+thirds: 22 18, 22 18 2 38
+thirds: 32 13, 2 22
+thirds: 14 15, 14 34
+thirds: 14 21, 14 34
+thirds: 23 25,
+thirds: 3 29,
+thirds: 19 7,
+thirds: 31 30, 30 10
+thirds: 10 38, 10 38 30 18
+thirds: 3 30, 30 10
+thirds: 26 7, 26 6
+thirds: 36 27, 6 26
+
+[resistance 27]
+first: 19
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 0 24,
+thirds: 30 17, 27 7
+thirds: 8 11, 11 31
+thirds: 38 23, 23 3
+thirds: 25 3, 3 35 23 15
+thirds: 13 37, 23 7 3 27
+thirds: 7 4, 7 27
+thirds: 0 16,
+thirds: 29 5, 39 15 19 35
+thirds: 2 14,
+thirds: 1 39, 39 11 19 31
+thirds: 2 6,
+thirds: 19 25, 19 35 39 15
+thirds: 5 19, 19 15 39 35
+thirds: 10 11, 11 31
+thirds: 14 37, 7 27
+thirds: 4 33, 3 23
+thirds: 19 37, 19 7 39 27
+thirds: 23 35, 23 35 3 15
+thirds: 36 1, 11 31
+
+[resistance 28]
+first: 19
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 13 3, 3 23 23 3
+thirds: 11 8, 11 31
+thirds: 14 11, 11 31
+thirds: 20 8,
+thirds: 22 0,
+thirds: 37 1, 7 11 27 31
+thirds: 31 10, 31 11
+thirds: 28 4,
+thirds: 12 19, 19 39
+thirds: 13 35, 35 23 15 3
+thirds: 38 17, 27 7
+thirds: 25 28, 35 15
+thirds: 17 15, 15 27 35 7
+thirds: 38 14,
+thirds: 17 23, 23 27 3 7
+thirds: 19 36, 19 39
+thirds: 14 0,
+thirds: 5 17, 15 27 35 7
+thirds: 24 34,
+thirds: 33 0, 3 23
+
+[resistance 29]
+first: 20
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 10 12, 12 20 32 0
+thirds: 33 33,
+thirds: 22 12, 12 32 32 12
+thirds: 22 36, 36 32 16 12
+thirds: 20 37, 20 0
+thirds: 12 3, 12 32
+thirds: 22 33, 32 12
+thirds: 28 17, 28 8
+thirds: 17 13,
+thirds: 23 32, 32 12
+thirds: 9 8, 8 28
+thirds: 18 2, 28 12 8 32
+thirds: 2 17, 12 32
+thirds: 16 28, 16 28 36 8
+thirds: 14 4, 4 24 24 4
+thirds: 39 5,
+thirds: 38 6, 8 16 28 36
+thirds: 35 38, 8 28
+thirds: 35 18, 28 8
+thirds: 7 8, 8 28
+
+[resistance 30]
+first: 20
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 34 6, 4 16 24 36
+thirds: 28 6, 28 16 8 36
+thirds: 27 24, 24 4
+thirds: 37 15,
+thirds: 18 32, 32 28 12 8
+thirds: 18 39, 28 8
+thirds: 30 37, 0 20
+thirds: 9 30, 0 20
+thirds: 6 39, 16 36
+thirds: 20 6, 20 16 0 36
+thirds: 8 27, 8 28
+thirds: 4 14, 4 24 24 4
+thirds: 26 6, 36 16 16 36
+thirds: 31 28, 28 8
+thirds: 11 36, 36 16
+thirds: 25 26, 36 16
+thirds: 26 39, 36 16
+thirds: 39 2, 12 32
+thirds: 13 12, 12 32
+thirds: 23 16, 16 36
+
+[resistance 31]
+first: 21
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 8 36,
+thirds: 9 29, 9 29 29 9
+thirds: 16 15, 25 5
+thirds: 1 23, 1 33 21 13
+thirds: 16 35, 5 25
+thirds: 12 22,
+thirds: 0 32,
+thirds: 33 1, 33 1 13 21
+thirds: 11 31, 21 1 1 21
+thirds: 39 16, 9 29
+thirds: 34 0,
+thirds: 17 9, 17 9 37 29
+thirds: 10 19, 29 9
+thirds: 6 19, 29 9
+thirds: 36 32,
+thirds: 19 6, 29 9
+thirds: 6 5, 5 25
+thirds: 10 2,
+thirds: 10 9, 9 29
+thirds: 14 29, 29 9
+
+[resistance 32]
+first: 21
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 14 18,
+thirds: 2 21, 21 1
+thirds: 7 29, 29 17 9 37
+thirds: 29 30, 29 9
+thirds: 22 15, 25 5
+thirds: 11 12, 21 1
+thirds: 16 0,
+thirds: 2 36,
+thirds: 20 20,
+thirds: 7 27, 17 37 37 17
+thirds: 22 2,
+thirds: 15 20, 25 5
+thirds: 17 10, 17 37
+thirds: 12 28,
+thirds: 33 35, 33 5 13 25
+thirds: 6 4,
+thirds: 22 30,
+thirds: 26 25, 25 5
+thirds: 18 17, 17 37
+thirds: 14 38,
+
+[resistance 33]
+first: 22
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 24 6, 6 34 26 14
+thirds: 30 11, 30 10
+thirds: 35 31,
+thirds: 31 7,
+thirds: 26 28, 26 38 6 18
+thirds: 8 28, 18 38 38 18
+thirds: 2 9, 2 22
+thirds: 17 5,
+thirds: 12 8, 22 18 2 38
+thirds: 20 14, 14 30 34 10
+thirds: 21 38, 38 18
+thirds: 5 11,
+thirds: 8 17, 18 38
+thirds: 34 7, 34 14
+thirds: 7 28, 38 18
+thirds: 21 32, 2 22
+thirds: 37 25,
+thirds: 7 24, 34 14
+thirds: 25 2, 2 22
+thirds: 27 21,
+
+[resistance 34]
+first: 22
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 32 11, 2 22
+thirds: 33 34, 34 14
+thirds: 1 38, 38 18
+thirds: 11 0, 10 30
+thirds: 37 39,
+thirds: 7 15,
+thirds: 11 35,
+thirds: 35 34, 34 14
+thirds: 0 9, 10 30
+thirds: 24 16, 34 26 14 6
+thirds: 38 33, 38 18
+thirds: 11 34, 34 14
+thirds: 18 13, 18 38
+thirds: 11 2, 2 22
+thirds: 26 1, 26 6
+thirds: 23 27,
+thirds: 26 23, 26 6
+thirds: 19 39,
+thirds: 26 30, 26 30 6 10
+thirds: 28 21, 38 18
+
+[resistance 35]
+first: 23
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 2 19, 19 39
+thirds: 19 33, 19 3 39 23
+thirds: 15 11, 15 11 35 31
+thirds: 8 38,
+thirds: 26 29, 39 19
+thirds: 12 24,
+thirds: 26 3, 3 23
+thirds: 35 37, 35 7 15 27
+thirds: 37 7, 7 7 27 27
+thirds: 36 35, 35 15
+thirds: 15 10, 15 35
+thirds: 32 9, 19 39
+thirds: 14 2,
+thirds: 15 19, 15 19 35 39
+thirds: 11 14, 11 31
+thirds: 30 16,
+thirds: 34 14,
+thirds: 21 3, 3 31 23 11
+thirds: 23 18, 23 3
+thirds: 4 23, 23 3
+
+[resistance 36]
+first: 23
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 21 28, 31 11
+thirds: 2 10,
+thirds: 17 6, 27 7
+thirds: 1 3, 3 11 23 31
+thirds: 21 36, 31 11
+thirds: 34 33, 3 23
+thirds: 5 33, 15 3 35 23
+thirds: 6 15, 15 35
+thirds: 32 18,
+thirds: 23 8, 23 3
+thirds: 39 21, 39 31 19 11
+thirds: 24 33, 3 23
+thirds: 0 22,
+thirds: 18 33, 3 23
+thirds: 2 39, 39 19
+thirds: 11 1, 11 11 31 31
+thirds: 9 2, 19 39
+thirds: 25 39, 39 35 19 15
+thirds: 30 23, 23 3
+thirds: 17 17, 27 27 7 7
+
+[resistance 37]
+first: 24
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 30 22, 0 32 20 12
+thirds: 23 29,
+thirds: 13 21,
+thirds: 10 22, 20 32 0 12
+thirds: 10 17, 20 0
+thirds: 19 28, 28 8
+thirds: 24 12, 24 12 4 32
+thirds: 20 1, 20 0
+thirds: 7 14, 24 4
+thirds: 16 16, 16 16 36 36
+thirds: 21 5,
+thirds: 3 39,
+thirds: 36 31, 36 16
+thirds: 31 23,
+thirds: 24 3, 24 4
+thirds: 16 7, 16 36
+thirds: 23 37,
+thirds: 15 26, 36 16
+thirds: 33 22, 32 12
+thirds: 37 0, 0 20
+
+[resistance 38]
+first: 24
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 7 37,
+thirds: 27 4, 4 24
+thirds: 9 31,
+thirds: 19 4, 4 24
+thirds: 18 20, 20 28 0 8
+thirds: 14 8, 8 24 28 4
+thirds: 19 2, 12 32
+thirds: 26 9, 36 16
+thirds: 28 23, 28 8
+thirds: 34 4, 4 4 24 24
+thirds: 33 30, 0 20
+thirds: 24 29, 24 4
+thirds: 10 10, 20 20 0 0
+thirds: 37 14, 24 4
+thirds: 12 17, 12 32
+thirds: 20 27, 20 0
+thirds: 38 31, 8 28
+thirds: 30 0, 0 0 20 20
+thirds: 7 26, 36 16
+thirds: 3 36, 36 16
+
+[resistance 39]
+first: 25
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 14 19, 29 9
+thirds: 12 16,
+thirds: 35 13, 13 5 33 25
+thirds: 22 38,
+thirds: 29 0, 29 9
+thirds: 30 20,
+thirds: 35 29, 29 5 9 25
+thirds: 10 28,
+thirds: 16 9, 9 29
+thirds: 3 37, 37 13 17 33
+thirds: 15 31, 25 1 5 21
+thirds: 0 11, 21 1
+thirds: 36 19, 29 9
+thirds: 0 4,
+thirds: 39 12, 9 29
+thirds: 1 37, 1 37 21 17
+thirds: 21 11, 21 21 1 1
+thirds: 6 37, 37 17
+thirds: 1 27, 1 37 21 17
+thirds: 32 26,
+
+[resistance 40]
+first: 25
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 37 29, 37 29 17 9
+thirds: 22 11, 21 1
+thirds: 22 22,
+thirds: 25 34, 25 5
+thirds: 37 10, 37 17
+thirds: 15 36, 25 5
+thirds: 39 39, 9 9 29 29
+thirds: 8 0,
+thirds: 38 0,
+thirds: 17 16, 17 37
+thirds: 30 34,
+thirds: 19 27, 29 37 9 17
+thirds: 11 29, 29 21 9 1
+thirds: 26 14,
+thirds: 2 35, 5 25
+thirds: 23 13, 13 33 33 13
+thirds: 34 12,
+thirds: 8 7, 17 37
+thirds: 0 18,
+thirds: 26 11, 21 1
+
+[resistance 41]
+first: 26
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 16 17, 26 6
+thirds: 27 8, 18 38
+thirds: 11 25,
+thirds: 35 15,
+thirds: 34 26, 34 26 14 6
+thirds: 30 27, 30 10
+thirds: 13 26, 26 6
+thirds: 18 30, 18 30 38 10
+thirds: 25 14, 14 34
+thirds: 32 23, 2 22
+thirds: 7 25,
+thirds: 13 31,
+thirds: 39 15,
+thirds: 38 12, 38 22 18 2
+thirds: 16 10, 10 26 30 6
+thirds: 16 5, 26 6
+thirds: 23 30, 30 10
+thirds: 35 23,
+thirds: 13 30, 30 10
+thirds: 38 7, 38 18
+
+[resistance 42]
+first: 26
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 14 10, 14 10 34 30
+thirds: 20 29, 30 10
+thirds: 37 23,
+thirds: 16 12, 26 22 6 2
+thirds: 39 33,
+thirds: 20 7, 30 10
+thirds: 1 33,
+thirds: 30 32, 30 2 10 22
+thirds: 32 28, 2 38 22 18
+thirds: 1 14, 14 34
+thirds: 33 29,
+thirds: 31 5,
+thirds: 7 20, 30 10
+thirds: 29 25,
+thirds: 34 32, 34 2 14 22
+thirds: 17 37,
+thirds: 13 19,
+thirds: 21 15,
+thirds: 15 2, 2 22
+thirds: 19 10, 10 30
+
+[resistance 43]
+first: 27
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 30 12,
+thirds: 15 9, 15 19 35 39
+thirds: 31 38, 31 11
+thirds: 32 25, 35 15
+thirds: 2 29, 39 19
+thirds: 18 22,
+thirds: 6 25, 35 15
+thirds: 21 17, 31 27 11 7
+thirds: 31 12, 31 11
+thirds: 19 9, 19 19 39 39
+thirds: 36 6,
+thirds: 17 29, 27 39 7 19
+thirds: 25 11, 11 35 31 15
+thirds: 8 15, 15 35
+thirds: 38 36,
+thirds: 29 20, 39 19
+thirds: 8 37, 7 27
+thirds: 4 12,
+thirds: 10 14,
+thirds: 18 10,
+
+[resistance 44]
+first: 27
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 20 19, 19 39
+thirds: 9 6, 19 39
+thirds: 38 34,
+thirds: 18 28,
+thirds: 2 24,
+thirds: 24 4,
+thirds: 30 18,
+thirds: 37 32, 7 27
+thirds: 38 39, 39 19
+thirds: 4 31, 31 11
+thirds: 17 18, 27 7
+thirds: 14 9, 19 39
+thirds: 3 6, 3 23
+thirds: 7 16, 7 27
+thirds: 13 23, 23 23 3 3
+thirds: 28 29, 39 19
+thirds: 17 24, 27 7
+thirds: 14 35, 35 15
+thirds: 22 6,
+thirds: 17 32, 27 7
+
+[resistance 45]
+first: 28
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 17 4, 4 24
+thirds: 24 9, 24 4
+thirds: 20 0, 20 0 0 20
+thirds: 30 6, 0 16 20 36
+thirds: 0 15, 0 20
+thirds: 31 3,
+thirds: 1 4, 4 24
+thirds: 29 1,
+thirds: 19 29,
+thirds: 28 8, 28 8 8 28
+thirds: 13 1,
+thirds: 2 0, 0 12 20 32
+thirds: 19 30, 0 20
+thirds: 29 11,
+thirds: 26 12, 12 36 32 16
+thirds: 4 32, 4 32 24 12
+thirds: 9 23,
+thirds: 25 33,
+thirds: 37 13,
+thirds: 12 35, 12 32
+
+[resistance 46]
+first: 28
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 34 17, 4 24
+thirds: 15 6, 16 36
+thirds: 37 26, 36 16
+thirds: 39 38, 8 28
+thirds: 38 4, 4 8 24 28
+thirds: 26 4, 4 36 24 16
+thirds: 7 13,
+thirds: 8 9, 8 28
+thirds: 32 14, 32 24 12 4
+thirds: 23 11,
+thirds: 16 37, 16 36
+thirds: 9 18, 28 8
+thirds: 32 7, 32 12
+thirds: 29 8, 8 28
+thirds: 30 39, 0 20
+thirds: 6 11, 16 36
+thirds: 15 24, 24 4
+thirds: 30 24, 24 0 4 20
+thirds: 24 20, 24 20 4 0
+thirds: 20 13, 20 0
+
+[resistance 47]
+first: 29
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 17 27, 17 37 37 17
+thirds: 25 31, 25 1 5 21
+thirds: 25 0, 25 5
+thirds: 27 15, 37 25 17 5
+thirds: 10 5, 5 25
+thirds: 33 14, 33 13
+thirds: 18 16,
+thirds: 33 17, 33 17 13 37
+thirds: 18 37, 37 17
+thirds: 36 8,
+thirds: 29 26, 29 9
+thirds: 31 1, 1 1 21 21
+thirds: 3 26, 13 33
+thirds: 1 20, 1 21
+thirds: 28 12,
+thirds: 15 34, 25 5
+thirds: 19 24, 29 9
+thirds: 6 28,
+thirds: 35 30, 5 25
+thirds: 10 30,
+
+[resistance 48]
+first: 29
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 1 30, 1 21
+thirds: 18 25, 25 5
+thirds: 0 17, 17 37
+thirds: 26 19, 29 9
+thirds: 13 34, 13 33
+thirds: 38 32,
+thirds: 5 9, 5 9 25 29
+thirds: 28 31, 1 21
+thirds: 5 8, 5 25
+thirds: 9 5, 9 5 29 25
+thirds: 18 19, 29 9
+thirds: 15 37, 37 25 17 5
+thirds: 24 35, 5 25
+thirds: 27 33, 33 37 13 17
+thirds: 9 7, 9 17 29 37
+thirds: 1 7, 1 17 21 37
+thirds: 4 1, 1 21
+thirds: 30 4,
+thirds: 25 27, 25 37 5 17
+thirds: 16 3, 13 33
+
+[resistance 49]
+first: 30
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 27 1,
+thirds: 33 27,
+thirds: 4 3, 14 34
+thirds: 12 38, 38 22 18 2
+thirds: 12 9, 22 2
+thirds: 4 22, 22 14 2 34
+thirds: 7 5,
+thirds: 29 23,
+thirds: 4 16, 14 26 34 6
+thirds: 23 3,
+thirds: 18 23, 18 38
+thirds: 34 10, 34 10 14 30
+thirds: 8 19, 18 38
+thirds: 34 8, 34 18 14 38
+thirds: 38 35, 38 18
+thirds: 12 1, 22 2
+thirds: 21 8, 18 38
+thirds: 24 8, 34 18 14 38
+thirds: 33 4, 14 34
+thirds: 34 31, 34 14
+
+[resistance 50]
+first: 30
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 14 22, 14 22 34 2
+thirds: 19 14, 14 34
+thirds: 9 3,
+thirds: 10 26, 10 26 30 6
+thirds: 4 0, 14 10 34 30
+thirds: 6 22, 6 22 26 2
+thirds: 36 39, 6 26
+thirds: 37 12, 22 2
+thirds: 31 11,
+thirds: 13 33,
+thirds: 1 26, 26 6
+thirds: 13 7,
+thirds: 5 39,
+thirds: 18 8, 18 18 38 38
+thirds: 7 3,
+thirds: 31 35,
+thirds: 27 11,
+thirds: 11 16, 26 6
+thirds: 28 2, 2 38 22 18
+thirds: 25 4, 14 34
+
+[resistance 51]
+first: 31
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 38 3, 3 23
+thirds: 0 3, 3 23
+thirds: 23 9, 23 19 3 39
+thirds: 36 20,
+thirds: 9 36, 19 39
+thirds: 38 8,
+thirds: 26 35, 35 15
+thirds: 23 38, 23 3
+thirds: 36 7, 7 27
+thirds: 28 37, 7 27
+thirds: 10 20,
+thirds: 37 24, 7 27
+thirds: 27 16, 27 7
+thirds: 21 25, 31 35 11 15
+thirds: 31 21, 31 31 11 11
+thirds: 2 37, 7 27
+thirds: 36 10,
+thirds: 39 26, 39 19
+thirds: 15 30, 15 35
+thirds: 35 3, 35 3 15 23
+
+[resistance 52]
+first: 31
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 5 12, 15 35
+thirds: 9 34, 19 39
+thirds: 17 12, 27 7
+thirds: 28 27, 27 7
+thirds: 26 22,
+thirds: 12 0,
+thirds: 21 4, 31 11
+thirds: 3 2, 3 23
+thirds: 18 36,
+thirds: 33 37, 3 7 23 27
+thirds: 20 34,
+thirds: 20 9, 19 39
+thirds: 37 30, 7 27
+thirds: 24 23, 23 3
+thirds: 34 2,
+thirds: 0 31, 31 11
+thirds: 13 38, 23 3
+thirds: 6 36,
+thirds: 34 11, 11 31
+thirds: 0 23, 23 3
+
+[resistance 53]
+first: 32
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 9 39,
+thirds: 5 5,
+thirds: 35 9,
+thirds: 12 18, 12 28 32 8
+thirds: 37 31,
+thirds: 8 23, 8 28
+thirds: 7 18, 28 8
+thirds: 29 2, 12 32
+thirds: 32 36, 32 36 12 16
+thirds: 29 9,
+thirds: 32 17, 32 12
+thirds: 34 18, 4 28 24 8
+thirds: 33 12, 12 32
+thirds: 0 19, 0 20
+thirds: 35 2, 12 32
+thirds: 33 9,
+thirds: 19 38, 8 28
+thirds: 35 12, 12 32
+thirds: 20 23, 20 0
+thirds: 23 0, 0 20
+
+[resistance 54]
+first: 32
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 32 0, 32 0 12 20
+thirds: 2 3, 12 32
+thirds: 12 36, 12 36 32 16
+thirds: 15 29,
+thirds: 12 23, 12 32
+thirds: 17 25,
+thirds: 36 36, 36 36 16 16
+thirds: 1 32, 32 12
+thirds: 33 26, 36 16
+thirds: 36 38, 36 8 16 28
+thirds: 35 4, 4 24
+thirds: 33 13,
+thirds: 3 28, 28 8
+thirds: 33 24, 24 4
+thirds: 37 6, 16 36
+thirds: 13 6, 16 36
+thirds: 9 20, 20 0
+thirds: 25 7,
+thirds: 28 26, 28 36 8 16
+thirds: 5 0, 0 20
+
+[resistance 55]
+first: 33
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 1 0, 1 21
+thirds: 10 13, 13 33
+thirds: 6 38,
+thirds: 4 26,
+thirds: 5 28, 5 25
+thirds: 8 2,
+thirds: 17 19, 17 29 37 9
+thirds: 37 38, 37 17
+thirds: 36 22,
+thirds: 7 7, 17 17 37 37
+thirds: 5 23, 5 33 25 13
+thirds: 38 37, 37 17
+thirds: 6 29, 29 9
+thirds: 19 35, 29 5 9 25
+thirds: 29 37, 29 37 9 17
+thirds: 34 35, 5 25
+thirds: 8 8,
+thirds: 29 16, 29 9
+thirds: 12 34,
+thirds: 14 28,
+
+[resistance 56]
+first: 33
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 21 14, 21 1
+thirds: 7 39, 17 9 37 29
+thirds: 15 1, 1 25 21 5
+thirds: 4 38,
+thirds: 39 18, 9 29
+thirds: 6 14,
+thirds: 4 34,
+thirds: 37 20, 37 17
+thirds: 39 14, 9 29
+thirds: 0 35, 5 25
+thirds: 7 31, 17 1 37 21
+thirds: 8 14,
+thirds: 11 15, 21 25 1 5
+thirds: 6 34,
+thirds: 31 25, 25 1 5 21
+thirds: 34 29, 29 9
+thirds: 7 2, 17 37
+thirds: 29 34, 29 9
+thirds: 27 37, 37 37 17 17
+thirds: 5 26, 5 25
+
+[resistance 57]
+first: 34
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 15 14, 14 34
+thirds: 2 15, 2 22
+thirds: 15 5,
+thirds: 39 1,
+thirds: 3 32, 2 22
+thirds: 34 23, 34 14
+thirds: 19 16, 26 6
+thirds: 37 28, 38 18
+thirds: 32 19, 2 22
+thirds: 17 2, 2 22
+thirds: 24 7, 34 14
+thirds: 6 35, 6 26
+thirds: 22 7, 22 2
+thirds: 35 21,
+thirds: 0 33, 10 30
+thirds: 3 8, 18 38
+thirds: 26 18, 26 18 6 38
+thirds: 34 1, 34 14
+thirds: 36 23, 6 26
+thirds: 4 5, 14 34
+
+[resistance 58]
+first: 34
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 4 27, 14 34
+thirds: 12 39, 22 2
+thirds: 30 9, 30 10
+thirds: 32 39, 2 22
+thirds: 21 18, 18 38
+thirds: 17 34, 34 14
+thirds: 24 24, 34 34 14 14
+thirds: 13 27,
+thirds: 2 13, 2 22
+thirds: 1 22, 22 2
+thirds: 18 29, 18 38
+thirds: 30 33, 30 10
+thirds: 39 29,
+thirds: 14 24, 14 34 34 14
+thirds: 31 8, 18 38
+thirds: 13 4, 14 34
+thirds: 11 7,
+thirds: 16 1, 26 6
+thirds: 24 1, 34 14
+thirds: 31 17,
+
+[resistance 59]
+first: 35
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 39 10, 39 19
+thirds: 26 16,
+thirds: 8 21, 31 11
+thirds: 5 15, 15 15 35 35
+thirds: 25 8, 35 15
+thirds: 13 16, 23 3
+thirds: 11 38, 11 31
+thirds: 19 5, 19 15 39 35
+thirds: 12 13, 23 3
+thirds: 14 26,
+thirds: 31 18, 31 11
+thirds: 30 21, 31 11
+thirds: 6 32,
+thirds: 15 4, 15 35
+thirds: 11 27, 11 27 31 7
+thirds: 13 14, 23 3
+thirds: 27 5, 27 15 7 35
+thirds: 0 10,
+thirds: 34 20,
+thirds: 0 5, 15 35
+
+[resistance 60]
+first: 35
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 31 13, 31 23 11 3
+thirds: 33 18, 3 23
+thirds: 3 7, 3 7 23 27
+thirds: 0 6,
+thirds: 22 35, 35 15
+thirds: 38 20,
+thirds: 9 4, 19 39
+thirds: 18 27, 27 7
+thirds: 35 39, 35 39 15 19
+thirds: 16 32,
+thirds: 7 0, 7 27
+thirds: 32 8,
+thirds: 35 0, 35 15
+thirds: 14 39, 39 19
+thirds: 7 22, 7 27
+thirds: 8 10,
+thirds: 33 2, 3 23
+thirds: 7 36, 7 27
+thirds: 23 15, 23 15 3 35
+thirds: 12 11, 11 31
+
+[resistance 61]
+first: 36
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 35 5,
+thirds: 23 26, 36 16
+thirds: 36 24, 36 24 16 4
+thirds: 2 32, 32 12 12 32
+thirds: 3 20, 20 0
+thirds: 35 36, 36 16
+thirds: 0 36, 0 36 20 16
+thirds: 20 3, 20 0
+thirds: 34 34, 4 4 24 24
+thirds: 3 14, 24 4
+thirds: 9 16, 16 36
+thirds: 16 11, 16 36
+thirds: 3 0, 0 20
+thirds: 30 7, 0 20
+thirds: 13 2, 12 32
+thirds: 16 4, 16 4 36 24
+thirds: 37 36, 36 16
+thirds: 18 11, 28 8
+thirds: 35 35,
+thirds: 22 23, 32 12
+
+[resistance 62]
+first: 36
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 6 26, 16 36 36 16
+thirds: 2 23, 12 32
+thirds: 14 27, 24 4
+thirds: 25 15,
+thirds: 26 32, 32 36 12 16
+thirds: 15 38, 8 28
+thirds: 11 18, 28 8
+thirds: 2 27, 12 32
+thirds: 11 11,
+thirds: 3 27,
+thirds: 5 3,
+thirds: 5 25,
+thirds: 29 13,
+thirds: 9 28, 28 8
+thirds: 20 12, 20 12 0 32
+thirds: 14 36, 36 24 16 4
+thirds: 1 1,
+thirds: 32 21, 32 12
+thirds: 32 3, 32 12
+thirds: 30 1, 0 20
+
+[resistance 63]
+first: 37
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 27 34, 37 17
+thirds: 31 33, 33 1 13 21
+thirds: 17 36, 17 37
+thirds: 4 39, 9 29
+thirds: 10 8,
+thirds: 28 25, 25 5
+thirds: 24 28,
+thirds: 0 27, 37 17
+thirds: 33 19, 33 29 13 9
+thirds: 18 26,
+thirds: 33 38, 33 13
+thirds: 19 15, 29 25 9 5
+thirds: 16 33, 33 13
+thirds: 2 5, 5 25
+thirds: 28 16,
+thirds: 3 10, 13 33
+thirds: 24 30,
+thirds: 34 9, 9 29
+thirds: 6 9, 9 29
+thirds: 38 18,
+
+[resistance 64]
+first: 37
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 14 31, 1 21
+thirds: 11 20, 21 1
+thirds: 37 21, 37 21 17 1
+thirds: 37 9, 37 9 17 29
+thirds: 14 30,
+thirds: 7 1, 1 17 21 37
+thirds: 14 25, 25 5
+thirds: 3 17, 17 13 37 33
+thirds: 22 28,
+thirds: 38 38,
+thirds: 19 13, 13 29 33 9
+thirds: 0 38,
+thirds: 13 28, 13 33
+thirds: 15 35, 25 5 5 25
+thirds: 27 28, 37 17
+thirds: 35 8, 5 25
+thirds: 9 26, 9 29
+thirds: 13 29, 13 29 33 9
+thirds: 11 28, 21 1
+thirds: 25 5, 25 5 5 25
+
+[resistance 65]
+first: 38
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 28 7, 38 18
+thirds: 4 20, 14 30 34 10
+thirds: 16 18, 18 26 38 6
+thirds: 39 0, 10 30
+thirds: 4 6, 6 14 26 34
+thirds: 6 13, 6 26
+thirds: 21 34, 34 14
+thirds: 8 6, 6 18 26 38
+thirds: 20 11, 30 10
+thirds: 18 1, 18 38
+thirds: 21 16, 26 6
+thirds: 0 12, 10 22 30 2
+thirds: 22 3, 22 2
+thirds: 13 15,
+thirds: 30 15, 30 10
+thirds: 14 6, 14 6 34 26
+thirds: 32 32, 2 2 22 22
+thirds: 35 33,
+thirds: 24 27, 34 14
+thirds: 39 13,
+
+[resistance 66]
+first: 38
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 8 32, 18 2 38 22
+thirds: 36 5, 6 26
+thirds: 22 25, 22 2
+thirds: 21 26, 26 6
+thirds: 32 37, 2 22
+thirds: 12 33, 22 2
+thirds: 4 11, 14 34
+thirds: 38 27, 38 18
+thirds: 9 11,
+thirds: 31 4, 14 34
+thirds: 37 22, 22 2
+thirds: 8 26, 26 18 6 38
+thirds: 6 21, 6 26
+thirds: 17 3,
+thirds: 27 31,
+thirds: 16 2, 2 26 22 6
+thirds: 23 5,
+thirds: 2 11, 2 22
+thirds: 7 11,
+thirds: 37 16, 26 6
+
+[resistance 67]
+first: 39
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 26 38,
+thirds: 31 22, 31 11
+thirds: 28 39, 39 19
+thirds: 35 14, 35 15
+thirds: 24 31, 31 11
+thirds: 39 17, 39 27 19 7
+thirds: 32 34,
+thirds: 21 30, 31 11
+thirds: 11 30, 11 31
+thirds: 22 1, 11 31
+thirds: 36 11, 11 31
+thirds: 12 14,
+thirds: 22 24,
+thirds: 34 27, 27 7
+thirds: 9 15, 15 19 35 39
+thirds: 38 10,
+thirds: 2 18,
+thirds: 31 31, 31 31 11 11
+thirds: 24 2,
+thirds: 28 1, 11 31
+
+[resistance 68]
+first: 39
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 1 16, 11 31
+thirds: 11 21, 11 31 31 11
+thirds: 27 27, 27 27 7 7
+thirds: 34 38,
+thirds: 19 18, 19 39
+thirds: 22 21, 31 11
+thirds: 22 27, 27 7
+thirds: 34 30,
+thirds: 10 33, 3 23
+thirds: 3 35, 3 35 23 15
+thirds: 20 28,
+thirds: 33 25, 3 35 23 15
+thirds: 35 20, 35 15
+thirds: 7 10, 7 27
+thirds: 6 16,
+thirds: 39 31, 39 31 19 11
+thirds: 27 35, 27 35 7 15
+thirds: 6 7, 7 27
+thirds: 21 39, 39 31 19 11
+thirds: 29 12, 39 19
+
+[resistance 69]
+first: 0
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 17 20, 20 0
+thirds: 37 8, 8 28
+thirds: 25 16, 16 36
+thirds: 20 26, 20 36 0 16
+thirds: 36 33, 36 16
+thirds: 22 4, 4 32 24 12
+thirds: 33 32, 32 12
+thirds: 29 31,
+thirds: 22 29, 32 12
+thirds: 32 27, 32 12
+thirds: 12 12, 12 12 32 32
+thirds: 33 11,
+thirds: 10 35, 20 0
+thirds: 4 15, 4 24
+thirds: 11 9,
+thirds: 9 19,
+thirds: 33 7,
+thirds: 12 27, 12 32
+thirds: 31 34, 4 24
+thirds: 21 21,
+
+[resistance 70]
+first: 0
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 32 30, 32 0 12 20
+thirds: 18 7, 28 8
+thirds: 37 5,
+thirds: 8 39, 8 28
+thirds: 21 23,
+thirds: 28 10, 28 20 8 0
+thirds: 38 28, 28 8 8 28
+thirds: 27 38, 8 28
+thirds: 25 24, 24 4
+thirds: 13 32, 32 12
+thirds: 24 36, 24 36 4 16
+thirds: 12 7, 12 32
+thirds: 19 21,
+thirds: 5 14, 24 4
+thirds: 21 22, 32 12
+thirds: 18 9, 28 8
+thirds: 2 12, 12 12 32 32
+thirds: 10 7, 20 0
+thirds: 36 29, 36 16
+thirds: 28 19, 28 8
+
+[resistance 71]
+first: 1
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 17 11, 17 21 37 1
+thirds: 33 15, 33 25 13 5
+thirds: 27 20, 37 17
+thirds: 12 29, 29 9
+thirds: 10 6,
+thirds: 25 25, 25 25 5 5
+thirds: 34 5, 5 25
+thirds: 29 19, 29 29 9 9
+thirds: 4 2,
+thirds: 21 9, 21 9 1 29
+thirds: 22 19, 29 9
+thirds: 20 21, 21 1
+thirds: 20 39, 9 29
+thirds: 28 34,
+thirds: 12 10,
+thirds: 3 3, 13 13 33 33
+thirds: 8 35, 5 25
+thirds: 31 9, 9 1 29 21
+thirds: 39 34, 9 29
+thirds: 31 32, 1 21
+
+[resistance 72]
+first: 1
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 16 30,
+thirds: 4 21, 21 1
+thirds: 26 21, 21 1
+thirds: 14 7, 17 37
+thirds: 18 12,
+thirds: 11 5, 5 21 25 1
+thirds: 4 13, 13 33
+thirds: 25 1, 25 1 5 21
+thirds: 9 21, 9 21 29 1
+thirds: 37 11, 37 21 17 1
+thirds: 12 21, 21 1
+thirds: 30 28,
+thirds: 31 2, 1 21
+thirds: 8 3, 13 33
+thirds: 19 12, 29 9
+thirds: 34 28,
+thirds: 39 35, 9 5 29 25
+thirds: 4 10,
+thirds: 34 13, 13 33
+thirds: 30 30,
+
+[resistance 73]
+first: 2
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 38 1, 38 18
+thirds: 12 5, 22 2
+thirds: 0 25, 10 30
+thirds: 23 23,
+thirds: 31 39,
+thirds: 30 5, 30 10
+thirds: 35 7,
+thirds: 9 35,
+thirds: 30 2, 30 2 10 22
+thirds: 31 15,
+thirds: 23 36, 6 26
+thirds: 21 12, 22 2
+thirds: 17 33,
+thirds: 26 17, 26 6
+thirds: 19 26, 26 6
+thirds: 8 30, 30 18 10 38
+thirds: 10 0, 10 10 30 30
+thirds: 27 39,
+thirds: 26 31, 26 6
+thirds: 11 17,
+
+[resistance 74]
+first: 2
+seconds: 0 4 8 12 16 20 24 28 32 36
+thirds: 4 8, 14 18 34 38
+thirds: 3 12, 22 2
+thirds: 5 18, 18 38
+thirds: 32 38, 38 2 18 22
+thirds: 18 4, 18 14 38 34
+thirds: 10 18, 10 18 30 38
+thirds: 37 19,
+thirds: 2 31, 2 22
+thirds: 24 25, 34 14
+thirds: 10 1, 10 30
+thirds: 39 27,
+thirds: 10 24, 10 34 30 14
+thirds: 11 10, 10 30
+thirds: 27 23,
+thirds: 21 10, 10 30
+thirds: 22 13, 22 2
+thirds: 1 29,
+thirds: 29 29,
+thirds: 36 3, 6 26
+thirds: 5 10, 10 30
+
+[resistance 75]
+first: 3
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 29 14, 39 19
+thirds: 10 31, 31 11
+thirds: 28 36,
+thirds: 29 35, 35 39 15 19
+thirds: 14 5, 15 35
+thirds: 10 21, 31 11
+thirds: 36 17, 27 7
+thirds: 14 17, 27 7
+thirds: 21 6, 31 11
+thirds: 16 26,
+thirds: 29 28, 39 19
+thirds: 34 37, 7 27
+thirds: 23 28, 23 3
+thirds: 19 19, 19 19 39 39
+thirds: 30 26,
+thirds: 37 34, 7 27
+thirds: 20 17, 27 7
+thirds: 23 4, 23 3
+thirds: 2 20,
+thirds: 33 5, 3 15 23 35
+
+[resistance 76]
+first: 3
+seconds: 1 5 9 13 17 21 25 29 33 37
+thirds: 23 39, 23 39 3 19
+thirds: 18 18,
+thirds: 14 1, 11 31
+thirds: 21 1, 31 11 11 31
+thirds: 3 31, 3 31 23 11
+thirds: 3 4, 3 23
+thirds: 30 19, 19 39
+thirds: 11 23, 11 23 31 3
+thirds: 30 8,
+thirds: 9 12, 19 39
+thirds: 21 19, 19 31 39 11
+thirds: 16 19, 19 39
+thirds: 39 9, 39 19 19 39
+thirds: 20 5, 15 35
+thirds: 6 18,
+thirds: 13 20, 23 3
+thirds: 28 0,
+thirds: 0 0,
+thirds: 6 24,
+thirds: 26 8,
+
+[resistance 77]
+first: 4
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 33 23,
+thirds: 5 21,
+thirds: 12 4, 12 4 32 24
+thirds: 15 16, 16 36
+thirds: 33 10, 20 0
+thirds: 36 2, 36 12 16 32
+thirds: 39 19,
+thirds: 23 31,
+thirds: 38 25, 8 28
+thirds: 8 13, 8 28
+thirds: 38 30, 8 0 28 20
+thirds: 14 32, 32 24 12 4
+thirds: 9 1,
+thirds: 35 26, 36 16
+thirds: 29 24, 24 4
+thirds: 5 7,
+thirds: 3 22, 32 12
+thirds: 4 28, 4 28 24 8
+thirds: 11 19,
+thirds: 25 29,
+
+[resistance 78]
+first: 4
+seconds: 2 6 10 14 18 22 26 30 34 38
+thirds: 25 17,
+thirds: 27 0, 0 20
+thirds: 27 7,
+thirds: 39 7,
+thirds: 17 0, 0 20
+thirds: 33 21,
+thirds: 24 38, 24 8 4 28
+thirds: 1 31,
+thirds: 25 35,
+thirds: 33 36, 36 16
+thirds: 12 20, 12 20 32 0
+thirds: 8 22, 8 32 28 12
+thirds: 35 1,
+thirds: 15 28, 28 8
+thirds: 21 29,
+thirds: 6 31, 16 36
+thirds: 11 37,
+thirds: 0 28, 0 28 20 8
+thirds: 29 18, 28 8
+thirds: 16 14, 16 24 36 4
+
+[resistance 79]
+first: 5
+seconds: 3 7 11 15 19 23 27 31 35 39
+thirds: 11 13, 13 21 33 1
+thirds: 1 13, 1 13 21 33
+thirds: 2 8,
+thirds: 16 22,
+thirds: 28 5, 5 25
+thirds: 30 36,
+thirds: 10 25, 25 5
+thirds: 1 2, 1 21
+thirds: 5 4, 5 25
+thirds: 22 20,
+thirds: 39 32, 9 29
+thirds: 3 13, 13 13 33 33
+thirds: 20 25, 25 5
+thirds: 11 4, 21 1
+thirds: 1 18, 1 21
+thirds: 32 6,
+thirds: 30 25, 25 5
+thirds: 39 25, 25 9 5 29
+thirds: 1 11, 1 21 21 1
+thirds: 6 3, 13 33

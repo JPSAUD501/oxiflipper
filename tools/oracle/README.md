@@ -95,6 +95,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc-felica read felica\|iso15693\|slix SECRET ANSWERS...` | the whole reading of a card that answers so, and the file of it. A secret is the key of a Lite, the passwords of a SLIX, or `-` |
 | `nfc-felica card FILE FRAMES...` | what the emulated FeliCa, ISO15693 or SLIX card of a file says to each frame, and the file after it. `end` is the end of a frame alone, and `off` a field that goes away |
 | `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
+| `console CARD WORDS...` | what comes out of the cable by itself, and then after each word that a terminal or a program sends, and what the device did. The card is a file of `crates/storage/tests/files/cards` |
 | `nfc-desfire read KIND ANSWERS...` | what Momentum's whole reader says to a card that answers so, if the app takes it for read, and the file that it saves. A kind is `desfire`, `emv` or `st25tb`. A question that has no answer yet gets silence, so whoever plays the card asks again with one answer more each time |
 | `nfc-desfire find KIND ANSWERS...` | the same for its scan: if it takes the card for one of this kind |
 | `nfc-desfire write BLOCK BYTES ANSWERS...` | how it writes a block of an ST25TB |
@@ -344,6 +345,10 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`console/shell`**, **`console/device`**, **`console/files`**: what a terminal `send`s, and what it was `said`, until nothing
+  more comes for a second. `did` is what the device did. The greeting is left out. The facts of the device are made up,
+  the same ones as in `crates/device/tests/asked/fake.rs`.
+- **`console/messages`**: the same behind `start_rpc_session`, in hex.
 - **`expansion/settings`**: `port` is 0 for USART, 1 for LPUART, and more for none.
 - **`expansion/talks`**: `in` is what the module sends, with its time in milliseconds, `noise` is something that is no byte,
   and `say` a message of the session. `session` is there when it is refused, or takes only that many bytes. All that
@@ -393,6 +398,10 @@ starts a thread of its own gets [a second one](shim/worker.c), and the two run i
 
 A made-up case has a number, and it is the same each time. `MANY=20000 make -C tools/oracle record AREAS=expansion` makes
 more of them, for a test to try once. They do not belong in git.
+
+The command line has all of the shell, the messages, the storage service and FatFs, on a card that is blocks in memory.
+[Its threads](console/host.c) take turns, and each goes on until it waits. Only the commands that act on what is there
+are in it: not `gpio`, `i2c`, `loader` or `crypto`, nor what unpacks archives. `help` therefore has fewer names.
 
 Bluetooth has no second core here. [`stack.c`](shim/stack.c) stands for it: it writes down what is asked, as a line, and says
 yes to all. ST's headers are used as they are, at the commit that Momentum pins, and are not in this repository.
@@ -744,6 +753,26 @@ Of the Ultralight, the NTAG and the Type 4 Tag, where `live` knows each of these
 - **One bad record hides the whole message.** So do a record in chunks and a Bluetooth device with a name. See `text: none` in
   `nfc-ultralight/messages`. A text whose language has more than two letters starts with the rest of them.
 - **A message on a MIFARE Classic 4K after sector 16 is looked for in the first sectors:** `on a MIFARE Classic 4K in sector 17`.
+
+### The command line
+
+[The test](../../crates/device/tests/asked/momentum.rs) has a list of the cases where we chose another answer.
+
+- **A message with an empty name reaches the code as no text at all.** `StatRequest`, `ListRequest`, `InfoRequest` and
+  `GetRequest` of a property with nothing in them end the oracle in `string_set_str` or `strcmp`. What a Flipper reads
+  at address 0 is not known.
+- **`storage write` does not end on an empty line.** Ctrl+C counts only when something waits to be written. If not, it
+  goes into the file as a letter, also after exactly 512 of them. See `a text that is not typed`.
+- **After `exit` nothing answers** until the cable is pulled out.
+- **Files with a name in another language are missing in the messages,** and a program that copies the card does not know.
+  `storage list` prints their names in code page 850. See `names in other languages`.
+- **Each part of a file that cannot be written gets an answer,** all with the number of the same request. See `the parts
+  after an error`.
+- **The first byte after the end of a session is lost,** and the prompt waits for it: `console CARD
+  "start_rpc_session\r" "\x05\x08\x01\x9A\x01\x00" "date\r"` runs `ate`.
+- **`storage info /ext` loses up to 512 KB,** because it divides before it multiplies.
+- **The usage of `power 5v` says `power_otg`,** which is no command, and the one of `led` shows only the number when the
+  color is wrong.
 
 ### FeliCa, ISO15693 and SLIX
 

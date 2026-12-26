@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-/// A picture of dots. Ours are in the code itself, one character per dot: `#` is dark and anything else is clear. One
-/// that a file or a mod brings is there for as long as its bytes are.
+/// A picture of dots. Ours are in the code itself: [`drawing!`](crate::drawing!) has one character per dot, `#` is dark and
+/// anything else is clear. One that a file or a mod brings is there for as long as its bytes are.
 #[derive(Clone, Copy)]
 pub struct Drawing<'a> {
     width: usize,
@@ -12,15 +12,18 @@ pub struct Drawing<'a> {
 impl<'a> Drawing<'a> {
     /// One bit per dot and each row starting on a byte, with the first dot in the lowest bit, as every icon that is made
     /// for a Flipper has it. There is none when it has no dots, or when the bytes are too few for it.
-    pub fn of(width: usize, height: usize, bits: &'a [u8]) -> Option<Self> {
-        let needed = width.div_ceil(8).checked_mul(height)?;
-        (needed > 0 && needed <= bits.len() && width.max(height) <= 1024).then_some(Self { width, height, bits })
+    pub const fn of(width: usize, height: usize, bits: &'a [u8]) -> Option<Self> {
+        if width == 0 || height == 0 || width > 1024 || height > 1024 {
+            return None;
+        }
+        match bits.split_at_checked(width.div_ceil(8) * height) {
+            Some((bits, _)) => Some(Self { width, height, bits }),
+            None => None,
+        }
     }
 
-    /// Use [`drawing!`](crate::drawing!), which also packs the rows.
-    #[doc(hidden)]
-    pub const fn packed(width: usize, height: usize, bits: &'a [u8]) -> Self {
-        Self { width, height, bits }
+    pub const fn bits(&self) -> &'a [u8] {
+        self.bits
     }
 
     pub const fn width(&self) -> i32 {
@@ -70,6 +73,8 @@ macro_rules! drawing {
         const ROWS: &[&str] = &[$($row),+];
         const WIDTH: usize = ROWS[0].len();
         const BYTES: usize = ROWS.len() * WIDTH.div_ceil(8);
-        $crate::Drawing::packed(WIDTH, ROWS.len(), const { &$crate::pack::<BYTES>(ROWS) })
+        const PICTURE: $crate::Drawing<'static> = $crate::Drawing::of(WIDTH, ROWS.len(), &$crate::pack::<BYTES>(ROWS))
+            .expect("as many bits as dots");
+        PICTURE
     }};
 }

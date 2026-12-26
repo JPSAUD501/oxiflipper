@@ -8,18 +8,18 @@ mod common;
 use core::fmt::Write;
 
 use common::{Files, look};
-use oxiflipper_cards::desfire::clipper::{Agency, Clipper, Stop};
-use oxiflipper_cards::desfire::itso::Itso;
-use oxiflipper_cards::desfire::myki::Myki;
-use oxiflipper_cards::desfire::opal::{Mode, Off, On, Opal, Usage};
-use oxiflipper_cards::felica::arcade::{Arcade, Maker};
-use oxiflipper_cards::lists::Lookup;
-use oxiflipper_cards::st25tb::mykey::MyKey;
-use oxiflipper_cards::ultralight::all_in_one::{AllInOne, Layout};
-use oxiflipper_cards::ultralight::sonicare::{Color, Sonicare};
-use oxiflipper_cards::ultralight::trt::Trt;
-use oxiflipper_cards::ultralight::ventra::{Product, State, UseKind, Ventra};
-use oxiflipper_cards::{Date, Known, Moment, Money, Time};
+use oxiflipper_known_cards::desfire::clipper::{Agency, Clipper, Stop};
+use oxiflipper_known_cards::desfire::itso::Itso;
+use oxiflipper_known_cards::desfire::myki::Myki;
+use oxiflipper_known_cards::desfire::opal::{Mode, Off, On, Opal, Usage};
+use oxiflipper_known_cards::felica::arcade::{Arcade, Maker};
+use oxiflipper_known_cards::lists::Lookup;
+use oxiflipper_known_cards::st25tb::mykey::MyKey;
+use oxiflipper_known_cards::ultralight::all_in_one::{AllInOne, Layout};
+use oxiflipper_known_cards::ultralight::sonicare::{Color, Sonicare};
+use oxiflipper_known_cards::ultralight::trt::Trt;
+use oxiflipper_known_cards::ultralight::ventra::{Product, State, UseKind, Ventra};
+use oxiflipper_known_cards::{Date, Known, Moment, Money, Time};
 
 /// Where Momentum is wrong or says nothing, and this is right. It gives what Momentum would say, had it known.
 const BETTER: [(&str, &str); 3] = [
