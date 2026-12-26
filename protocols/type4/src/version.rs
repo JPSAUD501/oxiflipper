@@ -91,9 +91,35 @@ impl Version {
         (self.0[25] & 0x0F) << 1 | self.0[26] >> 7
     }
 
+    /// The byte that says more of that key. Not every batch has one.
+    pub fn maker_key_id(&self) -> u8 {
+        self.0[28]
+    }
+
     /// In which week and year it was made. Both are read as if their hexadecimal digits were decimal ones.
     pub fn made(&self) -> (u8, u8) {
         (self.0[26] & 0x7F, self.0[27])
+    }
+}
+
+/// How many bytes each file of an NTAG 4xx has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Sizes {
+    pub container: u16,
+    /// With the two bytes that say how long the message is.
+    pub message: u16,
+    /// Of the maker's own, which needs a key. 0 is none.
+    pub own: u16,
+}
+
+impl Chip {
+    /// As the datasheets of NXP and Momentum have them.
+    pub const fn sizes(self) -> Option<Sizes> {
+        match self {
+            Self::Ntag413 => Some(Sizes { container: 32, message: 128, own: 0 }),
+            Self::Ntag424 | Self::Ntag424Tamper => Some(Sizes { container: 32, message: 256, own: 128 }),
+            Self::OtherNtag4xx | Self::Desfire | Self::Other => None,
+        }
     }
 }
 

@@ -171,7 +171,7 @@ impl Kind {
                 Felica::Lite => "FeliCa Lite",
                 Felica::LiteS => "FeliCa Lite-S",
             },
-            Self::St25tb(model) => model.name(),
+            Self::St25tb(model) => model.chip(),
             Self::Type4 => "Type 4",
             Self::Bank => both(Both("Bank card", "Cartão de banco")),
             Self::A { .. } => both(Both("NFC-A card", "Cartão NFC-A")),
@@ -419,6 +419,15 @@ impl InHand {
         match self.kind {
             Kind::Bank => Line::of(kind.as_str()),
             _ => Line::from_format(format_args!("{} {}", kind.as_str(), Hex(self.uid.bytes()))),
+        }
+    }
+
+    /// Its name with what it is, for the question whether it may go.
+    pub fn full_name(&self, style: Style) -> Line {
+        let (name, kind) = (self.name(style), self.kind.name(style.language));
+        match self.kind {
+            Kind::Bank => Line::from_format(format_args!("{}, {}", name.as_str(), kind.as_str())),
+            _ => Line::from_format(format_args!("{}, {} {}", name.as_str(), kind.as_str(), Hex(self.uid.bytes()))),
         }
     }
 

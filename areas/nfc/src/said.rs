@@ -10,12 +10,12 @@ use oxiflipper_desfire::{
     Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Sharing, Storage, Who,
 };
 use oxiflipper_design::Text;
-use oxiflipper_felica::{Kind as FelicaKind, LiteBlock, Node, Purse, Service, Sort, System};
+use oxiflipper_felica::{Access, Family, Kind as FelicaKind, LiteBlock, Node, Purse, Service, Sort, System};
 use oxiflipper_nfc::blocks::{Ats, CardA, CardB};
 use oxiflipper_nfc::{a, b};
 use oxiflipper_slix::Password;
 use oxiflipper_st25tb::Place;
-use oxiflipper_type4::{Rest, Tag};
+use oxiflipper_type4::{Container, Rest, Tag};
 use oxiflipper_ui::{Both, Language, words::common};
 use oxiflipper_ultralight::{Counters, Limit, Model};
 
@@ -34,7 +34,7 @@ const MEMORY: Both = Both("Memory", "Memória");
 const FREE: Both = Both("Free", "Livre");
 const PROTECTED: Both = Both("Protected", "Protegido");
 const CHIP: Both = Both("Chip", "Chip");
-const PROGRAM: Both = Both("Program", "Programa");
+const CHIP_AND_PROGRAM: Both = Both("Chip, program", "Chip e prog.");
 const VERSION: Both = Both("Version", "Versão");
 const CHIP_NUMBER: Both = Both("Chip number", "N. do chip");
 const BATCH: Both = Both("Batch", "Lote");
@@ -50,19 +50,16 @@ const FRAME: Both = Both("Frame", "Quadro");
 const LONGEST_WAIT: Both = Both("Longest wait", "Espera máx.");
 const READER_SENDS: Both = Both("Reader sends", "Leitor envia");
 const CARD_SENDS: Both = Both("Card sends", "Cartão envia");
-const NAD: Both = Both("NAD", "NAD");
-const CID: Both = Both("CID", "CID");
+const NAD_AND_CID: Both = Both("NAD, CID", "NAD e CID");
 const EXTRA_BYTES: Both = Both("Extra bytes", "Bytes extras");
 const APP_DATA: Both = Both("App data", "Dados do app");
 const PROTOCOL: Both = Both("Protocol", "Protocolo");
 
-const TEXT_UP_TO: Both = Both("Text up to", "Texto até");
-const TEXT_SIZE: Both = Both("Text size", "Texto");
+const TEXT: Both = Both("Text", "Texto");
 const SEAL: Both = Both("Seal", "Lacre");
 const HAS_ONE: Both = Both("Has one", "Tem");
 const FILE: Both = Both("File", "Arquivo");
-const PER_READ: Both = Both("Per read", "Por leitura");
-const PER_WRITE: Both = Both("Per write", "Por escrita");
+const AT_ONCE: Both = Both("At once", "De uma vez");
 const READING: Both = Both("Reading", "Leitura");
 const WRITING: Both = Both("Writing", "Escrita");
 const OPEN: Both = Both("Open", "Aberta");
@@ -83,6 +80,18 @@ const PMM: Both = Both("PMm", "PMm");
 const SYSTEMS: Both = Both("Systems", "Sistemas");
 const APPS: Both = Both("Apps", "Apps");
 const APP_ID: Both = Both("App ID", "ID do app");
+const PROFILE: Both = Both("Profile", "Perfil");
+const MODE: Both = Both("Mode", "Modo");
+const USED_ON: Both = Both("Used on", "Usado em");
+const OLDER_NAME: Both = Both("Older name", "Nome antigo");
+const FACTORY_KEY: Both = Both("Factory key", "Ch. fábrica");
+const OTHER_FILES: Both = Both("Other files", "Outros arq.");
+const AREAS: Both = Both("Areas", "Áreas");
+const SERVICES: Both = Both("Services", "Serviços");
+const NO_KEY_NEEDED: Both = Both("Open to all", "Abertos");
+const FLAGS: Both = Both("Flags", "Estado");
+const ALL_OF_IT: Both = Both("All of it", "Tudo");
+const RECORD: Both = Both("Record", "Registro");
 
 const KEY: Both = Both("Key", "Chave");
 const PASSWORD: Both = Both("Password", "Senha");
@@ -262,8 +271,7 @@ fn ways(lines: &mut Lines, ats: &Ats, language: Language) {
         lines.push(LONGEST_WAIT, format_args!("{}", Milliseconds((4096 * 1000) << (tb >> 4).min(14), language)));
     }
     if let Some(tc) = ats.tc() {
-        lines.push(NAD, format_args!("{}", yes(tc & 1 != 0, language)));
-        lines.push(CID, format_args!("{}", yes(tc & 2 != 0, language)));
+        lines.push(NAD_AND_CID, format_args!("{}, {}", yes(tc & 1 != 0, language), yes(tc & 2 != 0, language)));
     }
     if !ats.historical().is_empty() {
         lines.push(EXTRA_BYTES, format_args!("{}", Hex(ats.historical())));
@@ -349,23 +357,40 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
             identity(lines, "ISO 14443-4A", &tag.identity);
             if let Some(version) = &tag.version {
                 let (hardware, software) = (version.hardware(), version.software());
-                lines.push(CHIP, format_args!("{}.{}", hardware.major, hardware.minor));
-                lines.push(PROGRAM, format_args!("{}.{}", software.major, software.minor));
+                let [chip, program] = [hardware, software].map(|half| (half.major, half.minor));
+                lines.push(CHIP_AND_PROGRAM, format_args!("{}.{}, {}.{}", chip.0, chip.1, program.0, program.1));
                 lines.push(CHIP_NUMBER, format_args!("{}", Hex(version.uid())));
                 lines.push(BATCH, format_args!("{:X}", version.batch()));
                 let (week, year) = version.made();
                 lines.push(MADE, format_args!("{week:02X}/20{year:02X}"));
+                lines.push(FACTORY_KEY, format_args!("{:02X}, {:02X}", version.maker_key(), version.maker_key_id()));
+                if let Some(sizes) = version.chip().sizes() {
+                    if tag.container.is_none() {
+                        lines.push(TEXT, format_args!("{} bytes", sizes.message - 2));
+                    }
+                    // The capability container, and the one that the maker keeps for itself.
+                    match sizes.own {
+                        0 => lines.push(OTHER_FILES, format_args!("CC {} bytes", sizes.container)),
+                        own => lines.push(OTHER_FILES, format_args!("CC {}, {own} bytes", sizes.container)),
+                    }
+                }
                 if version.chip() == oxiflipper_type4::Chip::Ntag424Tamper {
                     lines.push(SEAL, format_args!("{}", HAS_ONE.of(language)));
                 }
             }
             if let Some(container) = &tag.container {
                 let access = |rule: u8| if rule == 0 { OPEN } else { LOCKED }.of(language);
-                lines.push(TEXT_SIZE, format_args!("{} bytes", tag.length()));
-                lines.push(TEXT_UP_TO, format_args!("{} bytes", container.room()));
+                let (length, room) = (tag.length(), container.room());
+                match language {
+                    Language::English => lines.push(TEXT, format_args!("{length} of {room} bytes")),
+                    Language::Portuguese => lines.push(TEXT, format_args!("{length} de {room} bytes")),
+                }
                 lines.push(FILE, format_args!("{:04X}", container.file));
-                lines.push(PER_READ, format_args!("{} bytes", container.most_read));
-                lines.push(PER_WRITE, format_args!("{} bytes", container.most_written));
+                let Container { most_read, most_written, .. } = container;
+                match language {
+                    Language::English => lines.push(AT_ONCE, format_args!("reads {most_read}, writes {most_written}")),
+                    Language::Portuguese => lines.push(AT_ONCE, format_args!("lê {most_read}, escreve {most_written}")),
+                }
                 lines.push(READING, format_args!("{}", access(container.reading)));
                 lines.push(WRITING, format_args!("{}", access(container.writing)));
             }
@@ -398,11 +423,17 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
             if let Some(application) = data.application() {
                 lines.push(APP_ID, format_args!("{}", Hex(&application.id)));
             }
+            if let Some(profile) = data.profile() {
+                lines.push(PROFILE, format_args!("{}", Hex(&profile)));
+            }
             identity(lines, "ISO 14443-4A", &card.identity);
             ways(lines, &card.ats, language);
         }
         Dump::St25tb(card) => {
             lines.push(STANDARD, format_args!("ISO 14443-2B"));
+            if let Some(name) = card.model.older() {
+                lines.push(OLDER_NAME, format_args!("{name}"));
+            }
             lines.push(MEMORY, format_args!("{} bytes", (card.model.places().count() - 1) * 4));
             if let Some(system) = card.get(Place::System) {
                 lines.push(OTP, format_args!("{}", Hex(&system)));
@@ -417,8 +448,28 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
             lines.push(STANDARD, format_args!("JIS X 6319-4"));
             lines.push(IDM, format_args!("{}", Hex(&card.identity.idm)));
             lines.push(PMM, format_args!("{}", Hex(&card.identity.pmm)));
-            if let Some(model) = card.identity.ic().and_then(|ic| ic.model) {
-                lines.push(CHIP, format_args!("{model}"));
+            if let Some(ic) = card.identity.ic() {
+                let (family, mode) = match ic.family {
+                    Family::Standard => ("Standard", None),
+                    Family::Mobile => ("Mobile", None),
+                    Family::Plug => ("Plug", None),
+                    Family::LinkAsPlug => ("Link", Some("Plug")),
+                    Family::LinkAsLite => ("Link", Some("Lite-S")),
+                    Family::LinkAsPeer => ("Link", Some("NFC-DEP")),
+                    Family::Lite => ("Lite", None),
+                    Family::LiteS => ("Lite-S", None),
+                };
+                match ic.model {
+                    Some(model) => lines.push(CHIP, format_args!("{family} {model}")),
+                    None => lines.push(CHIP, format_args!("{family}")),
+                }
+                if let Some(mode) = mode {
+                    lines.push(MODE, format_args!("{mode}"));
+                }
+                if ic.is_for_transit {
+                    let trains = Both("Trains in Japan", "Trens do Japão");
+                    lines.push(USED_ON, format_args!("{}", trains.of(language)));
+                }
             }
             if card.kind() == FelicaKind::Standard {
                 lines.push(SYSTEMS, format_args!("{}", card.systems().count()));
@@ -642,7 +693,41 @@ pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
             let memory = Memory::kept(memory, *used);
             if let Some(found) = find_file(&memory, application, at) {
                 file(&mut lines, &found, language);
-                lines.data = file_bytes(&found).map(|_| Data::File(application, at));
+                lines.opens = file_bytes(&found).map(|_| match found.records().nth(1) {
+                    Some(_) => Opens::Level(Level::Records(application, at)),
+                    None => Opens::Data(Data::File(application, at)),
+                });
+            }
+        }
+        (Part::System(at), Dump::Felica(card)) => {
+            if let Some(system) = card.systems().nth(at.into()) {
+                lines.push(AREAS, format_args!("{}", system.areas().count()));
+                lines.push(SERVICES, format_args!("{}", system.services().count()));
+                let open = system.services().filter(Service::is_public).count();
+                lines.push(NO_KEY_NEEDED, format_args!("{open}"));
+                lines.push(BLOCKS, format_args!("{}", system.blocks().count()));
+            }
+        }
+        (Part::Block(at), Dump::Felica(card)) => {
+            if let Some(block) = LiteBlock::at(at.into())
+                && let Some(told) = card.block(block)
+            {
+                if told.is_read() {
+                    lines.push(DATA, format_args!("{}", Hex(told.data)));
+                }
+                lines.push(FLAGS, format_args!("{}", Hex(&told.status)));
+                // Who may do what is in a block of its own, which has to be there.
+                if card.block(LiteBlock::Mc).is_some_and(|rules| rules.is_read()) {
+                    let rules = card.permissions();
+                    let may = |access| if rules.needs_login(block, access) { NEEDS_KEY } else { ANYONE };
+                    let writes = match rules.is_writable(block) {
+                        true if rules.needs_proof(block) => NEEDS_KEY,
+                        true => may(Access::Write),
+                        false => NOBODY,
+                    };
+                    lines.push(READS, format_args!("{}", may(Access::Read).of(language)));
+                    lines.push(WRITES, format_args!("{}", writes.of(language)));
+                }
             }
         }
         (Part::Service(system, at), Dump::Felica(card)) => {
@@ -654,7 +739,7 @@ pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
                 lines.push(READS, format_args!("{}", sort.of(language)));
                 let count = system_.blocks().filter(|block| block.service == service.code).count();
                 lines.push(BLOCKS, format_args!("{count}"));
-                lines.data = (count > 0).then_some(Data::Service(system, at));
+                lines.opens = (count > 0).then_some(Opens::Data(Data::Service(system, at)));
             }
         }
         _ => {}
@@ -787,6 +872,28 @@ pub(crate) fn list(dump: &mut Dump, now: Moment, level: Level, style: Style, giv
                 files(&application, at, language, give);
             }
         }
+        (Level::Records(application, at), Dump::Desfire { used, memory, .. }) => {
+            let memory = Memory::kept(memory, *used);
+            let Some(file) = find_file(&memory, application, at) else { return };
+            for (place, record) in (0..).zip(file.records()) {
+                /// What the end of a row has room for.
+                const START: usize = 4;
+                let start = Hex(record.get(..START).unwrap_or(record));
+                let more = if record.len() > START { "…" } else { "" };
+                let name = Text::from_format(format_args!("{} {}", RECORD.of(language), place + 1));
+                let note = Note::Text(Text::from_format(format_args!("{start}{more}")));
+                give(Entry { name, note, opens: Opens::Data(Data::Record(application, at, place)) });
+            }
+        }
+        (Level::Top, Dump::Felica(card)) if card.kind() == FelicaKind::Lite => {
+            give(Entry { name: Text::of(ALL_OF_IT.of(language)), note: Note::None, opens: Opens::Data(Data::Whole) });
+            for (at, block) in (0..).zip(LiteBlock::all()) {
+                let Some(told) = card.block(block) else { continue };
+                let name = Text::from_format(format_args!("{block}"));
+                let note = if told.is_read() { Note::None } else { Note::Key };
+                give(Entry { name, note, opens: Opens::Part(Part::Block(at)) });
+            }
+        }
         (Level::Top, Dump::Felica(card)) => {
             for (at, system) in card.systems().enumerate() {
                 let name = Text::from_format(format_args!("{:04X}", system.code));
@@ -797,6 +904,9 @@ pub(crate) fn list(dump: &mut Dump, now: Moment, level: Level, style: Style, giv
         (Level::System(index) | Level::Area(index, _), Dump::Felica(card)) => {
             let inside = if let Level::Area(_, at) = level { Some(at) } else { None };
             if let Some(system) = card.systems().nth(index.into()) {
+                if inside.is_none() {
+                    give(about(Part::System(index), language));
+                }
                 nodes(&system, index, inside, language, give);
             }
         }
@@ -840,6 +950,12 @@ pub(crate) fn bytes(dump: &mut Dump, data: Data, from: u32) -> Window {
         (Data::File(application, at), Dump::Desfire { used, memory, .. }) => {
             let memory = Memory::kept(memory, *used);
             let bytes = find_file(&memory, application, at).and_then(|file| file_bytes(&file)).unwrap_or_default();
+            fill(&mut window, bytes.len(), 1, |at| bytes.get(at).copied(), |_| false);
+        }
+        (Data::Record(application, at, record), Dump::Desfire { used, memory, .. }) => {
+            let memory = Memory::kept(memory, *used);
+            let file = find_file(&memory, application, at);
+            let bytes = file.and_then(|file| file.records().nth(record.into())).unwrap_or_default();
             fill(&mut window, bytes.len(), 1, |at| bytes.get(at).copied(), |_| false);
         }
         (Data::Service(system, at), Dump::Felica(card)) => {

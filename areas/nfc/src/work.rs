@@ -128,6 +128,8 @@ pub enum Level {
     Application(u8),
     System(u8),
     Area(u8, u8),
+    /// The records of a file.
+    Records(u8, u8),
     /// The tickets and passes on a card.
     Tickets,
     /// Its last trips, or the payments of a bank card.
@@ -139,6 +141,8 @@ pub enum Level {
 pub enum Data {
     Whole,
     File(u8, u8),
+    /// One of the records of a file.
+    Record(u8, u8, u16),
     Service(u8, u8),
 }
 
@@ -156,7 +160,11 @@ pub enum Part {
     About,
     Application(u8),
     File(u8, u8),
+    /// How much there is in a system of a FeliCa.
+    System(u8),
     Service(u8, u8),
+    /// A block of a FeliCa Lite.
+    Block(u8),
     /// What the last copy left as it was.
     Stayed,
 }
@@ -190,13 +198,13 @@ pub struct Entry {
 pub struct Lines {
     rows: [(Both, Text<56>); Self::MOST],
     count: usize,
-    /// The bytes of the part, when it has any.
-    pub data: Option<Data>,
+    /// Where the bytes of the part are, when it has any.
+    pub opens: Option<Opens>,
 }
 
 impl Default for Lines {
     fn default() -> Self {
-        Self { rows: core::array::from_fn(|_| (Both("", ""), Text::default())), count: 0, data: None }
+        Self { rows: core::array::from_fn(|_| (Both("", ""), Text::default())), count: 0, opens: None }
     }
 }
 

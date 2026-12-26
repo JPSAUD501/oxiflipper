@@ -135,6 +135,11 @@ impl Card {
         date(self.effective)
     }
 
+    /// How it wants to pay: its application interchange profile. None is when it did not say.
+    pub fn profile(&self) -> Option<[u8; 2]> {
+        (self.profile != [0; 2]).then_some(self.profile)
+    }
+
     /// Whether the card is in a phone or a watch, as Momentum tells it.
     pub fn is_mobile(&self) -> bool {
         self.profile[1] & 0x40 != 0

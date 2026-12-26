@@ -290,7 +290,7 @@ fn a_tag_is_read_saved_and_used_and_what_a_reader_wrote_can_be_undone() {
     room.device.near.take_away();
     stage.press(Key::Ok);
     stage.wait(500);
-    stage.is_on("nfc.use", "");
+    stage.is_on("nfc.use", "NTAG213");
     assert!(room.device.near.is_acting());
     room.device.near.visit(a::Reader::new(Writing::new(Box::leak(Box::new(tag(9))), None)));
     stage.wait(3000);
@@ -719,6 +719,37 @@ fn a_bank_card_names_its_money_and_says_what_was_paid() {
     room.device.card.put("nfc/Fox.nfc", file.as_bytes());
     let (_, facts, _) = Stage::new(&room, "nfc", None).facts(FOX);
     has(&facts, &["history empty"]);
+}
+
+#[test]
+fn each_record_and_each_block_is_looked_at_by_itself() {
+    let inside = |golden, name| {
+        let room = Box::leak(Box::new(Room::new()));
+        room.device.card.put("nfc/Fox.nfc", &recorded(golden, name));
+        let mut stage = Stage::new(room, "", Some(FOX));
+        stage.wait(3000);
+        stage.press(Key::Down);
+        stage.press(Key::Ok);
+        stage.choose("Inside");
+        stage.choose("Contents");
+        stage
+    };
+    let mut stage = inside("nfc/files", "Mifare DESFire");
+    for row in ["010203", "File 4"] {
+        stage.choose(row);
+    }
+    stage.is_on("nfc.part", "2 of ");
+    stage.press(Key::Ok);
+    stage.wait(100);
+    stage.is_on("nfc.contents", "01 02 03 04");
+    stage.choose("Record 2");
+    stage.is_on("nfc.data", "05 06 07 08");
+
+    let mut stage = inside("nfc/captures", "Felica");
+    stage.is_on("nfc.contents", "All of it");
+    stage.choose("S_PAD1");
+    stage.is_on("nfc.part", "11 22 33");
+    stage.is_on("nfc.part", "Flags");
 }
 
 /// A card of Paris, which tells its records to whoever asks for them.

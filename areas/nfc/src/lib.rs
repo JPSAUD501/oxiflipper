@@ -462,7 +462,10 @@ impl Nfc {
         Step::Go(Route::Errand(match chosen {
             Chosen::Rename => Errand::Name(thing),
             Chosen::Place => Errand::Place(thing),
-            Chosen::Delete => Errand::Delete(thing),
+            Chosen::Delete => {
+                let name = self.hand.card().map_or(thing.name, |hand| hand.full_name(self.style));
+                Errand::Delete(Thing { name, ..thing })
+            }
             Chosen::Favorite => {
                 let target = Target::Thing(thing.path);
                 let is_there = around.favorites().row(&target).is_some();
@@ -488,9 +491,9 @@ impl Nfc {
             Inside::Known => Place::Part(Part::Known),
             Inside::Tickets => Place::Contents(Level::Tickets, 0),
             Inside::History => Place::Contents(Level::History, 0),
-            // Of what is in the memory, only these two have levels. The rest is bytes from the first to the last.
+            // Of what is in the memory, only these two have places with names. The rest is bytes from the first to the last.
             Inside::Contents => match self.hand.card().map(|hand| hand.kind) {
-                Some(Kind::Desfire { .. } | Kind::Felica(Felica::Standard)) => Place::Contents(Level::Top, 0),
+                Some(Kind::Desfire { .. } | Kind::Felica(_)) => Place::Contents(Level::Top, 0),
                 _ => Place::Data(Data::Whole),
             },
             Inside::Keys | Inside::Passwords => Place::Part(Part::Secrets),
@@ -654,8 +657,8 @@ impl Nfc {
 
     fn touch_part(&mut self) -> Step {
         let Screen::Part { lines: Some(lines), .. } = &self.screen else { return Change::Stay.into() };
-        match lines.data {
-            Some(data) => self.go(Place::Data(data)),
+        match lines.opens {
+            Some(opens) => self.go(opens.place()),
             None => Change::Stay.into(),
         }
     }
@@ -663,11 +666,7 @@ impl Nfc {
     fn touch_contents(&mut self) -> Step {
         let Screen::Contents(rows) = &self.screen else { return Change::Stay.into() };
         let Some(entry) = rows.get(rows.selected) else { return Change::Stay.into() };
-        let place = match entry.opens {
-            Opens::Part(part) => Place::Part(part),
-            Opens::Level(level) => Place::Contents(level, 0),
-            Opens::Data(data) => Place::Data(data),
-        };
+        let place = entry.opens.place();
         self.go(place)
     }
 
@@ -1160,6 +1159,8 @@ impl Area for Nfc {
             Screen::At(Place::Found(_)) if self.hand.card().is_some_and(|hand| !hand.is_whole()) => {
                 signal(Signal::Attention)
             }
+            // The reader said the password.
+            Screen::OpenReady { .. } if matches!(self.method, Method::Reader(_)) => signal(Signal::Done),
             Screen::At(Place::Found(_))
             | Screen::Saved { problem: None, .. }
             | Screen::SaveLog(SaveLog::Done)

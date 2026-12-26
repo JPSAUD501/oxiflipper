@@ -16,7 +16,7 @@ use oxiflipper_ultralight::Model;
 use crate::{
     Classic, Copied, Data, Fact, Hand, InHand, Kind, Level, Lines, LogWindow, Method, Nfc, Note, Numbers, Opens, Part,
     Risk, Row, Secret, Style, There, Uid, Unlocked, Value, Wants, What, Where, Window,
-    card::{Has, Secrets},
+    card::{Felica, Has, Secrets},
     screen::{Place, Purpose, Rows, SaveLog, Screen, Then, Undoing},
 };
 
@@ -28,7 +28,7 @@ const LOG: &str = "R 0.0 ms 60\nC 0.1 ms 00 04 04 02 01 00 11 03\nR 4.0 ms 1B FF
 
 fn lines(all: &[(Both, &str)], data: Option<Data>) -> Lines {
     let mut lines = Lines::default();
-    lines.data = data;
+    lines.opens = data.map(Opens::Data);
     all.iter().for_each(|(name, value)| lines.push(*name, format_args!("{value}")));
     lines
 }
@@ -76,6 +76,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let number = InHand { path: Some(Line::of("/ext/nfc/Trabalho.nfc")), ..transit.clone() };
     let long = InHand { path: Some(Line::of(LONG)), ..saved_tag.clone() };
 
+    let lite = InHand { has: Has { contents: true, ..Has::default() }, ..InHand::new(Kind::Felica(Felica::Lite), uid) };
     let mut clipper = InHand { path: None, ..transit.clone() };
     let day = |day, hour, minute| Moment {
         date: Date { year: 2026, month: 12, day },
@@ -176,6 +177,16 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         None,
     );
     give("trip", of(&clipper, part_of(Part::Use(0), trip)));
+    let block = lines(
+        &[
+            (Both("Data", "Dados"), "10 04 01 00 0D 00 00 00 00 00 01 00 23 00 00 46"),
+            (Both("Flags", "Estado"), "00 00"),
+            (Both("Reads", "Lê"), "Anyone"),
+            (Both("Writes", "Escreve"), "Needs a key"),
+        ],
+        None,
+    );
+    give("block", of(&lite, part_of(Part::Block(0), block)));
     let secrets = lines(&[(Both("Password", "Senha"), "3C 5A 91 E7"), (Both("Answer", "Resposta"), "80 80")], None);
     give("", of(&tag, part_of(Part::Secrets, secrets)));
     let file = lines(
@@ -202,6 +213,17 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     ];
     give("files", of(&transit, Screen::Contents(rows(Level::Application(0), &files))));
     give("empty", of(&transit, Screen::Contents(rows(Level::Top, &[]))));
+    let blocks = [
+        ("All of it", Note::None, Opens::Data(Data::Whole)),
+        ("S_PAD0", Note::None, Opens::Part(Part::Block(0))),
+        ("CRC_CHECK", Note::Key, Opens::Part(Part::Block(27))),
+    ];
+    give("blocks", of(&lite, Screen::Contents(rows(Level::Top, &blocks))));
+    let records = [
+        ("Record 1", Note::Text(Text::of("01 A0 7F 00…")), Opens::Data(Data::Record(0, 1, 0))),
+        ("Record 2", Note::Text(Text::of("02 A0 7F 00…")), Opens::Data(Data::Record(0, 1, 1))),
+    ];
+    give("records", of(&transit, Screen::Contents(rows(Level::Records(0, 1), &records))));
     let payments = [
         ("42.90", Note::Text(Text::of("12/03/2026")), Opens::Part(Part::Use(0))),
         ("8.50", Note::Text(Text::of("11/03/2026")), Opens::Part(Part::Use(1))),
@@ -222,6 +244,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", of(&tag, data(false, Some(window(start, 4, 540)))));
     give("", of(&tag, data(true, Some(window(start, 4, 540)))));
     give("empty", of(&transit, data(false, Some(window(&[], 1, 0)))));
+    give("lite", of(&lite, data(false, Some(window(&[0x10, 0x04, 0x01], 16, 448)))));
 
     let window = Some(LogWindow { frames: 7, before: 0, after: 0, text: Text::of(LOG) });
     give("", of(&saved_tag, Screen::Log { window, scroll: Scroll::default() }));

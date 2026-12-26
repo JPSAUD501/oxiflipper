@@ -11,7 +11,7 @@ use crate::{
     card::{InHand, New, Number, Uid, stem},
     facts::Style,
     work::{
-        Copied, Data, Edit, Entry, Level, Lines, LogWindow, Part, Place as Where, Risk, Secret, There, Unlocked, Wants, Window,
+        Copied, Data, Edit, Entry, Level, Lines, LogWindow, Opens, Part, Place as Where, Risk, Secret, There, Unlocked, Wants, Window,
     },
 };
 
@@ -105,6 +105,16 @@ impl Place {
             self,
             Self::Home(_) | Self::Read | Self::Kinds { of_card: false, .. } | Self::Add(_) | Self::Unlocks(_)
         )
+    }
+}
+
+impl Opens {
+    pub(crate) const fn place(self) -> Place {
+        match self {
+            Self::Part(part) => Place::Part(part),
+            Self::Level(level) => Place::Contents(level, 0),
+            Self::Data(data) => Place::Data(data),
+        }
     }
 }
 

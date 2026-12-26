@@ -57,7 +57,7 @@ const NOT_YET: Both = Both("It cannot be read yet", "Ainda não dá para ler");
 const PRESS_OK: Both = Both("Press OK", "Aperte OK");
 const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor");
 const ONLY_NUMBER: Both = Both("Only its number", "Só o número");
-const ON: Both = Both("On", "Ativo");
+const NOT_SAVED_YET: Both = Both("Not saved yet", "Ainda não salvo");
 const TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
 const READER_HERE: Both = Both("A reader is here", "Tem um leitor");
 const READER_ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
@@ -548,15 +548,21 @@ fn show_found(hand: &InHand, selected: usize, name: &str, to: &mut Shown<'_>, si
 }
 
 fn show_use(area: &Nfc, reader: Reader, wrote: bool, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let is_number = area.hand.card().is_some_and(|hand| hand.kind.acts() == Acts::Number);
+    let hand = area.hand.card();
+    let kind = hand.map(|hand| hand.kind.name(sight.language())).unwrap_or_default();
+    let uid = Line::from_format(format_args!("{}", crate::card::Hex(hand.map_or(&[], |hand| hand.uid.bytes()))));
     let (heading, body) = match reader {
-        _ if wrote => (READER_WROTE, IS_KEPT),
-        Reader::Unknown if is_number => (ONLY_NUMBER, TO_READER),
-        Reader::Unknown => (ON, TO_READER),
-        Reader::Near => (READER_HERE, HOLD_STILL),
-        Reader::Asked => (READER_ASKED, HOLD_STILL),
+        _ if wrote => (sight.say(READER_WROTE), sight.say(IS_KEPT)),
+        Reader::Near => (sight.say(READER_HERE), sight.say(HOLD_STILL)),
+        Reader::Asked => (sight.say(READER_ASKED), sight.say(HOLD_STILL)),
+        Reader::Unknown => match hand {
+            Some(hand) if hand.kind.acts() == Acts::Number => (sight.say(ONLY_NUMBER), uid.as_str()),
+            // Its kind and its number are the title already.
+            Some(hand) if hand.path.is_none() => (sight.say(NOT_SAVED_YET), sight.say(TO_READER)),
+            _ => (kind.as_str(), sight.say(TO_READER)),
+        },
     };
-    let content = Content::Message(message(Picture::Emitting(Icon::Badge), sight.say(heading), sight.say(body)));
+    let content = Content::Message(message(Picture::Emitting(Icon::Badge), heading, body));
     let action = (reader == Reader::Asked).then(|| Action::press(sight.say(LOG)));
     let more = Some(sight.say(common::DETAILS));
     stoppable("use", View { action, more, ..View::new(Name(name), content) }, to, sight);
@@ -604,7 +610,7 @@ fn show_facts(
         count += 1;
     }
     let content = Content::Details(Details { facts: &facts[..count], scroll });
-    let action = lines.data.map(|_| Action::press(sight.say(CONTENTS)));
+    let action = lines.opens.map(|_| Action::press(sight.say(CONTENTS)));
     to.view(name, &View { content, action, ..title });
 }
 
@@ -624,7 +630,7 @@ fn show_part(
         Part::Stayed => ("part", View::new(sight.say(SOME_STAYED), loading())),
         Part::Ticket(_) => ("part", View::new(sight.say(What::Ticket.words()), loading())),
         Part::Use(_) => ("part", View::new(sight.say(HISTORY), loading())),
-        Part::About | Part::Application(_) | Part::File(..) | Part::Service(..) => {
+        Part::About | Part::Application(_) | Part::File(..) | Part::System(_) | Part::Service(..) | Part::Block(_) => {
             ("part", View::new(sight.say(ABOUT_IT), loading()))
         }
     };
@@ -638,7 +644,7 @@ fn show_contents(rows: &Rows, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) 
     let title = sight.say(match rows.level {
         Level::Tickets => TICKETS,
         Level::History => HISTORY,
-        Level::Top | Level::Application(_) | Level::System(_) | Level::Area(..) => CONTENTS,
+        Level::Top | Level::Application(_) | Level::System(_) | Level::Area(..) | Level::Records(..) => CONTENTS,
     });
     let Some(count) = rows.count else {
         return to.view("contents", &View::new(title, Content::Loading(sight.say(LOADING))));
@@ -702,7 +708,8 @@ fn name_of(window: &Window, data: Data, kind: Option<Kind>, at: usize) -> Text<8
     let unit = usize::from(window.unit).max(1);
     if data == Data::Whole && matches!(kind, Some(Kind::Felica(Felica::Lite | Felica::LiteS))) {
         let block = LiteBlock::at(at / 16).filter(|_| at.is_multiple_of(16));
-        return block.map_or(Text::default(), |block| Text::from_format(format_args!("{block}")));
+        // Its name is in the list of the blocks, and has no room here.
+        return block.map_or(Text::default(), |block| Text::from_format(format_args!("{:02X}", block.number())));
     }
     if matches!(kind, Some(Kind::St25tb(_))) && at + unit >= window.total as usize {
         return Text::of("OTP");

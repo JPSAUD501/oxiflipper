@@ -35,6 +35,29 @@ impl Model {
         }
     }
 
+    /// What is printed on the chip, or on the older one that it follows.
+    pub const fn chip(self) -> &'static str {
+        match self {
+            Self::St25tb512At => "ST25TB512-AT",
+            Self::St25tb512Ac => "ST25TB512-AC",
+            Self::Srix512 => "SRIX512",
+            Self::St25tb02k => "ST25TB02K",
+            Self::St25tb04k => "ST25TB04K",
+            Self::Srix4k => "SRIX4K",
+        }
+    }
+
+    /// What the same chip was called before.
+    pub const fn older(self) -> Option<&'static str> {
+        match self {
+            Self::St25tb512At => Some("SRI512"),
+            Self::St25tb512Ac => Some("SRT512"),
+            Self::St25tb02k => Some("SRI2K"),
+            Self::St25tb04k => Some("SRI4K"),
+            Self::Srix512 | Self::Srix4k => None,
+        }
+    }
+
     /// How many blocks it has, the system block not counted.
     pub const fn blocks(self) -> u8 {
         match self {
