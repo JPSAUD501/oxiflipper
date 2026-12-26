@@ -259,6 +259,6 @@ async fn ring_and_rest() {
         ALARMS.latest.fetch_max(now.saturating_sub(due), Relaxed);
         ALARMS.wrong.fetch_add((!has_rung || now < due).into(), Relaxed);
         Timer::after_secs(3).await;
-        calendar::key(false);
+        calendar::stop();
     }
 }

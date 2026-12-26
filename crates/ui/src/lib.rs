@@ -9,6 +9,7 @@
 
 mod app;
 mod area;
+mod condition;
 mod favorites;
 mod fingers;
 mod guards;
@@ -28,13 +29,14 @@ pub use area::{
     Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
     Title, To,
 };
+pub use condition::{Condition, Date, Half};
 pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Guest, Rank, Reply, Yes};
 pub use lock::Code;
 pub use look::Look;
 pub use options::{Choice, Groups, NoOptions, Options};
 pub use settings::Settings;
-pub use shell::{Condition, Has, Lets, Shell, Unchanged};
+pub use shell::{Has, Lets, Shell, Unchanged};
 pub use shown::Shown;
 #[doc(hidden)]
 pub use system::is_name;
