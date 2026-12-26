@@ -1,0 +1,1069 @@
+# Color Guess: the colors of each level, and how close each step of a round is.
+# Made by tools/codes/dice.py, from Momentum-Apps 85b0cdb.
+
+[easy]
+color: FF0000
+color: 00FF00
+color: 0000FF
+color: FFFF00
+color: FF00FF
+color: 00FFFF
+color: FFFFFF
+color: 500000
+color: 005000
+color: 000050
+color: 505000
+color: 500050
+color: 005050
+color: 505050
+color: 0000C0
+color: 010101
+color: CCCCCC
+color: CC00CC
+color: 00CCCC
+color: CCCC00
+color: CC0000
+color: 00CC00
+color: 0000CC
+color: 000000
+
+[normal]
+color: A04A00
+color: 308030
+color: C03030
+color: 00E090
+color: 0000AD
+color: AF00AF
+color: BB3030
+color: CCCC00
+color: CC8000
+color: 0080F0
+color: 009020
+color: 902050
+color: BC00FF
+color: FF6A00
+color: C5C5C5
+color: AFAFC0
+color: CECE00
+color: CF6500
+color: 2B2B00
+color: 55EE11
+color: FF33FF
+color: 2266FF
+color: 530053
+color: 3399FF
+color: FF0033
+color: 99FF22
+color: AB00AB
+color: 55FF55
+color: 9999FF
+color: E500E5
+
+[hard]
+color: 94275D
+color: B4F73E
+color: C833FD
+color: 813F00
+color: B77B51
+color: E2B739
+color: 378B3A
+color: 373E8B
+color: 8B3785
+color: 8B4137
+color: FFBDB5
+color: 3A3AA7
+color: 37A6BD
+color: BD4737
+color: 621308
+color: 086238
+color: 2D4137
+color: 711761
+color: DC26BC
+color: DC266E
+color: 26DC81
+color: 8D4500
+color: B8C22B
+color: 2BC2A0
+color: 9064C1
+color: 732BC2
+color: 5610A3
+color: A31034
+color: E50C41
+color: 6D001A
+color: 159BBC
+color: 32BC15
+color: 53E60C
+
+[round 0, easy]
+color: FFFF00
+key: d F00000 65% closer
+key: r F00000 65% nothing
+key: d FF0000 67% closer
+key: r FF0000 67% nothing
+key: d FFF000 98% closer
+key: r FFF000 98% nothing
+key: d FFFF00 100% found
+
+[round 1, normal]
+color: 009020
+key: r 000000 0% nothing
+key: r 000000 0% nothing
+key: u 001000 79% closer
+key: u 002000 81% closer
+key: r 002000 81% nothing
+key: r 002000 81% nothing
+key: r 002000 81% nothing
+key: l 002000 81% nothing
+key: r 002000 81% nothing
+key: r 002000 81% nothing
+key: l 002000 81% nothing
+key: r 002000 81% nothing
+key: l 002000 81% nothing
+key: u 002001 81% nothing
+key: u 002002 81% nothing
+key: r 002002 81% nothing
+key: u 102002 79% farther
+key: u 202002 77% farther
+key: d 102002 79% closer
+key: u 202002 77% farther
+key: l 202002 77% nothing
+key: u 202003 77% nothing
+key: l 202003 77% nothing
+key: d 2020F3 54% farther
+key: u 202003 77% closer
+key: l 202003 77% nothing
+key: d 202F03 79% closer
+key: d 202E03 79% nothing
+key: d 202D03 79% nothing
+key: l 202D03 79% nothing
+key: u 203D03 81% closer
+key: u 204D03 83% closer
+key: u 205D03 85% closer
+key: u 206D03 87% closer
+key: u 207D03 90% closer
+key: u 208D03 92% closer
+key: u 209D03 90% farther
+key: r 209D03 90% nothing
+key: u 209E03 90% nothing
+key: u 209F03 90% nothing
+key: u 209003 92% closer
+key: r 209003 92% nothing
+key: u 209013 94% closer
+key: u 209023 95% closer
+key: r 209023 95% nothing
+key: d 209022 96% closer
+key: d 209021 96% nothing
+key: d 209020 96% nothing
+key: r 209020 96% nothing
+key: d 109020 98% closer
+key: d 009020 100% found
+
+[round 2, hard]
+color: 53E60C
+key: u 100000 60% closer
+key: u 200000 62% closer
+key: u 300000 64% closer
+key: u 400000 66% closer
+key: u 500000 68% closer
+key: r 500000 68% nothing
+key: u 510000 68% nothing
+key: u 520000 68% nothing
+key: u 530000 68% nothing
+key: r 530000 68% nothing
+key: d 53F000 97% closer
+key: d 53E000 98% closer
+key: r 53E000 98% nothing
+key: u 53E100 98% nothing
+key: u 53E200 98% nothing
+key: u 53E300 98% nothing
+key: u 53E400 98% nothing
+key: u 53E500 98% nothing
+key: u 53E600 98% nothing
+key: r 53E600 98% nothing
+key: r 53E600 98% nothing
+key: d 53E60F 100% closer
+key: d 53E60E 100% nothing
+key: d 53E60D 100% nothing
+key: d 53E60C 100% found
+
+[round 3, easy]
+color: CC0000
+key: u 100000 75% closer
+key: d 000000 73% farther
+key: u 100000 75% closer
+key: r 100000 75% nothing
+key: r 100000 75% nothing
+key: d 10F000 44% farther
+key: d 10E000 46% closer
+key: l 10E000 46% nothing
+key: u 11E000 46% nothing
+key: r 11E000 46% nothing
+key: d 11D000 48% closer
+key: u 11E000 46% farther
+key: d 11D000 48% closer
+key: d 11C000 50% closer
+key: l 11C000 50% nothing
+key: l 11C000 50% nothing
+key: u 21C000 53% closer
+key: l 21C000 53% nothing
+key: r 21C000 53% nothing
+key: r 21C000 53% nothing
+key: l 21C000 53% nothing
+key: u 31C000 55% closer
+key: l 31C000 55% nothing
+key: r 31C000 55% nothing
+key: r 31C000 55% nothing
+key: l 31C000 55% nothing
+key: l 31C000 55% nothing
+key: r 31C000 55% nothing
+key: d 21C000 53% farther
+key: l 21C000 53% nothing
+key: r 21C000 53% nothing
+key: d 11C000 50% farther
+key: d 01C000 48% farther
+key: d F1C000 70% closer
+key: d E1C000 72% closer
+key: d D1C000 74% closer
+key: d C1C000 73% farther
+key: r C1C000 73% nothing
+key: d C0C000 73% nothing
+key: d CFC000 75% closer
+key: d CEC000 75% nothing
+key: d CDC000 75% nothing
+key: d CCC000 75% nothing
+key: r CCC000 75% nothing
+key: u CCD000 73% farther
+key: u CCE000 71% farther
+key: u CCF000 69% farther
+key: u CC0000 100% found
+
+[round 4, normal]
+color: 2B2B00
+key: u 100000 91% closer
+key: u 200000 93% closer
+key: r 200000 93% nothing
+key: d 2F0000 94% closer
+key: d 2E0000 94% nothing
+key: d 2D0000 94% nothing
+key: d 2C0000 94% nothing
+key: d 2B0000 94% nothing
+key: r 2B0000 94% nothing
+key: u 2B1000 96% closer
+key: u 2B2000 99% closer
+key: r 2B2000 99% nothing
+key: d 2B2F00 99% nothing
+key: d 2B2E00 100% closer
+key: d 2B2D00 100% nothing
+key: d 2B2C00 100% nothing
+key: d 2B2B00 100% found
+
+[round 5, hard]
+color: 159BBC
+key: r 000000 0% nothing
+key: r 000000 0% nothing
+key: u 001000 55% closer
+key: r 001000 55% nothing
+key: u 001100 55% nothing
+key: u 001200 55% nothing
+key: u 001300 55% nothing
+key: r 001300 55% nothing
+key: u 001310 57% closer
+key: r 001310 57% nothing
+key: l 001310 57% nothing
+key: l 001310 57% nothing
+key: u 001410 57% nothing
+key: l 001410 57% nothing
+key: u 002410 59% closer
+key: u 003410 61% closer
+key: l 003410 61% nothing
+key: l 003410 61% nothing
+key: r 003410 61% nothing
+key: d 0F3410 63% closer
+key: r 0F3410 63% nothing
+key: l 0F3410 63% nothing
+key: d 0E3410 63% nothing
+key: r 0E3410 63% nothing
+key: r 0E3410 63% nothing
+key: l 0E3410 63% nothing
+key: l 0E3410 63% nothing
+key: l 0E3410 63% nothing
+key: u 1E3410 63% nothing
+key: d 0E3410 63% nothing
+key: u 1E3410 63% nothing
+key: r 1E3410 63% nothing
+key: u 1F3410 63% nothing
+key: u 103410 63% nothing
+key: u 113410 64% closer
+key: u 123410 64% nothing
+key: u 133410 64% nothing
+key: u 143410 64% nothing
+key: u 153410 64% nothing
+key: r 153410 64% nothing
+key: u 154410 66% closer
+key: u 155410 68% closer
+key: u 156410 70% closer
+key: u 157410 72% closer
+key: u 158410 75% closer
+key: u 159410 77% closer
+key: r 159410 77% nothing
+key: u 159510 77% nothing
+key: u 159610 77% nothing
+key: u 159710 77% nothing
+key: u 159810 77% nothing
+key: u 159910 77% nothing
+key: u 159A10 77% nothing
+key: u 159B10 78% closer
+key: r 159B10 78% nothing
+key: d 159B00 75% farther
+key: d 159BF0 93% closer
+key: d 159BE0 95% closer
+key: d 159BD0 97% closer
+key: d 159BC0 99% closer
+key: d 159BB0 98% farther
+key: r 159BB0 98% nothing
+key: d 159BBF 100% closer
+key: d 159BBE 100% nothing
+key: d 159BBD 100% nothing
+key: d 159BBC 100% found
+
+[round 6, easy]
+color: 005000
+key: r 000000 0% nothing
+key: r 000000 0% nothing
+key: u 001000 92% closer
+key: u 002000 94% closer
+key: u 003000 96% closer
+key: u 004000 98% closer
+key: u 005000 100% found
+
+[round 7, normal]
+color: A04A00
+key: u 100000 72% closer
+key: u 200000 74% closer
+key: r 200000 74% nothing
+key: l 200000 74% nothing
+key: r 200000 74% nothing
+key: l 200000 74% nothing
+key: d 100000 72% farther
+key: u 200000 74% closer
+key: d 100000 72% farther
+key: l 100000 72% nothing
+key: l 100000 72% nothing
+key: r 100000 72% nothing
+key: l 100000 72% nothing
+key: l 100000 72% nothing
+key: r 100000 72% nothing
+key: u 100010 69% farther
+key: d 100000 72% closer
+key: d 1000F0 40% farther
+key: l 1000F0 40% nothing
+key: u 1001F0 40% nothing
+key: l 1001F0 40% nothing
+key: r 1001F0 40% nothing
+key: d 1000F0 40% nothing
+key: l 1000F0 40% nothing
+key: u 1010F0 42% closer
+key: l 1010F0 42% nothing
+key: l 1010F0 42% nothing
+key: u 2010F0 44% closer
+key: d 1010F0 42% farther
+key: l 1010F0 42% nothing
+key: r 1010F0 42% nothing
+key: d 0010F0 40% farther
+key: d F010F0 51% closer
+key: d E010F0 53% closer
+key: d D010F0 55% closer
+key: d C010F0 57% closer
+key: d B010F0 59% closer
+key: d A010F0 61% closer
+key: r A010F0 61% nothing
+key: r A010F0 61% nothing
+key: u A020F0 63% closer
+key: u A030F0 65% closer
+key: u A040F0 67% closer
+key: r A040F0 67% nothing
+key: d A04FF0 68% closer
+key: d A04EF0 68% nothing
+key: d A04DF0 68% nothing
+key: d A04CF0 68% nothing
+key: d A04BF0 68% nothing
+key: d A04AF0 69% closer
+key: r A04AF0 69% nothing
+key: u A04A00 100% found
+
+[round 8, hard]
+color: 2BC2A0
+key: u 100000 50% closer
+key: u 200000 52% closer
+key: r 200000 52% nothing
+key: d 2F0000 53% closer
+key: d 2E0000 53% nothing
+key: d 2D0000 53% nothing
+key: d 2C0000 54% closer
+key: d 2B0000 54% nothing
+key: r 2B0000 54% nothing
+key: d 2BF000 73% closer
+key: d 2BE000 75% closer
+key: d 2BD000 77% closer
+key: d 2BC000 79% closer
+key: r 2BC000 79% nothing
+key: u 2BC100 79% nothing
+key: u 2BC200 79% nothing
+key: r 2BC200 79% nothing
+key: d 2BC2F0 90% closer
+key: d 2BC2E0 92% closer
+key: d 2BC2D0 94% closer
+key: d 2BC2C0 96% closer
+key: d 2BC2B0 98% closer
+key: d 2BC2A0 100% found
+
+[round 9, easy]
+color: FFFF00
+key: u 100000 35% closer
+key: l 100000 35% nothing
+key: u 100001 35% nothing
+key: l 100001 35% nothing
+key: u 100011 33% farther
+key: u 100021 31% farther
+key: u 100031 29% farther
+key: l 100031 29% nothing
+key: r 100031 29% nothing
+key: r 100031 29% nothing
+key: u 100032 29% nothing
+key: r 100032 29% nothing
+key: u 200032 31% closer
+key: u 300032 33% closer
+key: u 400032 35% closer
+key: r 400032 35% nothing
+key: u 410032 35% nothing
+key: r 410032 35% nothing
+key: d 41F032 67% closer
+key: d 41E032 65% farther
+key: u 41F032 67% closer
+key: u 410032 35% farther
+key: d 41F032 67% closer
+key: r 41F032 67% nothing
+key: r 41F032 67% nothing
+key: l 41F032 67% nothing
+key: u 41F132 67% nothing
+key: r 41F132 67% nothing
+key: u 41F142 65% farther
+key: l 41F142 65% nothing
+key: d 41F042 65% nothing
+key: d 41FF42 67% closer
+key: r 41FF42 67% nothing
+key: d 41FF32 69% closer
+key: d 41FF22 71% closer
+key: d 41FF12 73% closer
+key: d 41FF02 75% closer
+key: r 41FF02 75% nothing
+key: d 41FF01 75% nothing
+key: d 41FF00 75% nothing
+key: r 41FF00 75% nothing
+key: d 31FF00 73% farther
+key: d 21FF00 71% farther
+key: d 11FF00 69% farther
+key: d 01FF00 67% farther
+key: d F1FF00 98% closer
+key: r F1FF00 98% nothing
+key: d F0FF00 98% nothing
+key: d FFFF00 100% found
+
+[round 10, normal]
+color: 2B2B00
+key: u 100000 91% closer
+key: u 200000 93% closer
+key: r 200000 93% nothing
+key: d 2F0000 94% closer
+key: d 2E0000 94% nothing
+key: d 2D0000 94% nothing
+key: d 2C0000 94% nothing
+key: d 2B0000 94% nothing
+key: r 2B0000 94% nothing
+key: u 2B1000 96% closer
+key: u 2B2000 99% closer
+key: r 2B2000 99% nothing
+key: d 2B2F00 99% nothing
+key: d 2B2E00 100% closer
+key: d 2B2D00 100% nothing
+key: d 2B2C00 100% nothing
+key: d 2B2B00 100% found
+
+[round 11, hard]
+color: 8B3785
+key: r 000000 0% nothing
+key: r 000000 0% nothing
+key: d 00F000 40% closer
+key: u 000000 57% closer
+key: l 000000 57% nothing
+key: u 010000 57% nothing
+key: u 020000 58% closer
+key: r 020000 58% nothing
+key: d 02F000 41% farther
+key: r 02F000 41% nothing
+key: l 02F000 41% nothing
+key: l 02F000 41% nothing
+key: u 03F000 41% nothing
+key: r 03F000 41% nothing
+key: u 030000 58% closer
+key: l 030000 58% nothing
+key: u 040000 58% nothing
+key: u 050000 58% nothing
+key: l 050000 58% nothing
+key: u 150000 60% closer
+key: u 250000 62% closer
+key: d 150000 60% farther
+key: d 050000 58% farther
+key: u 150000 60% closer
+key: u 250000 62% closer
+key: r 250000 62% nothing
+key: l 250000 62% nothing
+key: d 150000 60% farther
+key: d 050000 58% farther
+key: l 050000 58% nothing
+key: u 050001 58% nothing
+key: u 050002 58% nothing
+key: u 050003 58% nothing
+key: u 050004 58% nothing
+key: u 050005 59% closer
+key: r 050005 59% nothing
+key: u 150005 61% closer
+key: u 250005 63% closer
+key: u 350005 65% closer
+key: u 450005 67% closer
+key: u 550005 69% closer
+key: u 650005 71% closer
+key: u 750005 73% closer
+key: u 850005 75% closer
+key: r 850005 75% nothing
+key: u 860005 75% nothing
+key: u 870005 76% closer
+key: u 880005 76% nothing
+key: u 890005 76% nothing
+key: u 8A0005 76% nothing
+key: u 8B0005 76% nothing
+key: r 8B0005 76% nothing
+key: u 8B1005 78% closer
+key: u 8B2005 80% closer
+key: u 8B3005 82% closer
+key: r 8B3005 82% nothing
+key: u 8B3105 82% nothing
+key: u 8B3205 83% closer
+key: u 8B3305 83% nothing
+key: u 8B3405 83% nothing
+key: u 8B3505 83% nothing
+key: u 8B3605 83% nothing
+key: u 8B3705 83% nothing
+key: r 8B3705 83% nothing
+key: u 8B3715 85% closer
+key: u 8B3725 87% closer
+key: u 8B3735 90% closer
+key: u 8B3745 92% closer
+key: u 8B3755 94% closer
+key: u 8B3765 96% closer
+key: u 8B3775 98% closer
+key: u 8B3785 100% found
+
+[round 12, easy]
+color: 505000
+key: u 100000 81% closer
+key: u 200000 83% closer
+key: u 300000 85% closer
+key: u 400000 87% closer
+key: u 500000 90% closer
+key: r 500000 90% nothing
+key: r 500000 90% nothing
+key: u 501000 92% closer
+key: u 502000 94% closer
+key: u 503000 96% closer
+key: u 504000 98% closer
+key: u 505000 100% found
+
+[round 13, normal]
+color: E500E5
+key: u 100000 42% closer
+key: l 100000 42% nothing
+key: l 100000 42% nothing
+key: r 100000 42% nothing
+key: r 100000 42% nothing
+key: u 200000 44% closer
+key: u 300000 46% closer
+key: r 300000 46% nothing
+key: r 300000 46% nothing
+key: u 301000 44% farther
+key: l 301000 44% nothing
+key: r 301000 44% nothing
+key: d 300000 46% closer
+key: l 300000 46% nothing
+key: r 300000 46% nothing
+key: u 301000 44% farther
+key: u 302000 42% farther
+key: r 302000 42% nothing
+key: l 302000 42% nothing
+key: u 303000 40% farther
+key: u 304000 38% farther
+key: u 305000 36% farther
+key: u 306000 34% farther
+key: r 306000 34% nothing
+key: u 306100 34% nothing
+key: l 306100 34% nothing
+key: u 307100 32% farther
+key: l 307100 32% nothing
+key: u 317100 32% nothing
+key: u 327100 32% nothing
+key: u 337100 32% nothing
+key: u 347100 32% nothing
+key: u 357100 32% nothing
+key: r 357100 32% nothing
+key: d 356100 34% closer
+key: d 355100 36% closer
+key: d 354100 39% closer
+key: d 353100 41% closer
+key: d 352100 43% closer
+key: d 351100 45% closer
+key: d 350100 47% closer
+key: r 350100 47% nothing
+key: d 350000 47% nothing
+key: r 350000 47% nothing
+key: d 3500F0 76% closer
+key: d 3500E0 76% nothing
+key: r 3500E0 76% nothing
+key: u 3500E1 76% nothing
+key: u 3500E2 77% closer
+key: u 3500E3 77% nothing
+key: u 3500E4 77% nothing
+key: u 3500E5 77% nothing
+key: r 3500E5 77% nothing
+key: d 2500E5 75% farther
+key: d 1500E5 73% farther
+key: d 0500E5 71% farther
+key: d F500E5 98% closer
+key: d E500E5 100% found
+
+[round 14, hard]
+color: BD4737
+key: d F00000 77% closer
+key: d E00000 79% closer
+key: d D00000 81% closer
+key: d C00000 83% closer
+key: d B00000 82% farther
+key: r B00000 82% nothing
+key: d BF0000 83% closer
+key: d BE0000 83% nothing
+key: d BD0000 84% closer
+key: r BD0000 84% nothing
+key: u BD1000 86% closer
+key: u BD2000 88% closer
+key: u BD3000 90% closer
+key: u BD4000 92% closer
+key: r BD4000 92% nothing
+key: u BD4100 92% nothing
+key: u BD4200 92% nothing
+key: u BD4300 92% nothing
+key: u BD4400 92% nothing
+key: u BD4500 93% closer
+key: u BD4600 93% nothing
+key: u BD4700 93% nothing
+key: r BD4700 93% nothing
+key: u BD4710 95% closer
+key: u BD4720 97% closer
+key: u BD4730 99% closer
+key: r BD4730 99% nothing
+key: u BD4731 99% nothing
+key: u BD4732 99% nothing
+key: u BD4733 99% nothing
+key: u BD4734 100% closer
+key: u BD4735 100% nothing
+key: u BD4736 100% nothing
+key: u BD4737 100% found
+
+[round 15, easy]
+color: CCCCCC
+key: u 100000 22% closer
+key: u 200000 24% closer
+key: u 300000 26% closer
+key: l 300000 26% nothing
+key: d 30000F 28% closer
+key: l 30000F 28% nothing
+key: r 30000F 28% nothing
+key: l 30000F 28% nothing
+key: u 30001F 30% closer
+key: l 30001F 30% nothing
+key: d 300F1F 32% closer
+key: u 30001F 30% farther
+key: d 300F1F 32% closer
+key: u 30001F 30% farther
+key: d 300F1F 32% closer
+key: l 300F1F 32% nothing
+key: l 300F1F 32% nothing
+key: l 300F1F 32% nothing
+key: d 200F1F 30% farther
+key: l 200F1F 30% nothing
+key: u 200F10 28% farther
+key: d 200F1F 30% closer
+key: r 200F1F 30% nothing
+key: l 200F1F 30% nothing
+key: l 200F1F 30% nothing
+key: u 200F2F 32% closer
+key: r 200F2F 32% nothing
+key: r 200F2F 32% nothing
+key: d 100F2F 30% farther
+key: u 200F2F 32% closer
+key: d 100F2F 30% farther
+key: d 000F2F 28% farther
+key: d F00F2F 50% closer
+key: d E00F2F 52% closer
+key: d D00F2F 54% closer
+key: d C00F2F 53% farther
+key: r C00F2F 53% nothing
+key: d CF0F2F 54% closer
+key: d CE0F2F 55% closer
+key: d CD0F2F 55% nothing
+key: d CC0F2F 55% nothing
+key: r CC0F2F 55% nothing
+key: d CCFF2F 73% closer
+key: d CCEF2F 75% closer
+key: d CCDF2F 77% closer
+key: d CCCF2F 79% closer
+key: r CCCF2F 79% nothing
+key: d CCCE2F 79% nothing
+key: d CCCD2F 79% nothing
+key: d CCCC2F 79% nothing
+key: r CCCC2F 79% nothing
+key: d CCCC1F 77% farther
+key: d CCCC0F 75% farther
+key: d CCCCFF 93% closer
+key: d CCCCEF 95% closer
+key: d CCCCDF 98% closer
+key: d CCCCCF 100% closer
+key: r CCCCCF 100% nothing
+key: d CCCCCE 100% nothing
+key: d CCCCCD 100% nothing
+key: d CCCCCC 100% found
+
+[round 16, normal]
+color: 55FF55
+key: u 100000 47% closer
+key: u 200000 49% closer
+key: u 300000 51% closer
+key: u 400000 53% closer
+key: u 500000 55% closer
+key: r 500000 55% nothing
+key: u 510000 55% nothing
+key: u 520000 55% nothing
+key: u 530000 55% nothing
+key: u 540000 55% nothing
+key: u 550000 56% closer
+key: r 550000 56% nothing
+key: d 55F000 87% closer
+key: r 55F000 87% nothing
+key: d 55FF00 89% closer
+key: r 55FF00 89% nothing
+key: u 55FF10 91% closer
+key: u 55FF20 93% closer
+key: u 55FF30 95% closer
+key: u 55FF40 97% closer
+key: u 55FF50 99% closer
+key: r 55FF50 99% nothing
+key: u 55FF51 99% nothing
+key: u 55FF52 100% closer
+key: u 55FF53 100% nothing
+key: u 55FF54 100% nothing
+key: u 55FF55 100% found
+
+[round 17, hard]
+color: BD4737
+key: u 100000 61% closer
+key: u 200000 63% closer
+key: u 300000 65% closer
+key: l 300000 65% nothing
+key: d 30000F 67% closer
+key: l 30000F 67% nothing
+key: r 30000F 67% nothing
+key: u 300000 65% farther
+key: u 300001 65% nothing
+key: d 300000 65% nothing
+key: u 300001 65% nothing
+key: d 300000 65% nothing
+key: r 300000 65% nothing
+key: r 300000 65% nothing
+key: r 300000 65% nothing
+key: u 301000 67% closer
+key: u 302000 69% closer
+key: r 302000 69% nothing
+key: d 302F00 71% closer
+key: r 302F00 71% nothing
+key: r 302F00 71% nothing
+key: u 302F01 71% nothing
+key: r 302F01 71% nothing
+key: d 202F01 69% farther
+key: r 202F01 69% nothing
+key: d 2F2F01 71% closer
+key: r 2F2F01 71% nothing
+key: u 2F3F01 73% closer
+key: u 2F4F01 73% nothing
+key: d 2F3F01 73% nothing
+key: u 2F4F01 73% nothing
+key: r 2F4F01 73% nothing
+key: u 2F4001 73% nothing
+key: u 2F4101 74% closer
+key: u 2F4201 74% nothing
+key: u 2F4301 74% nothing
+key: u 2F4401 74% nothing
+key: u 2F4501 74% nothing
+key: u 2F4601 74% nothing
+key: u 2F4701 74% nothing
+key: r 2F4701 74% nothing
+key: u 2F4711 76% closer
+key: u 2F4721 79% closer
+key: u 2F4731 81% closer
+key: r 2F4731 81% nothing
+key: u 2F4732 81% nothing
+key: u 2F4733 81% nothing
+key: u 2F4734 81% nothing
+key: u 2F4735 81% nothing
+key: u 2F4736 81% nothing
+key: u 2F4737 81% nothing
+key: r 2F4737 81% nothing
+key: d 1F4737 79% farther
+key: d 0F4737 77% farther
+key: d FF4737 91% closer
+key: d EF4737 93% closer
+key: d DF4737 96% closer
+key: d CF4737 98% closer
+key: d BF4737 100% closer
+key: r BF4737 100% nothing
+key: d BE4737 100% nothing
+key: d BD4737 100% found
+
+[round 18, easy]
+color: FFFF00
+key: d F00000 65% closer
+key: r F00000 65% nothing
+key: d FF0000 67% closer
+key: r FF0000 67% nothing
+key: d FFF000 98% closer
+key: r FFF000 98% nothing
+key: d FFFF00 100% found
+
+[round 19, normal]
+color: FF6A00
+key: u 100000 55% closer
+key: u 200000 57% closer
+key: u 300000 59% closer
+key: d 200000 57% farther
+key: u 300000 59% closer
+key: u 400000 61% closer
+key: r 400000 61% nothing
+key: d 4F0000 63% closer
+key: d 4E0000 63% nothing
+key: r 4E0000 63% nothing
+key: u 4E1000 65% closer
+key: d 4E0000 63% farther
+key: d 4EF000 59% farther
+key: u 4E0000 63% closer
+key: d 4EF000 59% farther
+key: d 4EE000 61% closer
+key: u 4EF000 59% farther
+key: u 4E0000 63% closer
+key: l 4E0000 63% nothing
+key: d 4D0000 63% nothing
+key: l 4D0000 63% nothing
+key: u 5D0000 65% closer
+key: u 6D0000 67% closer
+key: u 7D0000 69% closer
+key: u 8D0000 71% closer
+key: u 9D0000 73% closer
+key: d 8D0000 71% farther
+key: u 9D0000 73% closer
+key: u AD0000 75% closer
+key: r AD0000 75% nothing
+key: u AE0000 76% closer
+key: u AF0000 76% nothing
+key: r AF0000 76% nothing
+key: u AF1000 78% closer
+key: u AF2000 80% closer
+key: u AF3000 82% closer
+key: u AF4000 84% closer
+key: u AF5000 86% closer
+key: u AF6000 88% closer
+key: r AF6000 88% nothing
+key: d AF6F00 89% closer
+key: d AF6E00 89% nothing
+key: d AF6D00 89% nothing
+key: d AF6C00 89% nothing
+key: d AF6B00 89% nothing
+key: d AF6A00 90% closer
+key: r AF6A00 90% nothing
+key: r AF6A00 90% nothing
+key: r AF6A00 90% nothing
+key: u BF6A00 92% closer
+key: u CF6A00 94% closer
+key: u DF6A00 96% closer
+key: u EF6A00 98% closer
+key: u FF6A00 100% found
+
+[round 20, hard]
+color: B8C22B
+key: d F00000 62% closer
+key: d E00000 64% closer
+key: d D00000 66% closer
+key: d C00000 68% closer
+key: d B00000 68% nothing
+key: r B00000 68% nothing
+key: u B10000 68% nothing
+key: u B20000 68% nothing
+key: u B30000 68% nothing
+key: u B40000 68% nothing
+key: u B50000 69% closer
+key: u B60000 69% nothing
+key: u B70000 69% nothing
+key: u B80000 69% nothing
+key: r B80000 69% nothing
+key: d B8F000 88% closer
+key: d B8E000 90% closer
+key: d B8D000 93% closer
+key: d B8C000 94% closer
+key: r B8C000 94% nothing
+key: u B8C100 94% nothing
+key: u B8C200 94% nothing
+key: r B8C200 94% nothing
+key: u B8C210 96% closer
+key: u B8C220 99% closer
+key: r B8C220 99% nothing
+key: d B8C22F 99% nothing
+key: d B8C22E 100% closer
+key: d B8C22D 100% nothing
+key: d B8C22C 100% nothing
+key: d B8C22B 100% found
+
+[round 21, easy]
+color: 505000
+key: l 000000 0% nothing
+key: r 000000 0% nothing
+key: r 000000 0% nothing
+key: u 010000 79% closer
+key: l 010000 79% nothing
+key: d F10000 68% farther
+key: r F10000 68% nothing
+key: u F20000 68% nothing
+key: r F20000 68% nothing
+key: l F20000 68% nothing
+key: l F20000 68% nothing
+key: u 020000 79% closer
+key: d F20000 68% farther
+key: r F20000 68% nothing
+key: d F10000 68% nothing
+key: l F10000 68% nothing
+key: d E10000 71% closer
+key: d D10000 73% closer
+key: u E10000 71% farther
+key: l E10000 71% nothing
+key: u E10001 70% farther
+key: d E10000 71% closer
+key: d E1000F 69% farther
+key: d E1000E 69% nothing
+key: u E1000F 69% nothing
+key: d E1000E 69% nothing
+key: l E1000E 69% nothing
+key: d E100FE 37% farther
+key: r E100FE 37% nothing
+key: u E100FF 37% nothing
+key: u E100F0 39% closer
+key: r E100F0 39% nothing
+key: u F100F0 37% farther
+key: u 0100F0 48% closer
+key: u 1100F0 50% closer
+key: u 2100F0 52% closer
+key: u 3100F0 54% closer
+key: u 4100F0 56% closer
+key: u 5100F0 58% closer
+key: r 5100F0 58% nothing
+key: d 5000F0 58% nothing
+key: r 5000F0 58% nothing
+key: u 5010F0 60% closer
+key: u 5020F0 62% closer
+key: u 5030F0 64% closer
+key: u 5040F0 67% closer
+key: u 5050F0 69% closer
+key: r 5050F0 69% nothing
+key: r 5050F0 69% nothing
+key: u 505000 100% found
+
+[round 22, normal]
+color: CF6500
+key: d F00000 82% closer
+key: d E00000 85% closer
+key: d D00000 87% closer
+key: d C00000 85% farther
+key: r C00000 85% nothing
+key: d CF0000 87% closer
+key: r CF0000 87% nothing
+key: u CF1000 89% closer
+key: u CF2000 91% closer
+key: u CF3000 93% closer
+key: u CF4000 95% closer
+key: u CF5000 97% closer
+key: u CF6000 99% closer
+key: r CF6000 99% nothing
+key: u CF6100 99% nothing
+key: u CF6200 100% closer
+key: u CF6300 100% nothing
+key: u CF6400 100% nothing
+key: u CF6500 100% found
+
+[round 23, hard]
+color: 8D4500
+key: u 100000 75% closer
+key: r 100000 75% nothing
+key: u 110000 75% nothing
+key: u 120000 75% nothing
+key: u 130000 75% nothing
+key: r 130000 75% nothing
+key: u 131000 77% closer
+key: u 132000 79% closer
+key: u 133000 81% closer
+key: u 134000 83% closer
+key: r 134000 83% nothing
+key: d 134F00 83% nothing
+key: r 134F00 83% nothing
+key: d 134FF0 51% farther
+key: u 134F00 83% closer
+key: l 134F00 83% nothing
+key: r 134F00 83% nothing
+key: u 134F10 81% farther
+key: d 134F00 83% closer
+key: l 134F00 83% nothing
+key: l 134F00 83% nothing
+key: l 134F00 83% nothing
+key: u 144F00 83% nothing
+key: l 144F00 83% nothing
+key: u 244F00 85% closer
+key: u 344F00 87% closer
+key: u 444F00 89% closer
+key: r 444F00 89% nothing
+key: u 454F00 89% nothing
+key: r 454F00 89% nothing
+key: r 454F00 89% nothing
+key: u 454000 90% closer
+key: u 454100 90% nothing
+key: u 454200 90% nothing
+key: u 454300 90% nothing
+key: u 454400 90% nothing
+key: u 454500 91% closer
+key: r 454500 91% nothing
+key: r 454500 91% nothing
+key: r 454500 91% nothing
+key: u 554500 93% closer
+key: u 654500 95% closer
+key: u 754500 97% closer
+key: u 854500 99% closer
+key: r 854500 99% nothing
+key: u 864500 99% nothing
+key: u 874500 99% nothing
+key: u 884500 99% nothing
+key: u 894500 99% nothing
+key: u 8A4500 100% closer
+key: u 8B4500 100% nothing
+key: u 8C4500 100% nothing
+key: u 8D4500 100% found

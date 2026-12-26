@@ -1,0 +1,44 @@
+// Four letters light the lamp. Then a guard comes up between the flippers, and one in the lane at each side.
+{
+    "lives": {"value": 3, "display": true, "position": [0, 0], "align": "VERTICAL"},
+    "score": {"display": true, "position": [63, 1]},
+    "balls": [{"position": [595, 860], "velocity": [0.0, -7.2]}],
+    "flippers": [
+        {"position": [150, 1190], "side": "LEFT"},
+        {"position": [490, 1190], "side": "RIGHT"}
+    ],
+    "rollovers": [
+        {"position": [130, 300], "symbol": "L", "signal": {"tx": 1, "rx": 2}},
+        {"position": [257, 300], "symbol": "A", "signal": {"tx": 1, "rx": 2}},
+        {"position": [383, 300], "symbol": "M", "signal": {"tx": 1, "rx": 2}},
+        {"position": [510, 300], "symbol": "P", "signal": {"tx": 1, "rx": 2}}
+    ],
+    "bumpers": [
+        {"position": [200, 510]},
+        {"position": [440, 510]},
+        {"position": [320, 640]},
+        // The guards. The first of them that is hit puts the letters out.
+        {"position": [320, 1240], "radius": 25, "physical": false, "hidden": true, "signal": {"rx": 1, "tx": 2, "any": true}},
+        {"position": [45, 1130], "radius": 20, "physical": false, "hidden": true, "signal": {"rx": 1, "tx": 2, "any": true}},
+        {"position": [595, 1130], "radius": 20, "physical": false, "hidden": true, "signal": {"rx": 1, "tx": 2, "any": true}}
+    ],
+    "arcs": [
+        {"position": [320, 340], "radius": 310, "start_angle": 0, "end_angle": 180, "surface": "INSIDE"}
+    ],
+    "rails": [
+        {"start": [10, 340], "end": [10, 1280]},
+        {"start": [630, 1280], "end": [630, 340]},
+        // Between the letters.
+        {"start": [193, 260], "end": [193, 340], "double_sided": true},
+        {"start": [320, 240], "end": [320, 340], "double_sided": true},
+        {"start": [447, 260], "end": [447, 340], "double_sided": true},
+        // The lanes at the sides, and the ways to the flippers.
+        {"start": [80, 960], "end": [80, 1100], "double_sided": true},
+        {"start": [80, 1100], "end": [167, 1176]},
+        {"start": [473, 1176], "end": [560, 1100]},
+        {"start": [560, 1100], "end": [560, 960], "double_sided": true},
+        // Two that throw.
+        {"start": [160, 880], "end": [220, 1000], "bounce": 1.2},
+        {"start": [420, 1000], "end": [480, 880], "bounce": 1.2}
+    ]
+}

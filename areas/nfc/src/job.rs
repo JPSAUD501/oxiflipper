@@ -10,7 +10,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::Error as FileError;
 use oxiflipper_nfc::{Heard, Reader, Step};
-use oxiflipper_ports::{Clock, Files, Near, NearFault, Random, Stop, Stopped};
+use oxiflipper_ports::{Clock, Files, Near, NearFault, NoneLeft, Random, Stop, Stopped};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_tags::Broken;
@@ -221,9 +221,7 @@ async fn go<N: Near>(
             }
             let path = if let Source::File(path) = of { Some(path) } else { None };
             let until = (*seconds > 0).then(|| clock.now() + u64::from(*seconds) * 1000);
-            let mut seed = [0; 8];
-            random.fill(&mut seed);
-            let seed = u64::from_le_bytes(seed);
+            let seed = u64::from_le_bytes(chance(random)?);
             act::be_it(&mut air, permit, &mut files, path, held, seed, (*language, until)).await?;
         }
         Work::Names { wanted } => {
@@ -269,9 +267,7 @@ async fn go<N: Near>(
         }
         Work::Kinds => {}
         Work::Make { new } => {
-            let mut chance = [0; 6];
-            random.fill(&mut chance);
-            make(*new, chance, held);
+            make(*new, chance(random)?, held);
             if let Some(card) = said::sum(&mut held.dump) {
                 show(&air, &mut files, held, card).await;
             }
@@ -362,9 +358,7 @@ async fn go<N: Near>(
         }
         Work::Unlock { secret, risk, of, path } => {
             permit?;
-            let mut chance = [0; 16];
-            random.fill(&mut chance);
-            open_up(&mut air, &mut files, held, (*secret, *risk, *of), path.as_ref(), chance).await?;
+            open_up(&mut air, &mut files, held, (*secret, *risk, *of), path.as_ref(), chance(random)?).await?;
         }
         Work::OpenIt { of, method, may_lock } => {
             permit?;
@@ -396,9 +390,7 @@ async fn go<N: Near>(
                     air.say(Found::Unlocked(Unlocked::Risky)).await;
                 }
                 Some((secret, risk)) => {
-                    let mut chance = [0; 16];
-                    random.fill(&mut chance);
-                    let opening = open_up(&mut air, &mut files, held, (secret, risk, wants), path, chance);
+                    let opening = open_up(&mut air, &mut files, held, (secret, risk, wants), path, chance(random)?);
                     if let Either::First(opened) = either(opening, clock.sleep(2 * raw::PATIENCE)).await {
                         return opened;
                     }
@@ -427,13 +419,21 @@ async fn go<N: Near>(
             if let Some(card) = given::bring(&mut files, of, held).await? {
                 show(&air, &mut files, held, card).await;
             }
-            let mut seed = [0; 8];
-            random.fill(&mut seed);
-            let password = act::listen(&mut air, permit, &mut held.dump, u64::from_le_bytes(seed), *seconds).await?;
+            let seed = u64::from_le_bytes(chance(random)?);
+            let password = act::listen(&mut air, permit, &mut held.dump, seed, *seconds).await?;
             air.say(Found::Said(password)).await;
         }
     }
     Ok(())
+}
+
+/// Bytes that nobody can guess. There can be none for a moment, and more come by themselves.
+fn chance<const COUNT: usize>(random: &dyn Random) -> Result<[u8; COUNT], Trouble> {
+    let mut bytes = [0; COUNT];
+    match random.fill(&mut bytes) {
+        Ok(()) => Ok(bytes),
+        Err(NoneLeft) => Err(Trouble::Code(ProblemCode::Busy)),
+    }
 }
 
 /// Opens a tag, and puts what was closed into the file of the card in hand.

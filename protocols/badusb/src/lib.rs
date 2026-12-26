@@ -32,7 +32,7 @@ pub use layouts::BuiltIn;
 pub use names::{key, media, modifier};
 pub use reader::Place;
 pub use run::{Doing, End, Run, Status, Step};
-pub use settings::Settings;
+pub use settings::{Settings, SettingsReading};
 
 /// Something in a script that a person should know.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

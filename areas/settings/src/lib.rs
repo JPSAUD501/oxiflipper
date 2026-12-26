@@ -74,12 +74,12 @@ struct Known {
 enum Screen {
     List(Page, Item),
     Time {
-        dial: Dial,
+        dial: Dial<'static>,
         /// What it said at first, when that is no reason to set it.
         began: Option<Alarm>,
         what: What,
     },
-    Points(Dial),
+    Points(Dial<'static>),
     Typing(Keyboard),
     Battery(Scroll),
     Card(Scroll),

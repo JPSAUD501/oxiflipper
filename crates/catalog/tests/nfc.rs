@@ -3,16 +3,16 @@
 //! A card from the first key to its file, to a reader and to another tag. The air, the SD card and the clock are pretend
 //! ones, and all else is what runs on the device.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_nfc::{self as nfc, Ports};
-use oxiflipper_cards::{calypso, lists::List};
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_files::parts;
+use oxiflipper_known_cards::{calypso, lists::List};
 use oxiflipper_nfc::blocks::{Answering, Application, Ats, Message, Work as Answer};
 use oxiflipper_nfc::file::{HeadReader, Load as _};
 use oxiflipper_nfc::{Technology, a, b};
@@ -121,8 +121,8 @@ impl<'r> Stage<'r> {
     fn new(room: &'r Room, at: &str, about: Option<&str>) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("there is a card") });
         tasks.add(works(room));

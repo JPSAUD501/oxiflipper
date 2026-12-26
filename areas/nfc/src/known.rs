@@ -9,7 +9,9 @@
 
 use core::fmt;
 
-use oxiflipper_cards::{
+use oxiflipper_design::{Line, Text};
+use oxiflipper_felica::{Kind, LiteBlock};
+use oxiflipper_known_cards::{
     Date, Known as Card, Memory, Moment, Time,
     calypso::{Calypso, navigo, opus, ravkav},
     desfire::{clipper, opal, systems::systems},
@@ -18,8 +20,6 @@ use oxiflipper_cards::{
     st25tb::{intertic, mykey::MyKey},
     ultralight::{all_in_one, sonicare, ventra},
 };
-use oxiflipper_design::{Line, Text};
-use oxiflipper_felica::{Kind, LiteBlock};
 use oxiflipper_ndef::{Area, Field, LinkKind, Meaning, Record};
 use oxiflipper_type4::Tag;
 use oxiflipper_ui::{Both, Language};
@@ -338,7 +338,7 @@ impl Teller<'_> {
             Card::Calypso(Calypso::Opus(card)) => self.opus(card),
             Card::Calypso(Calypso::RavKav(card)) => self.ravkav(card),
             Card::Calypso(Calypso::Other(network)) => {
-                if let oxiflipper_cards::calypso::Network::Other { country, network } = network {
+                if let oxiflipper_known_cards::calypso::Network::Other { country, network } = network {
                     self.tell(true, What::Country, Some(*country), Some(Lookup::country(decimal(*country))));
                     self.first(What::Network, Some(*network));
                 }

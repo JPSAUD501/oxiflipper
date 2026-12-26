@@ -15,7 +15,7 @@ use oxiflipper_ibutton::{
     Copied, Copying, Dallas, Decoder, Exchange, Found as Heard, Host, Image, Job, Key, Reading, Rom, Search, Served,
     Slave, Slot, Speed, Writing, Written,
 };
-use oxiflipper_ports::{self as ports, Answering, Clock, Contact, Listening, Stop, contact::Pull};
+use oxiflipper_ports::{self as ports, Answering, Clock, Contact, Hold, Listening, Stop, contact::Pull};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::{Decoder as _, Encoder, Level, Pulse, Repeat};
 use oxiflipper_ui::{Permit, Told};
@@ -435,12 +435,12 @@ impl Answering for Answers<'_> {
         self.slave.answer()
     }
 
-    fn rose(&mut self, low: u32) -> Option<(u32, u32)> {
+    fn rose(&mut self, low: u32) -> Option<Hold> {
         let hold = self.slave.rose(low);
         if self.slave.news() == Some(Served::Identified) {
             self.served.fetch_add(1, Ordering::Relaxed);
         }
-        hold.map(|hold| (hold.after, hold.low))
+        hold
     }
 
     fn is_fast(&self) -> bool {

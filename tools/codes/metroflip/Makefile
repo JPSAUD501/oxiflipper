@@ -8,10 +8,11 @@ APP := metroflip scenes/desfire scenes/metroflip_scene_save_result api/calypso/c
 	$(patsubst %, api/calypso/cards/%, intercode opus ravkav) $(patsubst %, api/calypso/transit/%, navigo opus ravkav)
 SHIM := $(patsubst shim/%.c, $(OBJECTS)/ours/shim/%.o, $(wildcard shim/*.c))
 
-# The screens are Momentum's here, and not the empty ones of the shim.
+# The screens are Momentum's here, and not the empty ones of the shim. So are the names of the keys and the lights, which
+# the shim's own file of that name leaves out.
 APP_FLAGS := -I$(MOMENTUM)/applications/services -I$(METROFLIP) $(addprefix -I$(MOMENTUM)/lib/, flipper_application \
 	bit_lib datetime) $(THEIRS) $(SYSROOT) -ffile-prefix-map=$(METROFLIP)/= -ffunction-sections -fdata-sections \
-	-fno-builtin-strcpy
+	-fno-builtin-strcpy -include furi_hal_gpio.h -include $(MOMENTUM)/targets/f7/furi_hal/furi_hal_resources.h
 
 .PHONY: metroflip
 metroflip: $(FOLDER)/metroflip

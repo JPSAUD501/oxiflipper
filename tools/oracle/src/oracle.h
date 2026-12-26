@@ -74,7 +74,7 @@ extern bool imperial_units;
 /** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
 extern int32_t counter_step;
 /** What `rand` gives, each time. */
-extern int32_t rand_answer;
+extern int32_t rand_gives;
 
 /** The device as the phone apps see it, for what needs Bluetooth to be on. */
 void bluetooth_start(void);
@@ -83,6 +83,7 @@ void answer_badusb(Words* words);
 void answer_expansion(Words* words);
 void answer_gps(Words* words);
 void answer_bluetooth(Words* words);
+void answer_console(Words* words);
 void answer_findmy(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);
@@ -102,3 +103,4 @@ void answer_nfc_desfire(Words* words);
 void answer_cc1101(Words* words);
 void answer_u2f(Words* words);
 void answer_packs(Words* words);
+void answer_old_settings(Words* words);

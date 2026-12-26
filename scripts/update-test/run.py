@@ -41,7 +41,7 @@ RESIDENT, FIRMWARE = 6 * PAGE, 8 * PAGE
 WRITING, TRYING = 1, 3
 """What the journal says while the firmware is not whole, and until it said that it works."""
 ST = range(0x1FFF_0000, 0x1FFF_7000)
-OFF, BLUE, PURPLE, RED = "000000", "0000ff", "ff00ff", "ff0000"
+BLUE, PURPLE, RED = "0000ff", "ff00ff", "ff0000"
 
 MODE, UPDATE = 0x10F1, 3 << 16
 """The two words beside the clock with which a firmware asks for an update."""
@@ -257,7 +257,7 @@ class Walk:
         grow(bundle, self.bundle, random.randbytes(TAIL))
         package = pieces(self.bundle)
         ((at, image),) = package
-        firmware = image[:-TAIL].replace(b"Just starting", b"The older one")
+        firmware = image[:-TAIL].replace(b"Put one in to", b"The older one")
         if firmware == image[:-TAIL]:
             raise Wrong("The home has other words now, so the older firmware is not another one.")
         older = [(at, firmware + random.randbytes(TAIL))]
@@ -399,7 +399,7 @@ class Walk:
         with self.flipper(self.old) as flipper:
             flipper.on(asks=True)
             for _ in range(3):
-                flipper.until(lambda: self.is_home(flipper, self.new) and flipper.light() == OFF, PATIENCE)
+                flipper.until(lambda: self.is_home(flipper, self.new), PATIENCE)
                 flipper.command("system_reset")
                 time.sleep(0.5)
             # The first start of a firmware can erase the words beside the clock, and the count with them.

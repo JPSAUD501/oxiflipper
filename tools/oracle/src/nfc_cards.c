@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The names that the NFC app has in lists on the SD card. What its plugins say of a card is in nfc_describe.c.
+// The names that the NFC app has for the numbers on a bank card, out of the lists that come with it.
 #include "oracle.h"
 
 #include <applications/main/nfc/helpers/nfc_emv_parser.h>
@@ -38,6 +38,9 @@ static void name_of(Words* words) {
 
 void answer_nfc_cards(Words* words) {
     const char* name = next_name(words);
-    if(strcmp(name, "name") != 0) refuse("there is no question %s", name);
-    name_of(words);
+    if(strcmp(name, "name") == 0) {
+        name_of(words);
+    } else {
+        refuse("there is no question %s", name);
+    }
 }

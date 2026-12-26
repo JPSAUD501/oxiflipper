@@ -95,6 +95,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc-felica read felica\|iso15693\|slix SECRET ANSWERS...` | the whole reading of a card that answers so, and the file of it. A secret is the key of a Lite, the passwords of a SLIX, or `-` |
 | `nfc-felica card FILE FRAMES...` | what the emulated FeliCa, ISO15693 or SLIX card of a file says to each frame, and the file after it. `end` is the end of a frame alone, and `off` a field that goes away |
 | `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
+| `console CARD WORDS...` | what comes out of the cable by itself, and then after each word that a terminal or a program sends, and what the device did. The card is a file of `crates/storage/tests/files/cards` |
 | `nfc-desfire read KIND ANSWERS...` | what Momentum's whole reader says to a card that answers so, if the app takes it for read, and the file that it saves. A kind is `desfire`, `emv` or `st25tb`. A question that has no answer yet gets silence, so whoever plays the card asks again with one answer more each time |
 | `nfc-desfire find KIND ANSWERS...` | the same for its scan: if it takes the card for one of this kind |
 | `nfc-desfire write BLOCK BYTES ANSWERS...` | how it writes a block of an ST25TB |
@@ -123,6 +124,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `packs slides FILE` | the pictures of a slideshow |
 | `packs letters NAME FILE TEXT` | the display with that text in the letters of the file, and its measures. The name is that of the file in a pack, such as `Primary` |
 | `packs home file PATH BYTES... SETTINGS... start EVENTS...` | what the home screen shows, with the time of each change. A setting is a word and its value: `pack`, `speed`, `stay`, `all`, `butthurt`, `level`, `letter`, `tired`, `chance` or `card fine\|missing\|broken`. An event is `wait MS`, `key`, `right`, `check`, `next`, `leave`, `return`, or a setting again |
+| `old-settings KIND [FILE]` | what Momentum's settings are with that file on the card, by its own names, and the file that it saves of them. With no `FILE` there is none. A kind is `keys`, `bluetooth`, `modules`, `notification`, `desktop`, `power`, `infrared`, `backlight`, `momentum`, `name`, `radio-limits`, `badusb` or `remote` |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 A frame of NFC is hex with its CRC. `/7` after it says how many bits it has, and `:0110` is a parity bit for each byte, where
@@ -344,6 +346,10 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`console/shell`**, **`console/device`**, **`console/files`**: what a terminal `send`s, and what it was `said`, until nothing
+  more comes for a second. `did` is what the device did. The greeting is left out. The facts of the device are made up,
+  the same ones as in `crates/device/tests/asked/fake.rs`.
+- **`console/messages`**: the same behind `start_rpc_session`, in hex.
 - **`expansion/settings`**: `port` is 0 for USART, 1 for LPUART, and more for none.
 - **`expansion/talks`**: `in` is what the module sends, with its time in milliseconds, `noise` is something that is no byte,
   and `say` a message of the session. `session` is there when it is refused, or takes only that many bytes. All that
@@ -372,6 +378,8 @@ and one digit per pulse that says which value it is.
   there are.
 - **`packs/home`**: the files of a card, where `pictures` is a folder and how many it has, then the `script`. Each `shown` is what the home
   screen shows from that millisecond on: the animation, the picture, and the bubble if there is one.
+- **`old-settings/*`**: a `file` as it was on the card, in hex when it is not text, what each value `is` after Momentum read it, and
+  the file that it `saved` again. The files are made up, from those that it saves itself.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -393,6 +401,10 @@ starts a thread of its own gets [a second one](shim/worker.c), and the two run i
 
 A made-up case has a number, and it is the same each time. `MANY=20000 make -C tools/oracle record AREAS=expansion` makes
 more of them, for a test to try once. They do not belong in git.
+
+The command line has all of the shell, the messages, the storage service and FatFs, on a card that is blocks in memory.
+[Its threads](console/host.c) take turns, and each goes on until it waits. Only the commands that act on what is there
+are in it: not `gpio`, `i2c`, `loader` or `crypto`, nor what unpacks archives. `help` therefore has fewer names.
 
 Bluetooth has no second core here. [`stack.c`](shim/stack.c) stands for it: it writes down what is asked, as a line, and says
 yes to all. ST's headers are used as they are, at the commit that Momentum pins, and are not in this repository.
@@ -745,6 +757,26 @@ Of the Ultralight, the NTAG and the Type 4 Tag, where `live` knows each of these
   `nfc-ultralight/messages`. A text whose language has more than two letters starts with the rest of them.
 - **A message on a MIFARE Classic 4K after sector 16 is looked for in the first sectors:** `on a MIFARE Classic 4K in sector 17`.
 
+### The command line
+
+[The test](../../crates/device/tests/asked/momentum.rs) has a list of the cases where we chose another answer.
+
+- **A message with an empty name reaches the code as no text at all.** `StatRequest`, `ListRequest`, `InfoRequest` and
+  `GetRequest` of a property with nothing in them end the oracle in `string_set_str` or `strcmp`. What a Flipper reads
+  at address 0 is not known.
+- **`storage write` does not end on an empty line.** Ctrl+C counts only when something waits to be written. If not, it
+  goes into the file as a letter, also after exactly 512 of them. See `a text that is not typed`.
+- **After `exit` nothing answers** until the cable is pulled out.
+- **Files with a name in another language are missing in the messages,** and a program that copies the card does not know.
+  `storage list` prints their names in code page 850. See `names in other languages`.
+- **Each part of a file that cannot be written gets an answer,** all with the number of the same request. See `the parts
+  after an error`.
+- **The first byte after the end of a session is lost,** and the prompt waits for it: `console CARD
+  "start_rpc_session\r" "\x05\x08\x01\x9A\x01\x00" "date\r"` runs `ate`.
+- **`storage info /ext` loses up to 512 KB,** because it divides before it multiplies.
+- **The usage of `power 5v` says `power_otg`,** which is no command, and the one of `led` shows only the number when the
+  color is wrong.
+
 ### FeliCa, ISO15693 and SLIX
 
 Our own code does otherwise in all of these. The tests `momentum.rs` of [FeliCa](../../protocols/felica/tests/momentum.rs),
@@ -918,6 +950,19 @@ Momentum's own packer, `scripts/asset_packer.py`, makes both folders out of its 
   `profont11_mr` is `Keyboard`, `profont22_tn` is `BigNumbers` and `5x7_tr` is `BatteryPercent`.
 
 With them it reads 1,562 good pictures, 720 scripts of 60 animations, 1,350 lists, 216 texts and 677 widths, whatever the seed.
+
+### Files of settings
+
+Our own code does otherwise in all of these. [Its test](../../crates/old-settings/tests/momentum.rs) has a list of the cases.
+
+- **An option before the one that was read last is lost.** Momentum looks for each option from there on. In `another order`, with
+  the lines of its own file turned around, about half of the options are as on a new device. In the file of the radio limits the second
+  choice does not count when the first is not there: `only the second`.
+- **It cannot read the colors that it writes.** A color with any blue comes back as another one: `the first colors, as it writes them`
+  and `a color with blue`.
+- **A switch that is neither `true` nor `false` is off,** also when it is on in a new device: `a switch that is neither`.
+- **Numbers that no screen offers are kept**, such as a pin that is not there or a brightness that is no number:
+  `values that it never writes`.
 
 ### Flipper Format
 

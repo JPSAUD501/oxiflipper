@@ -7,7 +7,7 @@ use oxiflipper_oracle::{Answer, Heard, Oracle, answer_reader};
 use serde::Deserialize;
 
 use crate::nfc::{CAPTURES, Card, add_card};
-use crate::pretend_cards::{self as cards, frame_a, native};
+use crate::nfc_cards::{self as cards, frame_a, native};
 use crate::{Book, read};
 
 const UID: &str = "04 11 22 33 44 55 80";

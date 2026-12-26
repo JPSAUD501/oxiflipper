@@ -59,6 +59,7 @@ mod power_smart;
 pub(crate) mod princeton;
 mod revers_rb2;
 mod roger;
+mod rolling;
 mod scher_khan;
 mod security_plus_1;
 mod security_plus_2;
@@ -131,6 +132,11 @@ pub(crate) trait Kind {
         *code
     }
 
+    /// The code without what changes in it while a button is held, to know which ones come from one press.
+    fn of_press(code: &Code) -> Code {
+        *code
+    }
+
     fn frame(_code: &Code, _secret: &Secret) -> Result<Self::Frame, Refused> {
         Err(Refused::CannotBeSent)
     }
@@ -149,16 +155,6 @@ pub(crate) trait Listener: Default {
 
     fn reset(&mut self) {
         *self = Self::default();
-    }
-}
-
-/// Hears nothing.
-#[derive(Clone, Copy, Default, Debug)]
-pub(crate) struct Deaf;
-
-impl Listener for Deaf {
-    fn hear(&mut self, _pulse: Pulse) -> Option<Code> {
-        None
     }
 }
 
@@ -305,6 +301,12 @@ macro_rules! protocols {
         pub(crate) fn after(code: &Code) -> Code {
             match code.protocol() {
                 $(Protocol::$Name => $file::$Name::after(code),)+
+            }
+        }
+
+        pub(crate) fn of_press(code: &Code) -> Code {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::of_press(code),)+
             }
         }
 

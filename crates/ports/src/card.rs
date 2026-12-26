@@ -9,7 +9,7 @@ use core::task::{Context, Poll};
 
 use oxiflipper_storage::{Error, File, Info, Place, Space, System};
 
-pub use desk::{Desk, ROOM, serve};
+pub use desk::{Desk, ROOM, refuse_late, serve};
 pub use files::{Files, Saving, Slot};
 pub use path::{Folder, Path};
 

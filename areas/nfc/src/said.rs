@@ -5,12 +5,12 @@
 
 use core::fmt;
 
-use oxiflipper_cards::Moment;
 use oxiflipper_desfire::{
     Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Sharing, Storage, Who,
 };
 use oxiflipper_design::Text;
 use oxiflipper_felica::{Access, Family, Kind as FelicaKind, LiteBlock, Node, Purse, Service, Sort, System};
+use oxiflipper_known_cards::Moment;
 use oxiflipper_nfc::blocks::{Ats, CardA, CardB};
 use oxiflipper_nfc::{a, b};
 use oxiflipper_slix::Password;
