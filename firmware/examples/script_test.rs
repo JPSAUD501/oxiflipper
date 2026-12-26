@@ -62,6 +62,8 @@ const MODULES: usize = 28_700;
 const PRINTED: usize = 2_000;
 /// The least that `gui.js` may get.
 const LEAST: usize = 16_000;
+/// For a script that uses four parts of the library, which take 14 KB of it.
+const WITH_LIBRARY: usize = 20_000;
 
 /// The files of the made-up card.
 pub const SCRIPTS: &[(&str, &str)] = &[
@@ -163,7 +165,7 @@ async fn library(arena: &Arena, found: &mut Findings) {
     let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
     let mut times = Times::default();
     times.read(&mut engine, Read { name: "library.js", names: None, is_first: true }).await;
-    found.is("the block gets smaller", engine.shrink(LEAST));
+    found.is("the block gets smaller", engine.shrink(WITH_LIBRARY));
     let mut host = Host::new(&[]);
     let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
     found.is("library.js comes to its end", is_over);

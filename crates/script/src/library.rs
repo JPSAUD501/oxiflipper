@@ -5,7 +5,7 @@
 //! The runner knows no name of them. When a list has no field that a script asks for, it asks the host for the file with the
 //! methods of lists, and begins the step again once that is there. So a method costs the runner nothing, and a script only
 //! what it uses: the code of a part, in its block. What the file has at its top are the methods, and what is `const` there
-//! is for the file itself. Two of the files are for the engine as much as for the script: see
+//! is for the file itself. Three of the files are for the engine as much as for the script: see
 //! [`Help`](crate::iteration::Help).
 //!
 //! Code has no address in it. So these files are [compiled](compile) on a computer, by the same reader, and the device only
@@ -34,10 +34,13 @@ pub enum Part {
     Iteration,
     /// `Promise`, and what `async` functions are made of.
     Promises,
+    /// What `async` generators and `for await` are made of, over the ones before.
+    Streams,
 }
 
 impl Part {
-    pub const ALL: [Self; 5] = [Self::Lists, Self::Texts, Self::Objects, Self::Iteration, Self::Promises];
+    pub const ALL: [Self; 6] =
+        [Self::Lists, Self::Texts, Self::Objects, Self::Iteration, Self::Promises, Self::Streams];
 
     /// The name of its file.
     pub fn file(self) -> &'static str {
@@ -47,6 +50,7 @@ impl Part {
             Self::Objects => "objects.js",
             Self::Iteration => "iteration.js",
             Self::Promises => "promises.js",
+            Self::Streams => "streams.js",
         }
     }
 
@@ -59,6 +63,7 @@ impl Part {
             Self::Objects => Root::Objects,
             Self::Iteration => Root::Iteration,
             Self::Promises => Root::Promises,
+            Self::Streams => Root::Streams,
         }
     }
 }
@@ -74,6 +79,7 @@ pub fn compile<'m>(
     let no_room = (Fault::Memory, 0);
     prepare(block).map_err(|fault| (fault, 0))?;
     let mut file = File::<JavaScript>::open(block, part.file().as_bytes(), scratch, None).ok_or(no_room)?;
+    file.leave_out_lines();
     loop {
         match file.read(u32::MAX) {
             Reading::Paused => {}

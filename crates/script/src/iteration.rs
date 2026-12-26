@@ -33,28 +33,23 @@ pub(crate) enum Help {
     Values,
     Keys,
     Entries,
-    // From here on they are in `promises.js`.
+    // These are in `streams.js`.
     OpenAsync,
     StepAsync,
     Result,
     CloseAsync,
     QuitAsync,
+    Ask,
+    // And these are in `promises.js`. Behind them that has the four that `streams.js` calls.
     Launch,
     Top,
-    Ask,
     Promised,
     Settled,
 }
 
-impl Help {
-    /// The file, and which of its functions it is.
-    fn place(self) -> (Part, usize) {
-        match (self as usize).checked_sub(Self::OpenAsync as usize) {
-            Some(index) => (Part::Promises, index),
-            None => (Part::Iteration, self as usize),
-        }
-    }
-}
+// The first ones of the second and of the third file.
+const OPEN_ASYNC: usize = Help::OpenAsync as usize;
+const LAUNCH: usize = Help::Launch as usize;
 
 /// What the two words of an iterator are.
 enum Pair {
@@ -71,7 +66,16 @@ const END: Value = Value::native(Word::End);
 impl Machine<'_> {
     /// One of the functions that the machine calls. The step gives up when it takes the file to have it.
     pub fn help(&mut self, help: Help) -> Result<Value, Raised> {
-        let (part, index) = help.place();
+        self.help_at(help as usize)
+    }
+
+    pub fn help_at(&mut self, place: usize) -> Result<Value, Raised> {
+        let (part, first) = match place {
+            LAUNCH.. => (Part::Promises, LAUNCH),
+            OPEN_ASYNC.. => (Part::Streams, OPEN_ASYNC),
+            _ => (Part::Iteration, 0),
+        };
+        let index = place - first;
         match self.memory.root(part.root()).tag() {
             Tag::Function(file) => Ok(self.top_value(file.unit, index)),
             Tag::Empty if !self.memory.task.is_whole() => Err(self.lacks(part)),
@@ -261,7 +265,7 @@ mod tests {
     #[test]
     fn the_files_have_the_functions_in_this_order() {
         let mut names = Vec::new();
-        for file in ["iteration.js", "promises.js"] {
+        for file in ["iteration.js", "streams.js", "promises.js"] {
             let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(file);
             let text = fs::read_to_string(path).expect("a part is a text");
             let list = text.lines().find_map(|line| line.strip_prefix("var ")?.strip_suffix(';')).unwrap_or_default();
@@ -269,6 +273,13 @@ mod tests {
                 assert!(text.contains(&format!("\nfunction {name}(")), "{name}");
                 names.push(String::from(name));
             }
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("library/streams.js");
+        let text = fs::read_to_string(path).expect("a part is a text");
+        let shared = names.split_off(Help::Settled as usize + 1);
+        for (index, name) in shared.iter().enumerate() {
+            let line = format!("\nconst {name} = $help({});", Help::Settled as usize + 1 + index);
+            assert!(text.contains(&line), "{line}");
         }
         let all = [
             Help::Open,
@@ -289,9 +300,9 @@ mod tests {
             Help::Result,
             Help::CloseAsync,
             Help::QuitAsync,
+            Help::Ask,
             Help::Launch,
             Help::Top,
-            Help::Ask,
             Help::Promised,
             Help::Settled,
         ];

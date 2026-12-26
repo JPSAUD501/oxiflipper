@@ -447,6 +447,11 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
+    /// The code says nothing about lines.
+    pub fn leave_out_lines(&mut self) {
+        self.line = u32::MAX;
+    }
+
     pub fn new(memory: &mut Memory, file: &[u8]) -> Result<Self, Raised> {
         let mut writer =
             Self { is_on: true, length: FILE_NAME, line: 1, last: [NOWHERE; 32], waiting: 0, has_bytes: false };

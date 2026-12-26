@@ -268,6 +268,8 @@ impl Machine<'_> {
                 Ok(Value::UNDEFINED)
             }
             Word::State => Ok(self.body_state(self.argument_of(call, 0))),
+            // `$help(place)`: how one file of the library has a function of another one.
+            Word::Help => self.help_at(self.argument_of(call, 0).as_int().unwrap_or(0) as usize),
             Word::Parent => Ok(self.parent_of(self.argument_of(call, 0))),
             Word::Link => {
                 let object = self.argument_of(call, 0);

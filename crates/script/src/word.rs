@@ -167,6 +167,7 @@ words! {
     Last "$last"
     Resume "$resume"
     State "$state"
+    Help "$help"
     Give "$give"
     // What a function of the host came to that had given a promise. Only the machine calls it.
     Settle "$settle"
