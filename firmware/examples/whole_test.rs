@@ -200,16 +200,22 @@ struct Parts {
     mailbox: Peri<'static, IPCC>,
 }
 
+/// As in the firmware: no task runs before what this has on the stack is gone.
 #[inline(never)]
 fn start() {
+    let parts = take_apart();
+    interrupt::LCD.set_priority(interrupts::TASKS);
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+}
+
+#[inline(never)]
+fn take_apart() -> Parts {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     let keeper: &card::Keeper =
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    let parts = Parts { shared, keeper, identity: board.identity, mailbox: board.mailbox };
-    interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+    Parts { shared, keeper, identity: board.identity, mailbox: board.mailbox }
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.

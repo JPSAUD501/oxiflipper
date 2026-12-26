@@ -4,13 +4,14 @@
 //! wanted it is gone. What ends the device goes through `platform/ending.rs`.
 
 use core::{
+    alloc::Layout,
     future::pending,
     task::{Context, Poll},
 };
 
 use embassy_stm32::pac::FLASH;
 use embassy_time::Instant;
-use oxiflipper_card::State;
+use oxiflipper_card::{Piece, State};
 use oxiflipper_design::Text;
 use oxiflipper_parts::identity::{self, Identity, Region};
 use oxiflipper_ports::{
@@ -209,6 +210,9 @@ impl Machine {
 
     async fn measure(&self, progress: &dyn Fn(u32, u32)) -> Result<Told, Trouble> {
         self.has_a_turn().await?;
+        // Of the memory for apps, so that nobody keeps this for a measurement that is made once.
+        let mut block = self.arena.block(Layout::new::<Piece>()).ok_or(Trouble::Failed)?;
+        let piece = block.bytes().first_chunk_mut().ok_or(Trouble::Failed)?;
         let mut speeds = Speeds([machine::Speed::default(); Speeds::BLOCKS.len()]);
         let mut done = 0;
         let mut each = |speed: oxiflipper_card::Speed| {
@@ -220,7 +224,7 @@ impl Machine {
             // Each size is written and read.
             progress(done, 2 * Speeds::BLOCKS.len() as u32);
         };
-        self.keeper.measure(&mut each).await.map_err(trouble)?;
+        self.keeper.measure(piece, &mut each).await.map_err(trouble)?;
         Ok(Told::Speeds(speeds))
     }
 
