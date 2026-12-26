@@ -65,7 +65,10 @@ fn extract(card: &Card, name: &str, dropped_after: Option<usize>) -> (Result<Vec
     (result, left.is_none())
 }
 
-fn made_up() -> (Vec<(String, Option<Vec<u8>>)>, Vec<u8>) {
+/// A folder has no bytes.
+type Entries = Vec<(String, Option<Vec<u8>>)>;
+
+fn made_up() -> (Entries, Vec<u8>) {
     let long: Vec<u8> = (0..20_000_u32).map(|at| (at * at / 7) as u8).collect();
     let entries = vec![
         ("/".into(), None),
