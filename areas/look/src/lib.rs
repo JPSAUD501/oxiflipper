@@ -97,7 +97,7 @@ enum Screen {
         keyboard: Keyboard,
     },
     Strength {
-        dial: Dial,
+        dial: Dial<'static>,
     },
 }
 

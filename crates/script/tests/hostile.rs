@@ -100,6 +100,88 @@ fn what_is_too_large_ends_with_an_error() {
 }
 
 #[test]
+fn every_break_of_a_long_loop_leaves_it() {
+    for taken in [0, 254, 255, 256, 599] {
+        let breaks: String = (0..600).map(|index| format!("if ({index} === {taken}) break;")).collect();
+        let outcome = run(&format!("while (true) {{ {breaks} }} print('end');"), 32 * 1024);
+        assert_eq!(outcome.printed, "end \n", "{taken}: {}", outcome.end);
+    }
+}
+
+/// How many runs a script takes to its end, and how many times the host had to go on with its file.
+fn turns(source: &str) -> (usize, usize) {
+    let mut memory = vec![0; 128 * 1024];
+    let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
+    script.open(b"long.js").expect("there is memory");
+    let mut rest = source.as_bytes();
+    let reads = std::iter::from_fn(|| {
+        rest = &rest[script.read(rest, 97)..];
+        (!rest.is_empty()).then_some(())
+    })
+    .count();
+    script.start(None);
+    let runs = std::iter::from_fn(|| match script.run(97) {
+        Event::Paused => Some(()),
+        Event::Returned(_) => None,
+        event => panic!("{event:?}: {source:.200}"),
+    })
+    .count();
+    (reads, runs)
+}
+
+/// A step that goes over a long text or many objects takes as long as many steps, and so it has to count as many. Without
+/// that a loop of such steps keeps the device busy for seconds in a single run.
+#[test]
+fn what_takes_long_uses_up_a_run() {
+    const TIMES: usize = 50;
+    let list = "let a = []; a.length = 4000; let f = function() { };";
+    let texts = "let t = 'ab'; while (t.length < 16000) { t += t; } let u = 'a' + t.slice(1);";
+    for (first, long) in [
+        (list, "f.apply(null, a)"),
+        (list, "let b = []; b.push.apply(b, a)"),
+        (list, "a.splice(0, 1, 5)"),
+        (list, "a.splice(0, 4000); a.length = 4000"),
+        (list, "Uint8Array(a)"),
+        (list, "for (let key in a) { }"),
+        (list, "gc()"),
+        ("let a = {}; for (let i = 0; i < 1000; i++) { a = Object.create(a); }", "a.nobody"),
+        ("let a = {}; for (let i = 0; i < 1000; i++) { a = Object.create(a); }", "({}).__p = a"),
+        ("let a = {}; for (let i = 0; i < 2000; i++) { a[i] = i; }", "a.nobody"),
+        (
+            "let p = print.apply; let a = [print, [1]]; a = [isNaN, a]; for (let i = 0; i < 200; i++) { a = [p, a]; }",
+            "p.apply(p, a)",
+        ),
+        (texts, "t === u"),
+        (texts, "t + u"),
+        (texts, "t.slice(1)"),
+        (texts, "t.toUpperCase()"),
+        (texts, "t.indexOf('c')"),
+        ("let zeros = '0'; while (zeros.length < 16000) { zeros += zeros; }", "parseInt(zeros)"),
+        ("", "ArrayBuffer(50000)"),
+        ("let o = {};", "o[1.2345e300]; (1.2345e300).toString()"),
+    ] {
+        let around = |inside: &str| turns(&format!("{first} for (let i = 0; i < {TIMES}; i++) {{ {inside}; }}")).1;
+        let runs = around(long) - around("");
+        assert!(runs > TIMES / 2, "{first} {long}, {TIMES} times: {runs} runs");
+    }
+    let names = |of: fn(usize) -> usize| -> String { (0..4000).map(|index| format!("n{:04};", of(index))).collect() };
+    let file = |of| turns(&format!("if (0) {{ {} }}", names(of))).0;
+    assert!(file(|index| index) > 3 * file(|_| 1), "a name is looked for among all the others");
+}
+
+/// The host of these tests has no memory of a fixed size, and a random script finds that out.
+#[test]
+fn a_script_cannot_print_without_an_end() {
+    for source in [
+        "let a = []; for (let i = 0; i < 100; i++) { a.push(a); } show(a);",
+        "let a = []; for (let i = 0; i < 100; i++) { a.push(a); } a;",
+        "let text = 'a'; while (text.length < 16000) { text += text; } while (true) { print(text); }",
+    ] {
+        assert_eq!(run(source, 48 * 1024).end, "(too long)", "{source}");
+    }
+}
+
+#[test]
 fn numbers_at_their_limits_are_no_trouble() {
     let limits = [
         "0",
@@ -162,13 +244,16 @@ fn an_object_can_reach_itself() {
 
 #[test]
 fn a_loop_without_an_end_can_be_left_at_any_time() {
-    for source in
-        ["while (true) { }", "for (;;) { }", "let f = function() { return 1; }; while (f()) { f.apply(null, []); }"]
-    {
+    for source in [
+        "while (true) { }",
+        "for (;;) { }",
+        "let f = function() { return 1; }; while (f()) { f.apply(null, []); }",
+        "let p = print.apply; let a = [p]; a.push(a); p.apply(p, a);",
+    ] {
         let mut memory = vec![0; 2048];
         let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
         script.open(b"loop.js").expect("there is memory");
-        script.read(source.as_bytes());
+        shell::read(&mut script, source.as_bytes(), 97);
         script.start(None);
         for _ in 0..10_000 {
             assert_eq!(script.run(10), Event::Paused, "{source}");
@@ -183,7 +268,7 @@ fn a_script_that_failed_stays_that_way() {
     let mut memory = vec![0; 2048];
     let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
     script.open(b"a.js").expect("there is memory");
-    script.read(b"let a = 1;\nzork;\nprint(a);");
+    shell::read(&mut script, b"let a = 1;\nzork;\nprint(a);", 97);
     script.start(None);
     assert_eq!(script.run(100), Event::Failed(Failure::Script(Fault::NotDefined)));
     assert_eq!(script.run(100), Event::Idle);
@@ -228,7 +313,7 @@ fn what_the_host_makes_lives_until_the_next_run() {
         let mut memory = vec![0; size];
         let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
         script.open(b"loop.js").expect("there is memory");
-        script.read(source.as_bytes());
+        shell::read(&mut script, source.as_bytes(), 97);
         script.start(None);
         for _ in 0..100 {
             assert_eq!(script.run(61), Event::Paused, "in {size} bytes");
@@ -260,6 +345,33 @@ fn what_the_host_makes_lives_until_the_next_run() {
         }
     }
     assert!(calls > 5000, "{calls}");
+}
+
+/// A file is read in turns, and a timer can want its function between two of them.
+#[test]
+fn a_function_can_be_called_while_a_file_is_read() {
+    let mut memory = vec![0; 4096];
+    let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
+    let until_it_returns = |script: &mut Script<Shell>| {
+        let end = std::iter::repeat_with(|| script.run(50)).find(|event| *event != Event::Paused);
+        let Some(Event::Returned(value)) = end else { panic!("{end:?}") };
+        script.read_as::<f64>(value)
+    };
+    script.open(b"timer.js").expect("there is memory");
+    shell::read(&mut script, b"let count = 0; let tick = function() { gc(); return ++count; };", 97);
+    script.start(None);
+    until_it_returns(&mut script);
+    let global = script.global();
+    let tick = script.field::<Function>(global, "tick").expect("it is there");
+    let source = b"let add = function(a, b) { return a + b; }; let list = [1, 2, 3]; add(list[2], count * 1000);";
+    script.open(b"next.js").expect("there is memory");
+    for (index, byte) in source.iter().enumerate() {
+        shell::read(&mut script, &[*byte], 97);
+        script.call(tick, Value::UNDEFINED, &[]);
+        assert_eq!(until_it_returns(&mut script), Some(index as f64 + 1.0));
+    }
+    script.start(None);
+    assert_eq!(until_it_returns(&mut script), Some(source.len() as f64 * 1000.0 + 3.0));
 }
 
 /// The words that scripts are made of, in no order.

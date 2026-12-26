@@ -72,7 +72,8 @@ impl World {
         let mut tasks = Tasks::new();
         let (card, clock) = (pretend.card.clone(), pretend.clock.clone());
         tasks.add(async move {
-            serve(&mut Storage::new(card), &[&desks[0], &desks[1], &slots[0]], &clock).await;
+            let storage = RefCell::new(Storage::new(card));
+            serve(async || storage.borrow_mut(), &[&desks[0], &desks[1], &slots[0]], &clock).await;
         });
         tasks.add(async { Slot::new(&slots[0]).mount().await.expect("a card") });
         Self {

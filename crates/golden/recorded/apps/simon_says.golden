@@ -1,0 +1,89 @@
+# Games of Simon Says. tools/codes/sweeper_simon.py says what is in the lines.
+# Made by it, from Momentum-Apps 85b0cdb.
+
+[game 1]
+round: 1 d d, 3 1
+round: 2 dd dd, 3 2
+round: 3 ddu ddu, 3 3
+round: 4 ddur ddur, 3 4
+round: 5 dduru dduru, 3 5
+round: 6 ddurul ddurul, 3 6
+round: 7 ddurulu ddurulu, 3 7
+round: 8 ddurulud ddurulud, 3 8
+round: 9 dduruludl dr, 2 8
+round: 9 dduruludl dduruludl, 2 9
+round: 10 dduruludll dduruludll, 2 10
+round: 11 dduruludllr dduruludllr, 2 11
+round: 12 dduruludllrr dduruludllrr, 2 12
+round: 13 dduruludllrrl ddd, 1 12
+round: 13 dduruludllrrl dduruludllrrl, 1 13
+round: 14 dduruludllrrld dduruludllrrld, 1 14
+round: 15 dduruludllrrldr dduruu, 0 14
+round: 15 dduruludllrrldr ddurulr, over 14
+
+[game 2]
+round: 1 u u, 3 1
+round: 2 ud ud, 3 2
+round: 3 udu udu, 3 3
+round: 4 uduu uduu, 3 4
+round: 5 uduud uduud, 3 5
+round: 6 uduudu uduudu, 3 6
+round: 7 uduuduu uduudd, 2 6
+round: 7 uduuduu uduudul, 1 6
+round: 7 uduuduu uduuduu, 1 7
+round: 8 uduuduud uduuduud, 1 8
+round: 9 uduuduudu udr, 0 8
+round: 9 uduuduudu ur, over 8
+
+[game 3]
+round: 1 d d, 3 1
+round: 2 dr dr, 3 2
+round: 3 drd drd, 3 3
+round: 4 drdl drdl, 3 4
+round: 5 drdll drdll, 3 5
+round: 6 drdlll drdlll, 3 6
+round: 7 drdllld drdllld, 3 7
+round: 8 drdllldr drdllldr, 3 8
+round: 9 drdllldrr drdllldrr, 3 9
+round: 10 drdllldrrr drdllldrrr, 3 10
+round: 11 drdllldrrrl drdllldrrrl, 3 11
+round: 12 drdllldrrrlu drdlu, 2 11
+round: 12 drdllldrrrlu drdllldrrrd, 1 11
+round: 12 drdllldrrrlu drdllldrrrlu, 1 12
+round: 13 drdllldrrrlud drr, 0 12
+round: 13 drdllldrrrlud drdllldd, over 12
+
+[game 4]
+round: 1 r r, 3 1
+round: 2 rd u, 2 1
+round: 2 rd rd, 2 2
+round: 3 rdr l, 1 2
+round: 3 rdr rdr, 1 3
+round: 4 rdrr l, 0 3
+round: 4 rdrr rdrr, 0 4
+round: 5 rdrrr rdrl, over 4
+
+[game 5]
+round: 1 u u, 3 1
+round: 2 uu uu, 3 2
+round: 3 uur uud, 2 2
+round: 3 uur uur, 2 3
+round: 4 uuru uuru, 2 4
+round: 5 uurud r, 1 4
+round: 5 uurud uuruu, 0 4
+round: 5 uurud uuu, over 4
+
+[game 6]
+round: 1 u u, 3 1
+round: 2 ul ul, 3 2
+round: 3 ulr ulr, 3 3
+round: 4 ulrl ulrl, 3 4
+round: 5 ulrlu ulrlu, 3 5
+round: 6 ulrlud ulrlud, 3 6
+round: 7 ulrludu ulrludu, 3 7
+round: 8 ulrludul ulrluu, 2 7
+round: 8 ulrludul ulrd, 1 7
+round: 8 ulrludul ulrludul, 1 8
+round: 9 ulrluduld ull, 0 8
+round: 9 ulrluduld ulrluduld, 0 9
+round: 10 ulrluduldd ulrluduldl, over 9

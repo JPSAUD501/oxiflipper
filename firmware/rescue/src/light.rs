@@ -33,7 +33,7 @@ impl Light {
     }
 
     pub fn show(&mut self, color: Option<Color>) {
-        for change in light::color(color) {
+        for change in light::color(color, 100) {
             _ = write(light::ADDRESS, change);
         }
     }

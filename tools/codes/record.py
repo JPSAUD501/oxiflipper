@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Writes crates/golden/recorded/apps, which our codes and our Tetris are compared with.
+"""Writes crates/golden/recorded/apps, which our external apps are compared with.
 
     python3 -m venv venv && venv/bin/pip install zxing-cpp==3.2.2 segno==1.6.6 numpy==2.5.5
     venv/bin/python tools/codes/record.py MOMENTUM_APPS crates/golden/recorded/apps
 
 MOMENTUM_APPS is a clone of github.com/Next-Flip/Momentum-Apps at 85b0cdb4e7dec08d16db6ceea3ec3fc5078bedb4, and gcc is
-needed for its QR library, its CODE-39 and its Tetris.
+needed for what is asked of its own source: the QR library, CODE-39, Tetris, Caesar Cipher, Password Generator, Combo
+Cracker, Key Copier and FlipCrypt.
 
 Nothing here is made by us alone. The QR codes are drawn by the library of Momentum's app, and how much fits is what
 segno says. The bars of EAN and UPC are drawn by zxing. Those of CODE-39 are what the loader of Momentum's app gives, and
 those of the others are put together here from its tables. Then zxing reads every code and has to find the text in it.
-The games are played by the rules of Momentum's Tetris.
+The games are played by the rules of Momentum's Tetris, and the rest is what the other five apps work out.
 """
 
 import bisect
@@ -42,6 +43,13 @@ def quote(text):
     """As crates/golden reads it. A letter past ASCII is its one byte in Latin-1."""
     plain = text.replace("\\", "\\\\").replace('"', '\\"')
     return '"' + "".join(letter if " " <= letter <= "~" else f"\\x{ord(letter):02X}" for letter in plain) + '"'
+
+
+def cut(place, name, source, *parts):
+    """Keeps these parts of an app, each from one text to the next one, without what it wants from the firmware."""
+    kept = [source[source.index(start) : source.index(end, source.index(start))] for start, end in parts]
+    lines = [line for part in kept for line in part.splitlines() if not line.startswith("#include")]
+    (Path(place) / name).write_text("\n".join(lines) + "\n")
 
 
 def build(place, source, *more):
@@ -248,9 +256,183 @@ def record_tetris(apps, folder):
     (folder / "tetris.golden").write_text("".join(out))
 
 
+def record_caesar(apps, folder):
+    printable = "".join(map(chr, range(32, 127)))
+    texts = [printable[:48], printable[48:], "The gate opens at 7, in 3 days.", "a", "WKH_JDWH", "x" * 64]
+    source = (apps / "caesarcipher/caesar_cipher.c").read_text()
+    with tempfile.TemporaryDirectory() as place:
+        cut(place, "caesar_rules.c", source, ("static void string_to_uppercase", "static void text_input_callback"))
+        answers = chunks(ask(build(place, "caesar.c", f"-I{place}"), texts), 25)
+    out = [COMMENT.format(what="Texts, and each of them with the 25 shifts, from the first to the last.", more="")]
+    for at, (text, shifted) in enumerate(zip(texts, answers, strict=True)):
+        out.append(f"\n[text {at}]\ntext: {quote(text)}\n")
+        out += [f"shifted: {quote(line)}\n" for line in shifted]
+    (folder / "caesar.golden").write_text("".join(out))
+
+
+def record_passwords(apps, folder):
+    parts = [("#define PASSGEN_MAX_LENGTH", "const NotificationSequence"), ("typedef struct {", "void state_free")]
+    parts += [("void build_alphabet", "PassGen* state_init"), ("void generate", "void update_password")]
+    with tempfile.TemporaryDirectory() as place:
+        cut(place, "passgen_rules.c", (apps / "passgen/passgen.c").read_text(), *parts)
+        # A char has no sign on the chip of the Flipper.
+        answers = ask(build(place, "passgen.c", f"-I{place}", "-funsigned-char"), [])
+    out = [COMMENT.format(what="The letter that each random byte gives in a password. A space is a new byte.", more="")]
+    for answer in answers:
+        name, letters = answer.split(" ", 1)
+        out.append(f"\n[{name}]\nletters: {quote(letters)}\n")
+    (folder / "passwords.golden").write_text("".join(out))
+
+
+def record_combinations(apps, folder):
+    # Each of the 1600 pairs of grooves once, and each resistance with 20 of them.
+    pairs = [(first, second) for first in range(40) for second in range(40)]
+    random.Random(2026).shuffle(pairs)
+    questions = [(*pair, at % 80) for at, pair in enumerate(pairs)]
+    source = (apps / "combo_cracker/combo_cracker.c").read_text()
+    with tempfile.TemporaryDirectory() as place:
+        parts = [("#define MAX_VALUES", "typedef enum {"), ("typedef enum _ComboLockType", "/**\n * @brief      callback")]
+        cut(place, "combo_rules.c", source, *parts)
+        program = build(place, "combo.c", f"-I{place}")
+        numbers, halves, letters, quarters = ask(program, ["labels"])
+        answers = ask(program, [" ".join(map(str, question)) for question in questions])
+    out = [COMMENT.format(what="Padlocks: the resistance, two grooves with the third numbers, and the rest.", more="")]
+    out.append(f"\n[labels]\nnumbers: {numbers}\nhalves: {halves}\nletters: {letters}\nquarters: {quarters}\n")
+    for resistance in range(80):
+        found = [(pair, answer.split(",")) for (*pair, felt), answer in zip(questions, answers) if felt == resistance]
+        # The grooves only change the third number.
+        [(first, seconds)] = {(first, seconds) for _, (first, seconds, _) in found}
+        out.append(f"\n[resistance {resistance}]\nfirst: {first}\nseconds:{seconds}\n")
+        out += [f"thirds: {one} {other},{thirds}\n" for (one, other), (_, _, thirds) in found]
+    (folder / "combinations.golden").write_text("".join(out))
+
+
+def record_keys(apps, folder):
+    chance = random.Random(2026)
+    theirs = apps / "key_copier"
+    parts = [
+        ("static void key_copier_file_saver", "static void key_copier_view_save_callback"),
+        ("static void key_copier_view_measure_draw_callback", "static void manufacturer_selected_callback(void* context,"),
+    ]
+    with tempfile.TemporaryDirectory() as place:
+        source = (theirs / "key_copier.h").read_text() + (theirs / "key_copier.c").read_text()
+        cut(place, "key_copier_rules.c", source, ("#define TAG", "#include"), *parts)
+        program = build(place, "keys.c", f"-I{place}", f"-I{theirs}", theirs / "key_formats.c", "-lm")
+
+        def answers(lines):
+            return "\n".join(ask(program, lines)).strip("\n").split("\n\n")
+
+        count = int((theirs / "key_formats.h").read_text().split("#define FORMAT_NUM ")[1].split()[0])
+        formats = answers([f"format {at}" for at in range(count)])
+        asked = []
+        for at, text in enumerate(formats):
+            table = dict(line.split(": ", 1) for line in text.splitlines())
+            pins, least, most, apart = (int(table[key]) for key in ["pins", "from", "to", "neighbors"])
+            # Someone who goes to every end, and someone who presses anything.
+            asked.append(f"play {at} L{'D' * 12}{'RU' * pins}{'D' * 12}{'L' * 3}{'U' * 12}")
+            asked += [f"play {at} {''.join(chance.choices('LRUD', [2, 3, 2, 4], k=120))}" for _ in range(6)]
+            # A key with one cut has it whole. In the others the cuts take a part of each other.
+            keys = [[cut if pin == cut % pins else least for pin in range(pins)] for cut in range(least, most + 1)]
+            for _ in range(4):
+                key = [chance.randint(least, most)]
+                while len(key) < pins:
+                    key.append(chance.randint(max(least, key[-1] - apart), min(most, key[-1] + apart)))
+                keys.append(key)
+            asked += [f"draw {at} {'-'.join(map(str, key))}" for key in keys]
+            asked.append(f"save {at} {'-'.join(map(str, keys[-1]))}")
+        given = answers(asked)
+
+    out = [COMMENT.format(what="Metal keys. tools/codes/keys.c says what is in the lines.", more="")]
+    for at, text in enumerate(formats):
+        out.append(f"\n[format {at}]\n{text}\n")
+        for question, answer in zip(asked, given, strict=True):
+            what, index, rest = question.split()
+            if int(index) == at:
+                told = quote(answer + "\n") if what == "save" else answer.strip().replace("\n", ", ")
+                out.append(f"{what}: {rest}, {told}\n")
+    (folder / "keys.golden").write_text("".join(out))
+
+
+def record_flip_crypt(apps, folder):
+    chance = random.Random(2026)
+    printable = "".join(map(chr, range(32, 127)))
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    sentence = "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+    def some(alphabet, count):
+        # Neither end is a space, so that a reader of the file sees all of it.
+        return "x" + "".join(chance.choices(alphabet, k=count - 2)) + "x" if count > 2 else "x" * count
+
+    def word(count):
+        return "".join(chance.choices(letters, k=count))
+
+    texts = [sentence, "a", "Hi", *(some(printable, count) for count in [17, 60, 254])]
+    # What decides how a hash ends is how far the text is from a whole block, of 16, 32, 64 or 128 bytes.
+    sizes = [1, 3, 4, 7, 8, 15, 16, 17, 31, 32, 33, 55, 56, 57, 63, 64, 65, 111, 112, 113, 119, 120, 127, 128, 129, 254]
+
+    questions = []
+    for method in ["blake2s", "fnv-1a", "md2", "md5", "murmurhash3", "sha-1", "sha-224", "sha-256", "sha-384", "sha-512"]:
+        questions += [(method, "to", "", some(printable, size)) for size in sizes]
+    questions += [("xxhash64", "to", "", some(printable, size)) for size in sizes]
+    questions += [("siphash", "to", some(printable, 16), some(printable, size)) for size in sizes]
+
+    there_and_back = [(method, "", text) for method in ["atbash", "rot13", "base32", "base58", "base64"] for text in texts]
+    there_and_back += [("base64", "", "x" * size) for size in range(3, 9)] + [("base32", "", "x" * size) for size in range(3, 9)]
+    there_and_back += [("caesar", str(shift), sentence) for shift in range(1, 27)]
+    # The app has every odd number but 13 for the first key, and 1 to 30 for the second. Over 26 it does not read all of
+    # its own texts again.
+    there_and_back += [("affine", f"{one} {chance.randint(1, 26)}", sentence) for one in range(1, 26, 2) if one != 13]
+    questions += [("affine", "to", f"{one} {two}", sentence) for one, two in [(1, 27), (5, 30), (25, 28)]]
+    # Letters only: a key with anything else gives letters that are none.
+    for method in ["vigenere", "beaufort", "porta"]:
+        there_and_back += [(method, word(size), text) for size, text in zip([1, 2, 5, 9, 25, 63], texts)]
+    there_and_back += [("aes-128", some(printable, 16), text[:128]) for text in texts]
+    there_and_back += [("rc4", some(printable, size), text) for size, text in zip([1, 2, 5, 16, 40, 63], texts)]
+    there_and_back += [("rail-fence", str(rails), text) for rails in range(2, 27) for text in [sentence, "Hello"]]
+    # It only reads these again when the text fills the whole of the rod.
+    questions += [("scytale", "to", str(turns), text) for turns in range(2, 10) for text in [sentence, "Hello"]]
+    there_and_back += [("scytale", str(turns), some(printable, turns * 7)) for turns in range(2, 10)]
+    # Playfair and Polybius have no J, and leave out all that is not a letter.
+    there_and_back += [("playfair", word(size), text) for size, text in zip([1, 7, 12, 25, 18, 24], texts)]
+    there_and_back += [("playfair", "Jumping", "balloon"), ("playfair", "monarchy", "xx"), ("polybius", "", sentence)]
+    there_and_back += [("polybius", "", text) for text in texts[1:]]
+    questions += [("baconian", "to", "", text) for text in texts]
+    there_and_back += [("baconian", "", word(size)) for size in [1, 26, 50]]
+
+    with tempfile.TemporaryDirectory() as place:
+        theirs = apps / "flip_crypt"
+        # One of its files asks for the firmware, and takes nothing from it.
+        (Path(place) / "furi.h").write_text("")
+        used = "aes affine atbash baconian beaufort caesar playfair polybius porta railfence rc4 rot13 scytale vigenere"
+        sources = [theirs / "ciphers" / f"{name}.c" for name in used.split()]
+        sources += [*sorted((theirs / "hashes").glob("*.c")), *sorted((theirs / "encoders").glob("*.c"))]
+        program = build(place, "flip_crypt.c", f"-I{theirs}", f"-I{place}", *sources, "-lm")
+
+        def answer(questions):
+            answers = ask(program, ["\t".join(question) for question in questions])
+            return [bytes.fromhex(line).decode("latin-1") for line in answers]
+
+        questions += [(method, "to", key, text) for method, key, text in there_and_back]
+        answers = answer(questions)
+        back = [(method, "from", key, coded) for (method, _, key, _), coded in zip(questions, answers, strict=True)]
+        back = back[len(questions) - len(there_and_back) :]
+        answers += answer(back)
+
+    out = [COMMENT.format(what="What FlipCrypt makes of a text, and what it makes of that again.", more="")]
+    for at, ((method, way, key, text), answer) in enumerate(zip(questions + back, answers, strict=True)):
+        out.append(f"\n[{at}]\nmethod: {method}\nway: {way}\n" + (f"key: {quote(key)}\n" if key else ""))
+        out.append(f"text: {quote(text)}\nresult: {quote(answer)}\n")
+    (folder / "flip_crypt.golden").write_text("".join(out))
+
+
 if __name__ == "__main__":
     apps, folder = map(Path, sys.argv[1:])
     folder.mkdir(parents=True, exist_ok=True)
     record_qr(apps, folder)
     record_barcodes(apps, folder)
     record_tetris(apps, folder)
+    record_caesar(apps, folder)
+    record_passwords(apps, folder)
+    record_combinations(apps, folder)
+    record_keys(apps, folder)
+    record_flip_crypt(apps, folder)

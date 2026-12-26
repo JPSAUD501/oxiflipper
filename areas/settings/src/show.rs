@@ -180,7 +180,7 @@ fn trouble(does: Does, trouble: Trouble) -> Notice {
 }
 
 /// A clock on the display, with what can be typed in it.
-pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial {
+pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial<'static> {
     match settings.clock.hours {
         Hours::H24 => Dial::new(short!("{hour:02}:{minute:02}").as_str()),
         Hours::H12 => {

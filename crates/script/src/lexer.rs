@@ -198,6 +198,9 @@ pub(crate) enum Lexed {
     Before(Token),
 }
 
+/// How long a number can be in a file. It is read when its end is known, and an `f64` is known after fewer digits.
+const MOST_DIGITS: usize = 1024;
+
 fn is_name(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
 }
@@ -272,6 +275,9 @@ impl Lexer {
                     self.state = State::Between;
                     let number = number::parse(text).ok_or_else(|| memory.raise(Fault::Syntax))?;
                     return Ok(Lexed::Before(Token::Number(number)));
+                }
+                if self.size >= MOST_DIGITS {
+                    return Err(memory.raise(Fault::TooLarge));
                 }
                 self.state = State::Number { before: byte };
                 self.put(memory, writer, byte)?;

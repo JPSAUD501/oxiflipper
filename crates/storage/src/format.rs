@@ -183,6 +183,46 @@ fn put(block: &mut [u8], at: usize, bytes: &[u8]) {
 /// Takes how much is done, in percent.
 type Progress<'a> = &'a mut dyn FnMut(u8);
 
+/// A card that is being made ready, from [`Storage::start_format`] on.
+pub struct Format {
+    layout: Layout,
+    serial: u32,
+    label: Option<[u8; ENTRY]>,
+    /// How many of the blocks that have to be zeros are.
+    done: u32,
+    /// The card is still the one that it began with.
+    changes: u32,
+}
+
+impl Format {
+    /// Where the zeros go, each from a block up to another.
+    fn parts(&self) -> [(u32, u32); 3] {
+        let layout = &self.layout;
+        if layout.system != System::ExFat {
+            return [(layout.at, layout.block_of(3)), (0, 0), (0, 0)];
+        }
+        // Of the clusters of exFAT, only the bitmap and the root have to be zeros.
+        let root = layout.bitmap_clusters() + 3;
+        [
+            (layout.at, layout.at + layout.heap),
+            (layout.block_of(2), layout.block_of(2) + layout.clusters.div_ceil(BLOCK as u32 * 8)),
+            (layout.block_of(root), layout.block_of(root + 1)),
+        ]
+    }
+
+    /// The next blocks that become zeros, and how many. `None` when all are.
+    fn next(&self) -> Option<(u32, u32)> {
+        let mut before = self.done;
+        for (from, to) in self.parts() {
+            if before < to - from {
+                return Some((from + before, (to - from - before).min(STRIDE)));
+            }
+            before -= to - from;
+        }
+        None
+    }
+}
+
 impl<B: Blocks> Storage<B> {
     /// Deletes everything on the card, and makes it ready for files. The serial is any number that another card is
     /// not likely to have.
@@ -190,53 +230,55 @@ impl<B: Blocks> Storage<B> {
     /// When this is dropped, or the power goes, the card is either ready or has no file system at all. After any error
     /// no card is mounted. With [`Error::BadName`], which is about the label, nothing on it has changed.
     pub async fn format(&mut self, label: &str, serial: u32, progress: Progress<'_>) -> Result<System, Error> {
+        let mut format = self.start_format(label, serial).await?;
+        loop {
+            let (percent, system) = self.go_on_formatting(&mut format).await?;
+            progress(percent);
+            if let Some(system) = system {
+                return Ok(system);
+            }
+        }
+    }
+
+    /// The same as [`Storage::format`] in short pieces, for who has something else to do between them. Nothing on the card
+    /// changes yet, but it is no longer mounted. Until the last piece, calls about files give [`Error::Gone`] and hurt
+    /// nothing.
+    pub async fn start_format(&mut self, label: &str, serial: u32) -> Result<Format, Error> {
         self.forget_card();
         self.card.start().await?;
         let layout = Layout::new(self.card.count()).ok_or(Error::Unknown)?;
         let label = label.trim_end();
         // Before anything is lost.
         let entry = label_entry(layout.system == System::ExFat, label)?;
-        let entry = (!label.is_empty()).then_some(entry);
-        self.lay_out(&layout, serial, entry, progress).await?;
-        self.cache.forget();
-        let system = self.find_system().await?;
-        progress(100);
-        Ok(system)
+        let label = (!label.is_empty()).then_some(entry);
+        Ok(Format { layout, serial, label, done: 0, changes: self.changes })
     }
 
-    async fn lay_out(
-        &mut self,
-        layout: &Layout,
-        serial: u32,
-        label: Option<[u8; ENTRY]>,
-        progress: Progress<'_>,
-    ) -> Result<(), Error> {
-        // From here on nobody finds what was there before, and what makes the new one count comes last.
-        self.card.zero(0, 1).await?;
-        self.card.zero(layout.at, 1).await?;
-        let is_exfat = layout.system == System::ExFat;
-        let used = if is_exfat { layout.bitmap_clusters() + 2 } else { 1 };
-        // Of the clusters of exFAT, only the bitmap and the root have to be zeros.
-        let end = if is_exfat { layout.at + layout.heap } else { layout.block_of(3) };
-        let parts = [
-            (layout.at, end),
-            (layout.block_of(2), layout.block_of(2) + layout.clusters.div_ceil(BLOCK as u32 * 8)),
-            (layout.block_of(1 + used), layout.block_of(2 + used)),
-        ];
-        let parts = &parts[..if is_exfat { 3 } else { 1 }];
-        let all: u32 = parts.iter().map(|(from, to)| to - from).sum();
-        let mut done = 0;
-        for &(from, to) in parts {
-            let mut from = from;
-            while from < to {
-                let count = (to - from).min(STRIDE);
-                self.card.zero(from, count).await?;
-                from += count;
-                done += count;
-                progress((u64::from(done) * 99 / u64::from(all)) as u8);
-            }
+    /// Does the next piece, and says how much is done, in percent. With the last one the card is mounted. A piece that was
+    /// dropped is done again by the next call. After someone else mounted a card, let go of it or began to format it, it is
+    /// [`Error::Changed`], because it can be another one.
+    pub async fn go_on_formatting(&mut self, format: &mut Format) -> Result<(u8, Option<System>), Error> {
+        if format.changes != self.changes {
+            return Err(Error::Changed);
         }
-        if is_exfat { self.lay_exfat(layout, serial, label).await } else { self.lay_fat(layout, serial, label).await }
+        let Format { layout, serial, label, .. } = *format;
+        if let Some((from, count)) = format.next() {
+            if format.done == 0 {
+                // From here on nobody finds what was there before, and what makes the new one count comes last.
+                self.card.zero(0, 1).await?;
+            }
+            self.card.zero(from, count).await?;
+            format.done += count;
+            let all: u32 = format.parts().iter().map(|(from, to)| to - from).sum();
+            return Ok(((u64::from(format.done) * 99 / u64::from(all)) as u8, None));
+        }
+        if layout.system == System::ExFat {
+            self.lay_exfat(&layout, serial, label).await?;
+        } else {
+            self.lay_fat(&layout, serial, label).await?;
+        }
+        self.cache.forget();
+        Ok((100, Some(self.find_system().await?)))
     }
 
     async fn put_block(&mut self, at: u32, make: impl FnOnce(&mut Block)) -> Result<(), Error> {
