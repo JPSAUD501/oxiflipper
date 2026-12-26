@@ -154,6 +154,8 @@ impl<A: App> Shell<A> {
             change = Change::Returned;
         }
         self.with(A::home);
+        // What the first screen loads never stops, and is for the person as when the device starts.
+        self.askers.set(self.app.place(), By::Person);
         Change::Returned
     }
 }
