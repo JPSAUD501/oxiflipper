@@ -23,6 +23,33 @@ pub fn ends_with(name: &str, end: &str) -> bool {
     name.len().checked_sub(end.len()).is_some_and(|at| name[at..].eq_ignore_ascii_case(end))
 }
 
+/// Whether a path is this one, or of something in it.
+pub fn is_in(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The disk image that a path goes to, or into, and the rest of the path. There is none in another one.
+pub fn split_image(path: &str) -> Option<(&str, &str)> {
+    let mut at = 0;
+    path.split('/').find_map(|part| {
+        at += part.len() + 1;
+        (part.len() > IMAGE.len() && ends_with(part, IMAGE)).then(|| path.split_at(at - 1))
+    })
+}
+
+/// The end of the name of a disk image.
+pub const IMAGE: &str = ".img";
+
+/// The disk image that something is in.
+pub fn image_of(path: &str) -> Option<&str> {
+    split_image(path).filter(|(_, rest)| rest.len() > 1).map(|(image, _)| image)
+}
+
+/// Whether it is a disk image that can be opened.
+pub fn is_image(path: &str) -> bool {
+    split_image(path).is_some_and(|(_, rest)| rest.is_empty())
+}
+
 /// Which of two names comes first. Upper and lower case are the same, and a number counts as a number: "gate 2" is before
 /// "gate 10".
 pub fn before(one: (&str, bool), other: (&str, bool), order: Order) -> Ordering {
@@ -115,7 +142,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         (".wav", of_mod(Both("Sound", "Som"), Icon::Sound, "WAV Player")),
         (".fuf", kind(Both("Firmware", "Firmware"), Icon::Update)),
         (".fap", kind(Both("Mod of others", "Mod de outros"), Icon::Mod)),
-        (".img", kind(Both("Disk image", "Imagem de disco"), Icon::Disk)),
+        (IMAGE, kind(Both("Disk image", "Imagem de disco"), Icon::Disk)),
         (".js", kind(Both("Script", "Script"), Icon::Program)),
         (".tar", kind(Both("Archive", "Pacote"), Icon::File)),
         (".gz", kind(Both("Archive", "Pacote"), Icon::File)),

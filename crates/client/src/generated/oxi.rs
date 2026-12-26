@@ -2095,6 +2095,7 @@ pub struct FileMove {
     #[prost(enumeration = "OnTaken", tag = "3")]
     pub on_taken: i32,
     /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
+    /// Not between the card and a disk image.
     #[prost(bool, tag = "4")]
     pub merge: bool,
 }
@@ -2127,8 +2128,8 @@ pub struct FileUnpackResult {
 pub struct FileDelete {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is
-    /// answered with UNSUPPORTED.
+    /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash, or in a
+    /// disk image, is answered with UNSUPPORTED.
     #[prost(bool, tag = "2")]
     pub for_good: bool,
 }

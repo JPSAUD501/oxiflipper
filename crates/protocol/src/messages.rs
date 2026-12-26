@@ -3900,7 +3900,7 @@ pub mod oxi {
         /// The whole path that it gets, with its name.
         pub to: &'a str,
         pub on_taken: OnTaken,
-        /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
+        /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number. Not between the card and a disk image.
         pub merge: bool,
     }
 
@@ -3966,7 +3966,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileDelete<'a> {
         pub path: &'a str,
-        /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is answered with UNSUPPORTED.
+        /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash, or in a disk image, is answered with UNSUPPORTED.
         pub for_good: bool,
     }
 

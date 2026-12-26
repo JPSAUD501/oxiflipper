@@ -8,19 +8,19 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text, is_same_name};
 use oxiflipper_hash::Md5;
 use oxiflipper_ports::{Card, Clock, Files, Path, Slot, Stop};
-use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
+use oxiflipper_protocol::oxi::{Effect, OnTaken, ProblemCode};
 use oxiflipper_storage::{Error, Info, Place, Space};
 use oxiflipper_trash::{self as trash, Between, End, Kept, Measured, Put, Seen, Walk, Watch, Who, split};
-use oxiflipper_ui::{By, Ending, Permit, card_code};
+use oxiflipper_ui::{By, Ending, Permit, Work as _, card_code};
 use oxiflipper_update::Workspace;
 
 use crate::{
-    names::{ends_with, has},
+    CARD,
+    disk::{self, inside, known},
+    names::{ends_with, has, is_in, split_image},
     rows::{From, MOST, Row},
     work::{ANSWER, About, Found, Held, PIECE, Parts, Show, Size, WORD, Work, told},
 };
-
-const CARD: &str = "/ext";
 
 /// Where things are saved, so a search looks there first.
 const FIRST: [&str; 6] = ["/ext/subghz", "/ext/nfc", "/ext/infrared", "/ext/lfrfid", "/ext/ibutton", "/ext/badusb"];
@@ -72,41 +72,299 @@ impl Worker<'_> {
         permit: Option<&Permit>,
         space: &mut Workspace,
     ) -> Ending {
-        let files = &mut Files::new(self.card);
-        let done = match (work, permit) {
-            (Work::List { folder, from, show }, _) => self.list(files, folder.as_str(), from, show, held).await,
-            (Work::Trash { row }, _) => self.list_trash(files, *row).await,
-            (Work::Find { word, folder, hidden }, _) => {
-                self.find(files, word.as_str(), folder.as_str(), *hidden, held).await
-            }
-            (Work::FoundAgain, _) => self.find_again(files, held).await,
-            (Work::Answer { about, from }, _) => self.answer(files, about, *from).await,
-            (Work::Read { path, from, length }, _) => self.read(files, path.as_str(), *from, *length).await,
-            (Work::Details { path, id }, _) => self.details(files, path.as_str(), *id).await,
-            (Work::Weigh { path }, _) => self.weigh(files, path.as_str()).await,
-            (_, Some(permit)) => self.change(files, work, permit, space).await,
-            (_, None) => Err(Cut::Failed(ProblemCode::Refused)),
-        };
-        match done {
+        match self.begin(work, held, permit, space).await {
             Ok(()) => Ending::Done,
             Err(Cut::Stopped) => Ending::Stopped,
             Err(Cut::Failed(code)) => Ending::Failed(code),
         }
     }
 
-    async fn change(&self, files: &mut Files<'_>, work: &Work, permit: &Permit, space: &mut Workspace) -> Done {
+    async fn begin(
+        &self,
+        work: &Work,
+        held: &mut Held,
+        permit: Option<&Permit>,
+        space: &mut Workspace,
+    ) -> Done {
+        if permit.is_none() && work.effect() > Effect::Listens {
+            return Err(Cut::Failed(ProblemCode::Refused));
+        }
+        let found;
+        let (from, to) = match work {
+            Work::List { folder: path, .. }
+            | Work::Find { folder: path, .. }
+            | Work::Answer { about: About::Find { folder: path, .. } | About::Tree { folder: path, .. }, .. } => {
+                (self.image_of(path.as_str(), true).await?, None)
+            }
+            Work::FoundAgain => {
+                found = held.found.get(0).map(|row| Line::of(row.name)).unwrap_or_default();
+                (self.image_of(found.as_str(), false).await?, None)
+            }
+            Work::Read { path, .. }
+            | Work::Details { path, id: None }
+            | Work::Weigh { path }
+            | Work::MakeFolder { path }
+            | Work::ToTrash { path, .. }
+            | Work::Delete { path, .. } => (self.image_of(path.as_str(), false).await?, None),
+            Work::Move { from, to, .. }
+            | Work::Copy { from, to, .. }
+            | Work::Unpack { from, to }
+            | Work::Pack { from, to } => {
+                let (one, other) =
+                    (self.image_of(from.as_str(), false).await?, self.image_of(to.as_str(), false).await?);
+                let has = |path: &Line, image: Option<&str>| image.is_some_and(|image| is_in(image, path.as_str()));
+                // An image would go into itself, or into what it has.
+                if one != other && (has(from, other) || has(to, one)) {
+                    return Err(Cut::Failed(ProblemCode::Invalid));
+                }
+                if one.is_some() && other.is_some() && one != other {
+                    return Err(Cut::Failed(ProblemCode::Unsupported));
+                }
+                (one, Some(other))
+            }
+            Work::Trash { .. }
+            | Work::Answer { about: About::Trash, .. }
+            | Work::Details { id: Some(_), .. }
+            | Work::Restore { .. }
+            | Work::Remove { .. }
+            | Work::Empty => (None, None),
+        };
+        let images = Images { from, to: to.unwrap_or(from) };
+        let done = match (work, permit) {
+            (Work::Copy { from, to, parts, on_taken }, Some(permit)) => {
+                self.copy(images, (from.as_str(), to.as_str()), parts, *on_taken, permit).await
+            }
+            (Work::Move { from, to, parts, on_taken, merges }, Some(permit)) if images.from != images.to => {
+                if *merges {
+                    return Err(Cut::Failed(ProblemCode::Unsupported));
+                }
+                self.copy(images, (from.as_str(), to.as_str()), parts, *on_taken, permit).await?;
+                // The copy is whole, so to stop now would only leave both.
+                let stop = Stop::new();
+                let source = Images { to: images.from, ..images };
+                self.with(source, async |on, _| {
+                    on.delete(&mut on.files(), on.inside(from.as_str()).as_str(), parts, &stop).await
+                })
+                .await
+            }
+            (Work::Unpack { from, to }, _) => self.unpack(images, from.as_str(), to.as_str(), space).await,
+            (Work::Pack { from, to }, _) => self.pack(images, from.as_str(), to.as_str()).await,
+            _ => self.with(images, async |on, _| on.run(work, held, permit).await).await,
+        };
+        let has_image = images.from.is_some() || images.to.is_some();
+        done.map_err(|cut| match cut {
+            // It is not the card that cannot be read.
+            Cut::Failed(ProblemCode::CardUnreadable) if has_image => Cut::Failed(ProblemCode::Damaged),
+            Cut::Failed(ProblemCode::InTheWay) if has_image => Cut::Failed(ProblemCode::Failed),
+            cut => cut,
+        })
+    }
+
+    /// The disk image that something is in. A list can be of all that is in one. A folder can have such a name too.
+    async fn image_of<'p>(&self, path: &'p str, opens: bool) -> Result<Option<&'p str>, Error> {
+        let Some((image, _)) = split_image(path).filter(|(_, rest)| opens || rest.len() > 1) else { return Ok(None) };
+        match Files::new(self.card).stat(Path::named(image)?).await {
+            Ok(info) if !info.is_folder => Ok(Some(image)),
+            Ok(_) | Err(Error::NotFound | Error::NotAFolder) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Does something with the files that it comes from and those that it goes to.
+    async fn with<T, E: core::convert::From<Error>>(
+        &self,
+        images: Images<'_>,
+        work: impl AsyncFnOnce(On<'_>, On<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let Self { card, clock, stop, tell } = *self;
+        let outside = On { card, image: None, clock, stop, tell };
+        let Some(image) = images.from.or(images.to) else { return work(outside, outside).await };
+        disk::open(card, clock, image, async |card| {
+            let inside = On { card, image: Some(image), ..outside };
+            let of = |image: Option<&str>| if image.is_some() { inside } else { outside };
+            work(of(images.from), of(images.to)).await
+        })
+        .await
+    }
+
+    async fn copy(
+        &self,
+        images: Images<'_>,
+        (from, to): (&str, &str),
+        parts: Parts,
+        on_taken: OnTaken,
+        permit: &Permit,
+    ) -> Done {
+        let parts = parts_for(to, parts);
+        let (from, to) = (inside(images.from, from), inside(images.to, to));
+        let from = from.as_str();
+        let prepare = async |on: On<'_>, there: On<'_>| {
+            let is_folder = on.files().stat(Path::named(from)?).await?.is_folder;
+            let to = there.place_for(&mut there.files(), to.as_str(), parts, on_taken, permit).await?;
+            let all = on.measure(&mut on.files(), from, parts).await?;
+            there.check_room(all.bytes).await?;
+            Ok::<_, Cut>((to, is_folder, all.bytes))
+        };
+        let (to, is_folder, bytes) = self.with(images, prepare).await?;
+        let copy = async |between: Between<'_, '_>, watch: Watch<'_>| {
+            trash::copy(between, from, to.as_str(), parts, watch).await
+        };
+        self.through(images, bytes, copy).await?;
+        self.now(images.to, to.as_str(), is_folder).await;
+        Ok(())
+    }
+
+    /// Does a long job with so many bytes. When the card comes out in the middle, it waits for it and goes on.
+    async fn through(
+        &self,
+        images: Images<'_>,
+        bytes: u64,
+        mut job: impl AsyncFnMut(Between<'_, '_>, Watch<'_>) -> Result<End, Error>,
+    ) -> Done {
+        let mut each = |done| self.tell.progress(kilobytes(done), kilobytes(bytes).max(1));
+        let has_begun = Cell::new(false);
+        loop {
+            let watch = Watch { stop: self.stop, each: &mut each, has_begun: &has_begun };
+            let end = self.with(images, async |from, to| {
+                let (mut one, mut other) = (from.files(), to.files());
+                let between = match images.from == images.to {
+                    true => Between::One(&mut one),
+                    false => Between::Two { from: &mut one, to: &mut other },
+                };
+                job(between, watch).await
+            });
+            match end.await {
+                Ok(End::Whole) => return Ok(()),
+                Ok(End::Stopped) => return Err(Cut::Stopped),
+                Err(Error::Gone | Error::Changed) if has_begun.get() => self.wait_for_card().await?,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    async fn wait_for_card(&self) -> Done {
+        let mut files = Files::new(self.card);
+        let mut is_told = false;
+        while let Err(Error::Gone) = files.stat(Path::named(CARD)?).await {
+            if !core::mem::replace(&mut is_told, true) {
+                self.tell.fact(Found::Waits(true)).await;
+            }
+            self.stop.race(|| self.clock.sleep(LOOKS_MS)).await.map_err(|_| Cut::Stopped)?;
+        }
+        if is_told {
+            self.tell.fact(Found::Waits(false)).await;
+        }
+        Ok(())
+    }
+
+    async fn unpack(&self, images: Images<'_>, from: &str, to: &str, space: &mut Workspace) -> Done {
+        let (from, to) = (inside(images.from, from), inside(images.to, to));
+        let (from, to) = (from.as_str(), to.as_str());
+        let prepare = async |on: On<'_>, there: On<'_>| {
+            there.refuse_taken(&mut there.files(), to, &[]).await?;
+            there.check_room(trash::unpacked_size(&mut on.files(), from).await?).await?;
+            Ok::<_, Cut>(on.files().stat(Path::named(from)?).await?.size)
+        };
+        let size = self.with(images, prepare).await?;
+        let mut count = 0;
+        let unpack = async |between: Between<'_, '_>, watch: Watch<'_>| {
+            let end;
+            (end, count) = trash::unpack(between, from, to, space, watch).await?;
+            Ok(end)
+        };
+        self.through(images, size, unpack).await?;
+        self.tell.fact(Found::Count(count)).await;
+        self.now(images.to, to, true).await;
+        Ok(())
+    }
+
+    async fn pack(&self, images: Images<'_>, from: &str, to: &str) -> Done {
+        // The head of each thing and what fills its last block, at most.
+        const MORE: u64 = 1024;
+        let (from, to) = (inside(images.from, from), inside(images.to, to));
+        let (from, to) = (from.as_str(), to.as_str());
+        let prepare = async |on: On<'_>, there: On<'_>| {
+            there.refuse_taken(&mut there.files(), to, &[]).await?;
+            let all = on.measure(&mut on.files(), from, &[]).await?;
+            let heads = (u64::from(all.files) + u64::from(all.folders) + 2) * MORE;
+            there.check_room(all.bytes.saturating_add(heads)).await?;
+            Ok::<_, Cut>(all)
+        };
+        let all = self.with(images, prepare).await?;
+        let pack = async |between: Between<'_, '_>, watch: Watch<'_>| trash::pack(between, from, to, watch).await;
+        self.through(images, all.bytes, pack).await?;
+        self.tell.fact(Found::Count(all.files)).await;
+        self.now(images.to, to, false).await;
+        Ok(())
+    }
+
+    async fn now(&self, image: Option<&str>, path: &str, is_folder: bool) {
+        let path = known(image, path).unwrap_or_default();
+        self.tell.fact(Found::Now { path, is_folder, favorite: None }).await;
+    }
+}
+
+/// Where a thing comes from and where it goes, when that is in a disk image. For all but a few works it is the same place.
+#[derive(Clone, Copy)]
+struct Images<'a> {
+    from: Option<&'a str>,
+    to: Option<&'a str>,
+}
+
+/// The files that a work is done with: those of the card, or those in a disk image, where each path begins with "/ext" too.
+#[derive(Clone, Copy)]
+struct On<'a> {
+    card: &'a dyn Card,
+    /// Where it is on the card, when it is an image.
+    image: Option<&'a str>,
+    clock: &'a dyn Clock,
+    stop: &'a Stop,
+    tell: &'a Tell<'a, Found>,
+}
+
+impl<'a> On<'a> {
+    fn files(self) -> Files<'a> {
+        Files::new(self.card)
+    }
+
+    fn inside(self, path: &str) -> Line {
+        inside(self.image, path)
+    }
+
+    /// The path that everybody else knows something by. There is none when it is too long.
+    fn known(self, path: &str) -> Option<Line> {
+        known(self.image, path)
+    }
+
+    async fn run(&self, work: &Work, held: &mut Held, permit: Option<&Permit>) -> Done {
+        let files = &mut self.files();
+        let inside = |path: &Line| self.inside(path.as_str());
+        match (work, permit) {
+            (Work::List { folder, from, show }, _) => self.list(files, inside(folder).as_str(), from, show, held).await,
+            (Work::Trash { row }, _) => self.list_trash(files, *row).await,
+            (Work::Find { word, folder, hidden }, _) => {
+                self.find(files, word.as_str(), inside(folder).as_str(), *hidden, held).await
+            }
+            (Work::FoundAgain, _) => self.find_again(files, held).await,
+            (Work::Answer { about, from }, _) => self.answer(files, about, *from).await,
+            (Work::Read { path, from, length }, _) => self.read(files, inside(path).as_str(), *from, *length).await,
+            (Work::Details { path, id }, _) => self.details(files, inside(path).as_str(), *id).await,
+            (Work::Weigh { path }, _) => self.weigh(files, inside(path).as_str()).await,
+            (_, Some(permit)) => self.change(files, work, permit).await,
+            (_, None) => Err(Cut::Failed(ProblemCode::Refused)),
+        }
+    }
+
+    async fn change(&self, files: &mut Files<'_>, work: &Work, permit: &Permit) -> Done {
+        let inside = |path: &Line| self.inside(path.as_str());
         match work {
-            Work::MakeFolder { path } => self.make_folder(files, path.as_str()).await,
+            Work::MakeFolder { path } => self.make_folder(files, inside(path).as_str()).await,
             Work::Move { from, to, parts, on_taken, merges } => {
+                let (from, to) = (inside(from), inside(to));
                 self.move_to(files, (from.as_str(), to.as_str()), parts, *on_taken, *merges, permit).await
             }
-            Work::Copy { from, to, parts, on_taken } => {
-                self.copy(files, (from.as_str(), to.as_str()), parts, *on_taken, permit).await
-            }
-            Work::Unpack { from, to } => self.unpack(files, from.as_str(), to.as_str(), space).await,
-            Work::Pack { from, to } => self.pack(files, from.as_str(), to.as_str()).await,
             Work::ToTrash { path, parts, favorite } => {
-                let id = self.to_trash(files, path.as_str(), parts, *favorite, permit).await?;
+                let id = self.to_trash(files, inside(path).as_str(), parts, *favorite, permit).await?;
                 self.tell.fact(Found::Trashed(id)).await;
                 Ok(())
             }
@@ -116,7 +374,7 @@ impl Worker<'_> {
                 self.tell.fact(now).await;
                 Ok(())
             }
-            Work::Delete { path, parts } => self.delete(files, path.as_str(), parts).await,
+            Work::Delete { path, parts } => self.delete(files, inside(path).as_str(), parts, self.stop).await,
             Work::Remove { id } => {
                 let before = trash::totals(files).await?.bytes;
                 trash::remove(files, *id, &mut |gone| self.tell.progress(gone, 0)).await?;
@@ -134,7 +392,10 @@ impl Worker<'_> {
             | Work::Answer { .. }
             | Work::Read { .. }
             | Work::Details { .. }
-            | Work::Weigh { .. } => Ok(()),
+            | Work::Weigh { .. }
+            | Work::Copy { .. }
+            | Work::Unpack { .. }
+            | Work::Pack { .. } => Ok(()),
         }
     }
 
@@ -145,10 +406,11 @@ impl Worker<'_> {
         let Held { window, folder: last, .. } = held;
         let wanted = if let From::Row(row) = from { Some(*row) } else { None };
         // A row by its number is near one of those that were at hand last.
-        let known = wanted.filter(|_| last.as_str() == folder).and_then(|row| window.at_row(row)).map(named);
+        let outside = self.known(folder).unwrap_or_default();
+        let known = wanted.filter(|_| *last == outside).and_then(|row| window.at_row(row)).map(named);
         let mut is_last = wanted.is_none() || known.is_some();
         let mut from = known.unwrap_or_else(|| if wanted.is_some() { From::Start } else { from.clone() });
-        *last = Line::of(folder);
+        *last = outside;
         loop {
             window.clear();
             let each = files.list(Path::named(folder)?, Place::START, |listed| {
@@ -156,7 +418,7 @@ impl Worker<'_> {
                 // A name that begins with a dot is one that a computer hides.
                 let is_shown = (show.hidden || !is_hidden && !listed.name.starts_with('.'))
                     && (is_folder || show.files.have(listed.name))
-                    && trash::join(folder, listed.name).as_ref() != Some(&show.without);
+                    && trash::join(last.as_str(), listed.name).as_ref() != Some(&show.without);
                 if is_shown && !listed.is_cut {
                     window.see(Row { name: listed.name, is_folder, id: 0 }, &from, show.order);
                     if window.total.is_multiple_of(64) {
@@ -234,7 +496,7 @@ impl Worker<'_> {
 
     async fn find(&self, files: &mut Files<'_>, word: &str, folder: &str, hidden: bool, held: &mut Held) -> Done {
         held.found.clear();
-        let first = if folder == CARD { &FIRST[..] } else { &[] };
+        let first = if folder == CARD && self.image.is_none() { &FIRST[..] } else { &[] };
         for folder in first.iter().copied().chain([folder]) {
             let mut walk = Walk::new(Line::whole(folder).ok_or(Error::BadName)?);
             loop {
@@ -254,7 +516,8 @@ impl Worker<'_> {
                 let path = Line::of(walk.path());
                 let path = path.as_str();
                 let name = split(path).1;
-                if path == trash::FOLDER || !hidden && (name.starts_with('.') || OURS.contains(&path)) {
+                let is_ours = path == trash::FOLDER || !hidden && OURS.contains(&path);
+                if is_ours && self.image.is_none() || !hidden && name.starts_with('.') {
                     walk.skip();
                     continue;
                 }
@@ -264,11 +527,13 @@ impl Worker<'_> {
                 if !has(name, word) {
                     continue;
                 }
-                if !held.found.push(Row { name: path, is_folder, id: 0 }) {
+                // Nobody could ask for one whose path is too long.
+                let Some(path) = self.known(path) else { continue };
+                if !held.found.push(Row { name: path.as_str(), is_folder, id: 0 }) {
                     self.tell.fact(Found::More).await;
                     return Ok(());
                 }
-                self.tell.fact(Found::Row { name: Line::of(path), is_folder, id: 0 }).await;
+                self.tell.fact(Found::Row { name: path, is_folder, id: 0 }).await;
             }
         }
         Ok(())
@@ -276,7 +541,7 @@ impl Worker<'_> {
 
     async fn find_again(&self, files: &mut Files<'_>, held: &Held) -> Done {
         for Row { name, is_folder, id } in (0..held.found.count()).filter_map(|at| held.found.get(at)) {
-            match files.stat(Path::named(name)?).await {
+            match files.stat(Path::named(self.inside(name).as_str())?).await {
                 Ok(_) => self.tell.fact(Found::Row { name: Line::of(name), is_folder, id }).await,
                 Err(Error::NotFound) => {}
                 Err(error) => return Err(error.into()),
@@ -303,18 +568,20 @@ impl Worker<'_> {
                 return self.each_in_trash(files, 0, each).await;
             }
         };
+        let folder = self.inside(folder.as_str());
         let mut walk = Walk::new(folder.clone());
         while let Some(seen) = walk.next(files).await? {
             let (Seen::File(info) | Seen::Folder(info)) = seen else { continue };
             let path = Line::of(walk.path());
             let rest = path.as_str().strip_prefix(folder.as_str()).unwrap_or_default();
-            let is_trash = path.as_str() == trash::FOLDER;
+            let is_trash = self.image.is_none() && path.as_str() == trash::FOLDER;
             if is_trash || depth > 0 && rest.matches('/').count() >= depth as usize {
                 walk.skip();
             }
             if is_trash || !has(split(path.as_str()).1, word.as_str()) {
                 continue;
             }
+            let Some(path) = self.known(path.as_str()) else { continue };
             let size = if info.is_folder { Size::Folder } else { Size::Bytes(info.size) };
             if rows.give(path, Some(info.modified), size, 0).await.is_break() {
                 break;
@@ -387,10 +654,12 @@ impl Worker<'_> {
     async fn weigh(&self, files: &mut Files<'_>, path: &str) -> Done {
         let Info { is_folder, size, .. } = files.stat(Path::named(path)?).await?;
         let has_something = is_folder && trash::has_something(files, path).await?;
-        let is_in_trash = path.strip_prefix(trash::FOLDER).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+        // An image has none.
+        let has_no_trash = self.image.is_some() || is_in(path, trash::FOLDER);
         // A folder is only measured when it is to go there, so that the question comes at once.
-        let fits = is_folder || size < SMALL || size <= trash::room(self.space().await?.total);
-        self.tell.fact(Found::Weighed { is_folder, has_something, fits_trash: fits && !is_in_trash }).await;
+        let fits_trash =
+            !has_no_trash && (is_folder || size < SMALL || size <= trash::room(self.space().await?.total));
+        self.tell.fact(Found::Weighed { is_folder, has_something, fits_trash }).await;
         Ok(())
     }
 
@@ -403,7 +672,7 @@ impl Worker<'_> {
         if trash::is_taken(files, path, parts).await? {
             let (folder, name) = split(path);
             let free = trash::find_free(files, folder, name, parts).await?;
-            self.tell.fact(Found::Free(free)).await;
+            self.tell.fact(Found::Free(self.known(free.as_str()).unwrap_or_default())).await;
             return Err(Cut::Failed(ProblemCode::Exists));
         }
         Ok(())
@@ -441,7 +710,8 @@ impl Worker<'_> {
     }
 
     async fn now(&self, path: &str, is_folder: bool) {
-        self.tell.fact(Found::Now { path: Line::of(path), is_folder, favorite: None }).await;
+        let path = self.known(path).unwrap_or_default();
+        self.tell.fact(Found::Now { path, is_folder, favorite: None }).await;
     }
 
     async fn move_to(
@@ -469,87 +739,6 @@ impl Worker<'_> {
         };
         trash::move_to(files, from, to.as_str(), parts).await?;
         self.now(to.as_str(), info.is_folder).await;
-        Ok(())
-    }
-
-    async fn copy(
-        &self,
-        files: &mut Files<'_>,
-        (from, to): (&str, &str),
-        parts: Parts,
-        on_taken: OnTaken,
-        permit: &Permit,
-    ) -> Done {
-        let parts = parts_for(to, parts);
-        let info = files.stat(Path::named(from)?).await?;
-        let to = self.place_for(files, to, parts, on_taken, permit).await?;
-        let all = self.measure(files, from, parts).await?;
-        self.check_room(all.bytes).await?;
-        let copy = async |watch: Watch<'_>| {
-            trash::copy(Between::One(&mut Files::new(self.card)), from, to.as_str(), parts, watch).await
-        };
-        self.through(all.bytes, copy).await?;
-        self.now(to.as_str(), info.is_folder).await;
-        Ok(())
-    }
-
-    /// Does a long job with so many bytes. When the card comes out in the middle, it waits for it and goes on.
-    async fn through(&self, bytes: u64, mut job: impl AsyncFnMut(Watch<'_>) -> Result<End, Error>) -> Done {
-        let mut each = |done| self.tell.progress(kilobytes(done), kilobytes(bytes).max(1));
-        let has_begun = Cell::new(false);
-        loop {
-            match job(Watch { stop: self.stop, each: &mut each, has_begun: &has_begun }).await {
-                Ok(End::Whole) => return Ok(()),
-                Ok(End::Stopped) => return Err(Cut::Stopped),
-                Err(Error::Gone | Error::Changed) if has_begun.get() => self.wait_for_card().await?,
-                Err(error) => return Err(error.into()),
-            }
-        }
-    }
-
-    async fn wait_for_card(&self) -> Done {
-        let mut files = Files::new(self.card);
-        let mut is_told = false;
-        while let Err(Error::Gone) = files.stat(Path::named(CARD)?).await {
-            if !core::mem::replace(&mut is_told, true) {
-                self.tell.fact(Found::Waits(true)).await;
-            }
-            self.stop.race(|| self.clock.sleep(LOOKS_MS)).await.map_err(|_| Cut::Stopped)?;
-        }
-        if is_told {
-            self.tell.fact(Found::Waits(false)).await;
-        }
-        Ok(())
-    }
-
-    async fn unpack(&self, files: &mut Files<'_>, from: &str, to: &str, space: &mut Workspace) -> Done {
-        self.refuse_taken(files, to, &[]).await?;
-        self.check_room(trash::unpacked_size(files, from).await?).await?;
-        let size = files.stat(Path::named(from)?).await?.size;
-        let mut count = 0;
-        let unpack = async |watch: Watch<'_>| {
-            let end;
-            (end, count) = trash::unpack(&mut Files::new(self.card), from, to, space, watch).await?;
-            Ok(end)
-        };
-        self.through(size, unpack).await?;
-        self.tell.fact(Found::Count(count)).await;
-        self.now(to, true).await;
-        Ok(())
-    }
-
-    async fn pack(&self, files: &mut Files<'_>, from: &str, to: &str) -> Done {
-        // The head of each thing and what fills its last block, at most.
-        const MORE: u64 = 1024;
-        self.refuse_taken(files, to, &[]).await?;
-        let all = self.measure(files, from, &[]).await?;
-        self.check_room(all.bytes.saturating_add((u64::from(all.files) + u64::from(all.folders) + 2) * MORE)).await?;
-        let pack = async |watch: Watch<'_>| {
-            trash::pack(Between::One(&mut Files::new(self.card)), from, to, watch).await
-        };
-        self.through(all.bytes, pack).await?;
-        self.tell.fact(Found::Count(all.files)).await;
-        self.now(to, false).await;
         Ok(())
     }
 
@@ -587,6 +776,9 @@ impl Worker<'_> {
         favorite: Option<u32>,
         permit: &Permit,
     ) -> Result<u32, Cut> {
+        if self.image.is_some() {
+            return Err(Cut::Failed(ProblemCode::Unsupported));
+        }
         let bytes = self.measure(files, path, parts).await?.bytes;
         let room = trash::room(self.space().await?.total);
         let who = match permit.by() {
@@ -609,7 +801,7 @@ impl Worker<'_> {
         Ok(())
     }
 
-    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: Parts) -> Done {
+    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: Parts, stop: &Stop) -> Done {
         let all = self.measure(files, path, parts).await?;
         let mut before = 0;
         for (at, part) in trash::family(path, parts).enumerate() {
@@ -620,7 +812,7 @@ impl Worker<'_> {
                 // The folder itself goes too.
                 self.tell.progress(before + count, all.files + all.folders + 1);
             };
-            let cleared = self.stop.race(|| trash::clear(files, part.as_str(), &mut each)).await;
+            let cleared = stop.race(|| trash::clear(files, part.as_str(), &mut each)).await;
             match cleared.map_err(|_| Cut::Stopped)? {
                 Ok(()) => before += gone,
                 Err(Error::NotFound) if at > 0 => {}

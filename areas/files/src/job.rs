@@ -14,6 +14,8 @@ pub enum Task {
     Move {
         /// Two folders with the same name become one.
         merges: bool,
+        /// Between the card and a disk image, so it is a copy, and what it was made from is deleted.
+        is_copy: bool,
     },
     Unpack,
     /// Only a program asks for it.
@@ -129,8 +131,12 @@ impl Task {
         }
     }
 
-    pub const fn why(self, code: ProblemCode) -> Both {
+    /// `in_image` is for what was to be written in a disk image.
+    pub const fn why(self, code: ProblemCode, in_image: bool) -> Both {
         match (self, code) {
+            (_, ProblemCode::Full | ProblemCode::FolderFull) if in_image => {
+                Both("The disk image is full", "A imagem de disco está cheia")
+            }
             (Self::ToTrash, ProblemCode::Unsupported) => {
                 Both("It is too big for the trash", "É grande demais para a lixeira")
             }
@@ -147,7 +153,7 @@ impl Task {
             (Self::Unpack, ProblemCode::Invalid | ProblemCode::Damaged) => {
                 Both("The archive is damaged. Nothing has changed", "O pacote está com defeito. Nada mudou")
             }
-            (Self::Copy | Self::Unpack | Self::Pack, ProblemCode::Changed) => {
+            (Self::Copy | Self::Move { is_copy: true, .. } | Self::Unpack | Self::Pack, ProblemCode::Changed) => {
                 Both("This is another card. Nothing has changed", "Este é outro cartão. Nada mudou")
             }
             (Self::Copy | Self::Unpack | Self::Pack, _) => {
@@ -161,7 +167,16 @@ impl Task {
     /// Whether it can take so long that the person wants to know how far it is, and to stop it. The others change a name
     /// on the card and are over before anybody could.
     pub const fn is_long(self) -> bool {
-        matches!(self, Self::Copy | Self::Unpack | Self::Pack | Self::Delete | Self::Remove(_) | Self::Empty)
+        matches!(
+            self,
+            Self::Copy
+                | Self::Move { is_copy: true, .. }
+                | Self::Unpack
+                | Self::Pack
+                | Self::Delete
+                | Self::Remove(_)
+                | Self::Empty
+        )
     }
 }
 
@@ -181,7 +196,7 @@ impl Job {
         let (path, to, on_taken) = (path.clone(), self.to.clone(), self.on_taken);
         Some(match self.task {
             Task::Copy => Work::Copy { from: path, to, parts, on_taken },
-            Task::Move { merges } => Work::Move { from: path, to, parts, on_taken, merges },
+            Task::Move { merges, .. } => Work::Move { from: path, to, parts, on_taken, merges },
             Task::Rename => Work::Move { from: path, to, parts, on_taken, merges: false },
             Task::Unpack => Work::Unpack { from: path, to },
             Task::Pack => Work::Pack { from: path, to },

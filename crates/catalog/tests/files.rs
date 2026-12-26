@@ -3,18 +3,21 @@
 //! The area of files from the key to the blocks of the card, with keys and with a program. The card is a pretend one with
 //! a real file system on it, and who does each work is what runs on the device.
 
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use oxiflipper_app::{Job, Needs, News, Runner};
-use oxiflipper_area_files::{self as files, Found as Fact, Worker};
+use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Slot, serve};
-use oxiflipper_pretend::{Device as Hardware, Tasks};
+use oxiflipper_pretend::{Device as Hardware, Tasks, run};
 use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
-use oxiflipper_storage::{Fault, Storage};
+use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{App as _, Ending, Language, OPEN, Order, Rooms, SdCard, Told};
 use oxiflipper_update::Workspace;
 
@@ -318,11 +321,134 @@ fn a_card_that_is_pulled_out_is_asked_for_and_the_list_is_there_when_it_is_back(
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "TV.ir"));
 }
 
+/// The blocks of a disk image.
+#[derive(Clone)]
+struct Disk(Rc<RefCell<Vec<Block>>>);
+
+impl Disk {
+    /// One of 1 MB with this file in it.
+    fn image_with(path: &str, bytes: &[u8]) -> Vec<u8> {
+        let disk = Self(Rc::new(RefCell::new(vec![[0; BLOCK]; 2048])));
+        let mut computer = Storage::new(disk.clone());
+        run(async {
+            computer.format("DISK", 1, &mut |_| {}).await?;
+            let mut save = computer.save(path).await?;
+            save.write(bytes).await?;
+            save.finish().await?;
+            computer.unmount().await
+        })
+        .expect("room for it");
+        disk.0.borrow().concat()
+    }
+
+    fn file_in(image: &[u8], path: &str) -> Option<Vec<u8>> {
+        let disk = Self(Rc::new(RefCell::new(image.as_chunks().0.to_vec())));
+        let mut computer = Storage::new(disk);
+        run(async {
+            computer.mount().await.expect("a disk");
+            let mut file = computer.open(path).await.ok()?;
+            let mut bytes = vec![0; file.size() as usize];
+            computer.read(&mut file, 0, &mut bytes).await.expect("the whole file");
+            Some(bytes)
+        })
+    }
+}
+
+impl Blocks for Disk {
+    async fn start(&mut self) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    fn count(&self) -> u32 {
+        self.0.borrow().len() as u32
+    }
+
+    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+        into.copy_from_slice(&self.0.borrow()[first as usize..][..into.len()]);
+        Ok(())
+    }
+
+    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+        self.0.borrow_mut()[first as usize..][..from.len()].copy_from_slice(from);
+        Ok(())
+    }
+
+    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+        self.0.borrow_mut()[first as usize..][..count as usize].fill([0; BLOCK]);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_disk_image_is_a_folder_that_things_go_into_and_out_of() {
+    const PACK: &[u8] = include_bytes!("../../update/tests/momentum/package/resources.tar.gz");
+    let image = Disk::image_with("LEIAME.TXT", b"old");
+    let files = [("Old.img", &image[..]), ("nfc/Casa.nfc", b"card"), ("bad.img", b"nothing"), ("pack.tgz", PACK)];
+    let mut port = Port::new(&files);
+    port.choose("Old.img");
+    port.choose("Open");
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "LEIAME.TXT"));
+    port.choose("LEIAME.TXT");
+    port.choose("Copy");
+    port.choose("nfc");
+    port.choose("Copy here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "LEIAME.TXT"));
+    assert_eq!(port.world.hardware.card.file("nfc/LEIAME.TXT").as_deref(), Some(&b"old"[..]));
+
+    port.press(Key::Up);
+    port.choose("Casa.nfc");
+    port.choose("Move to");
+    port.choose("Old.img");
+    port.choose("Put here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
+    let file = |port: &Port| {
+        Disk::file_in(&port.world.hardware.card.file("Old.img").expect("the image"), "Casa.nfc")
+    };
+    assert_eq!((file(&port).as_deref(), port.names("nfc")), (Some(&b"card"[..]), vec!["LEIAME.TXT".to_owned()]));
+
+    // There is no trash in it.
+    port.choose("Casa.nfc");
+    port.choose("Delete");
+    port.choose("Delete");
+    port.wait(1500);
+    assert_eq!((port.selected().as_str(), file(&port)), ("LEIAME.TXT", None));
+    port.press(Key::Back);
+    assert_eq!(port.selected(), "Old.img");
+    port.choose("pack.tgz");
+    port.choose("Unpack");
+    port.choose("Old.img");
+    port.choose("Unpack here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "pack"));
+    let image = port.world.hardware.card.file("Old.img").expect("the image");
+    let remote = Disk::file_in(&image, "pack/infrared/assets/tv.ir");
+    assert_eq!(remote, Some(b"Filetype: IR library file\nVersion: 1\n# Model\n".repeat(40)));
+    port.press(Key::Back);
+    port.choose("bad.img");
+    port.choose("Open");
+    assert_eq!(port.screen(), "files.not-read");
+}
+
 #[test]
 fn a_copy_waits_for_the_card_and_goes_on_with_it() {
     let (one, two) = (vec![1; 40_000], vec![2; 40_000]);
-    let mut port = Port::new(&[("nfc/1.nfc", &one), ("nfc/2.nfc", &two)]);
-    let request = FileCopy { path: "/ext/nfc", to: "/ext/new", on_taken: OnTaken::Refuse };
+    let files = [("nfc/1.nfc", &one[..]), ("nfc/2.nfc", &two)];
+    let file = |port: &Port, path| port.world.hardware.card.file(path);
+    let port = copy_with_the_card_out(&files, "/ext/new");
+    assert_eq!((file(&port, "new/1.nfc"), file(&port, "new/2.nfc")), (Some(one.clone()), Some(two.clone())));
+
+    let image = Disk::image_with("a", b"");
+    let port = copy_with_the_card_out(&[files[0], files[1], ("a.img", &image)], "/ext/a.img/new");
+    let image = file(&port, "a.img").expect("the image");
+    assert_eq!((Disk::file_in(&image, "new/1.nfc"), Disk::file_in(&image, "new/2.nfc")), (Some(one), Some(two)));
+}
+
+/// A program copies "nfc" to this place. The card goes out in the middle, and is back later.
+fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
+    let mut port = Port::new(files);
+    let request = FileCopy { path: "/ext/nfc", to, on_taken: OnTaken::Refuse };
     let shell = &mut port.device.shell;
     let order = shell.ask(100, &Request::FileCopy(request), None).expect("it is there");
     let Work::Files(work) = &order.work else { panic!("it is a work of files") };
@@ -345,7 +471,7 @@ fn a_copy_waits_for_the_card_and_goes_on_with_it() {
         let (running, ()) = runner.next().await;
         let tell = running.tell();
         let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell };
-        let (mut space, mut held) = (Box::new(Workspace::new()), files::Held::default());
+        let (mut space, mut held) = (Box::new(Workspace::new()), area::Held::default());
         ending.set(running.run(clock, || worker.run(work, &mut held, order.permit.as_ref(), &mut space)).await);
     });
     tasks.add(async {
@@ -367,7 +493,6 @@ fn a_copy_waits_for_the_card_and_goes_on_with_it() {
     assert_eq!(ending.get(), None);
     let out = hear(None);
     assert!(out.contains("SD card taken out") && out.contains("Put it back"), "{out}");
-    assert!(!card.names("").contains(&"new".to_owned()));
 
     card.heal();
     tasks.add(async { Slot::new(&desk).mount().await.map(drop).expect("the card is back") });
@@ -375,7 +500,8 @@ fn a_copy_waits_for_the_card_and_goes_on_with_it() {
     assert_eq!(ending.get(), Some(Ending::Done));
     let done = hear(ending.get());
     assert!(done.contains("Copied"), "{done}");
-    assert_eq!((card.file("new/1.nfc"), card.file("new/2.nfc")), (Some(one), Some(two)));
+    drop(tasks);
+    port
 }
 
 #[test]

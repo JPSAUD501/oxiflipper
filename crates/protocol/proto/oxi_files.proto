@@ -5,6 +5,10 @@
 //
 // A path begins with "/ext", which is the SD card, and "/any" is another name for that. The person sees each of these go
 // on, and Back stops it.
+//
+// In all of these a disk image, which is a file with a name that ends in ".img", is a folder too, and a path goes on inside
+// of it: "/ext/old.img/notes.txt". It has no trash, and nothing goes from one image right into another. DAMAGED is for one
+// that cannot be read.
 syntax = "proto3";
 package oxi;
 
@@ -70,6 +74,7 @@ message FileMove {
   string to = 2 [(size) = {bytes: 255, is_required: true}];
   OnTaken on_taken = 3;
   // When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
+  // Not between the card and a disk image.
   bool merge = 4;
 }
 
@@ -97,8 +102,8 @@ message FileUnpackResult {
 message FileDelete {
   option (operation) = {effect: REPLACES, is_job: true, longest_ms: 600000, tool: FILES_REPLACE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
-  // It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is
-  // answered with UNSUPPORTED.
+  // It does not go to the trash, and there is no way back. Without this, something that is too large for the trash, or in a
+  // disk image, is answered with UNSUPPORTED.
   bool for_good = 2;
 }
 

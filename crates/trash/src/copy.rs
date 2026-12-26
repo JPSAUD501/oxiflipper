@@ -383,34 +383,34 @@ pub async fn merge(files: &mut Files<'_>, from: &str, to: &str) -> Result<u32, E
 /// [`Error::Corrupt`] is for what is no archive or is not whole, and [`Error::BadName`] for one with a name that the card
 /// cannot have, or that leads out of the folder.
 pub async fn unpack(
-    files: &mut Files<'_>,
+    mut files: Between<'_, '_>,
     archive: &str,
     to: &str,
     space: &mut Workspace,
     watch: Watch<'_>,
 ) -> Result<(End, u32), Error> {
-    let goes_on = begin(files, watch.has_begun).await?;
+    let goes_on = begin(files.to(), watch.has_begun).await?;
     let half = join(HALF, split(to).1).ok_or(Error::BadName)?;
     let mut count = 0;
-    let mut end = unpack_beside(files, archive, half.as_str(), space, (watch, goes_on), &mut count).await;
+    let mut end = unpack_beside(&mut files, archive, half.as_str(), space, (watch, goes_on), &mut count).await;
     if end == Ok(End::Whole) {
-        end = carry(files, half.as_str(), to, &[]).await.map(|()| End::Whole);
+        end = carry(files.to(), half.as_str(), to, &[]).await.map(|()| End::Whole);
     }
-    Ok((tidy(files, end).await?, count))
+    Ok((tidy(files.to(), end).await?, count))
 }
 
 async fn unpack_beside(
-    files: &mut Files<'_>,
+    files: &mut Between<'_, '_>,
     archive: &str,
     half: &str,
     space: &mut Workspace,
     (watch, goes_on): (Watch<'_>, bool),
     count: &mut u32,
 ) -> Result<End, Error> {
-    let mut archive = Archive::open(files, archive, space).await?;
-    make_way(files, half).await?;
+    let mut archive = Archive::open(files.from(), archive, space).await?;
+    make_way(files.to(), half).await?;
     let mut at = 0;
-    while let Some((member, next)) = tar::next(files, &mut archive, at).await? {
+    while let Some((member, next)) = tar::next(files.from(), &mut archive, at).await? {
         if !member.is_safe() {
             return Err(Error::BadName);
         }
@@ -421,16 +421,42 @@ async fn unpack_beside(
         }
         let path = join(half, name).ok_or(Error::BadName)?;
         if member.is_folder {
-            make_way(files, path.as_str()).await?;
+            make_way(files.to(), path.as_str()).await?;
             continue;
         }
-        make_way(files, split(path.as_str()).0).await?;
+        make_way(files.to(), split(path.as_str()).0).await?;
         *count += 1;
         let path = Path::named(path.as_str())?;
-        if size_before(files, path, goes_on).await? == Some(member.size) {
+        let before = size_before(files.to(), path, goes_on).await?;
+        if before == Some(member.size) {
             continue;
         }
         let (mut from, end) = (member.at, member.at + member.size);
+        let files = match files {
+            Between::One(files) => files,
+            // As with a copy.
+            Between::Two { from: files, to } => {
+                if before.is_some() {
+                    to.delete(path).await?;
+                }
+                let mut new = to.create(path).await?;
+                while from < end {
+                    if watch.stop.is_stopped() {
+                        return Ok(End::Stopped);
+                    }
+                    let mut bytes = [0; ROOM];
+                    let room = bytes.len().min(usize::try_from(end - from).unwrap_or(ROOM));
+                    let count = archive.read(*files, from, &mut bytes[..room]).await?;
+                    if count == 0 {
+                        return Err(Error::Corrupt);
+                    }
+                    to.write(&mut new, from - member.at, &bytes[..count]).await?;
+                    from += count as u64;
+                    (watch.each)(archive.done(from));
+                }
+                continue;
+            }
+        };
         let mut saving = files.save(path).await?;
         while from < end {
             if watch.stop.is_stopped() {
@@ -441,7 +467,7 @@ async fn unpack_beside(
         }
         saving.finish().await?;
     }
-    if at == 0 { Err(Error::Corrupt) } else { archive.finish(files, watch.stop).await }
+    if at == 0 { Err(Error::Corrupt) } else { archive.finish(files.from(), watch.stop).await }
 }
 
 /// Makes the place where the job is until it is whole, or finds the one that it has. It says whether it goes on there.
