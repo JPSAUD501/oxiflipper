@@ -168,6 +168,7 @@ enum Kind {
         name: String,
         question: u32,
         answer: Option<bool>,
+        presses_at: u64,
     },
     LastUpdate,
     /// It ends at once, because of this.
@@ -279,10 +280,7 @@ impl Flipper {
             }
             // One press of Back does one thing: it stops a program, or it is a key of the screen.
             Act::Press(Key::Back) if self.stops() => {}
-            Act::Press(key) => {
-                self.shell.down(key, now);
-                self.shell.up(key, now);
-            }
+            Act::Press(key) => tap(&mut self.shell, key, now),
             Act::Hold(key) => {
                 self.shell.down(key, now);
                 self.held = Some((key, self.now + HELD));
@@ -423,7 +421,7 @@ impl Flipper {
                                 Ok((name, question)) => {
                                     let (program, path) = (program.into(), asked.path.into());
                                     self.notices.push(Notice::AsksToInstall { program, name: name.clone() });
-                                    Kind::Update { path, name, question, answer: None }
+                                    Kind::Update { path, name, question, answer: None, presses_at: self.now + READS }
                                 }
                                 Err(code) => Kind::Not(code),
                             };
@@ -505,16 +503,24 @@ impl Flipper {
 
     /// Waits for the person, and then installs what they said yes to.
     fn ask_to_install(&mut self) {
-        let Some(Job { kind: Kind::Update { path, name, question, answer }, began, .. }) = &mut self.job else {
+        let Some(Job { kind: Kind::Update { path, name, question, answer, presses_at }, .. }) = &mut self.job else {
             return;
         };
         let now = self.now as u32;
-        if self.now >= *began + READS
-            && let Some(answer) = answer.take()
+        if let Some(is_yes) = *answer
+            && self.now >= *presses_at
         {
-            for key in if answer { &[Key::Down, Key::Ok][..] } else { &[Key::Back] } {
-                self.shell.down(*key, now);
-                self.shell.up(*key, now);
+            // One key at a time, as the shell takes no yes from who taps in a hurry.
+            *presses_at = self.now + READS;
+            let frame = self.shell.draw();
+            let key = match is_yes {
+                false => Some(Key::Back),
+                true if !frame.commits(Key::Ok) => Some(Key::Down),
+                // A long name goes by first, and until then OK does nothing.
+                true => frame.meaning(Key::Ok).map(|_| Key::Ok),
+            };
+            if let Some(key) = key {
+                tap(&mut self.shell, key, now);
             }
         }
         let end = match self.shell.reply(|number| number == *question) {
@@ -605,9 +611,10 @@ impl Flipper {
     }
 
     fn look(&mut self) {
-        let frame = self.shell.draw();
-        let dots = frame.strips().flatten().copied().collect();
-        let picture = Picture { dots, turn: self.shell.settings.turn };
+        let turn = self.shell.settings.turn;
+        // This also tells the shell what the person sees, by which it knows what a key is for.
+        let Some(frame) = self.shell.picture() else { return };
+        let picture = Picture { dots: frame.strips().flatten().copied().collect(), turn };
         if picture != self.picture {
             self.picture = picture;
             self.revision += 1;
@@ -623,6 +630,11 @@ fn areas(is_planned: bool) -> Areas {
     } else {
         areas
     }
+}
+
+fn tap(shell: &mut Shell<System>, key: Key, now: u32) {
+    shell.down(key, now);
+    shell.up(key, now);
 }
 
 fn shell() -> Shell<System> {

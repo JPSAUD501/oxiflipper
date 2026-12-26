@@ -152,15 +152,18 @@ fn package(bench: &Bench, name: &str, info: &str, spoil: bool) -> String {
 
 #[test]
 fn a_firmware_is_installed_with_the_yes_of_the_person() {
-    let (bench, _) = Bench::paired("firmware", true);
+    let bench = Bench::new("firmware", true);
+    // The person can say yes once all of it went by on the display.
+    let name = "oxi on the computer upstairs";
+    bench.answer_as(name, &bench.device(), Act::Yes).expect("the person said yes");
     let package = package(&bench, "new one", "Oxiflipper 9.8.7", false);
     let send = |answer| {
         thread::scope(|scope| {
             let sends = scope.spawn(|| json_of(&bench, &["update", "send", &package]));
             bench.sees(|notice| matches!(notice, Notice::AsksToInstall { name, .. } if name == "Oxiflipper 9.8.7"));
             assert!(bench.flipper.show().chars().any(|letter| letter != ' '), "it is on the display");
-            bench.flipper.pass(1_000);
             bench.flipper.act(answer);
+            (0..30).for_each(|_| bench.flipper.pass(1_000));
             sends.join().expect("it does not panic")
         })
     };
