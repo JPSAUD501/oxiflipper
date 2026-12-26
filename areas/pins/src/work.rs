@@ -42,7 +42,11 @@ pub enum Does {
     },
     Drive(Drive),
     /// The adapter from serial to USB.
-    Bridge(Bridge),
+    Bridge {
+        how: Bridge,
+        /// What a program has to say through it.
+        sends: Option<Outgoing>,
+    },
     /// Listens to a serial output.
     Hear {
         line: SerialLine,
@@ -173,7 +177,7 @@ impl oxiflipper_ui::Work for Work {
             Does::FindChips | Does::ReadChip(_) | Does::FindSfp => Effect::Listens,
             Does::Drive(drive) if !drive.is_driving() => Effect::Listens,
             Does::Hear { echoes: false, .. } | Does::HearDoor { gives_power: false } => Effect::Listens,
-            Does::Power { .. } | Does::Drive(_) | Does::Bridge(_) | Does::WriteChip { .. } => Effect::Sends,
+            Does::Power { .. } | Does::Drive(_) | Does::Bridge { .. } | Does::WriteChip { .. } => Effect::Sends,
             Does::Hear { .. } | Does::HearDoor { .. } => Effect::Sends,
             Does::Save { .. } => Effect::Changes,
         }
@@ -195,10 +199,10 @@ impl oxiflipper_ui::Work for Work {
                     .chain(waves)
                     .chain(drive.reads.map(|input| of(input.pin))))
             }
-            Does::Bridge(bridge) => {
-                let selects = bridge.sends_high.map(|_| Pin::A4);
-                let pins = bridge.lines.into_iter().flatten().chain(selects);
-                all([port(bridge.uart)].into_iter().chain(pins.map(of)))
+            Does::Bridge { how, .. } => {
+                let selects = how.sends_high.map(|_| Pin::A4);
+                let pins = how.lines.into_iter().flatten().chain(selects);
+                all([port(how.uart)].into_iter().chain(pins.map(of)))
             }
             Does::Hear { line, .. } => port(line.uart),
             Does::FindChips | Does::ReadChip(_) | Does::WriteChip { .. } | Does::FindSfp => Needs::I2C,
@@ -214,7 +218,7 @@ impl oxiflipper_ui::Work for Work {
             Does::Look => "pins.look",
             Does::Power { .. } => "pins.power",
             Does::Drive(_) => "pins.set",
-            Does::Bridge(_) => "pins.serial",
+            Does::Bridge { .. } => "pins.serial",
             Does::Hear { .. } => "pins.monitor",
             Does::FindChips => "pins.chips",
             Does::ReadChip(_) => "pins.chip",
@@ -224,6 +228,16 @@ impl oxiflipper_ui::Work for Work {
             Does::LookForModules => "pins.modules",
             Does::FreeName { .. } => "pins.name",
             Does::Save { .. } => "pins.save",
+        }
+    }
+
+    /// The adapter goes on as it is when there is something to say through it.
+    fn becomes(&self, next: &Self) -> bool {
+        match (&self.does, &next.does) {
+            (Does::Bridge { how, .. }, Does::Bridge { how: next_how, .. }) => {
+                how == next_how && (self.takes_over, self.until) == (next.takes_over, next.until)
+            }
+            _ => false,
         }
     }
 }
@@ -248,9 +262,8 @@ const fn port(uart: Uart) -> Needs {
     }
 }
 
-/// What two of them share is in the first one.
 fn all(needs: impl IntoIterator<Item = Needs>) -> Needs {
-    needs.into_iter().fold(Needs::NOTHING, |all, one| all.and(one).unwrap_or(all))
+    needs.into_iter().fold(Needs::NOTHING, Needs::or)
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -268,6 +281,8 @@ pub enum Found {
     /// What went through the adapter since the last time.
     Passed(Passed),
     Computer(Computer),
+    /// All of [`Outgoing`] with this number went out to the pin.
+    Sent(u32),
     /// What a serial output said.
     Said(Few),
     Broken(Broken),
@@ -304,20 +319,28 @@ pub struct Reading {
     pub volts: Option<u16>,
 }
 
+/// What goes out on the pin of the adapter, and its number, so that the same bytes twice are two.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub struct Outgoing {
+    pub number: u32,
+    pub bytes: Few<64>,
+}
+
 /// A few bytes, in their order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub struct Few {
-    bytes: [u8; 32],
+pub struct Few<const MOST: usize = 32> {
+    bytes: [u8; MOST],
     count: u8,
 }
 
-impl Few {
-    pub const MOST: usize = 32;
+impl<const MOST: usize> Few<MOST> {
+    pub const MOST: usize = MOST;
 
     /// Takes as many as fit, and says how many.
     pub fn new(from: &[u8]) -> (Self, usize) {
-        let count = from.len().min(Self::MOST);
-        let mut bytes = [0; Self::MOST];
+        const { assert!(MOST <= u8::MAX as usize) }
+        let count = from.len().min(MOST);
+        let mut bytes = [0; MOST];
         bytes[..count].copy_from_slice(&from[..count]);
         (Self { bytes, count: count as u8 }, count)
     }

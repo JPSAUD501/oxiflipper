@@ -23,7 +23,7 @@ use crate::{
     door::{Code, Way},
     sfp::Module,
     work::{
-        Bridge, ChipPart, Does, Drive, Few, Found, Keep, Look, NoModule, Pin, Reading, Register, SerialLine, Supply,
+        ChipPart, Does, Drive, Few, Found, Keep, Look, NoModule, Outgoing, Pin, Reading, Register, SerialLine, Supply,
         Taken, Until, Wave, Work,
     },
 };
@@ -51,6 +51,8 @@ pub struct Parts<'p> {
     pub modules: &'p dyn Modules,
     pub files: Files<'p>,
     pub clock: &'p dyn Clock,
+    /// The latest value of this work, once, when the screen has another one by now.
+    pub change: &'p dyn Fn() -> Option<Work>,
 }
 
 /// Does one work, until its end or until nobody wants it any more. What it took is free again after that, however it
@@ -91,7 +93,7 @@ async fn go_on(
     permit: Option<&dyn Permit>,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let Parts { pins, power, wires, bridge, ear, reader, modules, files, clock } = parts;
+    let Parts { pins, power, wires, bridge, ear, reader, modules, files, clock, change } = parts;
     // The shell gives one with all that needs it.
     let permit = permit.ok_or(ProblemCode::Refused);
     let (takes_over, is_once) = (work.takes_over, work.until == Until::Once);
@@ -114,7 +116,13 @@ async fn go_on(
                 Err(taken) => in_use(taken, tell).await,
             }
         }
-        Does::Bridge(how) => adapt(bridge, how, takes_over, permit?, clock, tell).await,
+        Does::Bridge { how, sends } => {
+            let bridging = Bridging::begin(bridge, how, takes_over, permit?);
+            match bridging {
+                Ok(bridging) => adapt(bridging, *sends, change, clock, tell).await,
+                Err(taken) => in_use(taken, tell).await,
+            }
+        }
         Does::Hear { line, echoes } => {
             let echoes = if *echoes { Some(permit?) } else { None };
             hear(ear, line, takes_over, echoes, tell).await
@@ -260,25 +268,44 @@ async fn drive(
 }
 
 async fn adapt(
-    bridge: &mut dyn SerialBridge,
-    how: &Bridge,
-    takes_over: bool,
-    permit: &dyn Permit,
+    mut bridging: Bridging<'_>,
+    mut sends: Option<Outgoing>,
+    change: &dyn Fn() -> Option<Work>,
     clock: &dyn Clock,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let mut bridging = match Bridging::begin(bridge, how, takes_over, permit) {
-        Ok(bridging) => bridging,
-        Err(taken) => return in_use(taken, tell).await,
-    };
+    let (mut sent, mut next_count) = (0, 0);
     loop {
-        match bridging.news().await {
-            BridgeNews::Computer(computer) => tell.fact(Found::Computer(computer)).await,
-            BridgeNews::Passed(passed) => {
-                tell.fact(Found::Passed(passed)).await;
-                clock.sleep(NEXT_COUNT).await;
+        let found = poll_fn(|cx| {
+            // The screen has no other for it before this one went out.
+            if sends.is_none()
+                && let Some(Work { does: Does::Bridge { sends: more, .. }, .. }) = change()
+            {
+                (sends, sent) = (more, 0);
             }
-        }
+            if let Some(Outgoing { number, bytes }) = sends {
+                while let Some(left) = bytes.bytes().get(sent..).filter(|left| !left.is_empty()) {
+                    let Poll::Ready(count) = bridging.poll_send(cx, left) else { break };
+                    sent += count;
+                }
+                if sent >= bytes.bytes().len() {
+                    sends = None;
+                    return Poll::Ready(Found::Sent(number));
+                }
+            }
+            if clock.poll_until(cx, next_count).is_pending() {
+                return Poll::Pending;
+            }
+            bridging.poll_news(cx).map(|news| match news {
+                BridgeNews::Computer(computer) => Found::Computer(computer),
+                BridgeNews::Passed(passed) => {
+                    next_count = clock.now() + NEXT_COUNT;
+                    Found::Passed(passed)
+                }
+            })
+        });
+        let found = found.await;
+        tell.fact(found).await;
     }
 }
 
@@ -293,7 +320,7 @@ async fn hear(
         Ok(listening) => listening,
         Err(taken) => return in_use(taken, tell).await,
     };
-    let mut room = [0; Few::MOST];
+    let mut room = [0; <Few>::MOST];
     loop {
         match listening.hear(&mut room).await {
             HeardByte::Bytes(count) => {
@@ -370,7 +397,7 @@ async fn write_chip(
     bytes: &Few,
     permit: &dyn Permit,
 ) -> Result<(), ProblemCode> {
-    let mut all = [0; 2 + Few::MOST];
+    let mut all = [0; 2 + <Few>::MOST];
     let start = at.write(&mut all);
     let bytes = bytes.bytes();
     let end = start + bytes.len();

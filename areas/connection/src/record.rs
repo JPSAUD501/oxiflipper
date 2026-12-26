@@ -120,8 +120,7 @@ impl Record {
             return show_item(did, scroll, to, language);
         }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            // It is there in a moment.
-            let Some(did) = self.rows.get(at) else { return show(Row::fact("", "")) };
+            let Some(did) = self.rows.get(at) else { return show(Row::coming()) };
             let (sentence, when) = (sentence(did, language), did.when.short(language));
             let value = match did.state {
                 DeedState::Done | DeedState::GoesOn => when.as_str(),

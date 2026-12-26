@@ -157,12 +157,17 @@
                     "is_held",
                     "sends"
                   ]
+                },
+                "is_coming": {
+                  "type": "boolean",
+                  "description": "It is not read yet, so its text says nothing. \"screen.choose\" goes to it and does nothing else, and a moment later it is here, with those around it."
                 }
               },
               "required": [
                 "node",
                 "value",
-                "is_selected"
+                "is_selected",
+                "is_coming"
               ]
             }
           }
@@ -196,10 +201,36 @@
                 "is_from_outside"
               ]
             }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How many there are, and the place of the first one here."
+          },
+          "first": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "bytes_before": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down lead there."
+          },
+          "bytes_after": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
           }
         },
         "required": [
-          "lines"
+          "lines",
+          "count",
+          "first",
+          "bytes_before",
+          "bytes_after"
         ]
       },
       "ok": {

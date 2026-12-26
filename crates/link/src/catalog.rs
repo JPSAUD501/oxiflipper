@@ -217,6 +217,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::PinsLook
         | Request::PinsSet(_)
         | Request::PinsPower(_)
+        | Request::SerialWrite(_)
         | Request::PinsWatch(_)
         | Request::SerialOpen(_)
         | Request::ChipsFind

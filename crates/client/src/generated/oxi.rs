@@ -3751,6 +3751,20 @@ pub struct SerialOpenResult {
     #[prost(bool, tag = "4")]
     pub is_open: bool,
 }
+/// Sends bytes to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the
+/// Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go
+/// out, and NOT_FOUND when no program has a port open.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialWrite {
+    #[prost(bytes = "vec", tag = "1")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialWriteResult {
+    /// The number of that `serial.open`.
+    #[prost(uint32, tag = "1")]
+    pub job: u32,
+}
 /// Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ChipsFind {}
@@ -4023,6 +4037,10 @@ pub mod screen {
         pub is_selected: bool,
         #[prost(message, optional, tag = "5")]
         pub ok: ::core::option::Option<Action>,
+        /// It is not read yet, so its text says nothing. "screen.choose" goes to it and does nothing else, and a moment later
+        /// it is here, with those around it.
+        #[prost(bool, tag = "6")]
+        pub is_coming: bool,
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Rows {
@@ -4038,6 +4056,17 @@ pub mod screen {
     pub struct Lines {
         #[prost(message, repeated, tag = "1")]
         pub lines: ::prost::alloc::vec::Vec<super::Text>,
+        /// How many there are, and the place of the first one here.
+        #[prost(uint32, tag = "2")]
+        pub count: u32,
+        #[prost(uint32, tag = "3")]
+        pub first: u32,
+        /// The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down
+        /// lead there.
+        #[prost(uint32, tag = "4")]
+        pub bytes_before: u32,
+        #[prost(uint32, tag = "5")]
+        pub bytes_after: u32,
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
@@ -4149,7 +4178,7 @@ pub mod screen {
 /// Reads the screen as data.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ScreenLook {
-    /// The first row to read, in a list that is longer than one answer.
+    /// The first row or line to read, where there are more than one answer has.
     #[prost(uint32, tag = "1")]
     pub first: u32,
 }
@@ -5038,7 +5067,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5184,6 +5213,8 @@ pub mod request {
         DoorRead(super::DoorRead),
         #[prost(message, tag = "250")]
         ModulesLook(super::ModulesLook),
+        #[prost(message, tag = "251")]
+        SerialWrite(super::SerialWrite),
         #[prost(message, tag = "260")]
         SettingsList(super::SettingsList),
         #[prost(message, tag = "261")]
@@ -5341,7 +5372,7 @@ pub mod request {
 pub struct Reply {
     #[prost(
         oneof = "reply::Result",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 100, 101"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 80, 81, 140, 141, 142, 143, 160, 161, 251, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 100, 101"
     )]
     pub result: ::core::option::Option<reply::Result>,
 }
@@ -5391,6 +5422,8 @@ pub mod reply {
         LoginRead(super::LoginResult),
         #[prost(message, tag = "161")]
         LoginOpen(super::LoginResult),
+        #[prost(message, tag = "251")]
+        SerialWrite(super::SerialWriteResult),
         #[prost(message, tag = "260")]
         SettingsList(super::SettingsListResult),
         #[prost(message, tag = "261")]

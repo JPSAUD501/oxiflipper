@@ -31,6 +31,7 @@ Whoever has the hardware asks the shell after every key, every tick and every ev
 - **`Shell::ask`** is the same for what a program asks for by the name of an operation. The link has the number already.
 - **`Shell::order_beside`** is `order` for [what goes on beside the screen](#beside-the-screen). All the others here are for both, by the number.
 - **`Shell::change`** gives another value for a job that goes on, once: see [below](#a-work-that-changes).
+- **`Shell::bring`** is for an operation that adds something to the job of another one, as `serial.write` does for `serial.open`.
 - **`Shell::wants`** says whether a job is to go on. When it does not, the work ends at once. A command, such as one press of a key of a remote, still goes out whole.
 - **`Shell::stop`** is for whoever ends a job from outside, such as `job.stop`. The screen does what it does for Back.
 - **`Shell::tell`** brings back what was found, how far it is and how it ended. What comes of a job that nobody wants any more goes to nothing. The last thing is always `Told::Over`, also for a job that nobody wants. When its screen still wanted it, the shell stops it there, so no area has to see to it that nothing says "Sending" after the end.
@@ -40,6 +41,8 @@ Whoever has the hardware asks the shell after every key, every tick and every ev
 ## A work that changes
 
 A radio gets another frequency, a script gets an answer, a reader pauses. The area only has another value in `work`, and `Work::becomes` says that the one that goes on can take it. Then the job keeps its number and its `Permit` is for nothing stronger, and whoever does it gets the new value with `Shell::change`. Without `becomes`, or when the new value is stronger, the job ends and another one begins. An answer has a number in it, so that the same answer twice is two.
+
+**What a program brings for a job that goes on** comes to the area with `Area::takes`, from `Shell::bring`, and is in the next value of its work. So bytes for a port that is open go the way of any other change, and no program reaches a port that a person opened. What went out is told like anything else that was found, and until then the next bytes are `BUSY`. `areas/pins` does this for `serial.write`.
 
 **What Back stops says how much it did.** The work says how far it is with `Told::Progress`, and `stop` leads to a screen with that number when it is worth reading: "Stopped, sent 3 times". What was on its way still goes out, so the area hears the last number with `stopped` once the job is over. `areas/infrared` does this.
 
@@ -60,7 +63,7 @@ What goes on while the person looks at something else is one of a [closed list](
 
 ## Without a screen
 
-An operation that has nothing to show gives its work with `Area::does`, and whatever is open stays open, also with a finger on a key. It never sends. `gave` turns what it found into the answer, which `Shell::found_by` has for that number until the next one begins. One runs at a time. The link counts it as [the one job](agents.md) that there is, so for now a program hears `BUSY` while another one goes on in front.
+An operation that has nothing to show gives its work with `Area::does`, and whatever is open stays open, also with a finger on a key. It never sends. `gave` turns what it found into the answer, which `Shell::found_by` has for that number until the next one begins. One runs at a time, and it takes nothing from anybody: where it needs a part of the device that the work in front or another one beside it has, the program hears `BUSY`. The same holds for a screen that a program asks for by name while something goes on beside, and then nothing opens.
 
 ## The SD card
 

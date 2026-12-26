@@ -167,7 +167,7 @@ impl Files {
                 let words = sight.say(Both("Use this", "Usar esta"));
                 Row::new(words, Action::press(sight.say(common::USE))).icon(Icon::Check)
             }
-            (On::Unread, _) => Row::fact("…", ""),
+            (On::Unread, _) => Row::coming(),
             (On::NotAll, _) => Row::fact(sight.say(common::NOT_ALL), ""),
             (On::Last, Kind::Place(_)) => ours(Do::NewFolder.words()),
             (On::Last, Kind::Trash) => ours(Both("Empty it", "Esvaziar")),

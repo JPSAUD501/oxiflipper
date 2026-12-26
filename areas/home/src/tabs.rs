@@ -205,7 +205,7 @@ impl Home {
             }
             match self.target(at, &has) {
                 Some((target, is_there)) => self.show_row(&target, is_there, sight, show),
-                None => show(Row::fact("…", "")),
+                None => show(Row::coming()),
             }
         };
         let nothing = match self.tab {

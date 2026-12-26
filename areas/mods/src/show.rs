@@ -167,8 +167,7 @@ impl Mods {
             if at >= usize::from(mods) {
                 return show(Row::of(Action::press(sight.say(MANAGE))));
             }
-            // It is on its way.
-            let Some(listed) = self.window.get(at) else { return show(Row::fact("", "")) };
+            let Some(listed) = self.window.get(at) else { return show(Row::coming()) };
             let size;
             let detail = match listed.refused {
                 _ if at != selected => Detail::None,

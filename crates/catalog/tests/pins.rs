@@ -16,7 +16,7 @@ use oxiflipper_ports::{
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
     ChipsRead, ChipsWrite, Effect, PinsPower, PinsSet, PinsWatch, ProblemCode, Request, ScreenContent, SerialOpen,
-    SerialOpenPort,
+    SerialOpenPort, SerialWrite,
 };
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Told, Work as _};
@@ -28,7 +28,8 @@ use device::{Device, Held, System};
 /// What lives in a `static` of the firmware.
 struct Room {
     device: Pretend,
-    jobs: Runner<(Order<Work>, Held), pins::Found, 2>,
+    /// What a job goes on with has nothing of the area anew.
+    jobs: Runner<(Order<Work>, Option<Held>), pins::Found, 2>,
     desks: [Desk; 2],
     /// What the last job had of its area, on the way back.
     held: Cell<Option<(Place, Held)>>,
@@ -46,10 +47,17 @@ impl Room {
     async fn work(&self) {
         loop {
             let (running, (Order { work, permit, place, .. }, held)) = self.jobs.next().await;
-            let (Work::Pins(work), Held::Pins(mut held)) = (&work, held) else { panic!("nothing else has any work") };
+            let (Work::Pins(work), Some(Held::Pins(mut held))) = (&work, held) else {
+                panic!("nothing else has any work")
+            };
             let header = self.device.header.clone();
             let (mut pins, mut power, mut wires) = (header.pins, header.power, header.wires);
             let (mut bridge, mut ear, mut reader) = (header.bridge, header.ear, header.reader);
+            let changes = running.changes();
+            let change = || match changes.take()?.0.work {
+                Work::Pins(work) => Some(work),
+                _ => None,
+            };
             let parts = Parts {
                 pins: &mut pins,
                 power: &mut power,
@@ -60,6 +68,7 @@ impl Room {
                 modules: &header.modules,
                 files: Files::new(&self.desks[0]),
                 clock: &self.device.clock,
+                change: &change,
             };
             let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
             let (stop, tell) = (running.stop(), running.tell());
@@ -183,7 +192,7 @@ impl World<'_> {
         let (number, effect) = (order.number, order.work.effect());
         self.going = Some((number, effect));
         let held = device.shell.lend(order.place).expect("nobody else has it");
-        let job = Job { number, effect, needs: Needs::NOTHING, work: (order, held) };
+        let job = Job { number, effect, needs: Needs::NOTHING, work: (order, Some(held)) };
         self.room.jobs.start(job).expect("nothing else runs");
     }
 
@@ -214,6 +223,9 @@ impl World<'_> {
             }
         }
         if let Some((number, effect)) = self.going {
+            if let Some(order) = device.change(number) {
+                assert!(self.room.jobs.change(number, (order, None)));
+            }
             if !device.shell.wants(number) {
                 self.room.jobs.stop(number, if effect == Effect::Sends { Why::LetGo } else { Why::Person });
             }
@@ -510,6 +522,40 @@ fn a_program_that_asks_for_nonsense_gets_nothing() {
     let open = SerialOpen { port: SerialOpenPort::Pins1516, lines, ..SerialOpen::default() };
     assert_eq!(stage.ask(&Request::SerialOpen(open)), Err(ProblemCode::Invalid));
     assert_eq!(stage.device.screen(), "home.favorites");
+}
+
+/// All of it goes out in its order and once, through the port that a program opened and no other.
+#[test]
+fn a_program_writes_to_the_port_that_it_opened() {
+    let room = Room::new();
+    let bridge = &room.device.header.bridge;
+    let mut stage = Stage::at(&room, "pins.serial");
+    let write =
+        |stage: &mut Stage<'_>, data: &[u8]| stage.device.shell.bring(&Request::SerialWrite(SerialWrite { data }));
+    assert_eq!(write(&mut stage, b"AT"), Err(ProblemCode::NotFound));
+    stage.press(&[Key::Ok]);
+    assert!(bridge.how().is_some());
+    assert_eq!(write(&mut stage, b"AT"), Err(ProblemCode::NotFound), "the person opened this one");
+    stage.press(&[Key::Back, Key::Back]);
+    // What a person stops stays quiet for a while.
+    stage.wait(10_000);
+
+    let open = SerialOpen { speed: 9600, ..SerialOpen::default() };
+    stage.ask(&Request::SerialOpen(open)).expect("it can begin");
+    stage.wait(100);
+    let long = [b'x'; 64];
+    let mut whole = Vec::new();
+    for data in [&b"AT\r\n"[..], b"AT\r\n", &long] {
+        assert_eq!(write(&mut stage, data), Ok(stage.world.asked));
+        assert_eq!(write(&mut stage, b"AT"), Err(ProblemCode::Busy), "the ones before did not go out yet");
+        stage.wait(50);
+        whole.extend(data);
+        assert_eq!(bridge.sent(), whole);
+    }
+    assert_eq!(write(&mut stage, &[b'x'; 65]), Err(ProblemCode::Invalid));
+    assert!(bridge.how().is_some_and(|how| how.speed == Some(9600)), "it is the same job");
+    stage.press(&[Key::Back]);
+    assert_eq!(write(&mut stage, b"AT"), Err(ProblemCode::StoppedByPerson));
 }
 
 /// An adapter that a program opened is as the program wants it, and the settings of the person stay.
