@@ -4,6 +4,7 @@
 function fromCharCode(...units) {
   return $change(new Uint16Array(units), 0);
 }
+$define(fromCharCode, "length", 1, undefined, 4);
 
 function fromCodePoint(...points) {
   const units = [];
@@ -15,13 +16,15 @@ function fromCodePoint(...points) {
   }
   return $change(new Uint16Array(units), 0);
 }
+$define(fromCodePoint, "length", 1, undefined, 4);
 
 function raw(parts, ...values) {
-  const texts = Object(Object(parts).raw);
+  if (parts == null || parts.raw == null) throw new TypeError("it takes what a tag gets");
+  const texts = Object(parts.raw);
   let all = "";
-  for (let i = 0; i < texts.length; i++) {
+  for (let i = 0; i + 1 <= texts.length; i++) {
     all += `${texts[i]}`;
-    if (i + 1 < texts.length && i < values.length) all += `${values[i]}`;
+    if (i + 2 <= texts.length && i < values.length) all += `${values[i]}`;
   }
   return all;
 }

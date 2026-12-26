@@ -162,7 +162,7 @@ pub(crate) struct Machine<'m> {
     pub is_over: bool,
     /// What the last step gave up for.
     pub needs: Option<Part>,
-    /// Whether the library has to put into something new what it was made of. It is only set within a step.
+    /// Whether the library has to go on with the value: to put into it what it was made of. It is only set within a step.
     pub is_unfilled: bool,
 
     pub classes: &'m Classes,
@@ -753,10 +753,10 @@ impl<'m> Machine<'m> {
                         self.adopt(value, this)?;
                     }
                 }
-                if is_unfilled
-                    && let Some(part) = Part::that_fills(word)
-                    && let Some(fill) = self.method(part, Value::known(Word::Fill))?
-                {
+                if is_unfilled && let Some(part) = Part::that_fills(word) {
+                    let Some(fill) = self.method(part, Value::known(Word::Fill))? else {
+                        return Err(self.unknown(Value::known(word), Fault::NotDefined));
+                    };
                     self.memory.depth -= count + 2;
                     for value in [value, fill, given] {
                         self.memory.push(value);

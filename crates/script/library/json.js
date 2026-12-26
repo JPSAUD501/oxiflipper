@@ -3,11 +3,23 @@
 
 const LONGEST = 10;
 
+// The names of an object, before a function of the script can take some away.
+const namesIn = (value) => {
+  const names = [];
+  for (const name in $walk(value, 0)) names.push(name);
+  return names;
+};
 const revive = (holder, key, act) => {
   const value = holder[key];
   if ($kin(value) !== undefined) {
-    for (const name in $walk(value, 0)) {
+    const names = Array.isArray(value) ? undefined : namesIn(value);
+    const count = (names ?? value).length;
+    for (let i = 0; i < count; i++) {
+      const name = names ? names[i] : `${i}`;
       const made = revive(value, name, act);
+      const own = $own(value, name);
+      // What the function has locked stays, and that is no error.
+      if (own && !own.configurable) continue;
       if (made === undefined) delete value[name];
       else $define(value, name, made, undefined, 7);
     }
@@ -28,8 +40,10 @@ const gapOf = (space) => {
 const namesOf = (list) => {
   const names = [];
   for (let i = 0; i < list.length; i++) {
-    const name = plain(list[i]);
-    if ((typeof name === "string" || typeof name === "number") && !names.includes(`${name}`)) names.push(`${name}`);
+    const kin = $kin(Object(list[i]));
+    if (kin !== Number && kin !== String) continue;
+    const name = `${list[i]}`;
+    if (!names.includes(name)) names.push(name);
   }
   return names;
 };
@@ -89,8 +103,10 @@ let JSON = {
           const start = (count > 0 ? "," : "") + line;
           if (!write(value, count, start, inside)) say(start + "null");
         }
-      } else if (names) for (let i = 0; i < names.length; i++) add(names[i]);
-      else for (const name in $walk(value, 0)) add(name);
+      } else if (names || act) {
+        const some = names ?? namesIn(value);
+        for (let i = 0; i < some.length; i++) add(some[i]);
+      } else for (const name in $walk(value, 0)) add(name);
       open.pop();
       say((gap && count > 0 ? `\n${indent}` : "") + (isList ? "]" : "}"));
       return true;

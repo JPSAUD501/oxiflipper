@@ -157,7 +157,7 @@ impl Machine<'_> {
                             }
                         }
                     }
-                    self.memory.add_work(COUNTED / 2);
+                    self.memory.add_work(2 * COUNTED);
                     if !is_through {
                         task.start(Value::int(note));
                         task.go_to(at - start)?;
@@ -194,13 +194,17 @@ impl Machine<'_> {
             let mut done = self.memory.task.started().as_int().unwrap_or(0) as usize;
             let mut at = start + self.memory.task.at();
             while at < end {
-                for _ in 0..COUNTED {
-                    let rest = self.source(from).get(at..end.max(at)).unwrap_or_default();
-                    let ControlFlow::Continue(piece) = change.next(rest) else { break };
-                    self.memory.write(to + done, piece.bytes.get(..piece.size).unwrap_or_default());
-                    (at, done) = (at + piece.used, done + piece.size);
+                let (mut some, mut used) = ([0; COUNTED], 0);
+                let bytes = self.source(from).get(..end).unwrap_or_default();
+                while let ControlFlow::Continue(piece) = change.next(bytes.get(at..).unwrap_or_default())
+                    && let Some(room) = some.get_mut(used..used + piece.size)
+                {
+                    room.iter_mut().zip(piece.bytes).for_each(|(place, byte)| *place = byte);
+                    (at, used) = (at + piece.used, used + piece.size);
                 }
-                self.memory.add_work(COUNTED);
+                self.memory.write(to + done, some.get(..used).unwrap_or_default());
+                done += used;
+                self.memory.add_work(2 * COUNTED);
                 self.memory.task.start(Value::int(done as i32));
                 self.memory.task.go_to(at - start)?;
             }

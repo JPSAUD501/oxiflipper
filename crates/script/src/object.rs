@@ -830,6 +830,7 @@ impl Machine<'_> {
                     (Kind::Array, _) => Lets::WRITE,
                     (_, Tag::Known(Word::Name | Word::Length)) if is_maker => Lets::CHANGE,
                     (_, Tag::Symbol(_)) => Lets::CHANGE,
+                    (_, Tag::Known(Word::BytesPerElement)) => 0,
                     // `Number.EPSILON`, and the prototype.
                     _ if is_maker && !self.is_function(there) => 0,
                     (Kind::Object | Kind::Foreign, _) if self.unboxed(holder) == holder => Lets::HIDDEN,

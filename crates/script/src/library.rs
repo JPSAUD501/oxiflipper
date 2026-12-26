@@ -108,11 +108,13 @@ impl Part {
         })
     }
 
-    /// The one that puts into something new what it was made of.
+    /// The one that goes on where a function of the engine stops: it puts into something new what that was made of, and
+    /// writes the digits of a fraction.
     pub(crate) fn that_fills(maker: Word) -> Option<Self> {
         Some(match maker {
             Word::MapType | Word::WeakMap => Self::Maps,
             Word::SetType | Word::WeakSet => Self::Sets,
+            Word::ToString => Self::Numbers,
             _ => Self::Views,
         })
     }

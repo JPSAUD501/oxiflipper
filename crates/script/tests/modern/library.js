@@ -128,3 +128,29 @@ print([].map.name, [].map.length, "".replaceAll.name, Array.from.length, Object.
 
 //-- a method on what it is not made for
 for (const f of [() => Map.prototype.get.call({}, 1), () => [].map.call(null, x => x), () => "".trim.call(undefined), () => Number.prototype.toFixed.call("1"), () => [].map(5), () => new Uint8Array(1).map.call([], x => x)]) { try { f(); print("fine"); } catch (error) { print(error.name); } }
+
+//-- fractions in another base
+print((1e-7).toString(3), (0.1).toString(2), (-255.5).toString(36), (0.9999999999999999).toString(7));
+print((-5e-324).toString(2).length, (3 - 2 ** -51).toString(3), (4503599627370495.5).toString(16), new Number(-0.5).toString(4));
+
+//-- a set and what is only like one
+const log = [];
+const like = {
+  get size() { log.push("size"); return 3; },
+  get has() { log.push("has"); return (key) => key > 1; },
+  get keys() { log.push("keys"); return () => { let i = 0; return { next: () => ({ done: i === 3, value: ++i + 1 }), return() { log.push("return"); return {}; } }; }; },
+};
+const show = (set) => { const all = []; set.forEach((key) => all.push(key)); return all.join(); };
+const few = new Set([1, 2]), many = new Set([1, 2, 3, 4, 5]);
+print(show(few.intersection(like)), show(many.intersection(like)), show(few.difference(like)), show(many.difference(like)), show(few.symmetricDifference(like)));
+print(few.isSubsetOf(like), many.isSupersetOf(like), few.isDisjointFrom(like), many.isDisjointFrom(like), log.join());
+[[1], { size: NaN }, { size: -1 }, { size: 1, has() {}, keys: 1 }].forEach((other) => { try { few.union(other); } catch (error) { print(error.name); } });
+
+//-- a reviver and a replacer that change what they go through
+print(JSON.stringify(JSON.parse('{"a":1,"b":2,"c":[1,2,3]}', function (key, value) { if (key === "a") delete this.b; return key === "1" ? undefined : key === "b" ? "gone" : value; })));
+print(JSON.stringify({ get a() { delete this.b; return 1; }, b: 2 }, (key, value) => (key === "b" ? "kept" : value)));
+
+//-- a place is looked at before the value, and how far it goes after it
+const v = new DataView(new ArrayBuffer(4)), bad = { valueOf() { throw new SyntaxError(); } };
+[-1, 9].forEach((at) => { try { v.setInt16(at, bad); } catch (error) { print(error.name); } });
+print(v.getInt16.length, v.setInt16.length, String.fromCodePoint.length, Set.prototype.forEach.length);

@@ -173,14 +173,15 @@ impl Machine<'_> {
     /// yet, and says whether it wrote them all.
     pub fn write_elements(&mut self, view: Value, from: Value, first: usize) -> Result<bool, Raised> {
         let Some(View { kind, buffer, offset, length }) = self.view(view) else { return Ok(false) };
-        let (list, size) = (self.block_of(from, Shape::Array), size_of(kind));
         let Some(count) = self.array_length(from).or(self.view_length(from)) else { return Ok(false) };
+        let (list, size) = (self.block_of(from, Shape::Array).unwrap_or(0), size_of(kind));
         let count = count.min(length.saturating_sub(first));
-        if let Some(from) = self.view(from).filter(|from| from.kind == kind) {
-            let [start, to] =
-                [from.buffer, buffer].map(|buffer| self.memory.span(buffer.as_block().unwrap_or(0)).start);
-            let start = start + from.offset;
-            self.memory.copy(start..start + count * size, to + offset + first * size)?;
+        // Nothing moves within a turn.
+        let start_of = |buffer: Value| self.memory.span(buffer.as_block().unwrap_or(0)).start;
+        let to = start_of(buffer) + offset + first * size;
+        let numbers = self.view(from).map(|from| (from.kind, start_of(from.buffer) + from.offset));
+        if let Some((_, start)) = numbers.filter(|(from, _)| *from == kind) {
+            self.memory.copy(start..start + count * size, to)?;
             return Ok(true);
         }
         if let Some(all) = self.memory.task.finished() {
@@ -190,23 +191,27 @@ impl Machine<'_> {
             let at = self.memory.task.at();
             let end = count.min(at + PIECE);
             for index in at..end {
-                let bits = match (list, self.view_element(from, index)) {
-                    (Some(list), _) => {
-                        let value = self.memory.get(list, ARRAY_HEAD + index);
-                        if !matches!(self.kind(value), Kind::Number | Kind::Boolean | Kind::Null | Kind::Undefined) {
-                            self.memory.task.finish(Value::FALSE);
-                            return Ok(false);
-                        }
-                        self.view_bits(kind, value)?
+                let bits = if let Some((from, start)) = numbers {
+                    let (size, mut bytes) = (size_of(from), [0; 8]);
+                    let start = start + index * size;
+                    let old = self.memory.at(start..start + size);
+                    bytes.iter_mut().zip(old).for_each(|(place, byte)| *place = *byte);
+                    match Element::new(from, u64::from_le_bytes(bytes)) {
+                        Element::Whole(number) if keeps_bits(kind) => number as u64,
+                        Element::Whole(number) => bits_of(kind, number as f64),
+                        Element::Float(number) => bits_of(kind, number),
                     }
-                    (_, Some(Element::Whole(number))) if keeps_bits(kind) => number as u64,
-                    (_, Some(Element::Whole(number))) => bits_of(kind, number as f64),
-                    (_, Some(Element::Float(number))) => bits_of(kind, number),
-                    _ => 0,
+                } else {
+                    let value = self.memory.get(list, ARRAY_HEAD + index);
+                    if !matches!(self.kind(value), Kind::Number | Kind::Boolean | Kind::Null | Kind::Undefined) {
+                        self.memory.task.finish(Value::FALSE);
+                        return Ok(false);
+                    }
+                    self.view_bits(kind, value)?
                 };
-                self.write_at(view, kind, (first + index) * size, bits, false);
+                self.memory.write(to + index * size, bits.to_le_bytes().get(..size).unwrap_or_default());
             }
-            self.memory.add_work(4 * (end - at));
+            self.memory.add_work(6 * (end - at));
             self.memory.task.go_to(end)?;
         }
         self.memory.task.finish(Value::TRUE);

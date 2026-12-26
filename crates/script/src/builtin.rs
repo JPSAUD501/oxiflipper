@@ -324,6 +324,10 @@ impl Machine<'_> {
                 let base = self.number_of(call, 2..=36)?;
                 match (self.number(this).filter(|number| number.is_finite()), base) {
                     (Some(number), Some(base)) if base != 10 => {
+                        if !number::is_whole(number) {
+                            self.is_unfilled = true;
+                            return Ok(this);
+                        }
                         // There can be a thousand digits.
                         self.memory.add_work(2 * Digits::WORK);
                         number::in_base(number, base as u8, |text| self.new_text(text))

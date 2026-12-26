@@ -577,78 +577,27 @@ fn written(mut number: u64) -> ([u8; 20], usize) {
     (bytes, start)
 }
 
-/// Room for the sign and the digits before the point: for a number with something behind it, which is less than 2^53, and for
-/// any other.
-const BEFORE_FRACTION: usize = 54;
-const WHOLE: usize = 1025;
-/// The smallest number has the most digits, in base 2.
-const IN_BASE: usize = BEFORE_FRACTION + 1075;
+/// Room for the sign and the digits of the largest number, in base 2.
+const IN_BASE: usize = 1025;
 
-/// The text of a finite number in a base from 2 to 36. The whole part is exact, and a fraction ends where the number is told
-/// from its neighbors.
+/// Whether a finite number has nothing behind its point.
+pub(crate) fn is_whole(number: f64) -> bool {
+    split(number).1 >= 0 || whole(number) as f64 == number
+}
+
+/// The text of a whole number in a base from 2 to 36. All its digits are exact.
 pub(crate) fn in_base<T>(number: f64, base: u8, then: impl FnOnce(&[u8]) -> T) -> T {
     let mut bytes = [b'0'; IN_BASE];
-    let size = number.abs();
-    let (bits, twos) = split(size);
-    let (point, end, before) = if twos < 0 {
-        let whole = self::whole(size);
-        let after = bytes.get_mut(BEFORE_FRACTION..).unwrap_or_default();
-        let (used, is_up) = put_fraction(size, size - whole as f64, base, after);
-        (BEFORE_FRACTION, BEFORE_FRACTION + used, Big::new(whole as u64 + is_up as u64))
-    } else {
-        (WHOLE, WHOLE, Big::new(bits).times(0, twos, 0).whole())
-    };
-    let before = before.write(base, bytes.get_mut(..point).unwrap_or_default());
-    let mut start = before.min(point - 1);
+    let (bits, twos) = split(number);
+    let size = if twos < 0 { Big::new(whole(number).unsigned_abs()) } else { Big::new(bits).times(0, twos, 0).whole() };
+    let mut start = size.write(base, &mut bytes).min(IN_BASE - 1);
     if number < 0.0 {
         start = start.saturating_sub(1);
         if let Some(place) = bytes.get_mut(start) {
             *place = b'-';
         }
     }
-    then(bytes.get(start..end).unwrap_or_default())
-}
-
-/// Writes the point and what is behind it, into bytes that are all `0`. Says how many it took, and whether the number was
-/// rounded up to the next whole one.
-fn put_fraction(size: f64, mut rest: f64, base: u8, bytes: &mut [u8]) -> (usize, bool) {
-    // Half the way to the next number, which grows with the digits.
-    let mut gap = ((f64::from_bits(size.to_bits() + 1) - size) * 0.5).max(f64::from_bits(1));
-    if rest < gap {
-        return (0, false);
-    }
-    if let Some(place) = bytes.first_mut() {
-        *place = b'.';
-    }
-    let mut used = 1;
-    // The first zeros of a small number go together: there can be a thousand.
-    let zeros = 24 / (base.ilog2() + 1);
-    let by = (base as u32).pow(zeros) as f64;
-    while rest < 1.0 / (1u128 << 64) as f64 {
-        (rest, gap) = (rest * by, gap * by);
-        used += zeros as usize;
-    }
-    while rest >= gap {
-        (rest, gap) = (rest * base as f64, gap * base as f64);
-        let digit = whole(rest) as u8;
-        rest -= digit as f64;
-        if let Some(place) = bytes.get_mut(used) {
-            *place = letter(digit);
-        }
-        used += 1;
-        if (rest > 0.5 || rest == 0.5 && digit & 1 == 1) && rest + gap > 1.0 {
-            while let Some(last) = bytes.get_mut(1..used).and_then(<[u8]>::last_mut) {
-                let digit = (*last as char).to_digit(36).unwrap_or(0) as u8 + 1;
-                if digit < base {
-                    *last = letter(digit);
-                    return (used, false);
-                }
-                used -= 1;
-            }
-            return (0, true);
-        }
-    }
-    (used, false)
+    then(bytes.get(start..).unwrap_or_default())
 }
 
 /// The same as `as i64`. This core has no `f64` in hardware and the library compares the number three times first, which is
@@ -788,18 +737,9 @@ mod tests {
 
     #[test]
     fn a_number_is_shown_in_any_base() {
-        for (number, base, shown) in [
-            (0.0, 2, "0"),
-            (-123.0, 16, "-7b"),
-            (255.9, 16, "ff.e66666666668"),
-            (1e-7, 3, "0.000000000000001102202000221202012122200220020101"),
-            (0.1, 2, "0.0001100110011001100110011001100110011001100110011001101"),
-            (-255.5, 36, "-73.i"),
-            (1e21, 16, "3635c9adc5dea00000"),
-        ] {
+        for (number, base, shown) in [(0.0, 2, "0"), (-123.0, 16, "-7b"), (1e21, 16, "3635c9adc5dea00000")] {
             assert_eq!(based_text(number, base), shown);
         }
-        assert_eq!(based_text(-5e-324, 2).len(), 1077);
         assert_eq!(based_text(-f64::MAX, 2).len(), 1025);
     }
 
