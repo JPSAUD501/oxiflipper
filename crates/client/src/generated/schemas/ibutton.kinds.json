@@ -1,0 +1,61 @@
+{
+  "name": "ibutton.kinds",
+  "description": "Lists the kinds of contact keys that there are.",
+  "effect": "READS",
+  "longestMs": 1000,
+  "isPlanned": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "kinds": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "family": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "The first byte of its number, which is stamped on it. 0 is for any."
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How many bytes its number has, and its memory."
+            },
+            "memory": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "can_be_copied": {
+              "type": "boolean",
+              "description": "Whether there is a blank that takes its number."
+            }
+          },
+          "required": [
+            "name",
+            "family",
+            "number",
+            "memory",
+            "can_be_copied"
+          ]
+        }
+      }
+    },
+    "required": [
+      "kinds"
+    ]
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "name": "tag.copy",
+  "description": "Writes a card or a key onto the blank that is held to the device. It loses what it had.",
+  "effect": "WRITES_TAG",
+  "longestMs": 300000,
+  "isPlanned": true,
+  "tool": "write_tag",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "A saved one. When it is empty, `kind` and `uid` say what it is."
+      },
+      "kind": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "uid": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24
+      },
+      "part": {
+        "type": "string",
+        "enum": [
+          "NUMBER",
+          "MEMORY"
+        ],
+        "description": "MEMORY: The other one keeps its number."
+      },
+      "over": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "end": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "COPIED",
+          "SAME",
+          "NO_CARD_THERE",
+          "OTHER_CARD",
+          "OTHER_KIND",
+          "NO_CHANGE"
+        ],
+        "description": "NONE: It did not come to an end. COPIED: It was read back, and is the same. SAME: It was the same before, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says, or another one came. That one was not written. OTHER_KIND: This kind does not take it. NO_CHANGE: It is locked, or was not made for it."
+      },
+      "had": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "What it said before."
+      },
+      "blank": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "What sort of blank it is, such as \"RW1990\"."
+      },
+      "written": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many bytes of the memory it has by now, of all."
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "end",
+      "had",
+      "blank",
+      "written",
+      "total"
+    ]
+  }
+}

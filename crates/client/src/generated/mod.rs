@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 138] = [
+pub const OPERATIONS: [(&str, &str); 146] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -100,6 +100,14 @@ pub const OPERATIONS: [(&str, &str); 138] = [
     ("card.measure", include_str!("schemas/card.measure.json")),
     ("device.reset", include_str!("schemas/device.reset.json")),
     ("device.wipe", include_str!("schemas/device.wipe.json")),
+    ("tag.facts", include_str!("schemas/tag.facts.json")),
+    ("tag.save", include_str!("schemas/tag.save.json")),
+    ("tag.edit", include_str!("schemas/tag.edit.json")),
+    ("tag.contents", include_str!("schemas/tag.contents.json")),
+    ("tag.use", include_str!("schemas/tag.use.json")),
+    ("tag.copy", include_str!("schemas/tag.copy.json")),
+    ("ibutton.kinds", include_str!("schemas/ibutton.kinds.json")),
+    ("ibutton.search", include_str!("schemas/ibutton.search.json")),
     ("registers.read", include_str!("schemas/registers.read.json")),
     ("memory.read", include_str!("schemas/memory.read.json")),
     ("tasks.read", include_str!("schemas/tasks.read.json")),
@@ -158,7 +166,7 @@ pub const OPERATIONS: [(&str, &str); 138] = [
 ];
 
 /// The tools that a model gets, and what it reads about each.
-pub const TOOLS: [(&str, &str); 21] = [
+pub const TOOLS: [(&str, &str); 22] = [
     (
         "status",
         "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, which job runs, and whether the person stopped you. Works before pairing. Call it first, and again when something was refused.",
@@ -236,6 +244,10 @@ pub const TOOLS: [(&str, &str); 21] = [
     (
         "computer",
         "Is the keyboard and the mouse of a computer or a phone, by the cable of the Flipper or by Bluetooth. What you type and click lands on whatever is in front there, for real, and the Flipper sees none of it. Connect first, and do only what the person asked for.",
+    ),
+    (
+        "write_tag",
+        "Writes the card or the key that is held to the Flipper. What it had is gone, so ask the person which one it is before.",
     ),
 ];
 

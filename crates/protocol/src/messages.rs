@@ -6495,6 +6495,10 @@ pub mod oxi {
         pub total: u32,
         /// The first ones that are missing.
         pub missing: &'a [TagReadResultMissing],
+        /// What it says does not add up, so it was read badly or was made that way.
+        pub is_wrong: bool,
+        /// How many were there at once. This is one of them.
+        pub count: u32,
     }
 
     impl Write for TagReadResult<'_> {
@@ -6507,6 +6511,336 @@ pub mod oxi {
             for item in self.missing.iter().take(16) {
                 to.message(6, item);
             }
+            to.number(7, u64::from(self.is_wrong));
+            to.number(8, u64::from(self.count));
+        }
+    }
+
+    /// Says what is known about a card or a key that is saved.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagFacts<'a> {
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for TagFacts<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagFactsResult<'a> {
+        /// Where it is saved.
+        pub path: &'a str,
+        pub technology: TagReadTechnology,
+        /// Such as "DS1990".
+        pub kind: &'a str,
+        pub maker: &'a str,
+        /// The number, in the order in which it is shown.
+        pub uid: &'a [u8],
+        /// Its check or its parity is not that of the rest.
+        pub is_wrong: bool,
+        /// For a kind that has one. When it is wrong, the two are not the same.
+        pub check: u32,
+        pub right_check: u32,
+        /// How many bytes of memory it has.
+        pub memory: u32,
+        /// Another number whenever what is saved is something else.
+        pub revision: u32,
+    }
+
+    impl Write for TagFactsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            to.number(2, self.technology as u64);
+            to.text(3, self.kind, 32);
+            to.text(4, self.maker, 32);
+            to.bytes(5, self.uid);
+            to.number(6, u64::from(self.is_wrong));
+            to.number(7, u64::from(self.check));
+            to.number(8, u64::from(self.right_check));
+            to.number(9, u64::from(self.memory));
+            to.number(10, u64::from(self.revision));
+        }
+    }
+
+    /// Saves a card or a key that nobody read, as a new file.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagSave<'a> {
+        pub path: &'a str,
+        /// Such as "DS1990". `ibutton.kinds` has those of contact keys.
+        pub kind: &'a str,
+        /// The bytes of its number, as many as the kind has. The check of a contact key can be left out, and is then worked out.
+        pub uid: &'a [u8],
+        /// Also when the check or the parity is wrong.
+        pub as_typed: bool,
+        /// When the name is taken, it gets the next one that is free, with a number, and the result says which. If not, the answer is EXISTS.
+        pub is_numbered: bool,
+    }
+
+    impl<'a> Read<'a> for TagSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.kind = value.text(32)?,
+                3 => self.uid = value.bytes(16)?,
+                4 => self.as_typed = value.number()? != 0,
+                5 => self.is_numbered = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Changes a card or a key that is saved. What is not said stays.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagEdit<'a> {
+        pub path: &'a str,
+        /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
+        /// Either the bytes of a new number, or some of the memory and where they go.
+        pub uid: &'a [u8],
+        pub as_typed: bool,
+        pub from: u32,
+        pub contents: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for TagEdit<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.revision = value.uint32()?,
+                3 => self.uid = value.bytes(16)?,
+                4 => self.as_typed = value.number()? != 0,
+                5 => self.from = value.uint32()?,
+                6 => self.contents = value.bytes(32)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Reads a part of the memory of a card or a key that is saved.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagContents<'a> {
+        pub path: &'a str,
+        pub from: u32,
+    }
+
+    impl<'a> Read<'a> for TagContents<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagContentsResult<'a> {
+        pub from: u32,
+        /// As many as there are from there on, and 256 at most.
+        pub contents: &'a [u8],
+        /// Of all of the memory.
+        pub total: u32,
+    }
+
+    impl Write for TagContentsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.from));
+            to.bytes(2, self.contents);
+            to.number(3, u64::from(self.total));
+        }
+    }
+
+    /// Is a card or a key for whatever reader it is held to.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagUse<'a> {
+        /// A saved one. When it is empty, `kind` and `uid` say what it is.
+        pub path: &'a str,
+        pub kind: &'a str,
+        pub uid: &'a [u8],
+        /// 0 is until somebody stops it.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for TagUse<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.kind = value.text(32)?,
+                3 => self.uid = value.bytes(16)?,
+                4 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagUseResult {
+        /// How often a reader asked for the number and got it. Not every kind can know.
+        pub asked: u32,
+    }
+
+    impl Write for TagUseResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.asked));
+        }
+    }
+
+    /// Writes a card or a key onto the blank that is held to the device. It loses what it had.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagCopy<'a> {
+        /// A saved one. When it is empty, `kind` and `uid` say what it is.
+        pub path: &'a str,
+        pub kind: &'a str,
+        pub uid: &'a [u8],
+        pub part: TagCopyPart,
+        /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers.
+        pub over: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for TagCopy<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.kind = value.text(32)?,
+                3 => self.uid = value.bytes(16)?,
+                4 => self.part = value.try_into()?,
+                5 => self.over = value.bytes(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum TagCopyPart {
+        #[default]
+        Number = 0,
+        /// The other one keeps its number.
+        Memory = 1,
+    }
+
+    impl TryFrom<Value<'_>> for TagCopyPart {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Number,
+                1 => Self::Memory,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagCopyResult<'a> {
+        pub end: TagCopyResultEnd,
+        /// What it said before.
+        pub had: &'a [u8],
+        /// What sort of blank it is, such as "RW1990".
+        pub blank: &'a str,
+        /// How many bytes of the memory it has by now, of all.
+        pub written: u32,
+        pub total: u32,
+    }
+
+    impl Write for TagCopyResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.bytes(2, self.had);
+            to.text(3, self.blank, 16);
+            to.number(4, u64::from(self.written));
+            to.number(5, u64::from(self.total));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum TagCopyResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// It was read back, and is the same.
+        Copied = 1,
+        /// It was the same before, and nothing was written.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one that `over` says, or another one came. That one was not written.
+        OtherCard = 4,
+        /// This kind does not take it.
+        OtherKind = 5,
+        /// It is locked, or was not made for it.
+        NoChange = 6,
+    }
+
+    impl TryFrom<Value<'_>> for TagCopyResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Copied,
+                2 => Self::Same,
+                3 => Self::NoCardThere,
+                4 => Self::OtherCard,
+                5 => Self::OtherKind,
+                6 => Self::NoChange,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IbuttonKindsResult<'a> {
+        pub kinds: &'a [IbuttonKindsResultKind<'a>],
+    }
+
+    impl Write for IbuttonKindsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.kinds.iter().take(8) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    /// Lists the contact keys that are on the pins, all at once.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IbuttonSearch {
+        /// For how long to look. 0 is once.
+        pub seconds: u32,
+    }
+
+    impl Read<'_> for IbuttonSearch {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IbuttonSearchResult<'a> {
+        /// Eight bytes for each, one after the other.
+        pub numbers: &'a [u8],
+        /// One bit for each whose check is wrong. The lowest is for the first.
+        pub wrong: u32,
+    }
+
+    impl Write for IbuttonSearchResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.bytes(1, self.numbers);
+            to.number(2, u64::from(self.wrong));
         }
     }
 
@@ -6546,6 +6880,28 @@ pub mod oxi {
                 3 => Self::Protected,
                 _ => return Err(Broken::Value),
             })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IbuttonKindsResultKind<'a> {
+        pub name: &'a str,
+        /// The first byte of its number, which is stamped on it. 0 is for any.
+        pub family: u32,
+        /// How many bytes its number has, and its memory.
+        pub number: u32,
+        pub memory: u32,
+        /// Whether there is a blank that takes its number.
+        pub can_be_copied: bool,
+    }
+
+    impl Write for IbuttonKindsResultKind<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 32);
+            to.number(2, u64::from(self.family));
+            to.number(3, u64::from(self.number));
+            to.number(4, u64::from(self.memory));
+            to.number(5, u64::from(self.can_be_copied));
         }
     }
 
@@ -6946,6 +7302,14 @@ pub mod oxi {
         CardMeasure,
         DeviceReset,
         DeviceWipe,
+        TagFacts(TagFacts<'a>),
+        TagSave(TagSave<'a>),
+        TagEdit(TagEdit<'a>),
+        TagContents(TagContents<'a>),
+        TagUse(TagUse<'a>),
+        TagCopy(TagCopy<'a>),
+        IbuttonKinds,
+        IbuttonSearch(IbuttonSearch),
         RegistersRead(RegistersRead),
         MemoryRead,
         TasksRead(TasksRead),
@@ -7157,6 +7521,17 @@ pub mod oxi {
                     value.nothing()?;
                     Self::DeviceWipe
                 }
+                280 => Self::TagFacts(value.message()?),
+                281 => Self::TagSave(value.message()?),
+                282 => Self::TagEdit(value.message()?),
+                283 => Self::TagContents(value.message()?),
+                284 => Self::TagUse(value.message()?),
+                285 => Self::TagCopy(value.message()?),
+                286 => {
+                    value.nothing()?;
+                    Self::IbuttonKinds
+                }
+                287 => Self::IbuttonSearch(value.message()?),
                 320 => Self::RegistersRead(value.message()?),
                 321 => {
                     value.nothing()?;
@@ -7929,6 +8304,14 @@ pub mod oxi {
         CardMeasure(CardMeasureResult<'a>),
         DeviceReset,
         DeviceWipe,
+        TagFacts(TagFactsResult<'a>),
+        TagSave(TagFactsResult<'a>),
+        TagEdit(TagFactsResult<'a>),
+        TagContents(TagContentsResult<'a>),
+        TagUse(TagUseResult),
+        TagCopy(TagCopyResult<'a>),
+        IbuttonKinds(IbuttonKindsResult<'a>),
+        IbuttonSearch(IbuttonSearchResult<'a>),
         RegistersRead(RegistersReadResult<'a>),
         MemoryRead(MemoryReadResult<'a>),
         TasksRead(TasksReadResult<'a>),
@@ -8007,6 +8390,14 @@ pub mod oxi {
                 Self::CardMeasure(message) => (272, message),
                 Self::DeviceReset => (273, &Nothing),
                 Self::DeviceWipe => (274, &Nothing),
+                Self::TagFacts(message) => (280, message),
+                Self::TagSave(message) => (281, message),
+                Self::TagEdit(message) => (282, message),
+                Self::TagContents(message) => (283, message),
+                Self::TagUse(message) => (284, message),
+                Self::TagCopy(message) => (285, message),
+                Self::IbuttonKinds(message) => (286, message),
+                Self::IbuttonSearch(message) => (287, message),
                 Self::RegistersRead(message) => (320, message),
                 Self::MemoryRead(message) => (321, message),
                 Self::TasksRead(message) => (322, message),
@@ -8286,6 +8677,14 @@ pub mod oxi {
         CardMeasure,
         DeviceReset,
         DeviceWipe,
+        TagFacts,
+        TagSave,
+        TagEdit,
+        TagContents,
+        TagUse,
+        TagCopy,
+        IbuttonKinds,
+        IbuttonSearch,
         RegistersRead,
         MemoryRead,
         TasksRead,
@@ -8420,6 +8819,14 @@ pub mod oxi {
                 Self::CardMeasure => "card.measure",
                 Self::DeviceReset => "device.reset",
                 Self::DeviceWipe => "device.wipe",
+                Self::TagFacts => "tag.facts",
+                Self::TagSave => "tag.save",
+                Self::TagEdit => "tag.edit",
+                Self::TagContents => "tag.contents",
+                Self::TagUse => "tag.use",
+                Self::TagCopy => "tag.copy",
+                Self::IbuttonKinds => "ibutton.kinds",
+                Self::IbuttonSearch => "ibutton.search",
                 Self::RegistersRead => "registers.read",
                 Self::MemoryRead => "memory.read",
                 Self::TasksRead => "tasks.read",
@@ -8498,6 +8905,9 @@ pub mod oxi {
                 | Self::AlarmList
                 | Self::BatteryRead
                 | Self::CardRead
+                | Self::TagFacts
+                | Self::TagContents
+                | Self::IbuttonKinds
                 | Self::RegistersRead
                 | Self::MemoryRead
                 | Self::TasksRead
@@ -8520,6 +8930,7 @@ pub mod oxi {
                 | Self::ChipsRead
                 | Self::SfpRead
                 | Self::DoorRead
+                | Self::IbuttonSearch
                 | Self::KeysFollow
                 | Self::RadioListen => Effect::Listens,
                 Self::JobStop
@@ -8539,6 +8950,7 @@ pub mod oxi {
                 | Self::CardRelease
                 | Self::CardUse
                 | Self::CardMeasure
+                | Self::TagSave
                 | Self::LightSet
                 | Self::VibrationSet
                 | Self::SoundPlay
@@ -8569,6 +8981,7 @@ pub mod oxi {
                 | Self::AlarmDelete
                 | Self::DeviceReset
                 | Self::DeviceWipe
+                | Self::TagEdit
                 | Self::MenuReset
                 | Self::ArrowsReset
                 | Self::CrashDelete => Effect::Replaces,
@@ -8588,11 +9001,13 @@ pub mod oxi {
                 | Self::PinsPower
                 | Self::SerialOpen
                 | Self::ChipsWrite
+                | Self::TagUse
                 | Self::RadioSend
                 | Self::InfraredTest
                 | Self::FieldSet
                 | Self::CardFollow
                 | Self::AppStart => Effect::Sends,
+                Self::TagCopy => Effect::WritesTag,
                 Self::UpdateInstall | Self::DeviceRecovery => Effect::Critical,
             }
         }
@@ -8655,6 +9070,14 @@ pub mod oxi {
                 Self::CardMeasure => Some(120000),
                 Self::DeviceReset => Some(60000),
                 Self::DeviceWipe => Some(600000),
+                Self::TagFacts => Some(10000),
+                Self::TagSave => Some(10000),
+                Self::TagEdit => Some(10000),
+                Self::TagContents => Some(10000),
+                Self::TagUse => Some(600000),
+                Self::TagCopy => Some(300000),
+                Self::IbuttonKinds => Some(1000),
+                Self::IbuttonSearch => Some(60000),
                 Self::RegistersRead => Some(5000),
                 Self::MemoryRead => Some(5000),
                 Self::TasksRead => Some(6000),
@@ -8769,6 +9192,14 @@ pub mod oxi {
                 Self::CardMeasure => Operation::CardMeasure,
                 Self::DeviceReset => Operation::DeviceReset,
                 Self::DeviceWipe => Operation::DeviceWipe,
+                Self::TagFacts(_) => Operation::TagFacts,
+                Self::TagSave(_) => Operation::TagSave,
+                Self::TagEdit(_) => Operation::TagEdit,
+                Self::TagContents(_) => Operation::TagContents,
+                Self::TagUse(_) => Operation::TagUse,
+                Self::TagCopy(_) => Operation::TagCopy,
+                Self::IbuttonKinds => Operation::IbuttonKinds,
+                Self::IbuttonSearch(_) => Operation::IbuttonSearch,
                 Self::RegistersRead(_) => Operation::RegistersRead,
                 Self::MemoryRead => Operation::MemoryRead,
                 Self::TasksRead(_) => Operation::TasksRead,
@@ -8833,6 +9264,10 @@ pub mod oxi {
                 Self::FindSave(request) => request.path,
                 Self::BadusbCheck(request) => request.path,
                 Self::SettingsSet(request) => request.key,
+                Self::TagFacts(request) => request.path,
+                Self::TagSave(request) => request.path,
+                Self::TagEdit(request) => request.path,
+                Self::TagContents(request) => request.path,
                 Self::FavoritesAdd(request) => request.to,
                 Self::MenuAdd(request) => request.to,
                 Self::HomeOpen(request) => request.to,

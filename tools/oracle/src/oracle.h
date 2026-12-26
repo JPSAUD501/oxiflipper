@@ -49,11 +49,13 @@ void close_object(void);
 void open_list(const char* key);
 void close_list(void);
 void put_number(const char* key, int64_t value);
+/** NaN and the infinities become null. */
 void put_double(const char* key, double value);
 void put_bool(const char* key, bool value);
 void put_text(const char* key, const char* value);
 void put_bytes_as_text(const char* key, const void* bytes, size_t size);
 void put_hex(const char* key, const void* bytes, size_t size);
+void put_words(const char* key, const uint32_t* items, size_t count);
 void put_pulses(const char* key, const Pulses* pulses);
 
 // The card. It lives in memory, and only as long as the request.
@@ -89,6 +91,8 @@ void answer_lfrfid_tools(Words* words);
 void answer_subghz(Words* words);
 void answer_subghz_engine(Words* words);
 void answer_nfc(Words* words);
+void nfc_describe(Words* words);
+void answer_ibutton(Words* words);
 void answer_nfc_base(Words* words);
 void answer_nfc_chip(Words* words);
 void answer_cc1101(Words* words);

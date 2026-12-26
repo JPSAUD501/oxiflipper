@@ -1432,7 +1432,15 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ComputerPoint(_)
             | Request::ComputerClick(_)
             | Request::ComputerKeepAwake(_)
-            | Request::MeetingPress(_) => {
+            | Request::MeetingPress(_)
+            | Request::TagFacts(_)
+            | Request::TagSave(_)
+            | Request::TagEdit(_)
+            | Request::TagContents(_)
+            | Request::TagUse(_)
+            | Request::TagCopy(_)
+            | Request::IbuttonKinds
+            | Request::IbuttonSearch(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

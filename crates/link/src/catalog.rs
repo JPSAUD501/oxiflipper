@@ -178,7 +178,15 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::ScreenLook(_) | Request::ScreenImage | Request::ScreenChoose(_) | Request::ScreenPress(_) => {
             Area::Screen
         }
-        Request::TagRead(_) => Area::Tags,
+        Request::TagRead(_)
+        | Request::TagFacts(_)
+        | Request::TagSave(_)
+        | Request::TagEdit(_)
+        | Request::TagContents(_)
+        | Request::TagUse(_)
+        | Request::TagCopy(_)
+        | Request::IbuttonKinds
+        | Request::IbuttonSearch(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,

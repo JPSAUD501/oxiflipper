@@ -1775,6 +1775,13 @@ dependencies = [
 name = "oxiflipper-area-ibutton"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ibutton",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1901,7 +1908,9 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
+ "oxiflipper-oracle",
  "proptest",
+ "serde",
 ]
 
 [[package]]
@@ -1972,6 +1981,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-hash",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-ports",
  "oxiflipper-pretend",
@@ -2157,6 +2167,21 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-oracle",
+ "proptest",
+ "serde",
+]
+
+[[package]]
+name = "oxiflipper-ibutton"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-oracle",
+ "oxiflipper-signal",
+ "proptest",
+ "serde",
 ]
 
 [[package]]
@@ -2165,8 +2190,10 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-oracle",
  "oxiflipper-signal",
  "proptest",
+ "serde",
 ]
 
 [[package]]
@@ -2217,6 +2244,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-oracle"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oxiflipper-oxi"
 version = "0.1.0"
 dependencies = [
@@ -2256,6 +2292,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-oracle",
  "proptest",
  "serde",
  "serde_json",
@@ -2339,6 +2376,7 @@ name = "oxiflipper-recorder"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-oracle",
  "serde",
  "serde_json",
 ]

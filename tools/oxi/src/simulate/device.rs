@@ -376,6 +376,8 @@ impl Flipper {
                 read: job.told,
                 total: job.parts,
                 missing: &[],
+                is_wrong: false,
+                count: 1,
             }),
             Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
         };

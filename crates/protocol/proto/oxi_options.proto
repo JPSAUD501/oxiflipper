@@ -98,6 +98,8 @@ enum Tool {
   // click lands on whatever is in front there, for real, and the Flipper sees none of it. Connect first, and do only what the
   // person asked for.
   COMPUTER = 21;
+  // Writes the card or the key that is held to the Flipper. What it had is gone, so ask the person which one it is before.
+  WRITE_TAG = 22;
 }
 
 // The strongest thing that an operation can do, from less to more.
