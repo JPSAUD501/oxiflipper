@@ -38,7 +38,7 @@ Start here:
   oxi files list /ext
   oxi files get /ext/infrared/tv.ir            copy a file to this computer
   oxi console                                  type commands on the Flipper itself
-  oxi app new \"Lap timer\"                    begin an app of your own
+  oxi app new \"Lap timer\"                      begin an app of your own
 
 With no Flipper at hand, `oxi simulate` runs one, and `--device sim:4242` talks to it.
 
