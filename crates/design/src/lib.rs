@@ -9,6 +9,7 @@
 mod action;
 pub mod brand;
 mod canvas;
+mod color;
 mod drawing;
 mod frame;
 mod icons;
@@ -35,6 +36,7 @@ mod view;
 
 pub use action::{Action, Meaning, Needs, ROW, Takes};
 pub use canvas::{Area, Canvas, Moment};
+pub use color::{Hsv, Rgb};
 pub use drawing::Drawing;
 #[doc(hidden)]
 pub use drawing::pack;

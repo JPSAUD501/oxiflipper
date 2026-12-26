@@ -2171,6 +2171,9 @@ dependencies = [
 [[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
 
 [[package]]
 name = "oxiflipper-device"
@@ -3373,6 +3376,7 @@ name = "oxiflipper-tones"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-golden",
  "oxiflipper-kit",
 ]
 
