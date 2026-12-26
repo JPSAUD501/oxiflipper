@@ -113,7 +113,6 @@ pub const NOT_ON_CARD: Both = Both("This maker is not on the card", "Este fabric
 pub const DID_NOT_START: Both = Both("The radio did not start", "O rádio não ligou");
 pub const OFF_AND_ON: Both = Both("Turn it off and on", "Desligue e ligue");
 pub const TRY_AGAIN: Both = Both("Try again", "Tente de novo");
-pub const NO_PLACE: Both = Both("No GPS signal yet", "Sem sinal do GPS");
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 pub const NOTHING: Both = Both("", "");
 pub const BEGIN_WITH: Both = Both("Begin with", "Começar em");

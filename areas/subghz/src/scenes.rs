@@ -543,10 +543,11 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("no-answer", under(placed(position()), Sky::NoAnswer));
     give("no-place", under(placed(position()), NO_PLACE));
     give("only-here", under(position(), SEEN));
+    give("", under(placed(file(Screen::Places(About::File))), SEEN));
 
     give("begin", blank(Screen::Record));
-    give("", recording(blank(Screen::Record)));
     give("outside", Subghz { hears_from: HearsFrom::Outside, ..blank(Screen::Record) });
+    give("", recording(blank(Screen::Record)));
     let mut lost = recording(blank(Screen::Record));
     lost.samples.is_cut = true;
     give("lost", lost);

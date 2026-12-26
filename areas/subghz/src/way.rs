@@ -146,8 +146,10 @@ pub(crate) enum Screen {
     /// What the repeater sent again.
     Repeated,
 
-    /// Where it was heard, and where the device is.
+    /// How far it is to where it was heard.
     Position(About),
+    /// Both places, as they are written down.
+    Places(About),
 
     Options,
     Ignore,
@@ -185,7 +187,8 @@ impl Screen {
             | Self::TypeName(about)
             | Self::Details(about)
             | Self::Edit(about)
-            | Self::Position(about) => Some(about),
+            | Self::Position(about)
+            | Self::Places(about) => Some(about),
             Self::Gate
             | Self::Teach(_)
             | Self::Worked(_)

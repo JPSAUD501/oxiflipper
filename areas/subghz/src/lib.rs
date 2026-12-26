@@ -441,11 +441,12 @@ impl Subghz {
             | Screen::OwnFrequency(..)
             | Screen::RemovedFrequency(..) => self.press_page(around),
             Screen::Refused | Screen::Broken | Screen::Problem => self.press_trouble(around.options),
+            Screen::Position(_) => self.press_position(around.options),
             Screen::Saving(_)
             | Screen::Saved
             | Screen::Taught
             | Screen::Changing(_)
-            | Screen::Position(_)
+            | Screen::Places(_)
             | Screen::Fault
             | Screen::Bands
             | Screen::ChangingLists(_)
@@ -469,8 +470,8 @@ impl Subghz {
                 _ => Some(Change::Stay.into()),
             },
             (Screen::Gate, _) if is_press => self.turn_gate(key),
-            (Screen::Teach(stage), _) if stage.does() != Does::Chooses => Some(self.turn_teach(stage, key, is_press)),
             (Screen::Found, _) if is_press => self.turn_found(key, around.settings()),
+            (Screen::Teach(stage), _) if stage.does() != Does::Chooses => Some(self.turn_teach(stage, key, is_press)),
             (Screen::Record, Key::Down) if is_press => Some(self.go(Screen::RecordOptions)),
             (Screen::Analyzer { is_on }, _) => Some(if is_press { self.turn_finder(is_on, key) } else { STAY }),
             (Screen::Repeater { is_on }, _) => match key {
@@ -482,7 +483,8 @@ impl Subghz {
                 Some(self.change_finder(key, is_press, around.options))
             }
             (Screen::RepeaterOptions, Key::Left | Key::Right) if is_press => self.change_repeater(key, around.options),
-            (Screen::Details(_) | Screen::Position(_) | Screen::Fault | Screen::Bands, _) => {
+            (Screen::Position(about), _) => Some(if is_press { self.turn_position(about, key) } else { STAY }),
+            (Screen::Details(_) | Screen::Places(_) | Screen::Fault | Screen::Bands, _) => {
                 self.scroll.touch(touch);
                 Some(Change::Stay.into())
             }
@@ -816,6 +818,7 @@ impl Area for Subghz {
             Screen::Repeater { .. } | Screen::RepeaterOptions => self.show_repeater(to, sight),
             Screen::Repeated => self.show_repeated(to, sight),
             Screen::Position(about) => self.show_position(about, to, sight),
+            Screen::Places(about) => self.show_places(about, to, sight),
             Screen::Names(_) | Screen::TypeName(_) | Screen::Saving(_) | Screen::Saved => self.show_name(to, sight),
             Screen::Makers
             | Screen::Kinds(_)
@@ -1024,7 +1027,7 @@ impl Area for Subghz {
         let watch = || {
             let watching = match place.screen {
                 Screen::Radio => self.radio.watching,
-                Screen::Position(_) => Watching { looks_outside: false, ..self.radio.watching },
+                Screen::Position(_) | Screen::Places(_) => Watching { looks_outside: false, ..self.radio.watching },
                 _ => return None,
             };
             let has_any = watching.gps.is_some() || watching.looks_outside;
