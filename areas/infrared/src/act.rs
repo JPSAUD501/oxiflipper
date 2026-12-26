@@ -12,8 +12,8 @@ use crate::{
     button::{Button, Climate, Kind, Mode},
     keys::{Heard, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
-        Again, Asked, Does, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library, Naming, Pressed,
-        ROOT, SECOND, Screen, Sent, Source, Used, VERTICAL, Write,
+        Again, Asked, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library, Naming,
+        Pressed, ROOT, SECOND, Screen, Sent, Source, Used, VERTICAL, Write,
     },
     words,
     work::{Edit, How, What, Work},
@@ -283,13 +283,13 @@ impl Infrared {
             Screen::Pad { .. } | Screen::Keys { .. } | Screen::Climate { .. } => self.from,
             Screen::Details { .. } => Goal::Remote,
             Screen::Edit { .. } => Goal::Details,
-            Screen::EditKeys { .. } => Goal::Edit(1),
+            Screen::EditKeys { .. } => EditRow::Button.goal(),
             // What is carried goes back to its place.
             Screen::Order { carried: Some(from), .. } => {
                 self.screen = Screen::Order { selected: *from, carried: None };
                 return Change::Moved.into();
             }
-            Screen::Order { .. } => Goal::Edit(2),
+            Screen::Order { .. } => EditRow::Order.goal(),
             Screen::Key { at, .. } => Goal::EditKeys(*at),
             Screen::Carrier { at, .. } | Screen::KeyDetails { at, .. } | Screen::DeleteKey { at, .. } => Goal::Key(*at),
             Screen::Trying { at, .. } | Screen::NoneWorked { at } | Screen::Tried { at, .. } => {
@@ -654,7 +654,7 @@ impl Infrared {
             Err(code) => {
                 let before = match &self.screen {
                     Screen::Library { selected } => Goal::Library(*selected),
-                    _ => Goal::Edit(4),
+                    _ => EditRow::Favorite.goal(),
                 };
                 // Here it is the list that is full.
                 if code != ProblemCode::Full
@@ -850,7 +850,7 @@ impl Infrared {
                 (words::NOT_SENT, before)
             }
             Screen::Key { at, .. } => (words::NOT_SENT, Goal::Key(*at)),
-            Screen::KeyDetails { at, .. } | Screen::DeleteKey { at, .. } => (words::NOT_READ, Goal::Key(*at)),
+            Screen::KeyDetails { at, .. } => (words::NOT_READ, Goal::Key(*at)),
             Screen::Trying { at, .. } => (words::NOT_SENT, Goal::Library(*at)),
             Screen::Tried { at, number, .. } => (words::NOT_SENT, Goal::Tried { at: *at, number: *number }),
             Screen::Sending { .. } => (words::NOT_SENT, Goal::Leave),

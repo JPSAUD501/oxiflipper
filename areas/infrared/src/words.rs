@@ -101,9 +101,7 @@ pub const TOO_MANY_FAVORITES: Both = Both("Too many favorites", "Favoritos demai
 pub const RENAMED: Both = Both("Renamed", "Renomeado");
 pub const NOTHING_CHANGED: Both = Both("Nothing changed", "Nada mudou");
 pub const NAME_TOO_LONG: Both = Both("Name too long", "Nome longo demais");
-pub const ONLY_TYPED_AGAIN: Both =
-    Both("It cannot be changed, only typed again", "Não dá para mudar, só digitar de novo");
-pub const NEW_NAME: Both = Both("New name", "Novo nome");
+pub const TYPE_A_SHORTER_ONE: Both = Both("Type a shorter one", "Digite um mais curto");
 pub const MOVE: Both = Both("Move", "Mover");
 pub const DROP: Both = Both("Drop", "Soltar");
 

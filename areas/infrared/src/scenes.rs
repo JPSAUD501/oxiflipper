@@ -234,7 +234,7 @@ fn editing(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("", saved(Screen::Details { scroll: Scroll::default() }, of_tv));
     give("mixed", mixed(Screen::Details { scroll: Scroll::default() }));
     give("", saved(Screen::Edit { selected: 0 }, of_tv));
-    give("favorite", saved(Screen::Edit { selected: 4 }, of_tv));
+    give("favorite", saved(Screen::Edit { selected: 2 }, of_tv));
     give("", saved(Screen::EditKeys { selected: 0 }, of_tv));
     give("broken", mixed(Screen::EditKeys { selected: raw + 2 }));
     give("empty", saved(Screen::EditKeys { selected: 0 }, &[]));
@@ -251,8 +251,7 @@ fn editing(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("raw", mixed(details(raw, timings)));
     give("broken", mixed(details(raw + 2, Some(Looks::Broken(damaged)))));
     give("wait", mixed(details(0, None)));
-    give("", mixed(Screen::DeleteKey { at: 0, looks, selected: 0 }));
-    give("raw", mixed(Screen::DeleteKey { at: raw, looks: timings, selected: 1 }));
+    give("", mixed(Screen::DeleteKey { at: 0, selected: 0 }));
 
     for (words, heading, body) in [
         ("", words::SAVED, words::IN_REMOTES),

@@ -108,7 +108,6 @@ pub enum Screen {
     },
     DeleteKey {
         at: usize,
-        looks: Option<Looks>,
         selected: usize,
     },
     Universal {
@@ -363,20 +362,26 @@ pub enum KeyRow {
     Delete,
 }
 
+/// A row of the menu of a remote. What most people come for is at the top.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EditRow {
     Add,
-    Button,
-    Order,
     Rename,
     Favorite,
+    Button,
+    Order,
     Place,
     Delete,
 }
 
 impl EditRow {
     pub const ALL: [Self; 7] =
-        [Self::Add, Self::Button, Self::Order, Self::Rename, Self::Favorite, Self::Place, Self::Delete];
+        [Self::Add, Self::Rename, Self::Favorite, Self::Button, Self::Order, Self::Place, Self::Delete];
+
+    /// The menu, back on this row.
+    pub const fn goal(self) -> Goal {
+        Goal::Edit(self as usize)
+    }
 }
 
 /// A row of the list of all buttons.
