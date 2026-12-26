@@ -47,7 +47,7 @@ The model is one person's reading of the same documents and of the same upstream
 
 ## What our patches assume
 
-They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The second, the sixth, the seventh and those from the twelfth on assume how the chip behaves. `setup.sh --unassumed` builds a second emulator without the second, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
+They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The second, the sixth, the seventh and the twelfth to the fifteenth assume how the chip behaves. `setup.sh --unassumed` builds a second emulator without the second, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
 
 1. **Build only this board,** and ask no key server on the way. It changes how it is built, and not what the chip does.
 2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. ST's errata says that the flag comes one clock late, and draws it there (**Read** in ES0394 Rev 18, 2.11.3 and its figure 2). Nobody has looked at a chip. Embassy's driver counts a whole period as soon as it sees the flag, so without this patch its time jumps 2 s ahead for one tick, every 2 s. **If the patch is wrong, a firmware that keeps time that way has a wrong clock on every device.** To know, read the flag on one while the counter is at `0xFFFF`. Our clock only reads the counter, and does not need the answer.
@@ -64,6 +64,16 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 13. **A torn piece of the flash can be put there.** The property `torn` names pieces that a lost battery left half written. Reading one gives wrong bytes, the error `ECCD` with its address, and the interrupt that cannot be masked (**Read** in RM0434, 3.3.4). Assumed is that the error comes at every read, while on a chip a weak piece can read as right once and as wrong the next time, and that a write over such a piece is refused. **If the patch is wrong, a start after a lost battery can still crash on a device.** To know, take the power of one away in the middle of an erase and read the page.
 14. **The CC1101 takes its time, and has its memory.** It is made from TI's data sheet, SWRS061I, with the place of each number beside it. Assumed are four things: from `FSTXON` to `TX` takes no time, `SRES` starts the crystal anew, `SIDLE` halfway to a state gives `IDLE` at once, and carrier sense is at -90 dBm whatever the registers say. **If they are wrong, a driver waits a little too short after one of them,** and `MARCSTATE` on a device says so. What has edges on an output of a timer now also has the second one only when the timer runs.
 15. **The ST25R3916 takes its time, and has somebody to talk to.** It is made from ST's data sheet, DS12484 revision 8, and from the standards. Assumed are the crystal's 0.7 ms, that the chip says 200 cycles late that a frame starts or is over, that an answer takes 5 cycles through the chip, that a question of type A is sent when the zero after it is, and that in transparent mode the interrupt pin is high for as long as a pause. Where the data sheet says two things about what clears the FIFO, 4.4.3 was taken: the interrupts stay. **If the 200 cycles are more, a card has less time to answer than here,** and a logic analyzer on the interrupt pin says so.
+16. **A breakpoint does not move the clock.** Where instructions are counted and a sleep takes no time, each breakpoint took the clock to the next timer, up to 250 ms ahead, so whatever a debugger measured was wrong. It is a mistake of QEMU, and says nothing about the chip. The walk rests on it.
+
+## The walk
+
+[`run.py`](../../scripts/platform-test/run.py) presses the six keys on every screen that they reach, in both languages and both ways to hold it, and says for each screen how much of the stack was left, how long the other tasks waited for a turn, when the picture answered and what Back does. It has no list of screens: it reads their words from the picture, with the letters of the design system, so a new area is walked as soon as the menu has it. Its top says when it fails. What it cannot say:
+
+- **How long a turn takes on a chip.** An instruction counts 16 ns, and flash, a multiplication and a division take longer on one. The wire to the display is added, and nothing else that a turn waits for. So 8 ms here are more there.
+- **What only comes from outside,** such as a card at the reader, a phone, or an SD card that is pulled out.
+- **What it leaves out:** what sends, writes or erases, by its words. What comes after such a key is not walked, and the list at the end says where that is.
+- **How deep the stack can get.** It says how deep it got. `cargo budget` works out the rest.
 
 ## The header
 
