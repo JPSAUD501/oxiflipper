@@ -66,6 +66,7 @@ mod scan;
 mod seen;
 mod session;
 mod tag;
+mod terms;
 mod time;
 
 pub use bytes::Bytes;
@@ -77,4 +78,5 @@ pub use scan::Scan;
 pub use seen::Seen;
 pub use session::{Ask, Choice, Choosing, Dialog, Question, Session, Told};
 pub use tag::{Chosen, Hears, Reaction, Tag};
+pub use terms::{Rate, Rates, Terms};
 pub use time::Cycles;

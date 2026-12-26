@@ -59,6 +59,10 @@ impl<const ROOM: usize> Bytes<ROOM> {
     pub(crate) fn last_mut(&mut self) -> Option<&mut u8> {
         self.bytes[..usize::from(self.length)].last_mut()
     }
+
+    pub(crate) fn get_mut(&mut self, at: usize) -> Option<&mut u8> {
+        self.bytes[..usize::from(self.length)].get_mut(at)
+    }
 }
 
 impl<const ROOM: usize> Default for Bytes<ROOM> {
