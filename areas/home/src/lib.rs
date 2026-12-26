@@ -57,11 +57,6 @@ const CLOCK: Both = Both("Clock", "Relógio");
 const ALARMS: Both = Both("Alarm", "Alarme");
 const NOT_SET: Both = Both("Not set yet", "Ainda sem hora");
 const SET_IT: Both = Both("Set it", "Acertar");
-const LOCK: Both = Both("Lock", "Bloquear");
-const NO_PASSCODE: Both = Both("No passcode yet", "Ainda sem código");
-const HOLDING_OPENS: Both = Both("Without one, holding Back opens it", "Sem ele, segurar Voltar abre");
-const CHOOSE_ONE: Both = Both("Choose one", "Criar um");
-const LOCK_NOW: Both = Both("Lock now", "Bloquear já");
 const NOT_THERE: Both = Both("It is not there any more", "Não está mais lá");
 const MOVED: Both = Both("Moved or deleted", "Mudou ou foi apagado");
 const REMOVE: Both = Both("Remove", "Tirar");
@@ -84,7 +79,6 @@ const GO_UP: Both = Both("Go up", "Subir");
 const CELEBRATES: u32 = 3_000;
 
 const ALARM_PAGE: &str = "settings.clock";
-const PASSCODE_PAGE: &str = "settings.lock.passcode";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
@@ -146,10 +140,6 @@ enum Screen {
         shows_all: bool,
     },
     Level {
-        from: Under,
-    },
-    /// The lock was asked for with a passcode that nobody chose.
-    NoPasscode {
         from: Under,
     },
     Gone {
@@ -311,7 +301,6 @@ impl Home {
             None => return self.fail(target.clone(), Why::NotHere),
             Some(Does::Clock) => return self.goes(Screen::Clock { from }),
             Some(Does::Dolphin) => return self.goes(Screen::Passport { from, shows_all: false }),
-            Some(Does::Lock) if around.settings().code.is_none() => return self.goes(Screen::NoPasscode { from }),
             Some(Does::DarkDisplay) => {
                 let display = &mut around.change_device().display;
                 display.dark = !display.dark;
@@ -605,13 +594,6 @@ impl Area for Home {
             Screen::Clock { .. } => self.show_clock(to, sight),
             Screen::Passport { shows_all, .. } => self.show_passport(*shows_all, to, sight),
             Screen::Level { .. } => dolphin::show_level(to, sight),
-            Screen::NoPasscode { .. } => {
-                let content = message(Picture::Icon(Icon::Lock), NO_PASSCODE, HOLDING_OPENS);
-                let has_page = sight.has(PASSCODE_PAGE);
-                let (action, right) =
-                    if has_page { (press(CHOOSE_ONE), press(LOCK_NOW)) } else { (press(LOCK_NOW), None) };
-                to.view("lock.none", &View { action, right, ..View::new(sight.say(LOCK), content) });
-            }
             Screen::Gone { target, .. } => {
                 let content = message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED);
                 let action = press(REMOVE).map(Action::commits);
@@ -675,12 +657,6 @@ impl Area for Home {
                 self.screen = Screen::Passport { from, shows_all: false };
                 Change::Returned.into()
             }
-            Screen::NoPasscode { .. } if is_ok && around.has(PASSCODE_PAGE) => Step::Go(Route::to(PASSCODE_PAGE)),
-            Screen::NoPasscode { from } if is_ok || touch == Touch::Press(Key::Right) && around.has(PASSCODE_PAGE) => {
-                let from = *from;
-                around.asks(Wish::LockKeys);
-                self.back_to(from)
-            }
             Screen::Gone { from, list, target } if is_ok => {
                 let (from, list, target) = (*from, *list, target.clone());
                 self.remove(from, list, target, around)
@@ -701,7 +677,6 @@ impl Area for Home {
             },
             Screen::Clock { from }
             | Screen::Passport { from, .. }
-            | Screen::NoPasscode { from }
             | Screen::Problem { from, .. }
             | Screen::Gone { from, .. }
             | Screen::Removed { from, .. }
@@ -879,13 +854,6 @@ impl Area for Home {
                 if let Screen::Start(start) = &mut self.screen {
                     start.goes_on(around);
                 }
-                // It was chosen for this.
-                if let Screen::NoPasscode { from } = self.screen
-                    && around.settings().code.is_some()
-                {
-                    around.asks(Wish::Lock);
-                    return self.back_to(from);
-                }
                 Change::Returned.into()
             }
         }
@@ -906,7 +874,6 @@ impl Area for Home {
         give("", Self::on(Screen::Passport { from, shows_all: false }));
         give("all-points", Self::on(Screen::Passport { from, shows_all: true }));
         give("", Self::on(Screen::Level { from }));
-        give("", Self::on(Screen::NoPasscode { from }));
         give("", Self::on(Screen::Gone { from, list: List::Favorites, target: gone() }));
         give("", Self::on(Screen::Removed { from, list: List::Favorites, target: gone(), row: 0 }));
         edit::scenes(give);
