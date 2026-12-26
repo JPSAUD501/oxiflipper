@@ -4,7 +4,8 @@
 //! work begins with a permit. What is only for fingers stays out, such as waiting for a long name to go by.
 //!
 //! Whether the program is paired is for the link to know. A person always comes first: nothing here happens while a key
-//! is down, on a locked device, or in the place of an answer that only the person can give.
+//! is down, or in the place of an answer that only the person can give. On a locked device a program sees the lock and
+//! touches nothing, and what it asks for by name goes on there where the person let it.
 
 use oxiflipper_design::{Key, Signal, Takes, Touch};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
@@ -114,6 +115,10 @@ impl<A: App> Shell<A> {
     /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
+        // A yes from before the lock was for a device that somebody had in their hand.
+        if operation.needs_yes() && self.is_locked() {
+            return Err(ProblemCode::Locked);
+        }
         if operation.needs_yes() && yes.and_then(|yes| yes.operation) != Some(operation) {
             return Err(ProblemCode::Refused);
         }
@@ -121,17 +126,21 @@ impl<A: App> Shell<A> {
         if let Some(order) = self.ask_beside(number, request, effect) {
             return order;
         }
+        self.check(self.is_locked() && !self.lets_programs())?;
         self.begin_for_program(effect, |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
         let work = work.ok_or(ProblemCode::Failed)?;
-        Ok(self.give(number, Pending { work, by: By::Agent, is_command: false, is_asked_for: false }))
+        let order = self.give(number, Pending { work, by: By::Agent, is_command: false, is_asked_for: false });
+        self.given.iter_mut().for_each(|given| given.is_by_name = true);
+        Ok(order)
     }
 
     /// Opens a screen by its name, or the one for a file, without going through the menus. Nothing is sent by it. What it
     /// wants to read or to listen to comes from [`Shell::order`].
     pub fn open(&mut self, name: &str, file: Option<&str>) -> Result<(), ProblemCode> {
+        self.admit(0)?;
         self.begin_for_program(Effect::Listens, |app, device| app.open(name, file, device))
     }
 
@@ -151,8 +160,7 @@ impl<A: App> Shell<A> {
         effect: Effect,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
-        self.admit(0)?;
-        if self.is_covered() || self.nature().goes_on() {
+        if self.panel.is_some() || self.opening.is_some() || self.nature().goes_on() {
             return Err(ProblemCode::Busy);
         }
         let before = self.before();
@@ -161,7 +169,7 @@ impl<A: App> Shell<A> {
         self.guests.step_aside();
         self.acts();
         self.asked(By::Agent, &before, change);
-        self.follow_touch(change, effect >= Effect::Sends);
+        self.without_a_sound(|shell| shell.follow_touch(change, effect >= Effect::Sends));
         self.pending = None;
         self.settle();
         Ok(())
@@ -169,21 +177,28 @@ impl<A: App> Shell<A> {
 
     /// Whether a program may do something now, to the screen that it read.
     pub(super) fn admit(&mut self, revision: u32) -> Result<(), ProblemCode> {
+        self.check(self.is_locked())?;
+        if revision != 0 && revision != self.revision() {
+            return Err(ProblemCode::Changed);
+        }
+        Ok(())
+    }
+
+    /// `is_shut_out` is whether the lock keeps it from this.
+    fn check(&self, is_shut_out: bool) -> Result<(), ProblemCode> {
         if self.refused.is_some() {
             return Err(ProblemCode::StoppedByPerson);
         }
-        if self.is_locked() {
+        let says = self.nature().says;
+        // An answer behind the lock waits for the person to open it.
+        if is_shut_out || self.is_locked() && says == Says::Asking {
             return Err(ProblemCode::Locked);
         }
-        let says = self.nature().says;
         if self.scene.is_some() || self.fingers.is_any_down() || says == Says::Critical {
             return Err(ProblemCode::Busy);
         }
         if says == Says::Asking && !self.is_covered() || self.is_ringing() {
             return Err(ProblemCode::Refused);
-        }
-        if revision != 0 && revision != self.revision() {
-            return Err(ProblemCode::Changed);
         }
         Ok(())
     }
@@ -258,6 +273,10 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn acts(&mut self) {
-        (self.acted, self.lit, self.is_stale) = (Some(self.now), Some(self.now), true);
+        (self.acted, self.is_stale) = (Some(self.now), true);
+        // A device in a pocket stays dark.
+        if !self.is_locked() {
+            self.lit = Some(self.now);
+        }
     }
 }

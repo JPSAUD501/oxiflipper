@@ -173,10 +173,9 @@ impl fmt::Display for Error {
                 "Another program has {address}, and only one can. Another oxi gives it back when its command or its job \
                  ends. qFlipper and lab.flipper.net keep it until someone closes them."
             ),
-            Self::ShutOut(address) => write!(
-                to,
-                "The device at {address} takes no program now. It is locked, or it has no place for one more."
-            ),
+            Self::ShutOut(address) => {
+                write!(to, "The device at {address} takes no program now. It has no place for one more.")
+            }
             Self::NoBluetooth => to.write_str("oxi cannot use Bluetooth yet. Use the cable."),
             Self::OtherFirmware(firmware) => write!(
                 to,

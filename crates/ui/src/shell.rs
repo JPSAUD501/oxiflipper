@@ -35,6 +35,7 @@ use crate::{
 };
 
 mod agent;
+mod behind;
 mod doer;
 mod kept;
 mod over;
@@ -131,6 +132,8 @@ struct Given<W> {
     place: Place,
     by: By,
     is_command: bool,
+    /// A program asked for it by the name of the operation.
+    is_by_name: bool,
     /// How far it said last that it is.
     done: u32,
     /// It was still wanted whenever somebody asked. One that was not is over, also when the same is wanted again.
@@ -699,7 +702,9 @@ impl<A: App> Shell<A> {
             Some(_) => (self.used, self.lit) = (now, Some(now)),
             None => {}
         }
-        if !self.is_covered() && !self.guests.is_on() {
+        if self.works_locked() {
+            self.go_on_locked();
+        } else if !self.is_covered() && !self.guests.is_on() {
             self.go_on();
         }
         self.receive();
@@ -808,7 +813,7 @@ impl<A: App> Shell<A> {
     pub fn may_send(&self) -> bool {
         let says = self.nature().says;
         let has_key = says != Says::SendingWhileHeld || self.is_its_key_down();
-        self.allowed == Some(says) && !self.is_covered() && !self.is_stopping() && has_key
+        self.allowed == Some(says) && (!self.is_covered() || self.works_locked()) && !self.is_stopping() && has_key
     }
 
     /// What to begin now, with what lets it. Whoever runs the work asks after every key, every tick and every event, and
@@ -860,7 +865,9 @@ impl<A: App> Shell<A> {
         self.app.begins(&work);
         self.is_stale = true;
         let place = self.app.place();
-        self.given = Some(Given { number, work: work.clone(), place, by, is_command, done: 0, is_wanted: true });
+        let given =
+            Given { number, work: work.clone(), place, by, is_command, is_by_name: false, done: 0, is_wanted: true };
+        self.given = Some(given);
         let permit = needs_permit(&work).then(|| Permit::new(by, work.effect()));
         Order { number, work, by, permit, place, beside: None }
     }
@@ -905,8 +912,7 @@ impl<A: App> Shell<A> {
     fn is_there(&self, work: &A::Work) -> bool {
         // Back on what came over it, or on what it asks itself, is a no and does not stop it.
         let is_stopping = self.is_stopping() && self.nature().says != Says::Asking;
-        !self.is_covered()
-            && !self.is_locked()
+        (!self.is_covered() && !self.is_locked() || self.works_locked())
             && !is_stopping
             && self.app.work().is_some_and(|now| is_same(work, &now))
     }
@@ -935,6 +941,8 @@ impl<A: App> Shell<A> {
             given.done = done;
         }
         let (work, place, is_command, done) = (given.work.clone(), given.place, given.is_command, given.done);
+        // Once it is over, nothing says any more that it was there.
+        let is_locked = self.works_locked();
         let is_wanted = self.wants(number);
         let is_heard = is_command || is_wanted;
         let is_over = matches!(told, Told::Over(_));
@@ -943,7 +951,7 @@ impl<A: App> Shell<A> {
             self.answered = None;
         }
         if is_heard {
-            self.go_on_with(|app, device| app.heard(&work, told, device));
+            self.go_on_in(is_locked, |app, device| app.heard(&work, told, device));
             self.forget_answer();
         } else if is_over && self.app.place() == place {
             self.go_on_with(|app, device| app.stopped(&work, done, device));
@@ -954,8 +962,8 @@ impl<A: App> Shell<A> {
         let is_another = self.pending.is_some() || !is_heard && !needs_permit(&work);
         let is_here =
             |shell: &Self| shell.app.place() == place && shell.app.work().is_some_and(|now| is_same(&work, &now));
-        if is_over && !is_mark && !is_another && is_here(self) && self.is_wanted(&work) {
-            self.go_on_with(A::stop);
+        if is_over && !is_mark && !is_another && is_here(self) && (is_locked || self.is_wanted(&work)) {
+            self.go_on_in(is_locked, A::stop);
             debug_assert!(!is_here(self), "its `stop` leaves {} there", work.name());
         }
         is_heard
@@ -1040,11 +1048,20 @@ impl<A: App> Shell<A> {
         if self.is_locked() || self.scene.is_some() || self.nature().says == Says::Critical {
             return;
         }
+        let goes_on = self.may_go_on_locked() && !self.is_covered() && !self.is_stopping();
+        let had_guest = self.guests.is_on();
         self.guests.lock();
         // It came behind the panel, where nothing said so.
         let is_news = self.is_unseen && self.panel.is_some();
-        self.is_unseen |= is_waiting;
-        self.quiet();
+        if goes_on {
+            self.is_unseen = self.app.nature().says == Says::Asking;
+            if had_guest && !self.guests.is_on() {
+                self.follow(Change::Returned);
+            }
+        } else {
+            self.is_unseen |= is_waiting;
+            self.quiet();
+        }
         self.cover(asks);
         if is_news {
             self.call_back();
@@ -1059,8 +1076,9 @@ impl<A: App> Shell<A> {
         self.settings.was_locked = true;
         self.changes = Some(self.now);
         self.pending = None;
-        // Only Back opens it, so nothing of a program could be stopped behind it.
-        self.take_sides_from_program();
+        if !self.lets_programs() {
+            self.take_sides_from_program();
+        }
         self.is_stale = true;
     }
 
@@ -1086,6 +1104,11 @@ impl<A: App> Shell<A> {
     }
 
     fn go_on_with(&mut self, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) {
+        self.go_on_in(self.works_locked(), event);
+    }
+
+    /// `is_locked` is whether it is of the job of a program that goes on behind the lock.
+    fn go_on_in(&mut self, is_locked: bool, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) {
         if !self.is_covered() && !self.guests.is_on() {
             let change = self.change_by_itself(event);
             self.take_back(change);
@@ -1099,8 +1122,11 @@ impl<A: App> Shell<A> {
             }
             return;
         }
-        let change = self.with(event);
+        let (change, is_all) = if is_locked { self.change_locked(event) } else { (self.with(event), false) };
         self.take_back(change);
+        if is_all {
+            return;
+        }
         if self.guests.is_on() && !self.is_covered() && !self.is_locked() {
             return self.go_on_behind(change);
         }
@@ -1572,13 +1598,15 @@ impl<A: App> Shell<A> {
 
     /// Takes the panel or the lock away. What came up behind it starts now.
     fn uncover(&mut self) {
+        // The job of a program goes on as it was, and is no news.
+        let goes_on = self.works_locked() && self.app.nature().says != Says::Asking;
         (self.panel, self.locked) = (None, None);
         self.settings.was_locked = false;
         (self.changed, self.began) = (self.now, self.now);
         self.names_read = NamesRead::NONE;
         self.is_stale = true;
         self.fingers.guards.uncover(self.now);
-        if core::mem::take(&mut self.is_unseen) {
+        if core::mem::take(&mut self.is_unseen) && !goes_on {
             self.settle();
             self.follow(Change::Opened);
         } else {

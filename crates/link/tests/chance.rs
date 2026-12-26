@@ -14,7 +14,7 @@ use oxiflipper_link::{
 use oxiflipper_protocol::{
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
-    oxi::{ActorWay, JobFound},
+    oxi::{ActorWay, JobFound, Request},
     pb::{CommandStatus, HeardMainContent as Heard, SaidMainContent},
 };
 use prost::Message as _;
@@ -79,8 +79,8 @@ struct World {
     has_display: bool,
     app: Option<Ticket>,
     files: Vec<Ticket>,
-    /// The job, and whether it was told to stop.
-    job: Option<(u32, bool)>,
+    /// Each job, whether it sends, and whether it was told to stop.
+    jobs: Vec<(u32, bool, bool)>,
     secrets: u8,
     acts: u32,
 }
@@ -115,7 +115,7 @@ impl World {
             has_display: false,
             app: None,
             files: Vec::new(),
-            job: None,
+            jobs: Vec::new(),
             secrets: 0,
             acts: 0,
         }
@@ -148,7 +148,7 @@ impl World {
     }
 
     fn holds_nothing(&self) -> bool {
-        let runs = matches!(self.job, Some((_, false)));
+        let runs = self.jobs.iter().any(|(_, _, is_told)| !is_told);
         let is_answered = self.waits.iter().all(|(_, what)| *what == What::LetGo);
         self.keys.is_empty() && self.files.is_empty() && is_answered && !self.has_display && self.app.is_none() && !runs
     }
@@ -184,12 +184,17 @@ impl World {
                     self.acts(name.as_str());
                 }
             }
-            Order::Start { job, who, .. } => {
+            Order::Start { job, who, asked } => {
                 let name = who.program;
-                assert_eq!(self.job.replace((job, false)), None);
+                let sends = matches!(asked, Request::SignalSend(_));
+                assert!(!sends || self.jobs.iter().all(|(_, sends, _)| !sends), "two send at once");
+                self.jobs.push((job, sends, false));
                 self.acts(name.as_str());
             }
-            Order::Stop { job, .. } => assert_eq!(self.job.replace((job, true)), Some((job, false))),
+            Order::Stop { job, .. } => {
+                let told = self.jobs.iter_mut().find(|(number, ..)| *number == job).expect("it runs");
+                assert!(!std::mem::replace(&mut told.2, true), "it is told once");
+            }
             Order::Abandon(ticket) => {
                 self.waits.retain(|(own, _)| *own != ticket);
                 self.files.retain(|own| *own != ticket);
@@ -418,7 +423,7 @@ impl World {
                 self.link.drawn();
             }
             _ => {
-                if let Some((job, _)) = self.job.take() {
+                if let Some((job, ..)) = self.jobs.pop() {
                     self.link.end(job, End::Stopped, JobFound::Unknown);
                 } else if let Some(ticket) = self.app {
                     let said = self.link.app_is(ticket, AppState::AppStarted);

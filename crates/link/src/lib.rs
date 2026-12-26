@@ -42,7 +42,7 @@ pub use words::Words;
 
 use catalog::Meaning;
 use history::{History, PAGE};
-use jobs::Jobs;
+use jobs::{Job, Jobs, MOST as MOST_JOBS};
 use news::News;
 use pairings::{Holds, Paired, Pairings};
 use session::{Session, Voice, Writing};
@@ -74,7 +74,8 @@ pub struct Manners {
     /// A program that nobody paired has to be accepted before it does more than read what the device is. Upstream never
     /// asks. A phone that was bonded with the code on the display was accepted by that, so it is not asked for again.
     pub asks: bool,
-    /// It goes on while the device is locked, as upstream lets the person choose.
+    /// It goes on while the device is locked, and may begin there, as upstream lets the person choose. When they choose
+    /// again, [`Link::lets_work_locked`] says so.
     pub works_locked: bool,
 }
 
@@ -322,13 +323,10 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         }
     }
 
-    /// Someone connected. None when there is no room for one more, or when the device is locked and the person did not
-    /// allow it then.
+    /// Someone connected. None when there is no room for one more. One that may not work on a locked device is told so, and
+    /// goes on once that is open.
     pub fn open(&mut self, way: ActorWay, manners: Manners) -> Option<SessionId> {
         self.release();
-        if self.state.is_locked && !manners.works_locked {
-            return None;
-        }
         let index = self.state.sessions.iter().position(Session::is_free)?;
         self.state.serial += 1;
         let opened = self.state.serial;
@@ -483,7 +481,7 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     /// Answers a request of ours, in any order.
     pub fn reply(&mut self, ticket: Ticket, mut reply: Reply<'_>) -> Result<(), NotSaid> {
         let is_locked = self.state.is_locked;
-        let job = self.state.jobs.running().map_or(0, |job| job.number);
+        let job = self.state.jobs.first().map_or(0, |job| job.number);
         let is_stopped = self.state.is_held(&self.state.actor(ticket.session.index));
         let session = self.state.session(ticket.session).ok_or(NotSaid::Gone)?;
         if let Reply::Status(status) = &mut reply {
@@ -536,14 +534,16 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     }
 
     /// The person started a job with the keys. This gives its number, which the programs see too, or the number of the job
-    /// that is in the way. `operation` says what it is, as in `infrared.learn`, and `effect` is the strongest thing it does.
+    /// that is in the way. One that only listens or reads is in nobody's way here, and whoever does the work ends it when
+    /// this one needs the same part of the device. `operation` says what it is, as in `infrared.learn`, and `effect` is
+    /// the strongest thing it does.
     ///
     /// Tell how it goes with [`Link::progress`] and [`Link::end`], as with any other. A program can ask to stop it, which
     /// comes as an [`Order::Stop`], unless it is [`Effect::Critical`]. Back, the lock and a key that is let go are not of
     /// the link to know.
     pub fn begin(&mut self, operation: &'static str, effect: Effect) -> Result<u32, u32> {
         let state = &mut self.state;
-        if let Some(job) = state.jobs.running() {
+        if let Some(job) = state.jobs.in_the_way(effect, true) {
             return Err(job.number);
         }
         let (job, lost) = state.jobs.start_for_person(operation, effect, state.now);
@@ -670,15 +670,17 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
             return;
         }
         state.withdraw(ProblemCode::Locked);
-        for index in 0..SESSIONS {
-            if !state.sessions[index].manners.works_locked {
-                state.take_back(index, Some(Effect::Open), ProblemCode::Locked);
-            }
+        state.shut_out();
+    }
+
+    /// The person chose whether what connects this way goes on while the device is locked, and may begin there. It counts for
+    /// those that are connected, too.
+    pub fn lets_work_locked(&mut self, way: ActorWay, is_let: bool) {
+        for session in self.state.sessions.iter_mut().filter(|session| session.way == way) {
+            session.manners.works_locked = is_let;
         }
-        let owner = state.jobs.running().and_then(|job| job.by).map(|by| by.session);
-        let works = |id: SessionId| state.sessions[id.index].is(id) && state.sessions[id.index].manners.works_locked;
-        if owner.is_some_and(|id| !works(id)) {
-            state.stop_job(ProblemCode::Locked);
+        if self.state.is_locked {
+            self.state.shut_out();
         }
     }
 
@@ -756,7 +758,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
 
     /// What the device has to do before anything else is heard.
     fn urgent(&mut self) -> Option<Order<'static>> {
-        if let Some(job) = self.jobs.stop_when_too_long(self.now) {
+        while let Some(job) = self.jobs.stop_when_too_long(self.now) {
             self.job_changed(job);
         }
         if let Some((job, code)) = self.jobs.next_to_tell() {
@@ -915,14 +917,26 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         self.is_app_over |= self.app.take_if(|hold| hold.session == id).is_some();
     }
 
+    /// Takes back what those have on the locked device that may not work there, and stops their jobs.
+    fn shut_out(&mut self) {
+        for index in 0..SESSIONS {
+            if !self.sessions[index].manners.works_locked {
+                self.take_back(index, Some(Effect::Open), ProblemCode::Locked);
+            }
+        }
+        self.stop_jobs(ProblemCode::Locked, |state, job| {
+            let works =
+                |id: SessionId| state.sessions[id.index].is(id) && state.sessions[id.index].manners.works_locked;
+            job.by.is_some_and(|by| !works(by.session))
+        });
+    }
+
     /// What the person said yes to does not count for a session any more. All that it was given for that ends, also what it
     /// sees.
     fn revoke(&mut self, index: usize, code: ProblemCode) {
         self.take_back(index, Some(Effect::Open), code);
         let id = self.id(index);
-        if self.jobs.running().is_some_and(|job| job.is_by(id)) {
-            self.stop_job(code);
-        }
+        self.stop_jobs(code, |_, job| job.is_by(id));
         let session = &mut self.sessions[index];
         (session.paired, session.mirrors, session.follows) = (None, None, None);
     }
@@ -935,8 +949,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         }
         self.sessions[index].paired = paired;
         let now = self.actor(index);
-        let begun = self.jobs.running_mut().and_then(|job| job.by.as_mut());
-        for by in begun.into_iter().chain(self.acted.as_mut().map(|(by, _)| by)) {
+        let begun = self.jobs.running_mut().filter_map(|job| job.by.as_mut());
+        for by in begun.chain(self.acted.as_mut().map(|(by, _)| by)) {
             // One that was stopped stays with who it was, as the person may have said yes since.
             if by.session == now.session && by.paired.is_none() && !self.holds.is_held(by.who.way, None) {
                 *by = now;
@@ -953,9 +967,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 self.revoke(index, ProblemCode::NotPaired);
             }
         }
-        if self.jobs.running().and_then(|job| job.by).is_some_and(|by| by.paired == Some(paired)) {
-            self.stop_job(ProblemCode::NotPaired);
-        }
+        self.stop_jobs(ProblemCode::NotPaired, |_, job| job.by.is_some_and(|by| by.paired == Some(paired)));
         // The next program that is paired can get its place.
         self.jobs.forget(paired);
         self.acted.take_if(|(by, _)| by.paired == Some(paired));
@@ -974,9 +986,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 }
             }
         }
-        if self.jobs.running().and_then(|job| job.by).is_some_and(|by| self.is_held(&by)) {
-            self.stop_job(ProblemCode::StoppedByPerson);
-        }
+        self.stop_jobs(ProblemCode::StoppedByPerson, |state, job| job.by.is_some_and(|by| state.is_held(&by)));
         for index in 0..SESSIONS {
             if self.sessions[index].is_open && self.is_held(&self.actor(index)) {
                 self.take_back(index, Some(Effect::Reads), ProblemCode::StoppedByPerson);
@@ -1146,6 +1156,11 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 let status = if self.is_locked { CommandStatus::Ok } else { CommandStatus::Error };
                 session.status(command_id, status)?;
             }
+            // Only the person opens it.
+            HeardMainContent::DesktopUnlockRequest => {
+                let status = if self.is_locked { CommandStatus::ErrorBusy } else { CommandStatus::Ok };
+                session.status(command_id, status)?;
+            }
             HeardMainContent::DesktopStatusSubscribeRequest | HeardMainContent::DesktopStatusUnsubscribeRequest => {
                 let wants = matches!(main.content, HeardMainContent::DesktopStatusSubscribeRequest);
                 let status = if session.follows_lock == wants { CommandStatus::Error } else { CommandStatus::Ok };
@@ -1219,8 +1234,12 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             May::Later(heard) => return Ok(heard),
             May::No(code) => return self.refuse(index, command_id, code),
         }
+        // What the person has to say yes to waits for them, and so does the lock.
+        if self.is_locked && (operation.needs_yes() || request == Request::LockOpen) {
+            return self.refuse(index, command_id, ProblemCode::Locked);
+        }
         if operation.longest_ms().is_some() {
-            if let Some(job) = self.jobs.running() {
+            if let Some(job) = self.jobs.in_the_way(operation.effect(), false) {
                 let in_the_way = Problem { job: job.number, ..problem(ProblemCode::Busy) };
                 self.sessions[index].reply(command_id, Reply::Problem(in_the_way))?;
                 return Ok(Heard::Done);
@@ -1283,7 +1302,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 };
                 if job.state == JobState::Running {
                     self.write_down(index, &meaning);
-                    self.stop_job(ProblemCode::Stopped);
+                    self.stop_jobs(ProblemCode::Stopped, |_, job| job.number == asked.job);
                 }
                 let job = self.jobs.get(asked.job).map(|job| job.as_message());
                 self.sessions[index].reply(command_id, Reply::JobStop(job.unwrap_or_default()))?;
@@ -1514,13 +1533,13 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         first
     }
 
-    /// The owner of the job, then each session, the one that did something a moment ago, and last the owner of a job that
-    /// is only getting to its end.
+    /// The owner of a job, then each session, the one that did something a moment ago, and last the owner of a job that is
+    /// only getting to its end.
     fn acting_at(&self, place: usize) -> Option<Actor> {
         match place {
-            0 => self.jobs.running().filter(|job| job.state == JobState::Running)?.by,
+            0 => self.jobs.running().filter(|job| job.state == JobState::Running).find_map(|job| job.by),
             _ if place <= SESSIONS => self.is_at_work(place - 1).then(|| self.actor(place - 1)),
-            _ if place > SESSIONS + 1 => self.jobs.running()?.by,
+            _ if place > SESSIONS + 1 => self.jobs.running().find_map(|job| job.by),
             _ => {
                 let (by, at) = self.acted?;
                 (self.now < at + SEEN_FOR && !self.is_held(&by)).then_some(by)
@@ -1542,9 +1561,16 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         self.end_held();
     }
 
-    fn stop_job(&mut self, code: ProblemCode) {
-        if let Some(job) = self.jobs.stop(code) {
-            self.job_changed(job);
+    /// Tells each of these to stop.
+    fn stop_jobs(&mut self, code: ProblemCode, is_it: impl Fn(&Self, &Job) -> bool) {
+        let mut numbers = [0; MOST_JOBS];
+        for (place, job) in numbers.iter_mut().zip(self.jobs.running().filter(|job| is_it(self, job))) {
+            *place = job.number;
+        }
+        for number in numbers {
+            if self.jobs.stop(number, code) {
+                self.job_changed(number);
+            }
         }
     }
 
@@ -1565,9 +1591,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         if self.question.as_ref().is_some_and(|asking| asking.session == id) {
             self.withdraw(ProblemCode::LinkLost);
         }
-        if self.jobs.sends(id) {
-            self.stop_job(ProblemCode::LinkLost);
-        }
+        self.stop_jobs(ProblemCode::LinkLost, |_, job| job.sends_for(id));
     }
 }
 

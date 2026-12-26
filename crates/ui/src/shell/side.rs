@@ -264,7 +264,7 @@ impl<A: App> Shell<A> {
         if self.refused.is_some() {
             return Err(ProblemCode::StoppedByPerson);
         }
-        if self.is_locked() {
+        if self.is_locked() && !self.lets_programs() {
             return Err(ProblemCode::Locked);
         }
         let is_critical = self.nature().says == Says::Critical;

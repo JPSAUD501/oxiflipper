@@ -6,6 +6,7 @@ mod areas;
 mod beside;
 mod guests;
 mod keys;
+mod locked;
 mod parts;
 mod platform;
 mod settings;
