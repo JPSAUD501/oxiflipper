@@ -13,12 +13,13 @@ mod rfid;
 mod subghz;
 mod terminal;
 mod usb;
+mod wire_talk;
 
 pub use bluetooth::{Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService};
 pub use buses::{I2c, OnBus, OneWire, Parity, Power, Serial, SerialPort, SerialSettings, Spi, SpiMode, SpiSettings};
 pub use contact_key::{ContactKey, ContactKeys, KeyRole};
 pub use infrared::Infrared;
-pub use news::{Ending, News};
+pub use news::{Ending, News, Try};
 pub use nfc::{CardId, Family, Layer, Nfc, NfcCard, Role, Technology};
 pub use none::NoHardware;
 pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
@@ -27,6 +28,7 @@ pub use rfid::Rfid;
 pub use subghz::{Frequency, Radio, Sent, SubGhz, Tuning};
 pub use terminal::Terminal;
 pub use usb::{DiskIdentity, Endpoint, EndpointKind, Request, Usb, UsbClass, UsbInterface, UsbRole, Way};
+pub use wire_talk::{Which, WireChip, WireTalk};
 
 use crate::{Right, Rights};
 

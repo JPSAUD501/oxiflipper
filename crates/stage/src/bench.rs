@@ -19,10 +19,11 @@ use std::{
 use oxiflipper_kit::{
     Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared, Lasts,
     Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right, Rights,
-    Serial, SerialPort, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    Serial, SerialPort, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb, WireTalk,
     hid::Report,
+    ibutton::{Chip, Speed},
     infrared::Message,
-    rfid,
+    rfid::{self, Demodulation, t5577::Block},
     signal::{Carrier, Level, Pulse},
     subghz::{Code, Settings, Strength},
 };
@@ -41,7 +42,8 @@ pub struct Bench {
     pub strength: fn(u32) -> Strength,
     /// The frequencies and presets to choose from, with those that the person added.
     pub settings: Settings,
-    /// What a card or a chip says when it is asked this. None is that it says nothing.
+    /// What a card or a chip says when it is asked this. None is that it says nothing. A single bit on
+    /// [`Part::OneWire`] is one byte, which is 0 or 1.
     pub answers: Answers,
     /// What comes in for these steps of [`Pins::shift`], a word for each that reads. One that is missing is all ones.
     pub wires: Wires,
@@ -49,11 +51,15 @@ pub struct Bench {
     pub millivolts: HashMap<Pin, u16>,
     /// The numbers of the chips on the one wire.
     pub chips: Vec<[u8; 8]>,
+    /// Those of them that want attention.
+    pub alarmed: Vec<[u8; 8]>,
     /// Whether the 5 V are there without the app: the person turned them on, or a cable gives them.
     pub has_power: bool,
     pub(crate) named: Rights,
     /// The key that the app hears of right now `sends` on the picture.
     pub(crate) has_key: bool,
+    /// It also `commits`.
+    pub(crate) is_final: bool,
     is_locked: bool,
     uses: HashMap<Part, Use>,
     /// What something outside puts on a pin.
@@ -66,6 +72,8 @@ pub struct Bench {
     /// The parts that have a computer or a phone at the other end.
     connected: HashSet<Part>,
     is_sampling: bool,
+    /// The one on 1-Wire that the app is.
+    chip: Option<Chip>,
     news: VecDeque<News<'static>>,
     /// What will come at these times.
     later: Vec<(u32, News<'static>)>,
@@ -156,6 +164,19 @@ pub enum Act {
     /// It turned the 5 V off for so many milliseconds.
     RestartsPower(u32),
     Prints(String),
+    /// It is a card of 125 kHz that is only pulses, in waves of the reader's field.
+    LoadsField(Vec<Pulse>, Lasts),
+    /// The words of an EM4305 and their places.
+    WritesWords(Vec<(u8, u32)>),
+    /// Some blocks of a T5577.
+    WritesSome(Vec<Block>),
+    /// It writes this block, which can never be written again.
+    Locks(Block),
+    /// How it says on 1-Wire what the next [`Act::Says`] has.
+    TalksOnWire(WireTalk),
+    Bit(bool, Speed),
+    /// What the chip that it is says to this command from now on.
+    AnswersCommand(u8, Vec<u8>),
 }
 
 /// What an app does with one part.
@@ -174,6 +195,10 @@ enum Hears {
     Packets,
     /// Cards, or keys.
     Cards,
+    /// Only the cards of 125 kHz that are heard this way.
+    CardsBy(Demodulation),
+    /// It goes to a file.
+    Records,
     Field,
     Pins,
     Bus,
@@ -194,6 +219,8 @@ enum Does {
     Talks,
     /// The app answers a reader.
     Answers,
+    /// The app says something in a field of its own, and hears what comes back.
+    Asks,
     Controls,
     Serial,
     /// Something that only the app knows.
@@ -233,6 +260,7 @@ impl Default for Bench {
             wires: Box::new(|_| Vec::new()),
             millivolts: HashMap::new(),
             chips: Vec::new(),
+            alarmed: Vec::new(),
             has_power: false,
             levels: HashMap::new(),
             pins: HashMap::new(),
@@ -240,10 +268,12 @@ impl Default for Bench {
             ports: HashMap::new(),
             connected: HashSet::new(),
             is_sampling: false,
+            chip: None,
             later: Vec::new(),
             now: 0,
             named: Rights::NONE,
             has_key: false,
+            is_final: false,
             is_locked: false,
             uses: HashMap::new(),
             news: VecDeque::new(),
@@ -334,16 +364,25 @@ impl Bench {
         };
         match *news {
             News::Infrared(_) => hears(Part::Infrared) == Some(Hears::Signals),
+            News::Pulses(Part::Rfid, _) => hears(Part::Rfid) == Some(Hears::Raw) || self.does(Part::Rfid, Does::Asks),
+            News::Broken(Part::Rfid, _) => {
+                matches!(hears(Part::Rfid), Some(Hears::Raw | Hears::Records)) || self.does(Part::Rfid, Does::Asks)
+            }
             News::Pulses(part, _) | News::Silence(part) => hears(part) == Some(Hears::Raw),
             News::Code(..) => hears(Part::SubGhz) == Some(Hears::Signals),
             News::Packet(..) => hears(Part::SubGhz) == Some(Hears::Packets),
             News::Card(_) => hears(Part::Nfc) == Some(Hears::Cards) || self.does(Part::Nfc, Does::Talks),
-            News::Gone(part) => hears(part) == Some(Hears::Cards) || self.does(part, Does::Talks),
+            News::Gone(part) => {
+                matches!(hears(part), Some(Hears::Cards | Hears::CardsBy(_))) || self.does(part, Does::Talks)
+            }
             News::Asked(_) => self.does(Part::Nfc, Does::Answers),
             News::Field(part, _) => hears(part) == Some(Hears::Field),
-            News::Tag(_) => hears(Part::Rfid) == Some(Hears::Cards),
+            News::Tag(card) => match hears(Part::Rfid) {
+                Some(Hears::CardsBy(how)) => card.protocol().is_heard_as(how),
+                hears => hears == Some(Hears::Cards),
+            },
             News::ContactKey(_) => hears(Part::ContactKey) == Some(Hears::Cards),
-            News::Progress(part, _) => self.does(part, Does::Works),
+            News::Progress(part, _) | News::Tried(part, _) | News::Served(part) => self.does(part, Does::Works),
             // The test says how it went: a card was written, the computer went away.
             News::Ended(part, _) => {
                 let has_begun = self.uses.get(&part).is_some_and(|with| with.begun.is_some());
@@ -392,6 +431,7 @@ impl Bench {
                 self.pins.get(&pin).is_some_and(|with| matches!(with.does, PinDoes::Hears(_))) && !self.is_locked
             }
             News::Samples(_) => self.is_sampling && !self.is_locked,
+            News::Told(..) => self.does(Part::OneWire, Does::Own),
             News::Command(_) => hears(Part::Terminal) == Some(Hears::Commands),
             _ => false,
         }
@@ -423,8 +463,10 @@ impl Bench {
         self.pins.retain(|_, with| with.by != part || !is_driven(with));
         self.part_opposites();
         self.connected.remove(&part);
-        if part == Part::Serial {
-            self.ports.retain(|_, talks| !*talks);
+        match part {
+            Part::Serial => self.ports.retain(|_, talks| !*talks),
+            Part::OneWire => self.chip = None,
+            _ => {}
         }
         if self.uses.get_mut(&part).and_then(|with| with.begun.take()).is_some() {
             self.log(now, Act::Ends(part));

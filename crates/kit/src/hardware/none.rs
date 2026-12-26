@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::{Level, Pulse};
+use oxiflipper_signal::{Carrier, Level, Pulse};
 
 use crate::{
     BitShape, Bluetooth, BluetoothRole, ContactKeys, Drive, Family, Frequency, Hardware, I2c, Infrared, KeyRole, Lasts,
     Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role, Sent, Serial, SerialPort,
-    SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbRole,
+    SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbRole, Which, WireChip,
+    WireTalk,
     hid::Report,
+    ibutton::Speed,
     infrared::Signal,
-    rfid::{Card, t5577},
+    rfid::{Card, Demodulation, em4305, t5577},
     subghz::{Name, Preset, Strength},
 };
 
@@ -203,6 +205,42 @@ impl Rfid for NoHardware {
     fn send_pulses(&mut self, _: &[Pulse], _: Lasts) -> Result<(), Refusal> {
         REFUSED
     }
+
+    fn read_only(&mut self, _: Demodulation) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn record(&mut self, _: &str, _: Carrier) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn play(&mut self, _: &str, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn listen(&mut self, _: Carrier) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn ask(&mut self, _: Carrier, _: &[Pulse]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn be_pulses(&mut self, _: &[Pulse], _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn write_em4305(&mut self, _: &em4305::Image) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn write_blocks(&mut self, _: &[t5577::Block], _: t5577::Password) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn lock_block(&mut self, _: t5577::Block, _: t5577::Password) -> Result<(), Refusal> {
+        REFUSED
+    }
 }
 
 impl ContactKeys for NoHardware {
@@ -378,6 +416,26 @@ impl OneWire for NoHardware {
 
     fn next(&mut self, _: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal> {
         Err(Refusal::NotPossible)
+    }
+
+    fn talk(&mut self, _: WireTalk, _: &[u8], _: &mut [u8]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn bit(&mut self, _: bool, _: Speed) -> Result<bool, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn next_of(&mut self, _: Which, _: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn be(&mut self, _: Pin, _: WireChip<'_>) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn answer(&mut self, _: u8, _: &[u8]) -> Result<(), Refusal> {
+        REFUSED
     }
 }
 

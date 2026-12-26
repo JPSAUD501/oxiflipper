@@ -164,6 +164,16 @@ impl Image {
         (count > 0).then_some(Self { blocks, count: count + 1 })
     }
 
+    /// The [`blocks`](Self::blocks) of an image, as they are. None when the first one does not say how many come after it,
+    /// or asks for a password.
+    pub fn of_blocks(blocks: &[u32]) -> Option<Self> {
+        let (first, data) = blocks.split_first()?;
+        let is_whole = (first >> 5 & 7) as usize == data.len() && first & HAS_PASSWORD == 0 && !data.is_empty();
+        let mut image = Self { blocks: [0; BLOCKS], count: blocks.len() as u8 };
+        image.blocks.get_mut(..blocks.len())?.copy_from_slice(blocks);
+        is_whole.then_some(image)
+    }
+
     /// The blocks from the first one, which says how the card sends.
     pub fn blocks(&self) -> &[u32] {
         &self.blocks[..self.count.into()]

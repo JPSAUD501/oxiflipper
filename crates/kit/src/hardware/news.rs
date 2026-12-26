@@ -88,6 +88,30 @@ pub enum News<'a> {
     OnBus(&'a [OnBus]),
     /// What a person typed in the terminal after the name.
     Command(&'a str),
+    /// How one try went to write to a blank, of [`Part::Rfid`] or [`Part::ContactKey`]. The firmware goes on trying, and
+    /// [`News::Ended`] says when it is right.
+    Tried(Part, Try),
+    /// A reader took the number of the key that the device is, for [`Part::ContactKey`]. Whether it lets the person in, it
+    /// keeps to itself.
+    Served(Part),
+    /// A master gave this command to the chip of [`OneWire::be`](crate::OneWire::be), with the bytes that came after it.
+    /// They are fewer than the command takes when the master stopped before.
+    Told(u8, &'a [u8]),
+}
+
+/// What came of one try to write to a blank.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Try {
+    /// Nothing is there that answers.
+    Nothing,
+    /// Something answers, and it is not what it should become. A key with a memory is left as it is then.
+    Other,
+    /// It is there, and does not take it: it may be locked, or no blank.
+    Refused,
+    /// It was taken away before the end, so it has only a part.
+    Part,
+    /// It takes longer than it does with a good blank, so maybe it is held to the wrong place.
+    Slow,
 }
 
 /// Why something is over.

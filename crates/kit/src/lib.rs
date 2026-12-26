@@ -34,12 +34,15 @@ pub use hardware::{
     DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Frequency, Hardware, I2c, Infrared, KeyRole, Lasts,
     Layer, Leaves, Missing, Nature, News, Nfc, NfcCard, NoHardware, OnBus, OneWire, PULSES, Parity, Part, Pin, Pins,
     Power, Pull, Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiMode,
-    SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
+    SpiSettings, SubGhz, Technology, Terminal, Try, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way, Which, WireChip,
+    WireTalk,
 };
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;
 /// The keys of a computer, for [`Stroke`], and what is pressed, for [`Usb`] and [`Bluetooth`].
 pub use oxiflipper_hid as hid;
+/// The keys that are held to a reader and all that is on 1-Wire, for [`ContactKeys`] and [`OneWire`].
+pub use oxiflipper_ibutton as ibutton;
 /// The signals of remotes, for [`Infrared`].
 pub use oxiflipper_infrared as infrared;
 /// The cards of 125 kHz, for [`Rfid`].

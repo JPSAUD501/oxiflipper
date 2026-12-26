@@ -11,6 +11,8 @@ use super::common;
 /// What such an app does. OK, Left and Right say on the picture that they send, and Up and Down do not.
 pub trait Does: Sized {
     const RIGHTS: Rights;
+    /// Whether what OK does cannot be taken back.
+    const COMMITS: bool = false;
 
     fn open(with: &mut With<'_>) -> Self;
 
@@ -42,9 +44,10 @@ impl<D: Does> App for Plain<D> {
     }
 
     fn show(&self, _language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let action = Action::press("Do").sends();
         show(&View {
             title: Name("Thing").into(),
-            action: Some(Action::press("Do").sends()),
+            action: Some(if D::COMMITS { action.commits() } else { action }),
             left: Some(Action::press("This").sends()),
             right: Some(Action::press("That").sends()),
             ..common::screen("")
