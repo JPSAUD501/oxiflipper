@@ -13,7 +13,7 @@ use crate::{
 
 const RANGE: Both = Both("From 100 to 4000000", "De 100 a 4000000");
 
-pub(crate) struct Typing(Dial);
+pub(crate) struct Typing(Dial<'static>);
 
 impl Typing {
     pub fn new(speed: Speed) -> Self {

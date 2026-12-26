@@ -1,0 +1,25 @@
+[package]
+name = "oxiflipper-sandbox"
+description = "Runs an app that somebody else wrote, without trusting it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-calls.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-hash.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-modules.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-storage.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true
+oxiflipper-pretend.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

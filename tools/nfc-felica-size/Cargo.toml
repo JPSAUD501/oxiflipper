@@ -1,0 +1,42 @@
+[package]
+name = "nfc-felica-size"
+description = "Calls all of FeliCa, ISO15693 and SLIX, to measure the flash and the memory that they take on the chip"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+oxiflipper-felica = { path = "../../protocols/felica" }
+oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
+oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-slix = { path = "../../protocols/slix" }
+
+# Each is a part, beside a reader and the files of ISO14443-3A, which stand for the rest of NFC.
+[features]
+default = ["felica", "tag", "slix"]
+felica = ["felica-read", "felica-write", "felica-card", "felica-file"]
+felica-read = []
+felica-write = []
+felica-card = []
+felica-file = []
+tag = ["tag-read", "tag-everyone", "tag-write", "tag-card", "tag-file"]
+tag-read = []
+tag-everyone = []
+tag-write = []
+tag-card = []
+tag-file = []
+slix = ["slix-read", "slix-write", "slix-card", "slix-file"]
+slix-read = []
+slix-write = []
+slix-card = []
+slix-file = []
+
+# As the firmware is built.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]

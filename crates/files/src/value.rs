@@ -60,6 +60,8 @@ impl<'a> Value<'a> {
     }
 
     /// Its words, read in the way of the format.
+    // Without this, each place that reads a list has a copy of its own.
+    #[inline(never)]
     pub fn list<T>(self, read: fn(&'a str) -> Result<T, Fault>) -> List<'a, T> {
         let (text, trouble) = match str::from_utf8(self.text) {
             _ if self.is_torn => ("", Some(Fault::TooLong)),
@@ -136,16 +138,22 @@ impl<T: Copy + Default> List<'_, T> {
     }
 
     /// Exactly this many words.
-    pub fn all<const COUNT: usize>(mut self) -> Result<[T; COUNT], Error> {
-        let line = self.line;
+    pub fn all<const COUNT: usize>(self) -> Result<[T; COUNT], Error> {
         let mut all = [T::default(); COUNT];
-        for place in &mut all {
+        self.fill(&mut all).map(|()| all)
+    }
+
+    // One for each type, and not for each length too, saves flash in all that read files.
+    #[inline(never)]
+    fn fill(mut self, all: &mut [T]) -> Result<(), Error> {
+        let line = self.line;
+        for place in all {
             *place = self.next().ok_or(Error { line, fault: Fault::TooFew })??;
         }
         if self.next().is_some() || !self.is_whole {
             return Err(Error { line, fault: Fault::TooMany });
         }
-        Ok(all)
+        Ok(())
     }
 }
 

@@ -1,0 +1,294 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[a search]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 260100F60A
+card: 001277665544332207E04722
+
+[a search for its application]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 36013400A870
+card: 001277665544332207E04722
+reader: 360100006AA1
+card: 001277665544332207E04722
+
+[a search for another application]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 360135007069
+card: 0078F0
+
+[a search for its family of applications]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 36013000C817
+card: 0078F0
+
+[a search with the end of its number]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 2601087733AB
+
+[a search with the end of another number]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 26010876BABA
+
+[a search in 16 slots]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 060100CD09
+card: 001277665544332207E04722
+reader: 
+reader: 
+reader: 
+reader: 
+reader: 
+reader: 
+reader: 
+reader: 
+
+[a question about itself]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022B26A3
+card: 000F77665544332207E012340703564331
+reader: 222B77665544332207E026EC
+card: 000F77665544332207E012340703564331
+
+[a question to another tag]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 222B0102030405060708D027
+
+[one block]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0220004750
+card: 00000102038094
+reader: 022007F824
+card: 0007010203A1C3
+
+[one block with its lock]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 422001B847
+card: 000001010203C3B0
+reader: 4220022375
+card: 0001020102034A9E
+
+[a block that is not there]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0220080FDC
+card: 010F68EE
+
+[a block without a number]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0220F51D
+
+[some blocks]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022300017E38
+card: 00000102030101020302010203427D
+
+[one block of some]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 02230000F729
+card: 000001020301010203E47C
+
+[the last blocks]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 02230602355E
+card: 000601020307010203CF2A
+reader: 02230700FF64
+card: 0007010203A1C3
+
+[some blocks with their locks]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 422301011137
+card: 00000101020301020102030003010203785B
+
+[some blocks that are not there]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0223080037E7
+card: 0078F0
+
+[a write]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022101AABBCCDDD182
+card: 0078F0
+reader: 022001CE41
+card: 00AABBCCDD627C
+
+[a write that waits]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 422101AABBCCDDD745
+reader: 
+card: 0000
+reader: 022001CE41
+card: 00AABBCCDD627C
+
+[a write to a locked block]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022102AABBCCDD1D9F
+card: 010F68EE
+
+[a write that is too long]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022101AABBCCDDEE8E39
+card: 010F68EE
+
+[a write to a block that is not there]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022108AABBCCDDB5D3
+card: 010F68EE
+
+[a write to the first two blocks]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 02240001AABBCCDD11223344E4AA
+card: 0078F0
+reader: 0220004750
+card: 00AABBCCDD627C
+reader: 022001CE41
+card: 0011223344043E
+
+[a write to two others]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 02240401AABBCCDD112233445566778899AABBCC8A9F
+card: 010F68EE
+reader: 0220046316
+card: 00040102036CE6
+
+[a write to two blocks]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 02240401AABBCCDD11223344781A
+card: 0078F0
+reader: 0220046316
+card: 000000000077CF
+
+[a write to some blocks, one of them locked]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 02240101AABBCCDD11223344C386
+card: 010F68EE
+reader: 022001CE41
+card: 00010102033B88
+
+[a lock]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0222017E72
+card: 0078F0
+reader: 022C00078F17
+card: 000001010000000000192A
+reader: 022101AABBCCDDD182
+card: 010F68EE
+
+[a second lock]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022202E540
+card: 010F68EE
+
+[locks]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022C00078F17
+card: 000000010000000000CCB5
+reader: 022C0600E037
+card: 0000470F
+
+[locks beyond the end]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022C000878EF
+card: 010F68EE
+
+[be quiet]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 220277665544332207E02829
+reader: 260100F60A
+reader: 0220004750
+card: 00000102038094
+reader: 22200077665544332207E00076E8
+
+[be quiet, by its number]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 220277665544332207E02829
+reader: 222077665544332207E000E0A9
+
+[be quiet, and then not]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 220277665544332207E02829
+reader: 222677665544332207E0F4E1
+reader: 260100F60A
+
+[a selection]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 222577665544332207E0F337
+card: 0078F0
+reader: 122000D2D5
+card: 00000102038094
+
+[a question to the selected tag]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 122000D2D5
+
+[a selection of another tag]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 222577665544332207E0F337
+card: 0078F0
+reader: 2225010203040506070805FC
+reader: 122000D2D5
+
+[the AFI]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0227AA1F17
+reader: 022B26A3
+card: 000F77665544332207E012340703564331
+
+[the AFI in two bytes]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0227AABB4113
+card: 0078F0
+reader: 022B26A3
+card: 000F77665544332207E012AA070356CE71
+
+[the AFI is locked]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: true\nLock AFI: true\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0227AABB4113
+card: 010F68EE
+reader: 0228BD91
+card: 010F68EE
+
+[the DSFID]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0229AA0F8D
+reader: 022B26A3
+card: 000F77665544332207E012340703564331
+
+[the DSFID in two bytes]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0229AABB5A03
+card: 0078F0
+reader: 022B26A3
+card: 000F77665544332207E0AA34070356E735
+
+[the DSFID is locked]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: true\nLock AFI: true\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0229AABB5A03
+card: 010F68EE
+reader: 022AAFB2
+card: 010F68EE
+
+[both are locked now]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0228BD91
+card: 0078F0
+reader: 022AAFB2
+card: 0078F0
+reader: 0228BD91
+card: 010F68EE
+reader: 022AAFB2
+card: 010F68EE
+
+[an unknown command]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 022D10C6
+reader: 0230740D
+
+[a command of the maker]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 02A00734A8
+reader: 02A004AF9A
+
+[a wrong checksum]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 07 22 33 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\n"
+reader: 0220000000
