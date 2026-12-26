@@ -10,11 +10,11 @@ use oxiflipper_area_find::{Keeper, Parts, Watching};
 use oxiflipper_bluetooth::Address;
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Line, Turn};
-use oxiflipper_ports::{Desk, Slot, serve};
+use oxiflipper_ports::{Beacons as _, Desk, Slot, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{FindSave, FindStateOwner, ProblemCode, Reply, Request, ScreenContent};
 use oxiflipper_storage::{Fault, Stamp, Storage};
-use oxiflipper_ui::{Ending, Language, Order, SdCard, Told};
+use oxiflipper_ui::{Beside, Ending, Language, Order, SdCard, Told};
 
 mod device;
 
@@ -42,6 +42,8 @@ struct World<'p> {
     room: &'p Room,
     keeper: Keeper<'p>,
     going: Option<(Order<Work>, Watching)>,
+    /// The beacon, beside whatever is on the display.
+    beacon: Option<Order<Work>>,
     jobs: u32,
 }
 
@@ -62,7 +64,8 @@ impl Room {
                 serve(&mut storage, &[&self.desks[0], &self.desks[1]], &self.parts.clock).await
             });
             tasks.add(async {
-                Slot::new(&self.desks[1]).mount().await.expect("a card");
+                // Some tests have no card.
+                let _ = Slot::new(&self.desks[1]).mount().await;
                 done.set(Some(work.await));
             });
             tasks.settle();
@@ -89,9 +92,37 @@ impl Room {
 }
 
 impl World<'_> {
+    /// Does what is beside the screen: it begins, is another one, or is over.
+    fn beside(&mut self, device: &mut Device) {
+        if let Some(order) = self.beacon.take_if(|order| !device.shell.wants(order.number)) {
+            self.keeper.ends(device.shell.goes_on(Beside::Beacon));
+            device.shell.tell(order.number, Told::Over(Ending::Stopped));
+        }
+        let begin = |_, _: &Work| {
+            self.jobs += 1;
+            Some(self.jobs)
+        };
+        let next = match &self.beacon {
+            Some(order) => device.shell.change(order.number),
+            None => device.shell.order_beside(begin),
+        };
+        let Some(order) = next else { return };
+        let Work::Find(work) = &order.work else { panic!("nothing else is beside the screen") };
+        let mut found = Vec::new();
+        let ending = self.room.run(self.keeper.work(work, order.permit.as_ref(), "claude", &mut |one| found.push(one)));
+        for one in found {
+            device.shell.tell(order.number, Told::Found(Found::Find(one)));
+        }
+        match ending {
+            Some(ending) => _ = device.shell.tell(order.number, Told::Over(ending)),
+            None => self.beacon = Some(order),
+        }
+    }
+
     /// Does all that there is to do now.
     fn run(&mut self, device: &mut Device) {
         loop {
+            self.beside(device);
             if let Some((order, _)) = self.going.take_if(|(order, _)| !device.shell.wants(order.number)) {
                 device.shell.tell(order.number, Told::Over(Ending::Stopped));
             }
@@ -146,7 +177,11 @@ impl<'p> Port<'p> {
     /// On the screen of the finder tag.
     fn new(room: &'p Room) -> Self {
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        let mut port = Self { device, world: World { room, keeper: room.keeper(), going: None, jobs: 0 } };
+        let mut port =
+            Self { device, world: World { room, keeper: room.keeper(), going: None, beacon: None, jobs: 0 } };
+        if port.world.keeper.was_on() {
+            port.device.shell.was_on(Beside::Beacon);
+        }
         port.device.shell.open("find", None).expect("there is such a screen");
         port.wait(1000);
         port
@@ -202,16 +237,23 @@ fn add(port: &mut Port<'_>) {
     assert_eq!(port.device.screen(), "find");
 }
 
-/// What a program is told that asks with no yes.
-fn owner(port: &mut Port<'_>, request: &Request<'_>) -> Result<FindStateOwner, ProblemCode> {
-    let mut owner = FindStateOwner::Nobody;
+/// Whose it is, as a program is told.
+fn owner(port: &Port<'_>) -> FindStateOwner {
+    let mut owner = None;
     let mut give = |reply: Reply<'_>| {
         if let Reply::FindRead(state) = reply {
-            owner = state.owner;
+            owner = Some(state.owner);
         }
     };
-    port.world.room.run(port.world.keeper.answer(request, None, "claude", &mut give))?;
-    Ok(owner)
+    port.world.keeper.answer(&Request::FindRead, &mut give).expect("it is one of its own");
+    owner.expect("it answers")
+}
+
+/// A program turns it on or off by name.
+fn turn(port: &mut Port<'_>, is_on: bool) -> Result<(), ProblemCode> {
+    oxiflipper_area_find::turn(&mut port.device.shell, &port.world.keeper, is_on, "claude")?;
+    port.world.run(&mut port.device);
+    Ok(())
 }
 
 #[test]
@@ -243,28 +285,120 @@ fn a_program_has_it_until_its_link_is_over_or_the_person_keeps_it() {
     let room = with_a_tag();
     let mut port = Port::new(&room);
     port.choose("Active").expect("it can");
+    port.wait(1500);
     assert_eq!((room.address(), port.active().as_str()), (Some(ADDRESS), "claude"));
-    assert_eq!(owner(&mut port, &Request::FindRead), Ok(FindStateOwner::Agent));
+    assert_eq!(owner(&port), FindStateOwner::Agent);
     room.run(port.world.keeper.tend());
     assert!(room.state().contains("beacon_active: false"), "it does not outlive the link");
-    port.world.keeper.stopped_by_person();
+    // Back ends it, and does not leave the screen.
+    port.press(&[Key::Back]);
     port.wait(1500);
-    assert_eq!((room.address(), port.active().as_str()), (None, "off"));
-    // It asks again at once, and gets a no.
-    port.choose("Active").expect("the screen takes it");
-    assert_eq!(room.address(), None);
+    assert_eq!((port.device.screen().as_str(), room.address(), port.active().as_str()), ("find", None, "off"));
+    assert_eq!(port.choose("Active"), Err(ProblemCode::StoppedByPerson));
+    assert_eq!(turn(&mut port, true), Err(ProblemCode::StoppedByPerson));
 
-    room.parts.clock.set_time(60_000);
+    port.wait(10_000);
+    port.press(&[Key::Left, Key::Left]);
     port.wait(1500);
-    port.choose("Active").expect("it can");
+    assert_eq!(room.address(), None);
+    turn(&mut port, true).expect("it can");
+    port.wait(1500);
+    assert_eq!((room.address(), owner(&port)), (Some(ADDRESS), FindStateOwner::Agent));
+    port.device.shell.program_left();
+    port.wait(1500);
+    assert_eq!((room.address(), owner(&port)), (None, FindStateOwner::Nobody));
+
+    turn(&mut port, true).expect("it can");
     port.wait(1500);
     port.press(&[Key::Ok]);
-    assert_eq!(owner(&mut port, &Request::FindRead), Ok(FindStateOwner::Person));
-    port.world.keeper.let_go();
+    port.wait(1500);
+    assert_eq!(owner(&port), FindStateOwner::Person);
+    port.device.shell.program_left();
+    port.device.shell.lock();
+    port.wait(1500);
     assert_eq!(room.address(), Some(ADDRESS), "the person kept it");
-    // Without a yes it only reads.
-    let save = Request::FindSave(FindSave { path: "/ext/apps_data/findmy/test.keys", ..FindSave::default() });
-    assert_eq!(owner(&mut port, &save), Err(ProblemCode::Refused));
+    room.run(port.world.keeper.tend());
+    assert!(room.state().contains("beacon_active: true"));
+}
+
+#[test]
+fn the_quick_panel_turns_it_off_and_a_restart_does_not() {
+    let room = with_a_tag();
+    let mut port = Port::new(&room);
+    port.press(&[Key::Ok]);
+    room.run(port.world.keeper.tend());
+    let mut again = Port::new(&room);
+    assert_eq!((room.address(), again.active().as_str()), (Some(ADDRESS), "on"));
+    again.device.press_for(Key::Back, 1000, &mut |_| {});
+    again.press(&[Key::Down, Key::Ok]);
+    again.wait(1500);
+    assert_eq!(room.address(), None);
+    room.run(again.world.keeper.tend());
+    assert!(room.state().contains("beacon_active: false"));
+}
+
+#[test]
+fn a_beacon_that_was_on_comes_back_with_a_card_that_goes_in_later() {
+    let room = with_a_tag();
+    let mut port = Port::new(&room);
+    port.press(&[Key::Ok]);
+    room.run(port.world.keeper.tend());
+    room.parts.beacons.rest();
+
+    room.parts.card.pull_out();
+    let mut keeper = room.keeper();
+    assert!(!keeper.was_on() && room.address().is_none());
+    room.parts.card.put_in();
+    assert!(room.run(keeper.tend()).is_some(), "it has the options of the card");
+    assert!(keeper.was_on() && room.address() == Some(ADDRESS));
+}
+
+#[test]
+fn a_program_puts_another_one_in_and_hears_where_the_old_one_is() {
+    let room = with_a_tag();
+    room.parts.card.put("apps_data/findmy/a.keys", OTHER.as_bytes());
+    let mut port = Port::new(&room);
+    port.press(&[Key::Ok]);
+    let save = |path| Request::FindSave(FindSave { path, ..FindSave::default() });
+    let mut put = |request: &Request<'_>| {
+        port.world.jobs += 1;
+        let order = port.device.shell.ask(port.world.jobs, request, None)?;
+        let Work::Find(work) = &order.work else { panic!("it is about the finder tag") };
+        let ending = room.run(port.world.keeper.work(work, order.permit.as_ref(), "claude", &mut |_| {}));
+        port.device.shell.tell(order.number, Told::Over(ending.expect("it ends")));
+        let mut old = String::new();
+        let mut give = |reply: Reply<'_>| {
+            if let Reply::FindSave(state) = reply {
+                old = state.old.to_owned();
+            }
+        };
+        port.world.keeper.answer(request, &mut give)?;
+        if let Some(Ending::Failed(code)) = ending { Err(code) } else { Ok(old) }
+    };
+    assert_eq!(put(&save("/ext/nothing.keys")), Err(ProblemCode::NotFound));
+    assert_eq!(room.address(), Some(ADDRESS));
+    let old = put(&save("/ext/apps_data/findmy/a.keys"));
+    assert_eq!(old.as_deref(), Ok("/ext/apps_data/findmy/EF-1D-C2-BD-B1-2C_old.txt"));
+    assert!(room.address().is_some_and(|address| address != ADDRESS), "the beacon of the person goes on with it");
+    // Neither a file nor a signal, and both.
+    assert_eq!(put(&Request::FindSave(FindSave::default())), Err(ProblemCode::Invalid));
+    assert_eq!(port.device.screen(), "find", "whatever is open stays open");
+}
+
+#[test]
+fn the_address_shows_only_after_the_person_asks_for_it() {
+    let room = with_a_tag();
+    let mut port = Port::new(&room);
+    port.press(&[Key::Down, Key::Down, Key::Down, Key::Down]);
+    let shown = |port: &mut Port<'_>| {
+        port.device.shell.look(0).lend(|screen| match screen.content {
+            ScreenContent::Rows(rows) => rows.rows[4].value.to_owned(),
+            _ => panic!("these are rows"),
+        })
+    };
+    assert_eq!(shown(&mut port), "Hidden");
+    port.press(&[Key::Ok]);
+    assert_eq!(shown(&mut port), "EF:1D:C2:BD:B1:2C");
 }
 
 #[test]
