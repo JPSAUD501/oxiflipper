@@ -16,6 +16,10 @@
 //! screens. So whoever comes second hears who has the radio, on both sides. While a command has something, the display
 //! shows that a program acts, and the Back that stops a paired program stops the command.
 //!
+//! The pins of the header are the one thing that stays when its command is over, and they are not only for commands: each
+//! program that sends the old messages has a [`PinsDoor`] of its own. [`Station::keep_pins`] keeps them so, the display
+//! shows them for as long as somebody has any, and Back lets go of all of them.
+//!
 //! What a job finds goes to the command piece by piece. When the cable is slow the job waits for it, and nothing is
 //! gathered here.
 
@@ -26,6 +30,7 @@ mod buzzer;
 mod chat;
 mod contacts;
 mod infrared;
+mod pins;
 mod rfid;
 mod station;
 mod subghz;
@@ -35,6 +40,7 @@ pub use buzzer::BuzzerDoor;
 pub use chat::Chat;
 pub use contacts::ContactsDoor;
 pub use infrared::InfraredDoor;
+pub use pins::PinsDoor;
 pub use rfid::RfidDoor;
 pub use station::{Doing, Due, Host, Station};
 pub use subghz::SubGhzDoor;
@@ -44,6 +50,7 @@ use core::fmt;
 
 use oxiflipper_area_ibutton as area_ibutton;
 use oxiflipper_area_infrared as area_infrared;
+use oxiflipper_area_pins as area_pins;
 use oxiflipper_area_rfid as area_rfid;
 use oxiflipper_area_subghz as area_subghz;
 use oxiflipper_console::Effect;
@@ -93,6 +100,7 @@ pub(crate) enum Work {
     Subghz(area_subghz::Work),
     Chat(Chat),
     Tone(Tone),
+    Pins(area_pins::Work),
 }
 
 impl Work {
@@ -104,6 +112,7 @@ impl Work {
             Self::Subghz(work) => work.effect(),
             Self::Chat(_) => Effect::Sends,
             Self::Tone(_) => Effect::Changes,
+            Self::Pins(work) => work.effect(),
         }
     }
 }
@@ -116,6 +125,7 @@ pub(crate) enum Found {
     Ibutton(contacts::Touched),
     Subghz(area_subghz::Found),
     Chat(chat::Talk),
+    Pins(area_pins::Found),
     /// The last one of each job that nobody stopped.
     Over(Ending),
 }
@@ -148,6 +158,7 @@ areas! {
     Ibutton: area_ibutton::Work, contacts::Touched;
     Subghz: area_subghz::Work, area_subghz::Found;
     Chat: Chat, chat::Talk;
+    Pins: area_pins::Work, area_pins::Found;
 }
 
 /// Text that a command prints. What there is no room for is left out.

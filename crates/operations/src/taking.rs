@@ -83,7 +83,7 @@ impl<C: Takes> Commands for Taking<'_, C> {
                 next
             }
             // It waits only for the person, while its job goes on.
-            Next::Listen => {
+            Next::Listen if needs.is_some() => {
                 self.station.pass_over();
                 Next::At(now + LOOK_EVERY)
             }
@@ -98,6 +98,10 @@ impl<C: Takes> Commands for Taking<'_, C> {
 
     async fn release(&mut self) {
         self.commands.release().await;
+    }
+
+    async fn leave(&mut self) {
+        self.commands.leave().await;
     }
 }
 

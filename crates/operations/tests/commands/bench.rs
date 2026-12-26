@@ -8,26 +8,30 @@ use std::{
     collections::VecDeque,
     future::poll_fn,
     pin::pin,
-    task::Poll,
+    task::{Context, Poll, Waker},
 };
 
 use oxiflipper_app::Runners;
 use oxiflipper_area_ibutton::{Bench as Contacts, Shelf};
 use oxiflipper_area_infrared as infrared;
+use oxiflipper_area_pins as pins;
 use oxiflipper_area_rfid as rfid;
 use oxiflipper_area_subghz as subghz;
 use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::{
-    buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands, rfid::RfidCommands,
-    subghz::SubGhzCommands,
+    buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands, pins::PinCommands,
+    rfid::RfidCommands, subghz::SubGhzCommands,
 };
-use oxiflipper_operations::{BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, RfidDoor, Station, SubGhzDoor, Taking};
+use oxiflipper_operations::{
+    BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, PinsDoor, RfidDoor, Station, SubGhzDoor, Taking,
+};
 use oxiflipper_ports::{Clock as _, Desk, Files, Sender, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Language, Settings, Shell};
+use oxiflipper_ui::{Ending, Language, Settings, Shell, Told};
 
 use crate::subghz::{KEYS, NoKeys};
 
@@ -38,7 +42,10 @@ type All = (
         Of<RfidCommands<RfidDoor<'static>>>,
         (
             Of<ContactCommands<ContactsDoor<'static>>>,
-            (Of<SubGhzCommands<SubGhzDoor<'static>>>, Of<BuzzerCommands<BuzzerDoor<'static>>>),
+            (
+                Of<SubGhzCommands<SubGhzDoor<'static>>>,
+                (Of<BuzzerCommands<BuzzerDoor<'static>>>, Of<PinCommands<PinsDoor<'static>>>),
+            ),
         ),
     ),
 );
@@ -86,6 +93,10 @@ impl Bench {
             serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         tasks.add(work(room));
+        tasks.add(async move {
+            let mut hands = [(); HANDS].map(|()| room.device.header.pins.another());
+            room.station.keep_pins(&mut hands, &room.device.header.power, &room.device.clock).await
+        });
         tasks.add(screens(room));
         tasks.add(cable(room));
         let mut bench = Self { room, tasks, read: 0 };
@@ -139,6 +150,18 @@ impl Bench {
         seen.strip_prefix(&format!("{line}\r\n")).unwrap_or_else(|| panic!("{seen:?}")).into()
     }
 
+    /// Waits for what a program asked for.
+    pub fn wait_for<T>(&mut self, work: impl Future<Output = T>) -> T {
+        let mut work = pin!(work);
+        for _ in 0..1_000 {
+            if let Poll::Ready(value) = work.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+                return value;
+            }
+            self.wait(1);
+        }
+        panic!("it never comes");
+    }
+
     pub fn pull_the_cable(&mut self) {
         self.room.is_in.set(false);
         self.room.news.wake();
@@ -151,6 +174,11 @@ impl Bench {
         self.wait(20);
         self.room.shell.borrow_mut().up(key, now + 20);
         self.wait(20);
+    }
+
+    /// The name of the screen that is on.
+    pub fn screen(&self) -> String {
+        self.room.shell.borrow_mut().look(0).name().to_owned()
     }
 
     /// Whether the person sees that a program acts, by the dashes on the left edge.
@@ -176,6 +204,9 @@ impl Bench {
         self.room.device.emitter.plays().len()
     }
 }
+
+/// How many pins there can be at once.
+const HANDS: usize = 3;
 
 /// The task that has the drivers.
 async fn work(room: &Room) {
@@ -220,6 +251,13 @@ async fn work(room: &Room) {
                 doing.run(tools, &mut signals).await;
             }
             Due::Chat(doing) => doing.run(&mut room.device.radio.clone(), clock).await,
+            Due::Pins(doing) => {
+                let oxiflipper_pretend::Header { pins, power, wires, bridge, ear, reader, modules } =
+                    &mut room.device.header.clone();
+                let (files, slot) = (Files::new(&room.desks[0]), Slot::new(&room.desks[1]));
+                let parts = pins::Parts { pins, power, wires, bridge, ear, reader, modules, files, slot, clock };
+                doing.run(parts, &mut pins::Held::default(), clock).await;
+            }
             Due::Tone(doing) => doing.run(&mut room.device.speaker.clone(), clock).await,
             Due::Rfid(doing) => {
                 let mut coil = room.device.coil.clone();
@@ -234,17 +272,35 @@ async fn work(room: &Room) {
 
 async fn screens(room: &Room) {
     let host = Host::new(&room.station, &room.runners);
+    let mut has_power = false;
     loop {
         let now = room.device.clock.time();
         {
             let mut shell = room.shell.borrow_mut();
             shell.tick(now as u32);
             host.look(&mut shell);
+            turn_the_power(room, &mut shell, &mut has_power);
         }
         poll_fn(|cx| {
             if host.poll_called(cx).is_ready() { Poll::Ready(()) } else { room.device.clock.poll_until(cx, now + 10) }
         })
         .await;
+    }
+}
+
+/// Nobody does the jobs of the screens here, but the 5 V go on and off as the shell wants them.
+fn turn_the_power(room: &Room, shell: &mut Shell<System>, is_on: &mut bool) {
+    let power: &mut dyn oxiflipper_ports::Power = &mut room.device.header.power.clone();
+    if let Some(order) = shell.order_beside(|_, _| Some(1)) {
+        let mut cx = Context::from_waker(Waker::noop());
+        *is_on = power.poll_on(&mut cx) == Poll::Ready(Ok(()));
+        if !*is_on {
+            shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Failed)));
+        }
+    } else if *is_on && !shell.wants(1) {
+        *is_on = false;
+        power.turn_off();
+        shell.tell(1, Told::Over(Ending::Stopped));
     }
 }
 
@@ -258,7 +314,10 @@ async fn cable(room: &'static Room) {
                 Taking::new(station, ContactCommands::new(ContactsDoor::new(station))),
                 (
                     Taking::new(station, SubGhzCommands::new(SubGhzDoor::new(station, "Lontra"))),
-                    Taking::new(station, BuzzerCommands::new(BuzzerDoor::new(station))),
+                    (
+                        Taking::new(station, BuzzerCommands::new(BuzzerDoor::new(station))),
+                        Taking::new(station, PinCommands::new(PinsDoor::open(station).expect("the first one"))),
+                    ),
                 ),
             ),
         ),

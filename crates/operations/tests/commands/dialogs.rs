@@ -9,7 +9,7 @@ use crate::{
     buzzer::what_sounded,
     contacts,
     infrared::{hears_a_remote, what_went_out},
-    rfid, subghz,
+    pins, rfid, subghz,
 };
 
 /// Where we chose another answer, and why.
@@ -63,6 +63,9 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
     // It names what is wrong, and not what comes after it.
     ("a note that is not there", "buzzer note x9 50\r", "option -- 50", "option -- x9 50"),
     ("a note that is not there", "buzzer note a4 x\r", "option -- ", "option -- x"),
+    // There the two values change places.
+    ("a pin with a wrong mode", "gpio mode PA7 2\r", IN_OUT_THERE, IN_OUT_HERE),
+    ("a pin with a wrong mode", "gpio mode PA7\r", IN_OUT_THERE, IN_OUT_HERE),
     // There the first wave comes once more at the end of a file.
     ("pulses of a tag are looked at", "rfid raw_analyze /ext/none.ask.raw\r", NONE_THERE, NONE_HERE),
 ];
@@ -70,6 +73,8 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
 /// The radio of the recording is made up, and is 43 Hz beside each frequency. The chip moves in steps.
 const REAL: [(&str, &str); 2] = [("433919957", "433919830"), ("314999957", "314999664")];
 
+const IN_OUT_THERE: &str = "1 for input or 0 for output";
+const IN_OUT_HERE: &str = "1 for output or 0 for input";
 const REST: &str = "Sn:74BAD\r\nBtn:E\r\nTe:403us\r\nGT:Te*30\r\n";
 const FOUND_THERE: &str = "Princeton 24bit\r\nKey:0x0074BADE\r\nTe:403us\r\n\r\nPackets received \x1b[0;32m1";
 const FOUND_HERE: &str = "\r\nPackets received \x1b[0;32m0";
@@ -138,6 +143,11 @@ const CASES: &[&str] = &[
     "tags are written",
     "pulses of a tag",
     "pulses of a tag are looked at",
+    "the pins of a person",
+    "pins that are not there",
+    "a pin with a wrong mode",
+    "pins that can break something",
+    "chips on the bus",
     "sounds",
     "a note that is not there",
 ];
@@ -147,6 +157,7 @@ fn play(case: &Case, differ: &mut Vec<String>) {
     let mut here = Vec::new();
     let mut is_over = true;
     let mut radio_did = (0, 0);
+    let mut pins_were = Vec::new();
     let mut dialog = case.all("send").zip(case.all("said"));
     while let Some((sent, said)) = dialog.next() {
         let (sent, mut there) = (unquote(sent), String::from_utf8(unquote(said)).expect("text"));
@@ -163,6 +174,7 @@ fn play(case: &Case, differ: &mut Vec<String>) {
         rfid::is_near(&mut bench, &line);
         contacts::is_near(&bench, &line);
         subghz::is_near(&mut bench, &line);
+        pins::is_near(&mut bench, &line);
         if line.starts_with("storage ") || line.starts_with("sysctl ") {
             continue;
         }
@@ -174,6 +186,7 @@ fn play(case: &Case, differ: &mut Vec<String>) {
         here.extend(rfid::what_happened(&bench, &line));
         here.extend(contacts::what_happened(&bench, &line));
         here.extend(subghz::what_happened(&bench, &line, &mut radio_did));
+        here.extend(pins::what_happened(&bench, &mut pins_were));
         for (old, new) in REAL {
             there = there.replace(old, new);
         }

@@ -173,6 +173,10 @@ pub trait Pins {
     /// In hundredths of a volt. Only a pin that [measures](Pin::measures) has any.
     fn poll_volts(&mut self, cx: &mut Context<'_>, pin: Pin) -> Poll<Option<u16>>;
 
+    /// Who took them away since [`Pins::take`]. From then on nothing is driven here and nothing is heard, until they are
+    /// taken again. The name can be empty.
+    fn lost(&self) -> Option<Taken>;
+
     /// Lets go of all that were taken: each is free again, with nothing on it.
     fn rest(&mut self);
 }
@@ -211,6 +215,11 @@ impl<'p> HeldPins<'p> {
 
     pub async fn volts(&mut self, pin: Pin) -> Option<u16> {
         poll_fn(|cx| self.pins.poll_volts(cx, pin)).await
+    }
+
+    /// Who has them now, when somebody took them away. A job looks here before it believes what a pin reads.
+    pub fn lost(&self) -> Option<Taken> {
+        self.pins.lost()
     }
 }
 

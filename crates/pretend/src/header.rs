@@ -27,7 +27,7 @@ impl Default for Header {
         let power = Power::default();
         let wired = Wired { is_low_rail_off: power.is_low_rail_off.clone(), ..Wired::default() };
         Self {
-            pins: Pins(Rc::new(wired)),
+            pins: Pins { wired: Rc::new(wired), mine: Rc::default() },
             power,
             wires: Wires::default(),
             bridge: Bridge::default(),
@@ -41,7 +41,7 @@ impl Default for Header {
 impl Header {
     /// Whether nobody has any of its pins.
     pub fn is_free(&self) -> bool {
-        let places = [&self.pins.0.place, &self.wires.0.place, &self.bridge.0.place];
+        let places = [&self.pins.wired.place, &self.wires.0.place, &self.bridge.0.place];
         places.into_iter().chain([&self.ear.0.place, &self.reader.0.place]).all(|place| !place.is_taken.get())
     }
 }
@@ -52,19 +52,33 @@ struct Place {
     /// Something else than a job.
     other: RefCell<Option<Taken>>,
     is_taken: Cell<bool>,
+    /// The other took it from the job that has it.
+    is_lost: Cell<bool>,
 }
 
 impl Place {
     fn take(&self, takes_over: bool) -> Result<(), Taken> {
         assert!(!self.is_taken.get(), "two have it at once");
+        self.make_room(takes_over)?;
+        self.is_taken.set(true);
+        self.is_lost.set(false);
+        Ok(())
+    }
+
+    fn make_room(&self, takes_over: bool) -> Result<(), Taken> {
         if takes_over {
             *self.other.borrow_mut() = None;
         }
-        if let Some(other) = &*self.other.borrow() {
-            return Err(other.clone());
-        }
-        self.is_taken.set(true);
-        Ok(())
+        self.other.borrow().clone().map_or(Ok(()), Err)
+    }
+
+    fn take_away(&self, taken: Taken) {
+        *self.other.borrow_mut() = Some(taken);
+        self.is_lost.set(self.is_taken.get());
+    }
+
+    fn lost(&self) -> Option<Taken> {
+        self.other.borrow().clone().filter(|_| self.is_lost.get())
     }
 }
 
@@ -92,9 +106,12 @@ impl<T> Queue<T> {
     }
 }
 
-/// The pins one by one.
+/// The pins one by one. A clone is the same hand: what one takes, the other has.
 #[derive(Clone, Default)]
-pub struct Pins(Rc<Wired>);
+pub struct Pins {
+    wired: Rc<Wired>,
+    mine: Rc<Cell<PinSet>>,
+}
 
 #[derive(Default)]
 struct Wired {
@@ -112,35 +129,57 @@ struct Wired {
 
 const PINS: usize = Pin::ALL.len() + Pin::RESERVED.len();
 
+impl Wired {
+    fn let_go(&self, pins: PinSet) {
+        let (mut drives, mut pulls) = (self.drives.get(), self.pulls.get());
+        for pin in Pin::ALL.into_iter().chain(Pin::RESERVED).filter(|pin| pins & pin.bit() != 0) {
+            (drives[pin as usize], pulls[pin as usize]) = (None, Pull::None);
+        }
+        self.drives.set(drives);
+        self.pulls.set(pulls);
+    }
+}
+
 impl Pins {
+    /// Another hand on the same header, which takes pins of its own.
+    pub fn another(&self) -> Self {
+        Self { wired: self.wired.clone(), mine: Rc::default() }
+    }
+
+    /// Something else has them from now on, and a job that has them loses them.
+    pub fn take_away(&self, taken: Taken) {
+        self.wired.place.take_away(taken);
+        self.wired.let_go(self.wired.taken.get());
+    }
+
     /// Something else has them.
     pub fn use_by(&self, taken: Taken) {
-        *self.0.place.other.borrow_mut() = Some(taken);
+        *self.wired.place.other.borrow_mut() = Some(taken);
     }
 
     /// Something on the wire holds the pin at this level, whoever drives it.
     pub fn hold(&self, pin: Pin, level: Option<bool>) {
-        let mut outside = self.0.outside.get();
+        let mut outside = self.wired.outside.get();
         if outside[pin as usize] != level {
-            self.0.changes.set(self.0.changes.get() + 1);
+            self.wired.changes.set(self.wired.changes.get() + 1);
         }
         outside[pin as usize] = level;
-        self.0.outside.set(outside);
+        self.wired.outside.set(outside);
     }
 
     /// The same, after so many microseconds at the other level.
     pub fn hold_after(&self, microseconds: u32, pin: Pin, level: bool) {
         self.hold(pin, Some(level));
-        self.0.stays.borrow_mut().push_back(microseconds);
+        self.wired.stays.borrow_mut().push_back(microseconds);
     }
 
     /// In hundredths of a volt, on every pin that can be measured.
     pub fn set_volts(&self, volts: u16) {
-        self.0.volts.set(volts);
+        self.wired.volts.set(volts);
     }
 
     pub fn drives(&self, pin: Pin) -> Option<Drives> {
-        self.0.drives.get()[pin as usize]
+        self.wired.drives.get()[pin as usize]
     }
 }
 
@@ -150,10 +189,10 @@ impl ports::Pins for Pins {
         for ground in [8, 11, 18] {
             uses[ground - 1] = Use::Ground;
         }
-        uses[9 - 1] = if self.0.is_low_rail_off.get() { Use::Off } else { Use::On };
+        uses[9 - 1] = if self.wired.is_low_rail_off.get() { Use::Off } else { Use::On };
         for pin in Pin::ALL.into_iter().chain(Pin::RESERVED) {
             uses[usize::from(pin.number()) - 1] = match self.drives(pin) {
-                None if self.0.place.other.borrow().is_some() => Use::InUse,
+                None if self.wired.place.other.borrow().is_some() => Use::InUse,
                 None => Use::Free,
                 Some(Drives::High) => Use::High,
                 Some(Drives::Low) => Use::Low,
@@ -164,60 +203,79 @@ impl ports::Pins for Pins {
     }
 
     fn user(&self) -> Option<Holder> {
-        self.0.place.other.borrow().as_ref().map(|taken| taken.by.clone())
+        self.wired.place.other.borrow().as_ref().map(|taken| taken.by.clone())
     }
 
     fn take(&mut self, pins: PinSet, takes_over: bool) -> Result<(), Taken> {
-        self.0.place.take(takes_over)?;
-        self.0.taken.set(pins);
+        let taken = self.wired.taken.get();
+        assert!(self.mine.get() == 0 && taken & pins == 0, "two have it at once");
+        self.wired.place.make_room(takes_over)?;
+        self.wired.place.is_taken.set(true);
+        self.wired.place.is_lost.set(false);
+        self.wired.taken.set(taken | pins);
+        self.mine.set(pins);
         Ok(())
     }
 
     fn drive(&mut self, pin: Pin, to: Drives) {
-        assert!(self.0.taken.get() & pin.bit() != 0, "nobody took this pin");
-        let mut drives = self.0.drives.get();
+        assert!(self.mine.get() & pin.bit() != 0, "nobody took this pin");
+        if self.wired.place.is_lost.get() {
+            return;
+        }
+        let mut drives = self.wired.drives.get();
         drives[pin as usize] = Some(to);
-        self.0.drives.set(drives);
+        self.wired.drives.set(drives);
     }
 
     fn listen(&mut self, pin: Pin, pull: Pull) {
-        assert!(self.0.taken.get() & pin.bit() != 0, "nobody took this pin");
-        let mut pulls = self.0.pulls.get();
+        assert!(self.mine.get() & pin.bit() != 0, "nobody took this pin");
+        if self.wired.place.is_lost.get() {
+            return;
+        }
+        let mut drives = self.wired.drives.get();
+        drives[pin as usize] = None;
+        self.wired.drives.set(drives);
+        let mut pulls = self.wired.pulls.get();
         pulls[pin as usize] = pull;
-        self.0.pulls.set(pulls);
-        self.0.changes.set(0);
-        self.0.stays.borrow_mut().clear();
+        self.wired.pulls.set(pulls);
+        self.wired.changes.set(0);
+        self.wired.stays.borrow_mut().clear();
     }
 
     fn is_high(&self, pin: Pin) -> bool {
         let driven = match self.drives(pin) {
             Some(Drives::High) => true,
             Some(Drives::Low | Drives::Wave { .. }) => false,
-            None => self.0.pulls.get()[pin as usize] == Pull::Up,
+            None => self.wired.pulls.get()[pin as usize] == Pull::Up,
         };
-        self.0.outside.get()[pin as usize].unwrap_or(driven)
+        self.wired.outside.get()[pin as usize].unwrap_or(driven)
     }
 
     fn changes(&self, _: Pin) -> u32 {
-        self.0.changes.get()
+        self.wired.changes.get()
     }
 
     fn stays(&mut self, _: Pin, into: &mut [u32]) -> usize {
-        let mut stays = self.0.stays.borrow_mut();
+        let mut stays = self.wired.stays.borrow_mut();
         let count = into.len().min(stays.len());
         into.iter_mut().zip(stays.drain(..count)).for_each(|(place, stay)| *place = stay);
         count
     }
 
     fn poll_volts(&mut self, _: &mut Context<'_>, pin: Pin) -> Poll<Option<u16>> {
-        Poll::Ready(pin.measures().then_some(self.0.volts.get()))
+        Poll::Ready(pin.measures().then_some(self.wired.volts.get()))
+    }
+
+    fn lost(&self) -> Option<Taken> {
+        self.wired.place.lost()
     }
 
     fn rest(&mut self) {
-        self.0.place.is_taken.set(false);
-        self.0.taken.set(0);
-        self.0.drives.set([None; PINS]);
-        self.0.pulls.set([Pull::None; PINS]);
+        let mine = self.mine.replace(0);
+        let taken = self.wired.taken.get() & !mine;
+        self.wired.taken.set(taken);
+        self.wired.place.is_taken.set(taken != 0);
+        self.wired.let_go(mine);
     }
 }
 

@@ -8,6 +8,7 @@ mod buzzer;
 mod contacts;
 mod dialogs;
 mod infrared;
+mod pins;
 mod rfid;
 mod subghz;
 mod turns;

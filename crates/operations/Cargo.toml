@@ -11,6 +11,7 @@ publish.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-area-ibutton = { path = "../../areas/ibutton" }
 oxiflipper-area-infrared = { path = "../../areas/infrared" }
+oxiflipper-area-pins = { path = "../../areas/pins" }
 oxiflipper-area-rfid = { path = "../../areas/rfid" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-cc1101 = { path = "../cc1101" }
@@ -28,7 +29,7 @@ oxiflipper-tags.workspace = true
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
-oxiflipper-catalog.workspace = true
+oxiflipper-catalog = { workspace = true, features = ["begun"] }
 oxiflipper-golden.workspace = true
 oxiflipper-pretend.workspace = true
 oxiflipper-storage.workspace = true

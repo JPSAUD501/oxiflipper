@@ -150,7 +150,7 @@ mod nfc {
 }
 
 mod pins {
-    use oxiflipper_device::pins::{Pin, PinMode, Pins};
+    use oxiflipper_device::pins::{NotSet, Pin, PinMode, Pins, Pull};
 
     use super::Chip;
 
@@ -159,10 +159,14 @@ mod pins {
             fn is_debug(&self) -> bool;
             fn pin(&self, number: usize) -> Option<Pin>;
             fn mode(&self, number: usize) -> PinMode;
-            fn set_mode(&mut self, number: usize, mode: PinMode);
-            fn is_high(&self, number: usize) -> bool;
-            fn set_high(&mut self, number: usize, is_high: bool);
-            async fn answers(&mut self, address: u8) -> bool;
+            async fn set_mode(&mut self, number: usize, mode: PinMode) -> Result<(), NotSet>;
+            async fn set_pull(&mut self, number: usize, pull: Pull) -> Result<(), NotSet>;
+            async fn is_high(&mut self, number: usize) -> Result<bool, NotSet>;
+            async fn set_high(&mut self, number: usize, is_high: bool) -> Result<(), NotSet>;
+            async fn has_power(&mut self) -> bool;
+            async fn set_power(&mut self, is_on: bool) -> Result<(), NotSet>;
+            fn let_go(&mut self);
+            async fn find_chips(&mut self) -> Option<u128>;
         }
     }
 }
