@@ -1427,6 +1427,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TrashRestore(_)
             | Request::TrashEmpty(_)
             | Request::FilePack(_)
+            | Request::DiskLend(_)
+            | Request::DiskMake(_)
             | Request::LookThemes(_)
             | Request::LookCheck(_)
             | Request::LookUse(_)
@@ -1672,6 +1674,7 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Full
         | ProblemCode::FolderFull
         | ProblemCode::Protected
+        | ProblemCode::FileInUse
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
         | ProblemCode::Damaged => ProblemRetry::AfterChange,
