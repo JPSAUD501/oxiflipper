@@ -8,6 +8,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-badusb = { path = "../../protocols/badusb" }
+oxiflipper-design.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

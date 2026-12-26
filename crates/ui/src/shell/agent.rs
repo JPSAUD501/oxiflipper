@@ -7,7 +7,7 @@
 //! is down, on a locked device, or in the place of an answer that only the person can give.
 
 use oxiflipper_design::{Key, Signal, Takes, Touch};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenSays};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
 
 use super::{Digest, Does, Pending, Shell};
 use crate::{
@@ -109,12 +109,18 @@ impl<A: App> Shell<A> {
     ///
     /// What [`Operation::needs_yes`](oxiflipper_protocol::oxi::Operation::needs_yes) is only done with the yes that the
     /// person gave to [`Shell::come_for`], and nothing here does it without one.
+    ///
+    /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
+    /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         if operation.needs_yes() && yes.and_then(|yes| yes.operation) != Some(operation) {
             return Err(ProblemCode::Refused);
         }
         let effect = operation.effect();
+        if let Some(order) = self.ask_beside(number, request, effect) {
+            return order;
+        }
         self.begin_for_program(effect, |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
@@ -134,13 +140,19 @@ impl<A: App> Shell<A> {
         self.app.found()
     }
 
+    /// Answers an operation that only reads what an area that is open knows, such as `login.read`. When none of them does,
+    /// nothing goes on there, and the reply with nothing in it says that.
+    pub fn answer(&self, request: &Request<'_>, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        self.app.answer(request, self.now, give)
+    }
+
     fn begin_for_program(
         &mut self,
         effect: Effect,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
         self.admit(0)?;
-        if self.is_covered() || self.app.nature().goes_on() {
+        if self.is_covered() || self.nature().goes_on() {
             return Err(ProblemCode::Busy);
         }
         let before = self.before();

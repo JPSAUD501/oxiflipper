@@ -340,7 +340,7 @@ impl Detail<'_> {
             Self::Choice(text) if !portrait => text.width(Weight::Regular) + ARROWS,
             Self::Text(text) | Self::News(text) | Self::Choice(text) => text.width(Weight::Regular) + 4,
             Self::Switch(_) => ON.width() + 4,
-            Self::Chosen(true) => CHOSEN.width() + 4,
+            Self::Chosen(true) => CHOSEN.width() + 2,
             Self::More => TO_RIGHT.width() + 3,
             Self::Carried => TO_UP.width() + 4,
             Self::Strength(_) => STRENGTH + 4,

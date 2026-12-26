@@ -259,10 +259,12 @@ pub fn read<V: Value>(to: Option<&str>, first: V) -> Result<V, Unset> {
     to.map_or(Some(first), V::read).ok_or(Unset::Invalid(V::KIND))
 }
 
-/// Gives a setting with both of its values as texts.
+/// Gives a setting with both of its values as texts. It is there once for each kind of value: inside of each group it
+/// takes 5 KB more.
 #[doc(hidden)]
-pub fn give<V: Value>(setting: Setting<'_>, now: &V, first: &V, give: &mut dyn FnMut(&Setting<'_>)) {
-    now.say(&mut |now| first.say(&mut |first| give(&Setting { now, first, ..setting })));
+#[inline(never)]
+pub fn give<V: Value>(setting: &Setting<'_>, now: &V, first: &V, give: &mut dyn FnMut(&Setting<'_>)) {
+    now.say(&mut |now| first.say(&mut |first| give(&Setting { now, first, ..*setting })));
 }
 
 /// The settings of a group, each with what it is until somebody changes it, and what the person reads. The name of the
@@ -317,7 +319,8 @@ macro_rules! options {
         impl $crate::Options for $name {
             fn each(&self, give: &mut dyn FnMut(&$crate::options::Setting<'_>)) {
                 $({
-                    let setting = $crate::options::Setting {
+                    // All that never changes is one constant, so that each setting is only a few instructions.
+                    let setting = const { &$crate::options::Setting {
                         key: stringify!($field),
                         words: $words,
                         kind: <$kind as $crate::options::Value>::KIND,
@@ -326,7 +329,7 @@ macro_rules! options {
                         counts: $crate::options!(@counts $($mark)*),
                         now: "",
                         first: "",
-                    };
+                    } };
                     $crate::options::give::<$kind>(setting, &self.$field, &$first, give);
                 })*
             }

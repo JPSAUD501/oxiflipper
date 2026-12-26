@@ -46,6 +46,8 @@ pub struct Image {
     pub stack: Layers,
     /// How much stack there is.
     pub room: u64,
+    /// How much there is for what comes and goes.
+    pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
     pub future: u64,
 }
@@ -134,11 +136,13 @@ impl Measure {
 
 fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
     let free = program.free.as_ref().ok_or("the firmware does not say where its stack is")?;
+    let arena = program.arena.as_ref().ok_or("the firmware does not say where its arena is")?;
     Ok(Image {
         flash: program.flash,
         memory: free.start.saturating_sub(MEMORY),
         stack: layers(program),
         room: free.end.saturating_sub(guard(free.start.try_into()?).end.into()),
+        arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
     })
 }

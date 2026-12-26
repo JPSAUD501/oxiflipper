@@ -1,0 +1,65 @@
+{
+  "name": "pins.look",
+  "description": "Says what each of the 18 holes of the header does, and whether it gives 5 V.",
+  "effect": "READS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "look",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "holes": {
+        "type": "array",
+        "maxItems": 18,
+        "items": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "does": {
+              "type": "string",
+              "enum": [
+                "UNKNOWN",
+                "FREE",
+                "HIGH",
+                "LOW",
+                "WAVE",
+                "IN_USE",
+                "POWER_ON",
+                "POWER_OFF",
+                "GROUND"
+              ],
+              "description": "FREE: Nothing uses it, and it drives nothing. IN_USE: A module, a tool or a program has it."
+            }
+          },
+          "required": [
+            "number",
+            "does"
+          ]
+        }
+      },
+      "last_fault": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "TOO_MUCH_CURRENT",
+          "BATTERY_LOW",
+          "CHARGING"
+        ],
+        "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+      }
+    },
+    "required": [
+      "holes",
+      "last_fault"
+    ]
+  }
+}

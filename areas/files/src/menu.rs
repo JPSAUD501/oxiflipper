@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What can be done with a file, a folder, or something in the trash.
+
+use oxiflipper_ui::{Both, words::common};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Do {
+    Open,
+    View,
+    Unpack,
+    Find,
+    NewFolder,
+    Trash,
+    SdCard,
+    Copy,
+    Options,
+    Rename,
+    Favorite,
+    /// To another place among the favorites.
+    Move,
+    /// To another folder.
+    MoveTo,
+    Restore,
+    Details,
+    Delete,
+}
+
+impl Do {
+    pub const fn words(self) -> Both {
+        match self {
+            Self::Open => common::OPEN,
+            Self::View => Both("View", "Ver"),
+            Self::Unpack => Both("Unpack", "Extrair"),
+            Self::Find => Both("Find", "Procurar"),
+            Self::NewFolder => Both("New folder", "Nova pasta"),
+            Self::Trash => Both("Trash", "Lixeira"),
+            Self::SdCard => Both("SD card", "Cartão SD"),
+            Self::Copy => Both("Copy", "Copiar"),
+            Self::Options => Both("Options", "Opções"),
+            Self::Rename => Both("Rename", "Renomear"),
+            Self::Favorite => Both("Favorite", "Favorito"),
+            Self::Move => Both("Move", "Mover"),
+            Self::MoveTo => Both("Move to", "Levar para"),
+            Self::Restore => Both("Restore", "Devolver"),
+            Self::Details => Both("Details", "Detalhes"),
+            Self::Delete => Both("Delete", "Apagar"),
+        }
+    }
+}
+
+/// What a menu is of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Of {
+    File { opens: bool, is_archive: bool },
+    Folder { is_root: bool },
+    InTrash,
+}
+
+/// The rows of a menu, in the order that every menu has.
+pub struct Menu([Option<Do>; 12]);
+
+impl Menu {
+    pub fn new(of: Of, is_favorite: bool) -> Self {
+        let mut all = [None; 12];
+        let mut count = 0;
+        let mut add = |rows: &[Do]| {
+            for row in rows {
+                all[count] = Some(*row);
+                count += 1;
+            }
+        };
+        match of {
+            Of::InTrash => {
+                add(&[Do::Restore, Do::Details, Do::Delete]);
+                return Self(all);
+            }
+            Of::Folder { is_root: true } => {
+                add(&[Do::Find, Do::NewFolder, Do::Trash, Do::SdCard, Do::Options]);
+                return Self(all);
+            }
+            Of::Folder { is_root: false } => add(&[Do::Find, Do::NewFolder, Do::Copy, Do::Options]),
+            Of::File { opens, is_archive } => {
+                add(if opens { &[Do::Open] } else { &[] });
+                add(&[Do::View]);
+                add(if is_archive { &[Do::Unpack] } else { &[] });
+                add(&[Do::Copy]);
+            }
+        }
+        add(&[Do::Rename, Do::Favorite]);
+        add(if is_favorite { &[Do::Move] } else { &[] });
+        add(&[Do::MoveTo, Do::Details, Do::Delete]);
+        Self(all)
+    }
+
+    pub fn count(&self) -> usize {
+        self.0.iter().flatten().count()
+    }
+
+    pub fn get(&self, at: usize) -> Option<Do> {
+        self.0.get(at).copied().flatten()
+    }
+
+    /// The row of this one. The first one when it is not there.
+    pub fn row(&self, of: Do) -> usize {
+        self.0.iter().position(|row| *row == Some(of)).unwrap_or(0)
+    }
+}

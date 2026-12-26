@@ -21,6 +21,8 @@ pub struct Program {
     pub flash: u64,
     /// The memory that nothing static takes, with the stack at its end. Only the firmware has it.
     pub free: Option<Range<u64>>,
+    /// The memory for what comes and goes. Only the firmware has it.
+    pub arena: Option<Range<u64>>,
     /// By address.
     pub functions: Vec<Function>,
     /// The most bytes that an `async` function or block keeps while it waits.
@@ -62,7 +64,9 @@ impl Program {
         let place = |name| file.symbols().find(|symbol| symbol.name() == Ok(name)).map(|symbol| symbol.address());
         // Both are from the linker script of cortex-m-rt.
         let free = place("__sheap").zip(place("_stack_start")).map(|(start, end)| start..end);
-        Ok(Self { flash: flash(&file), free, functions, largest_future, handlers })
+        // These from `firmware/memory.x`.
+        let arena = place("_arena_start").zip(place("_arena_end")).map(|(start, end)| start..end);
+        Ok(Self { flash: flash(&file), free, arena, functions, largest_future, handlers })
     }
 }
 

@@ -3,13 +3,17 @@
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
     area::Spot,
+    arrows::AtHome,
+    beside::{Beside, Goes},
+    condition::Condition,
     favorites::Favorites,
     guests::Guest,
     options::{Groups, NoOptions},
+    sdcard::SdCard,
     settings::Settings,
     shown::Shown,
     work::{Place, Told, Work},
@@ -19,10 +23,16 @@ use crate::{
 pub struct Device<'a> {
     pub settings: &'a mut Settings,
     pub favorites: &'a mut Favorites,
+    pub home: &'a mut AtHome,
+    pub condition: Option<&'a Condition>,
+    pub card: Option<SdCard>,
     pub now: u32,
     /// What the shell is to do once this touch is over.
     pub(crate) wish: &'a mut Option<Wish>,
     pub(crate) lets: &'a mut Option<bool>,
+    /// What somebody turns on or off that lasts.
+    pub(crate) turns: &'a mut Option<(Beside, bool)>,
+    pub(crate) goes: Goes,
 }
 
 impl Device<'_> {
@@ -91,6 +101,48 @@ pub trait App {
         Change::Stay
     }
 
+    /// A work that nobody wants any more is over, after it was done this often. See
+    /// [`Area::stopped`](crate::Area::stopped).
+    fn stopped(&mut self, _: &Self::Work, _done: u32, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    /// What an open area wants beside its screen, and whose it is. The one that is on comes first.
+    fn beside(&self, _: Beside) -> Option<(Self::Work, Place)> {
+        None
+    }
+
+    /// What this does while it is on, with the settings as they are now. There is none when no area has it.
+    fn lasting(&self, _: Beside) -> Option<Self::Work> {
+        None
+    }
+
+    /// [`App::begins`], for one beside.
+    fn begins_beside(&mut self, _: &Self::Work, _: Place) {}
+
+    /// [`App::heard`], for one beside. Without a place it is for whichever open area has that kind of work.
+    fn heard_beside(&mut self, _: &Self::Work, _: Option<Place>, _: Told<Self::Found>, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    /// The card went in or out, or something else is known about it.
+    fn sd_card(&mut self, _: SdCard, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    /// So many bytes more are needed for what the work that goes on saves. It fails after this.
+    fn lacks(&mut self, _bytes: u64) {}
+
+    /// The work for an operation that has no screen, or none when it has one: see [`App::ask`].
+    fn does(&mut self, _: &Request<'_>, _: &mut Device<'_>) -> Option<Result<Self::Work, ProblemCode>> {
+        None
+    }
+
+    /// What such a work gave, for the program.
+    fn gave<'a>(&self, _: &'a Self::Found) -> JobFound<'a> {
+        JobFound::Unknown
+    }
+
     /// Does what a program asks for by the name of the operation, on the screen that shows it. That screen wants the work
     /// for it as soon as it is there. What does nothing yet, or not with this, is a problem, and then nothing changes.
     fn ask(&mut self, _: &Request<'_>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
@@ -131,6 +183,11 @@ pub trait App {
     fn found(&self) -> JobFound<'_> {
         JobFound::Unknown
     }
+
+    /// Answers an operation that only reads what an area that is open knows. It says whether there was anything to say.
+    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Reply<'_>)) -> bool {
+        false
+    }
 }
 
 /// What the shell needs to know about a screen.
@@ -139,18 +196,22 @@ pub struct Nature {
     pub says: Says,
     /// When it goes on by itself, if it does. Work that goes on when something happens has none.
     pub end: Option<End>,
-    /// It is work that will be over, however long it takes, so the light of the display stays on for who waits for it.
-    /// To listen, or to use a badge, has no end.
+    /// The person looks at it without a key: work that will be over, however long it takes, or the clock on a table. So
+    /// the light of the display stays on. To listen, or to use a badge, has no end.
     pub is_awaited: bool,
     /// What OK, Left and Right do right now is for the person alone, because it would let a program do more than they let
     /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
     /// go to another row. A question of [`Says::Asking`] is that anyway.
     pub is_only_for_person: bool,
+    /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
+    /// by itself. Unlike work that is awaited, it keeps no light on.
+    pub stays_open: bool,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self = Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false };
+    pub const STILL: Self =
+        Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false, stays_open: false };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {
