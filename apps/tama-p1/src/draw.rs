@@ -5,7 +5,7 @@
 use oxiflipper_design::{Area, Canvas, Ink, Key};
 
 use crate::{
-    art::{ICON, SIZE},
+    art::{BUTTONS, ICON, SIZE},
     toy::{Buttons, COLUMNS, ICONS, Picture, ROWS},
 };
 
@@ -84,7 +84,7 @@ impl Layout {
 impl Place {
     const fn of(layout: Layout, is_portrait: bool) -> Self {
         let (top, x, y, dot) = match layout {
-            _ if is_portrait => (Top::Up, 0, 48, 2),
+            _ if is_portrait => (Top::Up, 0, 30, 2),
             Layout::Small => (Top::Up, 32, 16, 2),
             Layout::Big => (Top::Up, 16, 8, 3),
             Layout::Full => (Top::Up, 0, 0, 4),
@@ -101,7 +101,7 @@ const fn icon_at(layout: Layout, is_portrait: bool, icon: usize) -> (i32, i32) {
     // Over or under the picture, or on its left or right.
     let (over, beside) = (if is_lower { 50 } else { 0 }, 1 + 16 * along);
     match layout {
-        _ if is_portrait => (beside, if is_lower { 86 } else { 28 }),
+        _ if is_portrait => (beside, if is_lower { 68 } else { 10 }),
         Layout::Small => (32 + beside, over),
         // Over and under it there is no room for them.
         Layout::Big => (if is_lower { 113 } else { 1 }, beside),
@@ -111,8 +111,12 @@ const fn icon_at(layout: Layout, is_portrait: bool, icon: usize) -> (i32, i32) {
     }
 }
 
-pub fn draw(picture: &Picture, layout: Layout, canvas: &mut Canvas<'_>) {
+/// `down` are the keys of the toy that are down.
+pub fn draw(picture: &Picture, layout: Layout, down: Buttons, canvas: &mut Canvas<'_>) {
     let is_portrait = canvas.is_portrait();
+    if is_portrait {
+        draw_buttons(down, canvas);
+    }
     let Place { top, x, y, dot } = Place::of(layout, is_portrait);
     for row in 0..ROWS {
         for column in (0..COLUMNS).filter(|column| picture.is_dark(*column, row)) {
@@ -134,6 +138,28 @@ pub fn draw(picture: &Picture, layout: Layout, canvas: &mut Canvas<'_>) {
         for (column, row) in drawing.dots() {
             let (across, down) = turned(top, column, row, [SIZE, SIZE]);
             canvas.dot(x + across, y + down, Ink::Dark);
+        }
+    }
+}
+
+/// Upright there is room for the keys of the toy too, and they say which key of the device each one is.
+fn draw_buttons(down: Buttons, canvas: &mut Canvas<'_>) {
+    const TOP: i32 = 100;
+    let step = canvas.width() / 3;
+    for ((drawing, button), at) in BUTTONS.iter().zip([Buttons::A, Buttons::B, Buttons::C]).zip(0..) {
+        let x = canvas.width() / 2 + (at - 1) * step - drawing.width() / 2;
+        canvas.draw(drawing, x, TOP);
+        if !down.has(button) {
+            continue;
+        }
+        // What is inside of the ring, which is as wide in each row as the ring lets it be.
+        for y in 1..drawing.height() - 1 {
+            let is_dark = |x: &i32| drawing.is_dark(*x, y);
+            let (Some(left), Some(right)) = ((0..drawing.width()).find(is_dark), (0..drawing.width()).rfind(is_dark))
+            else {
+                continue;
+            };
+            canvas.fill(Area::new(x + left + 1, TOP + y, right - left - 1, 1), Ink::Flip);
         }
     }
 }

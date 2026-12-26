@@ -236,12 +236,13 @@ impl Tamagotchi {
         }
         let is_called = self.voice.give(with.sound) == Said::Unheard
             && self.called.is_none_or(|called| with.now.wrapping_sub(called) >= CALLS);
-        if self.tapped.is_some_and(|(_, since)| with.now.wrapping_sub(since) >= TAP) {
+        let is_tapped = self.tapped.is_some_and(|(_, since)| with.now.wrapping_sub(since) >= TAP);
+        if is_tapped {
             self.tapped = None;
-            self.press();
+            self.toy.press(self.buttons());
         }
         let picture = self.toy.picture();
-        let is_new = core::mem::replace(&mut self.shown, picture) != picture;
+        let is_new = core::mem::replace(&mut self.shown, picture) != picture || is_tapped;
         let had_trouble = matches!(self.saved, Saved::Not(_));
         if with.now.wrapping_sub(self.tried) >= SAVES {
             self.save(with);
@@ -259,14 +260,13 @@ impl Tamagotchi {
         }
     }
 
-    /// Gives the toy all of the keys that are down.
-    fn press(&mut self) {
+    /// All of the keys of the toy that are down.
+    fn buttons(&self) -> Buttons {
         let is_down =
             |key: Key| self.down >> key as usize & 1 != 0 || self.tapped.is_some_and(|(tapped, _)| tapped == key);
         let layout = self.layout();
         let buttons = Key::ALL.into_iter().filter(|key| is_down(*key)).map(|key| layout.buttons(key));
-        let buttons = buttons.fold(Buttons::NONE, Buttons::and);
-        self.toy.press(buttons);
+        buttons.fold(Buttons::NONE, Buttons::and)
     }
 
     /// The one that is seen. Held upright the device has one of its own, with the keys of the usual ones.
@@ -284,8 +284,9 @@ impl Tamagotchi {
             Touch::Release(key) => self.down &= !(1 << key as usize),
             Touch::Repeat(_) | Touch::Hold(_) => return change,
         }
-        self.press();
-        change
+        self.toy.press(self.buttons());
+        // Upright its keys are on the screen too.
+        if matches!(change, Change::Stay) { Change::Progress } else { change }
     }
 
     /// The rows of the list.
@@ -402,7 +403,7 @@ impl Tamagotchi {
         for (_, name) in words.icons.iter().enumerate().filter(|(icon, _)| self.shown.is_lit(*icon)) {
             title = Line::from_format(format_args!("{}, {name}", title.as_str()));
         }
-        let picture = |canvas: &mut Canvas<'_>| draw::draw(&self.shown, self.layout, canvas);
+        let picture = |canvas: &mut Canvas<'_>| draw::draw(&self.shown, self.layout, self.buttons(), canvas);
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
     }
 }
@@ -498,7 +499,7 @@ impl App for Tamagotchi {
                 let change = self.live(with);
                 if matches!(self.screen, Screen::Covered) {
                     (self.screen, self.tapped) = (Screen::Pet, Some((key, with.now)));
-                    self.press();
+                    self.toy.press(self.buttons());
                     return Change::Moved;
                 }
                 change

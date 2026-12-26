@@ -12,8 +12,6 @@ use oxiflipper_arcade::Went;
 pub const PLACE: i32 = 10;
 pub const LENGTH: i32 = 20;
 pub const TALL: i32 = 22;
-/// How long and how high a cactus is.
-pub const CACTUS: i32 = 10;
 
 /// Heights are in twentieths of a dot, so a speed in dots per second is what a step adds.
 const DOT: i32 = 20;

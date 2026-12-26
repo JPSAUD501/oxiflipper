@@ -9,12 +9,12 @@ mod art;
 mod game;
 
 use oxiflipper_arcade::{Arcade, Best, Game, Went, number};
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, LINE, Line, Weight, numerals_width};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, Line, Weight, numerals_width};
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{About, Both, Card, Group, Language, License, Origin, Random, Scene, Step};
 
-use art::{LARGE, Look, SMALL};
-use game::{CACTUS, PLACE, Run, TALL};
+use art::{CACTUS, JUMPS, RUNS};
+use game::{PLACE, Run, TALL};
 
 pub type App = Arcade<Run>;
 
@@ -22,7 +22,9 @@ const BEST_WORD: Both<&'static str> = Both { english: "Best", portuguese: "Recor
 
 /// Steps for each leg.
 const LEG: u32 = 4;
-/// What lies on the ground, from the left and down, in dots. It comes again after the width of the display.
+/// How much of the road is in sight.
+const ROAD: i32 = 128;
+/// What lies on the ground, from the left and down, in dots. It comes again after as much road.
 const STONES: [(i32, i32, i32); 9] =
     [(3, 3, 2), (17, 5, 3), (31, 2, 1), (44, 4, 2), (58, 6, 1), (71, 3, 3), (86, 5, 1), (101, 2, 2), (115, 5, 3)];
 
@@ -61,7 +63,7 @@ impl Game for Run {
     }
 
     fn picture(&self) -> &'static Drawing<'static> {
-        &LARGE.runs[0]
+        &RUNS[0]
     }
 
     fn score(&self) -> u32 {
@@ -79,44 +81,83 @@ impl Game for Run {
     }
 
     fn draw(&self, best: u32, language: Language, canvas: &mut Canvas<'_>) {
-        let (score, best) = (number(self.passed), best.max(self.passed));
-        let word = BEST_WORD.of(language);
+        let (score, width) = (number(self.passed), canvas.width());
+        let best = Line::from_format(format_args!("{} {}", BEST_WORD.of(language), best.max(self.passed)));
         if canvas.is_portrait() {
-            let middle = canvas.width() / 2;
-            canvas.write_numerals(score.as_str(), middle - numerals_width(score.as_str()) / 2, 10);
-            canvas.write(word, middle, 30, Align::Center, Weight::Regular);
-            canvas.write(number(best).as_str(), middle, 30 + LINE, Align::Center, Weight::Bold);
-            self.draw_run(&SMALL, 2, 96, canvas);
+            let middle = width / 2;
+            canvas.write_numerals(score.as_str(), middle - numerals_width(score.as_str()) / 2, 4);
+            canvas.write(best.as_str(), middle, 23, Align::Center, Weight::Regular);
+            self.draw_bend(canvas);
+            self.draw_road(Way::Back, UPPER, canvas);
+            self.draw_road(Way::Here, LOWER, canvas);
+            self.draw_dinosaur(LOWER, canvas);
         } else {
-            let best = Line::from_format(format_args!("{word} {best}"));
             canvas.write(best.as_str(), 2, 2, Align::Left, Weight::Regular);
-            canvas.write(score.as_str(), canvas.width() - 2, 1, Align::Right, Weight::Bold);
-            self.draw_run(&LARGE, 1, 56, canvas);
+            canvas.write(score.as_str(), width - 2, 1, Align::Right, Weight::Bold);
+            canvas.fill(Area::new(0, WIDE, width, 1), Ink::Dark);
+            self.draw_road(Way::Here, WIDE, canvas);
+            self.draw_dinosaur(WIDE, canvas);
         }
     }
 }
 
+/// Where the ground is. In portrait the display is only wide enough for half of the road, so the other half is over it:
+/// it comes down a hill, round a bend at the right edge. A person sees as far ahead as in landscape, and as large, and
+/// there is as much room for a jump.
+const WIDE: i32 = 56;
+const UPPER: i32 = 58;
+const LOWER: i32 = 119;
+
+/// Which way the road goes by.
+#[derive(Clone, Copy)]
+enum Way {
+    /// To the left, up to the dinosaur.
+    Here,
+    /// To the right, up to the bend.
+    Back,
+}
+
 impl Run {
-    /// With so many dots of the rules in one of the display, and the ground at this height.
-    fn draw_run(&self, look: &Look, scale: i32, ground: i32, canvas: &mut Canvas<'_>) {
-        let width = canvas.width();
-        canvas.fill(Area::new(0, ground, width, 1), Ink::Dark);
-        let ran = (self.ran / scale as u32 % width as u32) as i32;
-        for (x, y, length) in STONES.into_iter().filter(|(x, _, _)| *x < width) {
-            // One that leaves on the left comes in again on the right.
-            for x in [x - ran, x - ran + width] {
-                canvas.fill(Area::new(x, ground + y, length, 1), Ink::Dark);
+    /// What is on the road, with the ground at this height.
+    fn draw_road(&self, way: Way, ground: i32, canvas: &mut Canvas<'_>) {
+        // From a place on the road to the display, for something of this length.
+        let on_display = |x: i32, length: i32| match way {
+            Way::Here => x,
+            Way::Back => ROAD - x - length,
+        };
+        let ran = (self.ran % ROAD as u32) as i32;
+        for (x, y, length) in STONES {
+            // One that leaves at the near end comes in again at the far one.
+            for x in [x - ran, x - ran + ROAD] {
+                canvas.fill(Area::new(on_display(x, length), ground + y, length, 1), Ink::Dark);
             }
         }
-        let dinosaur = match self.steps / LEG % 2 {
-            _ if self.is_in_the_air() => &look.jumps,
-            0 => &look.runs[0],
-            _ => &look.runs[1],
-        };
-        canvas.draw(dinosaur, PLACE / scale, ground - (TALL + self.height()) / scale);
         if let Some(cactus) = self.cactus {
-            canvas.draw(&look.cactus, cactus / scale, ground - CACTUS / scale);
+            canvas.draw(&CACTUS, on_display(cactus, CACTUS.width()), ground - CACTUS.height());
         }
+    }
+
+    /// Both grounds, and the edge of the hill between them.
+    fn draw_bend(&self, canvas: &mut Canvas<'_>) {
+        const ROUND: i32 = 3;
+        let edge = canvas.width() - 1;
+        for ground in [UPPER, LOWER] {
+            canvas.fill(Area::new(0, ground, edge - ROUND + 1, 1), Ink::Dark);
+        }
+        for at in 1..ROUND {
+            canvas.dot(edge - ROUND + at, UPPER + at, Ink::Dark);
+            canvas.dot(edge - ROUND + at, LOWER - at, Ink::Dark);
+        }
+        canvas.fill(Area::new(edge, UPPER + ROUND, 1, LOWER - UPPER - 2 * ROUND + 1), Ink::Dark);
+    }
+
+    fn draw_dinosaur(&self, ground: i32, canvas: &mut Canvas<'_>) {
+        let dinosaur = match self.steps / LEG % 2 {
+            _ if self.is_in_the_air() => &JUMPS,
+            0 => &RUNS[0],
+            _ => &RUNS[1],
+        };
+        canvas.draw(dinosaur, PLACE, ground - TALL - self.height());
     }
 }
 
@@ -124,5 +165,5 @@ const BEST: Card = Card::In(&[("best.txt", "Filetype: Oxiflipper T-Rex Runner Be
 const OK: Step = Step::Press(Key::Ok);
 /// The jump that ends the first one is over a cactus, and so is the one that ends the second.
 const JUMP: &[Step] = &[OK, OK, Step::Wait(4_000), OK];
-const GAME: &[Step] = &[OK, OK, Step::Wait(4_000), OK, Step::Wait(3_000), OK, Step::Wait(1_000)];
+const GAME: &[Step] = &[OK, OK, Step::Wait(4_000), OK, Step::Wait(3_000), OK, Step::Wait(3_000)];
 const LOST: &[Step] = &[OK, OK, Step::Wait(4_000), OK, Step::Wait(3_000), OK, Step::Wait(60_000)];

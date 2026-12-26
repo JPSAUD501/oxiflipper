@@ -69,8 +69,10 @@ const UP: Drawing = drawing! {
     ".##."
 };
 
-/// Dots around the ones of the display, for a map that is half as large.
+/// Dots of the level for each one of the map.
 const HALF: i32 = 2;
+/// Upright what is behind the player is left out, and there is more of what comes.
+const BEFORE: i32 = PLAYER - 8;
 
 pub struct Scene<'a> {
     pub level: &'a Level,
@@ -96,7 +98,6 @@ impl Scene<'_> {
     /// The field is only as wide as the display, which is not far enough to see what comes. So all of it is over that,
     /// half as large.
     fn draw_tall(&self, canvas: &mut Canvas<'_>) {
-        const BEFORE: i32 = 12;
         let (width, height) = (canvas.width(), canvas.height());
         let percent = Line::from_format(format_args!("{}", self.run.percent(self.level)));
         let numerals = numerals_width(percent.as_str());
@@ -158,7 +159,7 @@ impl Scene<'_> {
 
     fn draw_map(&self, canvas: &mut Canvas<'_>) {
         const CELL: i32 = crate::run::CELL / HALF;
-        let scrolled = self.run.scrolled();
+        let scrolled = self.run.scrolled() + BEFORE;
         canvas.fill(Area::new(0, GROUND / HALF, canvas.width(), 1), Ink::Dark);
         for thing in self.level.between(scrolled, canvas.width() * HALF) {
             let place = |x: i32| x.div_euclid(HALF);
@@ -172,7 +173,7 @@ impl Scene<'_> {
                 kind => draw_small_spike(kind, x, y, canvas),
             }
         }
-        frame(Area::new(PLAYER / HALF, self.run.top() / HALF, CELL, CELL), canvas);
+        frame(Area::new((PLAYER - BEFORE) / HALF, self.run.top() / HALF, CELL, CELL), canvas);
     }
 }
 
