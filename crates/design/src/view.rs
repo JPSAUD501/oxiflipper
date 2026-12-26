@@ -275,7 +275,7 @@ impl<'a> View<'a> {
         }
         // The name of what everything here acts on comes before how many there are.
         let has_room = |count: &Line| {
-            Weight::Bold.width(self.title.text) + 4 + Weight::Regular.width(count.as_str()) <= room.width
+            Weight::Bold.width_or_more(self.title.text) + 4 + Weight::Regular.width(count.as_str()) <= room.width
         };
         if let Some(count) = count.filter(|count| !is_menu || has_room(count)) {
             canvas.write(count.as_str(), room.right(), room.y + 1, Align::Right, Weight::Regular);
@@ -301,7 +301,7 @@ impl<'a> View<'a> {
         };
         let most = most.min((area.height - 2 - least) / LINE).max(1);
         let weight = self.title.weight(room.width, most);
-        room.height = self.title.lines(room.width, weight).min(most) * LINE;
+        room.height = self.title.lines_up_to(most, room.width, weight) * LINE;
         let align = if portrait && self.tabs.is_some() { Align::Center } else { Align::Left };
         // The next screens may have less room for it than the row that opened them. Who read it there does not wait
         // here.
