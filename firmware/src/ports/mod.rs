@@ -10,6 +10,8 @@ pub mod clock;
 #[expect(dead_code, reason = "nobody starts it yet")]
 pub mod disk;
 pub mod files;
+pub mod keyboard;
+pub mod links;
 pub mod log;
 pub mod near;
 pub mod random;

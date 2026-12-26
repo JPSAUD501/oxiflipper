@@ -60,6 +60,7 @@ device-lint = [
     "--package=oxiflipper-tunes",
     "--package=oxiflipper-turns",
     "--package=oxiflipper-type4",
+    "--package=oxiflipper-typist",
     "--package=oxiflipper-u2f",
     "--package=oxiflipper-ultralight",
     "--package=oxiflipper-update",

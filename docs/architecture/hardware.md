@@ -61,13 +61,18 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 
 ## The second core
 
-[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) is what the rest of the firmware sees.
+[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) has what a session needs. Who wants the radio asks its one owner, [`platform/roles.rs`](../../firmware/src/platform/roles.rs).
 
 - **We take its program as it is.** Nothing here installs, updates or removes one. It has to be the light or the full stack, 1.12.0 or later, as upstream asks. With another, or with none, everything but Bluetooth works, the keys too. With the extended one nobody can ask for a key either, because it leaves too little memory for the question. Below 1.20.0 the second core does not change the clocks for us, which the deep sleep has to know.
 - **It starts over between two roles.** A role is what others see: a device for phones, a keyboard, or nobody. ST has no command that takes a service away, so upstream starts the core over too. The answers that somebody waits for on its other channel, such as a key, come first.
-- **Nothing is in the air until somebody gives it a role,** and a beacon waits for one.
+- **One owner gives the roles, one after the other,** and by its types nobody else can. It ends the role, keeps who paired, opens the pairings of the next, and only then begins it, because the second core reads them just once. The last wish counts, however many came meanwhile.
+- **Whoever takes the radio comes before the phones,** and the phones come back by themselves after it. What the person opens takes it from another without a question. What a program starts does not, and hears who has it. An update closes all of it.
+- **Nothing is in the air until somebody wants it.** A beacon goes out beside any role. When there is none, it goes out alone, and nobody can find the device or connect to it.
 - **It can stop by a mistake of its own,** and then answers nothing any more. It leaves a mark at the start of the shared memory (**Read** in AN5289), and we look for it every five seconds. There is no Bluetooth then until the device starts again. Upstream crashes on purpose.
-- **We keep all of the memory that its pairings are in,** 2,028 bytes, in `.bt.keys`. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
+- **The phones, the remote and the scripts each have their own pairings,** as in Momentum, because each is another device to a computer. They are plain bytes in the memory of the device, so Bluetooth is the same without a card. The card has them too, where Momentum has them: `.int/.bt.keys`, and `.bt_hid.keys` in `apps_data/hid_ble` and `apps_data/bad_kb`.
+- **A file on the card counts when we did not write it.** We keep the sum of what we wrote last, so a file with another sum is of another firmware. It is taken then, and until it is, it is never written over. One that cannot be read stays beside, with `.bad` at the end of its name. Nothing of this happens while the device is locked, so nobody gets in with a card of their own.
+- **To forget one device, the radio stops for a moment.** Only the second core can take it out, and only from the pairings that it runs with. So the owner opens them with nobody able to connect, and then goes on with what was there.
+- **We keep all of the memory that its pairings are in,** 2,028 bytes. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
 - **ST's installer can run in its place,** after an update that did not end, or when it was asked for its state twice (**Read** in AN5185, 2.3). We say so and stay there. Upstream leaves it by itself, which restarts the whole chip.
 - **The installer writes 52 bytes about itself** where the radio stack writes 32 (**Read** in ST's `mbox_def.h`, and seen in the emulator).
 - **When its room for paired devices is full, it forgets all of them** and keeps only the new one (**Read** in AN5270, 2.5.20). It does so by itself.
@@ -247,6 +252,18 @@ The Flipper is one thing at a time to a computer: one or two serial ports, a key
 - **A card in the reader is a program with time.** The reader is a role, and the program is the job that has the port, so the two run apart. While the program thinks, the reader asks the computer for more time once a second, a starting point, and the computer can stop it. The port takes short commands, of up to 261 bytes, because of what the rooms for more would always keep of the memory.
 - **The block needs its 48 MHz,** so there can be no deep sleep while a computer sees a role (**Read** in upstream). A role holds `sleep::stay_awake` for as long as it is there. Without a cable there is no role, not even the command line.
 - **A computer that resets the bus and then never asks what is there** gets the device anew after 2.5 s, as upstream does.
+
+## The keyboard
+
+A script and a remote type on the same keyboard, by the cable or by Bluetooth. [`oxiflipper-typist`](../../crates/typist/src/lib.rs) decides who has it and builds on a computer, and [`ports/keyboard.rs`](../../firmware/src/ports/keyboard.rs) gets the cable and the radio for it from their owners.
+
+- **There is one keyboard at a time.** A script comes first. A remote that is open meanwhile says that its way is in use, and goes on by itself after the script. Only the person's own script takes the keyboard from a remote that is in use.
+- **No key stays down.** A computer that comes, or comes back, first hears that nothing is pressed, because it may have missed that before. A job that ends lets go, however it ended, and so does a keyboard that has to leave the cable. By Bluetooth a keyboard that is taken away just leaves, and a computer lets go of the keys of one that left (**Assumed**, for all systems).
+- **A script goes on when its report is on its way.** At the cable that is when the computer took the one before it, and by Bluetooth when the second core has it. Nothing waits in a line, so a script knows where it was when the computer went away. One or two of the last reports can still be lost then, because no computer says what it read.
+- **A script never goes on by itself after somebody else had its way,** because the rest of its text would land anywhere. A remote does, half a second after the way is free.
+- **A remote that leaves the way open takes the cable** when a computer is there that no program talks to, and Bluetooth if not. While nobody is there by Bluetooth, it looks every half a second whether a computer came to the cable.
+
+**[`run.py`](../../scripts/keyboard-test/run.py) tests it** in the [emulator](emulator.md), with a computer that the script plays on both ways.
 
 ## The NFC chip
 
