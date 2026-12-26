@@ -5972,6 +5972,7 @@ pub mod oxi {
     /// Sends bytes out of a serial pin of the header, and gives what comes back on the other one. Ask for an answer in the same call, because what comes after it ended is lost.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SerialWrite<'a> {
+        /// It can be nothing when there are "steps".
         pub data: &'a [u8],
         pub port: SerialOpenPort,
         /// In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor.
@@ -5982,6 +5983,14 @@ pub mod oxi {
         pub for_ms: u32,
         /// It ends earlier once something came and then nothing for this long. 0 is never.
         pub quiet_ms: u32,
+        /// For a transceiver of RS-485: pin 4 tells it who sends.
+        pub direction: SerialWriteDirection,
+        /// Where RTS and DTR go. INVALID when the port needs one of these pins.
+        pub lines: SerialOpenLines,
+        /// What RTS and DTR do before the first byte goes out, up to 8 steps with a space between them. Each has the letters of those that are raised, R and D, or "-" for none, and for how many milliseconds, up to 10000: "R100 D50 -0" makes an ESP32 wait for a new program. They stay as the last step has them until the job is over, and then nobody drives them.
+        pub steps: &'a str,
+        /// One that is raised is low, as on any adapter. With this it is high.
+        pub is_inverted: bool,
     }
 
     impl<'a> Read<'a> for SerialWrite<'a> {
@@ -5993,9 +6002,35 @@ pub mod oxi {
                 4 => self.format = value.try_into()?,
                 5 => self.for_ms = value.uint32()?,
                 6 => self.quiet_ms = value.uint32()?,
+                7 => self.direction = value.try_into()?,
+                8 => self.lines = value.try_into()?,
+                9 => self.steps = value.text(64)?,
+                10 => self.is_inverted = value.number()? != 0,
                 _ => {}
             }
             Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum SerialWriteDirection {
+        #[default]
+        None = 0,
+        /// The pin is low while the Flipper sends.
+        SendsLow = 1,
+        SendsHigh = 2,
+    }
+
+    impl TryFrom<Value<'_>> for SerialWriteDirection {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::SendsLow,
+                2 => Self::SendsHigh,
+                _ => return Err(Broken::Value),
+            })
         }
     }
 
@@ -6007,6 +6042,8 @@ pub mod oxi {
         pub data: &'a [u8],
         /// How often something was wrong on the line. The speed or the format may be another one.
         pub broken: u32,
+        /// At least so many bytes came too fast to be read.
+        pub lost: u32,
     }
 
     impl Write for SerialWriteResult<'_> {
@@ -6014,6 +6051,7 @@ pub mod oxi {
             to.number(1, u64::from(self.written));
             to.bytes(2, self.data);
             to.number(3, u64::from(self.broken));
+            to.number(4, u64::from(self.lost));
         }
     }
 
@@ -6051,12 +6089,15 @@ pub mod oxi {
         pub data: &'a [u8],
         /// How often something was wrong on the line. The speed or the format may be another one.
         pub broken: u32,
+        /// At least so many bytes came too fast to be read.
+        pub lost: u32,
     }
 
     impl Write for SerialReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.bytes(1, self.data);
             to.number(2, u64::from(self.broken));
+            to.number(3, u64::from(self.lost));
         }
     }
 
@@ -6279,6 +6320,7 @@ pub mod oxi {
         pub connected_for_s: u32,
         /// Why the last one before is not here any more.
         pub last_end: ModulesLookResultEnd,
+        pub last_fault: PinsPowerResultFault,
     }
 
     impl Write for ModulesLookResult {
@@ -6288,6 +6330,7 @@ pub mod oxi {
             to.number(3, u64::from(self.speed));
             to.number(4, u64::from(self.connected_for_s));
             to.number(5, self.last_end as u64);
+            to.number(6, self.last_fault as u64);
         }
     }
 
@@ -6323,6 +6366,8 @@ pub mod oxi {
         Garbled = 2,
         /// The person or a tool took its pins.
         LetGo = 3,
+        /// It asked for 5 V, and they did not come. "last_fault" says why.
+        NoPower = 4,
     }
 
     impl TryFrom<Value<'_>> for ModulesLookResultEnd {
@@ -6334,6 +6379,7 @@ pub mod oxi {
                 1 => Self::Quiet,
                 2 => Self::Garbled,
                 3 => Self::LetGo,
+                4 => Self::NoPower,
                 _ => return Err(Broken::Value),
             })
         }
@@ -8372,6 +8418,8 @@ pub mod oxi {
         pub retry: ProblemRetry,
         /// The job that is in the way.
         pub job: u32,
+        /// For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that the person agrees.
+        pub again_after_ms: u32,
         /// How many kilobytes more it takes, when there is no room and the device knows.
         pub missing_kb: u32,
     }
@@ -8381,6 +8429,7 @@ pub mod oxi {
             to.number(1, self.code as u64);
             to.number(2, self.retry as u64);
             to.number(3, u64::from(self.job));
+            to.number(4, u64::from(self.again_after_ms));
             to.number(5, u64::from(self.missing_kb));
         }
     }
@@ -8414,11 +8463,11 @@ pub mod oxi {
         Full = 11,
         /// A program asked the job to stop.
         Stopped = 12,
-        /// The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.
+        /// The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses.
         StoppedByPerson = 13,
         /// It took longer than it may.
         TooLong = 14,
-        /// The connection ended while it was sending.
+        /// The connection of its program ended while it was sending.
         LinkLost = 15,
         /// It is not allowed where the device is.
         Region = 16,
@@ -8426,6 +8475,10 @@ pub mod oxi {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped.
+        OtherStopped = 19,
+        /// This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
+        OtherNotPaired = 20,
         /// Too many screens are open on the device, one over the other. Go back first, and then ask again.
         TooManyOpen = 21,
         /// There is a card, and the device cannot read it. The person has to take it out or format it.
@@ -8466,6 +8519,8 @@ pub mod oxi {
                 16 => Self::Region,
                 17 => Self::Failed,
                 18 => Self::Exists,
+                19 => Self::OtherStopped,
+                20 => Self::OtherNotPaired,
                 21 => Self::TooManyOpen,
                 22 => Self::CardUnreadable,
                 23 => Self::FolderFull,
@@ -8627,8 +8682,6 @@ pub mod oxi {
         pub is_locked: bool,
         /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
         pub job: u32,
-        /// The person stopped this program with Back. It can only read until they let it go on, on the device.
-        pub is_stopped: bool,
         pub battery_percent: u32,
     }
 
@@ -8641,7 +8694,6 @@ pub mod oxi {
             to.number(6, u64::from(self.has_card));
             to.number(7, u64::from(self.is_locked));
             to.number(8, u64::from(self.job));
-            to.number(9, u64::from(self.is_stopped));
             to.number(204, u64::from(self.battery_percent));
         }
     }
@@ -8750,6 +8802,7 @@ pub mod oxi {
         Job(Job<'a>),
         Lock(EventLockChanged),
         Card(EventCardChanged),
+        Stopped(EventStopped),
         App(EventAppChanged<'a>),
         Notice(EventNoticeChanged<'a>),
         Battery(EventBatteryChanged),
@@ -8765,6 +8818,7 @@ pub mod oxi {
                 Self::Job(message) => (5, message),
                 Self::Lock(message) => (6, message),
                 Self::Card(message) => (7, message),
+                Self::Stopped(message) => (8, message),
                 Self::App(message) => (340, message),
                 Self::Notice(message) => (341, message),
                 Self::Battery(message) => (342, message),
@@ -9176,6 +9230,18 @@ pub mod oxi {
         }
     }
 
+    /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct EventStopped {
+        pub again_after_ms: u32,
+    }
+
+    impl Write for EventStopped {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.again_after_ms));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HistoryReadResultEntry<'a> {
         pub number: u32,
@@ -9187,7 +9253,7 @@ pub mod oxi {
         pub target: &'a str,
         /// How often it was done in a row.
         pub times: u32,
-        /// NONE when it worked.
+        /// NONE when it worked. What it says is about the program in `by`.
         pub problem: ProblemCode,
     }
 
@@ -9973,7 +10039,7 @@ pub mod oxi {
     }
 
     /// The most bytes that a [`Message`] takes.
-    pub const LARGEST_MESSAGE: usize = 1048;
+    pub const LARGEST_MESSAGE: usize = 1054;
 
     /// The most bytes that a [`JobFound`] takes.
     pub const LARGEST_FOUND: usize = 915;

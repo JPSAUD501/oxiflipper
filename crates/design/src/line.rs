@@ -112,6 +112,13 @@ impl<const BYTES: usize> Text<BYTES> {
         self.length -= end - start;
     }
 
+    /// Empties it, and leaves nothing of it in the memory.
+    pub fn wipe(&mut self) {
+        (self.bytes, self.length) = ([0; BYTES], 0);
+        // Nobody reads the bytes any more, and the compiler may not say that so there was no need to write them.
+        core::hint::black_box(&mut self.bytes);
+    }
+
     /// Where the character at this place starts, or the end.
     fn byte_of(&self, at: usize) -> usize {
         self.as_str().char_indices().nth(at).map_or(self.length, |(byte, _)| byte)
@@ -129,6 +136,10 @@ impl<const BYTES: usize> Text<BYTES> {
     pub fn as_str(&self) -> &str {
         // Only whole characters go in, so this is always a text.
         str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()
+    }
+
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
     }
 
     /// Puts another character of one byte in the place of one. Used for digits.

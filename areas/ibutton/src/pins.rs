@@ -11,6 +11,7 @@ use core::pin::pin;
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::task::Poll;
 
+use oxiflipper_edges::Key as _;
 use oxiflipper_ibutton::{
     Copied, Copying, Dallas, Decoder, Exchange, Found as Heard, Host, Image, Job, Key, Reading, Rom, Search, Served,
     Slave, Slot, Speed, Writing, Written,
@@ -63,6 +64,21 @@ async fn talk<C: Contact, J: Job>(contact: &mut C, host: &mut Host<J>, mut each:
         }
     }
     true
+}
+
+/// Says that pin 1 has no 5 V, once for each time that it is so.
+#[derive(Default)]
+struct Feed {
+    is_missing: bool,
+}
+
+impl Feed {
+    fn look(&mut self, contact: &impl Contact, tell: Tell<'_>) {
+        let is_missing = contact.fault().is_some();
+        if core::mem::replace(&mut self.is_missing, is_missing) != is_missing {
+            tell(Told::Found(Found::Unfed(is_missing)));
+        }
+    }
 }
 
 /// The keys that a search found, in its order.
@@ -223,10 +239,11 @@ pub(crate) async fn read<C: Contact>(
 type Read = (Option<Rom>, Key, Keys);
 
 async fn read_any<C: Contact>(contact: &mut C, clock: &dyn Clock, shelf: &mut Shelf, tell: Tell<'_>) -> Read {
-    let (mut watch, mut trouble) = (Watch::NEW, Trouble::default());
+    let (mut watch, mut trouble, mut feed) = (Watch::NEW, Trouble::default(), Feed::default());
     let mut host = Host::new(Reading::new(&mut shelf.memory));
     loop {
         reading(contact, &mut host, &mut watch, tell).await;
+        feed.look(contact, tell);
         let heard = *host.outcome().unwrap_or(&Heard::Nothing);
         if let Some((rom, key)) = trouble.judge(heard, host.job().read()) {
             let keys = if host.job().is_crowded() { Keys::find(contact).await } else { Keys::NONE };
@@ -251,9 +268,10 @@ async fn read_one<C: Contact>(
     which: Which,
     tell: Tell<'_>,
 ) -> Read {
-    let mut watch = Watch::NEW;
+    let (mut watch, mut feed) = (Watch::NEW, Feed::default());
     loop {
         let keys = Keys::find(contact).await;
+        feed.look(contact, tell);
         let wanted = match which {
             Which::This(rom) => keys.has(rom).then_some(rom),
             Which::After(rom) => {
@@ -327,8 +345,10 @@ pub(crate) async fn look<C: Contact>(contact: &mut C, clock: &dyn Clock, tell: T
     let mut told = None;
     let mut wrong = None;
     let mut last = clock.now();
+    let mut feed = Feed::default();
     loop {
         let now = number(contact).await;
+        feed.look(contact, tell);
         // Two keys at once say something that neither of them has, and always the same.
         let is_sure = match now {
             Some(rom) if rom.is_right() => true,
@@ -352,9 +372,10 @@ pub(crate) async fn look<C: Contact>(contact: &mut C, clock: &dyn Clock, tell: T
 pub(crate) async fn search<C: Contact>(contact: &mut C, clock: &dyn Clock, seconds: Option<u32>, tell: Tell<'_>) {
     let end = seconds.map(|seconds| clock.now() + u64::from(seconds) * 1_000);
     let (mut there, mut before) = (Keys::NONE, Keys::NONE);
-    let mut is_first = true;
+    let (mut is_first, mut feed) = (true, Feed::default());
     loop {
         let now = Keys::find(contact).await;
+        feed.look(contact, tell);
         for rom in now.all() {
             if !there.has(*rom) && (rom.is_right() || before.has(*rom)) {
                 there.add(*rom);
@@ -490,7 +511,9 @@ fn over(end: End, tell: Tell<'_>) -> Done {
 impl<C: Contact> Bench<'_, C> {
     /// The key to write to, when it is the one that was meant.
     async fn target(&mut self, wanted: Option<Rom>, stop: &Stop, tell: Tell<'_>) -> Done<Result<Rom, End>> {
-        let Some(had) = stop.race(|| comes(self.contact, self.clock)).await? else { return Ok(Err(End::NoKey)) };
+        let had = stop.race(|| comes(self.contact, self.clock)).await?;
+        Feed::default().look(self.contact, tell);
+        let Some(had) = had else { return Ok(Err(End::NoKey)) };
         // With a second one there, both would be written.
         let is_alone = stop.race(|| Keys::find(self.contact)).await?.count < 2;
         if !is_alone || wanted.is_some_and(|wanted| wanted != had) {

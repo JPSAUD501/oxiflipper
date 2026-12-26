@@ -189,8 +189,8 @@ impl<'r> Stage<'r> {
     fn at_home(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         let worker = tasks.add(work(room));
         let mut device = Device::new(System::default(), Turn::Landscape, Language::English);

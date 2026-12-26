@@ -21,13 +21,18 @@ pub trait Radio {
     /// What hears the pulses on the frequency that it was tuned to, and what says meanwhile how loud it is there.
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
 
+    /// Whether a radio outside answers now, also one that was plugged in after the job began. The module has power for as
+    /// long as the job has the radio. It ends what the radio outside was doing.
+    fn has_module(&mut self) -> bool;
+
     /// What sends pulses on that frequency. Its carrier is the frequency, for the whole of each wave.
     fn emitter(&mut self) -> &mut dyn Emitter;
 }
 
 pub trait Meter {
-    /// In tenths of a dBm. It only means something while the radio listens.
-    fn strength(&mut self) -> i16;
+    /// In tenths of a dBm. It only means something while the radio listens, and there is none once the module outside
+    /// does not answer any more.
+    fn strength(&mut self) -> Option<i16>;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -43,7 +48,8 @@ pub struct Tuning<'a> {
 /// Which radio to use.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Antenna {
-    /// The one outside when it answers, and the one inside when not.
+    /// The one outside when it answers, and the one inside when not. One that did not answer is asked again only after a
+    /// while, so a module that was just plugged in may miss one [`Radio::tune`].
     Automatic,
     Inside,
     /// Never the one inside in its place.
@@ -97,8 +103,8 @@ pub struct Band {
     /// In hertz, as the next one.
     pub from: u32,
     pub to: u32,
-    /// In dBm.
-    pub power: u8,
+    /// In dBm. Some countries allow less than 0 in a band.
+    pub power: i8,
     /// How much of the time, in percent.
     pub duty: u8,
 }

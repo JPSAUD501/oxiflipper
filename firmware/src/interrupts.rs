@@ -16,7 +16,7 @@ use embassy_stm32::{
 };
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 
-use crate::turns::close;
+use crate::{header::edges::Told, turns::close};
 
 bind_interrupts!(pub struct Interrupts {
     DMA1_CHANNEL3 => dma::InterruptHandler<peripherals::DMA1_CH3>;
@@ -34,11 +34,13 @@ bind_interrupts!(pub struct Interrupts {
     TIM1_CC => Direct<TIM1_CC>;
     TIM2 => Direct<TIM2>;
 
-    EXTI2 => Direct<EXTI2>;
+    EXTI0 => Told;
+    EXTI1 => Told;
+    EXTI2 => Direct<EXTI2>, Told;
     EXTI3 => exti::InterruptHandler<peripherals::EXTI3>;
-    EXTI4 => exti::InterruptHandler<peripherals::EXTI4>;
-    EXTI9_5 => exti::InterruptHandler<peripherals::EXTI6>, exti::InterruptHandler<peripherals::EXTI7>;
-    EXTI15_10 => Direct<EXTI15_10>, exti::InterruptHandler<peripherals::EXTI10>,
+    EXTI4 => Told;
+    EXTI9_5 => exti::InterruptHandler<peripherals::EXTI6>, Told;
+    EXTI15_10 => Direct<EXTI15_10>, Told, exti::InterruptHandler<peripherals::EXTI10>,
         exti::InterruptHandler<peripherals::EXTI11>, exti::InterruptHandler<peripherals::EXTI12>,
         exti::InterruptHandler<peripherals::EXTI13>;
 });
@@ -107,7 +109,7 @@ impl<I: Lent> Direct<I> {
 
     /// Set the part up first, and then what came before is forgotten. The code looks at the flag that it runs for, because
     /// this interrupt can have others, and clears it, or it never stops running.
-    #[expect(dead_code, reason = "no radio has a driver yet")]
+    #[allow(dead_code, reason = "no radio has a driver yet")]
     pub fn run(&mut self, code: fn()) -> Running<'_, I> {
         I::code().lock(|slot| *slot = Some(code));
         // A key that was just pressed stays, because its line still asks.

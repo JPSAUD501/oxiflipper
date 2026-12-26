@@ -477,7 +477,10 @@ impl Play {
                     _ => vec![0],
                 });
                 let node = if nodes.is_empty() { 0 } else { self.random.one(&nodes) };
-                self.shell.choose(look.revision(), node)
+                let done = self.shell.choose(look.revision(), node);
+                // It may have gone through a part of the list by then.
+                self.is_asked |= matches!(done, Err(ProblemCode::NotFound | ProblemCode::Invalid));
+                done
             }
             6 => {
                 let asked = self.shell.ask(self.jobs + 1, &Request::TagRead(TagRead::default()), None);

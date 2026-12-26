@@ -225,6 +225,8 @@ pub const NAMES: usize = 5;
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the rest in")]
 pub enum Found {
     Seen(Seen),
+    /// Pin 1 has no 5 V, or has them again. Most keys need none, and one that does looks like no key at all.
+    Unfed(bool),
     /// All that can be read of it was read. It is this one of so many.
     Key {
         key: Key,

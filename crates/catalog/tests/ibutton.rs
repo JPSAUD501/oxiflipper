@@ -13,8 +13,9 @@ use std::task::Poll;
 use oxiflipper_area_ibutton::{self as ibutton, Bench, Shelf};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key as Button, Turn};
+use oxiflipper_edges::Key as _;
 use oxiflipper_ibutton::{Cyfral, Dallas, Decoder, Exchange, Host, Job, Key, Rom, Slave, Speed};
-use oxiflipper_ports::{Answering, Contact, Desk, Ear, Files, Late, Permit, Slot, Stop, contact::Pull, serve};
+use oxiflipper_ports::{Answering, Contact, Desk, Ear, Fault, Files, Late, Permit, Slot, Stop, contact::Pull, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{
     IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd,
@@ -120,6 +121,8 @@ struct Pins {
     read: Vec<Rom>,
     /// What went out by itself.
     said: Vec<Pulse>,
+    /// Why there are no 5 V.
+    fault: Option<Fault>,
 }
 
 struct Wire<'r> {
@@ -164,6 +167,10 @@ impl Contact for Wire<'_> {
 
     fn ear(&mut self) -> &mut dyn Ear {
         &mut self.ear
+    }
+
+    fn fault(&self) -> Option<Fault> {
+        self.pins.borrow().fault
     }
 }
 
@@ -267,8 +274,8 @@ impl<'r> Port<'r> {
     fn new(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("a card") });
         tasks.settle();

@@ -102,6 +102,8 @@
               "REGION",
               "FAILED",
               "EXISTS",
+              "OTHER_STOPPED",
+              "OTHER_NOT_PAIRED",
               "TOO_MANY_OPEN",
               "CARD_UNREADABLE",
               "FOLDER_FULL",
@@ -110,7 +112,7 @@
               "DAMAGED",
               "PROTECTED"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading."
           },
           "retry": {
             "type": "string",
@@ -127,6 +129,12 @@
             "maximum": 4294967295,
             "description": "The job that is in the way."
           },
+          "again_after_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that the person agrees."
+          },
           "missing_kb": {
             "type": "integer",
             "minimum": 0,
@@ -138,6 +146,7 @@
           "code",
           "retry",
           "job",
+          "again_after_ms",
           "missing_kb"
         ],
         "description": "Why it stopped or failed."
@@ -1777,9 +1786,20 @@
                   "NONE",
                   "QUIET",
                   "GARBLED",
-                  "LET_GO"
+                  "LET_GO",
+                  "NO_POWER"
                 ],
-                "description": "Why the last one before is not here any more. NONE: None was here since the Flipper started. QUIET: It said nothing for too long, as when somebody pulls it out. GARBLED: What it said made no sense. LET_GO: The person or a tool took its pins."
+                "description": "Why the last one before is not here any more. NONE: None was here since the Flipper started. QUIET: It said nothing for too long, as when somebody pulls it out. GARBLED: What it said made no sense. LET_GO: The person or a tool took its pins. NO_POWER: It asked for 5 V, and they did not come. \"last_fault\" says why."
+              },
+              "last_fault": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "TOO_MUCH_CURRENT",
+                  "BATTERY_LOW",
+                  "CHARGING"
+                ],
+                "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
               }
             },
             "required": [
@@ -1787,7 +1807,8 @@
               "listens",
               "speed",
               "connected_for_s",
-              "last_end"
+              "last_end",
+              "last_fault"
             ]
           },
           "serial_write": {
@@ -1810,12 +1831,19 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "How often something was wrong on the line. The speed or the format may be another one."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "At least so many bytes came too fast to be read."
               }
             },
             "required": [
               "written",
               "data",
-              "broken"
+              "broken",
+              "lost"
             ]
           },
           "serial_read": {
@@ -1832,11 +1860,18 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "How often something was wrong on the line. The speed or the format may be another one."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "At least so many bytes came too fast to be read."
               }
             },
             "required": [
               "data",
-              "broken"
+              "broken",
+              "lost"
             ]
           },
           "battery_read": {

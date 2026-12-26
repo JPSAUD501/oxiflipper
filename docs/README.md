@@ -6,9 +6,11 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [Architecture](architecture/overview.md): the crates, the boundary between them, and the decisions behind it.
 - [Areas](architecture/areas.md): how to add a thing that a person uses the device for, with its screens.
 - [Hardware](architecture/hardware.md): pins, buses, memory, traps and recovery.
+- [Pulses in and out](architecture/signals.md): what a job can count on when it hears and sends, what that rests on, and the first test on a device.
 - [Jobs](architecture/jobs.md): how what takes time is started, stopped and given the hardware, and what it costs in RAM.
 - [Modules](architecture/modules.md): the parts of our own code that are loaded from the card, and what may cross to them.
 - [Asset packs](architecture/packs.md): the files that change how the device looks, which animation plays, and what a pack replaces.
+- [Sandbox](architecture/sandbox.md): how an app that nobody trusts is kept in, what it can ask for, and what its package has.
 - [Emulator](architecture/emulator.md): running the firmware without a device, and what that proves.
 - [Agents](architecture/agents.md): how agents, phones and computers talk to the device, and what they may do.
 - [External apps](architecture/apps.md): how one is built, tested and licensed, and how to begin another.

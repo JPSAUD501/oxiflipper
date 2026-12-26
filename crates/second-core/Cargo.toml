@@ -1,0 +1,24 @@
+[package]
+name = "oxiflipper-second-core"
+description = "What is said to the core that runs ST's Bluetooth, and what it says"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-parts.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-storage.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-pretend.workspace = true
+
+[lints]
+workspace = true

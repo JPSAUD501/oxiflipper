@@ -1,17 +1,37 @@
 /* The flash has 1 MB, but the radio stack that comes on the Flipper starts at 0x080D7000. A firmware that would run into
-   it fails to link. The length leaves 32 KB for the part that starts it, which `cargo bundle` puts before it: then
-   build.rs moves the start by as much. See docs/architecture/hardware.md.
+   what comes before that fails to link. The first 32 KB are of the part that starts it, which `cargo bundle` puts before
+   it: then build.rs moves the start by as much. The last eleven pages are THEME, with the letters and icons that the person
+   chose, and STORE, with what has to outlive a restart and an update. They are where they are for good: a firmware that
+   had them elsewhere would not find what the one before it kept. See docs/architecture/update.md.
 
    The 192 KB of RAM are in two parts. What is always there gets the first, with the stack at its end. ARENA is for what
-   comes and goes. Three regions of the memory protection can cover it to the byte: see docs/architecture/modules.md. */
+   comes and goes. Three regions of the memory protection can cover it to the byte: see docs/architecture/modules.md. Its
+   end is also the stack of crash.rs, when nothing else goes on any more. */
 MEMORY
 {
-  FLASH : ORIGIN = 0x08000000, LENGTH = 828K
-  RAM   : ORIGIN = 0x20000000, LENGTH = 52K
-  ARENA : ORIGIN = 0x2000D000, LENGTH = 140K
+  FLASH : ORIGIN = 0x08000000, LENGTH = 784K
+  THEME : ORIGIN = 0x080CC000, LENGTH = 20K
+  STORE : ORIGIN = 0x080D1000, LENGTH = 24K
+  RAM   : ORIGIN = 0x20000000, LENGTH = 56K
+  ARENA : ORIGIN = 0x2000E000, LENGTH = 136K
+  /* What both cores see. The second one looks for its first word, and keeps what comes after this, how much depends on
+     the radio stack. second_core.rs checks that before it touches it. */
+  SHARED : ORIGIN = 0x20030000, LENGTH = 10K
 }
 
+SECTIONS
+{
+  .shared (NOLOAD) : ALIGN(4) { *(.shared) } > SHARED
+}
+INSERT BEFORE .vector_table;
+
+_theme_start = ORIGIN(THEME);
+_theme_end = ORIGIN(THEME) + LENGTH(THEME);
+_store_start = ORIGIN(STORE);
+_store_end = ORIGIN(STORE) + LENGTH(STORE);
 _arena_start = ORIGIN(ARENA);
 _arena_end = ORIGIN(ARENA) + LENGTH(ARENA);
 
-ASSERT(ORIGIN(RAM) + LENGTH(RAM) == ORIGIN(ARENA), "what is always there ends where the arena starts");
+ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) <= _theme_start, "the firmware ends before the pages that it keeps things in");
+ASSERT(_theme_end == _store_start && _store_end == 0x080D7000, "and these end where the radio stack starts");
+ASSERT(ORIGIN(RAM) + LENGTH(RAM) == _arena_start, "what is always there ends where the arena starts");

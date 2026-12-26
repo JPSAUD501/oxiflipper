@@ -84,9 +84,10 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
 
     // The time at least and at most in milliseconds, the step of the power, and the data.
     let beacons = ["20 20 0 01", "50 150 25 0201060302EDFE", "1000 1150 31 0201060302EDFE", "10240 10240 25 01"];
+    let steps = (0..32).map(|step| format!("50 150 {step} 01"));
     let mut cases = Vec::new();
-    for beacon in beacons {
-        cases.extend(asked(oracle, beacon, &format!("bluetooth beacon {beacon}"), everything));
+    for beacon in beacons.map(str::to_owned).into_iter().chain(steps) {
+        cases.extend(asked(oracle, &beacon, &format!("bluetooth beacon {beacon}"), everything));
     }
     book.write("bluetooth/beacon", cases);
 

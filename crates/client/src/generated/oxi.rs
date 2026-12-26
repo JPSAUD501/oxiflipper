@@ -3949,6 +3949,7 @@ pub struct SerialOpenResult {
 /// call, because what comes after it ended is lost.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SerialWrite {
+    /// It can be nothing when there are "steps".
     #[prost(bytes = "vec", tag = "1")]
     pub data: ::prost::alloc::vec::Vec<u8>,
     #[prost(enumeration = "serial_open::Port", tag = "2")]
@@ -3965,6 +3966,53 @@ pub struct SerialWrite {
     /// It ends earlier once something came and then nothing for this long. 0 is never.
     #[prost(uint32, tag = "6")]
     pub quiet_ms: u32,
+    /// For a transceiver of RS-485: pin 4 tells it who sends.
+    #[prost(enumeration = "serial_write::Direction", tag = "7")]
+    pub direction: i32,
+    /// Where RTS and DTR go. INVALID when the port needs one of these pins.
+    #[prost(enumeration = "serial_open::Lines", tag = "8")]
+    pub lines: i32,
+    /// What RTS and DTR do before the first byte goes out, up to 8 steps with a space between them. Each has the letters of
+    /// those that are raised, R and D, or "-" for none, and for how many milliseconds, up to 10000: "R100 D50 -0" makes an
+    /// ESP32 wait for a new program. They stay as the last step has them until the job is over, and then nobody drives them.
+    #[prost(string, tag = "9")]
+    pub steps: ::prost::alloc::string::String,
+    /// One that is raised is low, as on any adapter. With this it is high.
+    #[prost(bool, tag = "10")]
+    pub is_inverted: bool,
+}
+/// Nested message and enum types in `SerialWrite`.
+pub mod serial_write {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Direction {
+        None = 0,
+        /// The pin is low while the Flipper sends.
+        SendsLow = 1,
+        SendsHigh = 2,
+    }
+    impl Direction {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::SendsLow => "SENDS_LOW",
+                Self::SendsHigh => "SENDS_HIGH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "SENDS_LOW" => Some(Self::SendsLow),
+                "SENDS_HIGH" => Some(Self::SendsHigh),
+                _ => None,
+            }
+        }
+    }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SerialWriteResult {
@@ -3977,6 +4025,9 @@ pub struct SerialWriteResult {
     /// How often something was wrong on the line. The speed or the format may be another one.
     #[prost(uint32, tag = "3")]
     pub broken: u32,
+    /// At least so many bytes came too fast to be read.
+    #[prost(uint32, tag = "4")]
+    pub lost: u32,
 }
 /// Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so
 /// listen for as long as you need.
@@ -4005,6 +4056,9 @@ pub struct SerialReadResult {
     /// How often something was wrong on the line. The speed or the format may be another one.
     #[prost(uint32, tag = "2")]
     pub broken: u32,
+    /// At least so many bytes came too fast to be read.
+    #[prost(uint32, tag = "3")]
+    pub lost: u32,
 }
 /// Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4200,6 +4254,8 @@ pub struct ModulesLookResult {
     /// Why the last one before is not here any more.
     #[prost(enumeration = "modules_look_result::End", tag = "5")]
     pub last_end: i32,
+    #[prost(enumeration = "pins_power_result::Fault", tag = "6")]
+    pub last_fault: i32,
 }
 /// Nested message and enum types in `ModulesLookResult`.
 pub mod modules_look_result {
@@ -4243,6 +4299,8 @@ pub mod modules_look_result {
         Garbled = 2,
         /// The person or a tool took its pins.
         LetGo = 3,
+        /// It asked for 5 V, and they did not come. "last_fault" says why.
+        NoPower = 4,
     }
     impl End {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -4255,6 +4313,7 @@ pub mod modules_look_result {
                 Self::Quiet => "QUIET",
                 Self::Garbled => "GARBLED",
                 Self::LetGo => "LET_GO",
+                Self::NoPower => "NO_POWER",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4264,6 +4323,7 @@ pub mod modules_look_result {
                 "QUIET" => Some(Self::Quiet),
                 "GARBLED" => Some(Self::Garbled),
                 "LET_GO" => Some(Self::LetGo),
+                "NO_POWER" => Some(Self::NoPower),
                 _ => None,
             }
         }
@@ -5779,6 +5839,10 @@ pub struct Problem {
     /// The job that is in the way.
     #[prost(uint32, tag = "3")]
     pub job: u32,
+    /// For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that
+    /// the person agrees.
+    #[prost(uint32, tag = "4")]
+    pub again_after_ms: u32,
     /// How many kilobytes more it takes, when there is no room and the device knows.
     #[prost(uint32, tag = "5")]
     pub missing_kb: u32,
@@ -5814,11 +5878,12 @@ pub mod problem {
         Full = 11,
         /// A program asked the job to stop.
         Stopped = 12,
-        /// The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.
+        /// The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again,
+        /// and no other way either, until the person says so. `again_after_ms` is how long the device refuses.
         StoppedByPerson = 13,
         /// It took longer than it may.
         TooLong = 14,
-        /// The connection ended while it was sending.
+        /// The connection of its program ended while it was sending.
         LinkLost = 15,
         /// It is not allowed where the device is.
         Region = 16,
@@ -5826,6 +5891,11 @@ pub mod problem {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This
+        /// program was not stopped.
+        OtherStopped = 19,
+        /// This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
+        OtherNotPaired = 20,
         /// Too many screens are open on the device, one over the other. Go back first, and then ask again.
         TooManyOpen = 21,
         /// There is a card, and the device cannot read it. The person has to take it out or format it.
@@ -5867,6 +5937,8 @@ pub mod problem {
                 Self::Region => "REGION",
                 Self::Failed => "FAILED",
                 Self::Exists => "EXISTS",
+                Self::OtherStopped => "OTHER_STOPPED",
+                Self::OtherNotPaired => "OTHER_NOT_PAIRED",
                 Self::TooManyOpen => "TOO_MANY_OPEN",
                 Self::CardUnreadable => "CARD_UNREADABLE",
                 Self::FolderFull => "FOLDER_FULL",
@@ -5898,6 +5970,8 @@ pub mod problem {
                 "REGION" => Some(Self::Region),
                 "FAILED" => Some(Self::Failed),
                 "EXISTS" => Some(Self::Exists),
+                "OTHER_STOPPED" => Some(Self::OtherStopped),
+                "OTHER_NOT_PAIRED" => Some(Self::OtherNotPaired),
                 "TOO_MANY_OPEN" => Some(Self::TooManyOpen),
                 "CARD_UNREADABLE" => Some(Self::CardUnreadable),
                 "FOLDER_FULL" => Some(Self::FolderFull),
@@ -6055,9 +6129,6 @@ pub struct StatusResult {
     /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
     #[prost(uint32, tag = "8")]
     pub job: u32,
-    /// The person stopped this program with Back. It can only read until they let it go on, on the device.
-    #[prost(bool, tag = "9")]
-    pub is_stopped: bool,
 }
 /// Work that goes on after its answer. One runs at a time.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -6342,7 +6413,7 @@ pub struct Event {
     /// There was more before this one, and it is gone. Read the state again.
     #[prost(bool, tag = "3")]
     pub is_after_loss: bool,
-    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344")]
+    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344, 8")]
     pub what: ::core::option::Option<event::What>,
 }
 /// Nested message and enum types in `Event`.
@@ -6431,6 +6502,12 @@ pub mod event {
         #[prost(bool, tag = "2")]
         pub is_ready: bool,
     }
+    /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Stopped {
+        #[prost(uint32, tag = "1")]
+        pub again_after_ms: u32,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum What {
         #[prost(message, tag = "4")]
@@ -6451,6 +6528,8 @@ pub mod event {
         Home(HomeChanged),
         #[prost(message, tag = "344")]
         Dolphin(DolphinChanged),
+        #[prost(message, tag = "8")]
+        Stopped(Stopped),
     }
 }
 /// Sends each event as it happens, from the one after a number.
@@ -6506,7 +6585,7 @@ pub mod history_read_result {
         /// How often it was done in a row.
         #[prost(uint32, tag = "6")]
         pub times: u32,
-        /// NONE when it worked.
+        /// NONE when it worked. What it says is about the program in `by`.
         #[prost(enumeration = "super::problem::Code", tag = "7")]
         pub problem: i32,
     }

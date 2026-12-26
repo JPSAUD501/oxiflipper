@@ -157,6 +157,11 @@ impl Tools for Own {
                         Some(ModuleEnd::Quiet) => ModulesLookResultEnd::Quiet,
                         Some(ModuleEnd::Garbled) => ModulesLookResultEnd::Garbled,
                         Some(ModuleEnd::LetGo) => ModulesLookResultEnd::LetGo,
+                        Some(ModuleEnd::NoPower(_)) => ModulesLookResultEnd::NoPower,
+                    },
+                    last_fault: match now.last_end {
+                        Some(ModuleEnd::NoPower(why)) => fault(Supply::Failed(why)),
+                        _ => PinsPowerResultFault::None,
                     },
                 })
             }
@@ -215,7 +220,7 @@ const fn does(now: Use) -> PinsLookResultDoes {
 
 const fn fault(supply: Supply) -> PinsPowerResultFault {
     match supply {
-        Supply::Off | Supply::On => PinsPowerResultFault::None,
+        Supply::Off | Supply::Comes | Supply::On => PinsPowerResultFault::None,
         Supply::Failed(Fault::TooMuchCurrent) => PinsPowerResultFault::TooMuchCurrent,
         Supply::Failed(Fault::BatteryLow) => PinsPowerResultFault::BatteryLow,
         Supply::Failed(Fault::Charging) => PinsPowerResultFault::Charging,

@@ -66,7 +66,7 @@ impl Home {
 
     /// `is_switched` is whether the switch of the device is on, until somebody looked at the pin.
     fn is_on(&self, is_switched: bool) -> bool {
-        self.supply.map_or(is_switched, |supply| supply == Supply::On)
+        self.supply.map_or(is_switched, |supply| matches!(supply, Supply::On | Supply::Comes))
     }
 }
 
@@ -86,7 +86,13 @@ impl Tool for Home {
                 Some(_) => Row::new(name, Action::press(sight.say(common::OPEN))),
                 None => {
                     let turn = if is_on { words::TURN_OFF } else { words::TURN_ON };
-                    Row::new(Name(name), Action::press(sight.say(turn)).sends()).detail(Detail::Switch(is_on))
+                    let action = Action::press(sight.say(turn)).sends();
+                    // What is on its way is no switch that is on.
+                    if self.supply == Some(Supply::Comes) {
+                        Row::new(Name(sight.say(words::POWER_COMES)), action)
+                    } else {
+                        Row::new(Name(name), action).detail(Detail::Switch(is_on))
+                    }
                 }
             });
         };
@@ -169,6 +175,7 @@ impl Home {
             give(words, home);
         };
         home("", 0, Supply::Off);
+        home("power-comes", POWER, Supply::Comes);
         home("power-on", POWER, Supply::On);
     }
 }

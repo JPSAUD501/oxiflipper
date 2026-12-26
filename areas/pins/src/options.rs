@@ -317,6 +317,9 @@ impl Options {
             StopBits::Two => ports::StopBits::Two,
         };
         ports::SerialLine {
+            sends_high: None,
+            lines: None,
+            inverts: false,
             uart: self.monitor_pins.into(),
             speed: u32::try_from(self.monitor_speed.get()).unwrap_or_default(),
             format: ports::ByteFormat { bits, parity, stop },

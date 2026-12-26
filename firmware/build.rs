@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Puts `memory.x` where the linker looks for it, with the start that `cargo bundle` asks for, and what `cargo modules`
-//! made where a program can include it.
+//! and `cargo apps` made where a program can include it.
 
 use std::{env, error::Error, fmt::Write as _, fs, path::Path};
+
+use oxiflipper_rescue::{PAGE, Page};
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
@@ -19,6 +21,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         Err(_) => describe(&[0; 16], "", ""),
     };
     fs::write(Path::new(&folder).join("modules.rs"), modules)?;
+
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_APPS");
+    let packages = env::var("OXIFLIPPER_APPS").map_or(Ok(String::new()), |folder| packages(Path::new(&folder)))?;
+    fs::write(Path::new(&folder).join("packages.rs"), format!("pub static FILES: &[(&str, &[u8])] = &[{packages}];"))?;
     Ok(())
 }
 
@@ -29,6 +35,14 @@ fn memory() -> Result<String, Box<dyn Error>> {
     let memory = fs::read_to_string("memory.x")?;
     if !memory.contains(FIRST) {
         return Err("memory.x does not start the flash where the chip does".into());
+    }
+    // An update leaves these pages alone, and the next firmware looks for them in the same place.
+    for (name, pages) in [("THEME", Page::THEME), ("STORE", Page::STORE)] {
+        let start = Page::START as usize + usize::from(pages.start) * PAGE;
+        let border = format!("{name} : ORIGIN = {start:#010X}, LENGTH = {}K", pages.len() * PAGE / 1024);
+        if !memory.contains(&border) {
+            return Err(format!("memory.x and crates/rescue do not agree: there is no {border}").into());
+        }
     }
     let is_behind = env::var_os("OXIFLIPPER_BEHIND_RESIDENT").is_some();
     Ok(if is_behind { memory.replace(FIRST, BEHIND_RESIDENT) } else { memory })
@@ -53,6 +67,19 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
         }
     }
     Ok(describe(&build, &listed, &files))
+}
+
+/// Of each app, for a test that has no card.
+fn packages(folder: &Path) -> Result<String, Box<dyn Error>> {
+    let mut files = String::new();
+    for file in fs::read_dir(folder)? {
+        let path = file?.path();
+        if let (Some("oxi"), Some(name)) = (path.extension().and_then(|end| end.to_str()), path.file_stem()) {
+            println!("cargo::rerun-if-changed={}", path.display());
+            write!(files, "({name:?}, include_bytes!({path:?})),")?;
+        }
+    }
+    Ok(files)
 }
 
 fn describe(build: &[u8], listed: &str, files: &str) -> String {

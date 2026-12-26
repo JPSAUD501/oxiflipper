@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-design.workspace = true
+oxiflipper-edges.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-ports.workspace = true

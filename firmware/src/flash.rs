@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Writes the part of the flash that is between this firmware and the pages that it keeps things in, and no other. The
+//! second core reads its program from the same flash, so both take turns with it as ST says in AN5289.
+//!
+//! This core stands still while a page is erased, for about 22 ms, because its program is there too. So this is not for
+//! the middle of something whose time counts. Whatever else waits has its turn after each page, and after each piece that
+//! is written.
+
+use core::ops::Range;
+
+use cortex_m::asm;
+use embassy_futures::yield_now;
+use embassy_stm32::{
+    Peri,
+    flash::{Config, Error, Flash as Driver},
+    mode::Blocking,
+    pac::FLASH as REGISTERS,
+    peripherals::FLASH,
+};
+use embassy_sync::{
+    blocking_mutex::raw::CriticalSectionRawMutex,
+    mutex::{Mutex, MutexGuard},
+};
+use embassy_time::{Duration, Instant, Timer};
+pub use oxiflipper_kept::Piece;
+use oxiflipper_kept::{NotWritten, Pages, Torn};
+
+use crate::{
+    second_core::{self, Line, SecondCore},
+    semaphore::{Held, Semaphore},
+};
+
+const START: u32 = 0x0800_0000;
+pub const PAGE: u32 = 4096;
+
+/// In beats of the core.
+const MICROSECOND: u32 = 64;
+/// What upstream waits for the second core, three times as long as ST finds normal.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, defmt::Format)]
+pub enum Fault {
+    /// The second core kept the flash for too long, or did not answer.
+    Busy,
+    SecondCore(second_core::Fault),
+    /// The page was not erased before, or the flash is worn out there.
+    NotWritten,
+}
+
+/// A page that nobody else has: after this firmware, and before the theme.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, defmt::Format)]
+pub struct Page(u8);
+
+impl Page {
+    /// All that nobody has, from the first: after this firmware, and before what the person keeps.
+    pub fn free() -> impl DoubleEndedIterator<Item = Self> + Clone {
+        unsafe extern "C" {
+            /// The end of all that `cortex-m-rt` puts in the flash.
+            static __veneer_limit: u8;
+            /// From memory.x. The theme and the store come after the firmware, and are never free.
+            static _theme_start: u8;
+        }
+        let page = |address: *const u8| (address as u32 - START).div_ceil(PAGE) as u8;
+        // On this device the radio stack can start before the usual place.
+        let radio = REGISTERS.sfr().read().sfsa();
+        (page(&raw const __veneer_limit)..page(&raw const _theme_start).min(radio)).map(Self)
+    }
+
+    pub const fn address(self) -> u32 {
+        START + self.0 as u32 * PAGE
+    }
+
+    /// From this byte of the page on. It never waits.
+    pub fn read(self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
+        read(self.address() - START + from as u32, into)
+    }
+}
+
+/// Counted from the start of the flash.
+///
+/// What a write or an erase leaves that lost its power raises an interrupt that cannot be masked when it is read. Embassy
+/// has the one handler for that. It hands the error to whoever reads with its driver, and takes any other for a mistake of
+/// ours. So nothing reads such a place in another way.
+fn read(from: u32, into: &mut [u8]) -> Result<(), Torn> {
+    // What is right beside a torn piece can be read, but the cache would get both at once.
+    let set_cache = |is_on| cortex_m::interrupt::free(|_| REGISTERS.acr().modify(|w| w.set_dcen(is_on)));
+    set_cache(false);
+    // SAFETY: a read changes nothing for whoever has the flash, and it cannot come between the start of a write and its
+    // end.
+    let part = unsafe { FLASH::steal() };
+    let result = driver(part).blocking_read(from, into);
+    set_cache(true);
+    result.map_err(|_| Torn)
+}
+
+fn driver(part: Peri<'_, FLASH>) -> Driver<'_, Blocking> {
+    Driver::new_blocking(part, Config::default())
+}
+
+/// The pages of the store, to read them. They are where every firmware of ours looks for them, and build.rs sees to it that
+/// memory.x gives them to nobody else.
+#[derive(Clone, Copy)]
+pub struct KeptPages;
+
+/// The same, with the right to write them.
+pub struct KeptWriter<'f>(pub Writer<'f>);
+
+impl KeptPages {
+    const ALL: Range<u8> = oxiflipper_rescue::Page::STORE;
+
+    fn page(at: usize) -> Result<Page, NotWritten> {
+        Self::ALL.map(Page).nth(at).ok_or(NotWritten)
+    }
+}
+
+impl Pages for KeptPages {
+    const COUNT: usize = (Self::ALL.end - Self::ALL.start) as usize;
+
+    fn read(&self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
+        read(Self::ALL.start as u32 * PAGE + from as u32, into)
+    }
+}
+
+impl oxiflipper_kept::Writer for KeptWriter<'_> {
+    type Pages = KeptPages;
+
+    fn pages(&self) -> &KeptPages {
+        &KeptPages
+    }
+
+    async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
+        self.0.erase([KeptPages::page(page)?]).await.map_err(|_| NotWritten)
+    }
+
+    async fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
+        const PIECES: usize = PAGE as usize / size_of::<Piece>();
+        let page = KeptPages::page(piece / PIECES)?;
+        self.0.write(page, (piece % PIECES) as u32, &[*bytes]).await.map_err(|_| NotWritten)
+    }
+}
+
+pub struct Flash(Mutex<CriticalSectionRawMutex, Peri<'static, FLASH>>);
+
+/// The right to write, until it is dropped.
+pub struct Writer<'f> {
+    turn: MutexGuard<'f, CriticalSectionRawMutex, Peri<'static, FLASH>>,
+    /// While this has it, the second core does not start over in between.
+    line: MutexGuard<'f, CriticalSectionRawMutex, Line>,
+    _registers: Held,
+}
+
+impl Flash {
+    pub const fn new(part: Peri<'static, FLASH>) -> Self {
+        Self(Mutex::new(part))
+    }
+
+    /// It is [`Fault::Busy`] when the second core does not give the registers back.
+    pub async fn take<'f>(&'f self, core: &'f SecondCore) -> Result<Writer<'f>, Fault> {
+        let turn = self.0.lock().await;
+        let line = core.line().await;
+        let until = Instant::now() + PATIENCE;
+        loop {
+            if let Some(registers) = Semaphore::Flash.try_take() {
+                return Ok(Writer { turn, line, _registers: registers });
+            }
+            if Instant::now() > until {
+                return Err(Fault::Busy);
+            }
+            Timer::after_ticks(1).await;
+        }
+    }
+}
+
+impl Writer<'_> {
+    /// Every byte of these pages becomes 0xFF.
+    pub async fn erase(&mut self, pages: impl IntoIterator<Item = Page>) -> Result<(), Fault> {
+        let _erasing = self.line.erasing().await.map_err(Fault::SecondCore)?;
+        for page in pages {
+            let start = page.address() - START;
+            one(&mut self.turn, |driver| driver.blocking_erase(start, start + PAGE)).await?;
+        }
+        Ok(())
+    }
+
+    /// From a place in the page on, that is counted in pieces. What does not fit in the page is left out.
+    pub async fn write(&mut self, page: Page, from: u32, pieces: &[Piece]) -> Result<(), Fault> {
+        const PIECE: u32 = size_of::<Piece>() as u32;
+        for (at, piece) in (from..PAGE / PIECE).zip(pieces) {
+            let place = page.address() - START + at * PIECE;
+            one(&mut self.turn, |driver| driver.blocking_write(place, piece)).await?;
+        }
+        Ok(())
+    }
+}
+
+/// Erases or writes one thing, when neither the second core nor its radio needs the flash.
+async fn one(
+    part: &mut Peri<'static, FLASH>,
+    work: impl Fn(&mut Driver<'_, Blocking>) -> Result<(), Error>,
+) -> Result<(), Fault> {
+    let until = Instant::now() + PATIENCE;
+    loop {
+        // It can take a break of its own, and says so here.
+        if !REGISTERS.sr().read().pesd() {
+            // Nothing can come between this look and the start. After that no interrupt would get far anyway until it is
+            // done, because the flash gives nobody a program meanwhile.
+            let result = cortex_m::interrupt::free(|_| {
+                let free = Semaphore::FlashNotForRadio.is_free().then(|| Semaphore::FlashNotForUs.try_take());
+                let _turn = free.flatten()?;
+                Some(work(&mut driver(part.reborrow())))
+            });
+            if let Some(result) = result {
+                // The second core gets a microsecond to take it, before the next one (ST's `hsem_map.h`).
+                asm::delay(MICROSECOND);
+                yield_now().await;
+                return result.map_err(|_| Fault::NotWritten);
+            }
+        }
+        if Instant::now() > until {
+            return Err(Fault::Busy);
+        }
+        Timer::after_ticks(1).await;
+    }
+}

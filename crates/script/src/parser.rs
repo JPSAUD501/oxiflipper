@@ -3,13 +3,15 @@
 //! Turns the tokens of a file into code, one token at a time.
 //!
 //! What a token means depends on the [`State`], and on the constructs that are still open. Those are [`Context`]s on the
-//! stack of the script, one word each. So a file can nest as deep as the memory of its script allows, and one that nests
-//! deeper runs out of that memory, and not out of the stack of the firmware.
+//! stack of the script, one word each, and not on the stack of the firmware. One token can close them all, so there are
+//! never more than [`MOST_OPEN`]. What it writes for each one fits in the words that the construct had on the stack, so a
+//! byte needs [little room](NEEDED) whatever it closes, and never collects.
 
 use crate::code::{Count, NOWHERE, Step, Writer, known_name};
 use crate::fault::{Fault, Raised};
 use crate::lexer::{Keyword, Lexed, Lexer, Mark, Token};
-use crate::memory::Memory;
+use crate::machine::STEP;
+use crate::memory::{Memory, WORD};
 use crate::value::Value;
 use crate::word::Word;
 
@@ -180,18 +182,32 @@ enum State {
     End,
 }
 
+/// How many words the constructs that are open can take.
+const MOST_OPEN: usize = 1024;
+/// How many jumps go to the end of a loop by themselves. The token that ends the loop fills them all in.
+const MOST_BREAKS: u8 = 255;
+
+/// The words that a byte needs at most, for what it opens and writes. A `break` also writes a byte for each scope that it
+/// leaves.
+const NEEDED: usize = 32;
+
+/// What the parser does with a byte and with a token takes, in the measure of [`Memory::add_work`].
+const BYTE: u32 = 3;
+const TOKEN: usize = 8;
+
 /// Where `break` and `continue` go.
 #[derive(Clone, Copy)]
 struct Loop {
-    /// The chain of jumps to the end.
+    /// The chain of jumps to the end, and how many `break` are in it. The ones after them jump to the last of those.
     breaks: u16,
+    count: u8,
     /// Where `continue` goes, or nowhere outside of a loop.
     next: u16,
     /// The scopes that were entered since.
     scopes: u8,
 }
 
-const NO_LOOP: Loop = Loop { breaks: NOWHERE, next: NOWHERE, scopes: 0 };
+const NO_LOOP: Loop = Loop { breaks: NOWHERE, count: 0, next: NOWHERE, scopes: 0 };
 
 /// Whether the token is used up, or has a meaning in the next state too.
 #[derive(PartialEq, Eq)]
@@ -277,22 +293,54 @@ impl Parser {
         self.token_line
     }
 
-    pub fn read(&mut self, memory: &mut Memory, bytes: &[u8]) {
-        for &byte in bytes {
-            if self.broken.is_none()
-                && let Err(Raised) = self.read_byte(memory, byte)
-            {
-                self.broken = Some(memory.fault());
-                if self.broken == Some(Fault::Unsupported) {
-                    // The subject is the word, and nothing after it.
-                    continue;
-                }
+    /// Reads bytes for as long as so many steps take, and says how many.
+    pub fn read(&mut self, memory: &mut Memory, bytes: &[u8], steps: u32) -> usize {
+        let mut left = steps.saturating_mul(STEP);
+        let mut index = 0;
+        while let Some(&byte) = bytes.get(index) {
+            if left == 0 {
+                return index;
             }
-            if self.broken != Some(Fault::Unsupported) {
-                self.put_near(byte);
+            if self.broken.is_some() && self.near_length as usize == NEAR {
+                break;
             }
-            self.line += (byte == b'\n' && self.broken.is_none()) as u32;
+            memory.begin();
+            // When there was no room, the byte is for the next turn, if there is time for one.
+            if self.has_room(memory) {
+                self.read_one(memory, byte);
+                index += 1;
+            }
+            left = left.saturating_sub(BYTE.saturating_add(memory.work()));
         }
+        bytes.len()
+    }
+
+    /// Whether there is room for whatever the next byte is. If there was none, there is now, or the file is broken.
+    fn has_room(&mut self, memory: &mut Memory) -> bool {
+        let needed = NEEDED + self.current.scopes as usize / WORD;
+        if self.broken.is_some() || memory.need_code(needed).is_ok() {
+            return true;
+        }
+        if !memory.make_room(0) {
+            self.broken = Some(memory.fault());
+        }
+        false
+    }
+
+    fn read_one(&mut self, memory: &mut Memory, byte: u8) {
+        if self.broken.is_none()
+            && let Err(Raised) = self.read_byte(memory, byte)
+        {
+            self.broken = Some(memory.fault());
+            if self.broken == Some(Fault::Unsupported) {
+                // The subject is the word, and nothing after it.
+                return;
+            }
+        }
+        if self.broken != Some(Fault::Unsupported) {
+            self.put_near(byte);
+        }
+        self.line += (byte == b'\n' && self.broken.is_none()) as u32;
     }
 
     fn read_byte(&mut self, memory: &mut Memory, byte: u8) -> Result<(), Raised> {
@@ -313,6 +361,8 @@ impl Parser {
 
     /// The file has ended. What is left on the stack is gone.
     pub fn finish(&mut self, memory: &mut Memory) -> Result<(), Raised> {
+        memory.begin();
+        self.has_room(memory);
         if self.broken.is_none() {
             // Ends the last token.
             let result = self.read_byte(memory, b'\n').and_then(|()| {
@@ -361,8 +411,15 @@ impl Parser {
     // What is open.
 
     fn open(&mut self, memory: &mut Memory, open: Open, small: u8, at: u16) -> Result<(), Raised> {
-        memory.reserve(1)?;
-        memory.push(Context::new(open, small, at).to_value());
+        self.put_open(memory, Context::new(open, small, at).to_value())
+    }
+
+    fn put_open(&mut self, memory: &mut Memory, value: Value) -> Result<(), Raised> {
+        if memory.depth - self.floor >= MOST_OPEN {
+            return Err(memory.raise(Fault::TooLarge));
+        }
+        memory.need(1)?;
+        memory.push(value);
         Ok(())
     }
 
@@ -375,9 +432,7 @@ impl Parser {
     }
 
     fn save(&mut self, memory: &mut Memory, number: u32) -> Result<(), Raised> {
-        memory.reserve(1)?;
-        memory.push(Value::int(number as i32));
-        Ok(())
+        self.put_open(memory, Value::int(number as i32))
     }
 
     fn saved(&mut self, memory: &mut Memory) -> u16 {
@@ -387,11 +442,11 @@ impl Parser {
     fn save_loop(&mut self, memory: &mut Memory) -> Result<(), Raised> {
         self.save(memory, self.current.breaks as u32)?;
         self.save(memory, self.current.next as u32)?;
-        self.save(memory, self.current.scopes as u32)
+        self.save(memory, self.current.scopes as u32 | (self.current.count as u32) << 8)
     }
 
     fn restore_loop(&mut self, memory: &mut Memory) {
-        self.current.scopes = self.saved(memory) as u8;
+        [self.current.scopes, self.current.count] = self.saved(memory).to_le_bytes();
         self.current.next = self.saved(memory);
         self.current.breaks = self.saved(memory);
     }
@@ -406,7 +461,7 @@ impl Parser {
     ) -> Result<(), Raised> {
         self.save_loop(memory)?;
         self.open(memory, Open::Loop, walks as u8, again)?;
-        self.current = Loop { breaks, next, scopes: 0 };
+        self.current = Loop { breaks, count: 0, next, scopes: 0 };
         self.state = State::Statement;
         Ok(())
     }
@@ -574,7 +629,10 @@ impl Parser {
     // Tokens.
 
     fn take(&mut self, memory: &mut Memory, token: Token) -> Result<(), Raised> {
-        while self.step(memory, token)? == Next::Again {}
+        memory.add_work(TOKEN);
+        while self.step(memory, token)? == Next::Again {
+            memory.add_work(TOKEN);
+        }
         Ok(())
     }
 
@@ -851,8 +909,11 @@ impl Parser {
                     for _ in 0..self.current.scopes {
                         self.emit(memory, Step::Leave)?;
                     }
-                    if is_break {
+                    if is_break && self.current.count == MOST_BREAKS {
+                        self.emit_half(memory, Step::Jump, self.current.breaks - 1)?;
+                    } else if is_break {
                         self.current.breaks = self.jump(memory, Step::Jump, self.current.breaks)?;
+                        self.current.count += 1;
                     } else {
                         self.emit_half(memory, Step::Jump, self.current.next)?;
                     }

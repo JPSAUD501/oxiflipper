@@ -7,17 +7,24 @@
 //! mean is in `crates/edges`, where a computer tests it.
 //!
 //! Each driver borrows its parts from the bench. Dropped at any point, it leaves its pin at rest and its timer off.
+//!
+//! What this rests on, and what the first test on a device has to show, is in docs/architecture/signals.md.
 
-#![expect(dead_code, unused_imports, reason = "no service sends or hears yet")]
+#![expect(dead_code, reason = "no service sends or hears yet")]
+#![allow(unused_imports, reason = "an example takes only the drivers that it tries")]
 
-use core::sync::atomic::AtomicU32;
+use core::{cell::Cell, mem, sync::atomic::AtomicU32, task::Context};
 
 use embassy_stm32::{
     Peri, PeripheralType,
+    dma::{Channel, Request, Transfer, TransferOptions, word::Word},
     gpio::{Flex, Level, Pin, Speed},
+    pac::common::{RW, Reg},
     peripherals::{DMA2_CH1, DMA2_CH2, PA2},
     rcc::{self, RccPeripheral},
 };
+use embassy_time::{Duration, Instant};
+use oxiflipper_ports::WakerSlot;
 
 use crate::turns::{hold, reset};
 
@@ -31,26 +38,146 @@ pub mod rfid;
 pub mod subghz;
 mod wave;
 
-pub use comparator::{Ear, Listener};
+pub use comparator::{Comparator, Ear, Listener};
 pub use player::Stopped;
+pub(crate) use player::now;
 pub use recorder::Recorder;
 
-/// How many places each ring has. A card that turns the phase needs a new one every 16 us, so half of a ring lasts 4 ms
-/// with it. That is longer than the display takes for a picture, which no other task gets a turn in.
-const LENGTH: usize = 512;
+/// The memory that DMA goes round in, one ring for each channel, as large as the job needs. What a ring holds is how long
+/// nobody has to come: with infrared, 512 places last for seconds, and with a card that turns the phase of its field,
+/// which needs one every 16 us, 1024 with two in each last for 32 ms.
+///
+/// The memory itself is there for ever, also when a driver is forgotten and DMA goes on. The lifetime says who has it.
+pub struct Rings<'b> {
+    first: &'b [AtomicU32],
+    second: &'b [AtomicU32],
+}
 
-/// One for each channel below. Whoever has the channels has these.
-static RINGS: [[AtomicU32; LENGTH]; 2] = [const { [const { AtomicU32::new(0) }; LENGTH] }; 2];
+impl Rings<'static> {
+    /// 8 bytes for each place.
+    pub fn new<const LENGTH: usize>(memory: &'static mut [[AtomicU32; LENGTH]; 2]) -> Self {
+        const {
+            assert!(LENGTH.is_multiple_of(2), "DMA says when it is halfway");
+            assert!(LENGTH >= 64, "a look takes 32 of them");
+            assert!(LENGTH <= u16::MAX as usize / 2, "DMA counts no further");
+        }
+        let [first, second] = memory;
+        Self { first, second }
+    }
+}
+
+impl Rings<'_> {
+    pub fn reborrow(&mut self) -> Rings<'_> {
+        Rings { first: self.first, second: self.second }
+    }
+
+    const fn length(&self) -> usize {
+        self.first.len()
+    }
+}
 
 /// The two channels that every signal of the bench goes through, in one direction at a time.
 pub struct Dma<'b> {
     pub first: Peri<'b, DMA2_CH1>,
     pub second: Peri<'b, DMA2_CH2>,
+    pub rings: Rings<'b>,
 }
 
-impl Dma<'_> {
-    fn reborrow(&mut self) -> Dma<'_> {
-        Dma { first: self.first.reborrow(), second: self.second.reborrow() }
+impl<'b> Dma<'b> {
+    pub(crate) fn reborrow(&mut self) -> Dma<'_> {
+        Dma { first: self.first.reborrow(), second: self.second.reborrow(), rings: self.rings.reborrow() }
+    }
+
+    /// # Safety
+    ///
+    /// Only one of the two is used at a time.
+    pub(crate) unsafe fn clone_unchecked(&self) -> Self {
+        // SAFETY: the caller sees to it.
+        let (first, second) = unsafe { (self.first.clone_unchecked(), self.second.clone_unchecked()) };
+        Self { first, second, rings: Rings { ..self.rings } }
+    }
+}
+
+/// The same for two that are there at once, such as an ear and an emitter in the hands of one job. Whoever comes first
+/// has it, until it rests.
+pub struct Lane<'b> {
+    dma: Dma<'b>,
+    is_taken: Cell<bool>,
+    waiting: WakerSlot,
+}
+
+impl<'b> Lane<'b> {
+    pub fn new(dma: Dma<'b>) -> Self {
+        Self { dma, is_taken: Cell::new(false), waiting: WakerSlot::new() }
+    }
+
+    /// None while the other one has it.
+    ///
+    /// # Safety
+    ///
+    /// The channels are not used any more when the second of the two is dropped.
+    pub(crate) unsafe fn take(&self) -> Option<(Dma<'_>, Taken<'_>)> {
+        if self.is_taken.replace(true) {
+            return None;
+        }
+        // SAFETY: nobody else has them while this is taken, and the caller sees to it that they are free after it.
+        Some((unsafe { self.dma.clone_unchecked() }, Taken(self)))
+    }
+
+    /// Wakes that one when it is free again.
+    pub(crate) fn wake_when_free(&self, cx: &Context<'_>) {
+        self.waiting.register(cx.waker());
+    }
+}
+
+pub(crate) struct Taken<'l>(&'l Lane<'l>);
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        self.0.is_taken.set(false);
+        self.0.waiting.wake();
+    }
+}
+
+/// The task is woken then, or before if something else wakes it.
+pub(crate) fn wake_after(cx: &Context<'_>, time: Duration) {
+    embassy_time_driver::schedule_wake((Instant::now() + time).as_ticks(), cx.waker());
+}
+
+/// # Safety
+///
+/// Only for whoever has the memory, which has to be there for as long as DMA goes on, and for a register that is written
+/// in this way. An `A` is an atomic `W`.
+unsafe fn write<'b, A, W: Word>(
+    mut channel: Channel<'b>,
+    request: Request,
+    from: &'b [A],
+    to: Reg<u32, RW>,
+    options: TransferOptions,
+) -> Transfer<'b> {
+    let from: *const [W] = core::ptr::slice_from_raw_parts(from.as_ptr().cast(), from.len());
+    // SAFETY: the caller sees to it. The transfer has the channel itself and no reference to the variable, which ends here.
+    unsafe {
+        let transfer = channel.write_raw(request, from, to.as_ptr(), options);
+        mem::transmute::<Transfer<'_>, Transfer<'b>>(transfer)
+    }
+}
+
+/// # Safety
+///
+/// As with [`write`], for a register that loses nothing when it is read.
+unsafe fn read<'b>(
+    mut channel: Channel<'b>,
+    request: Request,
+    from: Reg<u32, RW>,
+    to: &'b [AtomicU32],
+    options: TransferOptions,
+) -> Transfer<'b> {
+    let to: *mut [u32] = core::ptr::slice_from_raw_parts_mut(to.as_ptr().cast_mut().cast(), to.len());
+    // SAFETY: as there, and an atomic number can be written to.
+    unsafe {
+        let transfer = channel.read_raw(request, from.as_ptr(), to, options);
+        mem::transmute::<Transfer<'_>, Transfer<'b>>(transfer)
     }
 }
 

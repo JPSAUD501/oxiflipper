@@ -125,6 +125,12 @@ pub struct StackVersion {
 pub enum StackKind {
     Light,
     Full,
+    FullExtended,
+    Hci,
+    HciExtended,
+    Basic,
+    Beacon,
+    Other,
 }
 
 impl StackKind {
@@ -133,6 +139,12 @@ impl StackKind {
         match self {
             Self::Light => "light",
             Self::Full => "full",
+            Self::FullExtended => "full extended",
+            Self::Hci => "HCI",
+            Self::HciExtended => "HCI extended",
+            Self::Basic => "basic",
+            Self::Beacon => "beacon",
+            Self::Other => "other",
         }
     }
 }

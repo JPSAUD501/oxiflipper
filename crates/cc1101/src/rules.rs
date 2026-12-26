@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Where a person may send. Nothing here says so on its own authority: the bands are the ones that upstream has for each
-//! country, and the person can widen them in a file of their card, at their own risk.
+//! Where a person may send. Nothing here says so on its own authority: the bands are the ones of a
+//! [`Region`](crate::Region), and the person can widen them in a file of their card, at their own risk.
 
 use crate::Frequency;
 
@@ -37,9 +37,10 @@ pub enum Place<'r> {
 pub struct Band {
     pub from: u32,
     pub to: u32,
-    /// The most that may be sent, in dBm. The chip has no level above it.
-    pub power: u8,
-    /// How much of the time, in percent. Upstream writes in its log when it is exceeded, and goes on.
+    /// The most that may be sent, in dBm. Whatever the preset says, the chip gets levels that stay within it, and a module
+    /// with an amplifier gets weaker ones. The chip has no level above the 12 that every band of ours has.
+    pub power: i8,
+    /// How much of an hour, in percent. A 0 is a file that does not say it. [`Airtime`](crate::Airtime) counts.
     pub duty: u8,
 }
 
@@ -55,47 +56,28 @@ pub enum Refusal {
     OutsideUsualRange,
     UnknownPlace,
     OutsideBands,
-}
-
-const fn band(from: u32, to: u32) -> Band {
-    Band { from, to, power: 12, duty: 50 }
-}
-
-const UNMARKED: &[Band] = &[band(0, 1_000_000_000)];
-const EUROPE: &[Band] = &[band(433_050_000, 434_790_000), band(868_150_000, 868_550_000)];
-const AMERICA: &[Band] =
-    &[band(304_100_000, 321_950_000), band(433_050_000, 434_790_000), band(915_000_000, 928_000_000)];
-const JAPAN: &[Band] = &[band(312_000_000, 315_250_000), band(920_500_000, 923_500_000)];
-
-impl Place<'static> {
-    /// From the number that the factory wrote. The ones from 4 up are sold everywhere and learn their country later, from
-    /// the phone. A device without the number has a 0, and upstream lets it send in any band.
-    pub const fn sold(region: u8) -> Self {
-        match region {
-            0 => Self::Bands(UNMARKED),
-            1 => Self::Bands(EUROPE),
-            2 => Self::Bands(AMERICA),
-            3 => Self::Bands(JAPAN),
-            _ => Self::Unknown,
-        }
-    }
+    /// The device was on the air for its share of the hour. In so many minutes some of it is free again.
+    TimeUp {
+        minutes: u8,
+    },
 }
 
 impl Rules<'_> {
+    /// Of the place alone. [`Airtime::allows`](crate::Airtime::allows) asks for the time too.
     pub fn check(&self, frequency: Frequency) -> Result<(), Refusal> {
-        self.allow(frequency.hertz())
+        self.band(frequency.hertz()).map(drop)
     }
 
-    pub(crate) fn allow(&self, hertz: u32) -> Result<(), Refusal> {
+    /// The band that lets it, or `None` when the person ignores them. The first counts, as it does upstream.
+    pub(crate) fn band(&self, hertz: u32) -> Result<Option<&Band>, Refusal> {
         let usual = matches!(hertz, 299_999_755..=350_000_335 | 386_999_938..=467_750_000 | 778_999_847..=928_000_000);
         if self.range == Range::Usual && !usual {
             return Err(Refusal::OutsideUsualRange);
         }
         match self.place {
-            Place::Ignored => Ok(()),
+            Place::Ignored => Ok(None),
             Place::Unknown => Err(Refusal::UnknownPlace),
-            Place::Bands(bands) if bands.iter().any(|band| band.holds(hertz)) => Ok(()),
-            Place::Bands(_) => Err(Refusal::OutsideBands),
+            Place::Bands(bands) => bands.iter().find(|band| band.holds(hertz)).map(Some).ok_or(Refusal::OutsideBands),
         }
     }
 }

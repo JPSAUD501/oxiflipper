@@ -2,22 +2,32 @@
 
 //! Runs the shell: keys and time go in, and what the person sees, hears and feels comes out.
 
-use embassy_futures::select::select;
+use core::{
+    future::{Future, pending},
+    pin::pin,
+};
+
+use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
+use oxiflipper_design::{Key, Signal};
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_ui::{Condition, Ending, SdCard, Settings, Shell, Told, oxi::ProblemCode};
+use oxiflipper_services::{battery::Notice, kept::Boot};
+use oxiflipper_ui::{Ending, SdCard, Settings, Shell, Told, oxi::ProblemCode};
 
 use crate::{
     arena::Arena,
+    calendar,
     display::{self, Display},
     feedback,
     keys::{self, Keys},
     light::{self, Wish},
+    platform::condition,
     power,
+    restart::restart,
     rooms::Rooms,
     shared::DisplayAndCard,
     trial,
@@ -31,20 +41,17 @@ const TRIAL: Duration = Duration::from_secs(5);
 pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
-    let settings = Settings { sound: Some(true), ..Settings::default() };
-    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let mut shell = Shell::new(System::new(Rooms(arena)), settings);
-    shell.condition = Some(condition(None));
-    // Nothing reads it yet.
-    shell.sd_card(SdCard::Missing);
+    let shell = shell();
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
+    // One that was for an alarm is not for the shell when it comes up either.
+    let mut taken = None::<Key>;
+    // Whether the battery was low, and empty. The person hears of both, and they have no screen here yet.
+    let mut had = (false, false);
     let mut now = Instant::now();
     shell.start_up(millis(now));
     let mut trial = Some(now + TRIAL);
+    let mut turn = pin!(bus.take());
     loop {
-        if let Some(picture) = shell.picture() {
-            defmt::unwrap!(display.show(picture).await);
-        }
         let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
         if new != wish {
             wish = new;
@@ -56,11 +63,20 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         }
 
         let is_busy = wish != Wish::default() || started.is_some() || !contacts.is_at_rest();
-        let next = Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into()));
-        if contacts.is_at_rest() {
-            select(next, keys.close()).await;
-        } else {
-            next.await;
+        if !shell.is_due() {
+            // A place in the line that nobody asks about any more would keep the card waiting.
+            turn.set(bus.take());
+        }
+        let mut next = pin!(Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into())));
+        // The bus can be the card's for a while. The keys go on then, and what is drawn after it is the newest picture.
+        while let Either3::First(mine) =
+            select3(only_if(shell.is_due(), turn.as_mut()), only_if(contacts.is_at_rest(), keys.close()), next.as_mut())
+                .await
+        {
+            if let Some(picture) = shell.picture() {
+                defmt::unwrap!(display.show(mine, picture));
+            }
+            turn.set(bus.take());
         }
         now = Instant::now();
         if trial.is_some_and(|end| now > end) {
@@ -68,7 +84,24 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             trial::passed();
         }
 
-        match contacts.read(keys.closed()) {
+        let mut touch = contacts.read(keys.closed());
+        match touch {
+            Some((key, true)) => {
+                power::used();
+                if calendar::ringing().is_some() {
+                    if key == Key::Back {
+                        calendar::snooze()
+                    } else {
+                        calendar::stop()
+                    }
+                    taken = Some(key);
+                    touch = None;
+                }
+            }
+            Some((key, false)) if taken == Some(key) => (taken, touch) = (None, None),
+            _ => {}
+        }
+        match touch {
             Some((key, true)) => shell.down(key, millis(now)),
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
@@ -77,19 +110,44 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         if let Some(order) = shell.order(|_| Some(0)) {
             shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
-        if let Some(battery) = power::news() {
-            shell.condition = Some(condition(battery.map(|battery| (battery.level, battery.is_charging))));
+        shell.condition = Some(condition::now());
+        let power = power::known();
+        let has = (power.is_low, power.empty != Notice::None);
+        if has.0 && !had.0 || has.1 && !had.1 {
+            feedback::play(Signal::Attention.pattern());
+        }
+        had = has;
+        if shell.is_off() {
+            power::turn_off();
+        }
+        if power::is_ending() {
+            // Only a cable keeps the device going after that. Then a key turns it on again.
+            while keys.closed() != 0 {
+                Timer::after_millis(20).await;
+            }
+            keys.close().await;
+            restart(Boot::Firmware);
         }
     }
 }
 
-/// What is known of the device so far. Nothing keeps the time yet.
-fn condition(battery: Option<(u8, bool)>) -> Condition {
-    Condition {
-        battery: battery.map(|(level, _)| level),
-        charging: battery.is_some_and(|(_, is_charging)| is_charging),
-        ..Condition::default()
-    }
+/// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
+#[inline(never)]
+fn shell() -> &'static mut Shell<System<Rooms>> {
+    let is_left_handed = calendar::system().is_left_handed();
+    let settings = Settings { sound: Some(true), is_left_handed, ..Settings::default() };
+    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let shell = Shell::new(System::new(Rooms(arena)), settings);
+    let shell = defmt::unwrap!(cortex_m::singleton!(: Shell<System<Rooms>> = shell));
+    shell.has.turn_off = true;
+    // Nothing reads it yet.
+    shell.sd_card(SdCard::Missing);
+    shell
+}
+
+/// What does not count is never done.
+async fn only_if<T>(counts: bool, future: impl Future<Output = T>) -> T {
+    if counts { future.await } else { pending().await }
 }
 
 /// The clock of the interface goes round every 49 days, which it allows for.

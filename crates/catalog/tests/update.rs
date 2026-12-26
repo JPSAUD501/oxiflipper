@@ -4,7 +4,7 @@
 //! runs too, on a pretend chip, so what each leaves for the other is what the other reads.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     task::{Context, Poll, Waker},
 };
@@ -77,8 +77,8 @@ impl<'r> Stage<'r> {
     fn new(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.pretend.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.pretend.clock).await
+            let storage = RefCell::new(Storage::new(room.pretend.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.pretend.clock).await
         });
         tasks.add(worker(room));
         let device = Device::new(System::default(), Turn::Landscape, Language::English);

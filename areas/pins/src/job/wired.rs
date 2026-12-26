@@ -10,8 +10,8 @@ use core::task::Poll;
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text, free_name};
 use oxiflipper_ports::{
-    AtDoor, BridgeNews, Bridging, Bus, Clock, DoorReader, Files, Folder, HeardByte, NoAnswer, Path, Permit, Power,
-    Saving, SerialBridge, SerialEar, SerialListening, Stop, Wires,
+    AtDoor, BridgeNews, Bridging, Bus, Clock, DoorNews, DoorReader, Files, Folder, HeardByte, NoAnswer, Path, Permit,
+    Power, Saving, SerialBridge, SerialEar, SerialListening, Stop, Taken, Wires,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Error;
@@ -80,7 +80,7 @@ async fn go_on(
             hear(ear, line, takes_over, echoes, tell).await
         }
         Does::Talk(what) => {
-            let permit = if what.says.bytes().is_empty() { None } else { Some(permit?) };
+            let permit = if what.is_sending() { Some(permit?) } else { None };
             talk(ear, what, takes_over, permit, clock, tell).await
         }
         Does::FindChips => match bus(wires) {
@@ -168,12 +168,15 @@ async fn hear(
         match listening.hear(&mut room).await {
             HeardByte::Bytes(count) => {
                 let (said, count) = Few::new(room.get(..count).unwrap_or(&room));
-                if let Some(permit) = echoes {
-                    listening.send(room.get(..count).unwrap_or_default(), permit).await;
+                if let Some(permit) = echoes
+                    && let Err(taken) = listening.send(room.get(..count).unwrap_or_default(), permit).await
+                {
+                    return in_use(taken, tell).await;
                 }
                 tell.fact(Found::Said(said)).await;
             }
             HeardByte::Broken(broken) => tell.fact(Found::Broken(broken)).await,
+            HeardByte::Taken(taken) => return in_use(taken, tell).await,
         }
     }
 }
@@ -190,64 +193,92 @@ async fn ready<T>(does: impl Future<Output = T>) -> Option<T> {
 
 async fn talk(
     ear: &mut dyn SerialEar,
-    Talk { line, says, waits, quiet }: &Talk,
+    Talk { line, steps, says, waits, quiet }: &Talk,
     takes_over: bool,
     permit: Option<&dyn Permit>,
     clock: &dyn Clock,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let mut listening = match SerialListening::begin(ear, line, takes_over) {
+    let listening = match SerialListening::begin(ear, line, takes_over) {
         Ok(listening) => listening,
         Err(taken) => return in_use(taken, tell).await,
     };
-    let mut room = [0; Few::MOST];
-    let mut left = Talk::MOST;
-    if let Some(permit) = permit {
-        for piece in says.bytes().chunks(Few::MOST) {
-            listening.send(piece, permit).await;
-            // The other side may answer while it hears the rest.
-            while left > 0
-                && let Some(heard) =
-                    ready(listening.hear(room.get_mut(..left.min(Few::MOST)).unwrap_or_default())).await
-            {
-                left -= say_heard(heard, &room, tell).await;
+    let mut talking = Talking { listening, left: Talk::MOST, last: None, clock, tell };
+    let talks = async {
+        if let Some(permit) = permit {
+            for step in steps.iter().flatten() {
+                talking.listening.tell(step.rts, step.dtr, permit);
+                let end = clock.now().saturating_add(step.ms.into());
+                talking.hear(Some(end), None).await?;
+                clock.until(end).await;
             }
+            for piece in says.bytes().chunks(Few::MOST) {
+                talking.listening.send(piece, permit).await?;
+                talking.hear_ready().await?;
+            }
+            tell.fact(Found::SaidAll).await;
         }
-        tell.fact(Found::SaidAll).await;
+        let end = waits.map(|waits| clock.now().saturating_add(waits.into()));
+        talking.hear(end, *quiet).await
+    };
+    match talks.await {
+        Ok(()) => Ok(()),
+        Err(taken) => in_use(taken, tell).await,
     }
-    let end = waits.map(|waits| clock.now().saturating_add(waits.into()));
-    let mut last = (left < Talk::MOST).then(|| clock.now());
-    while left > 0 {
-        let is_quiet = quiet.zip(last).map(|(quiet, last)| last.saturating_add(quiet.into()));
-        let until = end.into_iter().chain(is_quiet).min();
-        let into = room.get_mut(..left.min(Few::MOST)).unwrap_or_default();
-        let heard = match until {
-            None => Some(listening.hear(into).await),
-            Some(until) => clock.within(until.saturating_sub(clock.now()), || listening.hear(into)).await,
-        };
-        let Some(heard) = heard else { break };
-        let count = say_heard(heard, &room, tell).await;
-        if count > 0 {
-            (left, last) = (left - count, Some(clock.now()));
-        }
-    }
-    Ok(())
 }
 
-/// Tells of what came, and says how many bytes that was.
-async fn say_heard(heard: HeardByte, room: &[u8], tell: &Tell<'_, Found>) -> usize {
-    match heard {
-        HeardByte::Bytes(count) => {
-            let (said, count) = Few::new(room.get(..count).unwrap_or(room));
-            tell.fact(Found::Said(said)).await;
-            count
+/// Hears for [`talk`], until there is no more room.
+struct Talking<'t> {
+    listening: SerialListening<'t>,
+    left: usize,
+    /// When something came the last time.
+    last: Option<u64>,
+    clock: &'t dyn Clock,
+    tell: &'t Tell<'t, Found>,
+}
+
+impl Talking<'_> {
+    /// Until then, or until nothing came for so long after something did.
+    async fn hear(&mut self, end: Option<u64>, quiet: Option<u32>) -> Result<(), Taken> {
+        let clock = self.clock;
+        while self.left > 0 {
+            let mut room = [0; Few::MOST];
+            let into = room.get_mut(..self.left.min(Few::MOST)).unwrap_or_default();
+            let is_quiet = quiet.zip(self.last).map(|(quiet, last)| last.saturating_add(quiet.into()));
+            let heard = match end.into_iter().chain(is_quiet).min() {
+                None => Some(self.listening.hear(into).await),
+                Some(until) => clock.within(until.saturating_sub(clock.now()), || self.listening.hear(into)).await,
+            };
+            let Some(heard) = heard else { break };
+            self.say(heard, &room).await?;
         }
-        // A line that goes quiet says nothing new to a program.
-        HeardByte::Broken(Broken::Quiet) => 0,
-        HeardByte::Broken(broken) => {
-            tell.fact(Found::Broken(broken)).await;
-            0
+        Ok(())
+    }
+
+    /// What came already. The other side may answer while it hears the rest.
+    async fn hear_ready(&mut self) -> Result<(), Taken> {
+        while self.left > 0 {
+            let mut room = [0; Few::MOST];
+            let into = room.get_mut(..self.left.min(Few::MOST)).unwrap_or_default();
+            let Some(heard) = ready(self.listening.hear(into)).await else { break };
+            self.say(heard, &room).await?;
         }
+        Ok(())
+    }
+
+    async fn say(&mut self, heard: HeardByte, room: &[u8]) -> Result<(), Taken> {
+        match heard {
+            HeardByte::Bytes(count) => {
+                let (said, count) = Few::new(room.get(..count).unwrap_or(room));
+                (self.left, self.last) = (self.left - count, Some(self.clock.now()));
+                self.tell.fact(Found::Said(said)).await;
+            }
+            // A line that goes quiet says nothing new to a program.
+            HeardByte::Broken(Broken::Quiet) => {}
+            HeardByte::Broken(broken) => self.tell.fact(Found::Broken(broken)).await,
+            HeardByte::Taken(taken) => return Err(taken),
+        }
+        Ok(())
     }
 }
 
@@ -369,13 +400,7 @@ async fn hear_door(
 ) -> Result<(), ProblemCode> {
     // It stays on when it was on before.
     let given = match permit {
-        Some(permit) if power.supply() != Supply::On => {
-            if let Err(fault) = power.turn_on(permit).await {
-                tell.fact(Found::Supply(Supply::Failed(fault))).await;
-                return Err(ProblemCode::Failed);
-            }
-            Ok(Given(power))
-        }
+        Some(permit) if power.supply() != Supply::On => Ok(Given::turn_on(power, permit, clock, tell).await?),
         _ => Err(power),
     };
     let mut told = None;
@@ -389,21 +414,27 @@ async fn hear_door(
             tell.fact(Found::Supply(supply)).await;
             told = Some(supply);
         }
-        if given.is_ok() && supply != Supply::On {
+        if given.as_ref().is_ok_and(|given| !given.is_there()) {
             return Err(ProblemCode::Failed);
         }
-        if let Some(code) = clock.within(NEXT_LOOK, || reader.code()).await {
-            let code = Code::from(code);
-            let is_again = last.is_some_and(|(before, at)| before == code && clock.now() < at + SAME_CARD);
-            last = Some((code, clock.now()));
-            if is_again {
+        let Some(news) = clock.within(NEXT_LOOK, || reader.news()).await else { continue };
+        let code = match news {
+            DoorNews::Code(code) => Code::from(code),
+            DoorNews::Unread(unread) => {
+                tell.fact(Found::Unread(unread)).await;
                 continue;
             }
-            tell.fact(Found::Code(code)).await;
-            count += 1;
-            if Some(count) == most {
-                return Ok(());
-            }
+            DoorNews::Taken(taken) => return in_use(taken, tell).await,
+        };
+        let is_again = last.is_some_and(|(before, at)| before == code && clock.now() < at + SAME_CARD);
+        last = Some((code, clock.now()));
+        if is_again {
+            continue;
+        }
+        tell.fact(Found::Code(code)).await;
+        count += 1;
+        if Some(count) == most {
+            return Ok(());
         }
     }
 }

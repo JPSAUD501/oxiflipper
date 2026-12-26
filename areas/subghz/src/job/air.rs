@@ -34,6 +34,8 @@ const LONGEST_UNKNOWN: usize = 512;
 struct There<'r> {
     ears: Ears<'r>,
     meter: &'r mut dyn Meter,
+    /// The last that the meter said.
+    loudness: Strength,
     clock: &'r dyn Clock,
     /// When to ask how loud it is.
     next: u64,
@@ -51,7 +53,8 @@ enum News {
 impl<'r> There<'r> {
     fn new(radio: &'r mut dyn Radio, clock: &'r dyn Clock) -> Self {
         let (ear, meter) = radio.listen();
-        Self { ears: Ears::new(ear, SILENCE), meter, clock, next: clock.now(), pulses: [Pulse::low(0); 32] }
+        let ears = Ears::new(ear, SILENCE);
+        Self { ears, meter, loudness: Strength(i16::MIN), clock, next: clock.now(), pulses: [Pulse::low(0); 32] }
     }
 
     async fn news(&mut self) -> News {
@@ -69,8 +72,10 @@ impl<'r> There<'r> {
         News::Loud(self.strength())
     }
 
+    /// How loud it is, or was when somebody could still say it.
     fn strength(&mut self) -> Strength {
-        Strength(self.meter.strength())
+        self.loudness = self.meter.strength().map_or(self.loudness, Strength);
+        self.loudness
     }
 }
 
