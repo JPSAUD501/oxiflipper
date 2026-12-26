@@ -41,6 +41,8 @@ Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`
 - **On the Flipper:** `oxi app put <file or folder>`, `oxi app list`, `oxi app remove <id>`. `oxi app run <file or folder>` stays until
   the app closes, so give it `--for <seconds>`, or run it in the background. In the answer `refusal` is empty when it closed as it should.
   `--replace` closes another app that is open: ask first.
+- **A script of the person:** `oxi script new "<name>"` begins one in a new folder, in TypeScript. `oxiflipper` there has the
+  types of all that a script can use: read those, and do not guess. `npx -p typescript tsc -p .` finds mistakes. Nothing is built.
 - **A firmware:** `oxi update send <folder>` only when the person asked for that package on that Flipper. It then asks them on the
   Flipper and waits for a minute, so tell them to look there before you run it. It ends when the Flipper is back, after a few minutes,
   so give it time. Never unplug it or start it again meanwhile.

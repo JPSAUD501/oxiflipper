@@ -682,14 +682,21 @@ fn a_loop_takes_no_more_memory_after_many_events() {
     }
 }
 
-/// The template of Momentum's SDK, in TypeScript, as its tools make a script of it: once as it is, and once minified.
+/// The template of Momentum's SDK, in TypeScript, as its tools make a script of it: once as it is, and once minified. Then
+/// the one that `oxi script new` begins with, as it is in TypeScript.
 #[test]
 fn an_app_made_with_the_sdk_ends_with_its_button_and_with_back() {
-    for name in ["template.js", "template.min.js"] {
+    let theirs = "gui/dialog: Check out index.ts and\nchange something :)";
+    let ours = "gui/dialog: Change its file here,\nand start it again";
+    for (name, source, shows) in [
+        ("template.js", example("template.js"), theirs),
+        ("template.min.js", example("template.min.js"), theirs),
+        ("template.ts", include_bytes!("../../../tools/oxi/src/script/template.ts").to_vec(), ours),
+    ] {
         for act in [Act::Text("input", "center"), Act::Back] {
-            on_bench(&example(name), &[(100, act)], 1000, |bench, end| {
+            on_bench(&source, &[(100, act)], 1000, |bench, end| {
                 assert!(matches!(end, Event::Returned(..)), "{name}: {end:?}");
-                assert_eq!(bench.shown, ["gui/dialog: Check out index.ts and\nchange something :)"], "{name}");
+                assert_eq!(bench.shown, [shows], "{name}");
                 assert_eq!(bench.now, 100, "{name}");
             });
         }

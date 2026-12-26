@@ -24,6 +24,11 @@ test("the examples have no error, and use each module", () => {
   assert.deepEqual([...new Set(imported)].sort(), expected.sort());
 });
 
+test("the script that `oxi script new` begins with has no error", () => {
+  const template = join(repository, "tools/oxi/src/script/template.ts");
+  assert.deepEqual(problems(program("tsconfig.json", [template])), []);
+});
+
 test("each mistake is an error at its line, and nothing else is", () => {
   const found = problems(program("tsconfig.json", wrong));
   for (const file of wrong) {

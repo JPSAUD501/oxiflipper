@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     app, console, find as finder, mcp,
     picture::Picture,
+    script,
     simulate::{Act, Clock, Simulator, WORDS},
     text, update,
 };
@@ -39,6 +40,7 @@ Start here:
   oxi files get /ext/infrared/tv.ir            copy a file to this computer
   oxi console                                  type commands on the Flipper itself
   oxi app new \"Lap timer\"                      begin an app of your own
+  oxi script new \"Hello\"                       or a script, which needs no tools
 
 With no Flipper at hand, `oxi simulate` runs one, and `--device sim:4242` talks to it.
 
@@ -149,6 +151,7 @@ pub fn command() -> Command {
             "app" => app::commands(),
             "files" => vec![get(), put()],
             "find" => vec![finder::keys()],
+            "script" => script::commands(),
             "update" => update::commands(),
             _ => Vec::new(),
         };
@@ -363,6 +366,11 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         (_, action) => {
             if let ("app", Some((action, typed))) = (group, action)
                 && let Some(done) = app::obey(action, typed, device, is_json)
+            {
+                return done;
+            }
+            if let ("script", Some((action, typed))) = (group, action)
+                && let Some(done) = script::obey(action, typed, device, is_json)
             {
                 return done;
             }

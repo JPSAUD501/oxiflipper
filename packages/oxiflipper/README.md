@@ -2,7 +2,7 @@
 
 An editor with these types completes and checks scripts for a Flipper Zero with Oxiflipper, in TypeScript and in JavaScript. The device runs both as they are: nothing is built, and nothing of this package goes on the card.
 
-It is not published yet. A copy of this folder is enough. Beside your scripts, put a `tsconfig.json` that leads to it:
+`oxi script new "Hello"` begins a script in a folder that has all of it. For scripts that you have already, a copy of this folder is enough. Beside them, put a `tsconfig.json` that leads to it:
 
 ```json
 { "extends": "./oxiflipper/tsconfig.json", "include": ["*.ts"] }
