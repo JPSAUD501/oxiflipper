@@ -58,18 +58,18 @@ pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>
          Date: {year:04}-{month:02}-{day:02} {hour:02}:{minute:02}\nBy: {by}{before}{wants}\n"
     ));
     // An update that nobody can say more about is still an update.
-    if let Ok(mut saving) = card.files.save(path(ASKED)?).await
-        && saving.write(asked.as_str().as_bytes()).await.is_ok()
-    {
-        let _ = saving.finish().await;
-    }
+    let _ = save(card, ASKED, asked.as_str()).await;
     let pointer = Text::<120>::from_format(format_args!("/ext/{}", place.as_str()));
-    let mut saving = card.files.save(path(POINTER)?).await?;
-    saving.write(pointer.as_str().as_bytes()).await?;
-    saving.finish().await?;
+    save(card, POINTER, pointer.as_str()).await?;
     let (mut file, mut there) = (card.open(POINTER).await?, [0; 120]);
     let count = card.read(&mut file, 0, &mut there).await?;
     if there[..count] == *pointer.as_str().as_bytes() { Ok(()) } else { Err(Error::Damaged) }
+}
+
+async fn save(card: &mut OnCard<'_, '_>, name: &str, text: &str) -> Result<(), Error> {
+    let mut saving = card.files.save(path(name)?).await?;
+    saving.write(text.as_bytes()).await?;
+    saving.finish().await
 }
 
 /// Restarts the device with what `start` asks of it, once the picture that says so is on the display. It only comes back

@@ -7471,7 +7471,7 @@ pub mod oxi {
         pub card_version: &'a str,
         /// The description of the package that "parts.repair" would use, such as "/ext/update/oxiflipper-1.3.0/update.fuf". Empty when there is none: copy that of `version` to a folder of its own under "/ext/update".
         pub package: &'a str,
-        /// What is wrong with the package of this version, when `package` is empty and there is one.
+        /// What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty.
         pub problem: Option<UpdateProblem<'a>>,
     }
 
@@ -7512,7 +7512,7 @@ pub mod oxi {
         pub is_all_here: bool,
         /// It has less than 30% and no cable.
         pub is_battery_low: bool,
-        /// Nothing was put back because of this.
+        /// Nothing was put back because of this. Its `code` is empty.
         pub problem: Option<UpdateProblem<'a>>,
     }
 

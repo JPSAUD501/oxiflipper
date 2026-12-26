@@ -74,7 +74,7 @@
           "file",
           "code"
         ],
-        "description": "What is wrong with the package of this version, when `package` is empty and there is one."
+        "description": "What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty."
       }
     },
     "required": [

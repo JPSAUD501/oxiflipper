@@ -5,8 +5,8 @@
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_packages::{
-    Asker, OnCard, Place, Ports, VERSION, Version, Walk, Word, beside, called, describe, is_file, is_too_low, last,
-    leave_word, restart, version, version_of,
+    Asker, OnCard, Place, Ports, VERSION, Version, Walk, Word, beside, called, describe, is_file, is_too_low,
+    leave_word, put_back_for, restart, version, version_of,
 };
 use oxiflipper_ports::{
     Slot, Stop,
@@ -118,10 +118,9 @@ async fn begin(
 ) -> Result<bool, ProblemCode> {
     let card = &mut OnCard::new(ports.card, None);
     if let Work::Look { is_after: true } = work
-        && let Some(last) = last(card).await.map_err(card_code)?
-        && let Some(wants) = last.asked.and_then(|asked| asked.wants)
+        && let Some((wants, reason)) = put_back_for(card).await.map_err(card_code)?
     {
-        tell.fact(Found::After(wants, last.problem.map(|problem| problem.reason))).await;
+        tell.fact(Found::After(wants, reason)).await;
     }
     let (mut number, mut is_whole) = (0, true);
     while let Some(part) = parts.look(number).await.map_err(code)? {

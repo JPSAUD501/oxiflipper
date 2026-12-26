@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::ops::ControlFlow;
-
 use oxiflipper_design::Text;
-use oxiflipper_files::Place as Start;
 use oxiflipper_rescue::DESCRIPTION;
 use oxiflipper_storage::Error;
 use oxiflipper_update::{Files as _, LAST, Part, Problem, Reason, Step};
 
 use crate::{ASKED, OnCard, Place, beside, called, look::has_news};
+
+/// Neither of the two texts is longer, in bytes.
+const LONGEST: usize = 512;
 
 /// How the last update ended.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -107,24 +107,41 @@ pub async fn last(card: &mut OnCard<'_, '_>) -> Result<Option<Last>, Error> {
     Ok(Some(last))
 }
 
-/// Gives each field of a small text, and says whether there is such a file.
+/// What the parts were put back for, and what went wrong, if anything did. It is nothing after an update.
+pub async fn put_back_for(card: &mut OnCard<'_, '_>) -> Result<Option<(Text<32>, Option<Reason>)>, Error> {
+    let (mut wants, mut reason) = (None, None);
+    let (mut asked, mut done) = (Text::<64>::default(), Text::<64>::default());
+    fields(card, ASKED, &mut |key, value| match key {
+        "Folder" => asked = Text::of(value),
+        "For" => wants = Some(Text::of(value)),
+        _ => {}
+    })
+    .await?;
+    fields(card, LAST, &mut |key, value| match key {
+        "Folder" => done = Text::of(value.trim_end_matches('/')),
+        "Reason" => reason = Reason::named(value),
+        _ => {}
+    })
+    .await?;
+    Ok(wants.filter(|_| asked.as_str() == done.as_str()).map(|wants| (wants, reason)))
+}
+
+/// Gives each field of one of the two texts, and says whether there is such a file. They are ours, and short.
 async fn fields(card: &mut OnCard<'_, '_>, name: &str, each: &mut dyn FnMut(&str, &str)) -> Result<bool, Error> {
     let mut file = match card.open(name).await {
         Err(Error::NotFound) => return Ok(false),
         file => file?,
     };
-    let flow = card.files.read_text(&mut file, Start::START, |part| {
-        if let Some(field) = part.field.filter(|_| part.is_first) {
-            each(field.key, field.value.beginning().trim());
-        }
-        ControlFlow::<()>::Continue(())
-    });
-    let _ = flow.await?;
+    let mut text = [0; LONGEST];
+    let count = card.read(&mut file, 0, &mut text).await?;
+    let text = core::str::from_utf8(&text[..count]).unwrap_or_default();
+    for (key, value) in text.lines().filter_map(|line| line.split_once(": ")) {
+        each(key, value.trim());
+    }
     Ok(true)
 }
 
 /// The screen that says how the update went, for the first start after one.
 pub async fn screen_after(card: &mut OnCard<'_, '_>) -> Result<&'static str, Error> {
-    let is_for_parts = last(card).await?.and_then(|last| last.asked).is_some_and(|asked| asked.wants.is_some());
-    Ok(if is_for_parts { "parts.done" } else { "update.done" })
+    Ok(if put_back_for(card).await?.is_some() { "parts.done" } else { "update.done" })
 }

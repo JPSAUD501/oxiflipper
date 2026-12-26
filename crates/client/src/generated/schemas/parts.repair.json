@@ -56,7 +56,7 @@
           "file",
           "code"
         ],
-        "description": "Nothing was put back because of this."
+        "description": "Nothing was put back because of this. Its `code` is empty."
       }
     },
     "required": [

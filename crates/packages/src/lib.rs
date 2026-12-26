@@ -18,7 +18,7 @@ pub mod words;
 
 pub use card::{OnCard, beside, is_file, kilobytes, path};
 pub use hand::{Asker, Ports, Word, is_too_low, leave_word, restart};
-pub use last::{Asked, Last, Outcome, last, screen_after};
+pub use last::{Asked, Last, Outcome, last, put_back_for, screen_after};
 pub use look::{NEWS, Walk, describe, described};
 pub use package::{Package, Packages, Place, Radios, Version, called, version, version_of};
 

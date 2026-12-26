@@ -5023,7 +5023,7 @@ pub struct PartsListResult {
     /// Empty when there is none: copy that of `version` to a folder of its own under "/ext/update".
     #[prost(string, tag = "6")]
     pub package: ::prost::alloc::string::String,
-    /// What is wrong with the package of this version, when `package` is empty and there is one.
+    /// What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty.
     #[prost(message, optional, tag = "7")]
     pub problem: ::core::option::Option<UpdateProblem>,
 }
@@ -5045,7 +5045,7 @@ pub struct PartsRepairResult {
     /// It has less than 30% and no cable.
     #[prost(bool, tag = "2")]
     pub is_battery_low: bool,
-    /// Nothing was put back because of this.
+    /// Nothing was put back because of this. Its `code` is empty.
     #[prost(message, optional, tag = "3")]
     pub problem: ::core::option::Option<UpdateProblem>,
 }
