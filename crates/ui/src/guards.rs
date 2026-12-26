@@ -239,7 +239,7 @@ impl Guards {
 
     /// What was there for this touch as its key went down.
     pub fn began_as(&self, touch: Touch) -> Option<Meaning> {
-        let first = self.began_as[touch.key() as usize];
+        let first = self.began_as[touch.key()? as usize];
         if touch == Touch::Hold(Key::Ok) { self.began_held.or(first) } else { first }
     }
 

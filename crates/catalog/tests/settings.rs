@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use oxiflipper_area_settings as settings;
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Fit, HOLD, Key, Turn, Typed};
+use oxiflipper_design::{Fit, HOLD, Key, Turn};
 use oxiflipper_ports::{
     Clock as _, Stop,
     machine::{CardIs, Deed, Erase, Start, Trouble},
@@ -475,10 +475,7 @@ fn what_a_computer_types_is_kept_by_enter_and_goes_nowhere_else() {
     let mut port = Port::new();
     port.open("settings.name");
     let types = |port: &mut Port, codes: &[u8]| {
-        let is_taken = |code: &u8| {
-            let typed = Typed::from_code(*code).expect("a keyboard has it");
-            port.device.shell.types(typed, port.device.now)
-        };
+        let is_taken = |code: &u8| port.device.shell.types(*code, port.device.now);
         codes.iter().map(is_taken).all(|is_taken| is_taken)
     };
     // There is a list, where a letter is nothing.

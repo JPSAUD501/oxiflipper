@@ -1336,6 +1336,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ScreenImage
             | Request::ScreenChoose(_)
             | Request::ScreenPress(_)
+            | Request::ScreenType(_)
             | Request::TagRead(_)
             | Request::SignalSend(_)
             | Request::CardFormat(_)

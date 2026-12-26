@@ -5,7 +5,7 @@
 
 use oxiflipper_stays::Stays;
 
-use crate::keyboard::Typed;
+use crate::keyboard::Edit;
 
 /// How long OK or Back stays down to count as held.
 pub const HOLD: u32 = 500;
@@ -81,17 +81,40 @@ pub enum Touch {
     Hold(Key),
     /// The end of a hold.
     Release(Key),
-    /// Not a key of the device: a computer typed it. Only a screen with a [`Keyboard`](crate::Keyboard) on it gets
-    /// one, and gives it to that.
-    Type(Typed),
+    /// No key, but a letter that a program or a computer gives to the keyboard on the screen: see
+    /// [`Keyboard::type_letter`](crate::Keyboard::type_letter). Nothing else is touched like this.
+    Letter(char),
+    /// What another key of a computer does in the text of that keyboard.
+    Edit(Edit),
 }
 
 impl Touch {
-    /// The key that it is of. What is typed does what OK does on the same thing in a keyboard.
-    pub const fn key(self) -> Key {
+    /// It takes away the letter before the cursor.
+    pub const ERASE: Self = Self::Letter('\u{8}');
+
+    /// From the codes that a terminal and a program with the old messages send for a key: ASCII, and four of its codes
+    /// for the arrows. None is for a key that no keyboard here has, such as Escape.
+    ///
+    /// Ctrl+A clears. Elsewhere it marks everything, so that the next letter takes the place of it all, and that is what
+    /// comes of it here too.
+    pub const fn typed(code: u8) -> Option<Self> {
+        Some(match code {
+            0x01 => Self::Edit(Edit::Clear),
+            0x08 | 0x7f => Self::ERASE,
+            b'\r' | b'\n' => Self::Edit(Edit::Save),
+            0x11 => Self::Edit(Edit::Start),
+            0x12 => Self::Edit(Edit::End),
+            0x13 => Self::Edit(Edit::Right),
+            0x14 => Self::Edit(Edit::Left),
+            b' '..=b'~' => Self::Letter(code as char),
+            _ => return None,
+        })
+    }
+
+    pub const fn key(self) -> Option<Key> {
         match self {
-            Self::Press(key) | Self::Repeat(key) | Self::Hold(key) | Self::Release(key) => key,
-            Self::Type(_) => Key::Ok,
+            Self::Press(key) | Self::Repeat(key) | Self::Hold(key) | Self::Release(key) => Some(key),
+            Self::Letter(_) | Self::Edit(_) => None,
         }
     }
 }

@@ -231,7 +231,8 @@ pub struct Nature {
     pub is_awaited: bool,
     /// What OK, Left and Right do right now is for the person alone, because it would let a program do more than they let
     /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
-    /// go to another row. A question of [`Says::Asking`] is that anyway.
+    /// go to another row, but not to another answer of a question. A question of [`Says::Asking`] is that anyway. Back
+    /// is a no, and that is for everyone.
     pub is_only_for_person: bool,
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.

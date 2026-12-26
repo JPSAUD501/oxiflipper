@@ -4263,6 +4263,21 @@ pub mod screen_press {
         }
     }
 }
+/// Types a text on the keyboard that is on the screen, all of it or nothing, and gives the screen that comes after. OK is on
+/// its "Save" by then, when the text can be saved, and "screen.press" saves it. With no keyboard there it is NOT_FOUND. A
+/// password is only for the person to type, so that is REFUSED. A letter that this text cannot have, or more of them than it
+/// has room for, is INVALID.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScreenType {
+    /// Of the screen that was read. 0 types it whatever the screen is.
+    #[prost(uint32, tag = "1")]
+    pub revision: u32,
+    #[prost(string, tag = "2")]
+    pub text: ::prost::alloc::string::String,
+    /// In the place of what is there before the cursor. The ending of the name of a file is after it, and stays.
+    #[prost(bool, tag = "3")]
+    pub is_instead: bool,
+}
 /// Sends something that is saved: a button of a remote, or a signal.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SignalSend {
@@ -5023,7 +5038,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5061,6 +5076,8 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "16")]
+        ScreenType(super::ScreenType),
         #[prost(message, tag = "20")]
         FileFind(super::FileFind),
         #[prost(message, tag = "21")]
@@ -5324,7 +5341,7 @@ pub mod request {
 pub struct Reply {
     #[prost(
         oneof = "reply::Result",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 100, 101"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 100, 101"
     )]
     pub result: ::core::option::Option<reply::Result>,
 }
@@ -5356,6 +5373,8 @@ pub mod reply {
         ScreenChoose(super::Screen),
         #[prost(message, tag = "12")]
         ScreenPress(super::Screen),
+        #[prost(message, tag = "16")]
+        ScreenType(super::Screen),
         #[prost(message, tag = "80")]
         ConnectionList(super::ConnectionListResult),
         #[prost(message, tag = "81")]
@@ -5485,7 +5504,7 @@ pub mod problem {
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
-        /// There is no such file, job or row.
+        /// There is no such file, job or row, or no keyboard on the screen.
         NotFound = 8,
         /// The screen is not the one that was read. Look again.
         Changed = 9,

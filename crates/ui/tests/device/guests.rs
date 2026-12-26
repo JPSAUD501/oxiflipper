@@ -203,6 +203,24 @@ fn a_yes_is_kept_until_the_code_is_there() {
 }
 
 #[test]
+fn a_program_can_say_no_and_nothing_else() {
+    let mut device = Device::new();
+    for guest in [&PAIRING, &FORMAT, &RUN] {
+        let number = device.come(guest);
+        assert_eq!(device.shell.press_key(0, Key::Ok, false), Err(ProblemCode::Refused));
+        assert_eq!(device.shell.press_key(0, Key::Back, true), Err(ProblemCode::Refused));
+        assert_eq!(device.shell.press_key(0, Key::Back, false), Ok(()));
+        assert_eq!(replies(&mut device), [(number, "no".to_owned())]);
+        assert_eq!(screen(&mut device), "front.left");
+    }
+    // What a script of the person asks is a question like any other, and the script goes on without it.
+    let mut device = script();
+    assert!(!wants_to_send(&mut device));
+    assert_eq!(device.shell.press_key(0, Key::Back, false), Ok(()));
+    assert!(device.shell.wants(JOB) && matches!(device.shell.lets(JOB, Effect::Sends), Lets::No));
+}
+
+#[test]
 fn a_program_cannot_use_what_is_only_for_the_person() {
     let mut device = Device::new();
     device.press(Key::Right);
