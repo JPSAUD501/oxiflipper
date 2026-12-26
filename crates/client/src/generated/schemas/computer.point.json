@@ -1,0 +1,54 @@
+{
+  "name": "computer.point",
+  "description": "Moves the pointer or the wheel of the mouse, and then does something with a button.",
+  "effect": "SENDS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "computer",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "x": {
+        "type": "integer",
+        "minimum": -2147483648,
+        "maximum": 2147483647,
+        "description": "To the right, in steps of the mouse. Less than 0 is to the left."
+      },
+      "y": {
+        "type": "integer",
+        "minimum": -2147483648,
+        "maximum": 2147483647
+      },
+      "wheel": {
+        "type": "integer",
+        "minimum": -2147483648,
+        "maximum": 2147483647,
+        "description": "Up. Less than 0 is down."
+      },
+      "button": {
+        "type": "string",
+        "enum": [
+          "LEFT",
+          "RIGHT",
+          "MIDDLE"
+        ]
+      },
+      "then": {
+        "type": "string",
+        "enum": [
+          "NOTHING",
+          "CLICK",
+          "CLICK_TWICE",
+          "DOWN",
+          "UP"
+        ],
+        "description": "DOWN: It stays down, to drag something, until UP or until nothing was done for a minute."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

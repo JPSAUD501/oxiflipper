@@ -180,7 +180,8 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
             say_lines([Name(text).into(), words.taken.into()], each);
         }
         Content::Typewriter { typewriter, words } => {
-            say_lines([typewriter.told(words).as_str().into()], each);
+            let told = typewriter.told(words);
+            typewriter.action(&told).into_iter().for_each(|action| each(Said::Ok(action)));
         }
         Content::Drawing(_) => {}
     }

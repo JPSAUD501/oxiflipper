@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-area-look"
-description = "How the device looks, sounds and lights"
+description = "How the device looks: themes, menus, animations and the color of its light"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,14 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-app.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-packs = { path = "../../crates/packs" }
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-trash.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

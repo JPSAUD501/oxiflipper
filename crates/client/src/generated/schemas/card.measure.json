@@ -1,0 +1,52 @@
+{
+  "name": "card.measure",
+  "description": "Measures how fast the SD card is. It writes one file of its own and deletes it.",
+  "effect": "CHANGES",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "settings_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "speeds": {
+        "type": "array",
+        "maxItems": 6,
+        "items": {
+          "type": "object",
+          "properties": {
+            "block": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How many bytes went at once."
+            },
+            "written": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "In bytes each second."
+            },
+            "read": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "block",
+            "written",
+            "read"
+          ]
+        }
+      }
+    },
+    "required": [
+      "speeds"
+    ]
+  }
+}

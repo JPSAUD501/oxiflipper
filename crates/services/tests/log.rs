@@ -26,7 +26,9 @@ proptest! {
                     Read::Line(line) => {
                         let (tag, text, _) = &lines[next];
                         prop_assert_eq!(line.time as usize, next);
-                        prop_assert_eq!(line.tag, tag.as_str());
+                        // A quarter of the line is for the tag at most, and it is cut between two letters.
+                        prop_assert!(tag.starts_with(line.tag));
+                        prop_assert!(line.tag.len() == tag.len() || line.tag.len() > LONGEST / 4 - 4);
                         prop_assert!(text.starts_with(line.text));
                         let is_whole = line.text.len() == text.len();
                         prop_assert!(is_whole || line.tag.len() + line.text.len() > LONGEST - 4);

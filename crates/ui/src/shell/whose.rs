@@ -4,7 +4,7 @@
 //! acted last: a command and a job have it with them, and what goes on by itself has it with the area where it does.
 
 use super::{App, Change, DEEPEST, End, Says, Shell};
-use crate::work::{By, Place, needs_permit};
+use crate::work::{By, Place, is_same, needs_permit};
 
 /// Who asked for what goes on by itself in each open area, by the number of its opening. Nobody does where the person
 /// stopped the program that asked for it, and there it ends as soon as it would go on.
@@ -14,18 +14,14 @@ impl Askers {
     /// The first screen is there when the device starts, and nobody has to open it.
     pub const NONE: Self = Self([(0, Some(By::Person)); _]);
 
-    const fn at(place: Place) -> usize {
-        if place.opening == 0 { 0 } else { place.at + 1 }
-    }
-
     /// What nothing is known of came by itself, and is for the person.
-    fn of(&self, place: Place) -> Option<By> {
-        let known = self.0.get(Self::at(place)).filter(|(opening, _)| *opening == place.opening);
+    pub(super) fn of(&self, place: Place) -> Option<By> {
+        let known = self.0.get(place.index()).filter(|(opening, _)| *opening == place.opening);
         known.map_or(Some(By::Person), |(_, by)| *by)
     }
 
     fn set(&mut self, place: Place, by: By) {
-        if let Some(asker) = self.0.get_mut(Self::at(place)) {
+        if let Some(asker) = self.0.get_mut(place.index()) {
             *asker = (place.opening, Some(by));
         }
     }
@@ -66,16 +62,26 @@ impl<A: App> Shell<A> {
             self.goes_on_by_itself()
         } else {
             let was_over = change == Change::Returned || before.work.as_ref().is_some_and(needs_permit);
-            !was_over && self.goes_on_by_itself() && self.app.work() != before.work
+            let is_going_on =
+                before.work.as_ref().zip(self.app.work()).is_some_and(|(before, now)| is_same(before, &now));
+            !was_over && self.goes_on_by_itself() && !is_going_on
         };
         if is_theirs {
             self.askers.set(place, by);
+            // The same job goes on for another one from here on, so it ends with them.
+            if let Some(given) = &mut self.given
+                && given.place == place
+                && !needs_permit(&given.work)
+            {
+                given.by = by;
+            }
         }
     }
 
     /// Whether a program is doing something for the person, or just did. The picture says so, and Back stops it.
     pub(super) fn is_acting(&self) -> bool {
         self.acted.is_some()
+            || self.is_beside_acting()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
             || !self.is_covered() && self.asker() == Some(By::Agent) && self.goes_on_by_itself()
             || self
@@ -110,7 +116,9 @@ impl<A: App> Shell<A> {
             self.answered = None;
             self.stop_here();
         }
-        was_acting && !self.is_locked()
+        // On a question it is a no as well.
+        let is_a_no = self.guests.is_on() && self.nature().goes_on();
+        was_acting && !self.is_locked() && !is_a_no
     }
 
     /// Ends all that a program has here, in one step: its command that nobody took yet, its job, and what would go on by
@@ -118,6 +126,7 @@ impl<A: App> Shell<A> {
     /// not wait any longer for a job to end, either.
     pub(super) fn take_from_program(&mut self) {
         self.pending = None;
+        self.take_sides_from_program();
         self.askers.forget_program();
         if let Some(given) = self.given.as_mut().filter(|given| given.by == By::Agent) {
             given.is_wanted = false;

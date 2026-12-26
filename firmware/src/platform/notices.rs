@@ -59,15 +59,17 @@ impl Notices {
         let empty = || Arrival::new(self.guests.empty).with(seconds.unwrap_or_default().into());
         self.empty.follow(shell, seconds.map(|_| THERE_IS), empty);
 
-        let ringing = calendar::ringing();
+        let clock = &shell.settings.clock;
+        let ringing =
+            calendar::ringing().map(|(since, alarm)| (since, condition::face(alarm.hour, alarm.minute, clock).0));
         let alarm = || {
             let mut arrival = Arrival::new(self.guests.alarm);
-            if let Some((_, alarm)) = ringing {
-                arrival.thing = Text::of(condition::face(alarm.hour, alarm.minute).0.as_str());
+            if let Some((_, time)) = &ringing {
+                arrival.thing = Text::of(time.as_str());
             }
             arrival
         };
-        self.alarm.follow(shell, ringing.map(|(since, _)| since), alarm);
+        self.alarm.follow(shell, ringing.as_ref().map(|(since, _)| *since), alarm);
     }
 
     fn hear<A: App>(&mut self, shell: &mut Shell<A>) {

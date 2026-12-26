@@ -3,6 +3,6 @@
    the second core does not run now. */
 MEMORY
 {
-  FLASH : ORIGIN = 0x20000000, LENGTH = 118K - 16
-  RAM   : ORIGIN = 0x2001D800, LENGTH = 84K
+  FLASH : ORIGIN = 0x20000000, LENGTH = 120K - 16
+  RAM   : ORIGIN = 0x2001E000, LENGTH = 82K
 }

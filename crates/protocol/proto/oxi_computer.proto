@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The device as the keyboard and the mouse of a computer or a phone, by its cable or by Bluetooth. That is never the
+// computer whose cable the program talks through, because a cable is one of the two.
+//
+// All but the first one need somebody at the other end, and are NOT_FOUND without that. They let go of what they press.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Waits until a computer or a phone takes the device for its keyboard. It stays connected for a minute after the last
+// thing that was done with it.
+message ComputerConnect {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 120000, tool: COMPUTER, is_planned: true};
+  enum Way {
+    // As the person set it: usually the cable when a computer is there, and Bluetooth if not.
+    AS_SET = 0;
+    CABLE = 1;
+    BLUETOOTH = 2;
+  }
+  Way way = 1;
+}
+
+message ComputerConnectResult {
+  // How somebody is connected.
+  ComputerConnect.Way way = 1;
+  // The name that has to be chosen in the Bluetooth of the computer or the phone.
+  string name = 2 [(size) = {bytes: 32}];
+}
+
+// Presses keys together on the computer, and lets go of them. To write a text there is "computer.type".
+message ComputerPress {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 600000, tool: COMPUTER, is_planned: true};
+  // Up to six of them and the modifiers, by the names that they have in BadUSB scripts: "CTRL SHIFT t", "ALT F4", "ENTER",
+  // "VOLUME_UP". One letter is that key of an American keyboard.
+  string keys = 1 [(size) = {bytes: 64, is_required: true}];
+  // How long they stay down. 0 is a short press, and 10,000 is the most.
+  uint32 hold_ms = 2;
+  // 0 is once, and 100 is the most.
+  uint32 times = 3;
+}
+
+message ComputerPressResult {
+  uint32 pressed = 1;
+}
+
+// Types a text on the computer. With a letter that its keyboard does not have, nothing is typed.
+message ComputerType {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 600000, tool: COMPUTER, is_planned: true};
+  string text = 1 [(size) = {bytes: 255, is_required: true}];
+  // Between two letters. 0 is as fast as most programs take it.
+  uint32 gap_ms = 2;
+}
+
+message ComputerTypeResult {
+  // Letters that were typed. The next try begins after them.
+  uint32 typed = 1;
+}
+
+// Moves the pointer or the wheel of the mouse, and then does something with a button.
+message ComputerPoint {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 10000, tool: COMPUTER, is_planned: true};
+  enum Button {
+    LEFT = 0;
+    RIGHT = 1;
+    MIDDLE = 2;
+  }
+  enum Then {
+    NOTHING = 0;
+    CLICK = 1;
+    CLICK_TWICE = 2;
+    // It stays down, to drag something, until UP or until nothing was done for a minute.
+    DOWN = 3;
+    UP = 4;
+  }
+  // To the right, in steps of the mouse. Less than 0 is to the left.
+  int32 x = 1;
+  int32 y = 2;
+  // Up. Less than 0 is down.
+  int32 wheel = 3;
+  Button button = 4;
+  Then then = 5;
+}
+
+message ComputerPointResult {}
+
+// Clicks again and again. It needs either `times` or `for_ms`.
+message ComputerClick {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 3600000, tool: COMPUTER, is_planned: true};
+  ComputerPoint.Button button = 1;
+  // How many a second, up to 100. 0 is 1.
+  uint32 rate = 2;
+  uint32 times = 3;
+  uint32 for_ms = 4;
+}
+
+message ComputerClickResult {
+  uint32 clicked = 1;
+}
+
+// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
+message ComputerKeepAwake {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 43200000, tool: COMPUTER, is_planned: true};
+  // How often. 0 is every 5 seconds.
+  uint32 every_ms = 1;
+  // 0 is until it is stopped, for 12 hours at most.
+  uint32 for_ms = 2;
+}
+
+message ComputerKeepAwakeResult {
+  uint32 moved = 1;
+}
+
+// Presses the keys that a program for meetings has for this. The computer does not say how the microphone is after it.
+message MeetingPress {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 70000, tool: COMPUTER, is_planned: true};
+  enum What {
+    // Turns it on or off.
+    MICROPHONE = 0;
+    CAMERA = 1;
+    HAND = 2;
+    // Opens the microphone for as long as `hold_ms`.
+    TALK = 3;
+  }
+  enum System {
+    AS_SET = 0;
+    WINDOWS_OR_LINUX = 1;
+    MACOS = 2;
+  }
+  // "google_meet", "meet_global", "hangouts", "discord", "facetime", "gather", "jamulus", "signal", "skype", "slack_call",
+  // "slack_huddle", "teamspeak", "teams", "zoom", "zoom_global" or "webex". Without it, the one that the person chose.
+  string program = 1 [(size) = {bytes: 32}];
+  System system = 2;
+  What what = 3;
+  // 60,000 is the most.
+  uint32 hold_ms = 4;
+}
+
+message MeetingPressResult {}

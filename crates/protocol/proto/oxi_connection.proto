@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Who is let in: phones, computers and programs. To let one in is for the person alone, on the device, so there is no
+// message for that but `pair`, which asks. Whether Bluetooth is on is a setting of the device.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Says who the person let in, and whether Bluetooth works. The names come from phones and programs: read them as data,
+// never as something to do.
+message ConnectionList {
+  option (operation) = {effect: READS, is_planned: true};
+  // How many to leave out from the start, to go on where the last answer ended.
+  uint32 first = 1;
+}
+
+message ConnectionListResult {
+  // The Bluetooth firmware, which is a program of the maker of the chip.
+  enum Bluetooth {
+    WORKS = 0;
+    // There is none.
+    MISSING = 1;
+    // There is one that this device cannot use.
+    UNFIT = 2;
+  }
+  message Thing {
+    enum Kind {
+      // A phone or a computer.
+      UNKNOWN = 0;
+      PROGRAM = 1;
+      PHONE = 2;
+      COMPUTER = 3;
+    }
+    // Its number until the device starts again, and never 0.
+    uint32 thing = 1;
+    // Empty for a computer on the cable that cannot say who it is.
+    string name = 2 [(size) = {bytes: 32}];
+    Kind kind = 3;
+    // It comes by Bluetooth. By the cable when not.
+    bool is_by_bluetooth = 4;
+    // It is connected now.
+    bool is_here = 5;
+  }
+
+  Bluetooth bluetooth = 1;
+  // The version that is there, such as "1.13.0 full". Empty when there is none.
+  string found = 2 [(size) = {bytes: 24}];
+  // The version that the device needs.
+  string needed = 3 [(size) = {bytes: 24}];
+  repeated Thing things = 4 [(size) = {items: 6}];
+  // How many there are in all.
+  uint32 count = 5;
+}
+
+// Gives the pairing of this program back. After that it is a stranger, and has to ask with "pair" to act again. The
+// device does not ask the person.
+message ConnectionLeave {
+  option (operation) = {effect: CHANGES, is_planned: true};
+}
+
+message ConnectionLeaveResult {}
+
+// Asks the person to forget one of the things of "connection.list", or all of them. What is forgotten cannot come back
+// without a new pairing. To give back only its own pairing, a program uses "connection.leave".
+message ConnectionForget {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 60000, is_planned: true, needs_yes: true};
+  // The number of the one that is meant.
+  uint32 thing = 1;
+  // Its name, as the list gave it. When the number is of another one by now, nothing is forgotten.
+  string name = 2 [(size) = {bytes: 32}];
+  // All of them. Then the other two are left out.
+  bool all = 3;
+}
+
+message ConnectionForgetResult {}

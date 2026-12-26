@@ -1,0 +1,46 @@
+{
+  "name": "home.open",
+  "description": "Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "tool": "home_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "NOTHING",
+          "THING",
+          "MOD",
+          "FILE",
+          "FOLDER",
+          "PLACE",
+          "ACTION"
+        ],
+        "description": "NOTHING: An arrow that opens nothing. THING: Something saved, by its path: a remote, a card, a signal. MOD: An app of the card, by its id or its path. FILE: Any other file, by its path. PLACE: A screen, by its name: \"infrared.learn\". ACTION: Something that is done at once: \"lock\", \"lock_keys\", \"dark_display\", \"turn_off\"."
+      },
+      "to": {
+        "type": "string",
+        "maxLength": 255
+      }
+    },
+    "required": [
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "screen": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The screen that is on, such as \"infrared.remote\". \"screen.look\" says what is there."
+      }
+    },
+    "required": [
+      "screen"
+    ]
+  }
+}
