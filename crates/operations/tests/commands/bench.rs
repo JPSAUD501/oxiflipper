@@ -21,11 +21,11 @@ use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::{
-    buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands, pins::PinCommands,
-    rfid::RfidCommands, subghz::SubGhzCommands,
+    bluetooth::BluetoothCommands, buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands,
+    pins::PinCommands, rfid::RfidCommands, subghz::SubGhzCommands,
 };
 use oxiflipper_operations::{
-    BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, PinsDoor, RfidDoor, Station, SubGhzDoor, Taking,
+    BluetoothDoor, BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, PinsDoor, RfidDoor, Station, SubGhzDoor, Taking,
 };
 use oxiflipper_ports::{Clock as _, Desk, Files, Sender, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -33,7 +33,10 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Settings, Shell, Told};
 
-use crate::subghz::{KEYS, NoKeys};
+use crate::{
+    bluetooth::Tester,
+    subghz::{KEYS, NoKeys},
+};
 
 type Of<C> = Taking<'static, C>;
 type All = (
@@ -44,7 +47,10 @@ type All = (
             Of<ContactCommands<ContactsDoor<'static>>>,
             (
                 Of<SubGhzCommands<SubGhzDoor<'static>>>,
-                (Of<BuzzerCommands<BuzzerDoor<'static>>>, Of<PinCommands<PinsDoor<'static>>>),
+                (
+                    Of<BuzzerCommands<BuzzerDoor<'static>>>,
+                    (Of<PinCommands<PinsDoor<'static>>>, Of<BluetoothCommands<BluetoothDoor<'static, Tester>>>),
+                ),
             ),
         ),
     ),
@@ -53,6 +59,7 @@ type All = (
 pub struct Room {
     pub device: Device,
     pub station: Station,
+    pub tester: Tester,
     /// The jobs of the screens, which are none here.
     pub runners: Runners<(), (), 1, 1>,
     pub shell: RefCell<Shell<System>>,
@@ -77,6 +84,7 @@ impl Bench {
         let room: &'static Room = Box::leak(Box::new(Room {
             device: Device::new(),
             station: Station::new(),
+            tester: Tester::default(),
             runners: Runners::new(),
             shell: RefCell::new(Shell::of_scene(System::default(), settings)),
             desks: [Desk::new(), Desk::new()],
@@ -197,6 +205,7 @@ impl Bench {
             || device.radio.emitter.is_sending()
             || device.radio.hears_packets()
             || device.speaker.is_sounding()
+            || self.room.tester.is_testing()
     }
 
     /// How many signals went out.
@@ -316,7 +325,13 @@ async fn cable(room: &'static Room) {
                     Taking::new(station, SubGhzCommands::new(SubGhzDoor::new(station, "Lontra"))),
                     (
                         Taking::new(station, BuzzerCommands::new(BuzzerDoor::new(station))),
-                        Taking::new(station, PinCommands::new(PinsDoor::open(station).expect("the first one"))),
+                        (
+                            Taking::new(station, PinCommands::new(PinsDoor::open(station).expect("the first one"))),
+                            Taking::new(
+                                station,
+                                BluetoothCommands::new(BluetoothDoor::new(station, room.tester.clone())),
+                            ),
+                        ),
                     ),
                 ),
             ),

@@ -41,7 +41,7 @@ pub mod system;
 
 pub use code::Code;
 pub use event::{Device, Devices};
-pub use host::{Host, News, Why};
+pub use host::{Host, LocalVersion, News, Why};
 pub use packet::Packet;
 pub use setup::{About, Refusal, Role};
 pub use stack::{Found, Kind, Memory, Stack, Unfit, Version};

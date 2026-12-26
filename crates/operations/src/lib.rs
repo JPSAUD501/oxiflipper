@@ -20,12 +20,15 @@
 //! program that sends the old messages has a [`PinsDoor`] of its own. [`Station::keep_pins`] keeps them so, the display
 //! shows them for as long as somebody has any, and Back lets go of all of them.
 //!
+//! No screen tests the radio of the second core, so `bt` has no job. [`BluetoothDoor`] asks the driver itself.
+//!
 //! What a job finds goes to the command piece by piece. When the cable is slow the job waits for it, and nothing is
 //! gathered here.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod bluetooth;
 mod buzzer;
 mod chat;
 mod contacts;
@@ -36,6 +39,7 @@ mod station;
 mod subghz;
 mod taking;
 
+pub use bluetooth::BluetoothDoor;
 pub use buzzer::BuzzerDoor;
 pub use chat::Chat;
 pub use contacts::ContactsDoor;

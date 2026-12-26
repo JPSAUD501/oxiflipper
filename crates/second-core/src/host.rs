@@ -88,6 +88,18 @@ const STATE: usize = 1;
 const ROOM: usize = 2;
 const SESSION: usize = 3;
 
+/// What the second core answers to HCI_Read_Local_Version_Information, with the numbers of the Bluetooth standard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LocalVersion {
+    /// 0 when nothing is wrong.
+    pub status: u8,
+    pub hci: u8,
+    pub hci_revision: u16,
+    pub link: u8,
+    pub maker: u16,
+    pub link_revision: u16,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Stage {
     Starting(Step),
@@ -120,6 +132,7 @@ enum Asked {
     Count,
     Strength,
     List,
+    Version,
     Reset,
 }
 
@@ -205,6 +218,8 @@ pub struct Host {
     strength_at: u64,
     lists: bool,
     forgets: Option<Device>,
+    wants_version: bool,
+    version: Option<LocalVersion>,
 }
 
 impl Host {
@@ -237,6 +252,8 @@ impl Host {
             strength_at: 0,
             lists: false,
             forgets: None,
+            wants_version: false,
+            version: None,
         }
     }
 
@@ -399,6 +416,15 @@ impl Host {
     /// Forgets one device. It is still there when the second core refuses.
     pub fn forget(&mut self, device: Device) {
         self.forgets = Some(device);
+    }
+
+    /// Asks what the second core is. The answer is in [`Host::take_version`].
+    pub fn ask_version(&mut self) {
+        self.wants_version = true;
+    }
+
+    pub fn take_version(&mut self) -> Option<LocalVersion> {
+        self.version.take()
     }
 
     fn leave(&mut self, why: Why) {
@@ -600,7 +626,10 @@ impl Host {
         if let Some(Device { address, kind }) = self.forgets.take() {
             return Some((Asked::Said, Packet::new(0xFCAA).byte(kind).bytes(&address.reversed())));
         }
-        core::mem::take(&mut self.lists).then(|| (Asked::List, Packet::new(0xFCA3)))
+        if core::mem::take(&mut self.lists) {
+            return Some((Asked::List, Packet::new(0xFCA3)));
+        }
+        core::mem::take(&mut self.wants_version).then(|| (Asked::Version, Packet::new(0x1001)))
     }
 
     /// A packet from the second core, without the byte that says that it is an event.
@@ -790,6 +819,7 @@ impl Host {
                 return rest.first_chunk().filter(|_| is_done).map(|raw| News::Strength(strength(*raw)));
             }
             Asked::List => return Some(News::Known(Devices(rest.get(1..).unwrap_or(&[])))),
+            Asked::Version => self.version = Some(LocalVersion::read(status, rest)),
             Asked::Reset => {
                 self.stage = Stage::Stopped;
                 (self.link, self.seen) = (None, Seen::No);
@@ -797,6 +827,14 @@ impl Host {
             }
         }
         None
+    }
+}
+
+impl LocalVersion {
+    fn read(status: u8, said: &[u8]) -> Self {
+        let [hci, h0, h1, link, m0, m1, l0, l1] = said.first_chunk().copied().unwrap_or_default();
+        let [hci_revision, maker, link_revision] = [[h0, h1], [m0, m1], [l0, l1]].map(u16::from_le_bytes);
+        Self { status, hci, hci_revision, link, maker, link_revision }
     }
 }
 

@@ -4,6 +4,7 @@
 //! what goes out is real: the pulses are those of a remote and of a tag.
 
 mod bench;
+mod bluetooth;
 mod buzzer;
 mod contacts;
 mod dialogs;

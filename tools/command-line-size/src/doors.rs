@@ -47,7 +47,7 @@ mod apps {
 }
 
 mod bluetooth {
-    use oxiflipper_device::bluetooth::{Bluetooth, Test, Version};
+    use oxiflipper_device::bluetooth::{Bluetooth, NotTested, Test, Version};
 
     use super::Chip;
 
@@ -55,9 +55,11 @@ mod bluetooth {
         calls! {
             fn can_test(&self) -> bool;
             async fn version(&mut self) -> Option<Version>;
-            async fn test(&mut self, test: Option<Test>);
-            fn strength(&self) -> i32;
-            fn packets(&self) -> u32;
+            fn has_company(&self) -> bool;
+            async fn begin(&mut self, test: Test) -> Result<(), NotTested>;
+            fn goes_on(&self) -> bool;
+            fn strength(&mut self) -> Option<i32>;
+            async fn end(&mut self) -> u32;
         }
     }
 }
