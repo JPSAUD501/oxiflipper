@@ -6,6 +6,7 @@ use core::{
     future::{Future, pending},
     mem::MaybeUninit,
     pin::pin,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
 use embassy_futures::select::{Either3, select3};
@@ -35,6 +36,14 @@ use crate::{
 
 /// How long a new firmware has to show screens and hear keys before it counts as one that works.
 const TRIAL: Duration = Duration::from_secs(5);
+
+static TYPED: AtomicBool = AtomicBool::new(false);
+
+/// A key or a letter came from a computer. It counts as use, also when no screen takes it.
+#[expect(dead_code, reason = "no program on a computer types yet")]
+pub fn typed() {
+    TYPED.store(true, Relaxed);
+}
 
 #[embassy_executor::task]
 pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
@@ -86,7 +95,8 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         let mut touch = contacts.read(keys.closed());
         match touch {
             Some((key, true)) => {
-                power::used();
+                // The shell does not hear of the key that ends an alarm.
+                power::used(now);
                 if calendar::ringing().is_some() {
                     if key == Key::Back {
                         calendar::snooze()
@@ -105,6 +115,10 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
+        if TYPED.swap(false, Relaxed) {
+            shell.typed(millis(now));
+        }
+        power::used(now.checked_sub(Duration::from_millis(shell.unused_for().into())).unwrap_or(Instant::MIN));
         shell.condition = Some(condition::now());
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);
