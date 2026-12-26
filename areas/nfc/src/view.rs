@@ -9,7 +9,7 @@ use oxiflipper_design::{
 use oxiflipper_felica::LiteBlock;
 use oxiflipper_ports::NearFault;
 use oxiflipper_tags::{Doors, Hearing, Menu, Menus, Reader, Reading, Sort, Wanted, commands, show_saved, why};
-use oxiflipper_ui::{Area, Both, Language, NoOptions, Shown, Sight, Target, words::common};
+use oxiflipper_ui::{Area, Both, Language, NewNames, NoOptions, Shown, Sight, Target, words::common};
 use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
@@ -283,7 +283,9 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             };
             stoppable("reading", View::new(sight.say(READING), Content::Message(message)), to, sight);
         }
-        Screen::Naming { naming, .. } => naming.show(&Wanted { language, ..area.wanted() }, to),
+        Screen::Naming { naming, .. } => {
+            naming.show(&Wanted { names: NewNames::of(sight.settings), ..area.wanted() }, to);
+        },
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
         Screen::Opening | Screen::Editing { .. } => {
             to.view("opening", &View::new(Name(name), Content::Loading(sight.say(common::OPENING))));

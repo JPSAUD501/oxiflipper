@@ -228,19 +228,19 @@ async fn go<N: Near>(
             act::be_it(&mut air, permit, &mut files, path, held, seed, (*language, until)).await?;
         }
         Work::Names { wanted } => {
-            let mut free = [1; oxiflipper_tags::Wanted::COUNT];
-            for (row, number) in free.iter_mut().enumerate() {
-                *number = file::free(&mut files, 1, |number| wanted.name(row, number)).await?;
+            let first = wanted.first(clock);
+            air.say(Found::Free(first.clone())).await;
+            let free = wanted.free(first.clone(), async |name| file::is_there(&mut files, file::path_of(name).as_str()).await);
+            let free = free.await?;
+            if free != first {
+                air.say(Found::Free(free)).await;
             }
-            air.say(Found::Free(free)).await;
         }
         Work::Save { name } => {
             let path = file::path_of(name.as_str());
             if file::is_there(&mut files, path.as_str()).await? {
-                let numbered =
-                    |number| oxiflipper_design::Line::from_format(format_args!("{} {number}", name.as_str()));
-                let number = file::free(&mut files, 2, numbered).await?;
-                air.say(Found::Taken(number)).await;
+                let free = file::free_name(&mut files, name.as_str()).await?;
+                air.say(Found::Taken(free)).await;
                 return Ok(());
             }
             file::write(&mut files, path.as_str(), &mut held.dump).await?;

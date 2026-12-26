@@ -14,6 +14,7 @@ use oxiflipper_ports::{Files, Folder, Path, Saving};
 use oxiflipper_slix::Slix;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_type4::Tag;
+use oxiflipper_ui::{Language, first_free};
 
 use super::{
     Trouble,
@@ -29,7 +30,7 @@ use crate::{
 
 /// Made when it is missing. Whatever is somewhere else has a folder already.
 const CARDS: Folder = Folder::new("nfc");
-pub(super) const ENDING: &str = ".nfc";
+const ENDING: &str = ".nfc";
 const CHANGES: &str = ".shd";
 
 pub(super) fn place(path: &str) -> Result<Path<'_>, Error> {
@@ -57,14 +58,15 @@ pub(super) async fn is_there(files: &mut Files<'_>, path: &str) -> Result<bool, 
     }
 }
 
-/// The first number from this one on whose name no card has.
-pub(super) async fn free(files: &mut Files<'_>, first: u8, name: impl Fn(u8) -> Line) -> Result<u8, Trouble> {
-    for number in first..100 {
-        if !is_there(files, path_of(name(number).as_str()).as_str()).await? {
-            return Ok(number);
-        }
-    }
-    Err(Error::Exists.into())
+/// This name of a card, or the next one that no card has.
+pub(super) async fn free_name(files: &mut Files<'_>, name: &str) -> Result<Line, Trouble> {
+    let free = first_free(name, async |name| is_there(files, path_of(name).as_str()).await).await?;
+    free.ok_or(Trouble::Card(Error::Exists))
+}
+
+/// The same for a path with its ending.
+pub(super) async fn free_path(files: &mut Files<'_>, path: &str) -> Result<Line, Trouble> {
+    first_free(path, async |path| is_there(files, path).await).await?.ok_or(Trouble::Card(Error::Exists))
 }
 
 /// Reads a card into the memory, with what was changed of it.
@@ -325,19 +327,10 @@ pub(super) async fn undo(files: &mut Files<'_>, path: &Line) -> Result<(), Troub
 
 /// The log next to the cards, in a file with a name that is free.
 pub(super) async fn write_log(files: &mut Files<'_>, name: &str, log: &Log) -> Result<(), Trouble> {
-    for number in 1..100 {
-        let path = match number {
-            1 => Line::from_format(format_args!("{FOLDER}/{name}.log")),
-            number => Line::from_format(format_args!("{FOLDER}/{name} {number}.log")),
-        };
-        if is_there(files, path.as_str()).await? {
-            continue;
-        }
-        let mut saving = files.save(place(path.as_str())?).await?;
-        for line in log.lines(oxiflipper_ui::Language::English) {
-            saving.write(line.as_str().as_bytes()).await?;
-        }
-        return Ok(saving.finish().await?);
+    let path = free_path(files, Line::from_format(format_args!("{FOLDER}/{name}.log")).as_str()).await?;
+    let mut saving = files.save(place(path.as_str())?).await?;
+    for line in log.lines(Language::English) {
+        saving.write(line.as_str().as_bytes()).await?;
     }
-    Err(Error::Exists.into())
+    Ok(saving.finish().await?)
 }

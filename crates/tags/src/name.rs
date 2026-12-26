@@ -4,8 +4,9 @@ use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Icon, Keyboard, LONGEST, Line, List, Message, Name, Picture, Row, Text, Touch,
     Turn, Typing, View, step,
 };
+use oxiflipper_ports::Clock;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Change, Language, Shown, words::common};
+use oxiflipper_ui::{Both, Change, Language, NewNames, Shown, first_free, words::common};
 
 use crate::{SAVE, Sort, why};
 
@@ -26,51 +27,77 @@ pub const fn commands(language: Language, save: Both, taken: Both) -> Commands<'
     }
 }
 
-/// The names that are offered, before anybody knows whether another thing has them.
+/// What the names that are offered are made of, before anybody knows whether another thing has them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Wanted {
     pub sort: Sort,
     /// See [`Tag::kind`](crate::Tag::kind).
     pub kind: Text<24>,
-    pub language: Language,
+    pub names: NewNames,
 }
 
-/// Which number a name gets, so that no other thing has it: the first one is 1.
-pub type Free = [u8; Wanted::COUNT];
+/// How many places are offered, after the name that says what the thing is.
+const PLACES: usize = 3;
+
+/// The names that are offered, which no other thing has.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Free {
+    /// What it is, as the person wants new things to be called.
+    made: Line,
+    /// The number that each of the places gets. The first one is 1.
+    numbers: [u8; PLACES],
+}
 
 impl Wanted {
-    pub const COUNT: usize = 4;
-    /// The type with a number, which is what most cards are saved as in a hurry.
-    const KIND: usize = 3;
-
-    /// Without a number.
-    pub fn base(&self, row: usize) -> &str {
-        match row {
-            0 => Both("Office", "Escritório").of(self.language),
-            1 => Both("School", "Escola").of(self.language),
-            2 => self.sort.say(Both("Building", "Prédio"), Both("Gate", "Portão")).of(self.language),
-            _ => self.kind.as_str(),
-        }
+    /// As they are when nothing has them. `Free` comes twice: at once, so that nobody waits for the card, and again when
+    /// it said that another one is free.
+    pub fn first(&self, clock: &dyn Clock) -> Free {
+        Free { made: self.names.name(self.kind.as_str(), clock.date(), clock.now()), numbers: [1; PLACES] }
     }
 
-    pub fn name(&self, row: usize, number: u8) -> Line {
-        let base = self.base(row);
-        match number {
-            0 | 1 if row != Self::KIND => Line::of(base),
-            number => numbered(base, number.max(1)),
+    /// Those that the card has free.
+    pub async fn free<E>(
+        &self,
+        first: Free,
+        mut is_taken: impl AsyncFnMut(&str) -> Result<bool, E>,
+    ) -> Result<Free, E> {
+        let mut free = first;
+        if let Some(name) = first_free(free.made.as_str(), &mut is_taken).await? {
+            free.made = name;
+        }
+        for (at, number) in free.numbers.iter_mut().enumerate() {
+            while *number < u8::MAX && is_taken(self.place(at, *number).as_str()).await? {
+                *number += 1;
+            }
+        }
+        Ok(free)
+    }
+
+    fn place(&self, at: usize, number: u8) -> Line {
+        let place = match at {
+            0 => Both("Office", "Escritório"),
+            1 => Both("School", "Escola"),
+            _ => self.sort.say(Both("Building", "Prédio"), Both("Gate", "Portão")),
+        };
+        let place = place.of(self.names.language());
+        if number > 1 { Line::from_format(format_args!("{place} {number}")) } else { Line::of(place) }
+    }
+
+    /// In the order of the rows. There is none for the row that opens the keyboard.
+    fn name(&self, row: usize, free: &Free) -> Option<Line> {
+        match row.checked_sub(1) {
+            None => Some(free.made.clone()),
+            Some(at) => free.numbers.get(at).map(|number| self.place(at, *number)),
         }
     }
-}
-
-fn numbered(base: &str, number: u8) -> Line {
-    Line::from_format(format_args!("{base} {number}"))
 }
 
 /// Gives a tag its name: one that is free, or one that the person types.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Naming {
     selected: usize,
-    free: Free,
+    /// None for the moment that it takes to make them.
+    free: Option<Free>,
     keyboard: Option<Keyboard>,
 }
 
@@ -82,19 +109,27 @@ pub enum Pressed {
     Left,
 }
 
-impl Default for Naming {
-    fn default() -> Self {
-        Self { selected: 0, free: [1; Wanted::COUNT], keyboard: None }
-    }
-}
-
 impl Naming {
-    const ROWS: usize = Wanted::COUNT + 1;
+    /// The name that says what it is, the places, and the keyboard.
+    const ROWS: usize = 1 + PLACES + 1;
 
     /// With another row selected, or with the keyboard, for the scenes.
-    pub fn on_row(selected: usize) -> Self {
-        let keyboard = (selected == Self::ROWS).then(|| Keyboard::new(Alphabet::File, LONGEST));
-        Self { selected: selected.min(Self::ROWS - 1), keyboard, ..Self::default() }
+    pub fn on_row(selected: usize, made: &str) -> Self {
+        let free = Some(Free { made: Line::of(made), numbers: [1; PLACES] });
+        let mut naming = Self { selected: selected.min(Self::ROWS - 1), free, keyboard: None };
+        if selected == Self::ROWS {
+            naming.type_it();
+        }
+        naming
+    }
+
+    /// The name that is made is there to be taken or to be typed over.
+    fn type_it(&mut self) {
+        let empty = Keyboard::new(Alphabet::File, LONGEST);
+        self.keyboard = Some(match &self.free {
+            Some(free) => empty.with_suggestion(free.made.as_str()),
+            None => empty,
+        });
     }
 
     pub fn is_typing(&self) -> bool {
@@ -103,46 +138,50 @@ impl Naming {
 
     /// Which names are free. It does not change what is typed.
     pub fn know(&mut self, free: Free) {
-        self.free = free;
+        self.free = Some(free);
     }
 
-    /// Another thing has the name that was to be saved, and this number makes it free.
-    pub fn is_taken(&mut self, number: u8) -> Change {
-        match &mut self.keyboard {
-            Some(keyboard) => {
-                let name = numbered(keyboard.text(), number);
-                keyboard.offer(name.as_str());
-            }
-            None => {
-                if let Some(free) = self.free.get_mut(self.selected) {
-                    *free = number;
+    /// Another thing has the name that was to be saved, and this one is free.
+    pub fn is_taken(&mut self, free: &Line) -> Change {
+        match (&mut self.keyboard, &mut self.free) {
+            (Some(keyboard), _) => keyboard.offer(free.as_str()),
+            (None, Some(names)) => match self.selected.checked_sub(1) {
+                None => names.made = free.clone(),
+                Some(at) => {
+                    if let Some(number) = names.numbers.get_mut(at) {
+                        *number = number.saturating_add(1);
+                    }
                 }
-            }
+            },
+            _ => {}
         }
         Change::Corrected
     }
 
     pub fn show(&self, wanted: &Wanted, to: &mut Shown<'_>) {
-        let language = wanted.language;
+        let language = wanted.names.language();
         let title = SAVE_AS.of(language);
         if let Some(keyboard) = &self.keyboard {
             let words = commands(language, SAVE, Both("Name in use", "Nome em uso"));
             return to.view("name.type", &View::new(title, Content::Keyboard { keyboard, words }));
         }
+        let Some(free) = &self.free else {
+            return to.view("name", &View::new(title, Content::Loading(common::OPENING.of(language))));
+        };
         let save = Action::press(SAVE.of(language)).commits();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            let Some(number) = self.free.get(at) else {
+            let Some(name) = wanted.name(at, free) else {
                 let open = Action::press(common::OPEN.of(language));
                 return show(Row::new(TYPE_IT.of(language), open).icon(Icon::Pencil));
             };
             let icon = match at {
-                0 => Icon::Computer,
-                1 => Icon::Folder,
-                2 if wanted.sort == Sort::Key => Icon::Gate,
-                2 => Icon::House,
-                _ => Icon::Card,
+                0 => Icon::Card,
+                1 => Icon::Computer,
+                2 => Icon::Folder,
+                _ if wanted.sort == Sort::Key => Icon::Gate,
+                _ => Icon::House,
             };
-            show(Row::new(Name(wanted.name(at, *number).as_str()), save).icon(icon));
+            show(Row::new(Name(name.as_str()), save).icon(icon));
         };
         let list = List { count: Self::ROWS, selected: self.selected, row: &row, empty: None };
         to.view("name", &View::new(title, Content::List(list)));
@@ -160,12 +199,13 @@ impl Naming {
             };
         }
         match touch {
-            _ if is_ok => match self.free.get(self.selected) {
-                Some(number) => Pressed::Save(wanted.name(self.selected, *number)),
-                None => {
-                    self.keyboard = Some(Keyboard::new(Alphabet::File, LONGEST));
+            _ if is_ok => match self.free.as_ref().map(|free| wanted.name(self.selected, free)) {
+                Some(Some(name)) => Pressed::Save(name),
+                Some(None) => {
+                    self.type_it();
                     Pressed::Here(Change::Opened)
                 }
+                None => Pressed::Here(Change::Stay),
             },
             Touch::Press(oxiflipper_design::Key::Back) => Pressed::Left,
             Touch::Press(_) | Touch::Repeat(_) => {
