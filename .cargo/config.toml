@@ -22,6 +22,7 @@ device-lint = [
     "--package=oxiflipper-felica",
     "--package=oxiflipper-files",
     "--package=oxiflipper-findmy",
+    "--package=oxiflipper-foreman",
     "--package=oxiflipper-gps",
     "--package=oxiflipper-hash",
     "--package=oxiflipper-header",
