@@ -6,8 +6,8 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 
 ## Memory
 
-- **Flash: 860 KB for us, out of 1 MB, and 828 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has 828 KB, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
-- **RAM: 192 KB for us.** It is in two parts: 80 KB for what is always there, and 112 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
+- **Flash: 860 KB for us, out of 1 MB, and 792 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The last 36 are for a theme, 20 KB at `0x080CE000`, and for what has to outlive an update, 16 KB at `0x080D3000`. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has all of these places, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
+- **RAM: 192 KB for us.** It is in two parts: 56 KB for what is always there, and 136 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
 ## Clocks
@@ -115,7 +115,7 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 
 **A new driver is one file.** It has the driver, its interrupts and its task. Then `main.rs` starts the task in one line, and `board.rs` stops saying that the part has no driver. What others want from it goes through functions of that file, such as `light::wish`, so no other driver changes.
 
-**The loop at the end of `main` is where the chip sleeps.** The core gets there when no task has anything to do, and calls `sleep::rest` again and again.
+**The loop at the end of `main` is where the chip sleeps.** The core gets there when no task has anything to do. It runs the app that wants to run, or calls `sleep::rest`, again and again.
 
 ## Who takes turns
 
@@ -162,13 +162,13 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **In: TIM2 runs on without a stop, and DMA takes down when the pin rose and when it fell,** each in a ring of its own. A length is the difference of two times, so it is right whatever the core did meanwhile. Upstream has an interrupt for every edge, and the shortest pulse that it can hear depends on what else runs.
 - **Out: each time that the timer goes around, DMA gives it the next time and the next level,** in two rings. Behind the last entry there is always one with the pin at rest. So a source that is late leaves a silence and hears that it was late, and nothing old is sent again.
 - **Whoever listens too late hears `Lost`,** once, and then what follows. No pulse is ever made up of two.
-- **All of them share two rings of 512 entries, 4 KB,** because only one of them has the bench. A card that turns the phase needs an entry every 16 µs. Half a ring is then 4 ms, and the display keeps the others waiting for up to 3 ms with a picture.
+- **All of them share two rings,** because only one of them has the bench. 512 entries, 4 KB, are enough but for RFID, which takes 1,024. A card that turns the phase needs one every 16 µs, so half a ring is 8 ms when we hear it. When we are that card, a place holds two entries.
 - **A carrier is switched in whole waves,** so an edge can be off by half of one, 13 µs at 38 kHz. That does not add up over a signal. Upstream rounds in the same way.
 - **The antenna is compared with 0.6 V.** Upstream's name for it in ST's library is `1_2VREFINT`, which is one half of the reference and not 1.2 V (**Read** in RM0434, on `INMSEL`).
 - **What comes from the Sub-GHz chip goes through a filter of 16 µs in the timer,** as upstream has it, and then pulses under 30 µs are joined to the one before. Both ends of a pulse are late by the same, so its length is right.
 - **A key of 1-Wire answers in its interrupt.** The reader looks 15 µs after it pulls the wire. In the emulator ours pulls after 2 µs, and also understands a reader that pulls for only 1 µs and waits only 1 µs between two bits. The emulator reads the flash without waiting, so a chip is slower (**Assumed**: a few microseconds).
 - **At overdrive speed the key stays in that interrupt** until the reader is quiet for 15 ms, because the reader looks after 2 µs and an interrupt for each edge comes too late. Upstream does it at every speed. The keys, the tasks and all other drivers wait meanwhile, for 0.9 s at most, because our clock is wrong when nobody looks at it for 1 s. A DS1996 is read whole in 0.7 s. In the emulator the key pulls after 1.6 µs, so whether a chip is in time has to be seen on one (**Assumed**).
-- **The cycle counter goes on while the core sleeps** only because [`clock.rs`](../../firmware/src/clock.rs) leaves the debugger's clocks on in sleep. A key of 1-Wire and the search for a reader of RFID measure with it. Whoever turns that off to save power has to give them another clock.
+- **The cycle counter goes on while the core sleeps** only because [`clock.rs`](../../firmware/src/clock.rs) leaves the debugger's clocks on in sleep. A key of 1-Wire measures with it. Whoever turns that off to save power has to give them another clock.
 - **The 5 V of the header are not turned on here.** Infrared modules and some keys need them, and the services own that switch.
 
 ## Proving a 125 kHz card without changing it
@@ -297,7 +297,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
-- **It has a stack of its own,** because the other one may be what broke.
+- **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
 - **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.
 - **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.

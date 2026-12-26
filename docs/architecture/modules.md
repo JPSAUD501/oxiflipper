@@ -35,16 +35,19 @@ Until every byte is right, nothing of the file runs, and after a refusal its mem
 
 ## Memory
 
-[`memory.x`](../../firmware/memory.x) gives the first 80 KB of RAM to what is always there, with the stack at their end. The other 112 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 51 KB without the stack, and 22 of them are the shell with the first screen and room for the areas that are open. The deepest that the stack gets is while the shell is made, because it is there once more until it is in its place.
+[`memory.x`](../../firmware/memory.x) gives the first 56 KB of RAM to what is always there, with the stack at their end. The other 136 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 30 KB without the stack.
 
-The arena is where it is so that the memory protection of the chip can cover it to the byte with two of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). An app gets [its own two pieces](sandbox.md#how-it-is-kept-in) of the arena that way, and a module goes without. Regions 6 and 7 are of [`crash.rs`](../../firmware/src/crash.rs).
+**The last 3 KB of the arena are the stack of who writes down a crash.** Nothing goes on after that, so it costs no memory of its own, and whatever was there is lost. An app can have closed that memory with the protection, and DMA can still write a signal there, so [`crash.rs`](../../firmware/src/crash.rs) turns off the protection and every channel of DMA before it puts anything on that stack.
+
+The arena is where it is so that the memory protection of the chip can cover it to the byte with three of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). An app gets [its own two pieces](sandbox.md#how-it-is-kept-in) of the arena that way, and a module goes without. Regions 6 and 7 are of [`crash.rs`](../../firmware/src/crash.rs).
 
 | Region | Size | Eighths that are left out | What it covers |
 | --- | --- | --- | --- |
-| `0x20010000` | 64 KB | the first two | 48 KB, from `0x20014000` |
+| `0x2000C000` | 16 KB | the first four | 8 KB, from `0x2000E000` |
+| `0x20010000` | 64 KB | none | 64 KB |
 | `0x20020000` | 128 KB | the last four, which are the second core's | 64 KB, to `0x20030000` |
 
-With three, the arena can start at any multiple of 2 KB from `0x2000C000` to `0x20010000`, and of 4 KB from there to `0x20018000`.
+With the same three, the arena can start at any multiple of 2 KB from `0x2000C000` on.
 
 ## How it is moved to where there is room
 

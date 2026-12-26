@@ -31,6 +31,23 @@ jobs:
       - run: cargo firmware-lint
       - run: cargo device-lint
       - run: cargo firmware --locked
+      # What the last run on main wrote down, so that the summary of this one says what changed.
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/budget.json
+          key: budget-${{ github.sha }}
+          restore-keys: budget-
+      - name: The firmware and its parts are not too large
+        # With pipefail, so that one that is also fails the job.
+        shell: bash
+        run: |
+          file="$RUNNER_TEMP/budget.json"
+          cargo budget --since "$file" --keep "$file" | tee --append "$GITHUB_STEP_SUMMARY"
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/budget.json
+          key: budget-${{ github.sha }}
       # Fails when the part that always stays in the flash outgrows its pages.
       - run: cargo bundle
       - run: cargo modules --example module_test

@@ -50,7 +50,7 @@ pub use clock::Clock;
 pub use coil::{Blanking, Coil, Loading, Reading};
 pub use contact::{Answering, Contact, Hold};
 pub use ear::{Ear, Heard, Listening};
-pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use emitter::{Emitter, Late, Permit, Piece, Sender, Unsent};
 pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};
 pub use key_cable::{KeyCable, NoComputer, Plugged, User};
 pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
