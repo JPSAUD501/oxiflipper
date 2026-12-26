@@ -50,6 +50,8 @@ struct Shared {
     write: Mutex<Option<Box<dyn Write + Send>>>,
     waiting: Mutex<Waiting>,
     is_over: AtomicBool,
+    /// It ended below the messages: the stream did, and not what one of the two said or left out.
+    is_cut: AtomicBool,
 }
 
 #[derive(Default)]
@@ -74,15 +76,22 @@ impl Shared {
         drop(lock(&self.write).take());
     }
 
+    fn cut(&self) {
+        // Whoever ended it before closed the stream too.
+        if !self.is_over.load(Ordering::Relaxed) {
+            self.is_cut.store(true, Ordering::Relaxed);
+        }
+        self.end();
+    }
+
     fn read(&self, mut from: Box<dyn Read + Send>) {
         let mut heard = Vec::new();
         let mut piece = [0; 4096];
         while !self.is_over.load(Ordering::Relaxed) {
             match from.read(&mut piece) {
-                Ok(0) => break,
-                Ok(length) => heard.extend_from_slice(&piece[..length]),
+                Ok(length @ 1..) => heard.extend_from_slice(&piece[..length]),
                 Err(error) if is_nothing(&error) => continue,
-                Err(_) => break,
+                Ok(_) | Err(_) => return self.cut(),
             }
             loop {
                 match next(&heard) {
@@ -136,6 +145,7 @@ impl Connection {
             write: Mutex::new(Some(stream.write)),
             waiting: Mutex::default(),
             is_over: AtomicBool::new(false),
+            is_cut: AtomicBool::new(false),
         });
         let reader = {
             let shared = shared.clone();
@@ -147,6 +157,11 @@ impl Connection {
     /// The device is gone, or it said something that is no message.
     pub fn is_over(&self) -> bool {
         self.shared.is_over.load(Ordering::Relaxed)
+    }
+
+    /// The stream ended, and nobody here ended it. On a cable that means that the port is gone.
+    pub(crate) fn is_cut(&self) -> bool {
+        self.shared.is_cut.load(Ordering::Relaxed)
     }
 
     /// Asks in our words, and gives the answer. A problem is an error.
@@ -254,8 +269,12 @@ impl Connection {
             Some(write) => write.write_all(&main.encode_length_delimited_to_vec()).and_then(|()| write.flush()),
             None => return Err(LOST),
         };
-        sent.map_err(|_| {
-            self.shared.end();
+        sent.map_err(|error| {
+            if is_nothing(&error) {
+                self.shared.end()
+            } else {
+                self.shared.cut()
+            }
             LOST
         })
     }
@@ -289,7 +308,7 @@ fn failed(main: &Main) -> Option<Problem> {
     Some(match &main.content {
         Some(Content::Oxi(oxi::Message {
             body: Some(Body::Reply(oxi::Reply { result: Some(reply::Result::Problem(problem)) })),
-        })) => (*problem).into(),
+        })) => problem.clone().into(),
         _ => Problem::of_old(status),
     })
 }
@@ -334,7 +353,7 @@ mod tests {
         // Nobody asks for anything, and nobody closes it.
         let reader = lock(&connection.reader).take().expect("a thread that reads");
         reader.join().expect("it does not panic");
-        assert!(connection.is_over());
+        assert!(connection.is_over() && connection.is_cut());
         assert_eq!(Arc::strong_count(&port), 1);
     }
 }

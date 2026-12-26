@@ -344,7 +344,14 @@ impl Area for Infrared {
                 self.trouble = Some(trouble);
                 Change::Stay.into()
             }
-            Told::Found(found) => self.found_one(found, around.settings().language),
+            Told::Found(found) => {
+                match &found {
+                    Found::Free(name) => around.is_free(name.as_str()),
+                    Found::HeldBy(who) => around.is_held_by(who.as_str()),
+                    _ => {}
+                }
+                self.found_one(found, around.settings().language)
+            }
             Told::Progress { done, .. } => {
                 self.gave.number = done;
                 if let Screen::Trying { sent, .. } = &mut self.screen {
@@ -443,7 +450,7 @@ impl Area for Infrared {
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        Self::asked(request, around.options)
+        Self::asked(request, around.options).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {

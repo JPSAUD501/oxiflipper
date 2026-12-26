@@ -16,7 +16,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Errand, Language, Nature, NoOptions,
-    Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Thing, To, Told,
+    Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Thing, To, Told, Wrong,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 use oxiflipper_updating::{COPIED, Reader};
@@ -1191,7 +1191,7 @@ impl Area for Update {
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
-        let place = |path| place(path).ok_or(ProblemCode::Invalid);
+        let mut place = |path| place(path).ok_or_else(|| around.refuses(Wrong::value("path")));
         let update = match request {
             Request::UpdateList(asked) => Self {
                 newest: packages::version(asked.newest),

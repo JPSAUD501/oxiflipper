@@ -400,7 +400,7 @@ fn back_stops_a_job_and_its_program_for_a_while() {
     device.now += 1_000;
     device.ask(id, 3, "job.get", json!({ "job": 1 }));
     let job = &device.replies(id)[1].1;
-    let problem = json!({ "code": "STOPPED_BY_PERSON", "retry": "AFTER_CHANGE", "job": 0, "again_after_ms": 9_000, "missing_kb": 0 });
+    let problem = json!({ "code": "STOPPED_BY_PERSON", "retry": "AFTER_CHANGE", "job": 0, "again_after_ms": 9_000, "missing_kb": 0, "about": "NOTHING", "subject": "" });
     assert_eq!((&job["state"], &job["problem"]), (&json!("STOPPED"), &problem));
 
     // It is refused for the rest of the time, by either kind of message, and can still look at what happened.
@@ -1038,6 +1038,27 @@ fn a_slow_program_gets_the_last_event_of_each_thing() {
 }
 
 #[test]
+fn a_program_hears_that_it_missed_the_change_of_a_setting() {
+    let mut device = Device::new();
+    let id = device.paired();
+    device.ask(id, 2, "events.follow", json!({}));
+    let mut said = |changes: &[(&str, &str)]| -> Vec<_> {
+        changes.iter().for_each(|(key, value)| device.link.setting_changed(key, value));
+        let said = |event: event::What| match event {
+            event::What::Setting(setting) => format!("{} {}", setting.key, setting.value),
+            other => panic!("nothing else changed: {other:?}"),
+        };
+        let events = device.events(id).into_iter();
+        events.map(|event| (event.what.map(said).unwrap_or_default(), event.is_after_loss)).collect()
+    };
+    // The older value of the same one is worth nothing.
+    assert_eq!(said(&[("sound.volume", "20"), ("sound.volume", "30")]), [("sound.volume 30".into(), false)]);
+    let both = [("display.light", "40"), ("sound.volume", "10")];
+    assert_eq!(said(&both), [("sound.volume 10".into(), true)]);
+    assert_eq!(said(&[("display.light", "50")]), [("display.light 50".into(), false)]);
+}
+
+#[test]
 fn a_file_in_parts_is_answered_once() {
     let mut device = Device::new();
     let id = device.paired();
@@ -1264,7 +1285,10 @@ fn a_message_that_is_not_understood_ends_nothing_and_one_that_is_none_ends_the_s
     device.send_bytes(id, &[10, 0x08, 7, 0xE2, 0x12, 5, 0x0A, 3, 0x9A, 0x06, 0]);
     assert_eq!(
         device.replies(id),
-        [(7, json!({ "code": "UNSUPPORTED", "retry": "NEVER", "job": 0, "again_after_ms": 0, "missing_kb": 0 }))]
+        [(
+            7,
+            json!({ "code": "UNSUPPORTED", "retry": "NEVER", "job": 0, "again_after_ms": 0, "missing_kb": 0, "about": "NOTHING", "subject": "" })
+        )]
     );
 
     // One that is cut, and one with nothing in it. Its answer goes out first, and nothing more is heard.

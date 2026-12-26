@@ -260,6 +260,7 @@ impl Pins {
         }
         match told {
             Told::Found(Found::Taken(taken)) => {
+                around.is_held_by(taken.by.as_str());
                 self.taken = Some(taken);
                 Change::Stay.into()
             }
@@ -468,7 +469,7 @@ impl Area for Pins {
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
         let is_debug = around.settings().system.debug;
-        let (tool, until) = agent::open(request, around.options, is_debug)?;
+        let (tool, until) = agent::open(request, around.options, is_debug).map_err(|wrong| around.refuses(wrong))?;
         if let Request::PinsPower(PinsPower { is_on, rail: PinsPowerRail::FiveVolts }) = request {
             // The work of the screen says what came of it, and the switch keeps it so.
             around.turns(Beside::FiveVolts, *is_on);

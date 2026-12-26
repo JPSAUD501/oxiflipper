@@ -12,7 +12,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_rfid::{Card as Badge, Demodulation, Protocol};
 use oxiflipper_tags::Hearing;
-use oxiflipper_ui::Area as _;
+use oxiflipper_ui::{Area as _, Wrong};
 
 use crate::{
     Done, First, Hand, InHand, Listen, Raw, Recording, Rfid, Saved, Ways, What, Work, Written,
@@ -23,13 +23,13 @@ use crate::{
 
 impl Rfid {
     /// Builds the area in the state that shows the one operation, so [`work`](oxiflipper_ui::Area::work) begins it.
-    pub(crate) fn asked(request: &Request<'_>) -> Result<Self, ProblemCode> {
+    pub(crate) fn asked(request: &Request<'_>) -> Result<Self, Wrong> {
         let mut area = Self::for_request(request)?;
         area.asked = request.operation();
         Ok(area)
     }
 
-    fn for_request(request: &Request<'_>) -> Result<Self, ProblemCode> {
+    fn for_request(request: &Request<'_>) -> Result<Self, Wrong> {
         match request {
             // Another technology, or whichever is there, is for another area to answer.
             Request::TagRead(read) if read.technology == TagReadTechnology::Rfid => {
@@ -49,7 +49,7 @@ impl Rfid {
             Request::TagSave(save) => {
                 let card = card_of(save.kind, save.uid)?;
                 if !save.as_typed && wrong(&card).is_some() {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("uid"));
                 }
                 let name = stem_of(save.path)?;
                 let by = Saved::Program { numbered: save.is_numbered };
@@ -59,19 +59,19 @@ impl Rfid {
             Request::TagEdit(edit) => {
                 let path = card_path(edit.path)?;
                 // The number is the card's bytes. The memory of a 125 kHz card is its number, so there is no other part.
-                if !edit.contents.is_empty() || edit.uid.is_empty() {
-                    return Err(ProblemCode::Invalid);
+                if !edit.contents.is_empty() {
+                    return Err(Wrong::value("contents"));
                 }
-                let number = Raw::new(edit.uid).ok_or(ProblemCode::Invalid)?;
+                let number = Raw::new(edit.uid).filter(|_| !edit.uid.is_empty()).ok_or(Wrong::value("uid"))?;
                 let work = Work::Edit { path: path.clone(), revision: edit.revision, number, as_typed: edit.as_typed };
                 Ok(Self { hand: Hand::File(path), ..Self::running(work) })
             }
             Request::TagCopy(copy) => {
                 // A 125 kHz card is its number, so there is no memory to copy on its own.
                 if copy.part == TagCopyPart::Memory {
-                    return Err(ProblemCode::Unsupported);
+                    return Err(ProblemCode::Unsupported.into());
                 }
-                let (old, new) = (password_bytes(copy.password)?, password_bytes(copy.lock)?);
+                let (old, new) = (password_bytes(copy.password, "password")?, password_bytes(copy.lock, "lock")?);
                 let (hand, card, from) = match copy.path {
                     "" => {
                         let card = card_of(copy.kind, copy.uid)?;
@@ -85,7 +85,7 @@ impl Rfid {
                 // The guard only works when the number is in the card's own kind; a saved one is read later.
                 let there = match (copy.over, &from) {
                     ([], _) | (_, Some(_)) => None,
-                    (over, None) => Some(Badge::new(card.protocol(), over).ok_or(ProblemCode::Invalid)?),
+                    (over, None) => Some(Badge::new(card.protocol(), over).ok_or(Wrong::value("over"))?),
                 };
                 let path = from.clone();
                 let work = Work::Copy { card, there, old, new, path, from };
@@ -93,14 +93,14 @@ impl Rfid {
             }
             Request::RfidUnlock(unlock) => {
                 if unlock.passwords.len() % 4 != 0 {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("passwords"));
                 }
                 let first =
                     First::of(unlock.passwords.as_chunks::<4>().0.iter().map(|bytes| u32::from_be_bytes(*bytes)));
                 // An unlocked T5577 reads as an EM4100, so the number it will say is read as one.
                 let there = match unlock.over {
                     [] => None,
-                    over => Some(Badge::new(Protocol::Em4100, over).ok_or(ProblemCode::Invalid)?),
+                    over => Some(Badge::new(Protocol::Em4100, over).ok_or(Wrong::value("over"))?),
                 };
                 let work = Work::Unlock { there, first, and_known: unlock.and_known };
                 Ok(Self::running(work))
@@ -130,7 +130,7 @@ impl Rfid {
                 area.asked = Some(Operation::RfidKinds);
                 Ok(area)
             }
-            _ => Err(ProblemCode::Unsupported),
+            _ => Err(ProblemCode::Unsupported.into()),
         }
     }
 
@@ -272,22 +272,22 @@ impl Rfid {
 }
 
 /// Four bytes make a password, nothing makes none, and anything else is wrong. Zero is a password like any other.
-fn password_bytes(bytes: &[u8]) -> Result<Option<u32>, ProblemCode> {
+fn password_bytes(bytes: &[u8], field: &'static str) -> Result<Option<u32>, Wrong> {
     match bytes {
         [] => Ok(None),
         [a, b, c, d] => Ok(Some(u32::from_be_bytes([*a, *b, *c, *d]))),
-        _ => Err(ProblemCode::Invalid),
+        _ => Err(Wrong::value(field)),
     }
 }
 
 /// The card of a kind and its bytes, or why it is not one.
-fn card_of(kind: &str, number: &[u8]) -> Result<Badge, ProblemCode> {
+fn card_of(kind: &str, number: &[u8]) -> Result<Badge, Wrong> {
     let protocol = Protocol::named(kind).ok_or(ProblemCode::Unsupported)?;
-    Badge::new(protocol, number).ok_or(ProblemCode::Invalid)
+    Badge::new(protocol, number).ok_or(Wrong::value("uid"))
 }
 
 /// What the device is to be for a reader: a saved file, or a card that was said by its kind and bytes.
-fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, What), ProblemCode> {
+fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, What), Wrong> {
     if path.is_empty() {
         let card = card_of(kind, number)?;
         return Ok((Hand::Card(InHand::new(card)), What::Card(card)));
@@ -298,26 +298,26 @@ fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, What), Proble
 
 /// A path that this area opens. A file of another area is UNSUPPORTED, so the shell asks the next area; only a path that
 /// is of this area and wrong is INVALID.
-fn card_path(path: &str) -> Result<Line, ProblemCode> {
+fn card_path(path: &str) -> Result<Line, Wrong> {
     if !Rfid::CARD.opens(path) {
-        return Err(ProblemCode::Unsupported);
+        return Err(ProblemCode::Unsupported.into());
     }
-    Line::whole(path).ok_or(ProblemCode::TooLong)
+    Line::whole(path).ok_or(Wrong::too_long("path"))
 }
 
 /// Where a program saves a card, without the ending.
-fn stem_of(path: &str) -> Result<Line, ProblemCode> {
+fn stem_of(path: &str) -> Result<Line, Wrong> {
     let stem = path.strip_suffix(".rfid").ok_or(ProblemCode::Unsupported)?;
     if !stem.starts_with("/ext/") {
-        return Err(ProblemCode::Invalid);
+        return Err(Wrong::value("path"));
     }
-    Line::whole(path).ok_or(ProblemCode::TooLong)?;
+    Line::whole(path).ok_or(Wrong::too_long("path"))?;
     Ok(Line::of(stem))
 }
 
 /// The stem of a recording that a program names, with its folder, or none for a new "Record N". A file of another area
 /// is UNSUPPORTED.
-fn recording_stem(path: &str) -> Result<Option<Line>, ProblemCode> {
+fn recording_stem(path: &str) -> Result<Option<Line>, Wrong> {
     if path.is_empty() {
         return Ok(None);
     }
@@ -327,12 +327,12 @@ fn recording_stem(path: &str) -> Result<Option<Line>, ProblemCode> {
 
 /// The file a program names and the recording of its half, which is the one that is there. A path that is not a
 /// recording of this area is UNSUPPORTED.
-fn recording_file(path: &str) -> Result<(Line, Recording), ProblemCode> {
+fn recording_file(path: &str) -> Result<(Line, Recording), Wrong> {
     if !crate::Half::ALL.iter().any(|half| path.ends_with(half.end())) {
-        return Err(ProblemCode::Unsupported);
+        return Err(ProblemCode::Unsupported.into());
     }
-    let file = Line::whole(path).ok_or(ProblemCode::TooLong)?;
-    let mut recording = Recording::of(path).ok_or(ProblemCode::TooLong)?;
+    let file = Line::whole(path).ok_or(Wrong::too_long("path"))?;
+    let mut recording = Recording::of(path).ok_or(Wrong::too_long("path"))?;
     for (index, half) in crate::Half::ALL.into_iter().enumerate() {
         recording.has[index] = path.ends_with(half.end());
     }

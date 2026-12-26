@@ -81,6 +81,7 @@ message Request {
     TrashList trash_list = 26;
     TrashRestore trash_restore = 27;
     TrashEmpty trash_empty = 28;
+    FilePack file_pack = 29;
     LookThemes look_themes = 40;
     LookCheck look_check = 41;
     LookUse look_use = 42;
@@ -358,6 +359,20 @@ message Problem {
     // Something has to change first: another request, a card, or what the person decides.
     AFTER_CHANGE = 2;
   }
+  // What `subject` is about.
+  enum About {
+    NOTHING = 0;
+    // The value of the request that makes no sense, by the name of its field: "frequency_hz".
+    WRONG_VALUE = 1;
+    // Something has the name that was asked for, and nothing in the same folder has this one.
+    FREE_NAME = 2;
+    // Who has what this needs, as the person knows it, such as the program that is on the cable.
+    HELD_BY = 3;
+    // The person turned the sound off in the settings of the device. Nobody refused this program.
+    SOUND_OFF = 4;
+    // The same for the vibration.
+    VIBRATION_OFF = 5;
+  }
 
   Code code = 1;
   Retry retry = 2;
@@ -368,6 +383,10 @@ message Problem {
   uint32 again_after_ms = 4;
   // How many kilobytes more it takes, when there is no room and the device knows.
   uint32 missing_kb = 5;
+  // More than the code says, when the device knows it. The code is always one that every version has, so a program that
+  // does not know these two still knows what happened.
+  About about = 100;
+  string subject = 101 [(size) = {bytes: 64}];
 }
 
 // Someone who acts on the device from outside.
@@ -464,6 +483,7 @@ message Job {
       FileRows trash_list = 26;
       TrashRestoreResult trash_restore = 27;
       TrashEmptyResult trash_empty = 28;
+      FilePackResult file_pack = 29;
       LookThemesResult look_themes = 40;
       LookCheckResult look_check = 41;
       LookUseResult look_use = 42;
@@ -603,7 +623,7 @@ message Event {
     AppStatusResult.State state = 2;
   }
   message NoticeChanged {
-    // The name of its screen, such as "notice.crash".
+    // The name of its screen, such as "home.notice.crash".
     string name = 1 [(size) = {bytes: 32}];
     bool is_there = 2;
   }
@@ -629,6 +649,20 @@ message Event {
   message Stopped {
     uint32 again_after_ms = 1;
   }
+  // A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that
+  // they go through.
+  message SettingChanged {
+    // As "settings.get" knows it.
+    string key = 1 [(size) = {bytes: 48}];
+    string value = 2 [(size) = {bytes: 96}];
+  }
+  // One of them rings or rings no more, or the list is another one.
+  message AlarmsChanged {
+    bool is_ringing = 1;
+    // What the alarm that rings was set to. 0 when none does.
+    uint32 hour = 2;
+    uint32 minute = 3;
+  }
 
   // It only goes up, until the device starts again. A gap is fine: what something newer made useless is left out.
   uint32 number = 1;
@@ -645,6 +679,8 @@ message Event {
     BatteryChanged battery = 342;
     HomeChanged home = 343;
     DolphinChanged dolphin = 344;
+    SettingChanged setting = 260;
+    AlarmsChanged alarms = 261;
     Stopped stopped = 8;
   }
 }

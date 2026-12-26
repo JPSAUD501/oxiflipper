@@ -15,12 +15,13 @@
 use core::array;
 
 use oxiflipper_protocol::{
-    Broken, Envelope, Frame, Full, Inbox,
+    Broken, Detail, Envelope, Frame, Full, Inbox, Kept,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
-        ActorWay, Effect, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult, HistoryReadResultEntry,
-        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, RadioUsed, Reply, Request, SaidMessage,
+        ActorWay, Effect, EventHomeChangedList, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult,
+        HistoryReadResultEntry, JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, RadioUsed, Reply,
+        Request, SaidMessage,
     },
     pb::{CommandStatus, HeardMain, HeardMainContent, OXI, STORAGE_WRITE_REQUEST, SaidMainContent},
     read, system,
@@ -513,6 +514,18 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         Ok(())
     }
 
+    /// Answers with a reply that was written down first, because what was asked for lies in the memory of the link until
+    /// it is answered: the bytes of a [`Reply`]. A problem goes through [`Link::reply`], or the record would not have it.
+    pub fn reply_kept(&mut self, ticket: Ticket, reply: Kept<'_>) -> Result<(), NotSaid> {
+        let session = self.state.session(ticket.session).ok_or(NotSaid::Gone)?;
+        if !session.pending.contains(&Some(ticket)) {
+            return Err(NotSaid::Gone);
+        }
+        session.reply_kept(ticket.command_id, reply).map_err(|full| session.not_said(full))?;
+        session.finish(ticket);
+        Ok(())
+    }
+
     /// The app that a program leads is ready for it, or closed. `start` is what asked for it, and its program hears this
     /// though it did not ask. Gone when the app started and nobody leads it any more, and then it closes. An app that a
     /// program only runs, with other arguments than "RPC", has nobody to tell.
@@ -571,6 +584,11 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     /// So many bytes more are needed for what this job saves. It is said before its end, which is [`ProblemCode::Full`].
     pub fn lacks(&mut self, job: u32, bytes: u64) {
         self.state.jobs.lacks(job, u32::try_from(bytes.div_ceil(1000)).unwrap_or(u32::MAX));
+    }
+
+    /// More about why this job goes wrong than its code says. It is said before its end, which is [`End::Failed`].
+    pub fn explain(&mut self, job: u32, detail: Detail<'_>) {
+        self.state.jobs.explain(job, detail);
     }
 
     /// A job ended, with what it found until then.
@@ -704,6 +722,41 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
 
     pub fn card_changed(&mut self, has_card: bool) {
         self.state.news.card(has_card, self.state.now);
+    }
+
+    /// The favorites, the menu or the arrows are other ones, whoever changed them.
+    pub fn home_changed(&mut self, list: EventHomeChangedList, revision: u32) {
+        let number = self.state.news.next();
+        self.state.news.home.list(number, self.state.now, list, revision);
+    }
+
+    /// The dolphin has another level, or waits to go up to the next one.
+    pub fn dolphin_changed(&mut self, level: u8, is_ready: bool) {
+        let number = self.state.news.next();
+        self.state.news.home.dolphin(number, self.state.now, level, is_ready);
+    }
+
+    /// A notice with a screen of this name waits for the person, or does not any more.
+    pub fn notice_changed(&mut self, name: &str, is_there: bool) {
+        let number = self.state.news.next();
+        let lost = self.state.news.home.notice(number, self.state.now, name, is_there);
+        self.state.news.lose(lost);
+    }
+
+    /// The battery has so much, in percent. Whoever has the gauge says it when the number is another one.
+    pub fn battery_changed(&mut self, percent: u8, is_charging: bool) {
+        let number = self.state.news.next();
+        self.state.news.home.battery(number, self.state.now, percent, is_charging);
+    }
+
+    /// A setting has this value now, and stays there.
+    pub fn setting_changed(&mut self, key: &str, value: &str) {
+        self.state.news.setting(key, value, self.state.now);
+    }
+
+    /// An alarm rings, set to this hour and minute, or none does. Also when the list of them is another one.
+    pub fn alarms_changed(&mut self, rings: Option<(u8, u8)>) {
+        self.state.news.alarms(rings, self.state.now);
     }
 
     /// There is a new picture on the display, also one that says the same.
@@ -1014,7 +1067,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
     }
 
     /// What a program hears when it may not do something.
-    fn why_not(&mut self, index: usize, code: ProblemCode) -> Problem {
+    fn why_not(&mut self, index: usize, code: ProblemCode) -> Problem<'static> {
         let place = self.place(index);
         if code == ProblemCode::StoppedByPerson {
             self.stops.refused(place, self.sessions[index].speaks_ours, self.now);
@@ -1469,6 +1522,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TrashList(_)
             | Request::TrashRestore(_)
             | Request::TrashEmpty(_)
+            | Request::FilePack(_)
             | Request::LookThemes(_)
             | Request::LookCheck(_)
             | Request::LookUse(_)
@@ -1701,7 +1755,8 @@ fn name(program: &str) -> Option<Program> {
     is_plain.then(|| Program::end_of(program))
 }
 
-pub(crate) const fn problem(code: ProblemCode) -> Problem {
+/// Why something was not done, with whether it is worth asking again.
+pub const fn problem(code: ProblemCode) -> Problem<'static> {
     let retry = match code {
         ProblemCode::None
         | ProblemCode::Unsupported
@@ -1733,5 +1788,5 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Damaged
         | ProblemCode::Silent => ProblemRetry::AfterChange,
     };
-    Problem { code, retry, job: 0, again_after_ms: 0, missing_kb: 0 }
+    Problem::new(code, retry)
 }

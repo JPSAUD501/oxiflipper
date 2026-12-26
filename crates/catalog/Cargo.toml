@@ -35,8 +35,7 @@ oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
-aes = "0.9"
-ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
+oxiflipper-animations.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
@@ -53,6 +52,7 @@ oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-libraries = { path = "../../tools/libraries" }
 oxiflipper-modules.workspace = true
+oxiflipper-packs = { path = "../packs" }
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-protocol.workspace = true
@@ -65,7 +65,6 @@ oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-trash = { path = "../trash" }
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-update.workspace = true
-p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [lints]
 workspace = true

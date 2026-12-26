@@ -12,11 +12,14 @@ use oxiflipper_design::{
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
-use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_protocol::{
+    KeptDetail,
+    oxi::{Effect, ProblemCode},
+};
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
-    area::Spot,
+    area::{Spot, Wrong},
     arrows::AtHome,
     beside::{Beside, Marks},
     condition::Condition,
@@ -36,6 +39,7 @@ use crate::{
 };
 
 mod agent;
+mod home;
 mod kept;
 mod locked;
 mod over;
@@ -234,6 +238,8 @@ pub struct Shell<A: App> {
     said_to_work: Option<bool>,
     /// What the last touch turns on or off.
     turns: Option<(Beside, bool)>,
+    /// For the program that asked for what went wrong.
+    detail: KeptDetail,
     sides: [Side<A::Work>; Beside::ALL.len()],
     /// What was on as the panel opened.
     has_row: [bool; Beside::ALL.len()],
@@ -338,6 +344,7 @@ impl<A: App> Shell<A> {
             wish: None,
             said_to_work: None,
             turns: None,
+            detail: KeptDetail::default(),
             sides: [const { Side::NONE }; _],
             has_row: [false; _],
             gave: None,
@@ -445,9 +452,21 @@ impl<A: App> Shell<A> {
     /// Does something in the app, with what it may change of the device.
     fn with<T>(&mut self, act: impl FnOnce(&mut A, &mut Device<'_>) -> T) -> T {
         let (goes, card) = (self.goes(), self.card);
-        let Self { app, settings, favorites, home, condition, now, wish, said_to_work, turns, .. } = self;
+        let Self { app, settings, favorites, home, condition, now, wish, said_to_work, turns, detail, .. } = self;
         let (condition, now, lets) = (condition.as_ref(), *now, said_to_work);
-        act(app, &mut Device { settings, favorites, home, condition, card, now, wish, lets, turns, goes })
+        act(app, &mut Device { settings, favorites, home, condition, card, now, wish, lets, turns, detail, goes })
+    }
+
+    /// More about why the last thing that a program asked for did not begin, or its work failed, than the code says. The link
+    /// tells it to the program with the problem, so whoever joins them takes it at once, as with [`Shell::found`]. The next
+    /// problem does not get it again.
+    pub fn take_detail(&mut self) -> KeptDetail {
+        core::mem::take(&mut self.detail)
+    }
+
+    /// Why something that is answered at once is not done, for [`Shell::take_detail`] to say more about.
+    pub fn refuses(&mut self, wrong: Wrong) -> ProblemCode {
+        self.with(|_, device| device.refuses(wrong))
     }
 
     /// Whether there is nothing left to show, so that the power can go.
@@ -785,6 +804,11 @@ impl<A: App> Shell<A> {
             && self.fingers.guards.is_down(Key::Back)
     }
 
+    /// The time that it was told last.
+    pub const fn now(&self) -> u32 {
+        self.now
+    }
+
     /// What it runs. Only [`Shell::happened`] changes it from outside.
     pub fn app(&self) -> &A {
         &self.app
@@ -819,7 +843,8 @@ impl<A: App> Shell<A> {
 
     /// What to vibrate and to play, once, as it begins. There is nothing in silent mode, except for an alarm.
     pub fn started(&mut self) -> Option<Pattern> {
-        self.started.take().filter(|_| self.settings.sound != Some(false) || self.is_ringing())
+        let started = self.started.take();
+        started.filter(|pattern| pattern.insists || self.settings.sound != Some(false) || self.is_ringing())
     }
 
     /// Whether anything may be sent right now, to a radio, a reader or a computer. [`Shell::wants`] goes by it. What a
@@ -877,6 +902,7 @@ impl<A: App> Shell<A> {
     fn give(&mut self, number: u32, pending: Pending<A::Work>) -> Order<A::Work> {
         let Pending { work, by, is_command, .. } = pending;
         debug_assert!(by == By::Person || self.refused.is_none(), "the person stopped the program that this is for");
+        self.detail = KeptDetail::default();
         // What it brings may be on the screen already, from the time before.
         self.app.begins(&work);
         self.is_stale = true;
@@ -915,6 +941,12 @@ impl<A: App> Shell<A> {
             given.is_wanted = is_wanted;
         }
         is_wanted
+    }
+
+    /// Whether what [nobody wants](Self::wants) any more ends where it is, because the person said no to it. A key that was
+    /// only let go leaves the code that goes out whole.
+    pub fn ends_at_once(&self) -> bool {
+        self.is_locked() || self.fingers.is_down(Key::Back)
     }
 
     /// Whether the screen that is on wants this done, and nothing keeps it from it.

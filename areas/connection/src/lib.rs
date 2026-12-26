@@ -232,9 +232,12 @@ impl Area for Connection {
         false
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
         match request {
-            Request::ConnectionForget(request) => Ok(Self(Screen::Forget(Forget::new(request)?))),
+            Request::ConnectionForget(request) => {
+                let forget = Forget::new(request).map_err(|wrong| around.refuses(wrong))?;
+                Ok(Self(Screen::Forget(forget)))
+            }
             _ => Err(ProblemCode::Unsupported),
         }
     }

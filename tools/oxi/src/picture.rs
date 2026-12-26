@@ -19,6 +19,8 @@ pub struct Picture {
 }
 
 impl Picture {
+    pub const BYTES: usize = WIDTH * HEIGHT / 8;
+
     /// None when a newer device says something that this does not know.
     pub fn read(said: &ScreenImageResult) -> Option<Self> {
         let turn = match Held::try_from(said.turn).ok()? {
@@ -27,7 +29,7 @@ impl Picture {
             Held::Portrait => Turn::Portrait,
             Held::PortraitFlipped => return None,
         };
-        (said.picture.len() == WIDTH * HEIGHT / 8).then(|| Self { dots: said.picture.clone(), turn })
+        (said.picture.len() == Self::BYTES).then(|| Self { dots: said.picture.clone(), turn })
     }
 
     const fn size(&self) -> (usize, usize) {

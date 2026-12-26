@@ -691,7 +691,7 @@ impl Area for Subghz {
         }
     }
 
-    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
         let found = match told {
             Told::Found(found) => found,
             Told::Progress { done, total } => {
@@ -744,7 +744,10 @@ impl Area for Subghz {
                 self.naming.taken = Some(names);
                 Change::Moved.into()
             }
-            Found::NameTaken(name) => self.offer(&name),
+            Found::NameTaken(name) => {
+                around.is_free(name.as_str());
+                self.offer(&name)
+            }
             Found::File { name, is_folder } => {
                 self.folder.push(name.as_str(), is_folder);
                 Change::Stay.into()
@@ -828,7 +831,7 @@ impl Area for Subghz {
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        Self::begin_asked(request, around.options)
+        Self::begin_asked(request, around.options).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {

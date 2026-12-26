@@ -376,7 +376,14 @@ impl Area for Diagnostics {
         }
         let change = match told {
             Told::Progress { done, total } => self.act(|page| page.progress(done, total)),
-            Told::Found(found) => self.act(|page| page.found(found, around)),
+            Told::Found(found) => {
+                if let Found::Cable(look) = &found
+                    && let Some(who) = &look.user
+                {
+                    around.is_held_by(who.as_str());
+                }
+                self.act(|page| page.found(found, around))
+            }
             Told::Over(ending) => {
                 let change = self.act(|page| page.over(ending));
                 self.rest();
@@ -416,7 +423,7 @@ impl Area for Diagnostics {
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let (place, screen, limit) = ask::screen(request, around)?;
+        let (place, screen, limit) = ask::screen(request, around).map_err(|wrong| around.refuses(wrong))?;
         Ok(Self { place, root: place, screen, limit, is_over: false, problem: None })
     }
 

@@ -38,6 +38,12 @@ impl<A: App> Shell<A> {
         Ok(())
     }
 
+    /// The device changed one of its settings by itself, such as an alarm that rings only once. Whoever keeps them hears
+    /// of it as after a key.
+    pub fn changed_by_itself(&mut self) {
+        (self.changes, self.is_stale) = (Some(self.now), true);
+    }
+
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
         match (self.settings.set(name, to, by), self.app.options_mut()) {
             (Err(Unset::NotFound), Some(options)) => options.set(name, to, by),

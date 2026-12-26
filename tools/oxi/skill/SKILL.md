@@ -45,6 +45,11 @@ Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`
   Flipper and waits for a minute, so tell them to look there before you run it. It ends when the Flipper is back, after a few minutes,
   so give it time. Never unplug it or start it again meanwhile.
 
+A theme is a folder in `/ext/asset_packs`. `oxi theme pack <folder>` makes one from PNG pictures, with no Flipper, and
+`oxi theme check <folder>` says what the Flipper would leave out of it. With `--preview <file.png>`, `check` also draws it: look
+at that picture before you say that a theme is good. `pack` does not replace a folder that `oxi` did not make, or that was changed
+since: ask the person before you add `--over`.
+
 ## When it does not work
 
 | Code | Exit | Do this |
@@ -61,4 +66,4 @@ Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`
 | `UNSUPPORTED` | 7 | This firmware cannot do it yet. Do not try again, and say so. |
 
 With no Flipper at hand, `oxi simulate` runs one, and `--device sim:4242` uses it. Its keys are typed where it runs, and they
-are the person's too.
+are the person's too. It has no radio, so it says nothing about whether a real card or gate would answer.

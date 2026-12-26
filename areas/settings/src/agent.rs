@@ -8,22 +8,24 @@ use core::fmt::Write as _;
 use oxiflipper_design::Text;
 use oxiflipper_ports::machine::{CardFacts, CardIs, Charging, Power, Speeds};
 use oxiflipper_protocol::oxi::{
-    self, AlarmListResult, AlarmSave, BatteryReadResult, BatteryReadResultState, CardFormatResult, CardMeasureResult,
-    CardMeasureResultSpeed, CardReadResult, CardReadResultState, CardReleaseResult, CardUseResult, JobFound, Operation,
-    ProblemCode, Reply, Request, SettingCounts, SettingsGetResult, SettingsGetResultKind, SettingsListResult,
-    SettingsListResultListed, SettingsSet, SettingsSetResult,
+    self, AlarmAnswerAnswer, AlarmAnswerResult, AlarmListResult, AlarmSave, BatteryReadResult, BatteryReadResultState,
+    CardFormatResult, CardMeasureResult, CardMeasureResultSpeed, CardReadResult, CardReadResultState,
+    CardReleaseResult, CardUseResult, JobFound, Operation, ProblemCode, Reply, Request, SettingCounts,
+    SettingsGetResult, SettingsGetResultKind, SettingsListResult, SettingsListResultListed, SettingsSet,
+    SettingsSetResult,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    App, Options as _, Settings as Device, Shell, Unchanged,
+    App, Options as _, Settings as Device, Shell, Unchanged, Wrong,
     options::{Counts, Kind, LONGEST, Setting, Unset},
     settings::{Alarm, Alarms, Days},
 };
 
 use crate::{
-    Does, Screen, Settings, Topic, Work,
+    Does, Ringer, Screen, Settings, Topic, Work,
     rows::{Item, Page},
     say,
+    work::Also,
 };
 
 /// What a program wants to know once it is over.
@@ -35,6 +37,7 @@ pub(crate) struct Wanted {
     /// "8.5".
     revision: Text<8>,
     speeds: [CardMeasureResultSpeed; Speeds::BLOCKS.len()],
+    pub also: Also,
 }
 
 impl Wanted {
@@ -93,6 +96,7 @@ impl Settings {
             free_before: None,
             revision: Text::default(),
             speeds: Default::default(),
+            also: Also::default(),
         };
         let mut area = Self::new(screen);
         (area.doing, area.wanted, area.alarms) = (Some(work), Some(wanted), settings.alarms);
@@ -121,6 +125,10 @@ impl Settings {
                         serial: card.serial,
                         made_in_month: card.month.into(),
                         made_in_year: card.year.into(),
+                        trash_count: wanted.also.trash_things,
+                        trash_kilobytes: short(wanted.also.trash_bytes.div_ceil(1000)),
+                        is_locked: card.is_locked,
+                        is_blocked: wanted.also.is_blocked,
                     },
                     _ => CardReadResult { state, ..CardReadResult::default() },
                 })
@@ -172,15 +180,15 @@ fn battery(power: Power, charge_up_to: u32) -> BatteryReadResult {
 /// How many settings one answer has.
 const LISTED: usize = 6;
 /// Longer than the name of any setting with its group.
-type Key = Text<48>;
+pub(crate) type Key = Text<48>;
 type Value = Text<LONGEST>;
 
-/// Answers what a program asks about the settings and the alarms, whatever screen is on. `give` gets the answer once,
+/// Answers what a program asks about the settings and the alarms, and turns the device off for one, whatever screen is on. `give` gets the answer once,
 /// or nobody gets one and the reason comes back. `now` is for when an alarm rings.
 ///
 /// The settings of every area are in it, because the shell has them all.
 pub fn answer<A: App>(
-    shell: &mut Shell<A>,
+    (shell, ringer): (&mut Shell<A>, &mut Ringer),
     request: &Request<'_>,
     now: Stamp,
     give: &mut dyn FnMut(Reply<'_>),
@@ -202,7 +210,7 @@ pub fn answer<A: App>(
             give(Reply::AlarmList(AlarmListResult { alarms: &all[..count] }));
         }
         Request::AlarmSave(asked) => {
-            let alarm = read_alarm(asked).ok_or(ProblemCode::Invalid)?;
+            let alarm = read_alarm(asked).map_err(|wrong| shell.refuses(wrong))?;
             let mut alarms = shell.settings.alarms;
             let at = asked.number.checked_sub(1).map(|at| at as usize);
             if at.is_some_and(|at| at >= alarms.count()) {
@@ -219,13 +227,22 @@ pub fn answer<A: App>(
             keep(shell, &alarms)?;
             give(Reply::AlarmDelete(as_message(at, alarm, write_days(alarm.days).as_str(), now)));
         }
+        Request::AlarmAnswer(asked) => {
+            let rings_in = ringer.answer(shell, asked.answer == AlarmAnswerAnswer::Later, now)?;
+            give(Reply::AlarmAnswer(AlarmAnswerResult { rings_in }));
+        }
+        // The answer goes out while the display still says goodbye.
+        Request::DeviceOff => {
+            shell.turn_off_for_program()?;
+            give(Reply::DeviceOff);
+        }
         _ => return Err(ProblemCode::Unsupported),
     }
     Ok(())
 }
 
 /// The alarms have operations of their own, and what they are kept as says nothing to anybody.
-const ALARMS: &str = "alarms";
+pub(crate) const ALARMS: &str = "alarms";
 
 fn page_of(group: &'static str, setting: &Setting<'_>) -> &'static str {
     if setting.page.is_empty() { group } else { setting.page }
@@ -339,10 +356,11 @@ fn change<A: App>(shell: &mut Shell<A>, asked: &SettingsSet<'_>) -> Result<Chang
 }
 
 fn set<A: App>(shell: &mut Shell<A>, key: &str, to: Option<&str>) -> Result<(), ProblemCode> {
-    shell.change_for_program(key, to).map_err(|why| match why {
+    let Err(why) = shell.change_for_program(key, to) else { return Ok(()) };
+    Err(match why {
         Unchanged::NotNow(code) => code,
         Unchanged::Unset(Unset::NotFound) => ProblemCode::NotFound,
-        Unchanged::Unset(Unset::Invalid(_)) => ProblemCode::Invalid,
+        Unchanged::Unset(Unset::Invalid(_)) => shell.refuses(Wrong::value("value")),
         Unchanged::Unset(Unset::OnlyForPerson(_)) => ProblemCode::Refused,
     })
 }
@@ -361,10 +379,16 @@ fn keep<A: App>(shell: &mut Shell<A>, alarms: &Alarms) -> Result<(), ProblemCode
         kept
     };
     let before = kept(&shell.settings.alarms);
+    let mut is_changed = false;
     for ((key, after), (_, before)) in kept(alarms).iter().zip(&before) {
         if after != before {
             set(shell, Key::from_format(format_args!("{ALARMS}.{key}")).as_str(), Some(after.as_str()))?;
+            is_changed = true;
         }
+    }
+    if is_changed {
+        // One that only went to another place is still put off.
+        shell.settings.alarms = *alarms;
     }
     Ok(())
 }
@@ -380,15 +404,17 @@ fn write_days(days: Days) -> Text<32> {
 }
 
 /// There is none for a time or a day that does not exist.
-fn read_alarm(asked: &AlarmSave<'_>) -> Option<Alarm> {
-    let mut alarm = Alarm::at(u8::try_from(asked.hour).ok()?, u8::try_from(asked.minute).ok()?)?;
+fn read_alarm(asked: &AlarmSave<'_>) -> Result<Alarm, Wrong> {
+    let hour = u8::try_from(asked.hour).ok().filter(|hour| *hour < 24).ok_or(Wrong::value("hour"))?;
+    let minute = u8::try_from(asked.minute).ok().and_then(|minute| Alarm::at(hour, minute));
+    let mut alarm = minute.ok_or(Wrong::value("minute"))?;
     for day in asked.days.split_whitespace() {
-        let at = DAYS.iter().position(|other| *other == day)?;
+        let at = DAYS.iter().position(|other| *other == day).ok_or(Wrong::value("days"))?;
         // To say one twice does not take it away.
         alarm.days = if alarm.days.has(at) { alarm.days } else { alarm.days.turned(at) };
     }
     alarm.is_on = !asked.is_off;
-    Some(alarm)
+    Ok(alarm)
 }
 
 fn as_message(at: usize, alarm: Alarm, days: &str, now: Stamp) -> oxi::Alarm<'_> {

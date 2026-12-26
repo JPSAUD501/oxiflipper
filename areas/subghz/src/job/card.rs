@@ -70,8 +70,20 @@ pub async fn finish(ready: Result<Result<Saving<'_>, Trouble>, Stopped>) -> Resu
 }
 
 /// The file of a remote that nobody has yet.
-pub async fn make<'f>(path: &str, radio: &Radio, code: &Code, files: &'f mut Files<'_>) -> Result<Saving<'f>, Trouble> {
-    let to = is_free(path, files).await?;
+pub async fn make<'f>(
+    path: &str,
+    radio: &Radio,
+    code: &Code,
+    files: &'f mut Files<'_>,
+    tell: &Tell<'_, Found>,
+) -> Result<Saving<'f>, Trouble> {
+    let to = match is_free(path, files).await {
+        Err(Error::Exists) => {
+            tell.fact(Found::NameTaken(free_beside(path, files).await?)).await;
+            return Err(Error::Exists.into());
+        }
+        to => to?,
+    };
     Ok(write(files, to, &Kept::Code(*code), radio).await?)
 }
 
@@ -83,6 +95,22 @@ pub async fn is_free<'p>(path: &'p str, files: &mut Files<'_>) -> Result<Path<'p
         Err(Error::NotFound) => Ok(to),
         Err(error) => Err(error),
     }
+}
+
+/// The name of a file that is free in the folder of this one, which is taken.
+async fn free_beside(path: &str, files: &mut Files<'_>) -> Result<Line, Trouble> {
+    let (folder, name) = path.rsplit_once('/').ok_or(Error::BadName)?;
+    for number in 1..=99 {
+        let asked = Cell::new(0);
+        let name = free_name(name, |_| asked.replace(asked.get() + 1) < number).ok_or(Error::BadName)?;
+        let path = Line::from_format(format_args!("{folder}/{}", name.as_str()));
+        match is_free(path.as_str(), files).await {
+            Ok(_) => return Ok(name),
+            Err(Error::Exists) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(Error::Exists.into())
 }
 
 /// Says which name is free when this one is not.

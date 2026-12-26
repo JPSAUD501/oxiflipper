@@ -827,9 +827,9 @@ impl Area for Find {
         (beside == Beside::Beacon).then_some(Work::Beacon { every, strength })
     }
 
-    fn does(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {
+    fn does(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {
         let Request::FindSave(asked) = request else { return None };
-        Some(Put::asked(asked).map(Work::Put))
+        Some(Put::asked(asked).map(Work::Put).map_err(|wrong| around.refuses(wrong)))
     }
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {

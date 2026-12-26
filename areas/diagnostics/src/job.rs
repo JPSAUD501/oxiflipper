@@ -211,10 +211,13 @@ async fn look(
         What::Log { after, level } => {
             let mut after = *after;
             loop {
+                if let Some(level) = level {
+                    inside.follow_log(*level);
+                }
                 let mut has_any = false;
                 while let Some(line) = inside.log(after) {
                     after = line.number;
-                    has_any |= line.level <= *level;
+                    has_any |= level.is_none_or(|level| line.level <= level);
                     // Who shows it leaves out what is under the level, and counts what is missing.
                     tell.fact(Found::Line(line)).await;
                 }
@@ -315,7 +318,10 @@ async fn look(
         }
         What::Usb(plug) => {
             let mut cable = Until { port: ports.cable, rest: Cable::rest };
-            cable.set(*plug).map_err(code)?;
+            if let Err(refused) = cable.set(*plug) {
+                tell.fact(Found::Cable(cable.look())).await;
+                return Err(code(refused));
+            }
             loop {
                 tell.fact(Found::Cable(cable.look())).await;
                 if !time.goes_on(SOON).await {

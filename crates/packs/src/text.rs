@@ -14,7 +14,7 @@ impl<const ROOM: usize> Text<ROOM> {
     pub(crate) const EMPTY: Self = Self { bytes: [0; ROOM], length: 0 };
 
     /// None when it does not fit.
-    pub(crate) fn new(text: &str) -> Option<Self> {
+    pub fn new(text: &str) -> Option<Self> {
         let mut new = Self::EMPTY;
         new.bytes.get_mut(..text.len())?.copy_from_slice(text.as_bytes());
         new.length = u8::try_from(text.len()).ok()?;

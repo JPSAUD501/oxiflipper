@@ -4,6 +4,7 @@
 
 use core::cell::Cell;
 use core::future::poll_fn;
+use core::ops::Range;
 use core::pin::{Pin, pin};
 use core::task::Poll;
 
@@ -15,9 +16,10 @@ use oxiflipper_ports::{
     computer::{Asker, Computer, Down, Gone, Hands, LEAVES_AFTER, Link, Remote, State},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_storage::File;
 use oxiflipper_ui::{By, Ending, Told, card_code};
 
-use crate::work::{Along, Does, Every, Finger, Found, Held, Keeps, Known, Most, Now, Press, Speed, Then, Work};
+use crate::work::{Along, Does, Every, Finger, Found, Held, Keeps, Known, Most, Now, Press, Speed, Then, Typed, Work};
 
 /// What it needs of the device.
 #[derive(Clone, Copy)]
@@ -55,6 +57,12 @@ enum Cut {
     Stopped,
     Gone,
     Problem(ProblemCode),
+}
+
+impl From<ProblemCode> for Cut {
+    fn from(code: ProblemCode) -> Self {
+        Self::Problem(code)
+    }
 }
 
 impl From<Gone> for Cut {
@@ -165,6 +173,66 @@ async fn layout_of(card: &dyn Card, name: &str) -> Result<Layout, ProblemCode> {
     let count = files.read(&mut file, 0, &mut bytes).await.map_err(code)?;
     let is_whole = file.size() == bytes.len() as u64 && count == bytes.len();
     if is_whole { Ok(Layout::of(&bytes)) } else { Err(ProblemCode::Invalid) }
+}
+
+/// The letters of a text, one after the other. Of a file only a part is in memory.
+struct Letters<'t> {
+    from: Source<'t>,
+    /// Where the next part starts.
+    at: u64,
+    part: [u8; 64],
+    left: Range<usize>,
+}
+
+enum Source<'t> {
+    Text(&'t str),
+    File(Files<'t>, File),
+}
+
+impl<'t> Letters<'t> {
+    async fn of(text: &'t Typed, card: &'t dyn Card) -> Result<Self, ProblemCode> {
+        let from = match text {
+            Typed::Text(text) => Source::Text(text.as_str()),
+            Typed::File(path) => {
+                let mut files = Files::new(card);
+                let path = path.as_str().strip_prefix("/ext/").ok_or(ProblemCode::NotFound)?;
+                let file = files.open(Folder::CARD.path(path).map_err(card_code)?).await.map_err(card_code)?;
+                Source::File(files, file)
+            }
+        };
+        Ok(Self { from, at: 0, part: [0; 64], left: 0..0 })
+    }
+
+    fn go_back(&mut self) {
+        (self.at, self.left) = (0, 0..0);
+    }
+
+    async fn next(&mut self) -> Result<Option<char>, ProblemCode> {
+        // No letter has more bytes.
+        if self.left.len() < 4 {
+            self.part.copy_within(self.left.clone(), 0);
+            self.left = 0..self.left.len();
+            let room = &mut self.part[self.left.end..];
+            let new = match &mut self.from {
+                Source::Text(text) => {
+                    let rest = text.as_bytes().get(self.at as usize..).unwrap_or_default();
+                    room.iter_mut().zip(rest).map(|(place, byte)| *place = *byte).count()
+                }
+                Source::File(files, file) => files.read(file, self.at, room).await.map_err(card_code)?,
+            };
+            self.at += new as u64;
+            self.left.end += new;
+        }
+        let left = &self.part[self.left.clone()];
+        if left.is_empty() {
+            return Ok(None);
+        }
+        let letters = left.utf8_chunks().next().map_or("", |chunk| chunk.valid());
+        // A file with something else than a text.
+        let letter = letters.chars().next().ok_or(ProblemCode::Damaged)?;
+        self.left.start += letter.len_utf8();
+        Ok(Some(letter))
+    }
 }
 
 /// What stays down before, between and after what it presses.
@@ -281,7 +349,7 @@ impl Doing<'_> {
             }
             Does::Clicks { button, rate, most } => self.clicks(button, rate, most).await,
             Does::Stirs { every, most_ms } => self.stirs(every, most_ms).await,
-            Does::Types { ref text, gap_ms, .. } => self.types(text.as_str(), gap_ms).await,
+            Does::Types { ref text, gap_ms, .. } => self.types(text, gap_ms).await,
             Does::Points { x, y, wheel, buttons, then } => self.points((x, y), wheel, buttons, then).await,
         }
     }
@@ -490,14 +558,18 @@ impl Doing<'_> {
         least + u32::try_from((u64::from(u32::from_le_bytes(bytes)) * count) >> 32).unwrap_or(0)
     }
 
-    async fn types(&self, text: &str, gap_ms: u32) -> Result<(), Cut> {
+    async fn types(&self, text: &Typed, gap_ms: u32) -> Result<(), Cut> {
+        let mut letters = Letters::of(text, self.tools.card).await?;
+        let mut total = 0;
         // All of it or nothing: half of a password helps nobody.
-        if text.chars().any(|letter| self.tools.layout.stroke(letter).is_none()) {
-            return Err(Cut::Problem(ProblemCode::Invalid));
+        while let Some(letter) = letters.next().await? {
+            self.tools.layout.stroke(letter).ok_or(ProblemCode::Invalid)?;
+            total += 1;
         }
+        letters.go_back();
         const LEAST: u32 = 10;
-        let total = text.chars().count() as u32;
-        for (letter, done) in text.chars().zip(1..) {
+        for done in 1..=total {
+            let Some(letter) = letters.next().await? else { break };
             let down = self.with(Press::Sign(Modifiers::NONE, letter))?;
             self.tap(&down, LEAST).await?;
             self.sleep(gap_ms.max(LEAST)).await;

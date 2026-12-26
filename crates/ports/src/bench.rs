@@ -28,6 +28,10 @@ pub trait Inside {
     /// The first line of the log after the one with this number that is still kept.
     fn log(&self, after: u32) -> Option<LogLine>;
 
+    /// Somebody follows the log down to this level. Lines that matter so little get into it until some seconds after the
+    /// last time that this was said, also when the person set it to keep fewer.
+    fn follow_log(&self, level: Level);
+
     /// Writes a line to the log.
     fn note(&self, text: fmt::Arguments<'_>);
 

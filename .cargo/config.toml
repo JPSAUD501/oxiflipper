@@ -4,6 +4,7 @@ firmware-lint = "clippy --release --package oxiflipper-firmware --package oxifli
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
+    "--package=oxiflipper-animations",
     "--package=oxiflipper-app",
     "--package=oxiflipper-apps",
     "--package=oxiflipper-arcade",
@@ -24,6 +25,7 @@ device-lint = [
     "--package=oxiflipper-felica",
     "--package=oxiflipper-files",
     "--package=oxiflipper-findmy",
+    "--package=oxiflipper-foreman",
     "--package=oxiflipper-gps",
     "--package=oxiflipper-hash",
     "--package=oxiflipper-header",
@@ -92,3 +94,7 @@ rustflags = [
     # SHA-512 in 0.9 kB of flash and not in 27. It takes 1.3 times as many instructions.
     "--cfg", "sha2_backend=\"soft\"", "--cfg", "sha2_backend_soft=\"compact\"",
 ]
+
+# So that oxi runs on a Windows that has no library of Visual C++.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

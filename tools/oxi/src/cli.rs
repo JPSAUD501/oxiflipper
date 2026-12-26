@@ -24,7 +24,7 @@ use crate::{
     app, console, find as finder, log, mcp,
     picture::Picture,
     simulate::{Act, Clock, Simulator, WORDS},
-    text, update,
+    text, theme, update,
 };
 
 /// What a person does with one command of their own, and not with the operation behind it.
@@ -40,6 +40,7 @@ Start here:
   oxi files get /ext/infrared/tv.ir            copy a file to this computer
   oxi console                                  type commands on the Flipper itself
   oxi app new \"Lap timer\"                      begin an app of your own
+  oxi theme pack my-theme                      make a theme out of PNG pictures
 
 With no Flipper at hand, `oxi simulate` runs one, and `--device sim:4242` talks to it.
 
@@ -180,7 +181,8 @@ pub fn command() -> Command {
         };
         root = root.subcommand(command.hide(is_planned));
     }
-    root.subcommand(
+    root.subcommand(theme::command())
+    .subcommand(
         Command::new("mcp")
             .about("Serves the Flipper to a model, as an MCP server on this program's input and output")
             .long_about(
@@ -200,7 +202,7 @@ pub fn command() -> Command {
                     .default_value(PORT)
                     .help("Where it listens, on this computer alone"),
             )
-            .arg(planned("Also pretends to do what no firmware does yet: tags, signals, apps and updates")),
+            .arg(planned("Also does what no firmware does yet, such as the login key, the lost tag, apps and updates")),
     )
     .subcommand(Command::new("skill").about("Prints the skill that teaches an agent to use oxi"))
     .subcommand(
@@ -355,6 +357,11 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         }
         ("skill", _) => print(SKILL.trim_end()),
         ("udev", _) => print(UDEV.trim_end()),
+        ("theme", Some((action, typed))) => {
+            let answer = theme::obey(action, typed)?;
+            say(&answer.value, is_json, &answer.text);
+            return Ok((!answer.is_right).then_some(Code::Failed));
+        }
         ("files", Some(("get", typed))) => copy_here(&device()?, typed, is_json)?,
         ("files", Some(("put", typed))) => copy_there(&device()?, typed, is_json)?,
         ("find", Some(("keys", typed))) => {
@@ -606,11 +613,14 @@ fn here(what: &str, why: io::Error) -> Error {
 /// An error, as a program reads it.
 fn problem(error: &Error) -> Value {
     let retry = Retry::as_str_name(&error.retry());
+    let (about, subject) = error.about();
     json!({ "problem": {
         "code": error.code(),
         "retry": retry,
         "job": error.job(),
         "again_after_ms": error.again_after_ms(),
+        "about": about.as_str_name(),
+        "subject": subject,
         "says": error.to_string(),
     } })
 }

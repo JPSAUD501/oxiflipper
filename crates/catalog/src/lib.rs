@@ -30,3 +30,27 @@ oxiflipper_ui::areas! {
     settings: Settings = oxiflipper_area_settings::Settings;
     diagnostics: Diagnostics = oxiflipper_area_diagnostics::Diagnostics, begun;
 }
+
+/// For the works that tell what they find while they go on.
+#[cfg(feature = "begun")]
+mod told {
+    use super::Found;
+
+    impl From<oxiflipper_area_files::Found> for Found {
+        fn from(found: oxiflipper_area_files::Found) -> Self {
+            Self::Files(found)
+        }
+    }
+
+    impl From<oxiflipper_area_login::Found> for Found {
+        fn from(found: oxiflipper_area_login::Found) -> Self {
+            Self::Login(found)
+        }
+    }
+
+    impl From<oxiflipper_area_diagnostics::Found> for Found {
+        fn from(found: oxiflipper_area_diagnostics::Found) -> Self {
+            Self::Diagnostics(found)
+        }
+    }
+}

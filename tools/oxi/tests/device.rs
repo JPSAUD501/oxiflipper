@@ -165,6 +165,7 @@ fn a_save_leaves_everything_else_as_it_was() {
     assert_eq!(names(), before);
 
     bench.flipper.act(Act::FillCard);
+    let before = names();
     let no_room = device.save("/ext/a.txt", &[7; 5_000], Save::Over);
     assert_eq!(no_room.map_err(|error| error.code()), Err("FAILED"));
     assert_eq!(names(), before);
@@ -295,6 +296,196 @@ fn events_go_on_after_the_cable_was_out() {
     assert!(card());
     bench.flipper.act(Act::TakeCard);
     assert!(!card(), "each comes once, and in its order");
+}
+
+/// Two connections: one changes things, and the other hears of it.
+#[test]
+fn a_program_puts_together_what_the_person_has_at_hand() {
+    let (bench, device) = Bench::paired("home", false);
+    let (hears, heard) = mpsc::channel();
+    let follows = bench.device();
+    thread::spawn(move || {
+        for event in follows.with_patience(LONG).events(0).expect("it is paired").map_while(Result::ok) {
+            let _ = match event.what {
+                Some(What::Home(home)) => hears.send(format!("{:?} {}", home.list(), home.revision)),
+                Some(What::Dolphin(dolphin)) => hears.send(format!("level {}", dolphin.level)),
+                _ => continue,
+            };
+        }
+    });
+    let hear = || heard.recv_timeout(LONG).expect("something changed");
+
+    let television = json!({ "kind": "THING", "to": "/ext/infrared/Television.ir" });
+    let added = run(&device, "favorites.add", television.clone()).expect("there is room");
+    assert_eq!((&added["name"], added["is_gone"] == true), (&json!("Television"), false));
+    let list = run(&device, "favorites.list", json!({})).expect("it was read");
+    assert_eq!(hear(), format!("Favorites {}", list["revision"]));
+    assert_eq!(list["entries"][0]["to"], television["to"]);
+    let opened = run(&device, "home.open", television).expect("it is there");
+    assert!(opened["screen"].as_str().is_some_and(|screen| screen.starts_with("infrared.")), "{opened}");
+
+    let menu = run(&device, "menu.list", json!({})).expect("it was read");
+    let away = json!({ "id": 0, "revision": menu["revision"] });
+    let changed = run(&device, "menu.remove", away.clone()).expect("it is the one that was read");
+    assert_eq!(hear(), format!("Menu {}", changed["revision"]));
+    assert_eq!(run(&device, "menu.remove", away), Err("CHANGED"));
+    let reset = run(&device, "menu.reset", json!({ "revision": changed["revision"] })).expect("it is read");
+    assert_eq!(reset["revision"], menu["revision"]);
+    let old = device.read_file(reset["path"].as_str().expect("a path")).expect("the one of before is kept");
+    assert!(String::from_utf8_lossy(&old).contains("Menu: "));
+    assert_eq!(hear(), format!("Menu {}", menu["revision"]));
+
+    run(&device, "dolphin.set", json!({ "what": "LEVEL", "number": 3 })).expect("there is such a level");
+    assert_eq!(hear(), "level 3");
+    // It is on the card, so it is there when the device is on again.
+    bench.flipper.act(Act::Restart);
+    let device = bench.device();
+    assert_eq!(run(&device, "dolphin.read", json!({})).expect("it can be read")["level"], 3);
+    assert_eq!(run(&device, "lock.now", json!({ "keys_only": true })).expect("nothing goes on")["is_locked"], true);
+    assert_eq!(run(&device, "lock.open", json!({})), Err("LOCKED"));
+}
+
+#[test]
+fn a_program_sets_an_alarm_answers_it_and_turns_the_device_off() {
+    let (bench, device) = Bench::paired("alarm", false);
+    let (hears, heard) = mpsc::channel();
+    let follows = bench.device();
+    thread::spawn(move || {
+        for event in follows.with_patience(LONG).events(0).expect("it is paired").map_while(Result::ok) {
+            let _ = match event.what {
+                Some(What::Setting(setting)) => hears.send(format!("{} {}", setting.key, setting.value)),
+                Some(What::Alarms(alarms)) => hears.send(format!("rings {}", alarms.is_ringing)),
+                _ => continue,
+            };
+        }
+    });
+    let hear = || heard.recv_timeout(LONG).expect("something changed");
+
+    let set = json!({ "key": "display.light", "value": "40" });
+    assert_eq!(run(&device, "settings.set", set).expect("it can be that")["after"], "40");
+    // It says so once whoever set it is done with it.
+    bench.flipper.pass(3_000);
+    assert_eq!(hear(), "display.light 40");
+
+    let alarm = run(&device, "alarm.save", json!({ "hour": 12, "minute": 1 })).expect("there is room");
+    assert_eq!(alarm["rings_in"], 1);
+    bench.flipper.pass(3_000);
+    assert_eq!(hear(), "rings false");
+    bench.flipper.pass(60_000);
+    bench.sees(|notice| *notice == Notice::Rings { hour: 12, minute: 1 });
+    assert_eq!(hear(), "rings true");
+    let answered = run(&device, "alarm.answer", json!({ "answer": "LATER" })).expect("it rings");
+    assert_eq!(answered["rings_in"], 9);
+    assert_eq!(hear(), "rings false");
+
+    run(&device, "device.off", json!({})).expect("nothing goes on");
+    bench.flipper.pass(5_000);
+    bench.sees(|notice| *notice == Notice::TurnedOff);
+    bench.flipper.act(Act::Press(Key::Ok));
+    let light = run(&bench.device(), "settings.get", json!({ "key": "display.light" }));
+    assert_eq!(light.expect("it is on again")["value"], "40");
+}
+
+#[test]
+fn a_program_uses_the_areas_that_no_firmware_has_yet() {
+    let (bench, device) = Bench::paired("areas", true);
+    let done = |operation: &str, arguments: Value| {
+        let job = job(&bench, &device, operation, arguments, || bench.flipper.pass(5_000)).expect("it began");
+        (why(&job), oxiflipper_client::job(&job))
+    };
+
+    // The key of a tag comes from the program that made it. Then the device is that tag, until the person says no.
+    let key = "Private key: AAAA\nPublic key: AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHA==\n";
+    run(&device, "files.write", json!({ "path": "/ext/a.keys", "text": key })).expect("it is new");
+    assert_eq!(run(&device, "find.start", json!({})), Err("INVALID"));
+    assert_eq!(run(&device, "find.save", json!({ "path": "/ext/a.keys" })).expect("it is a key")["has_tag"], true);
+    assert_eq!(run(&device, "find.start", json!({})).expect("it has a tag")["owner"], "AGENT");
+    bench.flipper.act(Act::Press(Key::Back));
+    let after = run(&device, "find.read", json!({})).expect("it can be read");
+    assert_eq!((&after["owner"], &after["has_tag"]), (&json!("NOBODY"), &json!(true)));
+    bench.flipper.pass(60_000);
+
+    let television = json!({ "path": "/ext/infrared/Television.ir", "to": "/ext/nfc/TV.ir" });
+    assert_eq!(run(&device, "file.copy", television.clone()), Err("STOPPED_BY_PERSON"), "it hears of the key once");
+    assert_eq!(done("file.copy", television.clone()).0, Code::None);
+    let (code, again) = done("file.copy", television);
+    assert_eq!((code, &again["problem"]["subject"]), (Code::Exists, &json!("TV 2.ir")));
+    assert_eq!(done("file.delete", json!({ "path": "/ext/nfc/TV.ir" })).0, Code::None);
+    let trash = done("trash.list", json!({})).1["found"]["trash_list"]["rows"].to_string();
+    assert!(trash.contains("/ext/nfc/TV.ir"), "{trash}");
+
+    run(&device, "login.open", json!({})).expect("nothing goes on");
+    bench.flipper.pass(5_000);
+    let login = || run(&device, "login.read", json!({})).expect("it can be read")["state"].to_string();
+    assert_eq!(login(), "\"NO_KEY\"", "only the person makes one");
+    bench.flipper.act(Act::Press(Key::Ok));
+    bench.flipper.pass(5_000);
+    assert_eq!(login(), "\"READY\"");
+    bench.flipper.act(Act::Press(Key::Back));
+    bench.flipper.pass(60_000);
+
+    assert_eq!(done("light.set", json!({ "red": 255, "lasts_ms": 100 })).0, Code::None);
+    let (code, red) = done("light.set", json!({ "red": 256 }));
+    assert_eq!((code, &red["problem"]["subject"]), (Code::Invalid, &json!("red")));
+    let log = done("log.read", json!({ "level": "TRACE" })).1["found"]["log_read"]["lines"].to_string();
+    assert!(log.contains("The device started"), "{log}");
+    assert_eq!(done("app.get", json!({ "id": "nobody/nothing" })).0, Code::NotFound);
+}
+
+/// A program that knows only what every Flipper understands can press a key, and never the one that lets it in.
+#[test]
+fn an_old_program_uses_the_device_and_cannot_say_yes_for_the_person() {
+    use oxiflipper_client::{
+        Connection,
+        pb::main::Content,
+        pb_gui::{InputKey, InputType, SendInputEventRequest},
+        pb_system::PlayAudiovisualAlertRequest,
+    };
+    let bench = Bench::new("old", false);
+    let old = Connection::over(bench.flipper.address().open().expect("it listens"));
+    let alert = || old.ask_old([Content::SystemPlayAudiovisualAlertRequest(PlayAudiovisualAlertRequest {})], |_| {});
+    let ok = || {
+        [InputType::Press, InputType::Short, InputType::Release].map(|r#type| {
+            let press = SendInputEventRequest { key: InputKey::Ok.into(), r#type: r#type.into() };
+            old.ask_old([Content::GuiSendInputEventRequest(press)], |_| {}).is_ok()
+        })
+    };
+    thread::scope(|scope| {
+        let asks = scope.spawn(alert);
+        bench.sees(|notice| matches!(notice, Notice::Asks { code: None, .. }));
+        bench.flipper.act(Act::Yes);
+        asks.join().expect("it does not panic").expect("the person let it in");
+    });
+    bench.sees(|notice| *notice == Notice::IsHere);
+
+    let device = bench.device();
+    thread::scope(|scope| {
+        let asks = scope.spawn(|| device.pair("friend", 1234));
+        bench.sees(|notice| matches!(notice, Notice::Asks { code: Some(1234), .. }));
+        ok();
+        bench.flipper.act(Act::No);
+        let answer = asks.join().expect("it does not panic");
+        assert_eq!(answer.map_err(|error| error.code()), Err("REFUSED"), "only the person answers");
+    });
+
+    let before = bench.flipper.show();
+    assert_eq!(ok(), [true; 3]);
+    bench.flipper.pass(1_000);
+    assert_ne!(bench.flipper.show(), before, "the key opened something");
+}
+
+#[test]
+fn what_is_longer_than_a_message_goes_whole() {
+    let (_bench, device) = Bench::paired("long", true);
+    run(&device, "home.open", json!({ "kind": "PLACE", "to": "settings" })).expect("there is such a place");
+    let screen = run(&device, "screen.look", json!({})).expect("it can be read");
+    let rows = screen["rows"]["rows"].as_array().expect("it is a list");
+    assert!(rows.len() > 5 && json!(rows.len()) == screen["rows"]["count"], "{screen}");
+
+    // The simulated device is no keyboard. Before it says so, the text is there, and afterwards it is not.
+    let text = "a long text ".repeat(100);
+    assert_eq!(run(&device, "computer.type", json!({ "text": text })), Err("UNSUPPORTED"));
+    assert_eq!(device.list("/ext/badusb/.oxi").expect("it was made").len(), 0);
 }
 
 #[test]

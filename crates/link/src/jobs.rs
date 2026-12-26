@@ -6,7 +6,7 @@
 use core::array;
 
 use oxiflipper_protocol::{
-    Kept, Writer,
+    Detail, Kept, KeptDetail, Writer,
     oxi::{Effect, Job as Message, JobFound, JobState, LARGEST_FOUND, Operation, Problem, ProblemCode},
 };
 
@@ -46,6 +46,7 @@ pub(crate) struct Job {
     ends_at: Option<u64>,
     /// How many kilobytes more it takes, when the card is full.
     missing_kb: u32,
+    detail: KeptDetail,
     /// The hardware was told to stop.
     is_told: bool,
     /// Where it is in the record.
@@ -70,6 +71,7 @@ impl Job {
             total: 0,
             ends_at: None,
             missing_kb: 0,
+            detail: KeptDetail::default(),
             is_told: false,
             entry: 0,
             event: 0,
@@ -108,7 +110,8 @@ impl Job {
             state: self.state,
             done: self.done,
             total: self.total,
-            problem: (self.code != ProblemCode::None).then_some(Problem { missing_kb: self.missing_kb, ..why }),
+            problem: (self.code != ProblemCode::None)
+                .then(|| Problem { missing_kb: self.missing_kb, ..why }.with(self.detail.get())),
             found: Kept::default(),
         }
     }
@@ -223,6 +226,12 @@ impl Jobs {
         }
     }
 
+    pub fn explain(&mut self, number: u32, detail: Detail<'_>) {
+        if let Some(job) = self.get_mut(number).filter(|job| job.runs()) {
+            job.detail = KeptDetail::new(detail);
+        }
+    }
+
     /// Ends the one that runs, with what it found until then.
     pub fn end(&mut self, number: u32, end: End, found: JobFound<'_>) -> bool {
         let Some(job) = self.get_mut(number).filter(|job| job.runs()) else { return false };
@@ -232,6 +241,9 @@ impl Jobs {
             End::Stopped => (JobState::Stopped, job.code),
             End::Failed(code) => (JobState::Failed, code),
         };
+        if !matches!(end, End::Failed(_)) {
+            job.detail = KeptDetail::default();
+        }
         // What is longer than the definition allows is cut when it is written, so all of it fits.
         let mut writer = Writer::new(&mut job.found);
         oxiflipper_protocol::Write::write(&found, &mut writer);

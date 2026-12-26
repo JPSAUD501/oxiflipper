@@ -47,7 +47,7 @@ fn a_script_knows_how_it_ended() {
 
     assert_eq!(oxi(&bench, &["files", "list"]).status.code(), Some(2));
     assert_eq!(json_of(&bench, &["--device", "nowhere", "status"]).0, Some(2));
-    assert_eq!(json_of(&bench, &["screen", "look"]).0, Some(7));
+    assert_eq!(json_of(&bench, &["pins", "look"]).0, Some(7));
 
     let stopped = thread::scope(|scope| {
         let reads = scope.spawn(|| json_of(&bench, &["tag", "read"]));
@@ -75,4 +75,51 @@ fn a_file_goes_there_and_comes_back() {
         "it is there already"
     );
     assert!(oxi(&bench, &["files", "get", "/ext/a.bin", "-"]).stdout == content);
+}
+
+/// A PNG of one row, dark at its ends.
+fn png() -> Vec<u8> {
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, 8, 1);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::One);
+    let mut writer = encoder.write_header().expect("a header");
+    writer.write_image_data(&[0b0111_1110]).expect("the dots");
+    writer.finish().expect("the end");
+    file
+}
+
+#[test]
+fn a_folder_of_pictures_becomes_a_theme() {
+    let bench = Bench::new("theme", false);
+    let theme = bench.home.join("Rain");
+    let icons = theme.join("Icons/Archive");
+    fs::create_dir_all(&icons).expect("there is room");
+    fs::write(icons.join("dir_10px.png"), png()).expect("a file");
+    let folder = theme.to_string_lossy();
+    let (code, said) = json_of(&bench, &["theme", "pack", &folder]);
+    let made = bench.home.join("asset_packs/Rain").canonicalize().expect("it was made");
+    let theme = &said["themes"][0];
+    assert_eq!(
+        (code, &theme["saved"], &theme["icons"], &theme["problems"]),
+        (Some(0), &json!(made), &json!(1), &json!([]))
+    );
+    let icon = fs::read(made.join("Icons/Archive/dir_10px.bmx")).expect("it was made");
+    assert_eq!(icon, [8, 0, 0, 0, 1, 0, 0, 0, 0, 0b1000_0001]);
+
+    // Somebody else changes it, and a picture is damaged.
+    fs::write(made.join("Icons/Archive/mine.txt"), "mine").expect("a file");
+    let (code, said) = json_of(&bench, &["theme", "pack", &folder]);
+    assert_eq!((code, said["problem"]["code"].is_string()), (Some(1), true));
+    fs::write(icons.join("ir_10px.png"), &png()[..30]).expect("a file");
+    let (code, said) = json_of(&bench, &["theme", "pack", &folder, "--over"]);
+    let theme = &said["themes"][0];
+    assert_eq!((code, &theme["saved"]), (Some(1), &Value::Null));
+    assert_eq!(theme["problems"][0]["files"], json!(["Icons/Archive/ir_10px.png"]));
+    assert!(made.join("Icons/Archive/mine.txt").exists(), "nothing was made, so what was there stays");
+
+    let picture = bench.home.join("look.png").to_string_lossy().into_owned();
+    let (code, said) = json_of(&bench, &["theme", "check", &made.to_string_lossy(), "--preview", &picture]);
+    assert_eq!((code, &said["preview"]["rows"]), (Some(0), &json!(["icons"])));
+    assert!(fs::read(&picture).expect("it was drawn").starts_with(b"\x89PNG"));
 }

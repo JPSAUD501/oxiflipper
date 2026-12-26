@@ -23,6 +23,7 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-animations = { path = "crates/animations" }
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
@@ -36,6 +37,7 @@ oxiflipper-design = { path = "crates/design" }
 oxiflipper-edges = { path = "crates/edges" }
 oxiflipper-expansion = { path = "protocols/expansion" }
 oxiflipper-files = { path = "crates/files" }
+oxiflipper-foreman = { path = "crates/foreman" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
@@ -53,20 +55,21 @@ oxiflipper-program = { path = "firmware/program" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-rescue = { path = "crates/rescue" }
-oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-sandbox = { path = "crates/sandbox" }
 oxiflipper-scenery = { path = "crates/scenery" }
 oxiflipper-second-core = { path = "crates/second-core" }
 oxiflipper-services = { path = "crates/services" }
+oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-sketch = { path = "crates/sketch" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
-oxiflipper-tags = { path = "crates/tags" }
-oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-table = { path = "crates/table" }
+oxiflipper-tags = { path = "crates/tags" }
+oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
+oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
@@ -128,6 +131,12 @@ opt-level = "z"
 
 [profile.release.package.k256]
 opt-level = "z"
+
+# The program for a computer, as a person downloads it.
+[profile.oxi]
+inherits = "release"
+debug = false
+strip = true
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]

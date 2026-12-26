@@ -18,4 +18,5 @@ pub mod mcp;
 pub mod picture;
 pub mod simulate;
 mod text;
+mod theme;
 pub mod update;

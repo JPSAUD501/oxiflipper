@@ -63,7 +63,7 @@ pub async fn work<P: Permit>(
             other => other,
         },
         Work::Make { path, radio, code } => {
-            card::finish(stop.race(|| card::make(path.as_str(), radio, code, files)).await).await
+            card::finish(stop.race(|| card::make(path.as_str(), radio, code, files, tell)).await).await
         }
         Work::Change { path, to } => {
             card::finish(stop.race(|| card::change(path.as_str(), *to, files, cipher)).await).await

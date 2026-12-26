@@ -1,6 +1,6 @@
 # Asset packs and animations
 
-An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`areas/look`](../../areas/look/src/lib.rs) lists them, prepares one and has it as a setting. No screen draws with one yet.
+An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`crates/animations`](../../crates/animations/src/lib.rs) plays them on the home screen. [`areas/look`](../../areas/look/src/lib.rs) lists the packs, prepares one, has it as a setting, and reads its letters and icons back to draw with. No screen draws with those yet, and the firmware does not run the work that plays an animation.
 
 What is written here was **read** in Momentum and compared with its own code on a computer, with the two packs of its release and with damaged ones ([the oracle](../../tools/oracle/README.md)). None of it was tried on a device.
 
@@ -33,9 +33,31 @@ A packed picture only repeats what came up to 256 bytes before, and that is stil
 
 ## Prepared once
 
-A pack has hundreds of files, and a start may not read all of them. So the first time that a person uses one, every file is checked, and what has a place here goes to one file in its folder, [`.oxi.theme`](../../areas/look/src/theme.rs). It starts with a digest of the names, the sizes and the dates of all the files: with the same ones the pack is in use at once, and with others it is prepared again. It is written whole or not at all, so to stop halfway leaves the pack that was in use.
+A pack has hundreds of files, and a start may not read all of them. So the first time that a person uses one, every file is checked, and what has a place here goes to one file in its folder, [`.oxi.theme`](../../areas/look/src/theme.rs). It starts with a digest of the names, the sizes and the dates of all the files: with the same ones the pack is in use at once, and with others it is prepared again. It is written whole or not at all, so to stop halfway leaves the pack that was in use. [`Worn`](../../areas/look/src/worn.rs) reads it back into a memory of a fixed size. What has no room there, or is not as it was written, stays ours.
 
 Animations are not in it, only how many can play. They are read from their own files as they play.
+
+## Made on a computer
+
+`oxi theme pack` turns a folder of PNG pictures and letters into a pack, and `oxi theme check` says what is wrong with one. An agent has the same two through MCP. All of it is in [`crates/themes`](../../crates/themes/src/lib.rs), and needs nothing else installed.
+
+- **The same files as Momentum's packer, byte by byte,** from the folder that a maker of themes has today. Its answers are [recorded](../../tools/oracle/README.md), dots of grays included.
+- **So what is transparent in a PNG takes the color that the file has under it,** which is most often black. An icon drawn on nothing comes out as a black box in both, and here that is said.
+- **The check is that of the device.** The program runs the same code on a card that it makes up, and says the answer about the file that the person drew, not about the one that was packed.
+- **What is too large is packed all the same,** because Momentum may show it, and the check says that this device will not.
+- **What would never be used is named.** An animation that is not in `manifest.txt` is one, and is left out.
+- **A folder that `oxi` did not make stays,** and so does one that was changed since, until the person says `--over`. A hidden file, `.oxi-packed`, has what was made. The old theme goes only when the new one is whole. The folder that is read is never written, whatever is asked.
+- **The preview is the home screen of our own shell,** with the pictures of each animation. Letters and icons stand below it by themselves, because no screen draws with them yet.
+
+Where Momentum's packer goes wrong, ours does not follow:
+
+- The pictures of an icon that moves go by their numbers, 2 before 10. There they go by letters.
+- `frame_01.png` of an animation is its picture 1. There it is packed under a name that no device looks for.
+- A PNG with grays of 16 bits keeps its grays. There nearly all of them become white.
+- `.PNG` is a picture too.
+- Everything that cannot be read is listed at once. There the first one ends it all.
+
+A firmware with themes in its package needs no other tool: `oxi theme pack THEMES FILES/asset_packs`, and then `cargo bundle --files FILES`.
 
 ## What is too large, or damaged
 
@@ -64,7 +86,7 @@ An animation may play when the level and the mood of the dolphin are in its rang
 
 [`Tally`](../../crates/packs/src/choice.rs) goes through the list twice, adding up and then finding, so the list stays on the card. Each animation comes as often as in Momentum. For the same number of chance it is another one, because Momentum goes through its list from the end.
 
-Before all of that comes what the dolphin has to tell: a card that is broken, one that works, one without the files of the firmware and where to get them, and a letter when it can go up a level. What is about the card is told once for each card. Only a short press of Right ends what the dolphin tells: no other key does, and no time.
+Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, and that a new card works. The first three stay for as long as they are true, and the last goes by itself. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up.
 
 A person chooses how long an animation stays: as its file says, for ever, or any time up to a day.
 
@@ -84,13 +106,13 @@ For whoever changes `crates/design`: what of Momentum has a place there, and wha
 | `Fonts/Secondary` | the regular letters |
 | `Fonts/BigNumbers` | the numerals |
 | `Fonts/Keyboard`, `Fonts/BatteryPercent` | the regular letters in these two places. We have none of their own |
-| 17 icons of up to 10 by 10 dots | 14 of our 46 icons |
+| 17 icons of up to 10 by 10 dots | 14 of our 56 icons |
 | the other 255 icons, and the 15 that move | nothing |
-| `Anims` | nothing yet: the home screen has no dolphin |
+| `Anims` | the animations of the home screen |
 
-- **Our other 32 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack they stay ours, next to those that changed.
+- **Our other 42 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack of Momentum they stay ours, next to those that changed. A pack made for us has them in `Icons/Oxi`, by the names in `pieces.rs`: `Icons/Oxi/Gate.bmx`. Any of our icons can be there, and wins over the one of Momentum for the same thing.
 - **Ours are 9 by 9 dots, and most of Momentum's lists have 10 by 10.** A row and a column have to go, or the lists have to make room.
 - **Most of Momentum's icons are pictures for one screen of its own,** such as the 96 for its infrared panels, the pictures next to a question and the 14 dot icons of its main menu. Our screens are laid out in another way, so these have nowhere to go today. A main menu, a passport or a lock that has a place for a picture of a pack needs one more kind of place in `pieces.rs`, which only knows our small `Icon`s.
-- **A `Drawing` is only made in the code,** and is `'static`. A picture of a pack is in memory that can be used again, so the pieces that draw icons need one that is borrowed. [`Picture`](../../crates/packs/src/picture.rs) has its rows in the same order of bits.
+- **The pieces that draw icons take one of ours by its name.** `Worn` gives a picture of the pack for that name, or none, and the piece that draws has to ask it.
 - **The letters of design have a fixed height,** and a place for an accent. Those of a pack say their own line, above and below, and can be higher than a row. A letter that a pack does not have is best drawn as ours, since a font made for English has no "ã".
 - **A bubble has no size in the file.** It is as wide as its text in the letters that are in use, and its place is that of its corner.

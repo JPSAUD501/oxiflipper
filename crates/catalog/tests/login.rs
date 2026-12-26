@@ -11,18 +11,15 @@ use oxiflipper_area_login::{self as login, job};
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
-use oxiflipper_ports::{self as ports, Asking, Desk, Files, Slot, serve};
-use oxiflipper_pretend::Tasks;
+use oxiflipper_ports::{Asking, Desk, Files, Slot, serve};
+use oxiflipper_pretend::{KeyChip, Tasks};
 use oxiflipper_protocol::oxi::{Effect, LoginResultState, ProblemCode, Reply, Request};
 use oxiflipper_storage::Storage;
-use oxiflipper_u2f::{ChipFault, Hid, Packet};
+use oxiflipper_u2f::{Hid, Packet};
 use oxiflipper_ui::{Ending, Language, Lets, Order, Permit, SdCard, Told, Work as _, settings::LockAfter};
 
-#[path = "../../../protocols/u2f/tests/support/mod.rs"]
-mod chip;
 mod device;
 
-use chip::Software;
 use device::Device;
 
 const KEY: &str = "u2f/key.u2f";
@@ -33,20 +30,13 @@ const OTHER: &str = "https://login.example";
 const YES: u16 = 0x9000;
 const ASK_AGAIN: u16 = 0x6985;
 
-impl job::KeyChip for Software {
-    async fn fill_own(&mut self, _: &impl ports::Permit) -> Result<(), ChipFault> {
-        self.own.get_or_insert([0x11; 32]);
-        Ok(())
-    }
-}
-
 /// What lives in a `static` of the firmware.
 struct Room {
     device: oxiflipper_pretend::Device,
     jobs: Runner<Order<Work>, login::Found, 2>,
     asking: Asking,
     desks: [Desk; 2],
-    chip: RefCell<Software>,
+    chip: RefCell<KeyChip>,
     is_mounted: Cell<bool>,
 }
 
@@ -58,7 +48,7 @@ impl Room {
             jobs: Runner::new(),
             asking: Asking::new(),
             desks: [Desk::new(), Desk::new()],
-            chip: RefCell::new(Software { own: None, ..Software::default() }),
+            chip: RefCell::new(KeyChip { own: None, ..KeyChip::default() }),
             is_mounted: Cell::new(false),
         }
     }

@@ -97,7 +97,7 @@ fn a_message_that_does_not_fit_leaves_those_that_wait_as_they_are() {
         ..SaidMain::default()
     };
     let mut outbox = Outbox::new();
-    assert_eq!(outbox.put(&pong(100)), Ok(()));
+    assert_eq!(outbox.put(&pong(120)), Ok(()));
     assert_eq!(outbox.put(&pong(1024)), Err(Full));
     let mut sent = Vec::new();
     let mut packet = [0; 64];
@@ -105,7 +105,7 @@ fn a_message_that_does_not_fit_leaves_those_that_wait_as_they_are() {
         let length = outbox.take(&mut packet);
         sent.extend_from_slice(&packet[..length]);
     }
-    assert_eq!(sent, [&[104, 0x32, 102, 0x0A, 100][..], &data[..100]].concat());
+    assert_eq!(sent, [&[124, 0x32, 122, 0x0A, 120][..], &data[..120]].concat());
     assert_eq!(outbox.put(&pong(1024)), Ok(()));
 }
 

@@ -79,6 +79,7 @@ fn property(definitions: &Definitions, field: &FieldDescriptor, side: Side) -> V
     let size = definitions.size(field);
     let one = match field.kind() {
         Kind::Bool => json!({ "type": "boolean" }),
+        Kind::String if size.is_in_file && side == Side::Input => json!({ "type": "string" }),
         Kind::String => json!({ "type": "string", "maxLength": size.bytes }),
         Kind::Bytes => {
             json!({ "type": "string", "contentEncoding": "base64", "maxLength": size.bytes.div_ceil(3) * 4 })
@@ -98,5 +99,9 @@ fn property(definitions: &Definitions, field: &FieldDescriptor, side: Side) -> V
         Kind::Int32 => json!({ "type": "integer", "minimum": i32::MIN, "maximum": i32::MAX }),
         _ => json!({ "type": "integer", "minimum": 0, "maximum": u32::MAX }),
     };
-    if field.is_list() { json!({ "type": "array", "maxItems": size.items, "items": one }) } else { one }
+    match field.is_list() {
+        true if size.goes_on => json!({ "type": "array", "items": one }),
+        true => json!({ "type": "array", "maxItems": size.items, "items": one }),
+        false => one,
+    }
 }

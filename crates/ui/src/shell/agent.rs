@@ -7,7 +7,10 @@
 //! is down, on a locked device, or in the place of an answer that only the person can give.
 
 use oxiflipper_design::{Key, Signal, Takes, Touch};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
+use oxiflipper_protocol::{
+    KeptDetail,
+    oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays},
+};
 
 use super::{Digest, Does, Pending, Shell};
 use crate::{
@@ -113,6 +116,7 @@ impl<A: App> Shell<A> {
     /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
     /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
+        self.detail = KeptDetail::default();
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         if operation.needs_yes() && yes.and_then(|yes| yes.operation) != Some(operation) {
             return Err(ProblemCode::Refused);
@@ -146,7 +150,7 @@ impl<A: App> Shell<A> {
         self.app.answer(request, self.now, give)
     }
 
-    fn begin_for_program(
+    pub(super) fn begin_for_program(
         &mut self,
         effect: Effect,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
@@ -168,6 +172,30 @@ impl<A: App> Shell<A> {
         self.follow_touch(change, effect >= Effect::Sends);
         self.pending = None;
         self.settle();
+        Ok(())
+    }
+
+    /// Takes back what came by itself, as [`Shell::withdraw`] does, for a program that answers it: the alarm that rings.
+    pub fn withdraw_for_program(&mut self, number: u32) -> Result<(), ProblemCode> {
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        self.withdraw(number);
+        self.acts();
+        Ok(())
+    }
+
+    /// Turns the device off for a program. It ends nothing that goes on, and loses nothing that was not saved.
+    pub fn turn_off_for_program(&mut self) -> Result<(), ProblemCode> {
+        self.admit(0)?;
+        if !self.has.turn_off {
+            return Err(ProblemCode::Unsupported);
+        }
+        if self.app.nature().goes_on() || self.app.is_unsaved() {
+            return Err(ProblemCode::Busy);
+        }
+        self.acts();
+        self.turn_off();
         Ok(())
     }
 
