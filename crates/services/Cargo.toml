@@ -1,0 +1,11 @@
+[package]
+name = "oxiflipper-services"
+description = "What the device decides while nobody looks: the colors of its light"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
