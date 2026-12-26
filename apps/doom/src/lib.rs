@@ -21,8 +21,10 @@ mod tests;
 mod words;
 mod world;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Change, Deed, Fault, Group, Language, License, Origin, Scene, Trouble, With};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, step, within};
+use oxiflipper_kit::{
+    About, App, Both, Change, Deed, Group, Language, License, NotSaved, Origin, Scene, Trouble, With,
+};
 
 use fingers::Fingers;
 use level::LEVELS;
@@ -238,9 +240,7 @@ impl Doom {
                 Entry::Time => show(Row::fact(words.time, time(seconds(world.steps)).as_str())),
                 Entry::Best => show(Row::fact(words.best, time(self.best[world.number]).as_str())),
                 Entry::AllLevels => show(Row::fact(words.all_levels, time(seconds(self.steps)).as_str())),
-                Entry::NotSaved(trouble) => {
-                    show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-                }
+                Entry::NotSaved(trouble) => show(NotSaved::Card(trouble).row(language)),
             }
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -359,7 +359,7 @@ impl App for Doom {
                     *selected = step(*selected, count, touch);
                     return Change::Moved;
                 }
-                *selected
+                within(*selected, count)
             }
         };
         let World { number, health, .. } = self.world;
@@ -368,6 +368,10 @@ impl App for Doom {
             Some(Entry::Next) => self.begin(number + 1, health, with),
             Some(Entry::TryAgain | Entry::StartOver) => self.begin(number, HEALTHY, with),
             Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
+            }
             _ => Change::Stay,
         }
     }

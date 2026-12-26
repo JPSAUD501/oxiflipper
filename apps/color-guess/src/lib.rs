@@ -13,12 +13,13 @@ mod saved;
 mod words;
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Picture, Row, Signal, Touch, View, step,
+    Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Picture, Row, Signal, Touch, View, step, within,
 };
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Deed, Glow, Group, Language, License, Origin, Rgb, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Deed, Glow, Group, Language, License, NotSaved, Origin, Rgb, Scene, Step, Trouble,
+    With,
 };
-use oxiflipper_table::{GAME, Keeper, NotSaved};
+use oxiflipper_table::{GAME, Keeper};
 
 use colors::{Guess, Level, closeness, color, distance};
 use draw::{Around, draw};
@@ -224,7 +225,7 @@ impl ColorGuess {
 
     fn touch_home(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let is_changed = is_ok || matches!(touch, Touch::Press(Key::Left | Key::Right));
-        match self.rows().nth(self.home) {
+        match self.rows().nth(within(self.home, self.rows().count())) {
             Some(Home::GoOn) if is_ok => return self.go_on(with),
             Some(Home::Guess) if is_ok => return self.start(with),
             Some(Home::Make) if is_ok => {
@@ -243,6 +244,10 @@ impl ColorGuess {
             Some(Home::Light) if is_changed => {
                 self.chosen.is_lit = Some(!self.settings.is_lit);
                 self.save(with);
+            }
+            Some(Home::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                return NotSaved::tried_again(!self.rows().any(|row| matches!(row, Home::NotSaved(_))));
             }
             _ => self.home = step(self.home, self.rows().count(), touch),
         }

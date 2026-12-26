@@ -45,8 +45,7 @@ impl Kind for Paint {
         Scene { name: "with the pencil up", card: Card::In(&[]), steps: keys!(cat!()) },
         Scene { name: "the menu", card: Card::In(&[]), steps: keys!(concat!(cat!(), "b")) },
         Scene { name: "the name of a picture", card: Card::In(&[]), steps: keys!(concat!(cat!(), "bdo")) },
-        Scene { name: "a picture that the card does not keep", card: Card::Out, steps: keys!(concat!(cat!(), "b")) },
-        Scene { name: "why it does not", card: Card::Out, steps: keys!(concat!(cat!(), "bo")) },
+        Scene { name: "a picture that is not saved", card: Card::Out, steps: keys!(concat!(cat!(), "bd")) },
     ];
     const CELL: i32 = 4;
 }

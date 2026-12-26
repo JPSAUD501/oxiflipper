@@ -12,9 +12,10 @@ mod table;
 mod words;
 
 use oxiflipper_cards::Deck;
-use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Change, Deed, Fault, Group, Language, License, OldFile, Origin, Scene, Step as Do, Trouble, With,
+    About, App, Both, Change, Deed, Group, Language, License, NotSaved, OldFile, Origin, Scene, Step as Do, Trouble,
+    With,
 };
 
 use round::{Outcome, Play, Round, Turn};
@@ -352,9 +353,7 @@ impl Blackjack {
             Some(Entry::Settings) => show(Row::new(words.settings, Action::press(words.open)).detail(Detail::More)),
             Some(Entry::Money) => show(Row::fact(words.money, dollars(self.play.money).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, dollars(self.best).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let title = match menu {
@@ -366,15 +365,16 @@ impl Blackjack {
         show(&View::new(title, Content::List(list)));
     }
 
-    fn show_settings(&self, menu: Menu, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_settings(&self, menu: Menu, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
         let Settings { card, notice, money, price, .. } = self.settings;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let (name, value) = match Setting::ALL[at] {
                 Setting::Money => (words.starts_with, dollars(money)),
                 Setting::Price => (words.price, dollars(price)),
-                Setting::Card => (words.card, seconds(card, words)),
+                Setting::Card => (words.card, seconds(card, language)),
                 Setting::Notice if notice == 0 => (words.notice, Line::from_format(format_args!("{}", words.until_ok))),
-                Setting::Notice => (words.notice, seconds(notice, words)),
+                Setting::Notice => (words.notice, seconds(notice, language)),
             };
             show(Row::fact(name, "").detail(Detail::Choice(value.as_str().into())));
         };
@@ -456,7 +456,7 @@ impl App for Blackjack {
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
             Screen::Menu { menu, selected } => self.show_menu(menu, selected, language, show),
-            Screen::Settings { menu, selected } => self.show_settings(menu, selected, words, show),
+            Screen::Settings { menu, selected } => self.show_settings(menu, selected, language, show),
         }
     }
 
@@ -482,7 +482,7 @@ impl App for Blackjack {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            Screen::Menu { menu, selected } => (*menu, *selected),
+            Screen::Menu { menu, selected } => (*menu, within(*selected, count)),
         };
         match self.entries(menu).nth(at) {
             Some(Entry::Play | Entry::NewGame) => self.new_game(with),
@@ -492,7 +492,11 @@ impl App for Blackjack {
                 self.screen = Screen::Settings { menu, selected: 0 };
                 Change::Opened
             }
-            Some(Entry::Money | Entry::Best | Entry::NotSaved(_)) | None => Change::Stay,
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
+            }
+            Some(Entry::Money | Entry::Best) | None => Change::Stay,
         }
     }
 

@@ -13,7 +13,7 @@ mod words;
 use oxiflipper_design::{
     Action, Canvas, Content, Icon, Key, Line, List, Name, Question, Row, Signal, Touch, View, step, within,
 };
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Scene, Step, Trouble, With};
+use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, NotSaved, Origin, Scene, Step, Trouble, With};
 
 use draw::Picture;
 use game::{COLUMNS, End, Game, Player};
@@ -51,8 +51,6 @@ enum State {
     Asking {
         selected: usize,
     },
-    /// Why the card does not keep the game and the score.
-    NotSaved(Trouble),
 }
 
 /// Whether OK begins another game already, on the board of one that is over.
@@ -160,8 +158,7 @@ impl FourInARow {
             Some(Entry::Player(Player::X)) => won(words.player_x, self.score.x, show),
             Some(Entry::Player(Player::O)) => won(words.player_o, self.score.o, show),
             Some(Entry::Clear) => show(Row::of(Action::press(words.clear).commits())),
-            // It opens the reason, which has no room in the row when the display is upright.
-            Some(Entry::NotSaved(_)) => show(Row::new(words.not_saved, Action::press(words.why))),
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -215,15 +212,9 @@ impl App for FourInARow {
         },
         Scene { name: "paused, with no card", card: Card::Out, steps: &[Step::Press(Key::Ok), Step::Press(Key::Back)] },
         Scene {
-            name: "why it is not saved",
+            name: "not saved",
             card: Card::Out,
-            steps: &[
-                Step::Press(Key::Ok),
-                Step::Press(Key::Back),
-                Step::Press(Key::Down),
-                Step::Press(Key::Down),
-                Step::Press(Key::Ok),
-            ],
+            steps: &[Step::Press(Key::Ok), Step::Press(Key::Back), Step::Press(Key::Down), Step::Press(Key::Down)],
         },
     ];
 
@@ -260,11 +251,6 @@ impl App for FourInARow {
                 };
                 show(&View::new(words.lose_it, Content::Question(question)));
             }
-            State::NotSaved(trouble) => {
-                let label = if self.game.end().is_some() { words.board } else { words.go_on };
-                let view = View::new(words.not_saved, Content::Message(trouble.message(language)));
-                show(&View { action: Some(Action::press(label)), ..view });
-            }
         }
     }
 
@@ -282,7 +268,6 @@ impl App for FourInARow {
                 *selected = step(*selected, 2, touch);
                 return Change::Moved;
             }
-            State::NotSaved(_) => return if is_ok { self.show_board() } else { Change::Stay },
             State::List { selected } if is_ok => within(*selected, count),
             State::List { selected } => {
                 *selected = step(*selected, count, touch);
@@ -296,9 +281,9 @@ impl App for FourInARow {
                 self.state = State::Asking { selected: 0 };
                 Change::Opened
             }
-            Some(Entry::NotSaved(trouble)) => {
-                self.state = State::NotSaved(trouble);
-                Change::Opened
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
             }
             Some(Entry::Clear) => {
                 (self.score, self.is_kept) = (Score::default(), false);
@@ -321,7 +306,7 @@ impl App for FourInARow {
                 self.open_list(with);
                 Some(Change::Opened)
             }
-            State::Asking { .. } | State::NotSaved(_) => {
+            State::Asking { .. } => {
                 self.open_list(with);
                 Some(Change::Returned)
             }

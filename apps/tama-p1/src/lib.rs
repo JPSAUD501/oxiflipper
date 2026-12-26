@@ -19,11 +19,12 @@ mod tests;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture as Beside, Question, Row,
-    Scroll, Signal, Touch, Turn, View, step,
+    Scroll, Signal, Touch, Turn, View, step, within,
 };
 use oxiflipper_e0c6s46::{Rom, RomFault};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, Clock, Fault, Group, Language, Origin, Scene, Trouble, With, file_named,
+    About, Answer, App, Ask, Both, Change, Clock, Group, Language, NotSaved, Origin, Scene, Trouble, With, file_named,
+    try_again,
 };
 
 use draw::Layout;
@@ -299,7 +300,7 @@ impl Tamagotchi {
     fn touch_list(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let is_left = touch == Touch::Press(Key::Left);
         let is_change = is_ok || is_left || touch == Touch::Press(Key::Right);
-        match self.entries().nth(self.selected) {
+        match self.entries().nth(within(self.selected, self.entries().count())) {
             Some(Entry::Speed) if is_change => {
                 self.toy.speed = if is_left { self.toy.speed.slower() } else { self.toy.speed.faster() };
                 Change::Moved
@@ -309,10 +310,10 @@ impl Tamagotchi {
                 Change::Moved
             }
             Some(Entry::GoOn) if is_ok => self.go_on(with),
-            Some(Entry::Save) if is_ok => {
+            Some(Entry::Save | Entry::NotSaved(_)) if is_ok => {
                 self.on_card.0 = None;
                 self.save(with);
-                Change::Says(if matches!(self.saved, Saved::Not(_)) { Signal::Failed } else { Signal::Done })
+                NotSaved::tried_again(!matches!(self.saved, Saved::Not(_)))
             }
             Some(Entry::Keys) if is_ok => {
                 self.screen = Screen::Keys(Scroll::default());
@@ -355,7 +356,7 @@ impl Tamagotchi {
             }
             Waiting::WrongSize => (warning(words.wrong, words.wrong_size), words.choose),
             Waiting::WrongContent => (warning(words.wrong, words.wrong_content), words.choose),
-            Waiting::Card(trouble) => (trouble.message(language), words.try_again),
+            Waiting::Card(trouble) => (trouble.message(language), try_again(language).label),
             Waiting::Broken => (warning(words.broken, words.broken_body), words.new_egg),
             Waiting::Stopped => (warning(words.stopped, words.stopped_body), words.open_again),
         };
@@ -385,9 +386,7 @@ impl Tamagotchi {
                         Saved::NotYet | Saved::Not(_) => row,
                     }
                 }
-                Some(Entry::NotSaved(trouble)) => {
-                    Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading)
-                }
+                Some(Entry::NotSaved(trouble)) => NotSaved::Card(trouble).row(language),
                 Some(Entry::Keys) => Row::of(Action::press(words.keys)).detail(Detail::More),
                 Some(Entry::NewEgg) => Row::of(Action::press(words.new_egg)).detail(Detail::More),
             });
@@ -483,7 +482,7 @@ impl App for Tamagotchi {
             }
             Screen::NotSaved(trouble) => {
                 let content = Content::Message(trouble.message(language));
-                let action = Some(Action::press(words.try_again));
+                let action = Some(try_again(language));
                 show(&View { action, back: Some(words.leaves), ..View::new(words.not_saved, content) });
             }
         }

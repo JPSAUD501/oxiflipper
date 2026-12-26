@@ -14,7 +14,9 @@ pub mod tag;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Touch, View, step,
 };
-use oxiflipper_kit::{About, Answer, App, Ask, Both, Bytes, Card, Change, Group, Language, License, Origin, Right};
+use oxiflipper_kit::{
+    About, Answer, App, Ask, Both, Bytes, Card, Change, Group, Language, License, Origin, Right, try_again,
+};
 use oxiflipper_kit::{Rights, Scene, Step, Trouble, With, file_named};
 
 use draft::{Draft, Entry, Field, Kind};
@@ -305,7 +307,10 @@ impl NfcMaker {
             show(&View { action, ..View::new(words.title, Content::Message(message)) });
         };
         match problem {
-            Problem::Card(trouble) => show(&View::new(words.title, Content::Message(trouble.message(language)))),
+            Problem::Card(trouble) => {
+                let view = View::new(words.title, Content::Message(trouble.message(language)));
+                show(&View { action: Some(try_again(language)), ..view });
+            }
             Problem::LongNetwork => tell(words.too_long, words.too_long_body, Some(Action::press(words.change))),
             Problem::Small(tag, takes) => {
                 let ([before, after], tag, room) = (words.too_much_body, tag.name(), tag.room());
@@ -564,6 +569,10 @@ impl App for NfcMaker {
             Screen::Saved if is_ok => {
                 self.screen = Screen::Home;
                 Change::Returned
+            }
+            Screen::Problem(Problem::Card(_)) if is_ok => {
+                let name = self.draft.name.clone();
+                self.save_as(name.as_str(), with)
             }
             Screen::Problem(Problem::Small(..)) if is_ok => {
                 self.screen = Screen::Tags { selected: 0 };

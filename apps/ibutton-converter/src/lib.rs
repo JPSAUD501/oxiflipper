@@ -16,7 +16,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ibutton::{Dallas, Rom};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Card, Change, Deed, Fault, Group, Kind, Language, License, Origin,
+    About, Answer, App, Ask, Both, Card, Change, Deed, Fault, Group, Kind, Language, License, Origin, try_again,
 };
 use oxiflipper_kit::{Right, Rights, Scene, Step, Trouble, With, file_named, name_of};
 
@@ -53,11 +53,13 @@ struct Loaded {
     at: At,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is no heap, and there is one of it")]
 enum At {
     Ways,
     Converted(Scroll),
     Saved,
-    NotSaved(Trouble),
+    /// With the name that the person gave it.
+    NotSaved(Trouble, Line),
 }
 
 impl Way {
@@ -91,6 +93,14 @@ impl Loaded {
         }
         let own = Some(Line::from_format(format_args!("{FOLDER}")));
         Some(Ask::Name { title: words.name, ends: ENDS, name, own })
+    }
+
+    fn save_as(&mut self, name: Line, with: &mut With<'_>) -> Change {
+        self.at = match self.save(name.as_str(), with) {
+            Ok(()) => At::Saved,
+            Err(trouble) => At::NotSaved(trouble, name),
+        };
+        Change::Opened
     }
 
     fn save(&self, name: &str, with: &mut With<'_>) -> Result<(), Trouble> {
@@ -134,7 +144,10 @@ impl Loaded {
                 let view = View::new(words.title, Content::Message(message));
                 show(&View { action: Some(Action::press(words.others)), ..view });
             }
-            At::NotSaved(trouble) => show(&View::new(title, Content::Message(trouble.message(language)))),
+            At::NotSaved(trouble, name) => {
+                let view = View::new(Name(name.as_str()), Content::Message(trouble.message(language)));
+                show(&View { action: Some(try_again(language)), ..view });
+            }
         }
     }
 }
@@ -221,6 +234,18 @@ impl App for IButtonConverter {
         Scene { name: "a file that is no key", card: Card::In(&[("/ext/ibutton/Notes.ibtn", "Hello\n")]), steps: OPEN },
         Scene { name: "no keys", card: Card::In(&[]), steps: &[Step::Press(Key::Ok)] },
         Scene { name: "no card", card: Card::Out, steps: &[Step::Press(Key::Ok)] },
+        Scene {
+            name: "it is not saved",
+            card: KEYS,
+            steps: &[
+                Step::Press(Key::Ok),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Ok),
+                Step::PullCard,
+                Step::Press(Key::Ok),
+                Step::Type("Garage blank"),
+            ],
+        },
     ];
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -278,7 +303,11 @@ impl App for IButtonConverter {
                 loaded.at = At::Ways;
                 Change::Returned
             }
-            At::Saved | At::NotSaved(_) => Change::Stay,
+            At::NotSaved(_, name) if is_ok => {
+                let name = name.clone();
+                loaded.save_as(name, with)
+            }
+            At::Saved | At::NotSaved(..) => Change::Stay,
         }
     }
 
@@ -286,7 +315,7 @@ impl App for IButtonConverter {
         match &mut self.screen {
             Screen::Home => return None,
             Screen::Loaded(loaded) if !matches!(loaded.at, At::Ways) => {
-                let was_refused = matches!(loaded.at, At::NotSaved(_));
+                let was_refused = matches!(loaded.at, At::NotSaved(..));
                 loaded.at = if was_refused { At::Converted(Scroll::default()) } else { At::Ways };
             }
             _ if self.has_no_home => return None,
@@ -299,8 +328,7 @@ impl App for IButtonConverter {
         match (answer, &mut self.screen) {
             (Answer::File(file), _) => self.load(file, with),
             (Answer::Name(name), Screen::Loaded(loaded)) => {
-                loaded.at = loaded.save(name, with).map_or_else(At::NotSaved, |()| At::Saved);
-                Change::Opened
+                loaded.save_as(Line::from_format(format_args!("{name}")), with)
             }
             _ => Change::Returned,
         }
