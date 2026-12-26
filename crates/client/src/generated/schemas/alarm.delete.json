@@ -2,7 +2,6 @@
   "name": "alarm.delete",
   "description": "Deletes an alarm. The answer says which one it was, so it can be made again.",
   "effect": "REPLACES",
-  "isPlanned": true,
   "tool": "erase",
   "inputSchema": {
     "type": "object",

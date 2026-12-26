@@ -8,6 +8,10 @@ Install [rustup](https://rustup.rs). [`rust-toolchain.toml`](rust-toolchain.toml
 
 To read Momentum's source next to ours, run `scripts/reference.sh`.
 
+## Help without code
+
+A recording of a remote or a card that Oxiflipper does not know is worth as much as code. [Recordings](docs/product/recordings.md) says how to make one, and what must never be in it.
+
 ## Code from elsewhere
 
 Oxiflipper is GPL 3.0. Every source file starts with `SPDX-License-Identifier: GPL-3.0-only`. Code that follows another project closely needs a license that allows it here, and keeps its authors' notice.

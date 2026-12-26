@@ -186,7 +186,9 @@ impl Files {
                 let does =
                     if kind == Kind::Pick && !thing.is_folder { Action::press(sight.say(common::USE)) } else { open };
                 let row = Row::new(Name(thing.name), does).icon(icon_of(path.as_str(), thing.is_folder));
-                return show(if thing.is_folder { row.detail(Detail::More) } else { row });
+                // An image is one there.
+                let is_way = thing.is_folder || matches!(kind, Kind::Place(_));
+                return show(if is_way { row.detail(Detail::More) } else { row });
             }
         });
     }
@@ -305,14 +307,15 @@ impl Files {
                 } else {
                     let percent = u64::from(done.min(total)) * 100 / u64::from(total);
                     let progress = Some(Progress::Known(percent as u8));
-                    let picture = Picture::Icon(if matches!(task, Task::Copy | Task::Unpack) {
-                        Icon::SdCard
-                    } else {
-                        Icon::Trash
-                    });
+                    let is_new = matches!(task, Task::Copy | Task::Move { .. } | Task::Unpack | Task::Pack);
+                    let picture = Picture::Icon(if is_new { Icon::SdCard } else { Icon::Trash });
                     Content::Message(Message { picture, heading, body: sight.say(KEEP_IN), progress })
                 };
                 View { back: task.is_long().then(|| sight.say(common::STOP)), ..View::new(title, content) }
+            }
+            State::Waiting => {
+                let content = message(Picture::Icon(Icon::SdCard), sight.say(card::GONE), sight.say(card::PUT_BACK));
+                View { back: Some(sight.say(common::STOP)), ..View::new(title, content) }
             }
             State::Done => View::new(title, message(Picture::Icon(Icon::Check), sight.say(task.done()), "")),
             State::Stopped => {
@@ -326,8 +329,11 @@ impl Files {
                     ProblemCode::NotFound => press(common::CLOSE),
                     _ => press(common::TRY_AGAIN).map(Action::commits),
                 };
-                let content =
-                    message(Picture::Icon(Icon::Warning), sight.say(task.failed()), sight.say(task.why(code)));
+                let content = message(
+                    Picture::Icon(Icon::Warning),
+                    sight.say(task.failed()),
+                    sight.say(task.why(code, self.writes_in_image())),
+                );
                 View { action, ..View::new(title, content) }
             }
         };
@@ -346,9 +352,19 @@ impl Files {
                 ("gone", of_folder.into(), content, press(LIST))
             }
             Note::FolderNotRead => {
-                let heading = sight.say(Both("Folder not read", "Pasta não lida"));
-                let body = Both("A computer may be able to repair the card", "Talvez um computador conserte o cartão");
-                ("not-read", of_folder.into(), message(picture(Icon::Folder), heading, sight.say(body)), None)
+                let (icon, heading, body) = match split_image(self.folder.as_str()) {
+                    None => (
+                        Icon::Folder,
+                        Both("Folder not read", "Pasta não lida"),
+                        Both("A computer may be able to repair the card", "Talvez um computador conserte o cartão"),
+                    ),
+                    Some(_) => (
+                        Icon::Disk,
+                        Both("Disk image not read", "Imagem não lida"),
+                        Both("It is damaged, or of another kind", "Tem defeito, ou é de outro tipo"),
+                    ),
+                };
+                ("not-read", of_folder.into(), message(picture(icon), sight.say(heading), sight.say(body)), None)
             }
             Note::DoesNotOpen { is_full } => {
                 let why = if is_full { common::TOO_MANY } else { Both("", "") };
@@ -384,7 +400,7 @@ impl Files {
             Note::NotSaved(code, naming) => {
                 let is_new = matches!(naming, Naming::NewFolder(_));
                 let heading = if is_new { Both("Not saved", "Não salvou") } else { Task::Rename.failed() };
-                let why = sight.say(Task::Rename.why(code));
+                let why = sight.say(Task::Rename.why(code, self.writes_in_image()));
                 (
                     "name.problem",
                     title,

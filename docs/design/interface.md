@@ -72,6 +72,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | 1 s | Each line of a name that is too long | What OK does to it: a line that grows over dots |
 | 30 s | The last key | The light goes off, except during work that `is_awaited` |
 | 1 minute, or as it is set | The last key | The device locks, except while something goes on |
+| 1 hour | The last key | The device turns off on what came by itself, `off_after`, such as the first start |
 
 ## Principles
 
@@ -272,6 +273,9 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 | A card with an arrow | The card is being read, and stays in |
 | A lock, closed or open | The device is locked. Open, a cable or Bluetooth can still use it |
 | The rune of Bluetooth | A phone or a computer is connected |
+| A plug | A program on the cable is connected |
+| A box with pins | A module on the pins is connected |
+| An eye | A program sees the display. It is there whatever the person hides |
 | A mark of exclamation in a circle | Something came that the person has not seen |
 | 18 dots in a line, some of them large | The pins, as one sees them, and the ones to connect. Their numbers are bold |
 | Small marks under a graph | One for each second, or as it says |
@@ -346,6 +350,17 @@ A mod can draw a picture of anything, so what protects the person is not how a s
 The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was. While the passcode is typed, Back takes one step of it away, and leaves when none is left. With a passcode, Back held on the lock opens a small panel, for turning the device off and for silence.
 
 If the person chose it, ten wrong passcodes in a row delete everything. The lock says so before the tenth, shows how far it is, and says at the end what is gone, until somebody reads it.
+
+## The first start
+
+A person who never saw Oxiflipper goes through six short pages: the language, how they hold it, that it is unofficial, what the arrows and OK do, what Back does, and where their things are. The clock is one more when nobody set it. The language is first, because all others are in it, and what they hold is second, because the pictures of the keys are turned with it.
+
+- **Back leaves all of it at once,** on every page, and it never comes back by itself. A person who turns the device off halfway goes on where they were.
+- **OK and Right go on, and Left goes back a page.**
+- **It says only what nobody would find alone.** What a screen says by itself when it is there has no page here.
+- **It is there again** in Settings, About, and then it changes nothing about where the person was.
+
+What an update brought comes in the same way, once and with Back to leave it: see [Update](../architecture/update.md#what-the-person-sees-after-it). A picture of a package is drawn whole in portrait too, for the person to turn the device, because half its size could not be read.
 
 ## The dolphin
 

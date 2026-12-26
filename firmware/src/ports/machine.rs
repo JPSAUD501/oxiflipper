@@ -205,6 +205,8 @@ impl Machine {
             serial: identity.serial(),
             month,
             year,
+            // Nothing here reads that register of the card yet, so a card that is locked only says so when it is written.
+            is_locked: false,
         })))
     }
 

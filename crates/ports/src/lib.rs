@@ -36,6 +36,7 @@ pub mod log;
 pub mod machine;
 pub mod mods;
 mod near;
+pub mod parts;
 mod person;
 mod radio;
 mod random;

@@ -2,7 +2,6 @@
   "name": "settings.set",
   "description": "Changes a setting. What would let a program do more than the person did is refused.",
   "effect": "CHANGES",
-  "isPlanned": true,
   "tool": "settings_change",
   "inputSchema": {
     "type": "object",

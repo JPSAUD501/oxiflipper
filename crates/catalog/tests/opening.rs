@@ -20,6 +20,7 @@ use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent, Sign
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_subghz::{Code, Preset, Protocol, Radio, Secret};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
+use oxiflipper_update::Workspace;
 
 mod device;
 
@@ -150,7 +151,8 @@ impl World {
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
                 let worker = files::Worker { card: &self.desks[0], clock, stop: running.stop(), tell: &tell };
-                ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref())).await);
+                let mut space = Box::new(Workspace::new());
+                ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await);
             });
             tasks.add(async {
                 loop {
@@ -299,7 +301,7 @@ fn a_part_that_does_not_come_is_said_and_tried_again() {
 
 #[test]
 fn an_operation_waits_for_its_part() {
-    let request = Request::SignalSend(SignalSend { path: GATE, button: "", times: 2 });
+    let request = Request::SignalSend(SignalSend { path: GATE, button: "", times: 2, is_held: false });
     let mut port = Port::new();
     port.world.memory.takes(400);
     let number = 1000;

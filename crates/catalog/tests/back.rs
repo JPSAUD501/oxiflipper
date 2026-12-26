@@ -525,7 +525,8 @@ impl Play {
 
     /// The link takes this, and has one number at a time.
     fn send(&mut self) -> Result<(), ProblemCode> {
-        let request = Request::SignalSend(SignalSend { path: "/ext/infrared/TV.ir", button: "Power", times: 1 });
+        let request =
+            Request::SignalSend(SignalSend { path: "/ext/infrared/TV.ir", button: "Power", ..SignalSend::default() });
         if self.going.is_some() {
             return self.shell.press_key(0, Key::Down, false);
         }
@@ -621,8 +622,8 @@ impl Play {
             if self.shell.app().nature().says == Says::Critical {
                 return;
             }
-            // Nothing is under these two: the way ends on one, and a device that is new begins on the other.
-            if ["home.dolphin", "home.start.language"].iter().any(|end| before.starts_with(end)) {
+            // Nothing is under this one.
+            if before.starts_with("home.dolphin") {
                 return;
             }
             let picture = self.shell.draw();

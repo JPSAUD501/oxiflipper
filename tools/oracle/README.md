@@ -376,6 +376,8 @@ and one digit per pulse that says which value it is.
   row 40, and the measures.
 - **`packs/icons`**: the files of a pack, and for each icon that it replaces the width, the height, the pictures in a second and how many
   there are.
+- **`packs/packer`**: the files of a theme `from` its maker, and what the packer turned them `to`. Made by
+  [`packer.py`](packer.py), which runs Momentum's own script.
 - **`packs/home`**: the files of a card, where `pictures` is a folder and how many it has, then the `script`. Each `shown` is what the home
   screen shows from that millisecond on: the animation, the picture, and the bubble if there is one.
 - **`old-settings/*`**: a `file` as it was on the card, in hex when it is not text, what each value `is` after Momentum read it, and
@@ -949,7 +951,16 @@ Momentum's own packer, `scripts/asset_packer.py`, makes both folders out of its 
   `lib/u8g2/u8g2_fonts.c`, and has the name that it has in a pack: `helvB08_tr` is `Primary`, `haxrcorp4089_tr` is `Secondary`,
   `profont11_mr` is `Keyboard`, `profont22_tn` is `BigNumbers` and `5x7_tr` is `BatteryPercent`.
 
-With them it reads 1,562 good pictures, 720 scripts of 60 animations, 1,350 lists, 216 texts and 677 widths, whatever the seed.
+[`packer.py`](packer.py) also packs a folder of themes by itself, to be compared with what `oxi theme pack` makes of the same one.
+The two packs of the release come out the same in all of their 591 files. What the packer does wrong:
+
+- **The pictures of an icon that moves go by letters,** so `frame_10.png` comes before `frame_2.png`.
+- **A picture of an animation keeps the zeros of its number,** and no device looks for `frame_01.bm`.
+- **A PNG with grays of 16 bits comes out nearly white,** because the numbers are cut and not made smaller.
+- **One file that cannot be read ends it all,** with the words of Python. The theme that was there is gone by then, and half of the
+  new one is in its place.
+
+With the folders above, `compare` reads 1,562 good pictures, 720 scripts of 60 animations, 1,350 lists, 216 texts and 677 widths, whatever the seed.
 
 ### Files of settings
 

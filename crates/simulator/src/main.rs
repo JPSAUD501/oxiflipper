@@ -6,8 +6,10 @@ use std::{env, error::Error, fs, path::Path};
 
 use oxiflipper_design::{Fit, HOLD, Key, Line, Text, Turn};
 use oxiflipper_pretend::Heap;
+use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_ui::{
-    Beside, Code, Condition, Date, Erase, Erased, Has, Language, LockRecord, Problem, Reason, SdCard, Settings, Shell,
+    Beside, Code, Condition, Date, Erase, Erased, Has, LENT_PICTURE, Language, LockRecord, Problem, Programs, Reason,
+    SdCard, Settings, Shell,
 };
 
 mod apps;
@@ -87,7 +89,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 22] = [
+const POSES: [Pose; 28] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -179,7 +181,35 @@ const POSES: [Pose; 22] = [
         hand.wait(2000);
     }),
     ("while-an-agent-acts", true, |hand| _ = hand.shell.open("home.more", None)),
+    ("", true, |hand| _ = hand.shell.lends("claude-pc", ActorWay::Usb)),
+    ("of-a-module", true, |hand| _ = hand.shell.lends("", ActorWay::Header)),
+    ("of-a-phone", true, |hand| _ = hand.shell.lends("", ActorWay::Bluetooth)),
+    ("", true, |hand| {
+        _ = hand.shell.lends("", ActorWay::Header);
+        hand.shell.draws(&ball_game());
+        hand.wait(2000);
+    }),
+    ("while-programs-are-connected", false, |hand| hand.is_used_by_programs()),
+    ("while-watched", false, |hand| {
+        hand.is_used_by_programs();
+        // A screen without a line of its own.
+        for key in [Key::Left, Key::Down, Key::Down, Key::Ok] {
+            hand.press(key, TAP);
+            hand.wait(1000);
+        }
+    }),
 ];
+
+/// What a program may draw: dark, so that it is clear where its picture ends.
+fn ball_game() -> [u8; LENT_PICTURE] {
+    let is_light = |x: usize, y: usize| {
+        let is_paddle = matches!((x, y), (6..8, 20..36) | (120..122, 30..46));
+        is_paddle || matches!((x, y), (80..84, 26..30)) || (63..65).contains(&x) && y % 8 < 4
+    };
+    let byte =
+        |at: usize| (0..8).filter(|bit| !is_light(at % 16 * 8 + bit, at / 16)).fold(0, |byte, bit| byte | 1 << bit);
+    std::array::from_fn(byte)
+}
 
 const CODE: [Key; 4] = [Key::Up, Key::Right, Key::Ok, Key::Left];
 const MOD: &str = "Snake";
@@ -244,6 +274,14 @@ impl Hand {
     fn is_found(&mut self) {
         self.shell.was_on(Beside::Beacon);
         self.shell.sd_card(SdCard::Missing);
+    }
+
+    /// By each way that there is, and one of them looks along.
+    fn is_used_by_programs(&mut self) {
+        if let Some(condition) = &mut self.shell.condition {
+            condition.is_connected = true;
+            condition.programs = Programs { by_cable: true, by_module: true, is_watching: true };
+        }
     }
 
     fn lock_with_code(&mut self) {

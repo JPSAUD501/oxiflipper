@@ -5,7 +5,7 @@
 //!     cargo bundle                    what is in the flash, and what is in `assets/card`
 //!     cargo bundle --files FOLDER     also these, for the root of the card
 //!
-//! The package ends up in `target/bundle/oxiflipper-VERSION`. Its folder goes to `update` on the card, and its
+//! What is new in the version comes from `assets/news`. The package ends up in `target/bundle/oxiflipper-VERSION`. Its folder goes to `update` on the card, and its
 //! `firmware.dfu` is also what a computer writes to a device that has no way on by itself.
 
 use std::{
@@ -25,6 +25,8 @@ use oxiflipper_rescue::{PAGE, Page};
 const TARGET: &str = "thumbv7em-none-eabihf";
 /// Where the updater is loaded.
 const MEMORY: u32 = 0x2000_0000;
+/// The device has room for so many bytes of what is new.
+const LONGEST_NEWS: usize = 1024;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -67,6 +69,7 @@ fn main() -> Result<()> {
         updater: updater(&loader.bytes),
         resources: Some(resources),
         time: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+        news: Some([read_news(root, "en")?, read_news(root, "pt")?]),
     };
     let folder = root.join(format!("target/bundle/oxiflipper-{version}"));
     if folder.exists() {
@@ -79,6 +82,15 @@ fn main() -> Result<()> {
     }
     println!("{}", folder.display());
     Ok(())
+}
+
+fn read_news(root: &Path, language: &str) -> Result<String> {
+    let path = root.join(format!("assets/news/{language}.txt"));
+    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if text.trim().is_empty() || text.len() > LONGEST_NEWS {
+        return Err(format!("{}: from 1 to {LONGEST_NEWS} bytes", path.display()).into());
+    }
+    Ok(text)
 }
 
 /// A program as it lies in the flash or in the memory that it is loaded to.

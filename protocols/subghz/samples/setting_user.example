@@ -1,0 +1,22 @@
+# Your own frequencies and modulations for Sub-GHz. A copy of this file with the name setting_user is read, this one is
+# not. Take the # off a line to use it. A frequency is in hertz, and what may be sent there still depends on the country.
+Filetype: Flipper SubGhz Setting File
+Version: 1
+
+# Whether the frequencies that come with the firmware stay in the list, before yours
+#Add_standard_frequencies: true
+
+# Where it listens until you choose another
+#Default_frequency: 433920000
+
+# One line for each frequency to choose from
+#Frequency: 433100000
+#Frequency: 868300000
+
+# One line for each frequency to jump between. With many of them, a short press falls into a gap
+#Hopper_frequency: 868300000
+
+# A modulation: its name, then each register of the CC1101 radio chip with its value, 00 00, and the 8 bytes of the power
+# table. These are the values of AM270, to begin with
+#Custom_preset_name: Mine
+#Custom_preset_data: 02 0D 03 47 08 32 0B 06 14 00 13 00 12 30 11 32 10 67 18 18 19 18 1D 40 1C 00 1B 03 20 FB 22 11 21 B6 00 00 00 C0 00 00 00 00 00 00

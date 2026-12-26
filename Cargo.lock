@@ -1766,6 +1766,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-animations"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+]
+
+[[package]]
 name = "oxiflipper-app"
 version = "0.1.0"
 dependencies = [
@@ -1944,12 +1958,14 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-hash",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -1970,13 +1986,17 @@ dependencies = [
 name = "oxiflipper-area-home"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-animations",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-shortcuts",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -2057,7 +2077,15 @@ dependencies = [
 name = "oxiflipper-area-parts"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-packages",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
+ "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -2103,6 +2131,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 
@@ -2128,9 +2157,9 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
- "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
@@ -2321,6 +2350,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "ecdsa",
+ "oxiflipper-animations",
  "oxiflipper-app",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
@@ -2356,6 +2386,8 @@ dependencies = [
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-libraries",
+ "oxiflipper-packages",
+ "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -3118,6 +3150,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-led"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-area-home",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-subghz",
+ "oxiflipper-catalog",
+ "oxiflipper-client",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ibutton",
+ "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-ui",
+ "prost",
+]
+
+[[package]]
 name = "oxiflipper-libraries"
 version = "0.1.0"
 dependencies = [
@@ -3310,6 +3364,8 @@ dependencies = [
  "getrandom",
  "md-5",
  "oxiflipper-area-connection",
+ "oxiflipper-area-home",
+ "oxiflipper-area-settings",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
@@ -3318,7 +3374,10 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
  "oxiflipper-storage",
+ "oxiflipper-themes",
+ "oxiflipper-trash",
  "oxiflipper-ui",
  "p224",
  "png",
@@ -3336,6 +3395,19 @@ dependencies = [
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-sandbox",
+]
+
+[[package]]
+name = "oxiflipper-packages"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -3571,6 +3643,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3684,6 +3757,7 @@ dependencies = [
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3708,6 +3782,7 @@ dependencies = [
  "oxiflipper-gallery",
  "oxiflipper-kit",
  "oxiflipper-pretend",
+ "oxiflipper-protocol",
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
@@ -3947,6 +4022,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-themes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-animations",
+ "oxiflipper-app",
+ "oxiflipper-area-home",
+ "oxiflipper-area-look",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+ "png",
+]
+
+[[package]]
 name = "oxiflipper-tictactoe"
 version = "0.1.0"
 dependencies = [
@@ -4011,6 +4107,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-stays",
  "oxiflipper-storage",
+ "oxiflipper-update",
 ]
 
 [[package]]

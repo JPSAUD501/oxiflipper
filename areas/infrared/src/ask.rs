@@ -119,7 +119,8 @@ impl Infrared {
         let area = match request {
             Request::SignalSend(asked) => {
                 let what = Wanted::Named(whole(asked.button, ProblemCode::NotFound)?);
-                Self { screen: Screen::Sending { what, how: How::Times(asked.times.max(1)) }, ..of(asked.path)? }
+                let how = if asked.is_held { How::Held } else { How::Times(asked.times.max(1)) };
+                Self { screen: Screen::Sending { what, how }, ..of(asked.path)? }
             }
             Request::InfraredFacts(asked) => {
                 let name = whole(asked.button, ProblemCode::NotFound)?;

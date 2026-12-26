@@ -69,6 +69,10 @@ pub trait Door<A: Area> {
         Change::Stay.into()
     }
 
+    fn lists_changed(&self, _: &mut A, _: &mut Around<'_, '_, A::Options>) -> Step {
+        Change::Stay.into()
+    }
+
     fn again(&self, _: &mut A, _: &mut Around<'_, '_, A::Options>) -> Step {
         Change::Returned.into()
     }
@@ -157,6 +161,10 @@ impl<A: Area> Door<A> for Whole {
 
     fn sd_card(&self, area: &mut A, card: SdCard, around: &mut Around<'_, '_, A::Options>) -> Step {
         area.sd_card(card, around)
+    }
+
+    fn lists_changed(&self, area: &mut A, around: &mut Around<'_, '_, A::Options>) -> Step {
+        area.lists_changed(around)
     }
 
     fn again(&self, area: &mut A, around: &mut Around<'_, '_, A::Options>) -> Step {

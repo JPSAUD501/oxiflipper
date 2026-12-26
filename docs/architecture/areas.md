@@ -70,7 +70,7 @@ An operation that has nothing to show gives its work with `Area::does`, and what
 
 **No area has words of its own for a card that is not there.** When a work fails, `CardTrouble::of` says whether the card is the reason, and the area gives that as `Step::Card`. A screen of [the shell](../../crates/ui/src/sdcard.rs) comes over it, with the name of the area or of the file as its title, and says what is wrong and what helps: no card, taken out, not read, full and by how much, the folder full, locked, or a file of somebody else in the way of the log. The area is as it was under it. What is about one file, such as one that is damaged or of another kind, is still for the area to say.
 
-- **What reads begins again by itself** when the card is back. What writes waits for a key: "Try again" calls `again`, and the work begins with that key.
+- **What reads begins again by itself** when the card is back. What writes waits for a key: "Try again" calls `again`, and the work begins with that key. A copy that already began is the exception: `areas/files` keeps its job, says that it waits, and goes on where it was when the same card is back. With another card it ends.
 - **With another card** the area opens from its start, unless something in it `is_unsaved`.
 - **`Shell::sd_card`** is how whoever has the card says how it is, and every open area hears it with `Area::sd_card`, for what it keeps, such as the room that is left.
 - **`Shell::lacks`** says how many bytes were missing, before the job ends with `FULL`. A program gets the same number as `missing_kb`.
@@ -193,6 +193,8 @@ Some things belong to no area, because several go by them. They are in [`Setting
 
 - `Shell::each_setting` gives all of them, and `Shell::change_for_program` changes one. A program that may not hears the name of the page, to tell the person. [`answer`](../../areas/settings/src/agent.rs) of the area of the settings makes the replies to a program from these two, whatever screen is on.
 - `Shell::has_settings_to_keep` says when to write the file: two seconds after the last key, so that going through the values of one writes once, and at once when the device locks or turns off. `Shell::setting_to_keep` gives its lines and `Shell::bring_back` takes them. One that is damaged, or that this version does not know, changes nothing.
+- That is also when a program hears of it: [`News`](../../areas/settings/src/news.rs) says what is another value than the last time.
+- The alarms are settings, too, and [`Ringer`](../../areas/settings/src/ringer.rs) rings them, whatever screen is on. It hears of the clock after every `Shell::tick`.
 - `Shell::lock_to_keep` gives the record of the lock, which has the passcode, the count of wrong ones, whether the device is locked and whether everything is being deleted. It is one value, because half of it is worth nothing. Whoever has the flash writes it at once, not with the settings, and answers with `Shell::lock_is_kept`: [no wrong passcode is said to be one before that](../design/shell.md#behind-the-panel-and-the-lock). It is asked for once more before the power goes. `Shell::bring_back_lock` takes it before `Shell::start_up`.
 - `Shell::is_erasing` says when to delete everything. The record stays until the last one, with what was deleted, takes its place: without it, a cut would open a device that is half erased. Then `Shell::starts_again` says so.
 - `Shell::lock_news` is the one place that the link hears from whether the device is locked, once at each change.

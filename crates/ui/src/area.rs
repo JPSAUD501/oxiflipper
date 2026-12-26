@@ -287,6 +287,11 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         has(self.cards, screen)
     }
 
+    /// The area of a screen that only its name is known of, such as one from a file.
+    pub fn area_of(&self, screen: &str) -> Option<&'static Card> {
+        area_of(self.cards, screen)
+    }
+
     /// What the device does over every screen, once this touch is over.
     pub const fn asks(&mut self, wish: Wish) {
         self.device.asks(wish);
@@ -373,6 +378,11 @@ impl<'a, O> Sight<'a, O> {
         has(self.cards, screen)
     }
 
+    /// The area of a screen that only its name is known of, such as one from a file.
+    pub fn area_of(&self, screen: &str) -> Option<&'static Card> {
+        area_of(self.cards, screen)
+    }
+
     /// In the language of the person.
     pub const fn say(&self, words: Both) -> &'static str {
         words.of(self.settings.language)
@@ -392,6 +402,11 @@ pub(crate) fn has(cards: &[&Card], screen: &str) -> bool {
     let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
     let has_entry = |card: &Card| entry.is_empty() || card.entries.iter().any(|one| one.name == entry);
     cards.iter().any(|card| card.name == area && has_entry(card))
+}
+
+fn area_of(cards: &'static [&'static Card], screen: &str) -> Option<&'static Card> {
+    let (area, _) = screen.split_once('.').unwrap_or((screen, ""));
+    cards.iter().copied().find(|card| card.name == area && !area.is_empty())
 }
 
 fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> + Clone {
@@ -568,6 +583,12 @@ pub trait Area: Default + Stays + Sized {
     /// The card went in or out, on every area that is open. The screens for that come by themselves with [`Step::Card`], so
     /// this is for what the area keeps, such as how much room there was. Under another area only its own state may change.
     fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// A program changed the favorites, the menu or the arrows, on every area that is open. Under another area only its own
+    /// state may change.
+    fn lists_changed(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 

@@ -2,7 +2,6 @@
   "name": "settings.list",
   "description": "Lists the settings of the device and of its areas, a few at a time.",
   "effect": "READS",
-  "isPlanned": true,
   "tool": "settings_read",
   "inputSchema": {
     "type": "object",

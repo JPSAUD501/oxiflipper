@@ -83,6 +83,7 @@ impl<A: App> Shell<A> {
     /// Whether a program is doing something for the person, or just did. The picture says so, and Back stops it.
     pub(super) fn is_acting(&self) -> bool {
         self.acted.is_some()
+            || self.is_lent_in_front()
             || self.is_beside_acting()
             || self.opens_for_program()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
@@ -99,6 +100,9 @@ impl<A: App> Shell<A> {
     ///
     /// All of that is over when this returns. So no later Back finds anything of the program that would spend it again.
     pub(super) fn stop_program(&mut self) -> bool {
+        if self.take_lent_back() {
+            return true;
+        }
         // What breaks when it stops halfway goes on, but not what still waits for the job before it.
         if !self.is_covered() && self.app.nature().says == Says::Critical && self.pending.is_none() {
             return false;
@@ -158,13 +162,8 @@ impl<A: App> Shell<A> {
             has_ended = true;
         }
         self.with(A::home);
-        // The first screen reads its list again as it comes, and nobody asked for that either.
-        if self.asker().is_none() {
-            if self.goes_on_by_itself() {
-                self.with(A::stop);
-            }
-            self.askers.set(self.app.place(), By::Person);
-        }
+        // It begins anew there, as when the device starts.
+        self.askers.set(self.app.place(), By::Person);
         true
     }
 }

@@ -48,10 +48,16 @@ pub enum Mark {
     Listening,
     /// The place is read from a GPS.
     Gps,
+    /// A program is connected by the cable.
+    Cable,
+    /// One on a module that is on the header.
+    Module,
+    /// A program gets the picture of the display.
+    Watched,
 }
 
 impl Mark {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 14] = [
         Self::Waiting,
         Self::OpenWhileLocked,
         Self::Locked,
@@ -63,6 +69,9 @@ impl Mark {
         Self::Beacon,
         Self::Listening,
         Self::Gps,
+        Self::Cable,
+        Self::Module,
+        Self::Watched,
     ];
 
     const fn drawing(self) -> &'static Drawing<'static> {
@@ -78,6 +87,9 @@ impl Mark {
             Self::Beacon => &BEACON,
             Self::Listening => &LISTENING,
             Self::Gps => &GPS,
+            Self::Cable => &CABLE,
+            Self::Module => &MODULE,
+            Self::Watched => &WATCHED,
         }
     }
 }
@@ -129,6 +141,10 @@ const FIVE_VOLTS: Drawing<'static> =
 const BEACON: Drawing<'static> = drawing!(".#...#." "#..#..#" "#.###.#" "#..#..#" ".#.#.#." "...#..." "..###..");
 const LISTENING: Drawing<'static> = drawing!(".###." "#...#" "#.#.#" "..#.#" ".#..#" "...#." "..#..");
 const GPS: Drawing<'static> = drawing!(".###." "#####" "##.##" "#####" ".###." ".###." "..#..");
+const CABLE: Drawing<'static> = drawing!(".#.#." ".#.#." "#####" "#####" ".###." "..#.." "..#..");
+const MODULE: Drawing<'static> = drawing!("#.#.#" "#####" "#...#" "#...#" "#...#" "#####" "#.#.#");
+const WATCHED: Drawing<'static> =
+    drawing!("........." "..#####.." ".#.....#." "#..###..#" ".#.###.#." "..#####.." ".........");
 /// It is this small so that the title keeps its room.
 const SILENT: Drawing<'static> = drawing!("...#...." "..##...." "####.#.#" "####..#." "####.#.#" "..##...." "...#....");
 /// It has a clear edge of its own, and the charge shows on both sides of it.
