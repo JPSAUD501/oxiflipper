@@ -3,8 +3,8 @@
 //! What each screen looks like.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Details, Fact, Icon, Journey, Line, List, Message, Name, Page, Picture, Progress,
-    Question, Row, Text, View,
+    Action, Canvas, Content, Detail, Details, Fact, Icon, Ink, Journey, Line, List, Message, Name, Page, Picture,
+    Progress, Question, Row, Text, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
@@ -103,6 +103,23 @@ impl Update {
                     "done",
                     &View { action, more, ..View::new(title, message(Picture::Dolphin, say(UPDATED), body)) },
                 );
+            }
+            Screen::Pictures(slide) => {
+                let Some(picture) = slide.picture() else {
+                    to.view("pictures", &View::new("", Content::Loading(say(common::OPENING))));
+                    return;
+                };
+                // It has the shape of the display as that is built, and stays so when the device is held upright.
+                let draw = |canvas: &mut Canvas<'_>| {
+                    let (long, short) = (canvas.width().max(canvas.height()), canvas.width().min(canvas.height()));
+                    let (left, top) = ((long - picture.width()) / 2, (short - picture.height()) / 2);
+                    for (x, y) in picture.dots() {
+                        let (x, y) = (left + x, top + y);
+                        let (x, y) = if canvas.is_portrait() { (short - 1 - y, x) } else { (x, y) };
+                        canvas.dot(x, y, Ink::Dark);
+                    }
+                };
+                to.view("pictures", &View::new("", Content::Drawing(&draw)));
             }
             Screen::Last { scroll } => match &self.last {
                 Some(last) => show_last(to, last, scroll, trash.is_some(), language),
