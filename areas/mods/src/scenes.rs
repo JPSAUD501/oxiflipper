@@ -126,7 +126,7 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     give("opening", Mods { has_groups: true, ..Mods::new(Screen::Groups) });
 
     give("", games());
-    give("end", Mods { row: 5, ..games() });
+    give("end", Mods { row: 4, ..games() });
     give("pick", Mods { is_picking: true, ..games() });
     let odd = |refused, name| Listed { refused, ..listed(name, 9) };
     give(
@@ -175,7 +175,6 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     }
     give("card", Mods::new(Screen::NotDone { under, heading: card::NOT_READ, why: nothing }));
 
-    give("", Mods { screen: Screen::Manage, row: 2, ..games() });
     give("", at(snake(), Screen::Item { selected: 0 }));
     give("end", at(snake(), Screen::Item { selected: 5 }));
     give("new", at(plain(), Screen::Item { selected: 0 }));

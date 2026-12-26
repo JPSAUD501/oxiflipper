@@ -22,7 +22,8 @@ pub const KEPT_ON_IT: Both = Both("Mods are kept on it", "Os mods ficam nele");
 pub const NOTHING_FOUND: Both = Both("Nothing found", "Nada encontrado");
 pub const SHORTER: Both = Both("Try a shorter word", "Tente uma palavra menor");
 
-pub const MANAGE: Both = Both("Manage", "Gerenciar");
+/// All that can be done with a mod, and is known about it.
+pub const MORE: Both = Both("More", "Mais");
 pub const MAY_DO: Both = Both("Allowed to", "Permissões");
 pub const ITS_FILES: Both = Both("Its files", "Arquivos");
 pub const FAVORITE: Both = Both("Favorite", "Favorito");

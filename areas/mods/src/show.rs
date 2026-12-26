@@ -21,7 +21,7 @@ impl Mods {
         let name = Name(self.name.as_str());
         match &self.screen {
             Screen::Groups => self.show_groups(to, sight),
-            Screen::List | Screen::Manage => self.show_list(to, sight),
+            Screen::List => self.show_list(to, sight),
             Screen::Find(keyboard) => {
                 let words = Commands {
                     save: sight.say(FIND),
@@ -166,33 +166,25 @@ impl Mods {
     }
 
     fn show_list(&self, to: &mut Shown<'_>, sight: &Seen<'_>) {
-        let is_managing = matches!(self.screen, Screen::Manage);
-        let screen = if is_managing { "manage" } else { "list" };
-        let title = if is_managing { sight.say(MANAGE).into() } else { self.list_title(sight) };
-        let Some(mods) = self.window.count() else {
-            return to.view(screen, &View::new(title, Content::Loading(sight.say(OPENING))));
-        };
+        let title = self.list_title(sight);
+        if self.window.count().is_none() {
+            return to.view("list", &View::new(title, Content::Loading(sight.say(OPENING))));
+        }
         let act = Action::press(sight.say(if self.is_picking { common::USE } else { common::OPEN }));
+        let more = Action::hold(sight.say(MORE)).harmless();
         let count = self.rows();
         let selected = within(self.row, count);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            if at >= usize::from(mods) {
-                return show(Row::of(Action::press(sight.say(MANAGE))));
-            }
             // It is on its way.
             let Some(listed) = self.window.get(at) else { return show(Row::fact("", "")) };
-            let size;
             let detail = match listed.refused {
-                _ if at != selected => Detail::None,
-                _ if is_managing => {
-                    size = crate::words::size(listed.bytes, sight.language());
-                    Detail::Text(size.as_str().into())
-                }
-                Some(refusal) => Detail::Text(sight.say(reason(refusal)).into()),
-                None => Detail::None,
+                Some(refusal) if at == selected => Detail::Text(sight.say(reason(refusal)).into()),
+                _ => Detail::None,
             };
             with_icon(listed, |icon| {
                 let row = Row::new(Name(listed.name.as_str()), act).detail(detail);
+                // Also for one that does not open, so that it can be deleted.
+                let row = if self.is_picking { row } else { row.held(more) };
                 show(match icon {
                     Pictured::Ours(icon) => row.icon(icon),
                     Pictured::Its(drawing) => row.picture(drawing),
@@ -204,7 +196,7 @@ impl Mods {
         let is_search = matches!(self.among, Among::With(_));
         let action = (count == 0 && is_search).then(|| Action::press(sight.say(FIND)));
         let list = List { count, selected, row: &row, empty: Some(empty) };
-        to.view(screen, &View { action, ..View::new(title, Content::List(list)) });
+        to.view("list", &View { action, ..View::new(title, Content::List(list)) });
     }
 
     fn show_item(&self, selected: usize, to: &mut Shown<'_>, sight: &Seen<'_>) {

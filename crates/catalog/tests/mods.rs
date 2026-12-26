@@ -229,6 +229,12 @@ impl Port {
         }
     }
 
+    /// Holds OK for as long as it takes.
+    fn hold(&mut self) {
+        self.device.press_for(Button::Ok, 700, &mut |_| {});
+        self.wait();
+    }
+
     fn ask(&mut self, request: Request<'_>) -> Option<String> {
         self.jobs += 1;
         self.going = Some(self.device.shell.ask(self.jobs, &request, None).expect("it opens"));
@@ -252,8 +258,8 @@ fn a_long_list_has_every_mod_on_its_row() {
         assert_eq!(port.device.selected(), format!("Game {at:02}"));
     }
     port.press(&[Button::Down]);
-    assert_eq!(port.device.selected(), "Manage");
-    port.press(&[Button::Down, Button::Up, Button::Up]);
+    assert_eq!(port.device.selected(), "Game 00");
+    port.press(&[Button::Up]);
     assert_eq!(port.device.selected(), "Game 39");
     port.press(&[Button::Ok]);
     assert_eq!(*port.shelf.opened.borrow(), ["Game 39"]);
@@ -297,13 +303,15 @@ fn one_that_transmits_says_so_each_time_before_it_opens() {
 #[test]
 fn a_mod_goes_to_the_trash_with_its_files() {
     let mut port = Port::in_games();
-    port.press(&[Button::Up, Button::Ok, Button::Down, Button::Ok, Button::Up, Button::Ok]);
+    port.press(&[Button::Down]);
+    port.hold();
+    port.press(&[Button::Up, Button::Ok]);
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.delete", "Keep"));
     port.press(&[Button::Ok]);
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.item", "Delete"));
     port.press(&[Button::Ok, Button::Down, Button::Ok]);
     port.wait();
-    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.manage", "Game 02"));
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.list", "Game 02"));
     assert_eq!(*port.shelf.trashed.borrow(), ["Game 01"]);
 }
 
@@ -336,8 +344,9 @@ fn a_card_that_goes_in_again_brings_the_list_back() {
 #[test]
 fn only_a_key_of_the_device_changes_what_a_mod_may_do() {
     let mut port = Port::in_games();
-    // Manage, the first one, and what it may do.
-    port.press(&[Button::Up, Button::Ok, Button::Ok, Button::Down, Button::Ok]);
+    // The page of the first one, and what it may do.
+    port.hold();
+    port.press(&[Button::Down, Button::Ok]);
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.rights", "Radio"));
     let may = |port: &Port| port.shelf.items.borrow()[0].about.rights.get(Right::Radio);
     let look = port.device.shell.look(0);

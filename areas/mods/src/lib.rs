@@ -46,7 +46,7 @@ pub struct Mods {
     has_groups: bool,
     groups: Groups,
     group: usize,
-    /// What the list has, and the row in it. The rows of "Manage" are the same.
+    /// What the list has, and the row in it.
     among: Among,
     window: Rows,
     row: usize,
@@ -75,7 +75,6 @@ enum Under {
 enum Screen {
     Groups,
     List,
-    Manage,
     Find(Keyboard),
     Opening {
         under: Under,
@@ -180,11 +179,9 @@ impl Mods {
         Self::new(Screen::Opening { under: Under::Nothing, what, how: How::Asking })
     }
 
-    /// How many rows the list or "Manage" has. Neither has one while there is no mod.
+    /// How many rows the list has.
     fn rows(&self) -> usize {
-        let count = usize::from(self.window.count().unwrap_or_default());
-        let has_manage = matches!(self.screen, Screen::List) && !self.is_picking && count > 0;
-        count + usize::from(has_manage)
+        self.window.count().unwrap_or_default().into()
     }
 
     fn group_rows(&self) -> usize {
@@ -278,14 +275,9 @@ impl Mods {
     fn back(&mut self) -> Step {
         self.screen = match self.screen {
             Screen::List if self.has_groups => Screen::Groups,
-            Screen::Manage => {
-                // On the row that led there.
-                self.row = usize::from(self.window.count().unwrap_or_default());
-                Screen::List
-            }
             Screen::Find(_) if self.has_groups => Screen::Groups,
             Screen::Reason { under, refusal, .. } => Screen::Problem { under, refusal },
-            Screen::Item { .. } if self.window.count().is_some() => Screen::Manage,
+            Screen::Item { .. } if self.window.count().is_some() => Screen::List,
             Screen::Details { is_alone: false, .. } | Screen::Rights { .. } | Screen::Delete { .. } => {
                 Screen::Item { selected: self.item }
             }
@@ -307,7 +299,7 @@ impl Mods {
         let rights = self.known.as_ref().map_or(0, |known| known.about.rights.asked().count());
         match &mut self.screen {
             Screen::Groups => self.group = leap(self.group, group_rows, touch),
-            Screen::List | Screen::Manage => self.row = leap(self.row, rows, touch),
+            Screen::List => self.row = leap(self.row, rows, touch),
             Screen::Unknown { selected, .. } => *selected = step(*selected, 2, touch),
             Screen::Item { selected } => *selected = leap(*selected, doings, touch),
             Screen::Delete { selected, fits_trash } => {
@@ -340,28 +332,25 @@ impl Mods {
         }
     }
 
-    /// OK on a row of the list, or on the one of a list that only the empty one has.
-    fn choose(&mut self) -> Step {
+    /// OK on a row of the list, or on the one of a list that only the empty one has. Held, it opens the page about the mod.
+    fn choose(&mut self, is_held: bool) -> Step {
         let Some(listed) = self.window.get(self.row) else {
-            return match (&self.among, self.window.count()) {
-                (_, None) => Change::Stay.into(),
-                (Among::With(_), Some(0)) => {
-                    self.screen = Self::find();
-                    Change::Opened.into()
-                }
-                (_, Some(count)) if self.row >= usize::from(count) => {
-                    (self.screen, self.row) = (Screen::Manage, 0);
-                    Change::Opened.into()
-                }
-                _ => Change::Stay.into(),
-            };
+            if matches!(self.among, Among::With(_)) && self.window.count() == Some(0) {
+                self.screen = Self::find();
+                return Change::Opened.into();
+            }
+            return Change::Stay.into();
         };
         if self.is_picking {
             return Step::Give(Answer::Picked(target(&listed.key)));
         }
         let listed = listed.clone();
         self.take(&listed);
-        self.start(Under::List, How::Asking)
+        if !is_held {
+            return self.start(Under::List, How::Asking);
+        }
+        self.screen = Screen::Item { selected: 0 };
+        Change::Opened.into()
     }
 
     fn choose_group(&mut self) -> Step {
@@ -556,7 +545,7 @@ impl Mods {
         if self.under() != Under::Item || self.window.count().is_none() {
             return Step::Leave;
         }
-        self.screen = Screen::Manage;
+        self.screen = Screen::List;
         Change::Returned.into()
     }
 
@@ -582,7 +571,7 @@ impl Mods {
             _ => Both("", ""),
         };
         match &mut self.screen {
-            Screen::Groups | Screen::List | Screen::Manage => {
+            Screen::Groups | Screen::List => {
                 self.not_done(Under::Nothing, card::NOT_READ, Both("", ""))
             }
             _ => self.not_done(under, NOT_DONE, why),
@@ -673,13 +662,7 @@ impl Area for Mods {
         }
         match &mut self.screen {
             Screen::Groups => self.choose_group(),
-            Screen::List => self.choose(),
-            Screen::Manage => {
-                let Some(listed) = self.window.get(self.row).cloned() else { return Change::Stay.into() };
-                self.take(&listed);
-                self.screen = Screen::Item { selected: 0 };
-                Change::Opened.into()
-            }
+            Screen::List => self.choose(touch == Touch::Hold(Button::Ok)),
             Screen::Unknown { under, selected: 0 } => {
                 let under = *under;
                 self.back_to(under)
@@ -741,7 +724,7 @@ impl Area for Mods {
     fn work(&self) -> Option<Work> {
         match &self.screen {
             Screen::Groups => self.groups.mods.is_none().then_some(Work::Groups),
-            Screen::List | Screen::Manage => {
+            Screen::List => {
                 let from = self.window.wants(self.row)?;
                 Some(Work::List { among: self.among.clone(), from })
             }
