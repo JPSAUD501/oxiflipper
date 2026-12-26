@@ -266,6 +266,43 @@ fn a_job_hears_that_its_card_is_out_and_goes_on_with_it_later() {
     });
 }
 
+/// As a computer does that has a file as its disk, with a job at a desk that wants the same one.
+#[test]
+fn a_file_that_is_held_is_in_use_until_it_is_dropped() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    bench.run(async { bench.keeper.files().await.make_folder("infrared").await }).unwrap();
+    bench.run(async { bench.keeper.files().await.rename("tv.ir", "infrared/tv.ir").await }).unwrap();
+    let path = AREA.path("tv.ir").unwrap();
+    at_desks(&bench, async |[mut files, _]| {
+        let mut held = bench.keeper.hold("infrared/tv.ir").await.unwrap();
+        assert_eq!(files.delete(path).await, Err(Error::InUse));
+        assert_eq!(bench.keeper.format(&mut |_| {}).await, Err(Error::InUse));
+        assert!(bench.is_ready());
+        assert!(matches!(bench.keeper.hold("infrared/tv.ir").await, Err(Error::InUse)));
+        held.write(1024, &[9; 1500]).await.unwrap();
+        drop(held);
+        let mut found = [0; 3000];
+        let mut file = files.open(path).await.unwrap();
+        files.read(&mut file, 0, &mut found).await.unwrap();
+        let expected: Vec<u8> = [vec![7; 1024], vec![9; 1500], vec![7; 476]].concat();
+        assert!(found == *expected);
+
+        // The same card comes back while the one who had the file still has not noticed.
+        let mut held = bench.keeper.hold("infrared/tv.ir").await.unwrap();
+        bench.pull_out();
+        <dyn Clock>::sleep(&bench.world, 1000).await;
+        assert_eq!(held.read(0, &mut found).await, Err(Error::Gone));
+        bench.put_in();
+        <dyn Clock>::sleep(&bench.world, 1000).await;
+        assert_eq!(held.read(0, &mut found).await, Err(Error::Changed));
+        files.open(path).await.unwrap();
+        drop(held);
+        bench.keeper.hold("infrared/tv.ir").await.unwrap();
+        files.delete(path).await.unwrap();
+    });
+}
+
 /// It lost its power, or hangs, and nobody touched it.
 #[test]
 fn a_card_that_hangs_comes_back_by_itself() {

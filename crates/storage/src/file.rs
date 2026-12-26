@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::num::NonZeroU32;
+
 use crate::{
     Error, Storage,
     blocks::{BLOCK, Blocks},
@@ -7,7 +9,7 @@ use crate::{
     names,
     plan::crc32,
     shape::{Chain, Shape},
-    storage::NEW_FILE,
+    storage::{Held, NEW_FILE},
     table::Link,
 };
 
@@ -32,6 +34,8 @@ pub struct File {
     pub(crate) size: u64,
     pub(crate) valid: u64,
     is_read_only: bool,
+    /// Whoever has it holds the file.
+    hold: Option<NonZeroU32>,
     at: Cursor,
 }
 
@@ -53,6 +57,7 @@ impl File {
             size: found.size(),
             valid: found.valid(),
             is_read_only: found.is_read_only(),
+            hold: None,
             at: Cursor::default(),
         })
     }
@@ -61,20 +66,26 @@ impl File {
     pub fn size(&self) -> u64 {
         self.size
     }
+
+    /// It says that it is only for reading.
+    pub fn is_read_only(&self) -> bool {
+        self.is_read_only
+    }
 }
 
-/// What to write: bytes, or as many zeros.
+/// What to write: bytes, as many zeros, or nothing at all, so that so many have whatever was there.
 #[derive(Clone, Copy)]
 pub(crate) enum Bytes<'a> {
     These(&'a [u8]),
     Zeros(u64),
+    Whatever(u64),
 }
 
 impl<'a> Bytes<'a> {
     fn len(&self) -> u64 {
         match self {
             Self::These(bytes) => bytes.len() as u64,
-            Self::Zeros(count) => *count,
+            Self::Zeros(count) | Self::Whatever(count) => *count,
         }
     }
 
@@ -85,6 +96,7 @@ impl<'a> Bytes<'a> {
                 (Self::These(first), Self::These(rest))
             }
             Self::Zeros(count) => (Self::Zeros(at.min(count)), Self::Zeros(count.saturating_sub(at))),
+            Self::Whatever(count) => (Self::Whatever(at.min(count)), Self::Whatever(count.saturating_sub(at))),
         }
     }
 
@@ -92,6 +104,7 @@ impl<'a> Bytes<'a> {
         match self {
             Self::These(bytes) => into.copy_from_slice(bytes),
             Self::Zeros(_) => into.fill(0),
+            Self::Whatever(_) => {}
         }
     }
 }
@@ -110,8 +123,32 @@ impl<B: Blocks> Storage<B> {
         if found.is_folder() {
             return Err(Error::IsAFolder);
         }
+        self.check_free(&found.span)?;
         let (found, mark) = self.found_at(shape, found.span).await?;
         File::of(&found, mark, shape, self.changes)
+    }
+
+    /// Opens a file for one user alone. Until that one [lets it go](Self::let_go) or the card is gone, nobody else can open,
+    /// read, change, rename or delete it: they get [`Error::InUse`], also with a [`File`] from before. It still is in the
+    /// lists. One file can be held at a time.
+    pub async fn hold(&mut self, path: &str) -> Result<File, Error> {
+        if self.held.is_some() {
+            return Err(Error::InUse);
+        }
+        let file = self.open(path).await?;
+        self.holds = self.holds.wrapping_add(1).max(1);
+        let hold = NonZeroU32::new(self.holds);
+        self.held = hold.map(|hold| Held { hold, span: file.span });
+        Ok(File { hold, ..file })
+    }
+
+    /// The file that is held is everybody's again. Whoever held it gets [`Error::Changed`] from here on.
+    pub fn let_go(&mut self) {
+        self.held = None;
+    }
+
+    pub(crate) fn check_free(&self, span: &Span) -> Result<(), Error> {
+        if self.held.as_ref().is_some_and(|held| held.span == *span) { Err(Error::InUse) } else { Ok(()) }
     }
 
     /// What some entries have now, and the sum of what lasts in them.
@@ -154,9 +191,14 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Makes sure that a file is still what it was when it was opened.
-    async fn refresh(&mut self, shape: &Shape, file: &mut File) -> Result<(), Error> {
+    pub(crate) async fn refresh(&mut self, shape: &Shape, file: &mut File) -> Result<(), Error> {
         if file.serial != shape.serial {
             return Err(Error::Changed);
+        }
+        match &self.held {
+            Some(held) if Some(held.hold) == file.hold => {}
+            _ if file.hold.is_some() => return Err(Error::Changed),
+            _ => self.check_free(&file.span)?,
         }
         if file.changes == self.changes {
             return Ok(());
@@ -165,7 +207,7 @@ impl<B: Blocks> Storage<B> {
         if mark != file.mark || found.is_folder() {
             return Err(Error::Changed);
         }
-        *file = File::of(&found, mark, shape, self.changes)?;
+        *file = File { hold: file.hold, ..File::of(&found, mark, shape, self.changes)? };
         Ok(())
     }
 
@@ -254,6 +296,9 @@ impl<B: Blocks> Storage<B> {
 
     /// Writes bytes in clusters in a row. What is after them in their last block is lost, so nothing may be there.
     pub(crate) async fn fill(&mut self, block: u32, in_block: usize, bytes: Bytes<'_>) -> Result<(), Error> {
+        if let Bytes::Whatever(_) = bytes {
+            return Ok(());
+        }
         let (mut block, mut bytes) = (block, bytes);
         if in_block > 0 {
             let (first, rest) = bytes.split((BLOCK - in_block) as u64);
@@ -270,6 +315,7 @@ impl<B: Blocks> Storage<B> {
             match whole {
                 Bytes::These(whole) => self.card.write(block, whole.as_chunks::<BLOCK>().0).await?,
                 Bytes::Zeros(_) => self.card.zero(block, count).await?,
+                Bytes::Whatever(_) => {}
             }
         }
         if rest.len() > 0 {
@@ -294,7 +340,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// The file is as the last change left it, and that one was its own.
-    fn follow(&self, file: &mut File) {
+    pub(crate) fn follow(&self, file: &mut File) {
         file.changes = self.changes;
     }
 
@@ -316,7 +362,13 @@ impl<B: Blocks> Storage<B> {
             self.cache.store(&mut self.card, slot, block).await?;
             return Ok(count);
         }
-        let end = at.checked_add(bytes.len() as u64).ok_or(Error::TooLarge)?;
+        self.add(shape, file, at, Bytes::These(bytes)).await?;
+        Ok(bytes.len())
+    }
+
+    /// Puts bytes at a place where the file has none yet.
+    async fn add(&mut self, shape: &Shape, file: &mut File, at: u64, bytes: Bytes<'_>) -> Result<(), Error> {
+        let end = at.checked_add(bytes.len()).ok_or(Error::TooLarge)?;
         let size = end.max(file.size);
         check_size(shape, size)?;
 
@@ -340,7 +392,7 @@ impl<B: Blocks> Storage<B> {
         }
         let mut place = file.valid;
         let room = u64::from(has) * shape.cluster();
-        for part in [Bytes::Zeros(at - file.valid), Bytes::These(bytes)] {
+        for part in [Bytes::Zeros(at - file.valid), bytes] {
             let mut part = part;
             while part.len() > 0 {
                 let (block, left) = if place < room {
@@ -359,7 +411,75 @@ impl<B: Blocks> Storage<B> {
         self.plan_place(&file.span, chain, size, end, true).await?;
         self.decide(Chain::NONE)?;
         (file.chain, file.size, file.valid) = (chain, size, end);
-        Ok(bytes.len())
+        Ok(())
+    }
+
+    /// As [`Storage::write`], for the image of a disk: whole blocks over what the file has already go to the card together,
+    /// as many as lie in a row. That is a lot faster, and the power can cut it between two of them, as on any disk.
+    pub async fn write_over(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
+        let shape = self.begin().await?;
+        let result = self.write_over_inside(&shape, file, at, bytes).await;
+        let count = self.end(result).await?;
+        self.follow(file);
+        Ok(count)
+    }
+
+    async fn write_over_inside(
+        &mut self,
+        shape: &Shape,
+        file: &mut File,
+        at: u64,
+        bytes: &[u8],
+    ) -> Result<usize, Error> {
+        self.refresh(shape, file).await?;
+        let known = usize::try_from(file.valid.saturating_sub(at)).unwrap_or(usize::MAX).min(bytes.len());
+        let (blocks, _) = bytes[..known].as_chunks::<BLOCK>();
+        if blocks.is_empty() || !at.is_multiple_of(BLOCK_SIZE) || file.is_read_only {
+            return self.write_inside(shape, file, at, bytes).await;
+        }
+        let wanted = blocks.as_flattened().len();
+        let (block, left) = self.run(shape, file.chain, &mut file.at, at, wanted as u64).await?;
+        let count = wanted.min(usize::try_from(left).unwrap_or(usize::MAX)) / BLOCK;
+        self.cache.forget_blocks(block, count as u32);
+        self.card.write(block, &blocks[..count]).await?;
+        Ok(count * BLOCK)
+    }
+
+    /// Makes a file longer without writing to it, which takes a moment whatever the size. What it gets then is whatever
+    /// was there on the card, so this is for who writes over it, as the image of a disk.
+    pub async fn lengthen(&mut self, file: &mut File, size: u64) -> Result<(), Error> {
+        let shape = self.begin().await?;
+        let result = self.lengthen_inside(&shape, file, size).await;
+        self.end(result).await?;
+        self.follow(file);
+        Ok(())
+    }
+
+    async fn lengthen_inside(&mut self, shape: &Shape, file: &mut File, size: u64) -> Result<(), Error> {
+        self.refresh(shape, file).await?;
+        if file.is_read_only {
+            return Err(Error::Protected);
+        }
+        match size.checked_sub(file.valid) {
+            None | Some(0) => Ok(()),
+            Some(more) => self.add(shape, file, file.valid, Bytes::Whatever(more)).await,
+        }
+    }
+
+    /// The block of the card that a block of a file is, and how many come in a row from there.
+    pub(crate) async fn block_of_file(
+        &mut self,
+        shape: &Shape,
+        file: &mut File,
+        block: u32,
+        wanted: u32,
+    ) -> Result<(u32, u32), Error> {
+        let (at, wanted) = (u64::from(block) * BLOCK_SIZE, u64::from(wanted) * BLOCK_SIZE);
+        if at + wanted > file.valid {
+            return Err(Error::Changed);
+        }
+        let (block, left) = self.run(shape, file.chain, &mut file.at, at, wanted).await?;
+        Ok((block, (left.min(wanted) / BLOCK_SIZE) as u32))
     }
 
     /// Room at a place of the loose clusters, which takes more of them when the place is after the last one. `last` is

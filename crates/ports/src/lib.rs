@@ -17,11 +17,13 @@
 
 mod backlight;
 mod beacon;
+pub mod bench;
 mod card;
 mod cipher;
 mod clock;
 mod coil;
 pub mod contact;
+pub mod disk;
 mod ear;
 mod emitter;
 mod gps;

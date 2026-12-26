@@ -13,6 +13,18 @@ pub struct UsbIdentity {
     pub name: Name<31>,
 }
 
+/// What a disk says of itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DiskIdentity {
+    pub usb: UsbIdentity,
+    /// The number of this one. An empty one is that of the device.
+    pub serial: Name<31>,
+    /// These three are what a computer shows as the name of the disk.
+    pub maker: Name<8>,
+    pub model: Name<16>,
+    pub revision: Name<4>,
+}
+
 /// Who the device says it is by Bluetooth. Make one with [`BluetoothIdentity::of`] or
 /// [`BluetoothIdentity::of_remote`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,6 +36,20 @@ pub struct BluetoothIdentity {
 impl Default for UsbIdentity {
     fn default() -> Self {
         Self { vendor: usb::VENDOR, product: usb::PRODUCT, manufacturer: Name::EMPTY, name: Name::EMPTY }
+    }
+}
+
+/// The Flipper's own, as Momentum has it.
+impl Default for DiskIdentity {
+    fn default() -> Self {
+        let (manufacturer, name) = (Name::new("Flipper Devices Inc."), Name::new("Flipper"));
+        Self {
+            usb: UsbIdentity { vendor: 0x0483, product: 0x5720, manufacturer, name },
+            serial: Name::EMPTY,
+            maker: Name::new("Flipper"),
+            model: Name::new("Mass Storage"),
+            revision: Name::new("0001"),
+        }
     }
 }
 

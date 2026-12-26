@@ -39,5 +39,7 @@ void computer_send(const void* bytes, size_t size);
 void computer_set_lamps(uint8_t lamps);
 /** Asks for a descriptor of the interface, as a computer does after the cable is plugged in. */
 size_t computer_ask_descriptor(uint8_t kind, const void** bytes);
+/** Asks the first interface something that only its class knows. False is when it refuses. */
+bool computer_ask_class(uint8_t request, const void** bytes, size_t* size);
 /** Puts a name that the device gives by cable into the answer. */
 void computer_put_string(const char* key, const struct usb_string_descriptor* string);

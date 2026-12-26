@@ -79,7 +79,8 @@ pub enum Error {
     TooLarge,
     /// The file is not where it was when it was opened: it was renamed or deleted, or the card is another one.
     Changed,
-    /// Somebody else had the card for too long. A [`Storage`] never says this, only who lends one to several.
+    /// Somebody else [holds](Storage::hold) this file, or had the card for too long. The second only comes from who lends
+    /// a [`Storage`] to several.
     InUse,
 }
 

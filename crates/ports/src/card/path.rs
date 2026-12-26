@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_design::Text;
 use oxiflipper_storage::Error;
+
+const PATH: usize = 255;
 
 /// A folder of the card that belongs to an area, such as `infrared`. It is part of the program, and never a text that
 /// came from a person, a file or an agent.
@@ -47,7 +50,7 @@ impl Folder {
 
 impl<'a> Path<'a> {
     /// In bytes, with the folder. The programs that talk to the device cannot name a longer one.
-    pub const LONGEST: usize = 255;
+    pub const LONGEST: usize = PATH;
 
     pub const fn folder(self) -> Folder {
         self.folder
@@ -56,6 +59,12 @@ impl<'a> Path<'a> {
     /// Without the folder.
     pub const fn rest(self) -> &'a str {
         self.rest
+    }
+
+    /// All of it, for who keeps it.
+    pub fn text(self) -> Text<PATH> {
+        let between = if self.folder.0.is_empty() || self.rest.is_empty() { "" } else { "/" };
+        Text::from_format(format_args!("{}{between}{}", self.folder.0, self.rest))
     }
 
     const fn length(self) -> usize {

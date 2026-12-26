@@ -288,6 +288,13 @@ impl driver::Driver<'_> for Driver {
 
 pub struct Bus(Cable);
 
+/// The device is gone, and the next one has endpoints of its own.
+impl Drop for Bus {
+    fn drop(&mut self) {
+        self.0.change(|wire| (wire.is_attached, wire.events, wire.endpoints) = Default::default());
+    }
+}
+
 impl Bus {
     fn answer(&self, answer: Result<Packet, Refused>) {
         self.0.change(|wire| wire.answer = Some(answer));

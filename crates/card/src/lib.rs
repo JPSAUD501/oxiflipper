@@ -7,6 +7,9 @@
 //! long as a file is used: a [`File`](oxiflipper_storage::File) stays good from one turn to the next, and so many can be
 //! open. Only a [`Save`](oxiflipper_storage::Save) keeps its turn until it is finished.
 //!
+//! [`Keeper::hold`] gives one file for longer than a turn. While somebody has it, everybody else hears that it is
+//! [in use](Error::InUse), whichever way they get to the files.
+//!
 //! What the card is comes from there too: its name, its size and its file system from the storage, and its maker and its
 //! number from [`Storage::card`]. Whoever needs its blocks, as a computer does over USB, unmounts it within the turn.
 //! When that turn ends, the card is mounted again.
@@ -16,6 +19,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod held;
 mod news;
 mod speed;
 
@@ -25,13 +29,20 @@ use embassy_futures::{
     join::join,
     select::{Either, select},
 };
-use embassy_sync::{blocking_mutex::raw::RawMutex, signal::Signal, watch::Watch};
+use embassy_sync::{
+    blocking_mutex::{Mutex, raw::RawMutex},
+    signal::Signal,
+    watch::Watch,
+};
 use oxiflipper_storage::{
     Error, Stamp, Storage, System,
     sd::{Card, Identity, Slot},
 };
 use oxiflipper_turns::{Rest, Turn, Turns};
 
+use held::Hold;
+
+pub use held::Held;
 pub use news::{Listener, Seen};
 pub use speed::{SIZES, Speed};
 
@@ -103,6 +114,7 @@ pub struct Keeper<M: RawMutex, S, O> {
     state: Watch<M, State, LISTENERS>,
     /// Somebody used the card, or the contact changed.
     work: Signal<M, ()>,
+    hold: Mutex<M, Hold>,
 }
 
 struct Part<S> {
@@ -149,6 +161,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
             outside,
             state: Watch::new(),
             work: Signal::new(),
+            hold: Mutex::new(Hold::Free),
         }
     }
 
@@ -180,6 +193,9 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
 
     fn lend<'k>(&'k self, mut part: Turn<'k, M, Part<S>>) -> Files<'k, M, S> {
         part.storage.set_now(self.outside.date());
+        if self.hold.lock(|hold| hold.is_over()) {
+            part.storage.let_go();
+        }
         Files { part, work: &self.work }
     }
 
@@ -205,9 +221,13 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         self.mount(&mut files.part).await
     }
 
-    /// Deletes everything on the card, and makes it ready for files. `progress` gets how much is done, up to 100.
+    /// Deletes everything on the card, and makes it ready for files. `progress` gets how much is done, up to 100. It is
+    /// refused while somebody [holds](Self::hold) a file.
     pub async fn format(&self, progress: &mut dyn FnMut(u8)) -> Result<System, Error> {
         let mut files = self.files().await;
+        if files.is_held() {
+            return Err(Error::InUse);
+        }
         self.begin(State::Formatting)?;
         // Two cards should not get the same one, and hardly can: it is made of the day and the microsecond.
         let date = self.outside.date();
