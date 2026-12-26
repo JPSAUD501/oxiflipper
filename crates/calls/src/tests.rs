@@ -9,15 +9,21 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    With, hid,
+    About, App, AppIdentity, Ban, Battery, BluetoothProfile, BluetoothRole, BluetoothService, Both, By, Change, Clock,
+    DateTime, Deed, End, Ending, Glow, Group, Hours, Kind, Language, License, NOTES, News, Note, OldFile, Order,
+    Origin, Over, Part, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed, Units,
+    With,
+    bluetooth::{
+        self, Address, AddressKind, Beacon, Characteristic, Pace, Power, Properties, ReportReference, Security, Size,
+        Uuid,
+    },
+    hid::{self, AppAddress},
 };
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Beats, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written,
-    read_samples, read_strokes,
+    Answer, Beats, Called, Card, DESK, Did, Ends, Event, OnBluetooth, Reader, Request, RoleBytes, Said, Tune, Wish,
+    Writer, Written, read_samples, read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
@@ -258,6 +264,12 @@ fn each_event() -> Vec<Vec<u8>> {
         Event::ClockSet,
         Event::Samples,
         Event::Strokes { from: 70_000, most: 32 },
+        Event::News(News::Connected(Part::Bluetooth, true)),
+        Event::News(News::Bytes(Part::Bluetooth, 1, b"oi")),
+        Event::News(News::Broken(Part::Bluetooth, 1)),
+        Event::News(News::Lamps(hid::Lamps { caps_lock: true, ..Default::default() })),
+        Event::News(News::Lost(Part::Bluetooth, Refusal::InUse(By::App(Part::Usb)))),
+        Event::News(News::Ended(Part::Beacon, Ending::Refused(Refusal::NotAllowed(Ban::Right(Right::Keyboard))))),
     ];
     for end in [End::Whole, End::Stopped, End::Lost, End::NotAllowed] {
         events.push(Event::Answered(Answer::Typed(Typed { end, count: 70_000, left_out: 2 })));
@@ -273,8 +285,8 @@ fn each_event() -> Vec<Vec<u8>> {
     ];
     let battery = Battery { percent: Some(80), is_charging: true };
     let called = |event, clock| {
-        let (language, turn) = (Language::Portuguese, Turn::Portrait);
-        Called { now: 77, language, turn, clock, battery, reached, event }
+        let (language, units, turn) = (Language::Portuguese, Units::Imperial, Turn::Portrait);
+        Called { now: 77, language, units, name: "Flipper", turn, clock, battery, reached, event }
     };
     let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
     events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
@@ -282,7 +294,25 @@ fn each_event() -> Vec<Vec<u8>> {
 
 fn each_request() -> Vec<Vec<u8>> {
     let notes = [Note::new(Pitch::hertz(440), 200), Note::held(Pitch::key(60)).at(40).fading()];
-    let (one, other) = (&mut [0; _], &mut [0; _]);
+    let (one, other, room) = (&mut [0; _], &mut [0; _], &mut [0; _]);
+    let parts = [Characteristic {
+        uuid: Uuid::Long(9),
+        properties: Properties::NOTIFY,
+        security: Security::Encrypted,
+        size: Size::UpTo(20),
+        report: Some(ReportReference::Input(1)),
+    }];
+    let services = [BluetoothService { uuid: Uuid::Short(0xFF00), parts: &parts }];
+    let who = AppIdentity {
+        name: bluetooth::Name::new("Relógio"),
+        address: AppAddress::Numbered(1),
+        ..AppIdentity::default()
+    };
+    let profile = BluetoothProfile { who, service: Uuid::Short(0xFF00), appearance: 0x0540, services: &services };
+    let role = BluetoothRole::Profile(&profile);
+    let address = Address([0xC1, 2, 3, 4, 5, 6]);
+    let (pace, power) = (Pace::between(1000, 1100), Power::up_to_dbm(0));
+    let beacon = Beacon::new(address, AddressKind::RandomStatic, pace, power, &[2, 0xFF, 7]).expect("it fits");
     let requests = [
         Request::List { folder: "loja", from: 300 },
         Request::Read { name: "Livro.txt", from: 70_000, most: 512 },
@@ -296,6 +326,7 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Write { name: "a", at: 70_000, bytes: b"novo" },
         Request::Add { name: "a", bytes: b"fim" },
         Request::Replace { name: "a", to: "b" },
+        Request::Make { name: "a", size: 70_000 },
         Request::Play(Tune::new(&notes, one)),
         Request::PlayNext(Tune::new(&notes[..1], other)),
         Request::Stream { rate: 44_100 },
@@ -306,6 +337,12 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Vibrate(Beats::new(&[300, 50])),
         Request::Backlight(Some(40)),
         Request::RandomBytes { most: 256 },
+        Request::Stop(Part::Beacon),
+        Request::Bluetooth(OnBluetooth::Be(RoleBytes::new(&role, room).expect("it is small"))),
+        Request::Bluetooth(OnBluetooth::Press(hid::Report::Mouse(hid::Mouse { x: -1, ..Default::default() }))),
+        Request::Bluetooth(OnBluetooth::Send { channel: 1, bytes: b"oi" }),
+        Request::Bluetooth(OnBluetooth::Forget),
+        Request::Bluetooth(OnBluetooth::Beacon(beacon)),
     ];
     let kinds = [Kind::SubGhz, Kind::Rfid, Kind::Nfc, Kind::Infrared, Kind::ContactKey];
     let with_kind = [
@@ -385,7 +422,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["1caeb8fb", "6993a1c0", "df50ab35", "ba388f5a", "69a84cce"],
+        ["33524668", "8cddf53d", "df50ab35", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }

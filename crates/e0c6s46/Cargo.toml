@@ -1,0 +1,11 @@
+[package]
+name = "oxiflipper-e0c6s46"
+description = "Epson's E0C6S46, a computer of four bits with a display, a buzzer and three clocks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -49,6 +49,12 @@ impl Pace {
         let (least, most) = (units(least), units(most));
         Self { least, most: if most < least { least } else { most } }
     }
+
+    /// Whether the radio can do it. One that [`between`](Self::between) made always is.
+    pub const fn is_possible(self) -> bool {
+        let Self { least: shortest, most: longest } = Self::between(Self::LIMITS.0, Self::LIMITS.1);
+        shortest <= self.least && self.least <= self.most && self.most <= longest
+    }
 }
 
 impl Power {

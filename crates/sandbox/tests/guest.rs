@@ -5,11 +5,13 @@
 use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending};
 
 use embassy_futures::select::select;
-use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
+use oxiflipper_calls::{
+    Call, Crosses, DESK, Did, Event, OnBluetooth, REQUEST, Reader, Request, Tune, Writer, entries, read_reply,
+};
 use oxiflipper_design::{Signal, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Refusal,
+    Rgb, Right, Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -129,7 +131,15 @@ fn script(steps: Vec<Step>) -> Script {
     Script { desk: [0; DESK], steps: steps.into(), is_restless: false }
 }
 
-const NOW: Now = Now { time: 5000, language: Language::English, turn: Turn::Landscape, clock: CLOCK, battery: BATTERY };
+const NOW: Now = Now {
+    time: 5000,
+    language: Language::English,
+    units: Units::Metric,
+    name: Name::EMPTY,
+    turn: Turn::Landscape,
+    clock: CLOCK,
+    battery: BATTERY,
+};
 const BATTERY: Battery = Battery { percent: None, is_charging: false };
 const CLOCK: Clock =
     Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
@@ -357,10 +367,13 @@ fn a_large_file_is_changed_in_its_place_and_at_its_end() {
             asks(Request::Add { name: "log/new.txt", bytes: b"" })(desk, length)
         }),
         hears("a new one", Ok(()), asks(Request::Replace { name: "old.txt", to: "log/new.txt" })),
-        hears("replace", Ok(()), says(Did::Stay, None)),
+        hears("replace", Ok(()), asks(Request::Make { name: "log/disk.img", size: 3_000 })),
+        hears("make", Ok(()), asks(Request::Make { name: "log/disk.img", size: 1 })),
+        hears("there is one", Err(Trouble::Taken), says(Did::Stay, None)),
     ];
     assert_eq!(room.play(steps), Ok(()));
     assert_eq!(room.device.card.names("apps_data/mine"), ["log"]);
+    assert_eq!(room.device.card.file("apps_data/mine/log/disk.img").map(|bytes| bytes.len()), Some(3_000));
     assert_eq!(room.device.card.file("apps_data/mine/log/new.txt"), Some(b"befo!! and after".to_vec()));
 }
 
@@ -619,4 +632,26 @@ fn an_app_gives_strokes_and_its_screen_stays() {
         assert_eq!(screen.wakes(), Some(9000));
         assert_eq!(guest.strokes(NOW, 9, &mut into).await, Err(End::Nonsense), "more than it was asked for");
     });
+}
+
+/// Without a driver a call has its answer too, and one that is no role is not one to go on from.
+#[test]
+fn the_hardware_answers_and_the_app_goes_on() {
+    let room = Room::new();
+    let refused = |mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            let answer = Reader::new(&desk[..length]).take::<Option<Refusal>>();
+            assert_eq!(answer, Ok(Some(Refusal::NotPossible)));
+            then(desk, length)
+        })
+    };
+    let forget = || asks(Request::Bluetooth(OnBluetooth::Forget));
+    let steps = vec![
+        forget(),
+        refused(asks(Request::Bluetooth(OnBluetooth::Send { channel: 0, bytes: b"value" }))),
+        refused(says(Did::Stay, None)),
+    ];
+    assert_eq!(room.play(steps), Ok(()));
+    let bad = Box::new(|desk: &mut [u8], _| left(Call::Ask, write(desk, |to| to.raw(&[30, 0, 1, 0, 9]))));
+    assert_eq!(room.play(vec![forget(), refused(bad)]), Err(End::Nonsense));
 }

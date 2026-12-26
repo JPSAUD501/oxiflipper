@@ -17,6 +17,7 @@ extern crate std;
 mod card;
 mod device;
 mod event;
+mod hardware;
 mod inside;
 mod request;
 mod said;
@@ -28,7 +29,8 @@ mod wire;
 
 pub use card::{Card, LONGEST_CARD, Written};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
-pub use event::{Answer, Called, Event};
+pub use event::{Answer, Called, Event, LONGEST_NAME};
+pub use hardware::{LONGEST_BYTES, LONGEST_ROLE, OnBluetooth, RoleBytes, answer_hardware};
 pub use inside::{Firmware, Inside, TooMuch};
 pub use request::{Reply, Request, entries, put_entry, put_reply, read_reply};
 pub use said::{Did, Ends, Said, Wish};
