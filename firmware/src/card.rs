@@ -17,12 +17,13 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_card::Outside;
 use oxiflipper_storage::{
     Fault, Stamp,
-    sd::{self, Pace, Slot},
+    sd::{self, Cause, Pace, Slot},
 };
 
 use crate::{
     calendar,
     interrupts::Interrupts,
+    log,
     shared::{DisplayAndCard, Shared, Supply},
     turns::{Turn, Turns},
 };
@@ -100,6 +101,10 @@ impl Slot for Socket {
 
     async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
         wait(micros).await
+    }
+
+    fn went_wrong(&mut self, cause: Cause) {
+        log::say!(oxiflipper_services::log::Level::Warning, "card", "{cause}");
     }
 }
 
@@ -232,5 +237,10 @@ impl Outside for Device {
 
     async fn wait(&self, millis: u32) {
         Timer::after(Duration::from_millis(millis.into())).await;
+    }
+
+    /// The device runs none yet.
+    fn has_open_app(&self) -> bool {
+        false
     }
 }

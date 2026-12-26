@@ -3,14 +3,18 @@
 use core::ops::Range;
 
 use oxiflipper_design::Line;
-use oxiflipper_storage::{BLOCK, Blank};
+use oxiflipper_storage::{BLOCK, Blank, is_draft};
 
-use crate::{Files, Trouble, folders::above, free_file};
+use crate::{Files, Trouble, free_file};
+
+const DRAFT: &str = ".oxiflip-disk.part";
+const _: () = assert!(is_draft(DRAFT));
 
 /// Makes the image of an empty disk, for a computer that gets it through the cable. It goes in pieces, as [`Copying`]
 /// does.
 ///
-/// Until it is ready the file has another name, so an image that is there is one that a computer can open.
+/// Until it is ready it is a hidden file in the folder of the app, so an image that is there is one that a computer can
+/// open.
 ///
 /// [`Copying`]: crate::Copying
 #[derive(Clone, Debug)]
@@ -61,7 +65,7 @@ impl NewDisk {
                 Err(trouble) => return Err(trouble),
                 Ok(_) => return Err(Trouble::Taken),
             }
-            let draft = free_file(files, above(self.name.as_str()).as_str(), "new disk.part")?;
+            let draft = free_file(files, "", DRAFT)?;
             files.add(draft.as_str(), &[])?;
             self.draft = Some(draft);
             return Ok(true);

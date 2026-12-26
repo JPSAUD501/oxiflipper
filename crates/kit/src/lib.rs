@@ -52,6 +52,9 @@ pub use oxiflipper_infrared as infrared;
 pub use oxiflipper_rfid as rfid;
 /// Marks, pauses and carriers, for all that sends or listens.
 pub use oxiflipper_signal as signal;
+/// Which names the device deletes when nobody goes on with the file. An app gives its own files such a name, right in its
+/// folder, until they are whole.
+pub use oxiflipper_storage::is_draft;
 /// Codes and presets, for [`SubGhz`].
 pub use oxiflipper_subghz as subghz;
 pub use path::{file_named, name_of};

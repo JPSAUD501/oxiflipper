@@ -13,10 +13,15 @@
 //! When that turn ends, the card is mounted again.
 //!
 //! Any call can be dropped. What it left halfway is put right by the next one, or by [`Keeper::run`] when there is none.
+//!
+//! A card that comes can have [drafts](oxiflipper_storage::is_draft) from before it was pulled out or the power went. Those
+//! in the root go before anybody has the files, so none of them is being written. Those of the apps go after that, one app
+//! at a time and only while no app is open: one that is can go on with its own.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod drafts;
 mod news;
 mod speed;
 
@@ -28,7 +33,7 @@ use embassy_futures::{
 };
 use embassy_sync::{blocking_mutex::raw::RawMutex, signal::Signal, watch::Watch};
 use oxiflipper_storage::{
-    Error, Stamp, Storage, System,
+    Error, Place, Stamp, Storage, System,
     sd::{Card, Identity, Slot},
 };
 use oxiflipper_turns::{Rest, Turn, Turns};
@@ -46,6 +51,8 @@ pub trait Outside {
     /// The date that files get.
     fn date(&self) -> Stamp;
     async fn wait(&self, millis: u32);
+    /// Whether an app is open. It says so before the app writes anything, and until it can write no more.
+    fn has_open_app(&self) -> bool;
 }
 
 /// All that is known of the card. [`Seen`] is what most have to know of it.
@@ -108,8 +115,10 @@ pub struct Keeper<M: RawMutex, S, O> {
 
 struct Part<S> {
     storage: Storage<Card<S>>,
-    /// The file of a measurement that did not end, which is still on the card.
-    test_file: Option<&'static str>,
+    /// The file of a measurement that did not end is still on the card.
+    has_test_file: bool,
+    /// The next app whose drafts of before go.
+    apps: Option<Place>,
 }
 
 impl<S> Rest for Part<S> {
@@ -146,7 +155,7 @@ impl<M: RawMutex, S> Drop for Files<'_, M, S> {
 impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     pub fn new(slot: S, outside: O) -> Self {
         Self {
-            part: Turns::new(Part { storage: Storage::new(Card::new(slot)), test_file: None }),
+            part: Turns::new(Part { storage: Storage::new(Card::new(slot)), has_test_file: false, apps: None }),
             outside,
             state: Watch::new(),
             work: Signal::new(),
@@ -254,11 +263,11 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 
     /// Measures how fast files are written and read, in pieces of each of the [`SIZES`]. `each` gets one after the other.
-    /// It takes a name that nothing on the card has, and nothing of it stays, unless the card is pulled out meanwhile.
+    /// Nothing of it stays. When the card is pulled out meanwhile, it goes when it comes again.
     pub async fn measure(&self, each: &mut dyn FnMut(Speed)) -> Result<(), Error> {
         let files = &mut self.files_after_a_format().await;
-        let Part { storage, test_file } = &mut *files.part;
-        speed::measure(storage, test_file, &|| self.outside.now(), each).await
+        let Part { storage, has_test_file, .. } = &mut *files.part;
+        speed::measure(storage, has_test_file, &|| self.outside.now(), each).await
     }
 
     /// Notices the cards that go in and out, and looks after the one that is there. Nothing works without it.
@@ -334,10 +343,24 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
                 (State::Empty | State::Released, _) => _ = part.storage.unmount().await,
                 (State::Starting, _) | (State::Ready { .. }, None) => {
                     self.say(State::Starting);
-                    _ = self.mount(part).await;
+                    has_more = self.mount(part).await.is_ok();
                 }
-                (State::Ready { .. }, Some(_)) if let Some(name) = part.test_file.take() => {
-                    _ = part.storage.delete(name).await;
+                (State::Ready { .. }, Some(_)) if part.has_test_file => {
+                    part.has_test_file = false;
+                    _ = part.storage.delete(speed::NAME).await;
+                }
+                (State::Ready { .. }, Some(_))
+                    if let Some(place) = part.apps
+                        && !self.outside.has_open_app() =>
+                {
+                    part.storage.in_pieces(true);
+                    match drafts::clear_app(&mut part.storage, place).await {
+                        Ok(next) => part.apps = next,
+                        Err(Error::Unfinished) => {}
+                        Err(_) => part.apps = None,
+                    }
+                    (has_more, was_used) = (part.apps.is_some(), true);
+                    continue;
                 }
                 (State::Ready { .. }, Some(_)) if is_idle => {
                     part.storage.in_pieces(true);
@@ -359,7 +382,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 
     async fn mount(&self, part: &mut Part<S>) -> Result<System, Error> {
-        part.test_file = None;
+        (part.has_test_file, part.apps) = (false, None);
         let mut result = part.storage.mount().await;
         for _ in 1..TRIES {
             // Trying again finds no file system where there is none.
@@ -369,6 +392,11 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
             }
             self.outside.wait(PAUSE).await;
             result = part.storage.mount().await;
+        }
+        if result.is_ok() {
+            // A card that no longer takes a write is still good to read from.
+            _ = drafts::clear(&mut part.storage, "").await;
+            part.apps = Some(Place::START);
         }
         self.conclude(self.outcome(&mut part.storage, result));
         result

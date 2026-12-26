@@ -108,6 +108,9 @@ impl sd::Slot for Slot {
     async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
         wait_for_card(micros)
     }
+
+    /// There is no log here, and no room for one.
+    fn went_wrong(&mut self, _: sd::Cause) {}
 }
 
 fn wait_for_card(micros: u32) -> Result<(), Fault> {

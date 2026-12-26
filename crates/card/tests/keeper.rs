@@ -31,6 +31,7 @@ const STEP: u32 = 50;
 #[derive(Clone)]
 struct World {
     now: Rc<Cell<u32>>,
+    has_open_app: Rc<Cell<bool>>,
     card: Rc<RefCell<Fake>>,
 }
 
@@ -50,6 +51,10 @@ impl Outside for World {
     async fn wait(&self, millis: u32) {
         let end = self.now.get() + millis * 1000;
         poll_fn(|_| if self.now.get() >= end { Poll::Ready(()) } else { Poll::Pending }).await;
+    }
+
+    fn has_open_app(&self) -> bool {
+        self.has_open_app.get()
     }
 }
 
@@ -93,7 +98,7 @@ impl Bench {
 
     fn blank(kind: Kind) -> Self {
         let card = Rc::new(RefCell::new(Fake::new(kind)));
-        let world = World { now: Rc::default(), card: card.clone() };
+        let world = World { now: Rc::default(), has_open_app: Rc::default(), card: card.clone() };
         let keeper: &'static Keep = Box::leak(Box::new(Keeper::new(Socket(card), world.clone())));
         Self { world, keeper, task: RefCell::new(Box::pin(async { keeper.run().await })) }
     }
@@ -435,8 +440,7 @@ fn a_call_that_is_dropped_leaves_a_card_that_works() {
 fn a_measurement_leaves_nothing_behind() {
     let bench = Bench::new();
     bench.pass(1000);
-    bench.run(async { bench.keeper.files().await.rename("tv.ir", "rwfiletest.bin").await }).unwrap();
-    let left = || bench.has("rwfiletest2.bin");
+    let left = || bench.has(".oxiflip-speed.part");
     let mut speeds = vec![];
     bench.run(bench.keeper.measure(&mut |speed| speeds.push(speed))).unwrap();
     let sizes: Vec<_> = speeds.iter().map(|speed| (speed.size, speed.is_write)).collect();
@@ -453,7 +457,59 @@ fn a_measurement_leaves_nothing_behind() {
     bench.run_for(100, bench.keeper.measure(&mut |_| {}));
     bench.run(bench.keeper.measure(&mut |_| {})).unwrap();
     bench.pass(500);
-    assert_eq!((left(), bench.has("rwfiletest3.bin")), (Err(Error::NotFound), Err(Error::NotFound)));
-    let own = bench.run(async { bench.keeper.files().await.stat("rwfiletest.bin").await }).unwrap();
-    assert_eq!(own.size, 3000);
+    assert_eq!(left(), Err(Error::NotFound));
+}
+
+#[test]
+fn what_was_not_whole_when_the_card_was_pulled_out_goes_and_nothing_else() {
+    const LEFT: [&str; 4] = [
+        ".oxiflip-0.part",
+        ".oxiflip-speed.part",
+        "apps_data/one/.oxiflip-copy 2.part",
+        "apps_data/two/.oxiflip-a.part",
+    ];
+    const STAY: [&str; 4] = ["film.part", ".oxiflip-note", "apps_data/one/copy.part", "nfc/.oxiflip-0.part"];
+    let bench = Bench::new();
+    bench.pass(1000);
+    let write = |paths: &[&str]| {
+        bench.run(async {
+            let mut files = bench.keeper.files().await;
+            for path in paths {
+                let mut save = files.save(path).await.unwrap();
+                save.write(&[1; 700]).await.unwrap();
+                save.finish().await.unwrap();
+            }
+        });
+    };
+    bench.run(async {
+        let mut files = bench.keeper.files().await;
+        for folder in ["nfc", "apps_data", "apps_data/one", "apps_data/two", "apps_data/three"] {
+            files.make_folder(folder).await.unwrap();
+        }
+    });
+    write(&STAY);
+    let come_again = |bytes: Option<usize>| {
+        bench.pull_out();
+        bench.pass(1000);
+        let now = bench.world.card.borrow().bytes;
+        bench.world.card.borrow_mut().faults.gone_after = bytes.map(|bytes| now + bytes);
+        bench.pass(1000);
+    };
+    // It is pulled out again before all of that is done.
+    for bytes in (0..200_000).step_by(4999) {
+        write(&LEFT);
+        come_again(Some(bytes));
+        come_again(None);
+        assert_eq!(LEFT.map(|path| bench.has(path)), [Err(Error::NotFound); 4], "{bytes}");
+        assert_eq!(STAY.map(|path| bench.has(path)), [Ok(()); 4], "{bytes}");
+    }
+    // An app that is open goes on with its own when the card is back.
+    write(&LEFT);
+    bench.world.has_open_app.set(true);
+    come_again(None);
+    assert_eq!(LEFT.map(|path| bench.has(path).is_ok()), [false, false, true, true]);
+    bench.world.has_open_app.set(false);
+    bench.has("tv.ir").unwrap();
+    bench.pass(1000);
+    assert_eq!(LEFT.map(|path| bench.has(path)), [Err(Error::NotFound); 4]);
 }

@@ -21,6 +21,7 @@
 
 mod blocks;
 mod cache;
+mod draft;
 mod entry;
 mod file;
 mod folder;
@@ -35,6 +36,7 @@ mod storage;
 mod table;
 
 pub use blocks::{BLOCK, Block, Blocks, Fault};
+pub use draft::{LONGEST_DRAFT, is_draft};
 pub use file::File;
 pub use format::{Blank, Format};
 pub use names::{LONGEST_NAME, Name};

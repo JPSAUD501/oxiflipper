@@ -5,6 +5,7 @@ use oxiflipper_storage::{Blocks, Error, File, Storage};
 use crate::{Failure, Path};
 
 const NAME: usize = 16;
+const _: () = assert!(oxiflipper_storage::is_draft(".oxiflip-0.part"));
 
 /// A file that is not whole yet. It is hidden in the root of the card until then, so whatever has its name stays as it
 /// is, and a cable that is pulled out leaves no half of a file under it.
@@ -15,6 +16,7 @@ pub(crate) struct Part {
     file: File,
 }
 
+/// It [is a draft](oxiflipper_storage::is_draft), so one that is left goes when the card comes again.
 fn name(number: u8, into: &mut [u8; NAME]) -> &str {
     *into = *b"/.oxiflip-0.part";
     into[10] = b"0123456789abcdef"[usize::from(number & 15)];

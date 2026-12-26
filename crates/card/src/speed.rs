@@ -3,10 +3,11 @@
 //! How fast a card is, measured as upstream does, so that the numbers can be compared: a file of 16 KB, written and then
 //! read in pieces of one size.
 
-use oxiflipper_storage::{Blocks, Error, Storage};
+use oxiflipper_storage::{Blocks, Error, Storage, is_draft};
 
-/// The first is the one of upstream. What has it may be the person's, and stays: then the next one is taken.
-const NAMES: [&str; 4] = ["rwfiletest.bin", "rwfiletest2.bin", "rwfiletest3.bin", "rwfiletest4.bin"];
+/// Not the name that upstream has, because a file with that one may be the person's.
+pub const NAME: &str = ".oxiflip-speed.part";
+const _: () = assert!(is_draft(NAME));
 const LENGTH: u32 = 16 * 1024;
 
 /// The sizes of the pieces, in bytes.
@@ -22,17 +23,10 @@ pub struct Speed {
 
 pub async fn measure<B: Blocks>(
     storage: &mut Storage<B>,
-    left: &mut Option<&'static str>,
+    is_left: &mut bool,
     now: &dyn Fn() -> u32,
     each: &mut dyn FnMut(Speed),
 ) -> Result<(), Error> {
-    if let Some(name) = *left {
-        match storage.delete(name).await {
-            Ok(()) | Err(Error::NotFound) => *left = None,
-            Err(error) => return Err(error),
-        }
-    }
-    let name = free_name(storage).await?;
     let mut piece = [0; SIZES[SIZES.len() - 1]];
     for size in SIZES {
         let mut tell = |is_write, micros: u32| {
@@ -40,8 +34,8 @@ pub async fn measure<B: Blocks>(
             each(Speed { size, is_write, bytes_per_second: bytes_per_second.try_into().unwrap_or(u32::MAX) });
         };
         let start = now();
-        *left = Some(name);
-        let mut save = storage.save(name).await?;
+        *is_left = true;
+        let mut save = storage.save(NAME).await?;
         for at in (0..LENGTH).step_by(size) {
             piece[..size].fill(at as u8);
             save.write(&piece[..size]).await?;
@@ -50,24 +44,13 @@ pub async fn measure<B: Blocks>(
         tell(true, now().wrapping_sub(start));
 
         let start = now();
-        let mut file = storage.open(name).await?;
+        let mut file = storage.open(NAME).await?;
         for at in (0..LENGTH).step_by(size) {
             storage.read(&mut file, at.into(), &mut piece[..size]).await?;
         }
         tell(false, now().wrapping_sub(start));
     }
-    storage.delete(name).await?;
-    *left = None;
+    storage.delete(NAME).await?;
+    *is_left = false;
     Ok(())
-}
-
-async fn free_name<B: Blocks>(storage: &mut Storage<B>) -> Result<&'static str, Error> {
-    for name in NAMES {
-        match storage.stat(name).await {
-            Ok(_) => {}
-            Err(Error::NotFound) => return Ok(name),
-            Err(error) => return Err(error),
-        }
-    }
-    Err(Error::Exists)
 }

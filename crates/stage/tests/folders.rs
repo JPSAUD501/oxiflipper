@@ -132,7 +132,7 @@ fn a_full_card_loses_nothing_and_a_stop_leaves_no_draft() {
     slot.room = Some(LARGE / 2);
     let mut copying = Copying::new("shop", "copy").expect("short names");
     assert_eq!(finish(&mut slot, |files| copying.step(files)), Err(Trouble::Full));
-    assert!(slot.bytes("copy/copy.part").is_some_and(|bytes| !bytes.is_empty()));
+    assert!(slot.bytes(".oxiflip-copy.part").is_some_and(|bytes| !bytes.is_empty()));
     let mut again = (slot.clone(), copying.clone());
     copying.stop(&mut slot).expect("a card");
     assert!(all(&mut slot, "copy").keys().all(|path| !path.ends_with(".txt") && !path.ends_with(".part")));
