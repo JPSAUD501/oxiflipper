@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_BEHIND_RESIDENT");
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_NO_STORE");
     let folder = env::var("OUT_DIR")?;
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
@@ -29,12 +30,19 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// On its own, a firmware starts where the chip does. That is what the emulator and a probe need.
+///
+/// A trial of a whole area with its jobs, which come from the SD card on a device, can be too large. One that keeps nothing
+/// may have the pages of what is kept too, which makes it one for the emulator only.
 fn memory() -> Result<String, Box<dyn Error>> {
     const FIRST: &str = "FLASH : ORIGIN = 0x08000000,";
     const BEHIND_RESIDENT: &str = "FLASH : ORIGIN = 0x08008000,";
+    const WITH_STORE: &str = "0x08000000, LENGTH = 784K";
+    const WITHOUT_STORE: &str = "0x08000000, LENGTH = 860K";
+    const ENDS_BEFORE: &str = "LENGTH(FLASH) <= _theme_start";
+    const ENDS_WITH_IT: &str = "LENGTH(FLASH) <= _store_end";
     let memory = fs::read_to_string("memory.x")?;
-    if !memory.contains(FIRST) {
-        return Err("memory.x does not start the flash where the chip does".into());
+    if ![FIRST, WITH_STORE, ENDS_BEFORE].iter().all(|words| memory.contains(words)) {
+        return Err("memory.x has the flash in other places than build.rs".into());
     }
     // An update leaves these pages alone, and the next firmware looks for them in the same place.
     for (name, pages) in [("THEME", Page::THEME), ("STORE", Page::STORE)] {
@@ -44,8 +52,12 @@ fn memory() -> Result<String, Box<dyn Error>> {
             return Err(format!("memory.x and crates/rescue do not agree: there is no {border}").into());
         }
     }
-    let is_behind = env::var_os("OXIFLIPPER_BEHIND_RESIDENT").is_some();
-    Ok(if is_behind { memory.replace(FIRST, BEHIND_RESIDENT) } else { memory })
+    let is_given = |name| env::var_os(name).is_some();
+    Ok(match (is_given("OXIFLIPPER_BEHIND_RESIDENT"), is_given("OXIFLIPPER_NO_STORE")) {
+        (true, _) => memory.replace(FIRST, BEHIND_RESIDENT),
+        (false, true) => memory.replace(WITH_STORE, WITHOUT_STORE).replace(ENDS_BEFORE, ENDS_WITH_IT),
+        (false, false) => memory,
+    })
 }
 
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {

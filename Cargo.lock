@@ -2042,6 +2042,7 @@ dependencies = [
 name = "oxiflipper-area-nfc"
 version = "0.1.0"
 dependencies = [
+ "embassy-sync",
  "oxiflipper-app",
  "oxiflipper-desfire",
  "oxiflipper-design",
@@ -2635,6 +2636,9 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "heapless",
+ "oxiflipper-app",
+ "oxiflipper-area-home",
+ "oxiflipper-area-nfc",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-calls",
@@ -2660,6 +2664,7 @@ dependencies = [
  "oxiflipper-nfc",
  "oxiflipper-parts",
  "oxiflipper-ports",
+ "oxiflipper-protocol",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-rfid",
@@ -3407,6 +3412,7 @@ dependencies = [
 name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
  "embassy-futures",
  "oxiflipper-app",
  "oxiflipper-area-subghz",

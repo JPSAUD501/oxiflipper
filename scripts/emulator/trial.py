@@ -4,8 +4,10 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -31,7 +33,8 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`. `flash` is what the chip had before, from `off`, and `parts` are options of QEMU.
+    `given` are options of its `run`. `flash` is what the chip had before, from `off`, `card` is the
+    image of an SD card, which keeps what is written to it, and `parts` are options of QEMU.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
@@ -43,6 +46,7 @@ class Trial:
         *given: str,
         counts: bool = True,
         flash: bytes | None = None,
+        card: Path | None = None,
         parts: tuple[str, ...] = (),
     ):
         if why := complaint(emulator):
@@ -53,13 +57,17 @@ class Trial:
         self.emulator = emulator
         self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
+        self.device.mkdir(parents=True)
         if flash is not None:
-            self.device.mkdir(parents=True)
             (self.device / "flash.img").write_bytes(flash)
+        if card:
+            (self.device / "sd.img").symlink_to(card.absolute())
+        else:
+            given = "--no-sd", *given
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
         if counts:
             parts = "-icount", "shift=4,sleep=off", *parts
         if parts:
@@ -107,6 +115,25 @@ class Trial:
         at = ram.find(mark)
         end = at + len(mark)
         return (RAM + end, ram[end:]) if at >= 0 else None
+
+    def write(self, pieces: list[tuple[int, bytes]]) -> None:
+        """Puts these into the memory, one after the other, while the chip stands still."""
+        path = Path(self.scratch.name) / "gdb"
+        short = [(at + start, data[start : start + 256]) for at, data in pieces for start in range(0, len(data), 256)]
+        self.ask(f'gdbserver "unix:{path},server=on,wait=off"')
+        with socket.socket(socket.AF_UNIX) as debugger:
+            debugger.settimeout(PATIENCE)
+            debugger.connect(str(path))
+            for text in [f"M{at:x},{len(data):x}:{data.hex()}" for at, data in short] + ["D"]:
+                debugger.sendall(f"${text}#{sum(text.encode()) % 256:02x}".encode())
+                answer = b""
+                while not re.search(rb"\$.*#..", answer):
+                    answer += debugger.recv(4096)
+                if b"$OK#" not in answer:
+                    raise NoEmulator(f"the debugger of the emulator said {answer}")
+                debugger.sendall(b"+")
+        self.ask("gdbserver none")
+        self.ask("cont")
 
     def found(self, what: str) -> bool:
         """Whether a program with firmware/examples/trial/report.rs has said this already."""
