@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 /// The wave that the pulses switch on and off.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Carrier {
     /// In hertz.
     pub frequency: u32,

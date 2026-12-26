@@ -121,6 +121,11 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
         Some(seat)
     }
 
+    /// Whether the code that is there is that of the screen that is on.
+    fn is_awake(&self) -> bool {
+        self.code.is_some() && self.room.area.part() == self.part
+    }
+
     /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there
     /// may be no room for both.
     pub fn wake(&mut self, memory: &mut M) -> Result<(), Lack> {
@@ -258,8 +263,6 @@ pub trait Screens<R: Registry> {
     fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step;
     fn again(&mut self, with: &mut With<'_, '_, R>) -> Step;
     fn turn_back(&mut self, with: &mut With<'_, '_, R>) -> Step;
-    /// Whether the code that is there is that of the screen that is on.
-    fn is_awake(&self) -> bool;
     /// Where to begin it again when it makes room, or nothing when that would lose something.
     fn spot(&self) -> Option<Spot>;
     fn is_unsaved(&self) -> bool;
@@ -339,10 +342,6 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
 
     fn turn_back(&mut self, with: &mut With<'_, '_, R>) -> Step {
         self.does(with, |code, area, around| code.turn_back(area, around))
-    }
-
-    fn is_awake(&self) -> bool {
-        self.code.is_some() && self.room.area.part() == self.part
     }
 
     fn spot(&self) -> Option<Spot> {

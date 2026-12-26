@@ -29,7 +29,7 @@ use crate::{
 pub const OPEN: usize = 3;
 /// How many more can be under them, of which only a [`Spot`] is left, or which are on the card.
 const FOLDED: usize = 2;
-/// How many scenes of one area Back goes by to find one whose code comes. None of them leads that deep.
+/// How many scenes of one part Back goes by to come out of it. None of them leads that deep.
 const FURTHEST_BACK: usize = 16;
 const _: () = assert!(OPEN < Place::MOST, "the shell does not know whose each of them is");
 
@@ -378,10 +378,10 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     }
 
     /// To the last scene before the one whose code did not come that has other code. The part that led there knows the way,
-    /// so that one is loaded again. Where there is no such scene the area closes, but never with something that nobody saved:
+    /// so it is loaded again. Where there is no such scene the area closes, but never with something that nobody saved:
     /// that waits here for its code, and what `came` waits with it.
     fn turn_back(&mut self, came: Option<Came>, why: ProblemCode, device: &mut Device<'_>) -> Change {
-        let place = self.place();
+        let (place, missing) = (self.place(), self.top_part());
         let led = loop {
             let led = self.rooms.get_mut(place.at).and_then(|room| room.as_mut()?.1.wake_before(&mut self.memory));
             match led {
@@ -397,7 +397,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                         break;
                     }
                     let change = self.follow_here(step, device);
-                    if self.place() != place || self.top().is_awake() {
+                    if self.place() != place || self.top_part() != missing {
                         return change;
                     }
                 }

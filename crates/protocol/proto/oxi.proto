@@ -19,6 +19,7 @@
 //   100 `problem`      200 scripts          300 signals
 //       and `job`                           320 diagnostics
 //                                           340 home
+//                                           380 infrared
 syntax = "proto3";
 package oxi;
 
@@ -32,6 +33,7 @@ import "oxi_device.proto";
 import "oxi_files.proto";
 import "oxi_find.proto";
 import "oxi_home.proto";
+import "oxi_infrared.proto";
 import "oxi_login.proto";
 import "oxi_look.proto";
 import "oxi_options.proto";
@@ -204,6 +206,13 @@ message Request {
     CrashList crash_list = 366;
     CrashRead crash_read = 367;
     CrashDelete crash_delete = 368;
+    InfraredFacts infrared_facts = 380;
+    InfraredSend infrared_send = 381;
+    InfraredTry infrared_try = 382;
+    InfraredListen infrared_listen = 383;
+    InfraredSave infrared_save = 384;
+    InfraredEdit infrared_edit = 385;
+    InfraredLibraries infrared_libraries = 386;
   }
 }
 
@@ -522,6 +531,13 @@ message Job {
       UsbSetResult usb_set = 334;
       CardFollowResult card_follow = 335;
       AppStartResult app_start = 355;
+      InfraredSignals infrared_facts = 380;
+      InfraredSendResult infrared_send = 381;
+      InfraredTryResult infrared_try = 382;
+      InfraredSignals infrared_listen = 383;
+      InfraredSaveResult infrared_save = 384;
+      InfraredSignals infrared_edit = 385;
+      InfraredLibrariesResult infrared_libraries = 386;
     }
   }
 

@@ -689,7 +689,9 @@ impl Files {
             Told::Over(Ending::Failed(ProblemCode::NotFound)) if kind == Kind::Pick && !is_root => {
                 // The person begins in the nearest folder that is there.
                 let step = self.go_up(kind);
-                if let Why::Pick(pick) = &mut self.why {
+                if let Why::Pick(pick) = &mut self.why
+                    && pick.folder.as_str().len() > self.folder.as_str().len()
+                {
                     pick.folder = self.folder.clone();
                 }
                 step

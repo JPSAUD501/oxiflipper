@@ -1,0 +1,10 @@
+These files are the work of others, who recorded the remotes of many devices. They are free under the GNU General Public
+License, version 3, as the rest of this repository, and are here as they were found, letter by letter.
+
+They come from the infrared app of the Flipper Zero firmware, in the form that Momentum
+(https://github.com/Next-Flip/Momentum-Firmware) ships with its version 012, in applications/main/infrared/resources.
+Its list of changes says that a part of the signals is from IRDB, which people share.
+
+    Copyright Flipper Devices Inc. and the contributors to the Flipper Zero firmware
+    Copyright the contributors to Momentum, and to the projects that it is made of
+    Among those that they name for these files: amec0e, jaylikesbunda, minchogaydarov, xMasterX, zgracem

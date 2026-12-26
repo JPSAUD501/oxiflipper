@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_app::Tell;
+use oxiflipper_design::Line;
+use oxiflipper_files::{Line as Written, header};
+use oxiflipper_infrared::{KINDS, Message, SILENCE};
+use oxiflipper_ports::{Clock, Ear, Files, Heard as Came, Listening, Saving, Stop};
+use oxiflipper_signal::Pulse;
+use oxiflipper_storage::File;
+use oxiflipper_ui::{Choice, Ending};
+
+use super::{
+    DRAFT, FNV, Failure, OTHER, Ports, Result, digest, ending, go_out, library::Shelf, open_draft, path_of, recorded,
+};
+use crate::{
+    ASSETS, Found, HearAs, Hearing, Held, Reason,
+    button::Kind as Of,
+    held::{Lines, OnCard},
+    keys::{Heard, Learned},
+    light::Unlit,
+    screen::{LIBRARIES, Library},
+    work::{What, Work},
+};
+
+pub(super) const KIND: &str = "Kind: ";
+pub(super) const FOR: &str = "For: ";
+
+/// Does a work of the part that learns to its end, or until it is told to stop.
+pub async fn run_learning(
+    work: &Work,
+    ports: Ports<'_>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
+    let Ports { mut files, ear, out, pins, clock } = ports;
+    let result = match work {
+        Work::Name { kind, message } => stop.race(|| name_of(&mut files, *kind, message, tell)).await,
+        Work::Learn { hear_as, session, most, learned, path } => {
+            held.begin(*session);
+            let is_new = match learned {
+                Some(learned) => keep(&mut files, learned, path.as_str(), held, stop).await,
+                None => false,
+            };
+            stop.race(|| learn(ear, *hear_as, *most, is_new.then_some(clock), held, tell)).await
+        }
+        Work::Send { what: What::Learned(heard), how, from } => match out {
+            Some(out) => {
+                let unlit = Unlit { out, from: *from, pins, clock };
+                let is_toggled = held.toggle();
+                let send = async || {
+                    let signal = recorded(&mut files, *heard, held).await?;
+                    go_out(unlit, &signal, *how, is_toggled, stop, tell).await
+                };
+                stop.race(send).await
+            }
+            None => Ok(Err(Failure::Stopped)),
+        },
+        _ => return OTHER,
+    };
+    ending(result, tell).await
+}
+
+/// A library that is not there, or that has no index, says nothing.
+async fn name_of(files: &mut Files<'_>, kind: Of, message: &Message, tell: &Tell<'_, Found>) -> Result<()> {
+    let is_like = |library: &&Library| library.kind == kind && kind != Of::Any;
+    let others = LIBRARIES.iter().filter(|library| !is_like(library));
+    for library in LIBRARIES.iter().filter(is_like).chain(others) {
+        let path = Line::from_format(format_args!("{ASSETS}{}", library.file));
+        let Some(mut shelf) = Shelf::any(files, path.as_str(), None).await else { continue };
+        if let Some(group) = shelf.code(files, message).await {
+            tell.fact(Found::Name(Line::of(group.name()))).await;
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Puts what was learned so far on the card, and says whether that took any time. Without a card it is only in memory.
+async fn keep(files: &mut Files<'_>, learned: &Learned, path: &str, held: &mut Held, stop: &Stop) -> bool {
+    let digest = learned.all().fold(digest(FNV, path.as_bytes()), |all, (slot, heard)| {
+        let all = digest(all, learned.name(slot).as_str().as_bytes());
+        match heard {
+            Heard::Known(message) => {
+                let all = digest(all, message.protocol().name().as_bytes());
+                [message.address(), message.command()].iter().fold(all, |all, part| digest(all, &part.to_le_bytes()))
+            }
+            Heard::Recorded { at, .. } => digest(all, &[b'#', at]),
+        }
+    });
+    if held.on_card().is_there && held.on_card().digest == digest {
+        return false;
+    }
+    let mut there = OnCard { is_there: true, size: 0, digest, places: OnCard::NOTHING.places };
+    let written = stop.race(|| write_draft(files, learned, path, held, &mut there)).await;
+    if let Ok(Ok(saving)) = written {
+        there.size = saving.size();
+        if saving.finish().await.is_ok() {
+            held.is_on_card(there);
+        }
+    }
+    true
+}
+
+async fn write_draft<'f>(
+    files: &'f mut Files<'_>,
+    learned: &Learned,
+    path: &str,
+    held: &Held,
+    there: &mut OnCard,
+) -> Result<Saving<'f>> {
+    let mut old = from_draft(files, learned, held).await?;
+    let mut saving = files.save(path_of(DRAFT)?).await?;
+    saving.write_text(header(KINDS[0].name, 1)).await?;
+    saving
+        .write_text([Written::Comment(Line::from_format(format_args!("{KIND}{}", learned.kind().key())).as_str())])
+        .await?;
+    if !path.is_empty() {
+        saving.write_text([Written::Comment(Line::from_format(format_args!("{FOR}{path}")).as_str())]).await?;
+    }
+    for (slot, heard) in learned.all() {
+        let lines = add_one(&mut saving, learned.name(slot).as_str(), heard, held, &mut old).await?;
+        if let Heard::Recorded { at, .. } = heard {
+            there.places[usize::from(at)] = lines;
+        }
+    }
+    Ok(saving)
+}
+
+/// The file with those that are only on the card, when there are any.
+pub(super) async fn from_draft(files: &mut Files<'_>, learned: &Learned, held: &Held) -> Result<Option<File>> {
+    if learned.all().all(|(_, heard)| held.signal(heard).is_some()) {
+        return Ok(None);
+    }
+    open_draft(files, held).await.map(Some)
+}
+
+/// Writes one that was learned with this name, from memory or from the draft, and says where it is.
+pub(super) async fn add_one(
+    saving: &mut Saving<'_>,
+    name: &str,
+    heard: Heard,
+    held: &Held,
+    old: &mut Option<File>,
+) -> Result<Lines> {
+    match held.signal(heard) {
+        Some(signal) => {
+            let [comment, name, rest @ ..] = signal.lines(name);
+            saving.write_text([comment]).await?;
+            let start = saving.size() as u32;
+            saving.write_text([name]).await?;
+            let named = (saving.size() as u32 - start) as u8;
+            saving.write_text(rest).await?;
+            Ok(Lines { start, end: saving.size() as u32, name: named })
+        }
+        None => {
+            let (Heard::Recorded { at, .. }, Some(old)) = (heard, old) else { return Err(Reason::Gone.into()) };
+            let place = held
+                .on_card()
+                .places
+                .get(usize::from(at))
+                .copied()
+                .filter(|place| place.end > 0)
+                .ok_or(Reason::Gone)?;
+            saving.write_text([Written::Comment("")]).await?;
+            let start = saving.size() as u32;
+            saving.write_text([Written::Field("name", oxiflipper_files::Data::Text(name))]).await?;
+            let named = (saving.size() as u32 - start) as u8;
+            saving.copy(old, u64::from(place.start + u32::from(place.name))..place.end.into()).await?;
+            Ok(Lines { start, end: saving.size() as u32, name: named })
+        }
+    }
+}
+
+/// `clock` is there when something was heard a moment ago. A person holds a button for a while, and what is left of that
+/// began before anybody listened.
+async fn learn(
+    ear: &mut dyn Ear,
+    hear_as: HearAs,
+    most: Option<u8>,
+    clock: Option<&dyn Clock>,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<()> {
+    let mut all: [Option<Heard>; Learned::MOST] = [None; Learned::MOST];
+    let mut is_last = |found: &Found| {
+        let (Some(most), Found::Heard(heard)) = (most, found) else { return false };
+        let new = if all.contains(&Some(*heard)) { None } else { all.iter_mut().find(|one| one.is_none()) };
+        if let Some(new) = new {
+            *new = Some(*heard);
+        }
+        all.iter().flatten().count() >= usize::from(most)
+    };
+    let mut listening = Listening::new(ear, SILENCE);
+    let mut hearing = Hearing::new(hear_as);
+    let mut pulses = [Pulse::low(0); 32];
+    let mut quiet_at = clock.map(|clock| (clock, clock.now() + u64::from(SILENCE / 1000)));
+    loop {
+        let came = listening.hear(&mut pulses).await;
+        if let (Some((clock, moment)), Came::Pulses(_)) = (quiet_at.take(), came)
+            && clock.now() < moment
+        {
+            hearing.skip();
+        }
+        match came {
+            Came::Pulses(count) => {
+                for pulse in pulses.iter().take(count) {
+                    if let Some(found) = hearing.hear(*pulse, held) {
+                        let is_last = is_last(&found);
+                        tell.fact(found).await;
+                        if is_last {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+            Came::Silence => {
+                if let Some(found) = hearing.silence(held) {
+                    let is_last = is_last(&found);
+                    tell.fact(found).await;
+                    if is_last {
+                        return Ok(());
+                    }
+                }
+            }
+            Came::Lost => tell.fact(hearing.lost()).await,
+        }
+    }
+}
