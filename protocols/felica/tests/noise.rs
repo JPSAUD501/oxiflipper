@@ -462,6 +462,27 @@ fn what_is_refused_after_a_lost_login_is_not_known() {
     }
 }
 
+/// A file has two digits for the number of a block, and a card can have more.
+#[test]
+fn a_service_with_more_blocks_than_a_file_can_say_is_not_whole() {
+    for count in [255, 256] {
+        let start = "Filetype: Flipper NFC device\nVersion: 4\nDevice type: FeliCa\nUID: 01 01 02 03 04 05 06 07\n\
+            Data format version: 2\nManufacture id: 01 01 02 03 04 05 06 07\n\
+            Manufacture parameter: 01 20 00 00 00 00 00 00\nSystem found: 1\nSystem 00: 0003\nArea found: 0\n\
+            Service found: 1\nService 000: | Code 008B |\n";
+        let blocks = (0..count).map(|at| {
+            format!("Block {at:04X}: | Service code 008B | Block index {at:02X} | Data: {} |\n", hex(&[at as u8; 16]))
+        });
+        let file = [start.to_string(), format!("Public blocks read: {count}\n")].into_iter().chain(blocks);
+        let (mut theirs, mut card) = (Card::<[u8; 6000]>::new(), Card::<[u8; 6000]>::new());
+        load(file.collect::<String>().as_bytes(), Protocol::Felica, &mut Loading::new(&mut theirs))
+            .expect("it is right");
+        let reader = talk(Reader::new(Reading::new(&mut card)), &mut Chip::new(&mut theirs, 7), |_| Harm::None);
+        assert_eq!(reader.result(), Some(Ok(())));
+        assert_eq!((card.systems().flat_map(|system| system.blocks()).count(), card.is_whole()), (count, count == 255));
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 

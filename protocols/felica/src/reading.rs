@@ -163,7 +163,9 @@ impl<'a> Reading<'a> {
                 match (is_kept, data.and(number.checked_add(1))) {
                     (true, Some(number)) => Stage::Blocks { system, at, service, number },
                     (true, None) => {
-                        self.card.change(at, Record::Service(Service { code: service, is_read: true }));
+                        // Behind the last block that a file has a number for there can be more.
+                        let is_read = data.is_none();
+                        self.card.change(at, Record::Service(Service { code: service, is_read }));
                         self.service(system, at + LENGTH_OF_SERVICE)
                     }
                     // The other blocks do not fit either.
