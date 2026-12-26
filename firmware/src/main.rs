@@ -34,6 +34,8 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "no role is on the cable yet")]
+mod placed;
 #[expect(dead_code, reason = "nobody gives them their work yet")]
 mod platform;
 #[expect(dead_code, reason = "no job is started with them yet")]
