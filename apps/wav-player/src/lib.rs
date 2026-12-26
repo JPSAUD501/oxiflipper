@@ -368,6 +368,7 @@ impl App for WavPlayer {
         Scene { name: "a file that is packed", card: PACKED, steps: PLAY },
         Scene { name: "a file with nothing in it", card: EMPTY, steps: PLAY },
         Scene { name: "none yet", card: Card::In(&[]), steps: &[OK] },
+        Scene { name: "where they go", card: Card::In(&[]), steps: &[OK, Step::Press(Key::Down)] },
         Scene { name: "no card", card: Card::Out, steps: &[OK] },
         Scene { name: "the card is pulled out", card: SONGS, steps: &[OK, OK, Step::PullCard, Step::Wait(4_000)] },
     ];

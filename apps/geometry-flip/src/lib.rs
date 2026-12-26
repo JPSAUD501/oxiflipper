@@ -294,6 +294,7 @@ impl App for GeometryFlip {
         Scene { name: "as it opens", card: LEVELS, steps: &[] },
         Scene { name: "the levels on the card", card: LEVELS, steps: &[OK] },
         Scene { name: "none on the card", card: Card::In(&[]), steps: &[OK] },
+        Scene { name: "where they go", card: Card::In(&[]), steps: &[OK, DOWN] },
         Scene { name: "no card", card: Card::Out, steps: &[OK] },
         Scene { name: "a file with nothing to play", card: NOTES, steps: &[OK, OK] },
         Scene { name: "before the start", card: LEVELS, steps: &[OK, OK] },

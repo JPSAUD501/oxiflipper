@@ -47,6 +47,12 @@ impl Slot {
         }
     }
 
+    /// This folder as a person finds it on the card. `folder` is as an app names it, so "" is its own.
+    pub(crate) fn place(&self, folder: &str) -> String {
+        let whole = if folder.starts_with('/') { folder.to_owned() } else { format!("{}/{folder}", self.home) };
+        whole.trim_start_matches(TOP).trim_matches('/').to_owned()
+    }
+
     /// This is the slot of the app with this folder.
     pub(crate) fn give_to(&mut self, folder: &str) {
         self.home = format!("{TOP}/apps_data/{folder}");
