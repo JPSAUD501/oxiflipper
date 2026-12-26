@@ -28,7 +28,7 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 ## The updater
 
-It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It takes 137 KB, and Momentum's takes 118 KB. The resident part has a place of 144 KB for it. Behind it are 41 KB of work and a stack of 22 KB, of which the deepest way through the program takes 18, counted in what the compiler made. Momentum takes as much memory from its heap as the file is long before it starts one, and that its heap has 137 KB so early is **Assumed**.
+It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It takes 134 KB, and Momentum's takes 118 KB. The resident part has a place of 144 KB for it. Behind it are 41 KB of work and a stack of 22 KB, of which the deepest way through the program takes 18, counted in what the compiler made. Momentum takes as much memory from its heap as the file is long before it starts one, and that its heap has 134 KB so early is **Assumed**.
 
 **It shows what it does,** because the person has nothing else to look at for minutes. The picture says which step runs, how far the whole update is, and that the battery and the cable stay as they are. It costs 20 KB: 3 for the letters, 11 for what draws and the words in both languages, and the rest to count how far it is. [`oxiflipper-updating`](../../crates/updating/src/lib.rs) draws all of it with the pieces of `crates/design`, so `cargo screens` shows it too.
 

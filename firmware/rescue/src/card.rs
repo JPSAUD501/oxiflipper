@@ -58,7 +58,7 @@ fn set_pace(pace: Pace) {
     });
 }
 
-/// No faster than this, in kHz.
+/// In kHz. The card and the display each set their own before they use the wires.
 pub(crate) fn set_speed(kilohertz: u32) {
     let halvings = halvings(kilohertz);
     SPI2.cr1().modify(|w| w.set_spe(false));

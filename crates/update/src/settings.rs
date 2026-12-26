@@ -128,7 +128,7 @@ impl<F: Files> Sink<F> for Restore {
                 let once = ONCE_WITHOUT_A_DOT.iter().any(|now| now.strip_prefix('.') == Some(name));
                 let path = Path::of(&[SETTINGS, "/", if once { "." } else { "" }, name]).ok_or(Reason::Damaged)?;
                 // Momentum keeps no folder in there, so this is no copy of settings.
-                if name.contains('/') {
+                if name.bytes().any(|letter| letter == b'/') {
                     return Err(Reason::Damaged);
                 }
                 if self.writes {
