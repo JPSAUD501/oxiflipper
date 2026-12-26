@@ -127,7 +127,7 @@ fn path(path: &str) -> Result<Line, ProblemCode> {
 }
 
 /// A saved key by its path, or one that is nowhere by what it is.
-fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, ProblemCode> {
+pub(crate) fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, ProblemCode> {
     match at {
         // Whoever sends it or writes it somewhere has what they said.
         "" => said(kind, number, true).map(|key| Subject::New(New::Bare(key))),
@@ -175,23 +175,6 @@ impl Ibutton {
                 let screen = Screen::Using { seconds: request.seconds, is_all: true };
                 of(subject(request.path, request.kind, request.uid)?, screen)
             }
-            Request::TagCopy(request) => {
-                let over = match request.over {
-                    [] => None,
-                    over => Some(rom_of(over).ok_or(ProblemCode::Invalid)?),
-                };
-                let subject = subject(request.path, request.kind, request.uid)?;
-                let screen = match (request.part, subject.key()) {
-                    (TagCopyPart::Number, Some(Key::Cyfral(_) | Key::Metakom(_))) => {
-                        return Err(ProblemCode::Unsupported);
-                    }
-                    (TagCopyPart::Number, _) => Screen::Copying,
-                    // Nobody said what is in it.
-                    (TagCopyPart::Memory, Some(_)) => return Err(ProblemCode::Invalid),
-                    (TagCopyPart::Memory, None) => Screen::Filling { done: 0, total: 0, is: Filling::Going },
-                };
-                Self { copied: Copied::over(over), ..of(subject, screen) }
-            }
             Request::IbuttonKinds => Self::new(Began::Add, Screen::Types { selected: 0, is_asked: true }),
             Request::IbuttonSearch(request) => {
                 Self::new(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) })
@@ -229,21 +212,6 @@ impl Ibutton {
                 })
             }
             Some(Operation::TagUse) => JobFound::TagUse(TagUseResult { asked: self.served }),
-            Some(Operation::TagCopy) => {
-                let Copied { had, end, written, total, .. } = &self.copied;
-                let blank = if let Some(End::Copied(blank)) = end { blank_name(*blank) } else { "" };
-                let had = had.as_ref().map_or(&[][..], |rom| &rom.0);
-                let end = match end {
-                    None => TagCopyResultEnd::None,
-                    Some(End::Copied(_) | End::MemoryCopied) => TagCopyResultEnd::Copied,
-                    Some(End::Same) => TagCopyResultEnd::Same,
-                    Some(End::NoKey) => TagCopyResultEnd::NoCardThere,
-                    Some(End::Other) => TagCopyResultEnd::OtherCard,
-                    Some(End::OtherKind) => TagCopyResultEnd::OtherKind,
-                    Some(End::NoChange) => TagCopyResultEnd::NoChange,
-                };
-                JobFound::TagCopy(TagCopyResult { end, had, blank, written: *written, total: *total })
-            }
             Some(Operation::IbuttonKinds) => JobFound::IbuttonKinds(IbuttonKindsResult { kinds: &KINDS }),
             Some(Operation::IbuttonSearch) => {
                 let numbers = self.devices.roms[..self.devices.count].as_flattened();

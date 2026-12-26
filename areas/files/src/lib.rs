@@ -22,7 +22,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Info;
 use oxiflipper_trash::{Kept, Measured, join, split};
-use oxiflipper_ui::{
+use oxiflipper_ui::{Lead, ErrandKind, 
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, Kinds, Nature,
     NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
     options::Number,
@@ -1175,6 +1175,13 @@ impl Area for Files {
         ],
         guests: &[],
     };
+    const LEADS: &'static [(Lead, u8)] = &[
+        (Lead::Errand(ErrandKind::Pick), 0),
+        (Lead::Errand(ErrandKind::Delete), 0),
+        (Lead::Errand(ErrandKind::Name), 0),
+        (Lead::Errand(ErrandKind::Place), 0),
+        (Lead::Errand(ErrandKind::Details), 0),
+    ];
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;

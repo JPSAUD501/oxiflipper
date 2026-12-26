@@ -22,7 +22,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, Right};
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
-use oxiflipper_ui::{Words, Kinds, 
+use oxiflipper_ui::{Lead, ErrandKind, Words, Kinds, 
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Favorites, Nature,
     NoOptions, Returned, Route, Says, Shown, Sight, Spot, Step, Thing, To, Told, Window,
     words::{card, common},
@@ -572,6 +572,7 @@ impl Area for Mods {
         operations: &[Operation::AppGet, Operation::AppInstall, Operation::AppDelete],
         guests: questions::GUESTS,
     };
+    const LEADS: &'static [(Lead, u8)] = &[(Lead::Errand(ErrandKind::PickMod), 0)];
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
