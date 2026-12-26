@@ -430,8 +430,8 @@ fn place(path: &str) -> Result<Path<'_>, Error> {
 }
 
 /// All that a file says, and the file to read a recording on from. `bits` gets those of an unknown signal.
-async fn read(files: &mut Files<'_>, path: &str, bits: &mut BinRaw) -> Result<(Saved, File), Trouble> {
-    let mut file = files.open(place(path)?).await?;
+async fn read(files: &mut Files<'_>, path: Path<'_>, bits: &mut BinRaw) -> Result<(Saved, File), Trouble> {
+    let mut file = files.open(path).await?;
     let mut reader = SubReader::new(bits);
     let flow = files.read_text(&mut file, Place::START, |part| match reader.read(&part) {
         Ok(false) => ControlFlow::Continue(()),

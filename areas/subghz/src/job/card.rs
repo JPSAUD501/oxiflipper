@@ -8,7 +8,7 @@ use oxiflipper_design::{Line, free_name};
 use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
 use oxiflipper_ports::codes::{
     BinRaw, Cipher, Code, Codes, Edit, Extra, Maker, Name, Preset, Radio, Refused, Registers, Remote, Saved, Secret,
-    Settings, SettingsReader, Signal,
+    Settings, SettingsReader, Signal, lines,
 };
 use oxiflipper_ports::{Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
@@ -91,10 +91,10 @@ pub async fn write<'f>(
 ) -> Result<Saving<'f>, Error> {
     let mut saving = files.save(path).await?;
     let (mut code_lines, mut bit_lines);
-    // One writer for both.
-    let lines: &mut dyn Iterator<Item = Written<'_>> = match kept {
+    let all: &mut dyn Iterator<Item = Written<'_>> = match kept {
         Kept::Code(code) => {
-            code_lines = radio.lines().chain(code.lines());
+            // Three, as the log has them, so that there is one writer for both.
+            code_lines = [radio.lines(), code.lines(), lines(&[])].into_iter().flatten();
             &mut code_lines
         }
         Kept::Bits(bits) => {
@@ -102,7 +102,7 @@ pub async fn write<'f>(
             &mut bit_lines
         }
     };
-    saving.write_text(lines).await?;
+    saving.write_text(all).await?;
     Ok(saving)
 }
 
@@ -238,7 +238,7 @@ pub async fn open_file(
 ) -> Result<(), Trouble> {
     let mut bits = BinRaw::EMPTY;
     let when = files.stat(place(path)?).await?.modified;
-    let (saved, mut file) = read(files, path, &mut bits).await?;
+    let (saved, mut file) = read(files, place(path)?, &mut bits).await?;
     let kind = match saved.signal {
         Signal::Code(code) => code_kind(code, saved.mode, files, cipher, codes).await.1,
         Signal::BinRaw => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
@@ -288,7 +288,7 @@ pub async fn change<'f>(
     codes: &dyn Codes,
 ) -> Result<Saving<'f>, Trouble> {
     let mut bits = BinRaw::EMPTY;
-    let (saved, _) = read(files, path, &mut bits).await?;
+    let (saved, _) = read(files, place(path)?, &mut bits).await?;
     let code = match saved.signal {
         Signal::Code(code) if to.mode.is_some_and(|mode| !has_mode(code.protocol(), mode)) => {
             return Err(Trouble::Invalid);
@@ -351,7 +351,9 @@ async fn changed(
 
 pub async fn list(folder: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     each(SIGNALS.path(folder)?, files, async |_, name, is_folder| {
-        tell.fact(Found::File { name, is_folder }).await;
+        if let Some(name) = Line::whole(name) {
+            tell.fact(Found::File { name, is_folder }).await;
+        }
         ControlFlow::Continue(())
     })
     .await
@@ -366,11 +368,11 @@ pub async fn known(code: &Code, files: &mut Files<'_>, codes: &dyn Codes) -> Opt
         if is_folder {
             return ControlFlow::Continue(());
         }
-        let path = Line::from_format(format_args!("{}/{}", crate::FOLDER, name.as_str()));
-        if let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, path.as_str(), &mut bits).await
+        if let Ok(path) = SIGNALS.path(name)
+            && let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, path, &mut bits).await
             && is_same_remote(codes, &other, code)
         {
-            found = Some(Line::of(name_of(name.as_str())));
+            found = Some(Line::of(name_of(name)));
             return ControlFlow::Break(());
         }
         ControlFlow::Continue(())
@@ -384,7 +386,7 @@ pub async fn known(code: &Code, files: &mut Files<'_>, codes: &dyn Codes) -> Opt
 pub async fn each(
     folder: Path<'_>,
     files: &mut Files<'_>,
-    mut give: impl AsyncFnMut(&mut Files<'_>, Line, bool) -> ControlFlow<()>,
+    mut give: impl AsyncFnMut(&mut Files<'_>, &str, bool) -> ControlFlow<()>,
 ) -> Result<(), Trouble> {
     /// How many names wait to be given.
     const AT_ONCE: usize = 4;
@@ -408,8 +410,8 @@ pub async fn each(
             Err(Error::NotFound) if folder.rest().is_empty() => None,
             next => next?,
         };
-        for (name, is_folder) in names.into_iter().flatten() {
-            if give(files, name, is_folder).await.is_break() {
+        for (name, is_folder) in names.iter().flatten() {
+            if give(files, name.as_str(), *is_folder).await.is_break() {
                 return Ok(());
             }
         }

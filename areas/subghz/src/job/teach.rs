@@ -138,7 +138,7 @@ pub async fn others(
         each(SIGNALS.itself(), files, async |_, name, is_folder| {
             match (is_folder, left) {
                 (true, 0) => {
-                    folder = Some(name);
+                    folder = Line::whole(name);
                     return ControlFlow::Break(());
                 }
                 (true, _) => left -= 1,
@@ -166,12 +166,13 @@ async fn of_folder(
     let slash = if folder.is_empty() { "" } else { "/" };
     let mut bits = BinRaw::EMPTY;
     each(SIGNALS.path(folder)?, files, async |files, name, is_folder| {
-        let name = Line::from_format(format_args!("{folder}{slash}{}", name.as_str()));
+        let name = Line::from_format(format_args!("{folder}{slash}{name}"));
         let other = Line::from_format(format_args!("{FOLDER}/{}", name.as_str()));
         if is_folder || other.as_str() == path {
             return ControlFlow::Continue(());
         }
-        let Ok((saved, _)) = read(files, other.as_str(), &mut bits).await else { return ControlFlow::Continue(()) };
+        let Ok(other) = SIGNALS.path(name.as_str()) else { return ControlFlow::Continue(()) };
+        let Ok((saved, _)) = read(files, other, &mut bits).await else { return ControlFlow::Continue(()) };
         let Signal::Code(code) = saved.signal else { return ControlFlow::Continue(()) };
         // Only a file without a name has to be opened with the keys.
         let code = match code.maker().name {

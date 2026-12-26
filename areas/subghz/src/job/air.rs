@@ -728,7 +728,7 @@ pub async fn decode(
     let Some(path) = path_of(what) else { return Err(Trouble::Gone) };
     let when = files.stat(place(path)?).await?.modified;
     let mut bits = BinRaw::EMPTY;
-    let (saved, mut file) = read(files, path, &mut bits).await?;
+    let (saved, mut file) = read(files, place(path)?, &mut bits).await?;
     let Signal::Raw(from) = saved.signal else { return Err(Trouble::Gone) };
     let moment = Moment {
         frequency: saved.radio.frequency,
@@ -949,7 +949,7 @@ async fn prepare(
     }
     // The counter of a new one has to be on the card before it is sent.
     let path = path_of(&how.what).ok_or(Trouble::Gone)?;
-    let (saved, file) = read(files, path, bits).await?;
+    let (saved, file) = read(files, place(path)?, bits).await?;
     ready(how, &saved.radio, radio)?;
     let out = match saved.signal {
         Signal::BinRaw => Out::Bits,

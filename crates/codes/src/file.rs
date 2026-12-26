@@ -343,10 +343,10 @@ pub(crate) fn collect(part: &Part<'_>, value: Value<'_>, bytes: &mut [u8], count
 
 /// The lines of one piece of a file, of which some may not be there. All pieces have the same type, because whatever writes
 /// a file is there again for each one.
-pub(crate) type Lines<'a> = Flatten<IntoIter<Option<Line<'a>>, 8>>;
+pub type Lines<'a> = Flatten<IntoIter<Option<Line<'a>>, 8>>;
 
 /// The first ones of these. No piece has more than eight.
-pub(crate) fn lines<'a>(all: &[Option<Line<'a>>]) -> Lines<'a> {
+pub fn lines<'a>(all: &[Option<Line<'a>>]) -> Lines<'a> {
     let mut lines = [None; 8];
     lines.iter_mut().zip(all).for_each(|(place, line)| *place = *line);
     lines.into_iter().flatten()
@@ -354,7 +354,7 @@ pub(crate) fn lines<'a>(all: &[Option<Line<'a>>]) -> Lines<'a> {
 
 impl Radio {
     /// The start of a file with this code, to which [`Code::lines`] or [`BinRaw::lines`] add the rest.
-    pub fn lines(&self) -> impl Iterator<Item = Line<'_>> {
+    pub fn lines(&self) -> Lines<'_> {
         let [latitude, longitude] = self.position_lines();
         self.settings(KEY_FILE, [Some(latitude), Some(longitude)])
     }

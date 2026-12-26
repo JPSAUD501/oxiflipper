@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::iter;
+use core::num::NonZeroU32;
 
 use oxiflipper_app::Tell;
 use oxiflipper_gps::{Receiver, SPEEDS};
@@ -31,8 +32,8 @@ pub struct Watcher<'g> {
 
 impl<'g> Watcher<'g> {
     /// `known` is the speed that it had the last time.
-    pub fn new(gps: &'g mut dyn Gps, on: Serial, known: Option<u32>, now: u64) -> Self {
-        let speed = on.speed.or(known).unwrap_or(SPEEDS[0]);
+    pub fn new(gps: &'g mut dyn Gps, on: Serial, known: Option<NonZeroU32>, now: u64) -> Self {
+        let speed = on.speed.or(known.map(NonZeroU32::get)).unwrap_or(SPEEDS[0]);
         Self {
             gps: Receiving::new(gps, on.pins, speed),
             receiver: Receiver::new(),
@@ -49,8 +50,8 @@ impl<'g> Watcher<'g> {
     }
 
     /// The speed at which it is understood.
-    pub fn speed(&self, now: u64) -> Option<u32> {
-        self.is_heard(now).then_some(self.speed)
+    pub fn speed(&self, now: u64) -> Option<NonZeroU32> {
+        NonZeroU32::new(self.speed).filter(|_| self.is_heard(now))
     }
 
     fn is_heard(&self, now: u64) -> bool {

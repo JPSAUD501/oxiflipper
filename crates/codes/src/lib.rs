@@ -42,7 +42,7 @@ pub use code::{Code, Extra, Maker, Name, Pace};
 pub use codes::{Codes, Saying};
 pub use debounce::{Debounce, SILENCE};
 pub use fact::{Action, Alert, Channel, Device, Event, Fact, Model, PinKey, Serial, State, Switch, Switches};
-pub use file::{Edit, Position, Radio, Saved, Signal, SubReader};
+pub use file::{Edit, Lines, Position, Radio, Saved, Signal, SubReader, lines};
 pub use keys::{Cipher, Learning, MakerKey, SecretReader, Secrets};
 pub use last::{Feedback, Hidden, LastSettings, LastSettingsReader, Repeater};
 pub use owner::{Lock, Needs, Owner, Search, Secret};

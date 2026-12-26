@@ -7,7 +7,7 @@
 
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_ports::Files;
-use oxiflipper_ports::codes::{BinRaw, Codes, Name, Radio, Saved, Signal, Strength, SubReader};
+use oxiflipper_ports::codes::{BinRaw, Codes, Lines, Name, Radio, Saved, Signal, Strength, SubReader, lines};
 use oxiflipper_storage::{Error, File};
 
 use super::{Tell, Trouble, card, place, read};
@@ -36,16 +36,14 @@ struct Beside {
 }
 
 impl Beside {
-    fn lines(&self) -> impl Iterator<Item = Line<'_>> {
-        [
+    fn lines(&self) -> Lines<'_> {
+        lines(&[
             Some(Line::Field(STRENGTH, Data::Signed(self.strength.into()))),
             Some(Line::Field(TIMES, Data::Number(self.times.into()))),
             Some(Line::Field(WHEN, Data::Number(self.when))),
             Some(Line::Field(IS_UNKNOWN, Data::Switch(self.is_unknown))),
             self.saved_as.as_ref().map(|name| Line::Field(SAVED_AS, Data::Text(name.as_str()))),
-        ]
-        .into_iter()
-        .flatten()
+        ])
     }
 
     fn read(slot: &[u8]) -> Self {
@@ -131,22 +129,20 @@ pub async fn keep(files: &mut Files<'_>, held: &mut Held, at: u8, saved_as: Opti
         saved_as: saved_as.and_then(name).or(before.saved_as),
         is_unknown: matches!(kept, Kept::Bits(_)),
     };
-    let length = match &kept {
-        Kept::Code(code) => fill(&mut radio.lines().chain(code.lines()).chain(beside.lines()), &mut text),
+    let signal = match &kept {
+        Kept::Code(code) => code.lines(),
         Kept::Bits(_) => {
             card::write(files, place(UNKNOWN)?, &kept, &radio).await?.finish().await?;
-            fill(&mut radio.lines().chain(beside.lines()), &mut text)
+            lines(&[])
         }
     };
+    let all: &mut dyn Iterator<Item = Line<'_>> = &mut [radio.lines(), signal, beside.lines()].into_iter().flatten();
+    let length = Writer::new(all).fill(&mut text);
     match text.get_mut(length..) {
         Some([]) | None => text = [0; SLOT],
         Some(rest) => rest.fill(b'\n'),
     }
     Ok(files.write(&mut file, start(at), &text).await?)
-}
-
-fn fill<'l>(lines: &mut dyn Iterator<Item = Line<'l>>, text: &mut [u8; SLOT]) -> usize {
-    Writer::new(lines).fill(text)
 }
 
 /// There is nothing in this place any more.
@@ -209,7 +205,7 @@ pub async fn recall(
     }
     // Its bits come last, because each of the others is read into the same place.
     if let Some((at, beside)) = unknown
-        && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) = read(files, UNKNOWN, held.bits()).await
+        && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) = read(files, place(UNKNOWN)?, held.bits()).await
         && let Some(moment) = beside.moment(&radio, held)
     {
         held.restore(at, None, &moment, beside.times, beside.saved_as.is_some());

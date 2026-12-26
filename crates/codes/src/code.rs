@@ -7,7 +7,7 @@ use oxiflipper_files::{Data, Items, Line};
 use oxiflipper_signal::bits;
 
 use crate::Protocol;
-use crate::file::lines;
+use crate::file::{Lines, lines};
 
 /// One code of a remote, with all that its file keeps of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -123,7 +123,7 @@ impl Code {
     }
 
     /// Its lines in a file, from `Protocol` on, in the order in which upstream writes them.
-    pub fn lines(&self) -> impl Iterator<Item = Line<'_>> {
+    pub fn lines(&self) -> Lines<'_> {
         let [one, other] = self.extra.fields().map(|field| field.map(|(key, data)| Line::Field(key, data)));
         lines(&[
             Some(Line::Field("Protocol", Data::Text(self.protocol.name()))),
