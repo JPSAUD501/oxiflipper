@@ -569,7 +569,7 @@ mod tests {
         let (_, group) = typed.subcommand().expect("a group");
         let (_, action) = group.subcommand().expect("an action");
         let operation = |name| operations().iter().find(|known| known.name == name).expect("an operation");
-        let expected = json!({ "path": "/ext/tv.ir", "button": "Power", "times": 2 });
+        let expected = json!({ "path": "/ext/tv.ir", "button": "Power", "times": 2, "is_held": false });
         assert_eq!(arguments(operation("signal.send"), action), expected);
 
         let typed = command().get_matches_from(["oxi", "tag", "read", "--technology", "nfc"]);

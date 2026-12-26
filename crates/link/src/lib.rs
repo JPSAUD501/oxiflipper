@@ -20,7 +20,7 @@ use oxiflipper_protocol::{
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
         ActorWay, Effect, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult, HistoryReadResultEntry,
-        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, Reply, Request, SaidMessage,
+        JobFound, JobState, Operation, PairResult, Problem, ProblemCode, ProblemRetry, Reply, Request, SaidMessage,
     },
     pb::{CommandStatus, HeardMain, HeardMainContent, OXI, STORAGE_WRITE_REQUEST, SaidMainContent},
     read, system,
@@ -526,6 +526,33 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         self.say_unasked(start.session, SaidMainContent::AppDataExchangeRequest(DataExchangeRequest { data }))
     }
 
+    /// The app does something for the program that leads it, and goes on with it after its answer: it holds a button, or
+    /// is a card. It is a job of that program like any other, so it ends when the person stops the program, when the
+    /// device locks and, if it sends, with the connection. Without a longest time it goes on until something ends it.
+    ///
+    /// [`ProblemCode::Busy`] is that another one is not over yet, and [`ProblemCode::Stopped`] that nobody leads the app
+    /// any more.
+    pub fn begin_for_app(
+        &mut self,
+        start: Ticket,
+        operation: Operation,
+        longest_ms: Option<u32>,
+    ) -> Result<u32, ProblemCode> {
+        if !self.is_led(start) {
+            return Err(ProblemCode::Stopped);
+        }
+        let state = &mut self.state;
+        if state.jobs.running().is_some() {
+            return Err(ProblemCode::Busy);
+        }
+        let by = state.actor(start.session.index);
+        // What the program asked for is in the record already, in its own words.
+        let (job, lost) = state.jobs.start(operation, by, 0, longest_ms, state.now);
+        state.news.lose(lost);
+        state.job_changed(job);
+        Ok(job)
+    }
+
     fn is_led(&self, start: Ticket) -> bool {
         self.state.app.is_some_and(|hold| hold.since == start.serial)
     }
@@ -636,8 +663,8 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     /// paired. When the one that acts did not prove who it is, neither can any that is there or comes the same way.
     ///
     /// False when there was nothing to stop, and then Back is a key like any other. So it is for an old program that never
-    /// said what it is: an app that it leads has Back on its own screen, and [`Link::key`] says what Back does while it
-    /// has the display.
+    /// said what it is, unless it has a job: an app that it leads has Back on its own screen, and [`Link::key`] says what
+    /// Back does while it has the display.
     pub fn stop(&mut self) -> bool {
         let Some((by, true)) = self.state.acting() else { return false };
         self.state.stop(&by);
@@ -1227,7 +1254,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             }
             let entry = self.write_down(index, &meaning);
             let by = self.actor(index);
-            let (job, lost) = self.jobs.start(operation, by, entry, self.now);
+            let (job, lost) = self.jobs.start(operation, by, entry, operation.longest_ms(), self.now);
             self.news.lose(lost);
             self.job_changed(job);
             if let Some(started) = self.jobs.get(job) {

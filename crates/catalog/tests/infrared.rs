@@ -319,7 +319,8 @@ impl Port {
     /// The link takes what a program asks for.
     fn ask(&mut self, path: &str, button: &str) -> Result<u32, ProblemCode> {
         let number = self.world.jobs + 1;
-        let order = self.device.shell.ask(number, &Request::SignalSend(SignalSend { path, button, times: 2 }), None)?;
+        let send = SignalSend { path, button, times: 2, ..SignalSend::default() };
+        let order = self.device.shell.ask(number, &Request::SignalSend(send), None)?;
         assert_eq!(order.number, number);
         (self.world.jobs, self.world.going) = (number, Some(Going::new(order)));
         Ok(number)

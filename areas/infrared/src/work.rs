@@ -29,7 +29,8 @@ pub enum What {
         path: Line,
         place: Place,
     },
-    /// The first one with this name. Without a name it is the only one there.
+    /// The first one with this name, or "#12" for the twelfth one, when none is called that. Without a name it is the
+    /// only one there.
     Named {
         path: Line,
         name: Text<NAME>,
@@ -40,7 +41,7 @@ pub enum What {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum How {
-    /// For as long as the key is down, and at least once.
+    /// For as long as it is wanted, as while a key is down, and at least once.
     Held,
     Times(u32),
 }

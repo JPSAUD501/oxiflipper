@@ -2,6 +2,8 @@
 
 //! Each screen with made-up signals in it. The ones that send are not here, because only a key or a program begins them.
 
+use core::num::NonZeroU32;
+
 use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Text};
 use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -193,7 +195,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("", tape(Screen::Gate));
     give("after", done(tape(Screen::Gate)));
     give("", rolls(Screen::Buttons));
-    give("", file(Screen::Done(Asked::Send { times: 1 })));
+    give("", file(Screen::Done(Asked::Send { times: Some(NonZeroU32::MIN) })));
 
     let asked = |asked| file(Screen::Asked(asked));
     give("listen", asked(Asked::Listen));
