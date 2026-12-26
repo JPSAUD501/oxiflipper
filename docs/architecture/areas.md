@@ -121,7 +121,7 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 - **What came of an errand waits here,** in the one place that there is for an answer, until the code of whoever asked is back. `returned` gets it then, so an area never hears of anything while it has no code.
 - **What a key allowed stays in the shell,** with the time of the key. [What a person sees](../design/shell.md#what-opens) says how long it counts. When it does not count any more, a `Route::Use` becomes a `Route::File`, so an area that uses a kind of file at once also opens it.
 - **What does not come is a screen over whoever asked,** with the reason and "Try again". It is not `Returned::NotOpened`, which is for what can be known without the code: nobody opens this, or there is no room.
-- **A program hears `BUSY`** from `Shell::ask` and `Shell::open`, and nothing of its request is kept but the `Yes`. The link keeps it, looks at `Shell::waited` as often as at `order`, and asks for the same again once that is `There`. It has a second for that. With `Not` it answers with that reason.
+- **A program hears `BUSY`** from `Shell::ask` and `Shell::open`, and nothing of its request is kept but the `Yes`. The link keeps it, looks at `Shell::waited` as often as at `order`, and asks for the same again, with the same number, once that is `There`. It has a second for that. With `Not` it answers with that reason.
 - **An area that a job lent its works from** cannot go to the card, so what needs its room waits for `give_back`. What only an open area wants, such as listening, has no end, and nothing waits for that.
 
 ## What may stay

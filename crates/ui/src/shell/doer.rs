@@ -43,8 +43,8 @@ impl Awaited {
 
 /// What a program asked for and has to wait for.
 pub(super) struct AskedFor {
-    /// The person said yes to it already.
-    yes: Option<Yes>,
+    /// The person said yes to it already, and it has this number.
+    yes: Option<(u32, Yes)>,
     how: Waited,
 }
 
@@ -130,9 +130,7 @@ impl<A: App> Shell<A> {
         if !self.is_opening() {
             self.awaited = None;
         } else if !was_opening || self.awaited.is_none() {
-            let since = self.fingers.down_since(key);
-            let is_held = by == By::Person && since.is_some();
-            let since = since.filter(|_| is_held).unwrap_or(self.now);
+            let (is_held, since) = if by == By::Person { self.fingers.began(key) } else { (false, self.now) };
             let does = if was_opening { Does::default() } else { does };
             self.awaited = Some(Awaited { by, does, key, since, is_held });
         }
@@ -141,7 +139,7 @@ impl<A: App> Shell<A> {
     /// A finger is gone. What it held counts a little longer.
     pub(super) fn lets_go_of_what_opens(&mut self) {
         if let Some(awaited) = &mut self.awaited {
-            awaited.is_held &= self.fingers.down_since(awaited.key).is_some();
+            awaited.is_held &= self.fingers.began(awaited.key).0;
         }
     }
 
@@ -195,8 +193,8 @@ impl<A: App> Shell<A> {
 
     /// How it is with what a program asked for with [`Shell::ask`] or [`Shell::open`], when that was
     /// [`ProblemCode::Busy`] because its code comes from the card first. Whoever has the request keeps it meanwhile, and
-    /// asks for the same again once this is [`Waited::There`]. The yes that went with it is kept here. Nothing means that
-    /// it did not wait for that, and was refused.
+    /// asks for the same again once this is [`Waited::There`]. The yes that went with it is kept here, for a request with
+    /// the same number. Nothing means that it did not wait for that, and was refused.
     pub fn waited(&mut self) -> Option<Waited> {
         let how = self.asked_for.as_ref()?.how;
         if let Waited::Not(_) = how {
@@ -205,8 +203,8 @@ impl<A: App> Shell<A> {
         Some(how)
     }
 
-    /// A program asked for something that may begin now. `opened` is what came of it.
-    pub(super) fn waits_for_program(&mut self, code: ProblemCode, yes: Option<Yes>) {
+    /// What a program asked for did not begin, and why. It may be that its code is on its way.
+    pub(super) fn waits_for_program(&mut self, code: ProblemCode, yes: Option<(u32, Yes)>) {
         self.is_stale = true;
         self.asked_for = None;
         self.awaited = None;
@@ -219,12 +217,12 @@ impl<A: App> Shell<A> {
     }
 
     /// The yes for what a program asks for, also when it gave that the time before.
-    pub(super) fn yes_of(&mut self, yes: Option<Yes>) -> Option<Yes> {
-        yes.or_else(|| self.asked_for.as_mut().and_then(|asked| asked.yes.take()))
+    pub(super) fn yes_of(&mut self, number: u32, yes: Option<Yes>) -> Option<Yes> {
+        yes.or_else(|| self.asked_for.as_mut()?.yes.take_if(|(of, _)| *of == number).map(|(_, yes)| yes))
     }
 
     /// It could not even begin, so the yes is for the next time.
-    pub(super) fn keep_yes(&mut self, yes: Option<Yes>) {
+    pub(super) fn keep_yes(&mut self, yes: Option<(u32, Yes)>) {
         if let Some(asked) = &mut self.asked_for {
             asked.yes = yes;
         }
