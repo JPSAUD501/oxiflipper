@@ -13,6 +13,10 @@ path = "src/main.rs"
 test = false
 bench = false
 
+[features]
+# Shows the areas that are begun, whose works nobody does yet. It is for trials, and for how much all of them weigh.
+begun = ["oxiflipper-catalog/begun"]
+
 [dependencies]
 cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
 # The stack is painted, so that a crash can say how much of it was never used.
@@ -37,6 +41,7 @@ oxiflipper-cc1101 = { path = "../crates/cc1101" }
 oxiflipper-design.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
+oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-kept.workspace = true
@@ -52,6 +57,7 @@ oxiflipper-signal.workspace = true
 oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
+oxiflipper-trash.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-usb.workspace = true
@@ -69,7 +75,6 @@ oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-files.workspace = true
-oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-infrared = { path = "../protocols/infrared" }

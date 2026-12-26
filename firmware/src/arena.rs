@@ -50,16 +50,22 @@ impl Arena {
         Some(Block { arena: self, range })
     }
 
+    /// The same at the other end, for what is small beside the code of a part and stays while that comes and goes.
+    pub fn block_last(&self, layout: Layout) -> Option<Block<'_>> {
+        let range = self.shelf.borrow_mut().take_last(layout.size(), layout.align())?;
+        Some(Block { arena: self, range })
+    }
+
     /// In bytes, all together.
     pub fn free(&self) -> usize {
         self.shelf.borrow().free()
     }
 }
 
-impl<'a> Block<'a> {
-    #[allow(dead_code, reason = "an app needs no other block")]
-    pub fn arena(&self) -> &'a Arena {
-        self.arena
+impl Block<'_> {
+    /// Whether something with this layout can be here.
+    pub fn fits(&self, layout: Layout) -> bool {
+        self.range.len() >= layout.size() && self.range.start.is_multiple_of(layout.align())
     }
 
     pub fn start(&self) -> NonNull<u8> {

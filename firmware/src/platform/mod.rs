@@ -8,3 +8,4 @@ pub mod condition;
 pub mod ending;
 #[expect(dead_code, reason = "nobody lets their screens come yet")]
 pub mod notices;
+pub mod rooms;

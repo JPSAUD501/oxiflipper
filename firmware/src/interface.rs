@@ -8,7 +8,7 @@ use core::{
     pin::pin,
 };
 
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Key, Signal};
@@ -19,22 +19,21 @@ use oxiflipper_parts::{
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{
-    Ending, SdCard, Settings, Shell, Told,
+    Ending, Settings, Shell, Told,
     oxi::ProblemCode,
     settings::{Clock, Hours},
 };
 
 use crate::{
-    arena::Arena,
     calendar,
     display::{self, Display},
     feedback,
     keys::{self, Keys},
     light::{self, Wish},
-    platform::condition,
+    platform::{condition, rooms::Slot},
     power,
     restart::restart,
-    rooms::Rooms,
+    rooms::{Rooms, Shelves},
     shared::DisplayAndCard,
     trial::Trial,
     turns::Turns,
@@ -45,14 +44,16 @@ pub struct Wires {
     pub panel: Panel,
     pub bus: &'static Turns<DisplayAndCard>,
     pub keys: keys::Wires,
+    pub shelves: &'static Shelves,
+    pub slot: Slot,
 }
 
 #[embassy_executor::task]
 pub async fn run(wires: Wires) {
-    let Wires { display, panel, bus, keys } = wires;
+    let Wires { display, panel, bus, keys, shelves, mut slot } = wires;
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
-    let shell = shell();
+    let shell = shell(shelves);
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     // One that was for an alarm is not for the shell when it comes up either.
     let mut taken = None::<Key>;
@@ -78,18 +79,28 @@ pub async fn run(wires: Wires) {
             // A place in the line that nobody asks about any more would keep the card waiting.
             turn.set(bus.take());
         }
-        let mut next = pin!(Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into())));
+        let look = Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into()));
+        // Code that somebody waits for and a card that goes in or out do not wait for the next look.
+        let mut next = pin!(async {
+            match select(select(shelves.news(), slot.next()), look).await {
+                Either::First(news) => Some(news),
+                Either::Second(()) => None,
+            }
+        });
         // The bus can be the card's for a while. The keys go on then, and what is drawn after it is the newest picture.
-        while let Either3::First(mine) =
-            select3(only_if(shell.is_due(), turn.as_mut()), only_if(contacts.is_at_rest(), keys.close()), next.as_mut())
-                .await
-        {
+        let news = loop {
+            let keys = only_if(contacts.is_at_rest(), keys.close());
+            let mine = match select3(only_if(shell.is_due(), turn.as_mut()), keys, next.as_mut()).await {
+                Either3::First(mine) => mine,
+                Either3::Second(()) => break None,
+                Either3::Third(news) => break news,
+            };
             if let Some(picture) = shell.picture() {
                 defmt::unwrap!(display.show(mine, picture));
                 trial.shows(Instant::now());
             }
             turn.set(bus.take());
-        }
+        };
         now = Instant::now();
         trial.goes_on(now);
 
@@ -114,6 +125,11 @@ pub async fn run(wires: Wires) {
             Some((key, true)) => shell.down(key, millis(now)),
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
+        }
+        match news {
+            Some(Either::First(how)) => shell.arrived(how),
+            Some(Either::Second(card)) => shell.sd_card(card),
+            None => {}
         }
         // Nobody here does the works of the areas yet, and a screen that waits for one has to hear that.
         if let Some(order) = shell.order(|_| Some(0)) {
@@ -142,7 +158,7 @@ pub async fn run(wires: Wires) {
 
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
-fn shell() -> &'static mut Shell<System<Rooms>> {
+fn shell(shelves: &'static Shelves) -> &'static mut Shell<System<Rooms>> {
     let kept = calendar::system();
     let hours = if kept.has_twelve_hours() { Hours::H12 } else { Hours::H24 };
     let settings = Settings {
@@ -152,11 +168,8 @@ fn shell() -> &'static mut Shell<System<Rooms>> {
         ..Settings::default()
     };
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
-    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let shell = Shell::new_in(place, || System::new(Rooms(arena)), settings);
+    let shell = Shell::new_in(place, || System::new(Rooms(shelves)), settings);
     shell.has.turn_off = true;
-    // No area gets the card yet.
-    shell.sd_card(SdCard::Missing);
     shell
 }
 

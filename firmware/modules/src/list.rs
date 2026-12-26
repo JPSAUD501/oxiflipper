@@ -16,6 +16,11 @@ impl Listed {
         crate::LIST.iter().find(|part| part.area == area && part.number == number)
     }
 
+    /// The part that has this file.
+    pub fn by_file(file: &str) -> Option<&'static Self> {
+        crate::LIST.iter().find(|part| part.file == file)
+    }
+
     /// Whether the code of the area with this name is on the card. Whoever has an area as a type asks this while the
     /// firmware is compiled, so that nothing of its code gets into the flash.
     pub const fn has_area(area: &str) -> bool {

@@ -9,7 +9,6 @@ use cortex_m::peripheral::SCB;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
 
-#[allow(dead_code, reason = "the loader uses the rest of it")]
 mod arena;
 mod bench;
 #[expect(dead_code, reason = "no screen and no setting for it yet")]
@@ -33,6 +32,7 @@ mod interface;
 mod interrupts;
 mod keys;
 mod light;
+mod loader;
 mod log;
 mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
@@ -61,6 +61,13 @@ mod turns;
 mod usb;
 mod watch;
 
+/// What was made with this firmware by `cargo modules` or `cargo bundle`. It knows no part without them.
+mod made {
+    #![allow(dead_code, reason = "only an example has the files themselves")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
+use arena::Arena;
 use board::Board;
 use cage::Seat;
 use header::{modules, serial::Which};
@@ -68,6 +75,7 @@ use oxiflipper_header::Line;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_services::{glow::Comfort, kept::LogPort, log::Level};
 use ports::store::{self, Store};
+use rooms::Shelves;
 use shared::Shared;
 
 /// Every task runs in the interrupt of a peripheral that the Flipper does not have. What is below it, where `main` ends
@@ -154,7 +162,10 @@ async fn begin(parts: Parts) {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
     tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
-    let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };
+    let shelves = shelves();
+    tasks.spawn(defmt::unwrap!(platform::rooms::run(shelves, keeper)));
+    let slot = platform::rooms::Slot::new(keeper);
+    let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys, shelves, slot };
     tasks.spawn(defmt::unwrap!(interface::run(wires)));
 }
 
@@ -168,6 +179,13 @@ fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Kee
 #[inline(never)]
 fn the_store(shared: &'static Shared) -> &'static Store {
     defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)))
+}
+
+/// As with the card.
+#[inline(never)]
+fn shelves() -> &'static Shelves {
+    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    defmt::unwrap!(cortex_m::singleton!(: Shelves = Shelves::new(arena, &made::MANIFEST)))
 }
 
 /// What the person chose in either firmware, as far as it is kept with the date.
