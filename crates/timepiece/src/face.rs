@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Align, Area, Canvas, Content, Drawing, LINE, Line, Message, NUMERAL_HEIGHT, Picture, Progress, ROW, View,
-    Weight, drawing, numerals_width, wrap,
+    Action, Align, Area, Canvas, Content, Drawing, Key, LINE, Line, Message, NUMERAL_HEIGHT, Picture, Progress, ROW,
+    View, Weight, drawing, numerals_width, wrap,
 };
 
 /// A time in large digits, with what the design system has around it: the title, how far it is, and what the keys do.
@@ -29,10 +29,6 @@ pub struct Face<'a> {
     pub right: Option<Action<'a>>,
 }
 
-const UP: Drawing = drawing!("..#.." ".###." "#####");
-const DOWN: Drawing = drawing!("#####" ".###." "..#..");
-const LEFT: Drawing = drawing!("..#" ".##" "###" ".##" "..#");
-const RIGHT: Drawing = drawing!("#.." "##." "###" "##." "#..");
 /// An arrow and the air beside it.
 const MARK: i32 = 5;
 /// How wide two large digits are.
@@ -138,9 +134,10 @@ impl Face<'_> {
         let x = (width - numerals_width(self.digits)) / 2;
         canvas.write_numerals(self.digits, x, top + marks);
         if let Some(end) = self.chosen.and_then(|pair| self.digits.get(..3 * pair + 2)) {
-            let x = x + numerals_width(end) - PAIR + (PAIR - UP.width()) / 2;
-            canvas.draw(&UP, x, top);
-            canvas.draw(&DOWN, x, top + marks + NUMERAL_HEIGHT + MARK - DOWN.height());
+            let [up, down] = [Key::Up, Key::Down].map(Key::mark);
+            let x = x + numerals_width(end) - PAIR + (PAIR - up.width()) / 2;
+            canvas.draw(up, x, top);
+            canvas.draw(down, x, top + marks + NUMERAL_HEIGHT + MARK - down.height());
         }
         let mut area = Area::new(1, top + digits + air, width - 2, height);
         let mut at = 0;
@@ -148,8 +145,9 @@ impl Face<'_> {
             if at == 0 && count > 0 && self.chosen.is_some() {
                 // Left and Right go to another two digits, and this is the name of these.
                 let half = Weight::Regular.width(text) / 2 + 5;
-                canvas.draw(&LEFT, width / 2 - half - LEFT.width(), area.y + 1);
-                canvas.draw(&RIGHT, width / 2 + half, area.y + 1);
+                let left = Key::Left.mark();
+                canvas.draw(left, width / 2 - half - left.width(), area.y + 1);
+                canvas.draw(Key::Right.mark(), width / 2 + half, area.y + 1);
             }
             if at < count {
                 let taken = canvas.write_lines(text, area, Align::Center, Weight::Regular);

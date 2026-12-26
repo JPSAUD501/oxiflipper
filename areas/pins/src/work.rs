@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Line, Text};
 pub use oxiflipper_ports::{
-    Bridge, Broken, Computer, Fault, Holder, Passed, Pin, Pull, SerialLine, Supply, Taken, Uart, Use,
+    Bridge, Broken, Computer, Fault, Holder, Passed, Pin, PinSet, Pull, SerialLine, Supply, Taken, Uart, Use,
 };
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::options::{Rgb, Value};
@@ -83,8 +83,8 @@ pub enum Does {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Drive {
     /// Sets of [`Pin::bit`].
-    pub high: u8,
-    pub low: u8,
+    pub high: PinSet,
+    pub low: PinSet,
     pub wave: Option<Wave>,
     pub reads: Option<Input>,
 }
@@ -228,6 +228,11 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
+/// The pin with this number, when nothing in the device uses it.
+pub(crate) fn free(number: u32) -> Option<Pin> {
+    Pin::numbered(number).filter(|pin| !pin.is_reserved())
+}
+
 const fn of(pin: Pin) -> Needs {
     match pin {
         Pin::A7 => Needs::PIN_A7,
@@ -238,6 +243,13 @@ const fn of(pin: Pin) -> Needs {
         Pin::C3 => Needs::PIN_C3,
         Pin::C1 => Needs::PIN_C1,
         Pin::C0 => Needs::PIN_C0,
+        // This area only gets those that are free: see [`free`].
+        Pin::A14 | Pin::A13 => Needs::NOTHING,
+        Pin::B6 => Needs::PIN_TX,
+        Pin::B7 => Needs::PIN_RX,
+        Pin::B14 => Needs::PIN_17,
+        Pin::B8 => Needs::SPEAKER,
+        Pin::B9 => Needs::INFRARED,
     }
 }
 
@@ -292,7 +304,7 @@ pub enum Found {
 pub struct Look {
     pub supply: Supply,
     /// From hole 1 to 18.
-    pub uses: [Use; 18],
+    pub uses: [Use; Pin::PLACES],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

@@ -94,8 +94,11 @@ impl<'a> Launch<'a> {
         Self { picture: Some(picture), ..self }
     }
 
-    fn drawing(&self) -> &Drawing<'a> {
-        self.picture.unwrap_or(self.icon.drawing())
+    fn drawing<'c>(&self, canvas: &Canvas<'c>) -> Drawing<'c>
+    where
+        'a: 'c,
+    {
+        self.picture.map_or_else(|| canvas.icon(self.icon), |picture| *picture)
     }
 }
 
@@ -250,7 +253,7 @@ impl Launcher<'_> {
             }
             // Half of the display is less than most names need, so the one that is selected has its name under all.
             let place = cell.center(LARGE, LARGE);
-            large(canvas, place.x, place.y - spot.lift(canvas), launch.drawing());
+            large(canvas, place.x, place.y - spot.lift(canvas), &launch.drawing(canvas));
             if is_selected {
                 canvas.select(cell);
                 let top = LINES * height;
@@ -273,14 +276,14 @@ impl Launcher<'_> {
             let cell = Area::new(x, middle.y, room, middle.height).center((room - 2).min(19), 19);
             self.at(at, &mut |launch| {
                 canvas.outline(cell);
-                centered(canvas, cell, launch.drawing());
+                centered(canvas, cell, &launch.drawing(canvas));
             });
         }
         self.at(selected as i32, &mut |launch| {
             name_under(canvas, Area { y: 0, height: middle.y - 1, ..area }, launch.name, true);
             canvas.outline(middle);
             canvas.outline(middle.inset(1, 1));
-            large(canvas, middle.x + (middle.width - LARGE) / 2, middle.y + 4 - lift(canvas), launch.drawing());
+            large(canvas, middle.x + (middle.width - LARGE) / 2, middle.y + 4 - lift(canvas), &launch.drawing(canvas));
             let y = middle.bottom() - LINE - 2;
             canvas.write(self.open, middle.x + middle.width / 2, y + 1, Align::Center, Weight::Regular);
         });
@@ -321,10 +324,10 @@ impl Launcher<'_> {
                 canvas.outline(cell);
                 if at == 0 {
                     let y = cell.y + (WIDE - LARGE) / 2 - lift(canvas);
-                    large(canvas, cell.x + (WIDE - LARGE) / 2, y, launch.drawing());
+                    large(canvas, cell.x + (WIDE - LARGE) / 2, y, &launch.drawing(canvas));
                     canvas.select(cell);
                 } else {
-                    centered(canvas, cell, launch.drawing());
+                    centered(canvas, cell, &launch.drawing(canvas));
                 }
             });
         }
@@ -426,14 +429,14 @@ impl Launcher<'_> {
                 let cover = Area { x, width, ..middle.inset(0, less / 2) };
                 self.at(at, &mut |launch| {
                     slanted(canvas, cover, x > middle.x);
-                    centered(canvas, cover, launch.drawing());
+                    centered(canvas, cover, &launch.drawing(canvas));
                 });
             }
             right += width;
         }
         self.at(selected as i32, &mut |launch| {
             let inside = (size - LARGE) / 2;
-            large(canvas, middle.x + inside, middle.y + inside - lift(canvas), launch.drawing());
+            large(canvas, middle.x + inside, middle.y + inside - lift(canvas), &launch.drawing(canvas));
             canvas.select(middle);
             let top = middle.bottom() + 1;
             name_under(canvas, Area { y: top, height: area.height - top, ..area }, launch.name, portrait);
@@ -466,10 +469,16 @@ fn first_of(selected: usize, count: usize, shown: i32) -> usize {
 
 /// In our words when all of them fit in so many lines, else in fewer of them, and else as any name.
 fn fitted<'a>([name, short]: [Label<'a>; 2], room: i32, lines: i32, weight: Weight) -> Label<'a> {
-    let is_whole = |label: &Label<'_>| {
-        let widest = label.text.split(' ').map(|word| weight.width(word)).max().unwrap_or(0);
-        widest <= room && label.lines(room, weight) <= lines
+    let has_wide_word = |text: &str| {
+        let mut width = -1;
+        text.chars().any(|letter| {
+            width = if letter == ' ' { -1 } else { width + weight.width_of(letter) + 1 };
+            width > room
+        })
     };
+    // Only a short one is worth a look at each of its words.
+    let is_whole =
+        |label: &Label<'_>| label.lines_up_to(lines + 1, room, weight) <= lines && !has_wide_word(label.text);
     [name, short]
         .into_iter()
         .find(is_whole)
@@ -532,7 +541,7 @@ impl Spot {
             canvas.fill(place, Ink::Clear);
         }
         let room = place.width - lead - 4;
-        let height = label.lines(room, self.weight).min(most(place)) * LINE;
+        let height = label.lines_up_to(most(place), room, self.weight) * LINE;
         let y = place.y + (place.height - height + 1) / 2;
         draw_lead(canvas, Area { x: place.x + 2, width: lead, ..place });
         canvas.write_lines(label, Area::new(place.x + lead + 2, y, room, height), Align::Left, self.weight);
@@ -546,14 +555,14 @@ impl Spot {
         let lift = self.lift(canvas);
         self.named(canvas, Icon::SIZE + 3, launch, &mut |canvas, place| {
             let place = place.center(Icon::SIZE, Icon::SIZE);
-            centered(canvas, Area { x: place.x - 1, y: place.y - lift, ..place }, launch.drawing());
+            centered(canvas, Area { x: place.x - 1, y: place.y - lift, ..place }, &launch.drawing(canvas));
         });
     }
 
     fn large_row(&self, canvas: &mut Canvas<'_>, launch: &Launch<'_>) {
         let lift = self.lift(canvas);
         self.named(canvas, LARGE + 6, launch, &mut |canvas, place| {
-            large(canvas, place.x + 1, place.y + (place.height - LARGE + 1) / 2 - lift, launch.drawing());
+            large(canvas, place.x + 1, place.y + (place.height - LARGE + 1) / 2 - lift, &launch.drawing(canvas));
         });
     }
 
@@ -566,9 +575,9 @@ impl Spot {
         if self.is_selected {
             canvas.fill(place, Ink::Clear);
         }
-        let height = label.lines(place.width - 4, self.weight).min(lines(place)) * LINE;
+        let height = label.lines_up_to(lines(place), place.width - 4, self.weight) * LINE;
         let y = place.y + (place.height - ABOVE - height + 1) / 2;
-        large(canvas, place.x + (place.width - LARGE) / 2, y + 1 - self.lift(canvas), launch.drawing());
+        large(canvas, place.x + (place.width - LARGE) / 2, y + 1 - self.lift(canvas), &launch.drawing(canvas));
         let words = Area::new(place.x + 2, y + ABOVE, place.width - 4, height);
         canvas.write_lines(label, words, Align::Center, self.weight);
         if self.is_selected {
@@ -587,7 +596,7 @@ fn lift(canvas: &Canvas<'_>) -> i32 {
 fn name_under(canvas: &mut Canvas<'_>, place: Area, name: Label<'_>, is_centered: bool) {
     let most = place.height / LINE;
     let label = fitted([name, name], place.width - 2, most, Weight::Bold);
-    let height = label.lines(place.width - 2, Weight::Bold).min(most) * LINE;
+    let height = label.lines_up_to(most, place.width - 2, Weight::Bold) * LINE;
     let y = if is_centered { place.y + (place.height - height) / 2 } else { place.y + (place.height - height) / 3 };
     canvas.write_lines(label, Area { y, height, ..place.inset(1, 0) }, Align::Center, Weight::Bold);
 }

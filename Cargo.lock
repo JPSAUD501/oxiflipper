@@ -2360,6 +2360,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+ "oxiflipper-protocol",
 ]
 
 [[package]]
@@ -2626,6 +2627,7 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "heapless",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
@@ -2643,8 +2645,10 @@ dependencies = [
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
+ "oxiflipper-kept",
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-nfc",
@@ -2657,11 +2661,13 @@ dependencies = [
  "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-slix",
+ "oxiflipper-speaker",
  "oxiflipper-st25r3916",
  "oxiflipper-st25tb",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-tetris",
+ "oxiflipper-theme",
  "oxiflipper-turns",
  "oxiflipper-type4",
  "oxiflipper-ui",
@@ -3604,9 +3610,14 @@ name = "oxiflipper-second-core"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-parts",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
 ]
 
 [[package]]
@@ -3728,6 +3739,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-speaker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-kit",
+ "oxiflipper-signal",
+ "proptest",
 ]
 
 [[package]]
@@ -3894,6 +3914,21 @@ dependencies = [
  "oxiflipper-player",
  "oxiflipper-stage",
  "oxiflipper-voice",
+]
+
+[[package]]
+name = "oxiflipper-theme"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
+ "oxiflipper-design",
+ "oxiflipper-kept",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
 ]
 
 [[package]]
@@ -4080,7 +4115,6 @@ dependencies = [
  "embassy-time",
  "embassy-usb",
  "oxiflipper-hid",
- "oxiflipper-turns",
  "oxiflipper-u2f",
 ]
 

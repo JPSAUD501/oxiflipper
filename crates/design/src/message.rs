@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    Drawing, Icon,
+    Animation, Drawing, Icon,
     action::{Action, ROW},
     brand::MARK,
     canvas::{Area, Canvas},
@@ -35,6 +35,9 @@ pub enum Picture<'a> {
     /// For the moments that are ours: the first start, an empty list, the end of a long job.
     Dolphin,
     Large(&'a Drawing<'a>),
+    /// The same for one that moves: what the person has to do with the device, or what it is doing now. It goes on for
+    /// as long as it is there.
+    Moving(Animation<'a>),
     /// The one number that all of it is about, with the words under it: a code to type somewhere else, the time that an
     /// alarm is for. Unlike the others it does not give way to the words, because it is what the person came for.
     Number(&'a str),
@@ -88,6 +91,7 @@ impl Picture<'_> {
             Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) => (2 * Icon::SIZE, 2 * Icon::SIZE),
             Self::Dolphin => (MARK.width(), MARK.height()),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
+            Self::Moving(animation) => (animation.width(), animation.height()),
             Self::Number(number) => (numerals_width(number), NUMERAL_HEIGHT),
             Self::Pins(_) => (0, 0),
         }
@@ -109,15 +113,16 @@ impl Picture<'_> {
             Self::Icon(Icon::Warning) => {
                 // It shakes its head.
                 let aside = [2, -2, 1].get((canvas.moment().age / STEP) as usize).copied().unwrap_or(0);
-                canvas.draw_large(Icon::Warning.drawing(), x + aside, y);
+                canvas.draw_large(&canvas.icon(Icon::Warning), x + aside, y);
             }
-            Self::Icon(icon) => canvas.draw_large(icon.drawing(), x, y),
+            Self::Icon(icon) => canvas.draw_large(&canvas.icon(*icon), x, y),
             Self::Dolphin => motion::draw_mark(canvas, x, y, canvas.moment().age),
             Self::Large(drawing) => canvas.draw(drawing, x, y),
+            Self::Moving(animation) => canvas.draw(&animation.at(canvas.moment().age), x, y),
             // They are over their words, and not beside them: see `Message::draw_under`.
             Self::Number(_) | Self::Pins(_) => {}
             Self::Emitting(icon) | Self::Receiving(icon) => {
-                canvas.draw_large(icon.drawing(), x, y);
+                canvas.draw_large(&canvas.icon(*icon), x, y);
                 let comes_in = matches!(self, Self::Receiving(_));
                 let step = (canvas.moment().age / (3 * STEP) % 3) as i32;
                 // The one beside the picture, both, and the one far from it. It is the other way round when they come
@@ -141,7 +146,8 @@ impl Picture<'_> {
 fn draw_check(canvas: &mut Canvas<'_>, x: i32, y: i32) {
     let step = (canvas.moment().age / STEP) as i32;
     let seen = [7, 13].get(step as usize).copied().unwrap_or(2 * Icon::SIZE);
-    canvas.part(Area::new(x, y, seen, 2 * Icon::SIZE)).draw_large(Icon::Check.drawing(), 0, 0);
+    let check = canvas.icon(Icon::Check);
+    canvas.part(Area::new(x, y, seen, 2 * Icon::SIZE)).draw_large(&check, 0, 0);
     if (2..5).contains(&step) {
         for (left, top, dx, dy) in BURST {
             for at in step - 2..step {
@@ -393,7 +399,7 @@ impl About<'_> {
         let most = (area.height / LINE - words - by).max(1);
         let thing = Label::from(self.thing);
         let weight = thing.weight(area.width, most);
-        let lines = thing.lines(area.width, weight).min(most);
+        let lines = thing.lines_up_to(most, area.width, weight);
         let left = area.height - (lines + words + by) * LINE;
         if portrait && left >= 2 * Icon::SIZE + 8 {
             let air = (left - 2 * Icon::SIZE - 4) / 2;

@@ -14,8 +14,11 @@ use crate::{
     options::{Last, Options, around as turned_around},
     tool::{Near, Tool, Went, change, guarded, is_back, is_move, message, turn},
     words,
-    work::{Does, Drive, Found, Input, Pin, Pull, Reading, Wave},
+    work::{Does, Drive, Found, Input, Pin, PinSet, Pull, Reading, Wave},
 };
+
+/// All that [`Pin::ALL`] has.
+const EVERY: PinSet = 0xff;
 
 const ALL_PINS: Both = Both("All pins", "Todos os pinos");
 const ALL: Both = Both("All", "Todos");
@@ -126,10 +129,10 @@ impl At {
         (Self::of(last), last)
     }
 
-    const fn bits(self) -> u8 {
+    const fn bits(self) -> PinSet {
         match self {
             Self::One(pin) => pin.bit(),
-            Self::All => u8::MAX,
+            Self::All => EVERY,
         }
     }
 

@@ -4,13 +4,10 @@
 //! person has to see and to answer. What to say to the second core, and when, is in `crates/second-core`. This carries it
 //! there and back.
 //!
-//! Nothing is in the air until somebody gives it a role. To change to a role with other pairings:
-//!
-//! ```text
-//! bluetooth.rest(&mut state).await;                // nobody hears the device, and no pairing changes any more
-//! bluetooth.load(pairings.devices).await;          // what changed before, and nobody kept, is gone now
-//! bluetooth.order(Order::Be(role, pairings.keys)).await;
-//! ```
+//! Nothing is in the air until it gets a role. Only the [`Giver`] can give one, and there is one of it, which
+//! `platform/roles.rs` has. Everybody else asks there.
+
+use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use embassy_futures::select::{Either, Either4, select, select4};
 use embassy_stm32::{Peri, peripherals::IPCC};
@@ -22,7 +19,7 @@ use embassy_sync::{
     watch::{Receiver, Watch},
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use oxiflipper_bluetooth::{Beacon, Pairings, RootKeys, serial};
+use oxiflipper_bluetooth::{Beacon, RootKeys, serial};
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_second_core::{
     Code, Device, Found, Host, Kind, News, Refusal, Role, Test, Unfit, Why, system::SystemEvent,
@@ -41,6 +38,8 @@ const LOOKERS: usize = 4;
 const MOST_DEVICES: usize = 32;
 /// How often to see if the second core still runs, as upstream does.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
+/// Longer than the second core has for a command, so an answer that is not there by then does not come.
+const LISTED_WITHIN: Duration = Duration::from_secs(6);
 /// What it says of the pairings comes another way than the rest, and may be a moment behind.
 const LAST_WORDS: Duration = Duration::from_millis(10);
 
@@ -92,24 +91,33 @@ impl defmt::Format for Fault {
     }
 }
 
+/// What whoever has the session may ask for.
 pub enum Order {
-    /// Ends the role that there is, and starts this one. The pairings stay the ones that are loaded.
-    Be(Role, RootKeys),
-    /// Ends the role.
-    Rest,
     /// Whether both devices show the same code.
     Answer(bool),
     /// Ends the link, also when the person gave up while a code was shown.
     Disconnect,
-    /// The level, and what `battery::state` says. It stays from one role to the next.
-    Battery(u8, u8),
-    /// It stays from one role to the next.
-    Beacon(Option<Beacon>),
     /// Only with a stack that has them, while the device is [`Role::Alone`].
     Test(Option<Test>),
-    /// Asks for [`Bluetooth::devices`].
+}
+
+enum Ask {
+    /// Ends the role that there is, and starts this one.
+    Be(Role, RootKeys),
+    /// Ends the role.
+    Rest,
+    Order(Order),
+    Battery(u8, u8),
+    Beacon(Option<Beacon>),
     List,
     Forget(Device),
+}
+
+/// The right to say what the device is to others. It is borrowed until each change is over, so one comes after the
+/// other.
+pub struct Giver {
+    bluetooth: &'static Bluetooth,
+    state: Looker<'static>,
 }
 
 pub type Devices = [Option<Device>; MOST_DEVICES];
@@ -117,7 +125,8 @@ pub type Devices = [Option<Device>; MOST_DEVICES];
 pub type Looker<'b> = Receiver<'b, Raw, State, LOOKERS>;
 
 pub struct Bluetooth {
-    orders: Channel<Raw, Order, 2>,
+    asked: Channel<Raw, Ask, 2>,
+    has_giver: AtomicBool,
     state: Watch<Raw, State, LOOKERS>,
     found: Mutex<Raw, Option<Found>>,
     from_phone: Pipe<Raw, ROOM>,
@@ -130,7 +139,8 @@ pub struct Bluetooth {
     /// The computer went to sleep, or woke up.
     pub sleeps: Signal<Raw, bool>,
     pairings_changed: Signal<Raw, ()>,
-    pub devices: Signal<Raw, Devices>,
+    devices: Signal<Raw, Devices>,
+    beacon_refused: Signal<Raw, ()>,
     /// What a test found.
     pub count: Signal<Raw, u32>,
     pub strength: Signal<Raw, i16>,
@@ -139,7 +149,8 @@ pub struct Bluetooth {
 impl Bluetooth {
     pub const fn new() -> Self {
         Self {
-            orders: Channel::new(),
+            asked: Channel::new(),
+            has_giver: AtomicBool::new(false),
             state: Watch::new_with(State::Starting),
             found: Mutex::new(None),
             from_phone: Pipe::new(),
@@ -150,24 +161,25 @@ impl Bluetooth {
             sleeps: Signal::new(),
             pairings_changed: Signal::new(),
             devices: Signal::new(),
+            beacon_refused: Signal::new(),
             count: Signal::new(),
             strength: Signal::new(),
         }
     }
 
     pub async fn order(&self, order: Order) {
-        self.orders.send(order).await;
+        self.asked.send(Ask::Order(order)).await;
     }
 
-    /// Ends the role, until nobody hears anything of the device. False when there is no Bluetooth.
-    ///
-    /// Only one place in the firmware gives the roles, and it does one change after another. When somebody else orders a
-    /// role before this is over, the device does not rest, and this goes on waiting.
-    pub async fn rest(&self, state: &mut Looker<'_>) -> bool {
-        // It is said once more after the order, because one from before it may still be on its way.
-        state.try_get();
-        self.order(Order::Rest).await;
-        matches!(state.changed_and(|state| matches!(state, State::Resting | State::Broken(_))).await, State::Resting)
+    /// Once. None after that, and when too many look at the state.
+    pub fn giver(&'static self) -> Option<Giver> {
+        let state = self.state()?;
+        (!self.has_giver.swap(true, Relaxed)).then_some(Giver { bluetooth: self, state })
+    }
+
+    /// How it is now.
+    pub fn now(&self) -> State {
+        self.state.try_get().unwrap_or(State::Starting)
     }
 
     /// None when too many look already.
@@ -180,24 +192,22 @@ impl Bluetooth {
         self.found.lock(|found| *found)
     }
 
-    /// Puts the pairings of a file where the next role finds them. Only while it rests.
-    pub async fn load(&self, devices: &[u8]) {
-        Known::take().await.load(devices);
-        self.pairings_changed.reset();
-    }
-
-    /// The pairings once they changed, for the file that was loaded last. All of the memory that they are in, because only
-    /// the second core knows which of it counts.
-    pub async fn changed(&self, devices: &mut [u8; Pairings::MOST_DEVICE_BYTES]) {
+    /// The sheet once the devices on it changed. The second core does not write to it while somebody has what this gives.
+    pub async fn changed(&self) -> Known {
         loop {
             self.pairings_changed.wait().await;
-            // It is not taken before the bytes are, because this can be dropped until then, and others can be loaded.
+            // It is not taken before the sheet is, because this can be dropped until then.
             self.pairings_changed.signal(());
-            let mut known = Known::take().await;
+            let known = Known::take().await;
             if self.pairings_changed.try_take().is_some() {
-                return known.read(devices);
+                return known;
             }
         }
+    }
+
+    /// The second core said no to the beacon that it was told last.
+    pub async fn beacon_refused(&self) {
+        self.beacon_refused.wait().await;
     }
 
     /// Bytes from the phone, as soon as there are some. What was not read when the session ends is gone.
@@ -227,13 +237,7 @@ impl Bluetooth {
     }
 
     fn device(&self) -> Option<Device> {
-        match self.state.try_get()? {
-            State::Connected(device)
-            | State::ShowsCode(device, _)
-            | State::ComparesCodes(device, _)
-            | State::Paired(device) => Some(device),
-            State::Starting | State::Resting | State::Alone(_) | State::Broken(_) => None,
-        }
+        self.now().device()
     }
 
     fn forget_the_session(&self) {
@@ -246,6 +250,75 @@ impl Bluetooth {
     }
 }
 
+impl State {
+    /// Who is there.
+    pub const fn device(&self) -> Option<Device> {
+        match self {
+            Self::Connected(device)
+            | Self::ShowsCode(device, _)
+            | Self::ComparesCodes(device, _)
+            | Self::Paired(device) => Some(*device),
+            Self::Starting | Self::Resting | Self::Alone(_) | Self::Broken(_) => None,
+        }
+    }
+}
+
+impl Giver {
+    async fn ask(&self, ask: Ask) {
+        self.bluetooth.asked.send(ask).await;
+    }
+
+    /// Ends the role, until nobody hears anything of the device. False when there is no Bluetooth.
+    pub async fn rest(&mut self) -> bool {
+        // It is said once more after the question, because one from before it may still be on its way.
+        self.state.try_get();
+        self.ask(Ask::Rest).await;
+        let is_over = |state: &State| matches!(state, State::Resting | State::Broken(_));
+        matches!(self.state.changed_and(is_over).await, State::Resting)
+    }
+
+    /// The sheet while it rests, and whether something on it changed since [`Bluetooth::changed`] gave it.
+    pub async fn sheet(&mut self) -> (Known, bool) {
+        let known = Known::take().await;
+        (known, self.bluetooth.pairings_changed.try_take().is_some())
+    }
+
+    /// Begins a role with the pairings that are on the sheet, after [`Giver::rest`]. The keys are what they come from.
+    pub async fn be(&mut self, role: Role, keys: RootKeys) {
+        self.ask(Ask::Be(role, keys)).await;
+        self.state.changed_and(|state| !matches!(state, State::Starting | State::Resting)).await;
+    }
+
+    /// The next [`State`].
+    pub async fn changed(&mut self) -> State {
+        self.state.changed().await
+    }
+
+    /// The level, and what `battery::state` says. It stays from one role to the next.
+    pub async fn battery(&mut self, level: u8, state: u8) {
+        self.ask(Ask::Battery(level, state)).await;
+    }
+
+    /// It stays from one role to the next.
+    pub async fn beacon(&mut self, beacon: Option<Beacon>) {
+        self.ask(Ask::Beacon(beacon)).await;
+        // What it said of the one before does not count any more.
+        self.bluetooth.beacon_refused.reset();
+    }
+
+    /// Who is on the sheet. None when the second core does not say.
+    pub async fn list(&mut self) -> Option<Devices> {
+        self.bluetooth.devices.reset();
+        self.ask(Ask::List).await;
+        with_timeout(LISTED_WITHIN, self.bluetooth.devices.wait()).await.ok()
+    }
+
+    /// Takes one from the sheet. [`Giver::list`] says if it did.
+    pub async fn forget(&mut self, device: Device) {
+        self.ask(Ask::Forget(device)).await;
+    }
+}
+
 #[embassy_executor::task]
 pub async fn run(
     mailbox: Peri<'static, IPCC>,
@@ -254,7 +327,9 @@ pub async fn run(
     bluetooth: &'static Bluetooth,
 ) {
     // What is in this memory after the power came is anything.
-    Known::take().await.load(&[]);
+    if let Some(sheet) = Known::take().await.sheet() {
+        sheet.fill(0);
+    }
     let mailbox = Mailbox::new(mailbox, core);
     let fault = Driver { mailbox, random, bluetooth, battery: None, beacon: None }.go_on().await;
     defmt::error!("there is no Bluetooth: {}", fault);
@@ -262,7 +337,7 @@ pub async fn run(
     // Nobody waits for an order that cannot be carried out.
     loop {
         bluetooth.say(State::Broken(fault));
-        bluetooth.orders.receive().await;
+        bluetooth.asked.receive().await;
     }
 }
 
@@ -324,13 +399,13 @@ impl Driver {
 
     async fn role(&mut self) -> (Role, RootKeys) {
         loop {
-            match self.bluetooth.orders.receive().await {
-                Order::Be(role, keys) => return (role, keys),
-                Order::Battery(level, state) => self.battery = Some((level, state)),
-                Order::Beacon(beacon) => self.beacon = beacon,
+            match self.bluetooth.asked.receive().await {
+                Ask::Be(role, keys) => return (role, keys),
+                Ask::Battery(level, state) => self.battery = Some((level, state)),
+                Ask::Beacon(beacon) => self.beacon = beacon,
                 // Said again, for who asks when it rests already.
-                Order::Rest => self.bluetooth.say(State::Resting),
-                Order::Answer(_) | Order::Disconnect | Order::Test(_) | Order::List | Order::Forget(_) => {}
+                Ask::Rest => self.bluetooth.say(State::Resting),
+                Ask::Order(_) | Ask::List | Ask::Forget(_) => {}
             }
         }
     }
@@ -378,7 +453,7 @@ impl Driver {
                     None => core::future::pending().await,
                 }
             };
-            let others = select4(bluetooth.orders.receive(), bluetooth.was_read.wait(), to_send, Timer::at(wake));
+            let others = select4(bluetooth.asked.receive(), bluetooth.was_read.wait(), to_send, Timer::at(wake));
             match select(self.mailbox.hear(), others).await {
                 Either::First(Heard::System(event)) => tell(bluetooth, event),
                 Either::First(Heard::Radio(packet)) => {
@@ -404,32 +479,32 @@ impl Driver {
                         }
                     }
                 }
-                Either::Second(Either4::First(order)) => match order {
-                    Order::Be(role, keys) => {
+                Either::Second(Either4::First(ask)) => match ask {
+                    Ask::Be(role, keys) => {
                         next = Some((role, keys));
                         host.stop(now());
                     }
-                    Order::Rest => {
+                    Ask::Rest => {
                         next = None;
                         host.stop(now());
                     }
-                    Order::Answer(is_the_same) => host.answer(is_the_same),
-                    Order::Disconnect => host.disconnect(),
-                    Order::Battery(level, state) => {
+                    Ask::Order(Order::Answer(is_the_same)) => host.answer(is_the_same),
+                    Ask::Order(Order::Disconnect) => host.disconnect(),
+                    Ask::Battery(level, state) => {
                         self.battery = Some((level, state));
                         host.battery(level, state);
                     }
-                    Order::Beacon(beacon) => {
+                    Ask::Beacon(beacon) => {
                         self.beacon = beacon;
                         host.beacon(beacon);
                     }
-                    Order::Test(test) => {
+                    Ask::Order(Order::Test(test)) => {
                         if host.test(test).is_err() {
                             defmt::warn!("this stack or this role has no tests");
                         }
                     }
-                    Order::List => host.list(),
-                    Order::Forget(device) => host.forget(device),
+                    Ask::List => host.list(),
+                    Ask::Forget(device) => host.forget(device),
                 },
                 Either::Second(Either4::Second(())) => {
                     if bluetooth.from_phone.is_empty() {
@@ -484,6 +559,7 @@ fn pass_on(bluetooth: &Bluetooth, news: News<'_>) {
         }
         News::Counted(count) => bluetooth.count.signal(count),
         News::Strength(dbm) => bluetooth.strength.signal(dbm),
+        News::BeaconRefused => bluetooth.beacon_refused.signal(()),
         News::CodeWanted | News::Broken(_) | News::Received(_) => {}
     }
 }
@@ -499,4 +575,4 @@ pub fn chip() -> u32 {
     unsafe { NUMBER.read_volatile() }
 }
 
-const _: () = assert!(Pairings::MOST_DEVICE_BYTES.is_multiple_of(4) && ROOM <= u16::MAX as usize);
+const _: () = assert!(ROOM <= u16::MAX as usize);

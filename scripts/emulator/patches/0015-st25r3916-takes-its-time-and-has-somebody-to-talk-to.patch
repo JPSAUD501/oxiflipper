@@ -1,0 +1,2969 @@
+ST25R3916: what it does takes its time, cards answer from a list, and a reader asks.
+
+The model gave each answer whole and at one moment, 40 us after the question, and as a card its readers knew no times
+either. SET_DEFAULT also cleared the operation control register, and nothing was ever wrong. Now it has what a driver needs
+to be proved: the crystal, the measurements, the timers for no response and for the deaf time after a frame, the FIFO as
+bytes that come and go with their water levels, overflow and underflow, collisions with their place, the choice of a card
+of type A bit by bit from the PT memory, FeliCa's polling in its slots, and the field that wakes a chip at rest. "cards" has
+questions and their answers, "asks" is a reader with a list, "talk" says what was said and when, and "misuse" what a
+firmware did that the data sheet forbids. A test drives it by properties of /machine/nfc, which
+docs/architecture/emulator.md lists. Nothing starts by itself.
+
+In transparent mode a reader of "asks" makes the edges of the interrupt pin for ISO15693, and the answer is heard from
+those of MOSI, at both of its rates. MOSI goes by the time of whichever timer's DMA writes it, and not only TIM2's.
+
+The cards and the readers that the model had stay, and answer when they did. The ones it has as readers still give a frame
+at once.
+
+The numbers are from ST's data sheet, DS12484 revision 8, and from the standards, and each has its place beside it.
+Assumed, and marked so there: the crystal takes 0.7 ms; the chip says 200 cycles late that a frame starts or is over; an
+answer takes 5 cycles through the chip, which is what fdel is there for; a question of type A is sent when the zero after
+it is; the interrupt pin is high for as long as a pause of the reader. A command that clears the FIFO leaves the
+interrupts, as section 4.4.3 has it, and not as 4.3.1.
+
+diff --git a/qemu/hw/arm/flipper/flipper.h b/qemu/hw/arm/flipper/flipper.h
+--- a/qemu/hw/arm/flipper/flipper.h
++++ b/qemu/hw/arm/flipper/flipper.h
+@@ -258,7 +258,7 @@
+ /* ---------------------------------------------------- ST25R3916 NFC */
+ #define TYPE_ST25R3916 "st25r3916"
+ OBJECT_DECLARE_SIMPLE_TYPE(St25r3916State, ST25R3916)
+-#define NFC_AIR_MAX 1024         /* bytes of a frame on the air (8192 bits) */
++#define NFC_AIR_MAX 2304         /* bytes of a frame on the air */
+ typedef struct NfcCard NfcCard;  /* a card in the field (nfc_card.c) */
+ struct St25r3916State {
+     SSIPeripheral parent_obj;
+@@ -269,8 +269,51 @@
+     bool read, space_b, prefix_b;
+     qemu_irq irq;
+     uint8_t fifo[512];
+-    uint16_t fifo_len, fifo_rd;  /* bytes in, bytes read out */
++    uint16_t fifo_len, fifo_rd;  /* bytes in it, and where the first one is */
+     uint8_t fifo_lb;             /* bits in an incomplete last byte */
++    bool fifo_unf, fifo_ovr;
++    struct WB55SpiState *port;   /* the bus that it is on: "misuse" */
++    GString *talk, *states, *misuse;
++    const char *state;           /* the last one in "states" */
++    int fault;
++    /* the crystal, started by the host or for a while by a field */
++    bool osc_ok, temporary;
++    QEMUTimer *osc_timer, *temporary_timer;
++    uint8_t act;                 /* a command that measures something, */
++    int act_result;              /* ... and what comes of it */
++    bool adjusts;                /* reg_s went on and off */
++    QEMUTimer *act_timer;
++    bool efd;                    /* the field detector's output */
++    bool hears;                  /* the next frame is for the FIFO */
++    bool no_crc;                 /* after REQA and WUPA nobody checks one */
++    int64_t mask_until;          /* the mask receive timer */
++    QEMUTimer *nrt_timer;
++    int64_t asked;               /* the end of the last question, 0: none */
++    uint8_t pta;                 /* the passive target's state (PTA_*) */
++    uint8_t tsn;                 /* the next of FeliCa's slot numbers */
++    uint8_t woke;                /* what is told when it has answered */
++    /* what is sent: from the registers, and how far it is */
++    int tx_bits, tx_more, tx_at; /* bits, bytes of a CRC, bits gone */
++    int64_t tx_start;
++    int tx_cycles;
++    bool tx_length, tx_broken;
++    uint8_t tx_plain[NFC_AIR_MAX];
++    /* what is heard: as it goes into the FIFO, and when, in cycles */
++    uint8_t in[NFC_AIR_MAX + 1];
++    int in_bits, in_at, in_first, in_step, in_end;
++    int in_col;                  /* the byte with a collision, -1: none */
++    uint8_t in_place;            /* ... and the register for it */
++    uint8_t in_wrong;            /* of the error interrupt register */
++    bool in_question;            /* a reader's, and not a card's */
++    int64_t in_start;
++    /* "cards" and "asks": St25Line */
++    GPtrArray *cards, *asks;
++    int cards_at, ask_at, ask_stage;
++    int64_t ask_start, ask_end;
++    QEMUTimer *ask_timer;
++    GArray *pauses;              /* int: a question on the plain wire */
++    int pause_at;
++    QEMUTimer *pause_timer;
+     uint8_t pt_mem[48];          /* passive-target memory (listen mode) */
+     unsigned pt_pos;
+     bool pt_read;
+diff --git a/qemu/hw/arm/flipper/flipper_zero.c b/qemu/hw/arm/flipper/flipper_zero.c
+--- a/qemu/hw/arm/flipper/flipper_zero.c
++++ b/qemu/hw/arm/flipper/flipper_zero.c
+@@ -2308,10 +2308,15 @@
+     if (port == 1) {
+         /* PB5 is the NFC chip's MOSI, and in the chip's transparent mode
+          * what modulates a card's answer: the firmware toggles it as a
+-         * plain output, by TIM2's update DMA (each at its update's time) */
++         * plain output, by a timer's update DMA (each at its update's
++         * time) */
++        WB55TimState *by = s->soc.tim1.now_override ? &s->soc.tim1 :
++                           s->soc.tim17.now_override ? &s->soc.tim17 :
++                                                       &s->soc.tim2;
++
+         st25r3916_mod(s->nfc, ((s->soc.gpio[1].moder >> 10) & 3) == 1 &&
+                               (s->soc.gpio[1].odr & (1u << 5)),
+-                      wb55_tim_now(&s->soc.tim2));
++                      wb55_tim_now(by));
+     }
+     if (port != 1 || (reg == 0x18 && !(data & (bit | bit << 16))) ||
+         (reg == 0x28 && !(data & bit))) {
+@@ -2815,6 +2820,7 @@
+     s->nfc->cpu_ns = flipper_nfc_cpu_ns;
+     s->nfc->v_sending = flipper_nfc_v_sending;
+     s->nfc->v_opaque = s;
++    s->nfc->port = &s->soc.spi[0];
+     soc_out(s, 'E', 4, qdev_get_gpio_in_named(dev, SSI_GPIO_CS, 0));
+     qdev_connect_gpio_out_named(dev, "irq", 0, soc_in(s, 'A', 2));
+     /* ... and what is wired to the header's pins (-device ...,bus=spi-header) */
+diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
+--- a/qemu/hw/arm/flipper/st25r3916.c
++++ b/qemu/hw/arm/flipper/st25r3916.c
+@@ -16,24 +16,24 @@
+  * says the FIFO already holds them (MIFARE Classic's encrypted parity).  The
+  * card in the field (nfc_card.c) answers with a bit stream of its own, which
+  * is checked and decoded back into the FIFO, raw when no_rx_par is set.
+- * Times follow 106 kbit/s (128/fc a bit), except that the answer starts
+- * 40 us after the end of transmission, well inside the firmware's frame
+- * waiting time (1172+500 fc for activation), so that the RX start interrupt
+- * never races the MCU timer that would declare a timeout.
++ * The chip takes the times of its data sheet for that, and "cards", a list of
++ * questions and their answers, is what a test puts in the field.  "talk" has
++ * what was said, and "misuse" what a firmware did that the data sheet forbids.
+  *
+  * The card: qom-set /machine/nfc card file:PATH (scripts/fe_nfc.py writes
+  * PATH from a Flipper .nfc file), "none" to take it away.
+  *
+- * Listening (the firmware emulates a card): a virtual reader can be put in
+- * front of the Flipper (qom-set /machine/nfc reader scan|ntag).  Its field
+- * raises I_eon; then, as the real chip does on its own from the passive-
+- * target memory the firmware loaded (UID, ATQA, SAK per cascade level),
+- * anticollision and select complete and I_wu_a fires.  After that every
+- * reader command arrives in the FIFO with I_rxs/I_rxe, and what the
+- * firmware TRANSMITs is the answer.  "ntag" reads a Type 2 tag (version,
+- * signature, every page, the NFC counter).  When done the field goes off
+- * (I_eof) and what the reader saw is written as a Flipper .nfc file to
+- * "tx-dir" (the launcher: devices/NAME/nfc-tx/); "tx" names the latest.
++ * Listening (the firmware emulates a card): the chip answers anticollision and
++ * select by itself from the passive-target memory, and gives the firmware the
++ * rest with I_rxs/I_rxe; what the firmware TRANSMITs is the answer.  "asks" is
++ * a reader that asks what a list says, bit by bit and in its own time.
++ *
++ * The machine also has readers of its own (qom-set /machine/nfc reader
++ * scan|ntag), which know no times: a frame is in the FIFO at once, and
++ * activation is an I_wu_a.  "ntag" reads a Type 2 tag (version, signature,
++ * every page, the NFC counter).  When done the field goes off (I_eof) and what
++ * the reader saw is written as a Flipper .nfc file to "tx-dir" (the launcher:
++ * devices/NAME/nfc-tx/); "tx" names the latest.
+  * An answer whose parity bits are not the chip's to make (MIFARE Classic's
+  * encrypted ones) the firmware sends in transparent mode: the modulator
+  * follows a pin of the MCU, MOSI, until the chip is selected again.  The
+@@ -58,6 +58,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ #include "qemu/osdep.h"
++#include "qemu/units.h"
+ #include "qemu/timer.h"
+ #include "qemu/main-loop.h"
+ #include "qemu/error-report.h"
+@@ -69,11 +70,13 @@
+ #include "flipper.h"
+ #include "wb55.h"
+ 
+-#define REG_IO_CONF1      0x00
+ #define REG_OP_CONTROL    0x02
+ #define REG_MODE          0x03
++#define REG_BIT_RATE      0x04
+ #define REG_ISO14443A     0x05
++#define REG_PASSIVE_TARGET 0x08
+ #define REG_AUX           0x0A
++#define REG_MRT           0x0F
+ #define REG_NRT1          0x10
+ #define REG_NRT2          0x11
+ #define REG_TIMER_EMV     0x12
+@@ -82,28 +85,35 @@
+ #define REG_FIFO_STATUS1  0x1E
+ #define REG_FIFO_STATUS2  0x1F
+ #define REG_COLLISION     0x20
++#define REG_PT_DISPLAY    0x21
+ #define REG_NUM_TX1       0x22
+ #define REG_NUM_TX2       0x23
+ #define REG_AD_RESULT     0x25
++#define REG_REGULATORS    0x2C
+ #define REG_AUX_DISPLAY   0x31
+ #define REG_IC_IDENTITY   0x3F
+ 
+ #define OP_EN     0x80
+ #define OP_RX_EN  0x40
+ #define OP_TX_EN  0x08
++#define OP_FD     0x03
+ #define A_NO_TX_PAR 0x80
+ #define A_NO_RX_PAR 0x40
++#define A_ANTCL     0x01
+ #define AUX_NO_CRC_RX 0x80
+ 
+ /* interrupt bits: register index, bit */
+ #define I_OSC  0, 0x80
++#define I_WL   0, 0x40
+ #define I_RXS  0, 0x20
+ #define I_RXE  0, 0x10
+ #define I_TXE  0, 0x08
++#define I_COL  0, 0x04
+ #define I_DCT  1, 0x80
+ #define I_NRE  1, 0x40
+ #define I_EON  1, 0x10
+ #define I_EOF  1, 0x08
++#define I_RXE_PTA 3, 0x10
+ #define I_WU_A 3, 0x01
+ #define I_WU_A_X 3, 0x02               /* ... from SLEEP, by a WUPA */
+ #define I_WU_F 3, 0x08                 /* a SENSF_REQ answered (FeliCa) */
+@@ -114,15 +124,16 @@
+ #define OM_ISO14443B     0x2
+ #define OM_FELICA        0x3
+ #define OM_SUBCARRIER    0xE            /* stream mode: ISO15693 by software */
+-#define I_CRC  2, 0x80
+-#define I_PAR  2, 0x40
+-
+ #define BIT_NS 9439                     /* 128 / 13.56 MHz */
+ #define FDT_NS (40 * SCALE_US)          /* end of TX to start of the answer */
+ 
+-enum { STAGE_IDLE, STAGE_TX, STAGE_RXS, STAGE_RXE, STAGE_NRT, STAGE_LINK };
++enum { STAGE_IDLE, STAGE_TX, STAGE_RXS, STAGE_RXE, STAGE_ITSELF, STAGE_LINK };
++/* the states of the passive target (table 69); 8 is for the ones with a star */
++enum { PTA_OFF, PTA_IDLE, PTA_READY, PTA_ACTIVE = 5, PTA_HALT = 9 };
+ #define LINK_ANSWER_MS 1000             /* host time for a card on the link */
+ 
++static bool st25_silent(St25r3916State *s);
++
+ static void st25_update_irq(St25r3916State *s)
+ {
+     bool pending = false;
+@@ -132,10 +143,10 @@
+     }
+     if (s->tm) {
+         /* transparent mode: the pin has the receiver's signal, not this */
+-        qemu_set_irq(s->irq, s->v_level);
++        qemu_set_irq(s->irq, s->v_level && !st25_silent(s));
+         return;
+     }
+-    qemu_set_irq(s->irq, pending);
++    qemu_set_irq(s->irq, pending && !st25_silent(s));
+ }
+ 
+ static void st25_raise(St25r3916State *s, int reg, uint8_t bits)
+@@ -263,6 +274,31 @@
+     return n;
+ }
+ 
++static void hex_put(GString *out, const uint8_t *b, int n)
++{
++    for (int i = 0; i < n; i++) {
++        g_string_append_printf(out, "%02X", b[i]);
++    }
++}
++
++static int hex_get(const char *p, uint8_t *b, int max)
++{
++    int n = 0;
++
++    while (n < max && g_ascii_isxdigit(p[0]) && g_ascii_isxdigit(p[1])) {
++        b[n++] = g_ascii_xdigit_value(p[0]) << 4 | g_ascii_xdigit_value(p[1]);
++        p += 2;
++    }
++    return n;
++}
++
++#define TALK_MAX (256 * KiB)
++
++typedef struct {
++    uint8_t *data, *par;                /* no parity: the odd one */
++    int bits;
++} St25Said;
++
+ /* ------------------------------------------------------------- a record */
+ 
+ #define REC_FLUSH_MS 50
+@@ -352,6 +388,52 @@
+     fputc('\n', s->rec);
+ }
+ 
++static void st25_say(GString *out, const uint8_t *d, int bits,
++                     const uint8_t *par)
++{
++    bool odd = true;
++
++    g_string_append_printf(out, "%d", bits);
++    if (!bits) {
++        return;
++    }
++    g_string_append_c(out, ' ');
++    hex_put(out, d, (bits + 7) / 8);
++    for (int i = 0; par && i < bits / 8; i++) {
++        odd &= bit_get(par, i) == !(ctpop8(d[i]) & 1);
++    }
++    if (!odd) {
++        g_string_append(out, " p");
++        hex_put(out, par, (bits / 8 + 7) / 8);
++    }
++}
++
++/* a line of "talk": when a question was over, who asked, the question, the
++ * answers and how many cycles after it they started */
++static void st25_talk(St25r3916State *s, const char *who, char tech,
++                      const uint8_t *q, int bits, const uint8_t *par,
++                      const St25Said *answers, int count, int64_t after,
++                      const char *more)
++{
++    if (s->talk->len >= TALK_MAX) {
++        return;
++    }
++    g_string_append_printf(s->talk, "%" PRId64 " %s %c ",
++                           qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), who, tech);
++    st25_say(s->talk, q, bits, par);
++    g_string_append(s->talk, " > ");
++    for (int i = 0; i < count; i++) {
++        g_string_append(s->talk, i ? " + " : "");
++        st25_say(s->talk, answers[i].data, answers[i].bits, answers[i].par);
++    }
++    if (count) {
++        g_string_append_printf(s->talk, " @%" PRId64, after);
++    } else {
++        g_string_append_c(s->talk, '-');
++    }
++    g_string_append_printf(s->talk, "%s\n", more);
++}
++
+ /* MODE.om of the firmware as a reader -> the record's letter */
+ static char st25_rec_tech(St25r3916State *s)
+ {
+@@ -417,11 +499,186 @@
+     return (s->rega[REG_MODE] & MODE_TARG) && (MODE_OM(s->rega[REG_MODE]) & 4);
+ }
+ 
+-/* ------------------------------------------------------------ the field */
++/*
++ * ---- the chip by itself
++ *
++ * What it does and when, from its data sheet: DS12484 revision 8, whose
++ * sections and tables are named here.  "Assumed" is what no page of it says.
++ */
++
++/* What stands in the registers when power comes, where it is not 0
++ * (section 4.5): space A, and space B from 0x40 on. */
++static const struct { uint8_t at, value; } st25_registers[] = {
++    { 0x03, 0x08 }, { 0x0C, 0x2C }, { 0x0D, 0xD8 }, { 0x0F, 0x08 },
++    { 0x15, 0x80 }, { 0x26, 0x80 }, { 0x27, 0x80 }, { 0x28, 0x70 },
++    { 0x29, 0x70 }, { 0x2A, 0x33 }, { 0x2B, 0x33 },
++    { 0x3F, 0x2A },                     /* ic_type 5 (ST25R3916), revision 2 */
++    { 0x4B, 0x0C }, { 0x4C, 0x93 }, { 0x55, 0x33 }, { 0x68, 0x10 },
++    { 0x69, 0x7C },
++};
++
++/* cycles of the field, 13.56 MHz */
++static int64_t fc_ns(int64_t cycles)
++{
++    return muldiv64(cycles, NANOSECONDS_PER_SECOND, 13560000);
++}
++
++static int64_t fc_of(int64_t ns)        /* ... the nearest */
++{
++    return ns < 0 ? -(int64_t)muldiv64(37 - ns, 13560000, NANOSECONDS_PER_SECOND)
++                  : (int64_t)muldiv64(37 + ns, 13560000, NANOSECONDS_PER_SECOND);
++}
++
++/* Assumed: 0.7 ms, as crystals of this kind take.  The data sheet only says
++ * that it is fast. */
++#define CRYSTAL_NS     (700 * SCALE_US)
++/* section 4.2.14, low power field detection: the host confirms the crystal
++ * that a field started within this time */
++#define TEMPORARY_NS   (10 * SCALE_MS)
++/* Assumed: how late the chip says that a frame starts or is over, which the
++ * way through its filters takes */
++#define NOTICE         200
++/* ISO14443-3: from the end of the last pause of a question that ends with a
++ * zero to the first moment for an answer, and to each next one.  (After a one
++ * it is 1236 from its own last pause, which is the same moment.) */
++#define FDT_A          1172
++#define FDT_A_NEXT     128
++/* Assumed: the way of an answer through the chip.  It is what fdel makes up
++ * for (table 32), and Momentum found 5 to be right on devices. */
++#define THROUGH        5
++/* JIS X 6319-4: from a question to the first slot for its answer, and the
++ * length of a slot */
++#define FDT_F          32768
++#define SLOT_F         16384
++/* ISO14443-3 and ISO15693-3: the least for a card of type B (TR0 and TR1),
++ * and what is usual for ISO15693 */
++#define FDT_B          2304
++#define FDT_V          4352
++
++#define FIFO_LOW       200              /* table 62, I_wl: fewer than these */
++#define FIFO_HIGH      300              /* ... and more than these */
++
++enum { FAULT_NONE, FAULT_ABSENT, FAULT_NO_CRYSTAL, FAULT_MUTE, FAULT_ENDLESS };
++static const char *const st25_faults[] = {
++    "none", "absent", "no-crystal", "mute", "endless", NULL
++};
++
++#define LINES_MAX (256 * KiB)           /* of "states" */
++
++static bool st25_silent(St25r3916State *s)
++{
++    return s->fault == FAULT_MUTE || s->fault == FAULT_ABSENT;
++}
++
++static void st25_stop_air(St25r3916State *s);
++static bool st25_answers_itself(St25r3916State *s);
++static void st25_answer_known(St25r3916State *s, int64_t now);
++static void st25_ask_got(St25r3916State *s, int64_t from, int64_t to,
++                         const uint8_t *d, int bits, const uint8_t *par,
++                         bool itself);
++static bool st25_asked(St25r3916State *s);
++static void st25_rd_answer(St25r3916State *s);
++static void st25_link_poll(St25r3916State *s);
++static void st25_link_resume(St25r3916State *s);
++static void st25_link_reader(St25r3916State *s, char *line);
++static void st25_link_rd_end(St25r3916State *s);
++
++static bool st25_target(St25r3916State *s)
++{
++    return s->rega[REG_MODE] & MODE_TARG;
++}
++
++/* the crystal is on, or starts */
++static bool st25_on(St25r3916State *s)
++{
++    return (s->rega[REG_OP_CONTROL] & OP_EN) || s->temporary;
++}
++
++/* the technology that MODE names, for either side; 0: none that is here */
++static char st25_tech(St25r3916State *s)
++{
++    if (st25_target(s)) {               /* table 24 */
++        switch (MODE_OM(s->rega[REG_MODE])) {
++        case 0x1: return 'a';
++        case 0x4: return 'f';
++        }
++        return 0;
++    }
++    switch (MODE_OM(s->rega[REG_MODE])) {
++    case OM_ISO14443A: return 'a';
++    case OM_ISO14443B: return 'b';
++    case OM_FELICA: return 'f';
++    case OM_SUBCARRIER: return 'v';
++    }
++    return 0;
++}
++
++/* a line of "states" for each time that the chip is in another one */
++static void st25_look(St25r3916State *s)
++{
++    const char *state =
++        s->tm ? "wires" :
++        s->osc_ok && st25_target(s) && (s->rega[REG_OP_CONTROL] & OP_RX_EN) ?
++            "card" :
++        s->field_on ? "field" :
++        s->osc_ok ? "ready" :
++        st25_on(s) ? "starts" :
++        s->rega[REG_OP_CONTROL] & OP_FD ? "waits" : "rest";
++
++    if (state != s->state && s->states->len < LINES_MAX) {
++        g_string_append_printf(s->states, "%" PRId64 " %s\n",
++                               qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), state);
++    }
++    s->state = state;
++}
++
++/* ------------------------------------------------------------- the FIFO */
++
++static void st25_fifo_clear(St25r3916State *s)
++{
++    s->fifo_len = s->fifo_rd = 0;
++    s->fifo_lb = 0;
++    s->fifo_unf = s->fifo_ovr = false;
++}
++
++static void st25_fifo_put(St25r3916State *s, uint8_t b)
++{
++    if (s->fifo_len == sizeof(s->fifo)) {
++        s->fifo_ovr = true;             /* section 4.3.1: it is corrupted */
++        return;
++    }
++    s->fifo[(s->fifo_rd + s->fifo_len++) % sizeof(s->fifo)] = b;
++}
++
++static bool st25_fifo_take(St25r3916State *s, uint8_t *b)
++{
++    if (!s->fifo_len) {
++        s->fifo_unf = true;
++        *b = 0;                         /* section 4.3.1 */
++        return false;
++    }
++    *b = s->fifo[s->fifo_rd];
++    s->fifo_rd = (s->fifo_rd + 1) % sizeof(s->fifo);
++    s->fifo_len--;
++    return true;
++}
++
++/* a whole frame at once, for the readers that the machine has of its own */
++static void st25_fifo_frame(St25r3916State *s, const uint8_t *d, int bits)
++{
++    st25_fifo_clear(s);
++    for (int i = 0; i < (bits + 7) / 8; i++) {
++        st25_fifo_put(s, d[i]);
++    }
++    s->fifo_lb = bits % 8;
++}
++
++/* ------------------------------------------------- the crystal and fields */
+ 
+ static bool st25_field(St25r3916State *s)
+ {
+-    return (s->rega[REG_OP_CONTROL] & (OP_EN | OP_TX_EN)) == (OP_EN | OP_TX_EN);
++    return s->osc_ok && !st25_target(s) &&
++           (s->rega[REG_OP_CONTROL] & (OP_EN | OP_TX_EN)) == (OP_EN | OP_TX_EN);
+ }
+ 
+ static void st25_field_changed(St25r3916State *s)
+@@ -436,23 +693,601 @@
+         flipper_link_send(&s->lk, "field %s\n", on ? "on" : "off");
+         st25_rec_note(s, "flipper field %s", on ? "on" : "off");
+     }
++    st25_look(s);
+ }
+ 
+-static void st25_fifo_clear(St25r3916State *s)
++static void st25_crystal(St25r3916State *s)
+ {
+-    s->fifo_len = s->fifo_rd = 0;
+-    s->fifo_lb = 0;
++    if (!st25_on(s)) {
++        timer_del(s->osc_timer);
++        if (s->osc_ok) {
++            s->osc_ok = false;
++            st25_stop_air(s);           /* nothing goes on without it */
++            timer_del(s->nrt_timer);
++            timer_del(s->act_timer);
++            s->act = 0;
++        }
++    } else if (!s->osc_ok && !timer_pending(s->osc_timer) &&
++               s->fault != FAULT_NO_CRYSTAL) {
++        timer_mod(s->osc_timer,
++                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + CRYSTAL_NS);
++    }
++    st25_field_changed(s);
+ }
+ 
+-static void st25_link_resume(St25r3916State *s);
++static void st25_osc_timer(void *opaque)
++{
++    St25r3916State *s = opaque;
++
++    s->osc_ok = true;
++    st25_raise(s, I_OSC);
++    st25_field_changed(s);
++}
+ 
+-static void st25_stop(St25r3916State *s)
++static void st25_temporary_timer(void *opaque)
+ {
+-    timer_del(s->timer);
+-    if (s->stage == STAGE_LINK) {
+-        st25_link_resume(s);            /* (no answer wanted any more) */
++    St25r3916State *s = opaque;
++
++    s->temporary = false;
++    st25_crystal(s);
++}
++
++static uint32_t st25_mask_cycles(St25r3916State *s)     /* table 48 */
++{
++    return MAX(s->rega[REG_MRT], 4) *
++           (s->rega[REG_TIMER_EMV] & 0x08 ? 512 : 64);
++}
++
++/* section 4.2.10: the detector says whether the field of somebody else is
++ * there, when it is on */
++static void st25_detect(St25r3916State *s)
++{
++    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    bool sees = (s->rd_field || s->ext_field) &&
++                (s->rega[REG_OP_CONTROL] & OP_FD);
++
++    if (sees == s->efd) {
++        return;
++    }
++    s->efd = sees;
++    if (sees) {
++        /* The mask receive timer starts, as the chip that waits for a reader
++         * with everything off also starts its crystal by itself, until the
++         * host confirms it (section 4.2.14). */
++        s->mask_until = now + fc_ns(st25_mask_cycles(s));
++        if (!(s->rega[REG_OP_CONTROL] & OP_EN) && st25_target(s)) {
++            s->temporary = true;
++            timer_mod(s->temporary_timer, now + TEMPORARY_NS);
++            st25_crystal(s);
++        }
++        s->pta = PTA_IDLE;
++        st25_raise(s, I_EON);
++    } else {
++        if (st25_target(s)) {
++            st25_stop_air(s);
++        }
++        s->pta = PTA_OFF;
++        s->pt_sleep = false;
++        if (s->rega[REG_OP_CONTROL] & OP_FD) {
++            st25_raise(s, I_EOF);
++        }
++    }
++}
++
++/* ------------------------------------------------------ frames in the air */
++
++/* Where the parts of a frame are, in cycles: what comes before the first
++ * byte, a byte with what comes with it, a bit, and what comes after. */
++typedef struct {
++    int lead, byte, bit, tail;
++} St25Air;
++
++static St25Air st25_air(St25r3916State *s, char tech, bool question, bool raw)
++{
++    int rate = s->rega[REG_BIT_RATE];
++
++    switch (tech) {
++    case 'a':                           /* 106 kbit/s: a start bit */
++        /* the pause of the zero that ends a question is 35 cycles long
++         * (table 28, p_len 0) */
++        return (St25Air){ 128, raw ? 1024 : 1152, 128, question ? 35 : 0 };
++    case 'b':                           /* the SOF, 10 bits a byte, the EOF */
++        return (St25Air){ 12 * 128, 10 * 128, 128, 10 * 128 };
++    case 'f': {                         /* the preamble and the sync */
++        int bit = 128 >> MAX(1, question != st25_target(s) ? rate >> 4 & 3 :
++                                                             rate & 3);
++        return (St25Air){ 64 * bit, 8 * bit, bit, 0 };
++    }
++    default:                            /* stream mode */
++        return question ? (St25Air){ 0, 8 * 128, 128, 0 } :
++                          (St25Air){ 0, 8 * 256, 256, 0 };
++    }
++}
++
++static int st25_air_cycles(St25Air air, int bits)
++{
++    return air.lead + bits / 8 * air.byte + bits % 8 * air.bit;
++}
++
++/* CRC_B, and FeliCa's with the high byte first */
++static uint16_t nfc_crc_b(const uint8_t *d, int n)
++{
++    uint16_t crc = 0xFFFF;
++
++    for (int i = 0; i < n * 8; i++) {
++        bool bit = (crc ^ d[i / 8] >> (i % 8)) & 1;
++
++        crc = crc >> 1 ^ (bit ? 0x8408 : 0);
++    }
++    return ~crc;
++}
++
++static uint16_t nfc_crc_f(const uint8_t *d, int n)
++{
++    uint16_t crc = 0;
++
++    for (int i = 0; i < n * 8; i++) {
++        bool bit = (crc >> 15 ^ d[i / 8] >> (7 - i % 8)) & 1;
++
++        crc = crc << 1 ^ (bit ? 0x1021 : 0);
++    }
++    return crc;
++}
++
++static void st25_crc(char tech, uint8_t *d, int n)     /* puts it after them */
++{
++    uint16_t crc = tech == 'a' ? nfc_crc_a(d, n) :
++                   tech == 'b' ? nfc_crc_b(d, n) : nfc_crc_f(d, n);
++
++    d[n] = tech == 'f' ? crc >> 8 : crc;
++    d[n + 1] = tech == 'f' ? crc : crc >> 8;
++}
++
++/*
++ * The bits of type A as they are in the air: the parity after each byte, the
++ * odd one or `par`.  The first `split` bits of the first byte were said by the
++ * reader, and are the low ones of `last`: its card says the rest of it and the
++ * parity of all.  -> how many
++ */
++static int st25_air_a(const uint8_t *d, int bits, const uint8_t *par, int split,
++                      uint8_t last, uint8_t *air)
++{
++    int n = 0, byte = 0;
++    uint8_t now = last & ((1 << split) - 1);
++
++    memset(air, 0, NFC_AIR_MAX);
++    for (int i = 0; i < bits && n < NFC_AIR_MAX * 8 - 1; i++) {
++        int at = (split + i) % 8;
++
++        bit_put(air, n++, bit_get(d, i));
++        now |= bit_get(d, i) << at;
++        if (at == 7) {
++            bit_put(air, n++, par ? bit_get(par, byte) : !(ctpop8(now) & 1));
++            byte++;
++            now = 0;
++        }
+     }
++    return n;
++}
++
++/* ---- what the chip hears */
++
++static void st25_hear_step(St25r3916State *s)
++{
++    int at = s->in_at < (s->in_bits + 7) / 8 ?
++             MIN(s->in_first + s->in_at * s->in_step, s->in_end) : s->in_end;
++
++    s->stage = STAGE_RXE;
++    timer_mod(s->timer, s->in_start + fc_ns(at + NOTICE));
++}
++
++/*
++ * A frame of the other side that starts at `start`, whole in s->in and what
++ * it says of it.  Whether the chip takes it is known when it has started.
++ */
++static void st25_hear(St25r3916State *s, int64_t start)
++{
++    s->in_start = start;
++    s->in_at = 0;
++    s->stage = STAGE_RXS;
++    timer_mod(s->timer, start + fc_ns(NOTICE));
++}
++
++/* bytes that are the frame, with no parity */
++static void st25_in_bytes(St25r3916State *s, char tech, bool question,
++                          const uint8_t *d, int bits, uint8_t wrong)
++{
++    St25Air air = st25_air(s, tech, question, false);
++
++    memset(s->in, 0, sizeof(s->in));
++    memcpy(s->in, d, MIN((bits + 7) / 8, sizeof(s->in)));
++    s->in_bits = bits;
++    s->in_first = air.lead + air.byte;
++    s->in_step = air.byte;
++    s->in_end = st25_air_cycles(air, bits) + air.tail;
++    s->in_wrong = wrong;
++    s->in_col = -1;
++    if (tech != 'v' && !(s->rega[REG_AUX] & AUX_NO_CRC_RX) && bits >= 24) {
++        uint8_t with[2 + 2];
++        uint16_t crc = tech == 'a' ? nfc_crc_a(d, bits / 8 - 2) :
++                       tech == 'b' ? nfc_crc_b(d, bits / 8 - 2) :
++                                     nfc_crc_f(d, bits / 8 - 2);
++
++        with[0] = tech == 'f' ? crc >> 8 : crc;
++        with[1] = tech == 'f' ? crc : crc >> 8;
++        if (bits % 8 || memcmp(with, d + bits / 8 - 2, 2)) {
++            s->in_wrong |= 0x80;        /* I_crc */
++        }
++    }
++}
++
++/*
++ * Type A, as it is in the air: what one or more others say at once.  `split`
++ * bits of the first byte were in the question, which had `asked` bits.
++ *
++ * With antcl the answer goes on in the middle of that byte (table 27), and
++ * without it from the start of one.  Two that say something else at one place
++ * collide there (table 68), and from there on each half that one of them
++ * loads is heard, which makes a 1.
++ */
++static void st25_in_a(St25r3916State *s, uint8_t (*air)[NFC_AIR_MAX],
++                      const int *bits, int count, int split, int asked,
++                      uint8_t wrong)
++{
++    bool raw = !st25_target(s) && (s->rega[REG_ISO14443A] & A_NO_RX_PAR);
++    bool antcl = s->rega[REG_ISO14443A] & A_ANTCL;
++    int at = antcl && !raw ? split : 0, bit = at, ones = 0, longest = 0, n = at;
++    int group = 0;
++
++    for (int i = 0; i < count; i++) {
++        longest = MAX(longest, bits[i]);
++    }
++    memset(s->in, 0, sizeof(s->in));
++    s->in_wrong = wrong;
++    s->in_col = -1;
++    s->in_place = s->rega[REG_COLLISION];
++    for (int i = 0; i < longest && n < (int)sizeof(s->in) * 8; i++) {
++        bool one = false, zero = false, parity = bit == 8;
++
++        for (int j = 0; j < count; j++) {
++            if (i < bits[j]) {
++                *(bit_get(air[j], i) ? &one : &zero) = true;
++            }
++        }
++        if (one && zero && s->in_col < 0 && !raw) {
++            int before = asked + n - at;
++
++            s->in_col = MIN(n / 8, (n - 1) / 8 + !parity);
++            if (before < 128) {         /* "a longer message": it is not set */
++                s->in_place = before << 1 | parity;
++            }
++        }
++        if (parity && !raw) {
++            /* (nobody can check the byte that the reader began) */
++            if (!(group++ == 0 && at) && !((ones ^ one) & 1)) {
++                s->in_wrong |= 0x40;    /* I_par */
++            }
++            bit = ones = 0;
++            continue;
++        }
++        bit_put(s->in, n++, one);
++        ones += one;
++        bit = bit == 8 ? 1 : bit + 1;
++    }
++    s->in_bits = n;
++    s->in_step = raw ? 8 * 128 : 9 * 128;
++    s->in_first = 128 + s->in_step - at * 128;
++    s->in_end = 128 + longest * 128 + (st25_target(s) ? 35 : 0);
++    if (!raw && !antcl && !(s->rega[REG_AUX] & AUX_NO_CRC_RX) && !s->no_crc &&
++        n >= 24 && n % 8 == 0 && nfc_crc_a(s->in, n / 8) != 0) {
++        s->in_wrong |= 0x80;            /* I_crc: over the CRC too it is 0 */
++    }
++}
++
++static void st25_heard_question(St25r3916State *s);
++
++/* the frame begins: the chip takes it, or it is lost */
++static void st25_hear_start(St25r3916State *s)
++{
++    bool itself = s->in_question && st25_answers_itself(s);
++
+     s->stage = STAGE_IDLE;
++    if (!s->osc_ok || !(s->rega[REG_OP_CONTROL] & OP_RX_EN) ||
++        (!s->hears && !itself)) {
++        return;
++    }
++    if (s->in_start < s->mask_until) {
++        flipper_misuse(&s->misuse, "a frame started while the mask receive "
++                       "timer was running");
++        return;
++    }
++    st25_fifo_clear(s);                 /* section 4.3.1: at I_rxs */
++    s->hears &= itself;                 /* the host has to ask for the next */
++    if (!(s->rega[REG_TIMER_EMV] & 0x02)) {
++        timer_del(s->nrt_timer);        /* section 4.2.7, nrt_emv 0 */
++    }
++    st25_raise(s, I_RXS);
++    st25_hear_step(s);
++}
++
++static void st25_hear_on(St25r3916State *s)
++{
++    bool itself = s->in_question && st25_answers_itself(s);
++
++    if (s->in_at == s->in_col) {
++        s->rega[REG_COLLISION] = s->in_place;
++        st25_raise(s, I_COL);
++    }
++    if (s->in_at < (s->in_bits + 7) / 8) {
++        if (!itself) {
++            st25_fifo_put(s, s->in[s->in_at]);
++            s->fifo_lb = s->in_at == s->in_bits / 8 ? s->in_bits % 8 : 0;
++            if (s->fifo_len == FIFO_HIGH + 1) {
++                st25_raise(s, I_WL);
++            }
++        }
++        s->in_at++;
++        if (s->in_at < (s->in_bits + 7) / 8 ||
++            s->in_first + (s->in_at - 1) * s->in_step < s->in_end) {
++            st25_hear_step(s);
++            return;
++        }
++    }
++    s->stage = STAGE_IDLE;
++    if (s->in_question) {
++        s->asked = s->in_start + fc_ns(s->in_end);
++        if (itself) {
++            st25_raise(s, I_RXE_PTA);
++            st25_heard_question(s);
++            return;
++        }
++    }
++    if (s->in_wrong) {
++        st25_raise(s, 2, s->in_wrong);
++    }
++    if (s->fault != FAULT_ENDLESS) {
++        st25_raise(s, I_RXE);
++    }
++}
++
++/* ---- what the chip answers by itself, as a card */
++
++/* section 4.2.14: until somebody chose it, it answers type A's questions, and
++ * FeliCa's who is there, unless the host does (table 32) */
++static bool st25_answers_itself(St25r3916State *s)
++{
++    if (st25_tech(s) == 'a') {
++        return !(s->rega[REG_PASSIVE_TARGET] & 0x01) &&
++               (s->pta & 7) != PTA_ACTIVE;
++    }
++    if (st25_tech(s) == 'f' && !(s->rega[REG_PASSIVE_TARGET] & 0x04)) {
++        const uint8_t *q = s->in, *mine = &s->pt_mem[15];
++
++        return s->in_bits == 64 && q[0] == 6 && q[1] == 0 &&
++               nfc_crc_f(q, 6) == (q[6] << 8 | q[7]) &&
++               ((q[2] == mine[0] && q[3] == mine[1]) ||
++                (q[2] == 0xFF && q[3] == 0xFF));
++    }
++    return false;
++}
++
++/*
++ * One question of ISO14443-3 to the number in the PT memory (table 7), and the
++ * state after it (table 69).  -> the bits of the answer, in `out`; 0: none
++ */
++static int st25_choose_a(St25r3916State *s, uint8_t *out, int *split)
++{
++    const uint8_t *q = s->in, *mine = s->pt_mem;
++    int star = s->pta & 8, level = (s->pta & 7) - PTA_READY, known;
++    int levels = (s->rega[REG_AUX] >> 4 & 3) == 1 ? 2 : 1;
++    int silent = star ? PTA_HALT : PTA_IDLE;
++    uint8_t part[5], crc[2];
++
++    *split = 0;
++    if (s->in_wrong & ~0x80) {
++        s->pta = silent;
++        return 0;
++    }
++    if (level < 0) {                    /* IDLE, HALT */
++        if (s->in_bits != 7 ||
++            !(q[0] == 0x52 || (q[0] == 0x26 && s->pta == PTA_IDLE))) {
++            return 0;
++        }
++        s->pta = (s->pta == PTA_HALT ? 8 : 0) | PTA_READY;
++        memcpy(out, &mine[10], 2);
++        return 16;
++    }
++    if (levels == 1) {
++        memcpy(part, mine, 4);
++    } else if (level == 0) {
++        part[0] = 0x88;                 /* the cascade tag */
++        memcpy(&part[1], mine, 3);
++    } else {
++        memcpy(part, &mine[3], 4);
++    }
++    part[4] = part[0] ^ part[1] ^ part[2] ^ part[3];
++    s->pta = silent;                    /* unless this is for it */
++    if (s->in_bits < 16 || q[0] != 0x93 + 2 * level) {
++        return 0;
++    }
++    known = s->in_bits - 16;
++    if (q[1] == 0x70) {                 /* SELECT */
++        crc[0] = nfc_crc_a(q, 7);
++        crc[1] = nfc_crc_a(q, 7) >> 8;
++        if (known != 56 || memcmp(&q[2], part, 5) || memcmp(&q[7], crc, 2)) {
++            return 0;
++        }
++        s->pta = star | (level + 1 < levels ? PTA_READY + 1 : PTA_ACTIVE);
++        out[0] = mine[12 + level];
++        st25_crc('a', out, 1);
++        return 24;
++    }
++    if (known >= 40 || q[1] != ((s->in_bits / 8) << 4 | s->in_bits % 8)) {
++        return 0;
++    }
++    for (int i = 0; i < known; i++) {
++        if (bit_get(&q[2], i) != bit_get(part, i)) {
++            return 0;
++        }
++    }
++    s->pta = star | (PTA_READY + level);
++    memset(out, 0, 5);
++    for (int i = known; i < 40; i++) {
++        bit_put(out, i - known, bit_get(part, i));
++    }
++    *split = known % 8;
++    return 40 - known;
++}
++
++/* the question is over: the answer that the chip makes, and when it ends */
++static void st25_heard_question(St25r3916State *s)
++{
++    uint8_t *out = s->tx;
++    int64_t start = s->asked, end;
++    int bits, split = 0;
++
++    memset(s->tx, 0, sizeof(s->tx));
++    s->woke = 0;
++    if (st25_tech(s) == 'a') {
++        bits = st25_choose_a(s, out, &split);
++        if ((s->pta & 7) == PTA_ACTIVE) {
++            s->woke = s->pta & 8 ? 0x02 : 0x01;     /* I_wu_a*, I_wu_a */
++        }
++        start += fc_ns(FDT_A + THROUGH - (s->rega[REG_PASSIVE_TARGET] >> 4));
++        end = start + fc_ns(128 + (bits + (split + bits) / 8) * 128);
++    } else {
++        /* the response, whose last two bytes are for a question that wants
++         * them (table 7), in the slot that the next of the numbers says */
++        const uint8_t *mine = &s->pt_mem[15];
++        int tsn = s->tsn++ % 24;
++        int slot = s->pt_mem[36 + tsn / 2] >> (tsn % 2 * 4) & 15 & s->in[5];
++        int n = 1 + 17;
++
++        memcpy(&out[1], &mine[2], 17);
++        if (s->in[4] == 1 || s->in[4] == 2) {
++            memcpy(&out[18], s->in[4] == 1 ? &mine[0] : &mine[19], 2);
++            n += 2;
++        }
++        out[0] = n;
++        st25_crc('f', out, n);
++        bits = (n + 2) * 8;
++        s->woke = 0x08;                 /* I_wu_f */
++        start += fc_ns(FDT_F + slot * SLOT_F);
++        end = start + fc_ns(st25_air_cycles(st25_air(s, 'f', false, false),
++                                            bits));
++    }
++    if (!bits) {
++        return;
++    }
++    st25_ask_got(s, start, end, out, bits, NULL, true);
++    s->stage = STAGE_ITSELF;
++    timer_mod(s->timer, end);
++}
++
++/* ---- the cards of the property "cards" */
++
++typedef struct {
++    char tech;
++    bool wide;                          /* v256: a byte to a pause */
++    St25Said asked, answers[4];
++    int count;                          /* -> of the answers */
++    int64_t after;                      /* -1: as such a card does */
++    bool bad;
++    char what;                          /* of "asks": 0, 'w'ait, 'o'n, o'f'f */
++} St25Line;
++
++static void st25_line_free(gpointer data)
++{
++    St25Line *l = data;
++
++    g_free(l->asked.data);
++    g_free(l->asked.par);
++    for (int i = 0; i < ARRAY_SIZE(l->answers); i++) {
++        g_free(l->answers[i].data);
++        g_free(l->answers[i].par);
++    }
++    g_free(l);
++}
++
++static bool st25_same(const St25Said *a, const uint8_t *d, int bits,
++                      const uint8_t *par)
++{
++    if (a->bits != bits) {
++        return false;
++    }
++    for (int i = 0; i < bits; i++) {
++        if (bit_get(a->data, i) != bit_get(d, i)) {
++            return false;
++        }
++    }
++    for (int i = 0; par && i < bits / 8; i++) {
++        bool odd = !(ctpop8(d[i]) & 1);
++
++        if (bit_get(par, i) != (a->par ? bit_get(a->par, i) : odd)) {
++            return false;
++        }
++    }
++    return true;
++}
++
++/* the next line that has this question, after the one that was taken last */
++static const St25Line *st25_find(St25r3916State *s, char tech, const uint8_t *d,
++                                 int bits, const uint8_t *par)
++{
++    for (int i = 0; s->cards && i < (int)s->cards->len; i++) {
++        int at = (s->cards_at + i) % s->cards->len;
++        const St25Line *l = g_ptr_array_index(s->cards, at);
++
++        if (l->tech == tech && st25_same(&l->asked, d, bits, par)) {
++            s->cards_at = at + 1;
++            return l;
++        }
++    }
++    return NULL;
++}
++
++/* what ISO15693's cards say, as the halves of bits that load the field */
++static int st25_v_halves(const uint8_t *d, int bits, uint8_t *out)
++{
++    int n = 0;
++
++    memset(out, 0, NFC_AIR_MAX);
++    for (int i = 0; i < 5; i++) {
++        bit_put(out, n++, 0x17 >> i & 1);
++    }
++    for (int i = 0; i < bits && n < (NFC_AIR_MAX - 2) * 8; i++) {
++        bit_put(out, n++, !bit_get(d, i));
++        bit_put(out, n++, bit_get(d, i));
++    }
++    for (int i = 0; bits && i < 8; i++) {
++        bit_put(out, n++, 0x1D >> i & 1);
++    }
++    return n;
++}
++
++/* ... and what a reader said to them, from the bytes of the stream: -> bits,
++ * 0: an end and nothing else, -1: none that a card knows */
++static int st25_v_question(const uint8_t *d, int n, uint8_t *out, int max)
++{
++    int bits = 0;
++
++    memset(out, 0, max);
++    if (n == 1 && d[0] == 0x04) {
++        return 0;
++    }
++    if (n < 2 || d[0] != 0x21 || d[n - 1] != 0x04) {
++        return -1;
++    }
++    for (int i = 1; i < n - 1; i++, bits += 2) {
++        int pair = d[i] == 0x02 ? 0 : d[i] == 0x08 ? 1 : d[i] == 0x20 ? 2 :
++                   d[i] == 0x80 ? 3 : -1;
++
++        if (pair < 0 || bits / 8 >= max) {
++            return -1;
++        }
++        out[bits / 8] |= pair << (bits % 8);
++    }
++    return bits;
+ }
+ 
+ /*
+@@ -467,181 +1302,381 @@
+  * each bit of data (01 for a 0, 10 for a 1), an EOF (0x1D).
+  * -> the answer's bits in s->rx, 0: none
+  */
+-static int st25_card_bytes(St25r3916State *s, int om)
++static int st25_card_bytes(St25r3916State *s, char tech, const uint8_t *in, int n)
+ {
+-    uint8_t in[NFC_AIR_MAX / 4], out[128];
+-    int n = s->ntx / 8, got, bits = 0;
++    uint8_t out[512];
++    int got;
+ 
+-    if (om == OM_ISO14443B || om == OM_FELICA) {
+-        got = nfc_card_bytes(s->card, om == OM_FELICA ? NFC_TECH_F : NFC_TECH_B,
+-                             s->tx, n, s->rx, sizeof(s->rx));
++    if (tech != 'v') {
++        got = nfc_card_bytes(s->card, tech == 'f' ? NFC_TECH_F : NFC_TECH_B,
++                             in, n, s->rx, sizeof(s->rx));
+         return MAX(got, 0) * 8;
+     }
+-    if (om != OM_SUBCARRIER || n < 2 || s->tx[0] != 0x21) {
+-        return 0;
++    got = nfc_card_bytes(s->card, NFC_TECH_V, in, n, out, sizeof(out));
++    return got > 0 ? st25_v_halves(out, got * 8, s->rx) : 0;
++}
++
++/* The question is over: who is there answers.  s->rx has what comes, as the
++ * record and the FIFO want it. */
++static void st25_let_answer(St25r3916State *s, int64_t now)
++{
++    static uint8_t air[ARRAY_SIZE(((St25Line *)0)->answers)][NFC_AIR_MAX];
++    uint8_t q[NFC_AIR_MAX + 1], par[NFC_AIR_MAX / 8 + 2];
++    char tech = st25_tech(s);
++    bool can = s->field_on && !s->tx_broken;
++    const St25Line *l = NULL;
++    int64_t start = 0;
++    int bits;
++
++    s->nrx = 0;
++    if (tech == 'a') {
++        bits = nfc_air_split(s->tx, s->ntx, q, par);
++    } else if (tech == 'v') {
++        bits = st25_v_question(s->tx, s->ntx / 8, q, sizeof(q));
++    } else {
++        bits = s->ntx;
++        memcpy(q, s->tx, (bits + 7) / 8);
+     }
+-    memset(in, 0, sizeof(in));
+-    for (int i = 1; i < n && s->tx[i] != 0x04; i++) {
+-        int pair = s->tx[i] == 0x02 ? 0 : s->tx[i] == 0x08 ? 1 :
+-                   s->tx[i] == 0x20 ? 2 : s->tx[i] == 0x80 ? 3 : -1;
++    if (can && bits >= 0) {
++        l = st25_find(s, tech, q, bits, tech == 'a' ? par : NULL);
++    }
++    if (l) {
++        int lens[ARRAY_SIZE(l->answers)];
++        int split = bits > 7 && tech == 'a' ? bits % 8 : 0;
++        const St25Said *first = &l->answers[0];
++
++        start = s->asked + fc_ns(l->after >= 0 ? l->after :
++                                 tech == 'a' ? FDT_A : tech == 'b' ? FDT_B :
++                                 tech == 'f' ? FDT_F : FDT_V);
++        st25_talk(s, "flipper", tech, q, bits, tech == 'a' ? par : NULL,
++                  l->answers, l->count, l->count ? fc_of(start - s->asked) : -1,
++                  l->bad ? " bad" : "");
++        if (l->count && tech == 'a') {
++            for (int i = 0; i < l->count; i++) {
++                lens[i] = st25_air_a(l->answers[i].data, l->answers[i].bits,
++                                     l->answers[i].par, split,
++                                     split ? q[bits / 8] : 0, air[i]);
++            }
++            st25_in_a(s, air, lens, l->count, split, bits > 7 ? bits : 0,
++                      l->bad ? 0x10 : 0);
++            memcpy(s->rx, air[0], sizeof(s->rx));
++            s->nrx = lens[0];
++        } else if (l->count) {
++            bool wrong = l->bad || l->count > 1;    /* I_err1 */
+ 
+-        if (pair < 0 || bits / 8 >= sizeof(in)) {
+-            return 0;                   /* (no such symbol: no card hears it) */
++            if (tech == 'v') {
++                s->nrx = st25_v_halves(first->data, first->bits, s->rx);
++            } else {
++                memcpy(s->rx, first->data, (first->bits + 7) / 8);
++                s->nrx = first->bits;
++            }
++            st25_in_bytes(s, tech, false, s->rx, s->nrx, wrong ? 0x10 : 0);
+         }
+-        in[bits / 8] |= pair << (bits % 8);
+-        bits += 2;
+-    }
+-    got = nfc_card_bytes(s->card, NFC_TECH_V, in, bits / 8, out, sizeof(out));
+-    if (got <= 0) {
+-        return 0;
++        st25_rec_poll(s);
++    } else {
++        /* a card that the machine knows, whose answer always comes 40 us
++         * after the end: Momentum's own timer is then never sooner, however
++         * busy the computer is */
++        if (can && s->card && tech) {
++            s->nrx = tech == 'a' ? nfc_card_rx(s->card, s->tx, s->ntx, s->rx) :
++                                   st25_card_bytes(s, tech, q, bits / 8);
++        } else if (can && !s->card && !s->cards && s->lk.open && tech == 'a' &&
++                   (s->rega[REG_OP_CONTROL] & OP_RX_EN)) {
++            st25_link_poll(s);          /* the card on the link answers */
++            return;
++        }
++        st25_answer_known(s, now);
++        return;
+     }
+-    memset(s->rx, 0, sizeof(s->rx));
+-    bits = 0;
+-    for (int i = 0; i < 5; i++, bits++) {
+-        bit_put(s->rx, bits, (0x17 >> i) & 1);
++    if (!s->nrx) {
++        s->stage = STAGE_IDLE;
++        return;
+     }
+-    for (int i = 0; i < got * 8; i++, bits += 2) {
+-        bool one = (out[i / 8] >> (i % 8)) & 1;
++    s->in_question = false;
++    st25_hear(s, start);
++}
+ 
+-        bit_put(s->rx, bits, !one);
+-        bit_put(s->rx, bits + 1, one);
++/* a card that the machine or the link has says s->rx, or nothing */
++static void st25_answer_known(St25r3916State *s, int64_t now)
++{
++    uint8_t q[NFC_AIR_MAX + 1], par[NFC_AIR_MAX / 8 + 2];
++    uint8_t d[NFC_AIR_MAX + 1], own[NFC_AIR_MAX / 8 + 2];
++    int64_t start = MAX(now + FDT_NS, s->mask_until);
++    char tech = st25_tech(s);
++    St25Said said = { .data = d, .par = own };
++    int bits = s->ntx;
++
++    memset(d, 0, sizeof(d));
++    if (tech == 'a') {
++        bits = nfc_air_split(s->tx, s->ntx, q, par);
++        said.bits = nfc_air_split(s->rx, s->nrx, d, own);
++    } else {
++        memcpy(q, s->tx, (bits + 7) / 8);
++        memcpy(d, s->rx, (s->nrx + 7) / 8);
++        said.bits = s->nrx;
++        said.par = NULL;
++        if (tech == 'v') {
++            bits = MAX(st25_v_question(s->tx, s->ntx / 8, q, sizeof(q)), 0);
++            memset(d, 0, sizeof(d));
++            said.bits = MAX(s->nrx - 13, 0) / 2;
++            for (int i = 0; i < said.bits; i++) {
++                bit_put(d, i, bit_get(s->rx, 6 + 2 * i));
++            }
++        }
+     }
+-    for (int i = 0; i < 8; i++, bits++) {
+-        bit_put(s->rx, bits, (0x1D >> i) & 1);
++    st25_talk(s, "flipper", tech ? tech : '?', q, bits, tech == 'a' ? par : NULL,
++              &said, s->nrx > 0, fc_of(start - s->asked), "");
++    st25_rec_poll(s);
++    s->stage = STAGE_IDLE;
++    if (s->nrx <= 0) {
++        return;
+     }
+-    return bits;
++    if (tech == 'a') {
++        uint8_t (*air)[NFC_AIR_MAX] = (void *)s->rx;
++
++        st25_in_a(s, air, &s->nrx, 1, 0, bits > 7 ? bits : 0, 0);
++    } else {
++        st25_in_bytes(s, tech, false, s->rx, s->nrx, 0);
++    }
++    s->in_question = false;
++    st25_hear(s, start);
+ }
+ 
+-/* the answer is in: decode it into the FIFO the way the chip is set up */
+-static void st25_rx_end(St25r3916State *s)
++/* ---- what the chip sends */
++
++/* 4.2.7: the no-response timer runs from the end of what is sent */
++static void st25_nrt_start(St25r3916State *s, int64_t now)
+ {
+-    bool bytes = MODE_OM(s->rega[REG_MODE]) != OM_ISO14443A &&
+-                 !(s->rega[REG_MODE] & MODE_TARG);
+-    bool raw = bytes || (s->rega[REG_ISO14443A] & A_NO_RX_PAR);
+-    bool parity_ok = true;
+-    uint8_t data[NFC_AIR_MAX + 1];
+-    int bits;
++    uint32_t nrt = s->rega[REG_NRT1] << 8 | s->rega[REG_NRT2];
+ 
+-    st25_fifo_clear(s);
+-    if (raw) {
+-        bits = s->nrx;
+-        memcpy(data, s->rx, (bits + 7) / 8);
+-    } else {
+-        bits = nfc_air_decode(s->rx, s->nrx, data, &parity_ok);
++    if (nrt) {
++        timer_mod(s->nrt_timer,
++                  now + fc_ns((int64_t)nrt *
++                              (s->rega[REG_TIMER_EMV] & 1 ? 4096 : 64)));
+     }
+-    /* the FIFO's 512 bytes: a longer frame loses its end (a card sends
+-     * none, a program on the link can) */
+-    bits = MIN(bits, (int)sizeof(s->fifo) * 8);
+-    memcpy(s->fifo, data, (bits + 7) / 8);
+-    s->fifo_len = (bits + 7) / 8;
+-    s->fifo_lb = bits % 8;
+-    if (!parity_ok) {
+-        st25_raise(s, I_PAR);
++}
++
++static void st25_nrt_timer(void *opaque)
++{
++    St25r3916State *s = opaque;
++
++    if (s->stage == STAGE_LINK) {       /* (the clock ran on a little) */
++        timer_mod(s->nrt_timer,
++                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + SCALE_US);
++        return;
+     }
+-    if (!raw && !(s->rega[REG_AUX] & AUX_NO_CRC_RX) && bits % 8 == 0 &&
+-        s->fifo_len >= 3 && nfc_crc_a(s->fifo, s->fifo_len) != 0) {
+-        st25_raise(s, I_CRC);           /* CRC over data and CRC is 0 */
++    if (s->stage != STAGE_RXE) {
++        s->hears = false;               /* the receiver is off */
+     }
+-    st25_raise(s, I_RXE);
++    s->no_crc = false;                  /* section 4.4.4 */
++    st25_raise(s, I_NRE);
+ }
+ 
+-static void st25_link_poll(St25r3916State *s);
+-static void st25_silence(St25r3916State *s, int64_t now);
+-static void st25_link_reader(St25r3916State *s, char *line);
+-static void st25_link_rd_end(St25r3916State *s);
++/* Nothing goes over the air any more, and the chip neither hears nor waits. */
++static void st25_stop_air(St25r3916State *s)
++{
++    timer_del(s->timer);
++    if (s->stage == STAGE_LINK) {
++        st25_link_resume(s);            /* (no answer wanted any more) */
++    }
++    s->stage = STAGE_IDLE;
++    s->hears = false;
++    s->asked = 0;
++}
+ 
+-/* the transmission is over: hand it to the card, schedule its answer */
+-static void st25_tx_end(St25r3916State *s, int64_t now)
++static void st25_sent(St25r3916State *s, int64_t now)
+ {
++    bool answers = st25_target(s);
++
+     st25_raise(s, I_TXE);
+-    s->nrx = 0;
+-    if (s->rega[REG_MODE] & MODE_TARG) {
+-        s->stage = STAGE_IDLE;          /* the virtual reader has it already */
++    s->stage = STAGE_IDLE;
++    s->mask_until = now + fc_ns(st25_mask_cycles(s));
++    s->hears = true;                    /* section 4.4.4: then it receives */
++    if (!answers) {
++        st25_nrt_start(s, now);
++        st25_let_answer(s, now);
+         return;
+     }
+-    if (s->card && s->field_on && (s->rega[REG_OP_CONTROL] & OP_RX_EN)) {
+-        int om = MODE_OM(s->rega[REG_MODE]);
++    s->asked = 0;
++    if (st25_asked(s)) {
++        uint8_t d[NFC_AIR_MAX + 1], par[NFC_AIR_MAX / 8 + 2];
++        int bits = s->ntx;
++
++        if (st25_tech(s) == 'a') {
++            bits = nfc_air_split(s->tx, s->ntx, d, par);
++            st25_ask_got(s, s->tx_start, now, d, bits, par, false);
++        } else {
++            st25_ask_got(s, s->tx_start, now, s->tx, bits, NULL, false);
++        }
++    } else if (s->rd_waiting) {
++        st25_rd_answer(s);
++    } else {
++        flipper_misuse(&s->misuse, "it answers, and nobody asked");
++    }
++}
+ 
+-        s->nrx = om == OM_ISO14443A ?
+-                 nfc_card_rx(s->card, s->tx, s->ntx, s->rx) :
+-                 st25_card_bytes(s, om);
+-    } else if (MODE_OM(s->rega[REG_MODE]) != OM_ISO14443A) {
+-        /* (a card on the link is an ISO14443A card) */
+-    } else if (!s->card && s->lk.open && s->field_on &&
+-               (s->rega[REG_OP_CONTROL] & OP_RX_EN)) {
+-        st25_link_poll(s);              /* the card on the link answers */
++/* the next byte leaves, or the frame is over */
++static void st25_send_step(St25r3916State *s)
++{
++    char tech = st25_tech(s);
++    bool raw = !st25_target(s) && (s->rega[REG_ISO14443A] & A_NO_TX_PAR);
++    St25Air air = st25_air(s, tech, !st25_target(s), raw);
++    bool parity = tech == 'a' && !raw;
++    uint8_t b;
++    int n;
++
++    if (s->tx_at < s->tx_bits + s->tx_more * 8) {
++        n = MIN(8, s->tx_bits + s->tx_more * 8 - s->tx_at);
++        if (s->tx_at < s->tx_bits) {
++            if (s->tx_length && s->tx_at == 0) {
++                b = s->tx_bits / 8;     /* it counts itself, and no CRC */
++            } else if (!st25_fifo_take(s, &b)) {
++                flipper_misuse(&s->misuse, "the FIFO ran empty while it sent");
++                s->tx_broken = true;
++                s->tx_at = s->tx_bits + s->tx_more * 8;
++                st25_send_step(s);
++                return;
++            } else if (s->fifo_len == FIFO_LOW - 1) {
++                st25_raise(s, I_WL);
++            }
++        } else {
++            if (s->tx_at == s->tx_bits) {
++                st25_crc(tech, s->tx_plain, s->tx_bits / 8);
++            }
++            b = s->tx_plain[s->tx_at / 8];
++        }
++        s->tx_plain[s->tx_at / 8] = b;
++        for (int i = 0; i < n; i++) {
++            bit_put(s->tx, s->ntx++, b >> i & 1);
++        }
++        if (parity && n == 8) {
++            bit_put(s->tx, s->ntx++, !(ctpop8(b) & 1));
++        }
++        s->tx_at += n;
++        s->tx_cycles += n == 8 ? air.byte : n * air.bit;
++        timer_mod(s->timer, s->tx_start + fc_ns(s->tx_cycles));
+         return;
+     }
+-    st25_rec_poll(s);
+-    if (s->nrx > 0) {
+-        s->stage = STAGE_RXS;
+-        timer_mod(s->timer, now + FDT_NS);
++    if (s->tx_cycles >= 0) {            /* the last bit is over: the end */
++        int64_t last = s->tx_cycles + air.tail;
++
++        if (tech == 'v' && s->ntx >= 8 && s->tx[s->ntx / 8 - 1] == 0x04) {
++            last -= 5 * 128;            /* its pause is in the third slot */
++        }
++        s->asked = s->tx_start + fc_ns(last);
++        /* (Assumed: a question of type A is sent when the zero after it is) */
++        s->tx_cycles += tech == 'a' && !st25_target(s) ? 128 : air.tail;
++        timer_mod(s->timer, s->tx_start + fc_ns(s->tx_cycles));
++        s->tx_cycles = -1;
+         return;
+     }
+-    st25_silence(s, now);
++    st25_sent(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+ }
+ 
+-/* no answer: the no-response timer runs out, if it was set */
+-static void st25_silence(St25r3916State *s, int64_t now)
++/* TRANSMIT_*, section 4.4.4 */
++static void st25_transmit(St25r3916State *s, uint8_t cmd)
+ {
+-    uint32_t nrt = s->rega[REG_NRT1] << 8 | s->rega[REG_NRT2];
+-
+-    if (nrt) {
+-        int64_t step = (s->rega[REG_TIMER_EMV] & 1) ? 4096 : 64;
+-
+-        s->stage = STAGE_NRT;
+-        timer_mod(s->timer, now + muldiv64(nrt * step, NANOSECONDS_PER_SECOND,
+-                                           13560000));
++    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), asked = s->asked;
++    char tech = st25_tech(s);
++    bool raw = s->rega[REG_ISO14443A] & A_NO_TX_PAR;
++
++    st25_stop_air(s);
++    timer_del(s->nrt_timer);
++    if (!tech) {
++        flipper_misuse(&s->misuse, "not in this model: the mode 0x%02X",
++                       s->rega[REG_MODE]);
++        return;
++    }
++    if (tech == 'a' && s->rega[REG_BIT_RATE]) {
++        flipper_misuse(&s->misuse, "not in this model: type A at more than "
++                       "106 kbit/s");
++    }
++    if (st25_target(s) ? !s->efd : !s->field_on) {
++        flipper_misuse(&s->misuse, "it sends, and there is no field");
++    }
++    memset(s->tx, 0, sizeof(s->tx));
++    memset(s->tx_plain, 0, sizeof(s->tx_plain));
++    s->ntx = s->tx_at = s->tx_more = 0;
++    s->tx_broken = s->tx_length = false;
++    s->tx_start = now;
++    s->tx_cycles = st25_air(s, tech, !st25_target(s), false).lead;
++    if (cmd == 0xC6 || cmd == 0xC7) {   /* REQA, WUPA: 7 bits */
++        if (tech != 'a' || st25_target(s)) {
++            flipper_misuse(&s->misuse, "REQA and WUPA are for a reader of "
++                           "type A");
++            return;
++        }
++        /* section 4.5.6 and the notes of table 71 */
++        if ((s->rega[REG_ISO14443A] & A_ANTCL) && (s->rega[REG_NUM_TX2] & 7)) {
++            flipper_misuse(&s->misuse, "REQA or WUPA with antcl and nbtx");
++        }
++        s->tx[0] = cmd == 0xC6 ? 0x26 : 0x52;
++        s->ntx = 7;
++        s->tx_bits = 0;
++        s->tx_cycles += 7 * 128;
++        s->no_crc = true;
+     } else {
+-        s->stage = STAGE_IDLE;
++        s->no_crc = false;
++        s->tx_bits = s->rega[REG_NUM_TX1] << 8 | s->rega[REG_NUM_TX2];
++        if (!s->tx_bits || (tech != 'a' && s->tx_bits % 8)) {
++            flipper_misuse(&s->misuse, "it is to send %d bits", s->tx_bits);
++            return;
++        }
++        if (cmd == 0xC4 && tech != 'v' && !raw && s->tx_bits % 8 == 0) {
++            s->tx_more = 2;
++            if (tech == 'f') {          /* section 4.4.4: the length too */
++                s->tx_length = true;
++                s->tx_bits += 8;
++            }
++        }
++        if (s->tx_bits / 8 > (NFC_AIR_MAX - 4) / 9 * 8) {
++            flipper_misuse(&s->misuse, "not in this model: a frame of %d bits",
++                           s->tx_bits);
++            return;
++        }
++        if (raw && st25_target(s)) {
++            flipper_misuse(&s->misuse, "a card cannot send a parity of its own "
++                           "(table 27)");
++        }
+     }
++    if (st25_target(s) && tech == 'a' && asked) {
++        /* the first moment, or the next one that has not gone by */
++        int64_t first = asked + fc_ns(FDT_A + THROUGH -
++                                      (s->rega[REG_PASSIVE_TARGET] >> 4));
++        int64_t late = MAX(fc_of(now - first), 0);
++
++        s->tx_start = asked + fc_ns(FDT_A + THROUGH -
++                                    (s->rega[REG_PASSIVE_TARGET] >> 4) +
++                                    QEMU_ALIGN_UP(late, FDT_A_NEXT));
++    }
++    s->stage = STAGE_TX;
++    timer_mod(s->timer, s->tx_start + fc_ns(s->tx_cycles));
+ }
+ 
+ static void st25_timer(void *opaque)
+ {
+     St25r3916State *s = opaque;
+-    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+ 
+     switch (s->stage) {
+     case STAGE_TX:
+-        st25_tx_end(s, now);
++        st25_send_step(s);
+         break;
+     case STAGE_RXS:
+-        st25_raise(s, I_RXS);
+-        s->stage = STAGE_RXE;
+-        timer_mod(s->timer, now + (int64_t)(s->nrx + 1) * BIT_NS);
++        st25_hear_start(s);
+         break;
+     case STAGE_RXE:
+-        s->stage = STAGE_IDLE;
+-        st25_rx_end(s);
++        st25_hear_on(s);
+         break;
+-    case STAGE_NRT:
++    case STAGE_ITSELF:
+         s->stage = STAGE_IDLE;
+-        st25_raise(s, I_NRE);
++        if (s->woke) {
++            st25_raise(s, 3, s->woke);  /* table 65: when it has answered */
++        }
+         break;
+     }
+ }
+-
+ /* ---------------------------------------------------- a card on the link */
+ 
+-static void hex_put(GString *out, const uint8_t *b, int n)
+-{
+-    for (int i = 0; i < n; i++) {
+-        g_string_append_printf(out, "%02X", b[i]);
+-    }
+-}
+-
+-static int hex_get(const char *p, uint8_t *b, int max)
+-{
+-    int n = 0;
+-
+-    while (n < max && g_ascii_isxdigit(p[0]) && g_ascii_isxdigit(p[1])) {
+-        b[n++] = g_ascii_xdigit_value(p[0]) << 4 | g_ascii_xdigit_value(p[1]);
+-        p += 2;
+-    }
+-    return n;
+-}
+-
+ /* the frame just sent goes out on the link; the machine waits for the card */
+ static void st25_link_poll(St25r3916State *s)
+ {
+@@ -705,7 +1740,6 @@
+ {
+     St25r3916State *s = opaque;
+     uint8_t data[NFC_AIR_MAX], par[NFC_AIR_MAX / 8 + 1];
+-    int64_t now;
+     char *p, *end;
+     long nbits;
+     bool own_par;
+@@ -719,8 +1753,7 @@
+     }
+     if (g_str_has_prefix(line, "silence")) {
+         st25_link_resume(s);
+-        st25_rec_poll(s);
+-        st25_silence(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++        st25_answer_known(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+         return;
+     }
+     if (!g_str_has_prefix(line, "answer ")) {
+@@ -745,11 +1778,8 @@
+     memset(par, 0, sizeof(par));
+     own_par = hex_get(p, par, sizeof(par)) > 0;  /* encrypted parity, say */
+     st25_link_resume(s);
+-    now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+     s->nrx = nfc_air_join(data, nbits, own_par ? par : NULL, s->rx);
+-    st25_rec_poll(s);
+-    s->stage = STAGE_RXS;
+-    timer_mod(s->timer, now + FDT_NS);
++    st25_answer_known(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+ }
+ 
+ static void st25_link_timeout(void *opaque)
+@@ -765,8 +1795,7 @@
+                     "silence", LINK_ANSWER_MS);
+     }
+     st25_link_resume(s);
+-    st25_rec_poll(s);
+-    st25_silence(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++    st25_answer_known(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+ }
+ 
+ static void st25_link_opened(void *opaque, bool open)
+@@ -781,71 +1810,37 @@
+         st25_link_rd_end(s);            /* a reader on it: gone with it */
+         if (s->stage == STAGE_LINK) {
+             st25_link_resume(s);        /* gone mid-frame: silence */
+-            st25_rec_poll(s);
+-            st25_silence(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+-        }
+-    }
+-}
+-
+-static void st25_rd_answer(St25r3916State *s);
+-
+-/* TRANSMIT_*: build the frame on the air, end it after its own duration */
+-static void st25_transmit(St25r3916State *s, uint8_t cmd)
+-{
+-    uint8_t data[NFC_AIR_MAX];
+-    int nbits;
+-
+-    st25_stop(s);
+-    memset(s->tx, 0, sizeof(s->tx));
+-    if (cmd == 0xC6 || cmd == 0xC7) {   /* REQA 0x26 / WUPA 0x52: 7 bits */
+-        uint8_t b = cmd == 0xC6 ? 0x26 : 0x52;
+-
+-        for (int i = 0; i < 7; i++) {
+-            bit_put(s->tx, i, (b >> i) & 1);
++            st25_answer_known(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+         }
+-        s->ntx = 7;
+-    } else {
+-        nbits = (s->rega[REG_NUM_TX1] << 8 | s->rega[REG_NUM_TX2]) & 0x1FFF;
+-        nbits = MIN(nbits, (int)s->fifo_len * 8);
+-        memcpy(data, s->fifo, (nbits + 7) / 8);
+-        if (cmd == 0xC4 && nbits % 8 == 0 && nbits / 8 + 2 <= (int)sizeof(data)) {
+-            uint16_t crc = nfc_crc_a(data, nbits / 8);
+-
+-            data[nbits / 8] = crc & 0xFF;
+-            data[nbits / 8 + 1] = crc >> 8;
+-            nbits += 16;
+-        }
+-        if ((s->rega[REG_ISO14443A] & A_NO_TX_PAR) || st25_listen_f(s) ||
+-            (MODE_OM(s->rega[REG_MODE]) != OM_ISO14443A &&
+-             !(s->rega[REG_MODE] & MODE_TARG))) {
+-            memcpy(s->tx, data, (nbits + 7) / 8);   /* as it is */
+-            s->ntx = nbits;
+-        } else {
+-            s->ntx = nfc_air_encode(data, nbits, s->tx);
+-        }
+-    }
+-    st25_fifo_clear(s);
+-    s->stage = STAGE_TX;
+-    timer_mod(s->timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+-                        (int64_t)(s->ntx + 2) * BIT_NS);
+-    if (s->rega[REG_MODE] & MODE_TARG) {
+-        st25_rd_answer(s);              /* listening: this answers the reader */
+     }
+ }
+ 
+ /* ------------------------------------------------------------ registers */
+ 
+-static void st25_defaults(St25r3916State *s)
++/* Everything as after power comes, but for the operation control register when
++ * a command asks for it (section 4.4.1, and the note of table 21). */
++static void st25_defaults(St25r3916State *s, bool power)
+ {
++    uint8_t operation = power ? 0 : s->rega[REG_OP_CONTROL];
++
+     memset(s->rega, 0, sizeof(s->rega));
+     memset(s->regb, 0, sizeof(s->regb));
++    for (int i = 0; i < ARRAY_SIZE(st25_registers); i++) {
++        uint8_t at = st25_registers[i].at;
++
++        *(at < 0x40 ? &s->rega[at] : &s->regb[at - 0x40]) =
++            st25_registers[i].value;
++    }
++    s->rega[REG_OP_CONTROL] = operation;
+     memset(s->irq_status, 0, sizeof(s->irq_status));
+     memset(s->irq_mask, 0, sizeof(s->irq_mask));
+-    s->rega[REG_IO_CONF1] = 0x10;
+-    s->rega[REG_MODE] = 0x08;           /* ISO14443A */
+-    s->rega[REG_IC_IDENTITY] = 0x2A;    /* ic_type 5 (ST25R3916), rev 2 */
+     st25_fifo_clear(s);
+-    st25_stop(s);
++    st25_stop_air(s);
++    timer_del(s->nrt_timer);
++    timer_del(s->act_timer);
++    s->act = 0;
++    s->mask_until = 0;
++    s->adjusts = s->no_crc = false;
+ }
+ 
+ static uint8_t st25_read_reg(St25r3916State *s, uint8_t a, bool b)
+@@ -865,13 +1860,19 @@
+     }
+     switch (a) {
+     case REG_FIFO_STATUS1:
+-        return (s->fifo_len - s->fifo_rd) & 0xFF;
+-    case REG_FIFO_STATUS2:
+-        return (((s->fifo_len - s->fifo_rd) >> 8) & 3) << 6 | (s->fifo_lb & 7) << 1;
+-    case REG_AUX_DISPLAY:
+-        return ((s->rega[REG_OP_CONTROL] & OP_EN) ? 0x10 : 0) |      /* osc_ok */
+-               (st25_field(s) ? 0x20 : 0) |                         /* tx_on */
+-               (s->rd_field || s->ext_field ? 0x40 : 0);            /* efd_o */
++        return s->fifo_len & 0xFF;
++    case REG_FIFO_STATUS2:              /* table 67 */
++        return (s->fifo_len >> 8 & 3) << 6 | s->fifo_unf << 5 |
++               s->fifo_ovr << 4 | (s->fifo_lb & 7) << 1;
++    case REG_PT_DISPLAY:                /* table 69 */
++        return s->pta;
++    case REG_AUX_DISPLAY:               /* table 98 */
++        return (s->efd ? 0x40 : 0) |
++               (s->stage == STAGE_TX ? 0x20 : 0) |
++               (s->osc_ok ? 0x10 : 0) |
++               (s->hears || s->stage == STAGE_RXE ? 0x08 : 0) |
++               (s->stage == STAGE_RXE ? 0x04 : 0) |
++               (s->rega[REG_OP_CONTROL] & OP_FD);
+     }
+     return s->rega[a & 0x3F];
+ }
+@@ -890,69 +1891,180 @@
+     switch (a) {
+     case REG_IRQ_MAIN ... REG_IRQ_MAIN + 3:
+     case REG_FIFO_STATUS1: case REG_FIFO_STATUS2: case REG_COLLISION:
+-    case REG_AD_RESULT: case REG_AUX_DISPLAY: case REG_IC_IDENTITY:
++    case REG_PT_DISPLAY: case REG_AD_RESULT: case REG_AUX_DISPLAY:
++    case REG_IC_IDENTITY:
+         return;                         /* read-only */
+-    case REG_OP_CONTROL: {
+-        bool osc_on = (v & OP_EN) && !(s->rega[a] & OP_EN);
+-
++    case REG_OP_CONTROL:
++        s->rega[a] = v;
++        if (v & 0x04) {
++            flipper_misuse(&s->misuse, "not in this model: the wake-up mode");
++        }
++        if (v & OP_EN) {                /* the host confirms the crystal */
++            s->temporary = false;
++            timer_del(s->temporary_timer);
++        }
++        st25_crystal(s);
++        st25_detect(s);
++        return;
++    case REG_MODE:
++        if (!s->osc_ok) {               /* the note of table 22 */
++            flipper_misuse(&s->misuse, "the mode is written without the "
++                           "crystal, and the chip does not take it");
++            return;
++        }
+         s->rega[a] = v;
+-        if (osc_on) {
+-            st25_raise(s, I_OSC);       /* oscillator stable */
++        if (v & 0x03) {
++            flipper_misuse(&s->misuse, "not in this model: nfc_ar");
+         }
+         st25_field_changed(s);
+         return;
+-    }
++    case REG_REGULATORS:
++        /* section 4.4.10: reg_s goes on and off again before the command */
++        s->adjusts = (s->rega[a] & 0x80) && !(v & 0x80);
++        break;
+     }
+     s->rega[a & 0x3F] = v;
+ }
+ 
++/* A command that takes its time, with an interrupt at its end where table 13
++ * has one, and what the A/D converter then has: -1: nothing new. */
++static void st25_measure(St25r3916State *s, uint8_t cmd, int64_t us, int result)
++{
++    s->act = cmd;
++    s->act_result = result;
++    timer_mod(s->act_timer,
++              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + us * SCALE_US);
++}
++
++static void st25_act_timer(void *opaque)
++{
++    St25r3916State *s = opaque;
++
++    if (s->act_result >= 0) {
++        s->rega[REG_AD_RESULT] = s->act_result;
++    }
++    if (s->act != 0xD8) {
++        st25_raise(s, I_DCT);
++    }
++    s->act = 0;
++}
++
+ static void st25_direct(St25r3916State *s, uint8_t cmd)
+ {
++    /* table 13: which bits a command needs.  The ones of `en` need the
++     * crystal to be stable too (section 4.3.3). */
++    bool anytime = cmd == 0xC0 || cmd == 0xC1 || cmd == 0xD0 || cmd == 0xD1 ||
++                   cmd == 0xD3 || cmd == 0xD9 || cmd == 0xDD || cmd == 0xDE;
++    bool stops = cmd == 0xC2 || cmd == 0xC3;
++    uint8_t needs = cmd == 0xCD || cmd == 0xCE ? OP_RX_EN : 0;
++
++    if ((!anytime && !s->osc_ok) || (s->rega[REG_OP_CONTROL] & needs) != needs) {
++        if (!stops) {                   /* (which has nothing to stop) */
++            flipper_misuse(&s->misuse, "the command 0x%02X, and the chip is "
++                           "not on for it", cmd);
++        }
++        return;
++    }
+     switch (cmd) {
+-    case 0xC1:                          /* SET_DEFAULT */
+-        st25_defaults(s);
++    case 0xC0: case 0xC1:               /* SET_DEFAULT */
++        st25_defaults(s, false);
+         st25_field_changed(s);
++        st25_detect(s);
+         st25_update_irq(s);
+         break;
+-    case 0xC2:                          /* STOP: all activity, and the FIFO */
+-        st25_stop(s);
++    case 0xC2: case 0xC3:               /* STOP (section 4.4.2) */
++        st25_stop_air(s);
++        if (!(s->rega[REG_TIMER_EMV] & 0x02)) {
++            timer_del(s->nrt_timer);
++        }
++        s->mask_until = 0;
++        timer_del(s->act_timer);
++        s->act = 0;
+         st25_fifo_clear(s);
++        memset(s->irq_status, 0, sizeof(s->irq_status));
++        st25_update_irq(s);
++        if (s->temporary) {
++            s->temporary = false;
++            timer_del(s->temporary_timer);
++            st25_crystal(s);
++        }
+         break;
+-    case 0xDB:                          /* CLEAR_FIFO (and collision) */
++    case 0xDB:                          /* CLEAR_FIFO (section 4.4.3) */
++        if (s->stage == STAGE_TX && !st25_target(s)) {
++            st25_stop_air(s);
++        }
+         st25_fifo_clear(s);
+-        s->rega[REG_COLLISION] = 0;
+         break;
+     case 0xC4: case 0xC5: case 0xC6: case 0xC7:     /* TRANSMIT_* */
+         st25_transmit(s, cmd);
+         break;
+     case 0xCD:                          /* GOTO_SENSE */
++        s->pta = PTA_IDLE;
+         s->pt_sleep = false;
++        s->hears = true;
++        break;
++    case 0xCE:                          /* GOTO_SLEEP (after HLTA) */
++        s->pta = PTA_HALT;
++        s->pt_sleep = true;
++        s->hears = true;
++        break;
++    case 0xD0:                          /* mask the receiver */
++        s->hears = s->no_crc = false;
++        break;
++    case 0xD1:                          /* unmask (section 4.4.6) */
++        s->hears = true;
++        s->mask_until = 0;
++        if (st25_target(s)) {
++            s->asked = 0;               /* the FDT timer too */
++        }
+         break;
+     case 0xDC:                          /* TRANSPARENT_MODE, till selected */
++        st25_stop_air(s);
+         s->tm = true;
+         s->tm_n = 0;
+-        s->v_level = false;
+         st25_update_irq(s);             /* the IRQ pin: the receiver's signal */
+         break;
+-    case 0xCE:                          /* GOTO_SLEEP (after HLTA) */
+-        s->pt_sleep = true;
++    case 0xE3:                          /* START_NRT */
++        st25_nrt_start(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+         break;
+     case 0xE8:                          /* STOP_NRT */
+-        if (s->stage == STAGE_NRT) {
+-            st25_stop(s);
++        timer_del(s->nrt_timer);
++        break;
++    /* The longest that each measurement takes, sections 4.4.8 to 4.4.16.
++     * (The results: 3.3 V, and the middle of the converter.) */
++    case 0xDF:
++        st25_measure(s, cmd, 25, 141);
++        break;
++    case 0xD6:
++        if (!s->adjusts) {
++            flipper_misuse(&s->misuse, "the regulators are adjusted, and reg_s "
++                           "was not set and reset before");
++            if (s->rega[REG_REGULATORS] & 0x80) {
++                break;                  /* it is not accepted */
++            }
+         }
++        s->adjusts = false;
++        st25_measure(s, cmd, 5000, -1);
+         break;
+-    case 0xDF:                          /* MEASURE_VDD: ~3.3 V */
+-        s->rega[REG_AD_RESULT] = 141;
+-        st25_raise(s, I_DCT);
++    case 0xD8:                          /* (no interrupt, and no time said) */
++        st25_measure(s, cmd, 25, -1);
+         break;
+-    case 0xD3: case 0xD9: case 0xDD: case 0xDE: case 0xD6: case 0xD8:
+-        s->rega[REG_AD_RESULT] = 0x80;  /* measurements / calibrations */
+-        st25_raise(s, I_DCT);
++    case 0xD3: case 0xD9:
++        st25_measure(s, cmd, 25, 0x80);
++        break;
++    case 0xDD:
++        st25_measure(s, cmd, 3000, -1);
++        break;
++    case 0xDE:
++        st25_measure(s, cmd, 250, 0x80);
++        break;
++    case 0xD5: case 0xDA:               /* the gain, RSSI: nothing here */
+         break;
+     default:
++        flipper_misuse(&s->misuse, "not in this model: the command 0x%02X", cmd);
+         break;
+     }
++    st25_look(s);
+ }
+ 
+ /* ---------------------------------------------- listen: virtual reader */
+@@ -968,12 +2080,8 @@
+ 
+     s->rd_field = session;
+     s->ext_field = standing;
++    st25_detect(s);
+     if ((session || standing) != was) {
+-        if (was) {
+-            st25_raise(s, I_EOF);
+-        } else {
+-            st25_raise(s, I_EON);
+-        }
+         st25_rec_note(s, "reader field %s", was ? "off" : "on");
+     }
+ }
+@@ -1015,14 +2123,13 @@
+ /* a reader command reaches the firmware: into the FIFO, RXS then RXE */
+ static void st25_rd_send(St25r3916State *s, const uint8_t *cmd, int n)
+ {
+-    uint16_t crc = nfc_crc_a(cmd, n);
++    uint8_t frame[16 + 2];
+ 
+-    st25_fifo_clear(s);
+-    memcpy(s->fifo, cmd, n);
+-    s->fifo[n] = crc & 0xFF;
+-    s->fifo[n + 1] = crc >> 8;
+-    s->fifo_len = n + 2;
+-    st25_rd_asked(s, s->fifo, (n + 2) * 8, NULL);
++    n = MIN(n, 16);
++    memcpy(frame, cmd, n);
++    st25_crc('a', frame, n);
++    st25_fifo_frame(s, frame, (n + 2) * 8);
++    st25_rd_asked(s, frame, (n + 2) * 8, NULL);
+     s->rd_ans_bits = -1;
+     s->rd_waiting = true;
+     st25_raise(s, I_RXS);
+@@ -1030,7 +2137,7 @@
+     timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_ANSWER_NS);
+ }
+ 
+-/* the firmware transmitted: that is the answer to the reader's command */
++/* the firmware has transmitted: that is the answer to the reader's command */
+ static void st25_rd_answer(St25r3916State *s)
+ {
+     if (!s->rd_waiting) {
+@@ -1045,8 +2152,7 @@
+     }
+     st25_rd_recorded(s, true);
+     s->rd_waiting = false;
+-    timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+-                           (int64_t)(s->ntx + 2) * BIT_NS + RD_GAP_NS);
++    timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_GAP_NS);
+ }
+ 
+ /* an answer of n data bytes plus a good CRC_A? */
+@@ -1207,34 +2313,18 @@
+  * half wave of 16/fc), not an ISO14443A card's (fc/16, 8/fc)? */
+ static bool st25_tm_wave_v(St25r3916State *s)
+ {
+-    return s->tm_n >= 2 &&
+-           (s->tm_edge[1] >> 1) - (s->tm_edge[0] >> 1) >=
+-           muldiv64(12, NANOSECONDS_PER_SECOND, 13560000);
++    return s->tm_n >= 2 && (s->tm_edge[1] >> 1) - (s->tm_edge[0] >> 1) >=
++                           fc_ns(12);
+ }
+ 
+-static void st25_tm_end(St25r3916State *s)
++/* a type A card's: a 1 has the subcarrier in its first half -> the bits */
++static int st25_tm_bits_a(St25r3916State *s, int64_t *end)
+ {
+-    int64_t t0 = s->tm_n ? s->tm_edge[0] >> 1 : 0;
++    int64_t t0 = s->tm_edge[0] >> 1;
+     int n = 0, from = 0;
+ 
+-    s->tm = false;
+-    timer_del(s->tm_idle);
+-    timer_del(s->v_timer);
+-    if (s->v_n && s->rd_waiting) {
+-        /* a reader's frame that the firmware did not stay to hear */
+-        timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+-    }
+-    s->v_n = s->v_at = 0;
+-    s->v_level = false;
+-    st25_update_irq(s);                 /* the pin is the interrupts' again */
+-    if (s->tm_n < 2 || !(s->rega[REG_MODE] & MODE_TARG) || st25_tm_wave_v(s)) {
+-        s->tm_n = 0;
+-        return;
+-    }
+-    memset(s->tx, 0, sizeof(s->tx));
+     for (int k = 1; n < (NFC_AIR_MAX - 1) * 8; k++) {
+-        int64_t a = t0 + muldiv64((uint64_t)k * 128, NANOSECONDS_PER_SECOND,
+-                                  13560000);
++        int64_t a = t0 + fc_ns(k * 128);
+         int64_t mid = a + BIT_NS / 2;
+         int64_t first = tm_high(s, a, mid, &from);
+         int64_t second = tm_high(s, mid, a + BIT_NS, &from);
+@@ -1244,69 +2334,134 @@
+         }
+         bit_put(s->tx, n++, first > second);
+     }
+-    s->ntx = n;
+-    s->tm_n = 0;
+-    if (n) {
+-        st25_rd_answer(s);              /* this answers the reader */
+-    }
++    *end = t0 + fc_ns((n + 1) * 128);
++    return n;
+ }
+ 
+ /*
+- * A firmware that emulates an ISO15693 card does all of it in this mode,
+- * and never leaves it: the chip only carries the field.
+- *
+- * What it sends (lib/digital_signal's ISO15693 preset, the high data rate
+- * with one subcarrier) is pulses of fc/32, eight of them in 256/fc.  A
+- * frame starts with 24 pulses, then a 1; a 0 is pulses and then as long a
+- * silence, a 1 the silence first; it ends with a 0 and 24 pulses.  So from
+- * the first rise: three units of pulses, a silence, a unit of pulses, and
+- * then two units a bit, until both halves of one have pulses.
+- *
+- * No chip select ends this frame.  It is over when no edge has come for
+- * TM_IDLE_NS and the firmware's DMA does not drive the pin any more.
++ * What an ISO15693 card sends (one subcarrier) is pulses of fc/32, eight of
++ * them in 256/fc at the high data rate, and 32 in 1024/fc at the low one.  A
++ * frame starts with three such units of pulses, a silence, a unit of pulses,
++ * and then has two units a bit: a 0 is pulses and then as long a silence, a 1
++ * the silence first.  It ends with a 0 and three units of pulses.  Without
++ * that, and with no bit, it is the start alone, which is an answer too.
++ * -> the bits of its bytes, -1: nothing that is a frame
+  */
+-static void st25_tm_idle(void *opaque)
++static int st25_tm_bits_v(St25r3916State *s, int64_t *end)
+ {
+-    St25r3916State *s = opaque;
+-    const int64_t unit = muldiv64(256, NANOSECONDS_PER_SECOND, 13560000);
+-    int64_t t0 = s->tm_n ? s->tm_edge[0] >> 1 : 0;
+-    int n = 0, from = 0;
+-    bool whole = false;
+-
+-    if (!s->tm || s->tm_n < 2) {
+-        s->tm_n = 0;
+-        return;
+-    }
+-    if (s->v_sending && s->v_sending(s->v_opaque)) {
+-        /* no end: the firmware's sequence is still on, and the next of its
+-         * edges waits for the firmware (stm32wb55_tim.c: the ring's marker) */
+-        timer_mod(s->tm_idle, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+-                              TM_IDLE_NS);
+-        return;
++    int64_t t0 = s->tm_edge[0] >> 1, unit = fc_ns(256);
++    int n = 0, from = 0, at = 1;
++    bool first = false, second = false;
++
++    /* the pulses of the start say which rate it is */
++    while (at + 1 < s->tm_n &&
++           (s->tm_edge[at + 1] >> 1) - (s->tm_edge[at] >> 1) < fc_ns(48)) {
++        at += 2;
+     }
+-    if (!st25_tm_wave_v(s)) {
+-        /* an ISO14443A answer, and the firmware late to select the chip
+-         * again (a busy host): that is its end, and its edges wait for it */
+-        return;
++    if (at < s->tm_n && (s->tm_edge[at] >> 1) - t0 > fc_ns(1500)) {
++        unit = fc_ns(1024);
+     }
+-    memset(s->tx, 0, sizeof(s->tx));
+     for (int k = 0; n < (NFC_AIR_MAX - 1) * 8; k++) {
+         int64_t a = t0 + (5 + 2 * k) * unit;
+-        bool first = tm_high(s, a, a + unit, &from) > unit / 4;
+-        bool second = tm_high(s, a + unit, a + 2 * unit, &from) > unit / 4;
+ 
++        first = tm_high(s, a, a + unit, &from) > unit / 4;
++        second = tm_high(s, a + unit, a + 2 * unit, &from) > unit / 4;
+         if (first == second) {
+-            whole = first && n > 0;     /* the end's 24 pulses, after its 0 */
+             break;
+         }
+         bit_put(s->tx, n++, second);
+     }
++    if (!n) {
++        *end = t0 + 5 * unit;
++        return first ? -1 : 0;
++    }
++    *end = t0 + (5 + 2 * n + 3) * unit;
++    return first && n % 8 == 1 ? n - 1 : -1;    /* (without the end's 0) */
++}
++
++/* The edges so far were an answer: what it says, to whoever asked. */
++static void st25_tm_answer(St25r3916State *s)
++{
++    int64_t start = s->tm_n ? s->tm_edge[0] >> 1 : 0, end = 0;
++    bool v = st25_tm_wave_v(s);
++    int n = -1;
++
++    timer_del(s->tm_idle);
++    if (s->tm_n >= 2) {
++        memset(s->tx, 0, sizeof(s->tx));
++        n = v ? st25_tm_bits_v(s, &end) : st25_tm_bits_a(s, &end);
++    }
++    if (st25_asked(s) && s->tm_n) {
++        uint8_t d[NFC_AIR_MAX + 1], par[NFC_AIR_MAX / 8 + 2];
++
++        if (n < 0) {
++            flipper_misuse(&s->misuse, "the edges on the data line are no "
++                           "answer");
++        } else if (v) {
++            st25_ask_got(s, start, end, s->tx, n, NULL, false);
++        } else {
++            n = nfc_air_split(s->tx, n, d, par);
++            st25_ask_got(s, start, end, d, n, par, false);
++        }
++    } else if (n > 0) {
++        s->ntx = n;
++        s->tm = v;                      /* (type A's have a parity to take) */
++        st25_rd_answer(s);              /* this answers the machine's reader */
++    }
++    s->tm_n = 0;
++}
++
++static void st25_tm_end(St25r3916State *s)
++{
++    if (st25_target(s)) {
++        st25_tm_answer(s);
++    }
++    s->tm = false;
+     s->tm_n = 0;
+-    if (!whole || (n - 1) % 8) {
+-        return;                         /* nothing that is a frame */
++    timer_del(s->tm_idle);
++    timer_del(s->v_timer);
++    if (s->v_n && s->rd_waiting) {
++        /* a reader's frame that the firmware did not stay to hear */
++        timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++    }
++    if (s->v_n) {
++        s->v_level = false;
+     }
+-    s->ntx = n - 1;                     /* (without the end's 0) */
+-    st25_rd_answer(s);
++    s->v_n = s->v_at = 0;
++    st25_update_irq(s);                 /* the pin is the interrupts' again */
++}
++
++/*
++ * A firmware that emulates an ISO15693 card can stay in this mode, and then no
++ * chip select ends its frame.  It is over when no edge has come for TM_IDLE_NS
++ * and, for one that answers the machine's reader, the firmware's DMA does not
++ * drive the pin any more.
++ */
++static void st25_tm_idle(void *opaque)
++{
++    St25r3916State *s = opaque;
++
++    if (!s->tm || s->tm_n < 2) {
++        s->tm_n = 0;
++        return;
++    }
++    if (!st25_asked(s)) {
++        if (s->v_sending && s->v_sending(s->v_opaque)) {
++            /* no end: the firmware's sequence is still on, and the next of
++             * its edges waits for the firmware (stm32wb55_tim.c: the ring's
++             * marker) */
++            timer_mod(s->tm_idle, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
++                                  TM_IDLE_NS);
++            return;
++        }
++        if (!st25_tm_wave_v(s)) {
++            /* an ISO14443A answer, and the firmware late to select the chip
++             * again (a busy host): that is its end, and its edges wait for
++             * it */
++            return;
++        }
++    }
++    st25_tm_answer(s);
+ }
+ 
+ /*
+@@ -1549,6 +2704,7 @@
+         hex_put(out, s->pt_mem, n);
+         g_string_append_printf(out, " %02X%02X %02X\n", s->pt_mem[10],
+                                s->pt_mem[11], s->pt_mem[n == 4 ? 12 : 13]);
++        s->pta = PTA_ACTIVE | (s->pt_sleep ? 8 : 0);
+         if (s->pt_sleep) {
+             s->pt_sleep = false;
+             st25_raise(s, I_WU_A_X);
+@@ -1602,15 +2758,12 @@
+     }
+     /* into the FIFO as the chip receives a frame: the data, its parity
+      * bits checked and dropped */
+-    st25_fifo_clear(s);
+-    memcpy(s->fifo, data, (nbits + 7) / 8);
+-    s->fifo_len = (nbits + 7) / 8;
+-    s->fifo_lb = nbits % 8;
++    st25_fifo_frame(s, data, nbits);
+     s->rd_ans_bits = -1;
+     s->rd_waiting = true;
+     st25_raise(s, I_RXS);
+     if (!odd) {
+-        st25_raise(s, I_PAR);
++        st25_raise(s, 2, 0x40);         /* I_par */
+     }
+     st25_raise(s, I_RXE);
+     timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_LINK_ANSWER_NS);
+@@ -1627,8 +2780,9 @@
+     if (!s->rd_prog) {
+         return;
+     }
+-    if (s->rd_waiting && s->tm && s->tm_n && s->rd_late < RD_LATE_MAX) {
+-        /* The answer is on its way, edge by edge: the reader's time was
++    if (s->rd_waiting && (s->stage == STAGE_TX || (s->tm && s->tm_n)) &&
++        s->rd_late < RD_LATE_MAX) {
++        /* The answer is on its way, bit by bit: the reader's time was
+          * for its start, and the reader hears it out. */
+         s->rd_late++;
+         timer_mod(s->rd_timer, now + RD_LATE_NS);
+@@ -1669,6 +2823,7 @@
+         s->rd_atqa[0] = s->pt_mem[10];
+         s->rd_atqa[1] = s->pt_mem[11];
+         s->rd_sak = s->pt_mem[s->rd_uid_len == 4 ? 12 : 13];
++        s->pta = PTA_ACTIVE;
+         st25_raise(s, I_WU_A);
+         if (s->rec) {
+             g_autoptr(GString) uid = g_string_new(NULL);
+@@ -1763,6 +2918,449 @@
+     s->rd_prog = NULL;
+ }
+ 
++/* ------------------------------------- the reader of the property "asks" */
++
++/*
++ * A reader that asks what a list says, one line after the other, and hears
++ * what comes back and when.  It has its own field and its own clock: a
++ * question goes out whether the chip is ready for it or not, and one that the
++ * chip does not take has no answer.
++ */
++#define ASK_GAP      20000              /* cycles before a question, 1.5 ms */
++#define ASK_PATIENCE (30 * SCALE_MS)    /* no answer has begun by then: none */
++#define ASK_LOOK     (1 * SCALE_MS)
++
++enum { ASK_OFF, ASK_NEXT, ASK_WAIT };
++
++static bool st25_asked(St25r3916State *s)
++{
++    return s->ask_stage == ASK_WAIT;
++}
++
++static const St25Line *st25_ask_line(St25r3916State *s)
++{
++    return g_ptr_array_index(s->asks, s->ask_at);
++}
++
++/* on to the line that the list is at, counted from this moment */
++static void st25_ask_go(St25r3916State *s, int64_t from)
++{
++    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), at = from;
++    const St25Line *l;
++
++    if (!s->asks || s->ask_at >= (int)s->asks->len) {
++        s->ask_stage = ASK_OFF;
++        return;
++    }
++    l = st25_ask_line(s);
++    if (l->what == 'w') {
++        at += l->after;
++    } else if (!l->what) {
++        at += fc_ns(l->after >= 0 ? l->after : ASK_GAP);
++    }
++    s->ask_stage = ASK_NEXT;
++    timer_mod(s->ask_timer, MAX(at, now));
++}
++
++/* the answer to the last question is over, or has begun and ends then */
++static void st25_ask_got(St25r3916State *s, int64_t from, int64_t to,
++                         const uint8_t *d, int bits, const uint8_t *par,
++                         bool itself)
++{
++    const St25Line *l;
++    St25Said said = { .data = (uint8_t *)d, .par = (uint8_t *)par,
++                      .bits = bits };
++
++    if (!st25_asked(s)) {
++        return;
++    }
++    l = st25_ask_line(s);
++    st25_talk(s, "reader", l->tech, l->asked.data, l->asked.bits, l->asked.par,
++              &said, 1, fc_of(from - s->ask_end), itself ? " itself" : "");
++    s->ask_at++;
++    st25_ask_go(s, to);
++}
++
++/* a reader's pauses for the plain wire: where each one starts, in cycles */
++static void st25_ask_pauses(St25r3916State *s, const St25Line *l)
++{
++    int at = 0;
++
++    g_array_set_size(s->pauses, 0);
++#define PAUSE(slot) do { int _p = (at + (slot)) * 128;                         \
++                         g_array_append_val(s->pauses, _p); } while (0)
++    if (l->asked.bits) {
++        PAUSE(0);
++        PAUSE(l->wide ? 7 : 5);
++        at += 8;
++    }
++    for (int i = 0; i < l->asked.bits / 8; i++) {
++        uint8_t b = l->asked.data[i];
++
++        if (l->wide) {
++            PAUSE(2 * b + 1);
++            at += 512;
++        } else {
++            for (int j = 0; j < 8; j += 2, at += 8) {
++                PAUSE(2 * (b >> j & 3) + 1);
++            }
++        }
++    }
++    PAUSE(2);
++#undef PAUSE
++}
++
++/* in transparent mode, the IRQ pin is high for as long as a pause (Assumed,
++ * from how Momentum hears one: it samples the pin for ones) */
++static void st25_pause_timer(void *opaque)
++{
++    St25r3916State *s = opaque;
++    int at = s->pause_at / 2;
++
++    if (at >= (int)s->pauses->len) {
++        return;
++    }
++    s->v_level = !(s->pause_at % 2);
++    if (s->tm) {
++        qemu_set_irq(s->irq, s->v_level && s->fault != FAULT_MUTE);
++    }
++    s->pause_at++;
++    at = s->pause_at / 2;
++    if (at < (int)s->pauses->len) {
++        int cycles = g_array_index(s->pauses, int, at) + s->pause_at % 2 * 128;
++
++        timer_mod(s->pause_timer, s->ask_start + fc_ns(cycles));
++    }
++}
++
++static void st25_ask_question(St25r3916State *s, const St25Line *l, int64_t now)
++{
++    St25Air air = st25_air(s, l->tech, true, false);
++    uint8_t wrong = l->bad ? 0x10 : 0;  /* I_err1 */
++
++    s->ask_start = now;
++    s->ask_stage = ASK_WAIT;
++    if (l->tech == 'v') {
++        st25_ask_pauses(s, l);
++        s->pause_at = 0;
++        s->ask_end = now + fc_ns(g_array_index(s->pauses, int,
++                                               s->pauses->len - 1) + 128);
++        st25_pause_timer(s);
++    } else {
++        s->ask_end = now + fc_ns(st25_air_cycles(air, l->asked.bits) + air.tail);
++        if (s->efd && st25_target(s) && st25_tech(s) == l->tech && !s->tm &&
++            s->stage == STAGE_IDLE) {
++            s->in_question = true;
++            if (l->tech == 'a') {
++                static uint8_t bits[1][NFC_AIR_MAX];
++                int n = st25_air_a(l->asked.data, l->asked.bits, l->asked.par,
++                                   0, 0, bits[0]);
++
++                st25_in_a(s, bits, &n, 1, 0, 0, wrong);
++            } else {
++                st25_in_bytes(s, l->tech, true, l->asked.data, l->asked.bits,
++                              wrong);
++            }
++            st25_hear(s, now);
++        }
++    }
++    timer_mod(s->ask_timer, s->ask_end + ASK_PATIENCE);
++}
++
++static void st25_ask_timer(void *opaque)
++{
++    St25r3916State *s = opaque;
++    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    const St25Line *l = st25_ask_line(s);
++
++    if (s->ask_stage == ASK_WAIT) {
++        if (s->stage == STAGE_TX || (s->tm && s->tm_n)) {
++            timer_mod(s->ask_timer, now + ASK_LOOK);    /* it hears it out */
++            return;
++        }
++        st25_talk(s, "reader", l->tech, l->asked.data, l->asked.bits,
++                  l->asked.par, NULL, 0, -1, "");
++        s->ask_at++;
++        st25_ask_go(s, now);
++        return;
++    }
++    if (!l->what) {
++        st25_ask_question(s, l, now);
++        return;
++    }
++    if (l->what != 'w') {
++        st25_ext_field(s, s->rd_field, l->what == 'o');
++    }
++    s->ask_at++;
++    st25_ask_go(s, now);
++}
++
++/* ---- the lists, as text */
++
++/* "-", or how many bits, their bytes, and "p" with the parity of each byte
++ * where they are not the odd ones: what "talk" and a record have too */
++static bool st25_parse_said(char **words, int *at, St25Said *said)
++{
++    char *end, *word = words[*at];
++    long bits;
++    size_t n;
++
++    if (!word) {
++        return false;
++    }
++    if (!strcmp(word, "-") || !strcmp(word, "0")) {
++        (*at)++;
++        said->data = g_new0(uint8_t, 1);
++        return true;
++    }
++    bits = strtol(word, &end, 10);
++    if (*end || bits < 1 || bits > 512 * 8 || !words[*at + 1]) {
++        return false;
++    }
++    word = words[*at + 1];
++    n = (bits + 7) / 8;
++    said->bits = bits;
++    said->data = g_new0(uint8_t, n + 2);
++    if (strlen(word) != 2 * n || hex_get(word, said->data, n) != n) {
++        return false;
++    }
++    *at += 2;
++    word = words[*at];
++    if (word && word[0] == 'p') {
++        n = (bits / 8 + 7) / 8;
++        said->par = g_new0(uint8_t, n + 1);
++        if (strlen(word) != 1 + 2 * n || hex_get(word + 1, said->par, n) != n) {
++            return false;
++        }
++        (*at)++;
++    }
++    return true;
++}
++
++/* @CYCLES and "bad", in any order, up to the end */
++static bool st25_parse_end(char **words, int at, St25Line *l)
++{
++    for (; words[at]; at++) {
++        char *end;
++
++        if (!strcmp(words[at], "bad")) {
++            l->bad = true;
++        } else if (words[at][0] == '@' && g_ascii_isdigit(words[at][1])) {
++            l->after = strtoll(words[at] + 1, &end, 10);
++            if (*end || l->after > 1356000000) {
++                return false;
++            }
++        } else {
++            return false;
++        }
++    }
++    return true;
++}
++
++static bool st25_parse_tech(const char *word, St25Line *l)
++{
++    if (word && (!strcmp(word, "a") || !strcmp(word, "b") ||
++                 !strcmp(word, "f") || !strcmp(word, "v") ||
++                 !strcmp(word, "v256"))) {
++        l->tech = word[0];
++        l->wide = word[1];
++        return true;
++    }
++    return false;
++}
++
++/* TECH QUESTION > ANSWER [+ ANSWER]... [@CYCLES] [bad] */
++static bool st25_parse_card(char **words, St25Line *l)
++{
++    int at = 1;
++
++    if (!st25_parse_tech(words[0], l) || l->wide ||
++        !st25_parse_said(words, &at, &l->asked) || g_strcmp0(words[at++], ">")) {
++        return false;
++    }
++    if (!g_strcmp0(words[at], "-")) {
++        at++;
++    } else {
++        do {
++            if (l->count == ARRAY_SIZE(l->answers) ||
++                !st25_parse_said(words, &at, &l->answers[l->count++])) {
++                return false;
++            }
++        } while (words[at] && !strcmp(words[at], "+") && words[++at]);
++    }
++    return st25_parse_end(words, at, l);
++}
++
++/* field on | field off | wait US | TECH QUESTION [@CYCLES] [bad] */
++static bool st25_parse_ask(char **words, St25Line *l)
++{
++    int at = 1;
++    char *end;
++
++    if (words[0] && words[1] && !words[2]) {
++        if (!strcmp(words[0], "field") &&
++            (!strcmp(words[1], "on") || !strcmp(words[1], "off"))) {
++            l->what = words[1][1] == 'n' ? 'o' : 'f';
++            return true;
++        }
++        if (!strcmp(words[0], "wait")) {
++            l->what = 'w';
++            l->after = strtoll(words[1], &end, 10) * 1000;
++            return !*end && l->after >= 0;
++        }
++    }
++    return st25_parse_tech(words[0], l) &&
++           st25_parse_said(words, &at, &l->asked) &&
++           (l->tech == 'a' || l->asked.bits % 8 == 0) &&
++           (l->tech == 'v' || l->asked.bits) && st25_parse_end(words, at, l);
++}
++
++/* a line for each, or file:PATH; "none" and nothing: NULL */
++static bool st25_parse_list(const char *value, GPtrArray **list,
++                            bool (*parse)(char **words, St25Line *l),
++                            Error **errp)
++{
++    g_autofree char *text = NULL;
++    g_autoptr(GError) err = NULL;
++    g_auto(GStrv) lines = NULL;
++
++    *list = NULL;
++    if (!strcmp(value, "none") || !*value) {
++        return true;
++    }
++    if (g_str_has_prefix(value, "file:")) {
++        if (!g_file_get_contents(value + 5, &text, NULL, &err)) {
++            error_setg(errp, "nfc: %s", err->message);
++            return false;
++        }
++    }
++    lines = g_strsplit(text ?: value, "\n", 0);
++    *list = g_ptr_array_new_with_free_func(st25_line_free);
++    for (int i = 0; lines[i]; i++) {
++        g_auto(GStrv) parts = g_strsplit_set(lines[i], " \t\r", 0);
++        g_autoptr(GPtrArray) words = g_ptr_array_new();
++        St25Line *l;
++
++        for (int j = 0; parts[j]; j++) {
++            if (*parts[j]) {
++                g_ptr_array_add(words, parts[j]);
++            }
++        }
++        if (!words->len || ((char *)words->pdata[0])[0] == '#') {
++            continue;
++        }
++        g_ptr_array_add(words, NULL);
++        l = g_new0(St25Line, 1);
++        l->after = -1;
++        g_ptr_array_add(*list, l);
++        if (!parse((char **)words->pdata, l)) {
++            error_setg(errp, "nfc: line %d is none of this list: %s", i + 1,
++                       lines[i]);
++            g_clear_pointer(list, g_ptr_array_unref);
++            return false;
++        }
++    }
++    return true;
++}
++
++static char *st25_get_cards(Object *obj, Error **errp)
++{
++    St25r3916State *s = ST25R3916(obj);
++
++    return g_strdup_printf("%u", s->cards ? s->cards->len : 0);
++}
++
++static void st25_set_cards(Object *obj, const char *value, Error **errp)
++{
++    St25r3916State *s = ST25R3916(obj);
++    GPtrArray *list;
++
++    if (st25_parse_list(value, &list, st25_parse_card, errp)) {
++        g_clear_pointer(&s->cards, g_ptr_array_unref);
++        s->cards = list;
++        s->cards_at = 0;
++    }
++}
++
++static char *st25_get_asks(Object *obj, Error **errp)
++{
++    return g_strdup(ST25R3916(obj)->ask_stage == ASK_OFF ? "" : "busy");
++}
++
++static void st25_set_asks(Object *obj, const char *value, Error **errp)
++{
++    St25r3916State *s = ST25R3916(obj);
++    GPtrArray *list;
++
++    if (s->rd_prog) {
++        error_setg(errp, "nfc asks: a reader of the machine's own is there");
++        return;
++    }
++    if (!st25_parse_list(value, &list, st25_parse_ask, errp)) {
++        return;
++    }
++    timer_del(s->ask_timer);
++    timer_del(s->pause_timer);
++    g_clear_pointer(&s->asks, g_ptr_array_unref);
++    s->asks = list;
++    s->ask_at = 0;
++    st25_ask_go(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++}
++
++static char *st25_get_talk(Object *obj, Error **errp)
++{
++    return g_strdup(ST25R3916(obj)->talk->str);
++}
++
++static void st25_set_talk(Object *obj, const char *value, Error **errp)
++{
++    g_string_truncate(ST25R3916(obj)->talk, 0);
++}
++
++static char *st25_get_states(Object *obj, Error **errp)
++{
++    return g_strdup(ST25R3916(obj)->states->str);
++}
++
++static void st25_set_states(Object *obj, const char *value, Error **errp)
++{
++    g_string_truncate(ST25R3916(obj)->states, 0);
++}
++
++static char *st25_get_misuse(Object *obj, Error **errp)
++{
++    return g_strdup(ST25R3916(obj)->misuse->str);
++}
++
++static void st25_set_misuse(Object *obj, const char *value, Error **errp)
++{
++    g_string_truncate(ST25R3916(obj)->misuse, 0);
++}
++
++static char *st25_get_fault(Object *obj, Error **errp)
++{
++    return g_strdup(st25_faults[ST25R3916(obj)->fault]);
++}
++
++static void st25_set_fault(Object *obj, const char *value, Error **errp)
++{
++    St25r3916State *s = ST25R3916(obj);
++
++    for (int i = 0; st25_faults[i]; i++) {
++        if (!strcmp(value, st25_faults[i])) {
++            s->fault = i;
++            if (i == FAULT_NO_CRYSTAL) {
++                timer_del(s->osc_timer);
++                s->osc_ok = false;
++            }
++            st25_crystal(s);
++            st25_update_irq(s);
++            return;
++        }
++    }
++    error_setg(errp, "nfc fault: none, absent, no-crystal, mute or endless");
++}
++
+ static bool st25_get_field(Object *obj, Error **errp)
+ {
+     return ST25R3916(obj)->ext_field;
+@@ -1789,6 +3387,10 @@
+                    "(read a Type 2 tag)");
+         return;
+     }
++    if (s->ask_stage != ASK_OFF) {
++        error_setg(errp, "nfc reader: the one of \"asks\" is there");
++        return;
++    }
+     timer_del(s->rd_timer);
+     g_free(s->rd_prog);
+     s->rd_prog = g_strdup(value);
+@@ -1889,6 +3491,24 @@
+     uint8_t b = val;
+     uint8_t ret = 0;
+ 
++    if (s->fault == FAULT_ABSENT) {
++        return 0xFF;
++    }
++    if (s->phase == PH_CMD) {
++        if (s->port) {                  /* section 4.3.3 and table 125 */
++            flipper_spi_check(s->port, 1, 10000000, &s->misuse);
++        }
++        if (s->act) {                   /* section 4.3.3, direct commands */
++            flipper_misuse(&s->misuse, "it was spoken to while the command "
++                           "0x%02X went on", s->act);
++        }
++        if (!s->osc_ok && b >= 0x80 && b < 0xC0) {      /* section 4.3.3 */
++            flipper_misuse(&s->misuse, "the FIFO or the PT memory without the "
++                           "crystal");
++            s->phase = PH_SKIP;
++            return 0;
++        }
++    }
+     switch (s->phase) {
+     case PH_CMD:
+         if (b == 0xFB) {                /* space B prefix */
+@@ -1922,12 +3542,16 @@
+         s->addr = (s->addr + 1) & 0x3F;
+         return ret;
+     case PH_FIFO_LOAD:
+-        if (s->fifo_len < sizeof(s->fifo)) {
+-            s->fifo[s->fifo_len++] = b;
++        if (s->fifo_len == sizeof(s->fifo)) {
++            flipper_misuse(&s->misuse, "more is written than the FIFO holds");
+         }
++        st25_fifo_put(s, b);
+         return 0;
+     case PH_FIFO_READ:
+-        return s->fifo_rd < s->fifo_len ? s->fifo[s->fifo_rd++] : 0;
++        if (!st25_fifo_take(s, &ret)) {
++            flipper_misuse(&s->misuse, "the FIFO is read past its end");
++        }
++        return ret;
+     case PH_PT:
+         if (s->pt_pos < sizeof(s->pt_mem)) {
+             if (s->pt_read) {
+@@ -2002,6 +3626,13 @@
+ 
+     qdev_init_gpio_out_named(DEVICE(d), &s->irq, "irq", 1);
+     s->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_timer, s);
++    s->osc_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_osc_timer, s);
++    s->temporary_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_temporary_timer,
++                                      s);
++    s->act_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_act_timer, s);
++    s->nrt_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_nrt_timer, s);
++    s->ask_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_ask_timer, s);
++    s->pause_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_pause_timer, s);
+     s->rd_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_rd_timer, s);
+     s->tm_idle = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_tm_idle, s);
+     s->v_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_v_play, s);
+@@ -2030,6 +3661,35 @@
+ 
+ static void st25_init(Object *obj)
+ {
++    ST25R3916(obj)->talk = g_string_new(NULL);
++    ST25R3916(obj)->states = g_string_new(NULL);
++    ST25R3916(obj)->misuse = g_string_new(NULL);
++    ST25R3916(obj)->pauses = g_array_new(FALSE, FALSE, sizeof(int));
++    object_property_add_str(obj, "cards", st25_get_cards, st25_set_cards);
++    object_property_set_description(obj, "cards",
++        "Cards that answer from a list: a line for each question, TECH BITS "
++        "HEX [pHEX] > BITS HEX [pHEX] [+ BITS HEX]... [@CYCLES] [bad], file:"
++        "PATH of such lines, or none");
++    object_property_add_str(obj, "asks", st25_get_asks, st25_set_asks);
++    object_property_set_description(obj, "asks",
++        "A reader that asks what a list says: lines of field on|off, wait US "
++        "or TECH BITS HEX [pHEX] [@CYCLES] [bad], or file:PATH (read: busy "
++        "until it is over)");
++    object_property_add_str(obj, "talk", st25_get_talk, st25_set_talk);
++    object_property_set_description(obj, "talk",
++        "What was said over the air: NS flipper|reader TECH QUESTION > ANSWER "
++        "@CYCLES, a line for each question; a write empties it");
++    object_property_add_str(obj, "states", st25_get_states, st25_set_states);
++    object_property_set_description(obj, "states",
++        "What the chip was doing, NS NAME, a line for each; a write empties it");
++    object_property_add_str(obj, "misuse", st25_get_misuse, st25_set_misuse);
++    object_property_set_description(obj, "misuse",
++        "What was done with it that its data sheet forbids, or that this "
++        "model has not; a write empties it");
++    object_property_add_str(obj, "fault", st25_get_fault, st25_set_fault);
++    object_property_set_description(obj, "fault",
++        "none, absent, no-crystal, mute (the interrupt line stays low) or "
++        "endless (it never says that a frame is over)");
+     object_property_add_str(obj, "card", st25_get_card, st25_set_card);
+     object_property_set_description(obj, "card",
+         "The card in the field: file:PATH (from scripts/fe_nfc.py) or none");
+@@ -2146,6 +3806,9 @@
+     g_free(s->card_str);
+     s->card_str = NULL;
+     timer_del(s->rd_timer);
++    timer_del(s->ask_timer);
++    timer_del(s->pause_timer);
++    s->ask_stage = ASK_OFF;
+     g_free(s->rd_prog);
+     s->rd_prog = NULL;
+     s->rd_waiting = false;
+@@ -2172,7 +3835,7 @@
+         g_free(s->card_str);
+         s->card_str = NULL;
+     }
+-    if (s->fifo_len > sizeof(s->fifo) || s->fifo_rd > s->fifo_len ||
++    if (s->fifo_len > sizeof(s->fifo) || s->fifo_rd >= sizeof(s->fifo) ||
+         s->ntx < 0 || s->ntx > (NFC_AIR_MAX - 1) * 8 ||
+         s->nrx < 0 || s->nrx > NFC_AIR_MAX * 8) {
+         return -EINVAL;
+@@ -2186,8 +3849,8 @@
+         s->link_held = false;
+         wb55_own_clock_hold(false);
+     }
+-    if (s->stage == STAGE_LINK) {       /* asked in the saved machine's time */
+-        st25_silence(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++    if (s->stage != STAGE_IDLE) {       /* asked in the saved machine's time */
++        s->stage = STAGE_IDLE;
+     }
+     if (s->rd_field) {                  /* the session's reader is gone */
+         st25_ext_field(s, false, s->ext_field);
+@@ -2197,8 +3860,8 @@
+ 
+ static const VMStateDescription vmstate_st25r3916 = {
+     .name = "st25r3916",
+-    .version_id = 1,
+-    .minimum_version_id = 1,
++    .version_id = 2,
++    .minimum_version_id = 2,
+     .pre_save = st25_pre_save,
+     .pre_load = st25_pre_load,
+     .post_load = st25_post_load,
+@@ -2224,7 +3887,24 @@
+         VMSTATE_UINT8_ARRAY(pt_mem, St25r3916State, 48),
+         VMSTATE_UINT32(pt_pos, St25r3916State),
+         VMSTATE_BOOL(pt_read, St25r3916State),
+-        VMSTATE_TIMER_PTR(timer, St25r3916State),
++        VMSTATE_BOOL(fifo_unf, St25r3916State),
++        VMSTATE_BOOL(fifo_ovr, St25r3916State),
++        VMSTATE_TIMER_PTR(osc_timer, St25r3916State),
++        VMSTATE_TIMER_PTR(temporary_timer, St25r3916State),
++        VMSTATE_TIMER_PTR(act_timer, St25r3916State),
++        VMSTATE_TIMER_PTR(nrt_timer, St25r3916State),
++        VMSTATE_BOOL(osc_ok, St25r3916State),
++        VMSTATE_BOOL(temporary, St25r3916State),
++        VMSTATE_UINT8(act, St25r3916State),
++        VMSTATE_INT32(act_result, St25r3916State),
++        VMSTATE_BOOL(adjusts, St25r3916State),
++        VMSTATE_BOOL(efd, St25r3916State),
++        VMSTATE_BOOL(hears, St25r3916State),
++        VMSTATE_BOOL(no_crc, St25r3916State),
++        VMSTATE_INT64(mask_until, St25r3916State),
++        VMSTATE_INT64(asked, St25r3916State),
++        VMSTATE_UINT8(pta, St25r3916State),
++        VMSTATE_UINT8(tsn, St25r3916State),
+         VMSTATE_INT32(stage, St25r3916State),
+         VMSTATE_UINT8_ARRAY(tx, St25r3916State, NFC_AIR_MAX),
+         VMSTATE_UINT8_ARRAY(rx, St25r3916State, NFC_AIR_MAX),
+@@ -2253,7 +3933,10 @@
+     St25r3916State *s = ST25R3916(obj);
+ 
+     if (s->timer && !flipper_board_keeps()) {
+-        st25_defaults(s);   /* (the MCU's reset: until a SET_DEFAULT) */
++        st25_defaults(s, true); /* (the MCU's reset: until a SET_DEFAULT) */
++        timer_del(s->osc_timer);
++        timer_del(s->temporary_timer);
++        s->osc_ok = s->temporary = false;
+     }
+     if (s->stage == STAGE_LINK) {
+         st25_link_resume(s);            /* (the card's answer is not wanted) */
+@@ -2275,7 +3958,8 @@
+ {
+     St25r3916State *s = ST25R3916(obj);
+ 
+-    st25_field_changed(s);
++    st25_crystal(s);
++    st25_detect(s);
+     st25_update_irq(s);
+ }
+ 

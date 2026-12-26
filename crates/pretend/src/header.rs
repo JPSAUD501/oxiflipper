@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use oxiflipper_ports::{
-    self as ports, BridgeNews, Broken, DoorCode, Drives, Fault, HeardByte, NoAnswer, Pin, Pull, SerialLine, Supply,
-    Taken, Use, WakerSlot,
+    self as ports, BridgeNews, Broken, Connected, DoorCode, Drives, Fault, HeardByte, Holder, ModuleEnd, NoAnswer, Pin,
+    PinSet, Pull, SerialLine, Supply, Taken, Use, WakerSlot,
 };
 
 /// The header, and what a test wires to it.
@@ -76,6 +76,9 @@ impl<T> Queue<T> {
     }
 }
 
+/// The free ones, and those that the device uses itself.
+const PINS: usize = Pin::ALL.len() + Pin::RESERVED.len();
+
 /// The pins one by one.
 #[derive(Clone, Default)]
 pub struct Pins(Rc<Wired>);
@@ -83,10 +86,10 @@ pub struct Pins(Rc<Wired>);
 #[derive(Default)]
 struct Wired {
     place: Place,
-    taken: Cell<u8>,
-    drives: RefCell<[Option<Drives>; 8]>,
-    pulls: Cell<[Pull; 8]>,
-    outside: Cell<[Option<bool>; 8]>,
+    taken: Cell<PinSet>,
+    drives: RefCell<[Option<Drives>; PINS]>,
+    pulls: Cell<[Pull; PINS]>,
+    outside: Cell<[Option<bool>; PINS]>,
     volts: Cell<u16>,
     changes: Cell<u32>,
 }
@@ -118,8 +121,8 @@ impl Pins {
 }
 
 impl ports::Pins for Pins {
-    fn uses(&self) -> [Use; 18] {
-        let mut uses = [Use::Free; 18];
+    fn uses(&self) -> [Use; Pin::PLACES] {
+        let mut uses = [Use::Free; Pin::PLACES];
         for ground in [8, 11, 18] {
             uses[ground - 1] = Use::Ground;
         }
@@ -135,7 +138,11 @@ impl ports::Pins for Pins {
         uses
     }
 
-    fn take(&mut self, pins: u8, takes_over: bool) -> Result<(), Taken> {
+    fn user(&self) -> Option<Holder> {
+        self.0.place.other.borrow().as_ref().map(|taken| taken.by.clone())
+    }
+
+    fn take(&mut self, pins: PinSet, takes_over: bool) -> Result<(), Taken> {
         self.0.place.take(takes_over)?;
         self.0.taken.set(pins);
         Ok(())
@@ -167,6 +174,11 @@ impl ports::Pins for Pins {
         self.0.changes.get()
     }
 
+    /// Nothing here has a time.
+    fn stays(&mut self, _: Pin, _: &mut [u32]) -> usize {
+        0
+    }
+
     fn poll_volts(&mut self, _: &mut Context<'_>, pin: Pin) -> Poll<Option<u16>> {
         Poll::Ready(pin.measures().then_some(self.0.volts.get()))
     }
@@ -174,8 +186,8 @@ impl ports::Pins for Pins {
     fn rest(&mut self) {
         self.0.place.is_taken.set(false);
         self.0.taken.set(0);
-        *self.0.drives.borrow_mut() = [None; 8];
-        self.0.pulls.set([Pull::None; 8]);
+        *self.0.drives.borrow_mut() = [None; PINS];
+        self.0.pulls.set([Pull::None; PINS]);
     }
 }
 
@@ -212,6 +224,13 @@ impl ports::Power for Power {
     fn turn_off(&mut self) {
         self.0.set((Supply::Off, self.0.get().1));
     }
+
+    fn poll_volts(&mut self, _: &mut Context<'_>) -> Poll<Option<u16>> {
+        Poll::Ready(Some(if self.is_on() { 500 } else { 0 }))
+    }
+
+    /// Nothing here is on it.
+    fn set_low_rail(&mut self, _: bool) {}
 }
 
 /// The two wires of I2C, with chips that are all registers.
@@ -435,7 +454,11 @@ impl Modules {
 }
 
 impl ports::Modules for Modules {
-    fn is_connected(&self) -> bool {
-        self.0.get()
+    fn connected(&self) -> Option<Connected> {
+        self.0.get().then_some(Connected { speed: 230_400, since: 0 })
+    }
+
+    fn last_end(&self) -> Option<ModuleEnd> {
+        None
     }
 }
