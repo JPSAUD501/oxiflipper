@@ -68,6 +68,7 @@ async fn wait(micros: u32) -> Result<(), Fault> {
 
 impl Slot for Socket {
     type Turn<'a> = OnBus<'a>;
+    type Reason = sd::Detail;
 
     async fn turn(&mut self) -> OnBus<'_> {
         // The other tasks run in between, also with a card that never lets us wait. The one of the emulator is like that.
