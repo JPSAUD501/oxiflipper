@@ -2275,6 +2275,7 @@ version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "embassy-sync",
+ "oxiflipper-ports",
  "oxiflipper-storage",
  "oxiflipper-turns",
 ]
@@ -2608,6 +2609,7 @@ dependencies = [
  "embassy-time",
  "embassy-time-driver",
  "embassy-time-queue-utils",
+ "embedded-hal 1.0.0",
  "heapless",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
@@ -2616,29 +2618,40 @@ dependencies = [
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
  "oxiflipper-counter",
+ "oxiflipper-desfire",
  "oxiflipper-design",
  "oxiflipper-edges",
  "oxiflipper-expansion",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
  "oxiflipper-hid",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
  "oxiflipper-kit",
  "oxiflipper-modules",
+ "oxiflipper-nfc",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-services",
  "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25r3916",
+ "oxiflipper-st25tb",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-tetris",
  "oxiflipper-turns",
+ "oxiflipper-type4",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
  "oxiflipper-usb",
+ "oxiflipper-whole",
  "panic-probe",
 ]
 
@@ -3003,6 +3016,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-kept"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-rescue",
+]
+
+[[package]]
 name = "oxiflipper-key-copier"
 version = "0.1.0"
 dependencies = [
@@ -3349,6 +3370,8 @@ dependencies = [
  "oxiflipper-edges",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-nfc",
+ "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-storage",
 ]
@@ -3357,6 +3380,7 @@ dependencies = [
 name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "oxiflipper-app",
  "oxiflipper-area-subghz",
  "oxiflipper-bluetooth",
@@ -3557,9 +3581,14 @@ name = "oxiflipper-second-core"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-parts",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
 ]
 
 [[package]]

@@ -41,6 +41,8 @@ pub enum News<'e> {
     Counted(u32),
     /// How strong the air is in a test, in dBm.
     Strength(i16),
+    /// The second core does not send the beacon from [`Host::beacon`], so none goes out.
+    BeaconRefused,
 }
 
 /// Why a link ended.
@@ -760,6 +762,7 @@ impl Host {
             Asked::BeaconData(_) | Asked::BeaconOn(_) => {
                 if status != NO_MEMORY {
                     self.beacon = None;
+                    return Some(News::BeaconRefused);
                 }
             }
             Asked::BeaconOff => self.beacon_on = None,

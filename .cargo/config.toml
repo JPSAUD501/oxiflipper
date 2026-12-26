@@ -38,6 +38,7 @@ device-lint = [
     "--package=oxiflipper-ibutton",
     "--package=oxiflipper-infrared",
     "--package=oxiflipper-iso15693",
+    "--package=oxiflipper-kept",
     "--package=oxiflipper-keypad",
     "--package=oxiflipper-known-cards",
     "--package=oxiflipper-link",
