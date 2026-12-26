@@ -91,8 +91,8 @@ class Trial:
 
     def give(self, part: str, name: str, value: str) -> None:
         """Sets what a part of the board has around it, such as `subghz` and what is on its air."""
-        # The monitor takes no more than 1023 letters, and a property that can be long is read from a file instead.
-        if len(value) > 500:
+        # The monitor takes one line of no more than 1023 letters, and a property that can be longer is read from a file.
+        if len(value) > 500 or "\n" in value:
             file = Path(self.scratch.name) / "given"
             file.write_text(value)
             value = f"file:{file}"

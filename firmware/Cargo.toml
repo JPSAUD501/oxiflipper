@@ -59,8 +59,10 @@ oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
+oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-sandbox.workspace = true
+oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-tetris = { path = "../apps/tetris" }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 
