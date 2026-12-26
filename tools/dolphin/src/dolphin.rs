@@ -3,6 +3,10 @@
 //! The dolphin, as a puppet. It is one body for every picture: a line from the beak to the tail, how thick it is on each
 //! side of that line, and fins that are fixed to it. A pose bends the line, and all else follows.
 
+use oxiflipper_design::dolphin::curves::{
+    BACK, BACK_FIN, BELLY, CHEST, CHEST_FIN, Curve, EYE, LIGHT, SIDE, TAIL_FIN, along, part,
+};
+
 use crate::picture::{Ink, Picture, Point, is_inside};
 
 #[derive(Clone, Copy, Debug)]
@@ -36,8 +40,6 @@ pub enum Eye {
     Shut,
     Glad,
     Cross,
-    /// Its lid is half down.
-    Tired,
 }
 
 impl Dolphin {
@@ -55,69 +57,6 @@ impl Dolphin {
             width: 1.0,
         }
     }
-}
-
-/// How far the back and the belly are from the line, by the way from the beak to the tail. All of it in parts of the size.
-const BACK: [(f32, f32); 12] = [
-    (0.0, 0.012),
-    (0.02, 0.026),
-    (0.08, 0.032),
-    (0.12, 0.050),
-    (0.15, 0.112),
-    (0.20, 0.158),
-    (0.30, 0.182),
-    (0.44, 0.176),
-    (0.60, 0.132),
-    (0.76, 0.074),
-    (0.90, 0.038),
-    (1.0, 0.030),
-];
-const BELLY: [(f32, f32); 12] = [
-    (0.0, 0.012),
-    (0.02, 0.030),
-    (0.08, 0.044),
-    (0.13, 0.066),
-    (0.19, 0.108),
-    (0.28, 0.142),
-    (0.40, 0.158),
-    (0.54, 0.134),
-    (0.68, 0.088),
-    (0.80, 0.052),
-    (0.92, 0.032),
-    (1.0, 0.028),
-];
-/// Where the dark of the back ends and the light of the belly begins, as far from the line as here. It is the mouth, too.
-const SIDE: [(f32, f32); 9] = [
-    (0.0, 0.0),
-    (0.10, -0.006),
-    (0.15, 0.010),
-    (0.185, 0.022),
-    (0.225, -0.018),
-    (0.30, -0.052),
-    (0.46, -0.066),
-    (0.70, -0.050),
-    (0.82, -0.056),
-];
-
-/// Between the points of a table, without corners.
-fn along(table: &[(f32, f32)], at: f32) -> f32 {
-    let last = table.len() - 1;
-    if at <= table[0].0 {
-        return table[0].1;
-    }
-    let Some(next) = table.iter().position(|(place, _)| *place >= at) else { return table[last].1 };
-    let (from, to) = (table[next - 1], table[next]);
-    let slope = |at: usize| {
-        let (before, after) = (table[at.saturating_sub(1)], table[(at + 1).min(last)]);
-        (after.1 - before.1) / (after.0 - before.0)
-    };
-    let width = to.0 - from.0;
-    let t = (at - from.0) / width;
-    let (t2, t3) = (t * t, t * t * t);
-    (2.0 * t3 - 3.0 * t2 + 1.0) * from.1
-        + (t3 - 2.0 * t2 + t) * width * slope(next - 1)
-        + (3.0 * t2 - 2.0 * t3) * to.1
-        + (t3 - t2) * width * slope(next)
 }
 
 /// Into how many pieces the line of the body is cut.
@@ -185,50 +124,10 @@ impl Line {
         (piece as f32 / PIECES as f32 - ahead / self.size, up / self.size)
     }
 
-    fn polygon(&self, points: &[(f32, f32)]) -> Vec<Point> {
-        points.iter().map(|(at, up)| self.place(*at, *up)).collect()
+    fn polygon(&self, points: &Curve) -> Vec<Point> {
+        points.iter().map(|(at, up)| self.place(part(*at), part(*up))).collect()
     }
 }
-
-/// From the front of its foot, over the tip, and back under it.
-const BACK_FIN: [(f32, f32); 9] = [
-    (0.36, 0.14),
-    (0.42, 0.215),
-    (0.48, 0.265),
-    (0.55, 0.300),
-    (0.62, 0.315),
-    (0.59, 0.262),
-    (0.58, 0.21),
-    (0.60, 0.15),
-    (0.60, 0.08),
-];
-const TAIL_FIN: [(f32, f32); 13] = [
-    (0.95, 0.030),
-    (1.00, 0.055),
-    (1.05, 0.105),
-    (1.12, 0.150),
-    (1.20, 0.170),
-    (1.15, 0.095),
-    (1.115, 0.0),
-    (1.14, -0.085),
-    (1.18, -0.150),
-    (1.10, -0.130),
-    (1.04, -0.090),
-    (1.00, -0.050),
-    (0.95, -0.030),
-];
-/// Lying along the body, from its root back.
-const CHEST_FIN: [(f32, f32); 8] = [
-    (-0.035, 0.0),
-    (0.00, 0.042),
-    (0.07, 0.044),
-    (0.14, 0.028),
-    (0.205, -0.010),
-    (0.13, -0.030),
-    (0.06, -0.036),
-    (0.00, -0.034),
-];
-const CHEST: (f32, f32) = (0.345, -0.075);
 
 impl Dolphin {
     /// Drawn with a light line around it, so that it stands apart from the water and the night.
@@ -276,7 +175,8 @@ impl Dolphin {
                 return false;
             }
             let (at, up) = line.find(place);
-            let is_there = (0.035..0.84).contains(&at) && up < along(&SIDE, at) && up > edge - along(&BELLY, at);
+            let is_there =
+                (part(LIGHT.0)..part(LIGHT.1)).contains(&at) && up < along(&SIDE, at) && up > edge - along(&BELLY, at);
             is_there && is_body(place)
         });
     }
@@ -293,7 +193,7 @@ impl Dolphin {
 
     /// The middle of its eye.
     fn eye_at(&self) -> Point {
-        let (x, y) = self.place(0.225, 0.082);
+        let (x, y) = self.place(part(EYE.0), part(EYE.1));
         (self.at.0 + (x - self.at.0) * self.width, y)
     }
 
@@ -304,10 +204,10 @@ impl Dolphin {
 
     /// It turns at its root, and does not bend with the body.
     fn chest_fin(&self, line: &Line) -> Vec<Point> {
-        let (root, way) = (line.place(CHEST.0, CHEST.1), line.ways[(CHEST.0 * PIECES as f32) as usize]);
+        let (root, way) = (line.place(part(CHEST.0), part(CHEST.1)), line.ways[CHEST.0 as usize * PIECES / 1000]);
         let (sin, cos) = (way + self.fin.to_radians()).sin_cos();
-        let turned = |(back, up): &(f32, f32)| {
-            let (back, up) = (back * self.size, up * self.size);
+        let turned = |(back, up): &(i16, i16)| {
+            let (back, up) = (part(*back) * self.size, part(*up) * self.size);
             (root.0 - back * cos - up * sin, root.1 + back * sin - up * cos)
         };
         CHEST_FIN.iter().map(turned).collect()
@@ -322,18 +222,16 @@ impl Dolphin {
             Eye::Up if is_close => &[".o##.", "oo##o", "ooooo", "ooooo", ".ooo."],
             Eye::Down if is_close => &[".ooo.", "ooooo", "ooooo", "oo##o", ".o##."],
             Eye::Cross if is_close => &["o....", "ooo..", "oo##o", "oo##o", ".ooo."],
-            Eye::Tired if is_close => &["ooooo", "oo##o", ".o##."],
             Eye::Shut if is_close => &["o...o", "o...o", ".ooo."],
             Eye::Glad if is_close => &[".ooo.", "o...o", "o...o"],
             Eye::Open if is_near => &[".oo.", "oo#o", "oo#o", ".oo."],
             Eye::Up if is_near => &[".o#.", "oo#o", "oooo", ".oo."],
             Eye::Down if is_near => &[".oo.", "oooo", "oo#o", ".o#."],
             Eye::Cross if is_near => &["o...", "ooo.", "o##o", ".oo."],
-            Eye::Tired if is_near => &["oooo", "oo#o", ".oo."],
             Eye::Shut if is_near => &["o..o", ".oo."],
             Eye::Glad if is_near => &[".oo.", "o..o"],
             Eye::Shut | Eye::Glad => &["oo"],
-            Eye::Open | Eye::Up | Eye::Down | Eye::Cross | Eye::Tired => &["oo", "oo"],
+            Eye::Open | Eye::Up | Eye::Down | Eye::Cross => &["oo", "oo"],
         };
         let (width, height) = (rows[0].len() as f32, rows.len() as f32);
         let (left, top) = ((x - width / 2.0).round() as i32, (y - height / 2.0).round() as i32);

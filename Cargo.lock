@@ -2062,6 +2062,8 @@ version = "0.1.0"
 name = "oxiflipper-dolphin"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-animations",
+ "oxiflipper-design",
  "png",
 ]
 

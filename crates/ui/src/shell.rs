@@ -7,7 +7,7 @@
 
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
-    NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
+    Motion, NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
 use oxiflipper_protocol::oxi::Effect;
@@ -1746,7 +1746,7 @@ impl<A: App> Shell<A> {
             reads_all: is_program,
             too_early,
             armed,
-            motion: Default::default(),
+            motion: if is_program { Motion::Less } else { Motion::Full },
             hides_hold: self
                 .tapped
                 .map(|tapped| self.now.wrapping_sub(tapped) / BLINK)

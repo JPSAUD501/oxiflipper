@@ -6,7 +6,6 @@
 //!
 //! The first 10 rows of the display have the clock and the battery over the picture, so nothing that matters is there.
 
-pub mod parts;
 mod stories;
 
 use std::{f32::consts::TAU, io, path::Path};

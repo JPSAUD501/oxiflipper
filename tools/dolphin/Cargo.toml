@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-dolphin"
-description = "Draws our dolphin: its theme for the card, and the few pictures of it that are in the firmware"
+description = "Draws our dolphin: its theme for the card, and films of what it does in the firmware"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-animations = { path = "../../crates/animations" }
+oxiflipper-design.workspace = true
 png = "0.18.1"
 
 [lints]

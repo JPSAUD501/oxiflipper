@@ -35,16 +35,17 @@ A dolphin in the middle of a leap. Its body closes into the O of the name.
 
 ## The dolphin that moves
 
-The same animal as in the mark: a dark back, a light belly, a round eye and a short beak. Its body is written down once, as curves, in [`tools/dolphin`](../../tools/dolphin/src/dolphin.rs). A picture says how it bends, turns and looks, and the program places the dots. So it is the same dolphin in every picture, and a change to it reaches all of them.
+The same animal as in the mark: a dark back, a light belly, a round eye and a short beak. Its body is written down once, as curves, in [`curves.rs`](../../crates/design/src/dolphin/curves.rs). A picture says how it bends, turns and looks, and the program places the dots. So it is the same dolphin in every picture, and a change to it reaches all of them.
 
-`cargo dolphin` draws all the places where it lives:
+It lives in two places:
 
-- **In the firmware,** as pieces: one body, three tails, two fins, a few eyes and five pictures of a leap. [`ours.rs`](../../crates/animations/src/ours.rs) puts them together, for a card without animations and for what is wrong.
-- **The same on the display held upright** has pieces of its own, and [`upright.rs`](../../crates/animations/src/ours/upright.rs) puts them together. There the dolphin stands in the water with its head in the sky, so the height is used from the clock down to the ground.
-- **In [`themes/Oxi`](../../themes/Oxi),** as the PNG and the text files that makers of themes use. Each animation is a small story without words, in [`stories.rs`](../../tools/dolphin/src/stories.rs), and told again for the display held upright, in [`upright/stories.rs`](../../tools/dolphin/src/upright/stories.rs). The first ones are there from the first level, more come as the dolphin grows, and two are for when nobody was there for long.
+- **In the firmware,** which draws each picture from the curves just before it is shown, for a card without animations and for what is wrong. A move is a few numbers in [`moves.rs`](../../crates/animations/src/ours/moves.rs), not pictures, so it is smooth at any speed and takes next to no room.
+- **In [`themes/Oxi`](../../themes/Oxi),** as the PNG and the text files that makers of themes use, which `cargo dolphin` draws. Each animation is a small story without words, in [`stories.rs`](../../tools/dolphin/src/stories.rs). The first ones are there from the first level, more come as the dolphin grows, and two are for when nobody was there for long.
 
-- **To judge a new one,** `cargo dolphin sheets FOLDER` puts all its pictures side by side, those for the display held upright in a file of their own.
-- **Something always rests.** Between two movements it stands still for seconds, and a picture that is the same as the last one costs nothing.
+On a display held upright it is not the same picture made smaller. The dolphin stands in the water, with its head in the sky, so the height is used from the clock down to the ground, and it leaps straight up. It does the same moves there: [`upright.rs`](../../crates/animations/src/ours/upright.rs) only says what each of them is for one that stands. The stories are told again for the height, in [`upright/stories.rs`](../../tools/dolphin/src/upright/stories.rs).
+
+- **To judge a new one,** `cargo dolphin sheets FOLDER` puts all its pictures side by side, those for the display held upright in a file of their own. `cargo dolphin moves FOLDER` makes films of what the one in the firmware does, which a browser plays.
+- **Something always rests.** In a theme it stands still between two movements for seconds, and a picture that is the same as the last one costs nothing.
 - **At night only its outline is light,** so that it stays a dark dolphin.
 
 ## Colors

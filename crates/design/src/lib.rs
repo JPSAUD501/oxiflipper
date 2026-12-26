@@ -9,6 +9,7 @@
 mod action;
 pub mod brand;
 mod canvas;
+pub mod dolphin;
 mod drawing;
 mod frame;
 mod icons;
@@ -25,6 +26,7 @@ mod pad;
 mod page;
 mod panel;
 mod pins;
+mod shape;
 mod signal;
 mod status;
 mod steps;

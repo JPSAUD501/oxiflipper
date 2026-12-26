@@ -329,7 +329,16 @@ The device locks itself after a minute without a key, or as the person sets it, 
 
 It leaps when the device starts and along an update, and it is on the lock, at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
 
-It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. There it plays what is on the card, and without that it is glad about a key, rests, and sleeps before the light goes off. When something is wrong, the thing itself swims beside it, and it says what it is in two or three words. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far.
+It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. There it plays what is on the card, and without that it lives there by itself, as said below. When something is wrong, the thing itself swims beside it, and it says what it is in two or three words. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far.
+
+What it does without a card is ours to say, in [`ours.rs`](../../crates/animations/src/ours.rs):
+
+- **It knows the person.** It comes up out of the water when they come, looks where they press, and leaps when they are back from something that worked. OK held has it leap. It is slow and heavy after days without them, and warms itself at the charger.
+- **It knows the hour,** once the clock is set. It stretches in the morning, the sun goes down in the evening, and it falls asleep sooner at night.
+- **It never jumps from one pose to another.** A key turns it at once, from wherever it is just then, and the water answers all that it does.
+- **Two things are rare,** and nothing announces them. A person finds them.
+- **It sleeps before the light goes off.** 30 seconds after the last key nothing of it moves, so the dark costs nothing.
+- **With less motion** it is one still picture, and says the same.
 
 ## Words
 
