@@ -1,6 +1,6 @@
 # External apps
 
-Momentum ships 234 external apps, and all of them are written again here, on a platform of our own. The [sandbox](sandbox.md) that runs them is there, on trial. The screen that lists them, and what opens one from the card, are not. This page is about writing one: a crate that runs on a computer, and that the sandbox runs as it is.
+Momentum ships 234 external apps, and all of them are written again here, on a platform of our own. The [sandbox](sandbox.md) that runs them and opens them from the card is there, on trial. The screen that lists them is not. This page is about writing one: a crate that runs on a computer, and that the sandbox runs as it is.
 
 ## The shape
 
@@ -20,7 +20,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **A text is asked for as what it is.** `Ask::Text` is a name or a sentence, and loses the spaces that nobody sees. `Ask::Exact` keeps them all, for a text that goes into something else, and makes visible those that nobody would see. `Ask::Secret` is a password: nobody reads it on the display, and the firmware wipes its copy as soon as the app has heard it. What the app keeps of it is the app's to wipe. A number may have a sign, and goes as far as an `i32`.
 
-**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. An app that does not answer is closed by the next Back. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
+**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. An app that does not answer it for half a second is closed by the next one. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
 
 ## Two kinds of screens
 
@@ -30,7 +30,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **A game gives a `Content::Drawing`.** Then the canvas is all its own, and so is the work: it looks at the size and draws well in both ways to hold the device. In a package it crosses as the dots of one moment, so what moves in it by itself stands still until the app is called again: such an app says when with `App::wakes`. The shell knows nothing of what is there, so OK does what the app says and the picture has no mark for it. Its title is all that an agent can read of it, so it says what counts, such as the lines so far. What is around the game, from the pause to the end, is lists again.
 
-**A game asks for its keys with `App::is_playing`.** Everywhere else OK counts as it comes up, because it can also be held, and nobody hears that an arrow came up: too late for a game. While `is_playing` is true, each key but Back is a `Press` as it goes down, a `Repeat` while it stays there and a `Release` as it comes up, and two of them can be down at once. It is true while the game runs, and false in its pause and at its end, where the lists want the keys as usual. Back stays `App::back`. `stage` does this for the tests. **The shell of the firmware does not yet,** and has to before it opens an app.
+**A game asks for its keys with `App::is_playing`.** Everywhere else OK counts as it comes up, because it can also be held, and nobody hears that an arrow came up: too late for a game. While `is_playing` is true, each key but Back is a `Press` as it goes down, a `Repeat` while it stays there and a `Release` as it comes up, and two of them can be down at once. It is true while the game runs, and false in its pause and at its end, where the lists want the keys as usual. Back stays `App::back`. `stage` does this for the tests, and [`Game`](../../crates/sandbox/src/beside.rs) in the firmware.
 
 **A game says when it goes on, with `App::wakes`,** and is not called before that. Time is a number in `With::now`, from a clock that goes round. When something covers the screen, `App::pause` says so, and a game does not go on by itself.
 
@@ -44,7 +44,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 ## When something else is on the screen
 
-The panel and the lock cover an app at any time, and its own questions do when it asks. What the app sees is the same in the three cases, and `stage` does what the platform will:
+The panel and the lock cover an app at any time, and its own questions do when it asks. What the app sees is the same in the three cases, in `stage` and on the platform:
 
 | | While it is covered |
 | --- | --- |
@@ -61,7 +61,7 @@ The panel and the lock cover an app at any time, and its own questions do when i
 
 The light that goes off covers nothing. Nothing says that the person is back, because no app needed it so far: a game waits for a key, and what beats, such as a metronome, plays its next beat when it wakes.
 
-**The shell of the firmware lacks three things for this.** It has no way to say that it no longer covers an app: `stage` finds out because it draws again. It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. And nobody hears the clock being set.
+**The shell of the firmware lacks two things for this.** It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. And nobody says that the clock was set, which `Visit::clock_set` waits for. `Ask::Type` is not there either: the app hears that no computer came.
 
 ## Sound
 
@@ -118,7 +118,7 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 
 **Several files are one question.** `Ask::Several` lets the person tick up to 32 of them, in any folder, and the app hears of each by itself, in the order in which they were chosen, and may read it meanwhile. So no app needs room for all of their paths.
 
-**What an older version left elsewhere is taken over once.** `About::old_folder` is for a whole folder, and `App::OLD_FILE` for one file, such as `apps/Games/game15.save`. The platform moves it before the app opens, and only when the app does not have the new one. When that goes wrong the app opens as a new one, and the old file is still there for the next time.
+**What an older version left elsewhere is taken over once.** `About::old_folder` is for a whole folder, and `App::OLD_FILE` for one file, such as `apps/Games/game15.save`. The platform moves it before the app opens, and only when the app does not have the new one. It does so for the places in [`old.rs`](../../crates/sandbox/src/shelf/old.rs) and no others, because a package could name any: an app that needs a new place adds it there. When that goes wrong the app opens as a new one, and the old file is still there for the next time.
 
 **Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there, also when the card goes away in the middle. What is too large to be written at once has three more calls, and `Files` says for each what is there after the card went away: `add` to the end, as a log does, `write` over a part, as a hex editor does, and `replace`, which puts a file that was made piece by piece in the place of another. Only `write` can leave a file half new and half old, and it says where the one ends and the other begins. Whoever converts a file makes a new one with `add`, and gives it the name at the end.
 
