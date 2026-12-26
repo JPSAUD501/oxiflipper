@@ -140,10 +140,10 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 
 | | File | Memory | Momentum's file | Momentum's memory, without what it takes from the heap |
 | --- | --- | --- | --- | --- |
-| Counter | 13,155 | 22,528 | 3,792 | 2,887 |
-| Tetris | 40,281 | 52,224 | 7,000 | 4,663 |
-| QR Code | 45,891 | 71,680 | 15,512 | 10,665 |
-| Barcode | 62,598 | 81,920 | 36,576 | 16,667 |
+| Counter | 18,352 | 27,648 | 3,792 | 2,887 |
+| Tetris | 54,280 | 64,512 | 7,000 | 4,663 |
+| QR Code | 60,286 | 88,064 | 15,512 | 10,665 |
+| Barcode | 72,333 | 94,208 | 36,576 | 16,667 |
 
 **An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 112 KB, so one app fits at a time, with room for a module beside most of them.
 
