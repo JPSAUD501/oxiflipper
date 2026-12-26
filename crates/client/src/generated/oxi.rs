@@ -3791,7 +3791,7 @@ pub struct PinsWatchResult {
     pub is_high: bool,
     #[prost(uint32, tag = "2")]
     pub changes: u32,
-    /// 0 also when this pin cannot be measured.
+    /// 0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more.
     #[prost(uint32, tag = "3")]
     pub millivolts: u32,
     /// Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There

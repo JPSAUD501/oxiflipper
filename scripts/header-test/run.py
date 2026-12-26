@@ -86,13 +86,14 @@ class Console(Trial):
     """header_console.rs, with what is plugged into the header."""
 
     PLUGGED = ("--i2c", "lp5562@0x30", "--i2c", "bq27220@0x55", "--spi", "cc1101@PA4")
+    HAS_CARD = False
 
     def __init__(self, firmware: Path, emulator: Path):
         self.held, self.count = True, 0
         self.ports = free_port(), free_port()
         ports = [f"tcp:{port}" for port in self.ports]
         given = ("--unplugged", "--serial", ports[0], "--lpuart", ports[1], *self.PLUGGED)
-        super().__init__(firmware, emulator, *given, counts=False)
+        super().__init__(firmware, emulator, *given, counts=False, has_card=self.HAS_CARD)
 
     def plug_in(self) -> None:
         self.usart, self.lpuart = (self.connect(port) for port in self.ports)

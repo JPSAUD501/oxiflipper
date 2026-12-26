@@ -242,7 +242,7 @@ impl oxiflipper_ui::Work for Work {
                     .filter(is_used)
                     .map(of)
                     .chain(waves)
-                    .chain(drive.reads.map(|input| of(input.pin))))
+                    .chain(drive.reads.map(|input| heard(input.pin))))
             }
             Does::Bridge(Bridge { uart, lines, sends_high, .. })
             | Does::Hear { line: SerialLine { uart, lines, sends_high, .. }, .. }
@@ -298,6 +298,15 @@ const fn of(pin: Pin) -> Needs {
         Pin::B9 => Needs::INFRARED,
         Pin::B8 => Needs::SPEAKER,
         Pin::A13 | Pin::A14 => Needs::NOTHING,
+    }
+}
+
+/// The same, for one that somebody listens to.
+const fn heard(pin: Pin) -> Needs {
+    match pin {
+        // What says that it changed is the bench's, and without it most changes go by unseen.
+        Pin::B2 => Needs::EDGES_B2,
+        pin => of(pin),
     }
 }
 

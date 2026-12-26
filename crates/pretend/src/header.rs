@@ -253,7 +253,7 @@ impl ports::Pins for Pins {
     }
 
     fn poll_volts(&mut self, _: &mut Context<'_>, pin: Pin) -> Poll<Option<u16>> {
-        Poll::Ready(pin.measures().then_some(self.0.volts.get()))
+        Poll::Ready(pin.measures().then_some(self.0.volts.get().min(Pin::MOST_VOLTS)))
     }
 
     fn lost(&self) -> Option<Taken> {

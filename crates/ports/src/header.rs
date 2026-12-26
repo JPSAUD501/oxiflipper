@@ -95,6 +95,9 @@ impl Pin {
         1 << self as u8
     }
 
+    /// In hundredths of a volt. The converter compares a pin with 2.5 V, so a higher voltage reads as that.
+    pub const MOST_VOLTS: u16 = 250;
+
     /// Whether its voltage can be measured.
     pub const fn measures(self) -> bool {
         matches!(self, Self::A7 | Self::A6 | Self::A4 | Self::C3 | Self::C1 | Self::C0)
@@ -171,7 +174,7 @@ pub trait Pins {
     /// a pin with no interrupt cannot tell, is only counted in [`Pins::changes`].
     fn stays(&mut self, pin: Pin, into: &mut [u32]) -> usize;
 
-    /// In hundredths of a volt. Only a pin that [measures](Pin::measures) has any.
+    /// In hundredths of a volt, and no more than [`Pin::MOST_VOLTS`]. Only a pin that [measures](Pin::measures) has any.
     fn poll_volts(&mut self, cx: &mut Context<'_>, pin: Pin) -> Poll<Option<u16>>;
 
     /// Who took them away since [`Pins::take`]. From then on nothing is driven here and nothing is heard, until they are

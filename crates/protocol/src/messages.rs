@@ -5831,7 +5831,7 @@ pub mod oxi {
     pub struct PinsWatchResult<'a> {
         pub is_high: bool,
         pub changes: u32,
-        /// 0 also when this pin cannot be measured.
+        /// 0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more.
         pub millivolts: u32,
         /// Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There are fewer than `changes` when some came too fast, or when there were more.
         pub stays: &'a [PinsWatchResultStay],

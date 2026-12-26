@@ -422,6 +422,8 @@ async fn hear_door(
             DoorNews::Code(code) => Code::from(code),
             DoorNews::Unread(unread) => {
                 tell.fact(Found::Unread(unread)).await;
+                // The same card takes this sentence away.
+                last = None;
                 continue;
             }
             DoorNews::Taken(taken) => return in_use(taken, tell).await,

@@ -29,8 +29,8 @@ const FEWEST: u8 = 4;
 /// it says so and hears nothing, until they are free again. The 5 V that many readers live from are up to the job, because
 /// the person may say no to them.
 pub struct DoorPort<'b> {
-    /// With the bench, which has the contact.
-    brings: Brings<'b>,
+    /// The bench, which has the contact.
+    brings: Option<Brings<'b>>,
     stage: Stage<'b>,
     /// Somebody took the pins away, and the job does not know it yet.
     is_lost: bool,
@@ -52,7 +52,8 @@ enum Stage<'b> {
 }
 
 impl<'b> DoorPort<'b> {
-    pub const fn new(brings: Brings<'b>) -> Self {
+    /// Without the bench nobody can listen, so a job of another tool needs none for this.
+    pub const fn new(brings: Option<Brings<'b>>) -> Self {
         Self { brings, stage: Stage::Rests, is_lost: false, wrong: None }
     }
 
@@ -71,8 +72,8 @@ impl<'b> DoorPort<'b> {
                 Stage::Comes(wish) => {
                     let Poll::Ready(loan) = wish.look(waker) else { return Ok(()) };
                     self.stage = away();
-                    if let Ok(loan) = loan {
-                        self.stage = Stage::Hears { door: Door::new(&loan.with(self.brings))?, loan };
+                    if let (Ok(loan), Some(brings)) = (loan, self.brings) {
+                        self.stage = Stage::Hears { door: Door::new(&loan.with(brings))?, loan };
                     }
                 }
                 Stage::Hears { loan, .. } if loan.look(waker).is_ready() => (self.stage, self.is_lost) = (away(), true),
@@ -108,7 +109,7 @@ fn away<'b>() -> Stage<'b> {
 impl DoorReader for DoorPort<'_> {
     fn begin(&mut self, takes_over: bool) -> Result<(), Taken> {
         self.rest();
-        if !self.brings.parts().has(Parts::pin(Pin::OneWire)) {
+        if !self.brings.is_some_and(|brings| brings.parts().has(Parts::pin(Pin::OneWire))) {
             return Err(Taken::default());
         }
         self.stage = Stage::Comes(Ask::new(NAME, WIRES).taking_over(takes_over).asleep().lend()?);

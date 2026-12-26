@@ -1523,7 +1523,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "0 also when this pin cannot be measured."
+                "description": "0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more."
               },
               "stays": {
                 "type": "array",

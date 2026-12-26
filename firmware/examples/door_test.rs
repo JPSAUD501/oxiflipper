@@ -255,7 +255,7 @@ async fn try_all(shared: &'static Shared) {
     let mut bench = shared.bench.take().await;
     let brings = Brings::bench(&mut bench);
     let is_free = |pin| owner::user(Parts::pin(pin)).is_none();
-    let mut port = DoorPort::new(brings);
+    let mut port = DoorPort::new(Some(brings));
     {
         let other = defmt::unwrap!(Ask::new("other", Parts::pin(Pin::B3)).lend().ok());
         let other = defmt::unwrap!(other.await.ok());

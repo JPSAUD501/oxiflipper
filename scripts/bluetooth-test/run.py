@@ -17,8 +17,6 @@ It ends with 0 when all held, 1 when something did not, and 4 when the emulator 
 import argparse
 import json
 import random
-import re
-import socket
 import struct
 import sys
 import time
@@ -102,23 +100,7 @@ class Flipper(Program):
         """Leaves the pairings of another firmware for ours, which puts them in its store."""
         at, _ = self.memory()
         at += 2 * (LONGEST_FILE + 4)
-        path = Path(self.scratch.name) / "gdb"
-        self.ask(f'gdbserver "unix:{path},server=on,wait=off"')
-        with socket.socket(socket.AF_UNIX) as debugger:
-            debugger.settimeout(PATIENCE)
-            debugger.connect(str(path))
-            pieces = [(at + REPORT.size + start, data[start : start + 256]) for start in range(0, len(data), 256)]
-            pieces.append((at + REPORT.size - 4, len(data).to_bytes(4, "little")))
-            for text in [f"M{where:x},{len(piece):x}:{piece.hex()}" for where, piece in pieces] + ["D"]:
-                debugger.sendall(f"${text}#{sum(text.encode()) % 256:02x}".encode())
-                answer = b""
-                while not re.search(rb"\$.*#..", answer):
-                    answer += debugger.recv(4096)
-                if b"$OK#" not in answer:
-                    raise NoEmulator(f"the debugger of the emulator said {answer}")
-                debugger.sendall(b"+")
-        self.ask("gdbserver none")
-        self.ask("cont")
+        self.leave((at + REPORT.size, data), (at + REPORT.size - 4, len(data).to_bytes(4, "little")))
         self.wait(lambda _: self.file() == data)
 
     def second_core(self) -> dict:

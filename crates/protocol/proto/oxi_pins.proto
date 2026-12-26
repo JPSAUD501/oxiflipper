@@ -128,7 +128,7 @@ message PinsWatchResult {
   }
   bool is_high = 1;
   uint32 changes = 2;
-  // 0 also when this pin cannot be measured.
+  // 0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more.
   uint32 millivolts = 3;
   // Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There
   // are fewer than `changes` when some came too fast, or when there were more.
