@@ -134,11 +134,12 @@ Whoever still has an area of before brings it over with this table, with `needs`
 
 ## Parts
 
-An area that is large is cut in groups of scenes, and each is a part: reading keys and copying them. [`areas/ibutton`](../../areas/ibutton/src/copying.rs) has two.
+An area that is large is cut in groups of scenes, and each is a part: reading keys and copying them. [`areas/ibutton`](../../areas/ibutton/src/copying.rs) has two, and [`areas/files`](../../areas/files/src/lib.rs) has four: looking, the errands of the others, the jobs that write much, and unpacking, which is alone because it needs more memory than any other job.
 
 - **`PARTS`** is how many, `part()` says which one has the screen that is on, and `code()` gives the door of each where all of the code is in the program. The first part is the one of `Whole`. Each other one is a type of its own with the trait `Door`.
 - **To go to a scene of another part** is to put that scene in the area, as to any other. The code changes, the room does not, so what was read in one is there in the other.
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes.
+- **What every part would bring along again is behind a port.** There is one file system, with whoever has the card. The files inside a disk image go through the same one, by the port [`Images`](../../crates/ports/src/card/image.rs), because a second one in a part takes more than half of its room.
 - **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. The errands that the area does and the kind of tag that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
 
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.
