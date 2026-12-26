@@ -115,6 +115,7 @@ use header::{
     edges::{Change, Edges, Watch},
     five_volts, modules,
     one_wire::{Answerer, Answers, Asks, Presence},
+    owner::{Ask, Brings, Loan, Parts},
     pulses::Beats,
     serial::{Came, Hears, Port, Speaks, Which},
     wires::{Chip, Chips},
@@ -190,8 +191,9 @@ async fn console(shared: &'static Shared) {
     let mut lines = Lines::new();
     loop {
         let away = {
-            let mut lent = modules::serial(shared).await;
-            let header = Header::new(None, None, Some(&mut lent), None, None);
+            // A module may be there, and this is the only way to talk to the console.
+            let ask = Ask::new("console", Parts::SERIAL).taking_over(true);
+            let header = lend(ask).await;
             let away = {
                 let mut port = defmt::unwrap!(Port::new(&header, Which::Usart, Line::at(115_200)).ok());
                 say!(port.speaks, "ready");
@@ -205,10 +207,30 @@ async fn console(shared: &'static Shared) {
                 }
             }
         };
-        // A module may have the port meanwhile.
-        Timer::after_secs(away).await;
+        // A module or the log may have the port meanwhile, and the log waits for this line.
+        if let Some(rest) = away.checked_sub(1) {
+            Timer::after_secs(1).await;
+            log::say!(oxiflipper_services::log::Level::Info, "test", "a line while nobody talks");
+            Timer::after_secs(rest).await;
+        }
     }
 }
+
+async fn lend(ask: Ask) -> Loan {
+    defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok())
+}
+
+/// All that one line may need.
+const REST: Parts = Parts::LOW_POWER_SERIAL
+    .and(Parts::pins([Pin::A7, Pin::A6, Pin::A4, Pin::B3, Pin::B2, Pin::C3, Pin::Swc, Pin::Sio]))
+    .and(Parts::pins([Pin::OneWire]))
+    .and(Parts::CONVERTER)
+    .and(Parts::LOW_POWER_TIMER_2)
+    .and(Parts::I2C)
+    .and(Parts::CHANGES)
+    .and(Parts::line(0))
+    .and(Parts::line(1))
+    .and(Parts::line(4));
 
 /// Why the console lets go of TX and RX.
 enum Away {
@@ -266,11 +288,8 @@ async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -
         let next = {
             let job = async {
                 let mut bench = shared.bench.take().await;
-                let mut pins = shared.header.take().await;
-                let mut low_power = modules::low_power_serial(shared).await;
-                let mut probe = shared.probe.take().await;
-                let header =
-                    Header::new(Some(&mut bench), Some(&mut pins), None, Some(&mut low_power), Some(&mut probe));
+                let loan = lend(Ask::new("console", REST).taking_over(true)).await;
+                let header = loan.with(Brings::bench(&mut bench));
                 if let Err(why) = act(&header, &line, &mut port.speaks).await {
                     say!(port.speaks, "no: {why}");
                 }

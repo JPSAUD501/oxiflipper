@@ -32,6 +32,7 @@ use embassy_stm32::{
     interrupt,
     interrupt::InterruptExt,
     pac,
+    peripherals::PA7,
     spi::{Config, Spi},
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
@@ -119,7 +120,10 @@ mod watch;
 
 use bench::Bench;
 use board::Board;
-use header::five_volts;
+use header::{
+    five_volts,
+    owner::{Ask, Parts},
+};
 use interrupts::Interrupts;
 use keys::Keys;
 use ports::{
@@ -127,7 +131,7 @@ use ports::{
     ear::InfraredEar,
     emitter::{InfraredLight, Lamp},
 };
-use shared::{DisplayAndCard, HeaderPins, Shared};
+use shared::{DisplayAndCard, Shared};
 use signals::{Dma, Ear, Lane, Rings, ibutton, infrared, rfid, subghz};
 use turns::Turns;
 
@@ -209,7 +213,7 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(draw(board.display, panel, &shared.display_and_card)));
     tasks.spawn(defmt::unwrap!(carry(&shared.display_and_card)));
     tasks.spawn(defmt::unwrap!(press(board.keys)));
-    tasks.spawn(defmt::unwrap!(try_all(&shared.bench, &shared.header)));
+    tasks.spawn(defmt::unwrap!(try_all(&shared.bench)));
     loop {
         asm::wfi();
     }
@@ -336,10 +340,9 @@ macro_rules! rings {
 }
 
 #[embassy_executor::task]
-async fn try_all(bench: &'static Turns<Bench>, header: &'static Turns<HeaderPins>) {
+async fn try_all(bench: &'static Turns<Bench>) {
     let mut turn = bench.take().await;
     let bench = &mut *turn;
-    let mut pins = header.take().await;
     let rings = &mut rings!(512);
     // Hearing a card that turns the phase of its field fills them the fastest.
     let large = &mut rings!(1024);
@@ -357,13 +360,13 @@ async fn try_all(bench: &'static Turns<Bench>, header: &'static Turns<HeaderPins
                 7 => ask_a_key(bench, rings, memory).await,
                 8 => be_a_key(bench, rings, memory).await,
                 9 => find_a_reader(bench).await,
-                10 => send_infrared(bench, &mut pins, rings).await,
+                10 => send_infrared(bench, rings).await,
                 11 => send_subghz(bench, rings).await,
                 12 => write_a_card(bench, rings).await,
                 13 => be_a_card(bench, rings).await,
                 14 => be_a_key_that_talks(bench, rings).await,
-                15 => stop_halfway(bench, &mut pins, rings, memory).await,
-                16 => learn_and_send(bench, &mut pins, rings).await,
+                15 => stop_halfway(bench, rings, memory).await,
+                16 => learn_and_send(bench, rings).await,
                 _ => core::future::pending().await,
             }
         };
@@ -799,20 +802,23 @@ async fn send(light: &mut InfraredLight<'_>, permit: &Pressed, carrier: Carrier,
 }
 
 macro_rules! light {
-    ($bench:expr, $pins:expr, $lane:expr, $lamp:expr) => {
-        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, Some($pins.a7.reborrow()), $lane, $lamp)
+    ($bench:expr, $a7:expr, $lane:expr, $lamp:expr) => {
+        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, $a7, $lane, $lamp)
     };
 }
 
 const USUAL: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
 
 /// From the slowest carrier to the fastest, with pulses as short as any code has.
-async fn send_infrared(bench: &mut Bench, pins: &mut HeaderPins, rings: &mut Rings<'static>) {
+async fn send_infrared(bench: &mut Bench, rings: &mut Rings<'static>) {
+    let ask = Ask::new("infrared", Parts::pin(oxiflipper_header::Pin::A7));
+    let loan = defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok());
+    let mut a7 = defmt::unwrap!(loan.lend::<PA7>());
     let lane = Lane::new(dma!(bench, rings));
     let lamp = Cell::new(Lamp::Inside);
     {
         let which = || lamp.get();
-        let mut light = light!(bench, pins, &lane, &which);
+        let mut light = light!(bench, Some(a7.pin()), &lane, &which);
         for (frequency, duty) in [(10_000, 500_000), (38_000, 330_000), (56_000, 330_000), (1_000_000, 500_000)] {
             send(&mut light, &pressed().await, Carrier { frequency, duty }, Pulses::new(1000, 100, 900)).await;
         }
@@ -823,15 +829,15 @@ async fn send_infrared(bench: &mut Bench, pins: &mut HeaderPins, rings: &mut Rin
         send(&mut light, &pressed().await, Carrier { frequency: 9_999, ..USUAL }, Pulses::new(100, 100, 900)).await;
     }
     OK.wait().await;
-    judge(!infrared::has_module(pins.a7.reborrow()).await);
+    judge(!infrared::has_module(a7.pin()).await);
 }
 
 /// What a person does who teaches the device a remote and tries it: with pictures that take as long as nearly none, and
 /// then with the longest that there are.
-async fn learn_and_send(bench: &mut Bench, pins: &mut HeaderPins, rings: &mut Rings<'static>) {
+async fn learn_and_send(bench: &mut Bench, rings: &mut Rings<'static>) {
     let lane = Lane::new(dma!(bench, rings));
     let mut ear = InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane);
-    let mut light = light!(bench, pins, &lane, &|| Lamp::Inside);
+    let mut light = light!(bench, None, &lane, &|| Lamp::Inside);
     for letters in [900, PAGE.len()] {
         LETTERS.store(letters as u32, Relaxed);
         REPORT.longest.store(0, Relaxed);
@@ -927,7 +933,7 @@ async fn say_pulses(contact: &mut IButton<'_>, pulses: &mut impl Iterator<Item =
 }
 
 /// Every one that sends, and a source that comes too late.
-async fn stop_halfway(bench: &mut Bench, pins: &mut HeaderPins, rings: &mut Rings<'static>, memory: &mut Memory) {
+async fn stop_halfway(bench: &mut Bench, rings: &mut Rings<'static>, memory: &mut Memory) {
     const MANY: Pulses = Pulses::new(100_000, 100, 900);
     for part in 0..8 {
         OK.wait().await;
@@ -936,7 +942,7 @@ async fn stop_halfway(bench: &mut Bench, pins: &mut HeaderPins, rings: &mut Ring
         let was_dropped = match part {
             0 => {
                 let lane = Lane::new(dma!(bench, rings));
-                let mut light = light!(bench, pins, &lane, &|| Lamp::Inside);
+                let mut light = light!(bench, None, &lane, &|| Lamp::Inside);
                 is_dropped(Sender::new(&mut light, &Pressed, &Stop::new()).play(USUAL, &mut { MANY }), stop).await
             }
             1 => {

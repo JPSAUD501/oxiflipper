@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Who has which pin of the header, and what the chip has for it. Whoever wants some [asks](Ask), and gets a [`Loan`] to
+//! take them out of, one by one. It hears there that somebody else has them now, or that the 5 V are off, and lets go of
+//! them by dropping what it has.
+//!
+//! This has no task. It is a table that anybody can look at, so a port that may not wait asks here too.
+
+use core::{
+    cell::RefCell,
+    future::{Future, poll_fn},
+    marker::PhantomData,
+    ops::Deref,
+    pin::Pin as Pinned,
+    task::{Context, Poll},
+};
+
+use embassy_stm32::{
+    Peri,
+    gpio::{AfType, Flex, OutputType, Pull, Speed},
+    pac::{self, vrefbuf::vals::Hiz},
+    peripherals::*,
+};
+use embassy_sync::blocking_mutex::CriticalSectionMutex;
+use oxiflipper_header::{Lending, Manner, Pin, Why};
+use oxiflipper_ports::{Holder, Taken};
+
+pub use oxiflipper_header::{Lost, Parts};
+
+use super::{Header, five_volts::Feed};
+use crate::{
+    bench::Bench,
+    held::Held,
+    shared::Speaker,
+    sleep,
+    turns::{close, reset, stop},
+};
+
+/// Two ports that wait for a module, and what one app has open at once.
+const PLACES: usize = 10;
+
+static LENDING: CriticalSectionMutex<RefCell<Lending<Holder, PLACES>>> =
+    CriticalSectionMutex::new(RefCell::new(Lending::new()));
+
+pub(super) fn with<R>(act: impl FnOnce(&mut Lending<Holder, PLACES>) -> R) -> R {
+    LENDING.lock(|lending| act(&mut lending.borrow_mut()))
+}
+
+/// All that the header has for itself. TX has no line, and neither have A6, B3 and C3, because theirs are the keys'.
+pub struct Wires {
+    pub a7: Peri<'static, PA7>,
+    pub a6: Peri<'static, PA6>,
+    pub a4: Peri<'static, PA4>,
+    pub b3: Peri<'static, PB3>,
+    pub b2: Peri<'static, PB2>,
+    pub c3: Peri<'static, PC3>,
+    pub swc: Peri<'static, PA14>,
+    pub sio: Peri<'static, PA13>,
+    pub tx: Peri<'static, PB6>,
+    pub rx: Peri<'static, PB7>,
+    pub c1: Peri<'static, PC1>,
+    pub c0: Peri<'static, PC0>,
+    /// For A4, C1, C0, and for RX or A7, which have the same number.
+    pub lines: (Peri<'static, EXTI4>, Peri<'static, EXTI1>, Peri<'static, EXTI0>, Peri<'static, EXTI7>),
+    pub low_power_timer_2: Peri<'static, LPTIM2>,
+    pub converter: Peri<'static, ADC1>,
+    /// The voltage that the converter compares with.
+    pub reference: Peri<'static, VREFBUF>,
+    pub serial: Peri<'static, USART1>,
+    pub serial_dma: (Peri<'static, DMA1_CH5>, Peri<'static, DMA1_CH6>),
+    pub low_power_serial: Peri<'static, LPUART1>,
+    pub low_power_serial_dma: (Peri<'static, DMA1_CH1>, Peri<'static, DMA1_CH7>),
+    pub i2c: Peri<'static, I2C3>,
+}
+
+/// From here on they are lent. Whoever has a loan makes its own out of nothing, which is right because nobody has these.
+pub fn own(mut wires: Wires) {
+    reset(&mut wires.low_power_timer_2);
+    reset(&mut wires.converter);
+    pac::VREFBUF.csr().write(|w| {
+        w.set_envr(false);
+        w.set_hiz(Hiz::HighZ);
+    });
+    rest(Parts::USART.and(Parts::LPUART).and(Parts::I2C));
+    close([0, 1, 4, 7]);
+    for pin in [Pin::Swc, Pin::Sio] {
+        give_to_the_probe(pin);
+    }
+    with(Lending::open);
+}
+
+/// Leaves these as after a reset of the chip, wherever their driver was. A pin does that by itself.
+pub(super) fn rest(parts: Parts) {
+    // SAFETY: the one who calls this has them, and nobody uses them any more.
+    unsafe {
+        if parts.has(Parts::USART) {
+            stop(pac::DMA1, [4, 5]);
+            reset(&mut USART1::steal());
+        }
+        if parts.has(Parts::LPUART) {
+            stop(pac::DMA1, [0, 6]);
+            reset(&mut LPUART1::steal());
+        }
+        if parts.has(Parts::I2C) {
+            reset(&mut I2C3::steal());
+        }
+    }
+}
+
+/// SWC and SIO are a debug probe's while nobody has them. It loses the chip then, so only a person who asked for these pins
+/// gets them.
+pub(super) fn give_to_the_probe(pin: Pin) {
+    // As after a reset, and as upstream's debug mode has them.
+    const DEBUG: u8 = 0;
+    // SAFETY: the one who calls this has the pin.
+    let (mut wire, does) = unsafe {
+        if pin == Pin::Swc {
+            (Flex::new(PA14::steal()), AfType::input(Pull::Down))
+        } else {
+            (Flex::new(PA13::steal()), AfType::output_pull(OutputType::PushPull, Speed::VeryHigh, Pull::Up))
+        }
+    };
+    wire.set_as_af_unchecked(DEBUG, does);
+    core::mem::forget(wire);
+}
+
+/// Who has this pin now, or gets it next. A port that only waits for a module lets go of it, and so it does not count.
+pub fn user(pin: Pin) -> Option<Holder> {
+    with(|lending| lending.user(Parts::pin(pin)).cloned())
+}
+
+pub(super) fn no_power(why: Why) {
+    with(|lending| lending.no_power(why));
+}
+
+/// What a job wants of the header, and how.
+#[must_use]
+pub struct Ask {
+    by: Holder,
+    parts: Parts,
+    manner: Manner,
+    is_fed: bool,
+    is_asleep: bool,
+}
+
+impl Ask {
+    /// With the name that a person reads when somebody else wants the same. All that the job uses at one time is best in one
+    /// loan, so that it gets all or nothing.
+    pub fn new(by: &str, parts: Parts) -> Self {
+        Self { by: Holder::of(by), parts, manner: Manner::Asks, is_fed: false, is_asleep: false }
+    }
+
+    /// The person said that whoever has them now has to go.
+    pub const fn taking_over(mut self, takes_over: bool) -> Self {
+        self.manner = if takes_over { Manner::TakesOver } else { Manner::Asks };
+        self
+    }
+
+    /// Waits until nobody else wants them, and loses them to whoever asks. See [`Loan::stay_behind`].
+    pub const fn behind(mut self) -> Self {
+        self.manner = Manner::Behind;
+        self
+    }
+
+    /// It needs the 5 V. They are there with the loan, and off again after it, unless somebody else wants them.
+    pub const fn fed(mut self) -> Self {
+        self.is_fed = true;
+        self
+    }
+
+    /// The chip may sleep deeply meanwhile. A pin stays as it is then, and each driver of this module keeps the chip awake
+    /// for as long as it has to be. Without this, the loan does.
+    pub const fn asleep(mut self) -> Self {
+        self.is_asleep = true;
+        self
+    }
+
+    /// Says at once who has them, or that they will come: nobody waits for one who does not let go.
+    pub fn lend(self) -> Result<Wish, Taken> {
+        let Self { by, parts, manner, is_fed, is_asleep } = self;
+        // The feed is first, so that a fault from before does not count for the loan.
+        let feed = is_fed.then(Feed::new);
+        let number = with(|lending| {
+            let answer = lending.ask(by, parts, manner, is_fed);
+            answer.map_err(|by| Taken { by: by.cloned().unwrap_or_default(), is_cable: false })
+        })?;
+        Ok(Wish(Some(Loan {
+            header: Header { number, brings: Parts::NOTHING, _brought: PhantomData },
+            _place: Place(number),
+            feed,
+            _awake: (!is_asleep).then(sleep::stay_awake),
+        })))
+    }
+}
+
+/// The loan is on its way: whoever had the parts lets go of them, or the 5 V come. Dropped, it is not wanted any more.
+#[must_use]
+pub struct Wish(Option<Loan>);
+
+impl Future for Wish {
+    type Output = Result<Loan, Lost>;
+
+    fn poll(mut self: Pinned<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let Some(loan) = &self.0 else { return Poll::Pending };
+        let is_ready = with(|lending| lending.poll(loan.header.number, Some(context.waker())))?;
+        if is_ready.is_pending() || loan.feed.as_ref().is_some_and(|feed| feed.poll_there(context).is_pending()) {
+            return Poll::Pending;
+        }
+        self.0.take().map_or(Poll::Pending, |loan| Poll::Ready(Ok(loan)))
+    }
+}
+
+/// These parts are the job's own, until this is dropped. What it takes out of it can be kept beside it, and may even be
+/// dropped later. The next one has them when all of that is back.
+pub struct Loan {
+    header: Header<'static>,
+    _place: Place,
+    feed: Option<Feed>,
+    _awake: Option<Held>,
+}
+
+/// One of the loans in the table.
+struct Place(u32);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        with(|lending| lending.give_back(self.0));
+    }
+}
+
+impl Deref for Loan {
+    type Target = Header<'static>;
+
+    fn deref(&self) -> &Header<'static> {
+        &self.header
+    }
+}
+
+impl Loan {
+    /// Waits until the job has to let go. It drops the loan then, and all that it took out of it.
+    pub async fn lost(&self) -> Lost {
+        poll_fn(|context| self.poll_lost(context)).await
+    }
+
+    pub fn poll_lost(&self, context: &mut Context<'_>) -> Poll<Lost> {
+        with(|lending| lending.poll_lost(self.header.number, Some(context.waker())))
+    }
+
+    /// The same without waiting.
+    pub fn is_lost(&self) -> Option<Lost> {
+        match with(|lending| lending.poll_lost(self.header.number, None)) {
+            Poll::Ready(why) => Some(why),
+            Poll::Pending => None,
+        }
+    }
+
+    /// Whether it still lets go for whoever asks. One that waited [behind](Ask::behind) stops that while it has something to
+    /// do, and then the others hear its name.
+    pub fn stay_behind(&self, is_behind: bool) {
+        with(|lending| lending.stay_behind(self.header.number, is_behind));
+    }
+
+    /// The header with what the job brings to it. It can come later than the loan, and go before it.
+    pub fn with<'b>(&self, brings: Brings<'b>) -> Header<'b> {
+        Header { brings: brings.parts, ..self.header }
+    }
+}
+
+/// What the radios use too, and so a job has it from elsewhere: [`Parts::BROUGHT`].
+#[derive(Clone, Copy)]
+pub struct Brings<'b> {
+    parts: Parts,
+    _bench: PhantomData<&'b ()>,
+}
+
+impl<'b> Brings<'b> {
+    /// Pin 17, the infrared light, the pulses on A7, SPI, and the edges of B2, SWC and pin 17.
+    pub fn bench(_bench: &'b mut Bench) -> Self {
+        Self::all(Parts::OF_THE_BENCH)
+    }
+
+    pub fn speaker(_speaker: &'b mut Speaker) -> Self {
+        Self::all(Parts::OF_THE_SPEAKER)
+    }
+
+    fn all(parts: Parts) -> Self {
+        with(|lending| lending.bring(parts));
+        Self { parts, _bench: PhantomData }
+    }
+
+    #[must_use]
+    pub const fn and(self, other: Self) -> Self {
+        Self { parts: self.parts.and(other.parts), _bench: PhantomData }
+    }
+}

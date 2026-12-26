@@ -20,6 +20,8 @@ mod clock;
 pub mod contact;
 mod ear;
 mod emitter;
+mod header;
+pub mod log;
 mod person;
 mod settings;
 mod stop;
@@ -30,6 +32,10 @@ pub use clock::Clock;
 pub use contact::{Answering, Contact};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Piece, Sender, Unsent};
+pub use header::{
+    Connected, Drives, Fault, HeldPins, Holder, ModuleEnd, Modules, Pin, PinSet, Pins, Power, Pull, Supply, Taken, Use,
+};
+pub use log::Log;
 pub use person::{Battery, Charge, Person, Random};
 pub use settings::{Settings, Store, Stored, Unkept};
 pub use stop::{Stop, Stopped};

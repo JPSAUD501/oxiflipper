@@ -2948,6 +2948,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-storage",
 ]

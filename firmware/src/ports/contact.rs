@@ -6,10 +6,11 @@
 
 use core::{
     convert::Infallible,
+    future::poll_fn,
     task::{Context, Poll},
 };
 
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, with_timeout};
 use oxiflipper_edges::{Hold, Key, Slot};
 use oxiflipper_header::State;
 use oxiflipper_ports::{Answering, Contact, Ear, Heard, Late, Permit, contact::Pull};
@@ -36,7 +37,7 @@ pub struct IButton<'b> {
     ear: signals::Ear<'b>,
 }
 
-/// How long to wait for the 5 V. The charger is told five times at most, and a key that needs none answers without them.
+/// How long to wait for the 5 V. If they do not come, whatever the reason, it goes on: most keys need none.
 const FED_WITHIN: Duration = Duration::from_millis(500);
 
 impl<'b> IButton<'b> {
@@ -51,10 +52,8 @@ impl<'b> IButton<'b> {
             return;
         }
         self.feed = Some(Feed::new());
-        let end = Instant::now() + FED_WITHIN;
-        while !matches!(five_volts::state(), State::FromBattery | State::FromCable) && Instant::now() < end {
-            Timer::after_millis(5).await;
-        }
+        let are_there = |state| matches!(state, State::FromBattery | State::FromCable);
+        let _ = with_timeout(FED_WITHIN, poll_fn(|cx| five_volts::poll_state(cx, are_there))).await;
     }
 
     fn end(&mut self) {
