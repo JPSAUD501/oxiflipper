@@ -60,6 +60,8 @@ pub const fn icon_names(icon: Icon) -> &'static [&'static str] {
         | Icon::Car
         | Icon::Tv
         | Icon::Air
+        | Icon::Fan
+        | Icon::Projector
         | Icon::Light
         | Icon::Badge
         | Icon::Key

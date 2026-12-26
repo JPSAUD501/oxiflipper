@@ -420,9 +420,11 @@ impl Kind {
 
     pub const fn icon(self) -> Icon {
         match self {
-            Self::Tv | Self::Projector => Icon::Tv,
+            Self::Tv => Icon::Tv,
             Self::Sound => Icon::Sound,
-            Self::Air | Self::Fan => Icon::Air,
+            Self::Air => Icon::Air,
+            Self::Fan => Icon::Fan,
+            Self::Projector => Icon::Projector,
             Self::Lights => Icon::Light,
             Self::Player => Icon::Play,
             Self::Any => Icon::Remote,

@@ -68,7 +68,7 @@ const GARAGE: Thing = thing("Mother's garage remote", "Controle da garagem da m√
 const GYM: Thing = thing("Gym", "Academia", Icon::Card, Kind::Card);
 const INTERCOM: Thing = thing("Intercom key", "Chave do interfone", Icon::Contact, Kind::Card);
 const WATER: Thing = thing("Pool cover", "√Ågua da piscina", Icon::Radio, Kind::Gate);
-const PROJECTOR: Thing = thing("Projector", "Projetor", Icon::Tv, Kind::Tv);
+const PROJECTOR: Thing = thing("Projector", "Projetor", Icon::Projector, Kind::Tv);
 
 const FAVORITES: [Thing; 7] = [GATE, BADGE, TV, AIR, GARAGE, WATER, GYM];
 const REMOTES: [Thing; 6] = [GATE, GARAGE, WATER, TV, PROJECTOR, AIR];

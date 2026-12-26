@@ -10,10 +10,13 @@ use crate::Reason;
 
 pub const REMOTES: Both = Both("Remotes", "Controles");
 pub const REMOTE: Both = Both("Remote", "Controle");
-pub const SAVED_ONES: Both = Both("Saved ones", "Já salvos");
+pub const SAVED_ONES: Both = Both("Saved", "Salvos");
 pub const LEARN_REMOTE: Both = Both("Learn a remote", "Aprender controle");
 pub const KIND: Both = Both("Kind of remote", "Tipo de controle");
-pub const UNIVERSAL: Both = Both("Universal", "Universal");
+/// For whoever has none, because it was lost.
+pub const UNIVERSAL: Both = Both("No remote", "Sem controle");
+/// The same on the first page, where there is no room for the other one beside an icon.
+pub const HAVE_NONE: Both = Both("No remote", "Não tenho");
 pub const SETTINGS: Both = Both("Settings", "Ajustes");
 /// Under a heading that says it all.
 pub const NOTHING: Both = Both("", "");
@@ -35,7 +38,7 @@ pub const MISSED: Both = Both("Missed it. Again", "Perdi esse. Repita");
 pub const UNKNOWN_SIGNAL: Both = Both("Unknown. Try again", "Não reconheci");
 pub const NEEDS_CARD: Both = Both("Needs the SD card", "Falta o cartão SD");
 pub const ONE_MORE: Both = Both("One more", "Mais um");
-pub const HEAR_AS: Both = Both("When learning", "Ao aprender");
+pub const HEAR_AS: Both = Both("Learning", "Ao aprender");
 
 pub const WHICH_BUTTON: Both = Both("Which button?", "Que botão?");
 pub const TYPE_IT: Both = Both("Type it", "Digitar");
@@ -83,9 +86,9 @@ pub const OPENS_ON: Both = Both("Opens on", "Abre em");
 
 pub const BUTTONS: Both = Both("Buttons", "Botões");
 pub const FOLDER: Both = Both("Folder", "Pasta");
-pub const NO_PROTOCOL: Both = Both("No protocol", "Sem protocolo");
+pub const NO_PROTOCOL: Both = Both("No protocol", "Sem protoc.");
 /// Before how many of the buttons.
-pub const CANNOT_BE_SENT: Both = Both("Cannot be sent", "Não enviam");
+pub const CANNOT_BE_SENT: Both = Both("Do not send", "Não enviam");
 pub const DAMAGED: Both = Both("Damaged", "Com defeito");
 pub const EDIT: Both = Both("Edit", "Editar");
 
@@ -130,7 +133,7 @@ pub const NEW_REMOTE: Both = Both("New remote", "Novo controle");
 
 pub const SEND_FROM: Both = Both("Send from", "Enviar por");
 pub const POWER_MODULE: Both = Both("5 V out", "Saída 5 V");
-pub const IR_SIGNALS: Both = Both("Watch signals", "Ver sinais");
+pub const IR_SIGNALS: Both = Both("See signals", "Ver sinais");
 /// OK looks for a module on pin 2.
 pub const LOOK: Both = Both("Look", "Procurar");
 pub const MODULE_THERE: Both = Both("Module found", "Módulo encontrado");

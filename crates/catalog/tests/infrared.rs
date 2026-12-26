@@ -2057,7 +2057,7 @@ fn a_program_picks_too() {
         assert_eq!(port.device.shell.choose(look.revision(), node.expect(words)), Ok(()), "{words}");
         port.run();
     };
-    choose(&mut port, "Saved ones");
+    choose(&mut port, "Saved");
     assert_eq!(port.device.screen(), "files.pick");
     choose(&mut port, "TV.ir");
     assert_eq!(port.device.screen(), "infrared.remote");

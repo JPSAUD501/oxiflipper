@@ -320,7 +320,8 @@ impl Infrared {
                 let is_sent = at == selected && sent != Sent::Nothing;
                 show(Row::new(Name(name.as_str()), send).detail(Detail::Chosen(is_sent)));
             }
-            Some(KeysRow::Add) => show(Row::new(sight.say(words::LEARN_MORE), open)),
+            // "Learn more" has no room beside the bar of a long list.
+            Some(KeysRow::Add) => show(Row::new(sight.say(words::LEARN), open)),
             Some(KeysRow::Details) => show(Row::new(sight.say(common::DETAILS), open)),
             Some(KeysRow::NotAll) | None => show(Row::fact(sight.say(common::NOT_ALL), "")),
         };
@@ -353,13 +354,21 @@ impl Infrared {
 }
 
 fn see_root(selected: usize, waits: Option<usize>, to: &mut Shown<'_>, sight: &See<'_>) {
-    const ROWS: [Both; ROOT] = [words::SAVED_ONES, words::LEARN, words::UNIVERSAL, words::SETTINGS];
+    const ROWS: [(Both, Icon); ROOT] = [
+        (words::SAVED_ONES, Icon::Folder),
+        (words::LEARN, Icon::Read),
+        (words::HAVE_NONE, Icon::Remote),
+        (words::SETTINGS, Icon::Settings),
+    ];
     let count = waits.map_or(Text::default(), |count| Text::<4>::from_format(format_args!("{count}")));
     let row = |at: usize, show: Give<'_>| {
         let open = Action::press(sight.say(common::OPEN));
         show(match ROWS.get(at) {
-            Some(words) => Row::new(sight.say(*words), open),
-            None => Row::new(sight.say(words::WAITS), open).detail(Detail::Text(count.as_str().into())),
+            Some((words, icon)) => Row::new(sight.say(*words), open).icon(*icon),
+            None => {
+                let count = Detail::Text(count.as_str().into());
+                Row::new(sight.say(words::WAITS), open).icon(Icon::Disk).detail(count)
+            }
         });
     };
     let rows = Infrared::root_rows(selected, waits);
