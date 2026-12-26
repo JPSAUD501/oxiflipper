@@ -105,7 +105,7 @@ impl Reads {
             Self::Gate => Both("Gate", "Portão"),
             Self::Remote => Both("TV remote", "TV"),
             Self::Contact => Both("Contact key", "Chave"),
-            Self::Draft => Both("Buttons", "Botões"),
+            Self::Draft => Both("Unsaved", "Não salvos"),
         }
     }
 
@@ -148,7 +148,7 @@ enum Instead {
 impl Home {
     /// Those that lead somewhere, in their order.
     fn reads(&self, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = (Reads, &'static str)> {
-        let has_draft = self.has_draft;
+        let has_draft = self.draft > 0;
         Reads::ALL.into_iter().filter(move |one| *one != Reads::Draft || has_draft).filter_map(|one| {
             let screen = one.screens().iter().copied().find(|screen| has(screen))?;
             Some((one, screen))
@@ -156,8 +156,8 @@ impl Home {
     }
 
     /// The last row comes and goes.
-    pub(crate) fn has_draft(&mut self, has_draft: bool, has: &dyn Fn(&str) -> bool) -> Step {
-        if core::mem::replace(&mut self.has_draft, has_draft) == has_draft || self.tab != Tab::Read {
+    pub(crate) fn has_draft(&mut self, buttons: u32, has: &dyn Fn(&str) -> bool) -> Step {
+        if core::mem::replace(&mut self.draft, buttons) == buttons || self.tab != Tab::Read {
             return Change::Stay.into();
         }
         self.select(within(self.selected(), self.count(has)));
@@ -213,8 +213,16 @@ impl Home {
         let count = self.count(&has);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             if self.tab == Tab::Read {
-                if let Some((one, _)) = self.reads(&has).nth(at) {
-                    show(Row::new(sight.say(one.words()), Action::press(sight.say(READ))).icon(one.icon()));
+                let row = |one: Reads, verb| {
+                    Row::new(sight.say(one.words()), Action::press(sight.say(verb))).icon(one.icon())
+                };
+                match self.reads(&has).nth(at) {
+                    Some((one @ Reads::Draft, _)) => {
+                        let count = Text::<4>::from_format(format_args!("{}", self.draft));
+                        show(row(one, common::OPEN).detail(Detail::Text(count.as_str().into())));
+                    }
+                    Some((one, _)) => show(row(one, READ)),
+                    None => {}
                 }
                 return;
             }
@@ -424,7 +432,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
         Target::Thing(Line::from_format(format_args!("/ext/{folder}{name}{end}")))
     };
     give("", Home::at(Tab::Read, 0));
-    give("draft", Home { has_draft: true, ..Home::at(Tab::Read, 4) });
+    give("draft", Home { draft: 3, ..Home::at(Tab::Read, 4) });
     give("", filled(Tab::Favorites, 0, &mut favorites()));
     give("a-card", filled(Tab::Favorites, 1, &mut favorites()));
     give("an-action", filled(Tab::Favorites, 2, &mut favorites()));

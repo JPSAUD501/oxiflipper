@@ -60,8 +60,8 @@ pub fn all(give: &mut dyn FnMut(&'static str, Infrared)) {
         is_rooted: true,
         ..new(Screen::Root { selected, waits: Some(waits) }, Learned::new(Kind::Tv))
     };
-    give("", root(0, false));
-    give("waits", root(4, true));
+    give("", root(0, 0));
+    give("waits", root(4, 3));
     give("", new(Infrared::kinds(Kind::Tv), Learned::new(Kind::Tv)));
     give("", new(Screen::SetIt, Learned::new(Kind::Air)));
     learning(give, &new, &recorded, &of_tv);

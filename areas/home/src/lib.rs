@@ -82,8 +82,8 @@ pub struct Home {
     selected: [usize; Tab::ALL.len()],
     /// Of the tab that is on.
     rows: Rows,
-    /// Buttons of a remote wait to be saved, as far as anyone knows.
-    has_draft: bool,
+    /// So many buttons of a remote wait to be saved, as far as anyone knows.
+    draft: u32,
     /// Somebody looked for them since they could have changed.
     is_draft_known: bool,
     record: Record,
@@ -165,7 +165,7 @@ impl Home {
             tab: Tab::Favorites,
             selected: [0; Tab::ALL.len()],
             rows: Rows::default(),
-            has_draft: false,
+            draft: 0,
             is_draft_known: false,
             record: Record::default(),
             led: None,
@@ -689,7 +689,7 @@ impl Area for Home {
                 }
                 Change::Moved.into()
             }
-            Told::Found(Found::Draft(has_draft)) => self.has_draft(has_draft, &|screen| around.has(screen)),
+            Told::Found(Found::Draft(buttons)) => self.has_draft(buttons, &|screen| around.has(screen)),
             Told::Over(_) if *work == Work::Draft => {
                 self.is_draft_known = true;
                 Change::Stay.into()

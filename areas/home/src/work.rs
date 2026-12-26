@@ -68,7 +68,8 @@ pub enum Found {
     /// It comes after the rows, because only the end of the list says it.
     Count(usize),
     Things(bool),
-    Draft(bool),
+    /// So many buttons.
+    Draft(u32),
     Fact(Fact, Text<{ Fact::LONGEST }>),
 }
 
@@ -333,8 +334,16 @@ async fn things(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<()
 
 async fn draft(files: &mut Files<'_>, has: &dyn Fn(&str) -> bool, tell: &mut dyn FnMut(Found)) -> Result<(), Error> {
     if has(DRAFT_PAGE) {
-        let draft = files.stat(REMOTES[0].folder.path(".draft.ir")?).await;
-        tell(Found::Draft(draft.is_ok()));
+        let mut count = 0;
+        if let Ok(mut draft) = files.open(REMOTES[0].folder.path(".draft.ir")?).await {
+            let read = files.read_text(&mut draft, TextPlace::START, |part| {
+                count += u32::from(part.is_first && part.field.is_some_and(|field| field.key == "name"));
+                ControlFlow::<()>::Continue(())
+            });
+            // As many as could be read. What is wrong with it is said by the screen that opens it.
+            let _ = read.await;
+        }
+        tell(Found::Draft(count));
     }
     Ok(())
 }

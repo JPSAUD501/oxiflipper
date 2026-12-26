@@ -169,7 +169,10 @@ impl Infrared {
         self.screen = match goal {
             Goal::Leave => return Step::Leave,
             // What waits is still there for whoever comes back from it.
-            Goal::Root(selected) => Screen::Root { selected, waits: (selected == ROOT).then_some(true) },
+            Goal::Root(selected) => {
+                let count = if selected == ROOT { self.keys.count() } else { 0 };
+                Screen::Root { selected, waits: (count > 0).then_some(count) }
+            }
             Goal::Kinds => Self::kinds(if let Keys::Learned(learned) = &self.keys { learned.kind() } else { Kind::Tv }),
             Goal::Learn => Self::listen(if let Keys::Learned(learned) = &self.keys { learned.next() } else { 0 }),
             Goal::Learned => Screen::Learned { selected: 0 },
@@ -210,8 +213,19 @@ impl Infrared {
         if self.is_rooted { Goal::Root(row) } else { Goal::Leave }
     }
 
-    pub const fn root_rows(waits: Option<bool>) -> usize {
-        ROOT + matches!(waits, Some(true)) as usize
+    /// What waits has a row, and whoever comes back from it is still there while it is counted.
+    pub const fn root_rows(selected: usize, waits: Option<usize>) -> usize {
+        ROOT + match waits {
+            Some(count) => (count > 0) as usize,
+            None => (selected == ROOT) as usize,
+        }
+    }
+
+    /// Nobody found anything that waits.
+    pub fn nothing_waits(&mut self) {
+        if let Screen::Root { selected, waits: waits @ None } = &mut self.screen {
+            (*selected, *waits) = ((*selected).min(ROOT - 1), Some(0));
+        }
     }
 
     /// What was learned and not saved.
@@ -376,17 +390,26 @@ impl Infrared {
 
     /// The names that a new remote may get at first: what it is for, and where it is.
     pub fn offers(&self, source: Source, language: Language) -> [Line; 1 + words::PLACES.len()] {
-        let kind = match (source, &self.keys) {
-            (Source::Learned, Keys::Learned(learned)) => Line::of(learned.kind().file().of(language)),
-            _ => match self.library() {
-                Some(Library { kind: Kind::Any, words, .. }) => Line::of(words.of(language)),
-                Some(library) => Line::of(library.kind.file().of(language)),
-                None => Line::of(self.stem()),
-            },
+        let ours = match (source, &self.keys) {
+            (Source::Learned, Keys::Learned(learned)) => Some(learned.kind().file()),
+            _ => self.library().map(|library| match library.kind {
+                Kind::Any => library.words,
+                kind => kind.file(),
+            }),
+        };
+        let kind = ours.map_or(self.stem(), |words| words.of(language));
+        // In English it comes after the place, and only a name keeps its capital: "Bedroom air", and "Bedroom TV".
+        let is_name = ours.is_none() || kind.bytes().skip(1).any(|letter| !letter.is_ascii_lowercase());
+        let mut rest = kind.chars();
+        let inside = match rest.next() {
+            Some(first) if language == Language::English && !is_name => {
+                Line::from_format(format_args!("{}{}", first.to_ascii_lowercase(), rest.as_str()))
+            }
+            _ => Line::of(kind),
         };
         core::array::from_fn(|at| match at.checked_sub(1).and_then(|at| words::PLACES.get(at)) {
-            Some(place) => Line::from_format(format_args!("{} {}", kind.as_str(), place.of(language))),
-            None => kind.clone(),
+            Some(place) => words::with(*place, inside.as_str(), language),
+            None => Line::of(kind),
         })
     }
 
@@ -634,8 +657,8 @@ impl Infrared {
     /// A work came to its end.
     pub fn over(&mut self) -> Step {
         match &mut self.screen {
-            Screen::Root { waits: waits @ None, .. } => {
-                *waits = Some(false);
+            Screen::Root { waits: None, .. } => {
+                self.nothing_waits();
                 Change::Moved.into()
             }
             Screen::Opening { then } => {
@@ -733,8 +756,8 @@ impl Infrared {
     /// A work did not come to its end. The person goes back to where nothing is lost.
     pub fn fail(&mut self, work: &Work, code: ProblemCode) -> Step {
         let trouble = self.trouble.take().unwrap_or(Reason::of(code).into());
-        if let Screen::Root { waits: waits @ None, .. } = &mut self.screen {
-            *waits = Some(false);
+        if let Screen::Root { waits: None, .. } = self.screen {
+            self.nothing_waits();
             return Change::Moved.into();
         }
         if let Screen::Naming { is_looked_up, .. } = &mut self.screen {

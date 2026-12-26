@@ -58,7 +58,7 @@ impl Scenes for Editing {
                     Fact::new(sight.say(words::BUTTONS), all[0].as_str()),
                     Fact::new(sight.say(words::FOLDER), folder),
                     Fact::new(sight.say(words::NO_PROTOCOL), all[1].as_str()),
-                    Fact::new(sight.say(words::DAMAGED), all[2].as_str()),
+                    Fact::new(sight.say(words::CANNOT_BE_SENT), all[2].as_str()),
                 ];
                 // The last two are only there when they say something.
                 let mut shown = facts;
@@ -340,7 +340,7 @@ impl Infrared {
         let row = |at: usize, show: Give<'_>| {
             let open = Action::press(sight.say(common::OPEN));
             show(match EditRow::ALL.get(at) {
-                Some(EditRow::Add) => Row::new(sight.say(words::ADD_BUTTONS), open),
+                Some(EditRow::Add) => Row::new(sight.say(words::LEARN_MORE), open),
                 Some(EditRow::Button) => Row::new(sight.say(words::EDIT_BUTTON), open),
                 Some(EditRow::Order) => Row::new(sight.say(words::ORDER), open),
                 Some(EditRow::Rename) => Row::new(sight.say(words::RENAME), open),

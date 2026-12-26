@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::fmt::Display;
+
 use oxiflipper_design::Line;
 use oxiflipper_ports::Fault;
 use oxiflipper_ui::{Both, Language};
@@ -15,12 +17,13 @@ pub const UNIVERSAL: Both = Both("Universal", "Universal");
 pub const SETTINGS: Both = Both("Settings", "Ajustes");
 /// Under a heading that says it all.
 pub const NOTHING: Both = Both("", "");
-/// What was learned and not saved.
-pub const WAITS: Both = Both("Buttons", "Botões");
+/// What was learned and not saved, before how many buttons that is.
+pub const WAITS: Both = Both("Unsaved", "Não salvos");
 pub const WHICH: Both = Both("Which remote", "Qual controle");
 
-pub const SET_IT: Both = Both("Set it on the remote", "Ajuste no controle");
-pub const THEN_TURN_ON: Both = Both("Then turn it on", "Depois ligue");
+/// What an air conditioner has to say before it is learned, with the degrees in the place of the star.
+pub const SET_IT: Both = Both("Set it to cool, *°", "Deixe em frio, *°");
+pub const ON_OTHER_REMOTE: Both = Both("On the other remote", "No outro controle");
 pub const START: Both = Both("Start", "Começar");
 
 pub const POINT: Both = Both("Point and press", "Aponte e aperte");
@@ -32,7 +35,7 @@ pub const MISSED: Both = Both("Missed it. Again", "Perdi esse. Repita");
 pub const UNKNOWN_SIGNAL: Both = Both("Unknown. Try again", "Não reconheci");
 pub const NEEDS_CARD: Both = Both("Needs the SD card", "Falta o cartão SD");
 pub const ONE_MORE: Both = Both("One more", "Mais um");
-pub const HEAR_AS: Both = Both("Hear as", "Ouvir como");
+pub const HEAR_AS: Both = Both("When learning", "Ao aprender");
 
 pub const WHICH_BUTTON: Both = Both("Which button?", "Que botão?");
 pub const TYPE_IT: Both = Both("Type it", "Digitar");
@@ -49,9 +52,9 @@ pub const TEST: Both = Both("Test", "Testar");
 pub const GO_ON: Both = Both("Go on", "Continuar");
 
 pub const SAVE_AS: Both = Both("Save as", "Salvar como");
-/// After what the remote is for: "TV Living room".
+/// The name of a remote, with what it is for in the place of the star.
 pub const PLACES: [Both; 3] =
-    [Both("Living room", "da sala"), Both("Bedroom", "do quarto"), Both("Office", "do escritório")];
+    [Both("Living room *", "* da sala"), Both("Bedroom *", "* do quarto"), Both("Office *", "* do escritório")];
 pub const SAVING: Both = Both("Saving", "Salvando");
 pub const SAVED: Both = Both("Saved", "Salvo");
 pub const IN_REMOTES: Both = Both("It is in Remotes", "Está em Controles");
@@ -67,7 +70,7 @@ pub const ALL: Both = Both("All", "Tudo");
 pub const LEFT: Both = Both("Left", "Esq.");
 pub const RIGHT: Both = Both("Right", "Dir.");
 
-pub const ADD_BUTTONS: Both = Both("Add buttons", "Mais botões");
+pub const LEARN_MORE: Both = Both("Learn more", "Aprender mais");
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 pub const LEARN_FIRST: Both = Both("Learn the first one", "Aprenda o primeiro");
 pub const LEARN: Both = Both("Learn", "Aprender");
@@ -80,7 +83,9 @@ pub const OPENS_ON: Both = Both("Opens on", "Abre em");
 
 pub const BUTTONS: Both = Both("Buttons", "Botões");
 pub const FOLDER: Both = Both("Folder", "Pasta");
-pub const NO_PROTOCOL: Both = Both("As heard", "Como vieram");
+pub const NO_PROTOCOL: Both = Both("No protocol", "Sem protocolo");
+/// Before how many of the buttons.
+pub const CANNOT_BE_SENT: Both = Both("Cannot be sent", "Não enviam");
 pub const DAMAGED: Both = Both("Damaged", "Com defeito");
 pub const EDIT: Both = Both("Edit", "Editar");
 
@@ -125,10 +130,10 @@ pub const NEW_REMOTE: Both = Both("New remote", "Novo controle");
 
 pub const SEND_FROM: Both = Both("Send from", "Enviar por");
 pub const POWER_MODULE: Both = Both("5 V out", "Saída 5 V");
-pub const IR_SIGNALS: Both = Both("IR signals", "Sinais IV");
+pub const IR_SIGNALS: Both = Both("Watch signals", "Ver sinais");
 /// OK looks for a module on pin 2.
 pub const LOOK: Both = Both("Look", "Procurar");
-pub const MODULE_THERE: Both = Both("The module is there", "O módulo está lá");
+pub const MODULE_THERE: Both = Both("Module found", "Módulo encontrado");
 pub const NO_MODULE: Both = Both("No module", "Sem módulo");
 pub const NO_POWER: Both = Both("No 5 V on the pin", "Sem 5 V no pino");
 pub const USE_HERE: Both = Both("Use here", "Usar aqui");
@@ -143,6 +148,12 @@ pub const NOTHING_SENT: Both = Both("Nothing was sent", "Nada foi enviado");
 pub const NOT_SENT: Both = Both("Not sent", "Não enviou");
 pub const NOT_READ: Both = Both("Not read", "Não leu");
 pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
+
+/// A sentence with something in the place of its star.
+pub fn with(words: Both, what: impl Display, language: Language) -> Line {
+    let (before, after) = words.of(language).split_once('*').unwrap_or((words.of(language), ""));
+    Line::from_format(format_args!("{before}{what}{after}"))
+}
 
 pub fn times_sent(count: u32, language: Language) -> Line {
     match (language, count) {

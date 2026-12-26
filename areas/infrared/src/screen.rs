@@ -14,8 +14,8 @@ use crate::{
 pub enum Screen {
     Root {
         selected: usize,
-        /// Something was learned and not saved, which is one more row. None until somebody looked.
-        waits: Option<bool>,
+        /// So many buttons were learned and not saved, which is one more row. None until somebody counted them.
+        waits: Option<usize>,
     },
     Kinds {
         selected: usize,
@@ -397,7 +397,7 @@ pub const LIBRARIES: [Library; 9] = {
         library("fans.ir", Both("Fan", "Ventilador"), Kind::Fan),
         library("bluray_dvd.ir", Both("Blu-ray", "Blu-ray"), Kind::Player),
         Library { file: "monitor.ir", words: Both("Monitor", "Monitor"), icon: Icon::Computer, kind: Kind::Any },
-        Library { file: "digital_sign.ir", words: Both("Sign", "Painel"), icon: Icon::Eye, kind: Kind::Any },
+        Library { file: "digital_sign.ir", words: Both("Sign", "Letreiro"), icon: Icon::Eye, kind: Kind::Any },
     ]
 };
 

@@ -1097,15 +1097,15 @@ fn a_remote_is_learned_and_saved_and_opens_again() {
     port.press(&[Key::Back]);
     port.choose("Save");
     assert_eq!(port.device.screen(), "infrared.name");
-    assert!(!port.read().contains("\"TV\"") && port.read().contains("TV Bedroom"), "{}", port.read());
-    port.choose("TV Bedroom");
+    assert!(!port.read().contains("\"TV\"") && port.read().contains("Bedroom TV"), "{}", port.read());
+    port.choose("Bedroom TV");
     port.wait(2000);
-    assert!(port.device.screen() == "infrared.remote" && port.read().contains("TV Bedroom"), "{}", port.read());
+    assert!(port.device.screen() == "infrared.remote" && port.read().contains("Bedroom TV"), "{}", port.read());
     port.world.forget();
     port.press(&[Key::Up]);
     assert_eq!(port.messages(), [panasonic(0x1C)]);
     assert_eq!(port.world.file(ON_CARD).as_deref(), Some(FILE), "no other remote changed");
-    let saved = port.world.file("infrared/TV Bedroom.ir").expect("it is on the card");
+    let saved = port.world.file("infrared/Bedroom TV.ir").expect("it is on the card");
     let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
     assert_eq!(names, ["Power", "Vol_up", "Vol_dn"]);
 }
@@ -1159,7 +1159,7 @@ fn what_was_learned_and_not_saved_waits() {
         }
         port.wait(500);
         assert_eq!(port.device.screen(), "infrared");
-        port.choose("Buttons");
+        port.choose("Unsaved");
         port.wait(500);
         assert!(port.device.screen() == "infrared.learned" && port.read().contains("TV, 4 buttons"), "{}", port.read());
         port.press(&[Key::Back]);
@@ -1171,9 +1171,9 @@ fn what_was_learned_and_not_saved_waits() {
         port.hear("test_kaseikyo decoder_input3");
         port.press(&[Key::Back]);
         port.choose("Save");
-        port.choose("TV Bedroom");
+        port.choose("Bedroom TV");
         port.wait(2000);
-        let saved = port.world.file("infrared/TV Bedroom.ir").expect("it is on the card");
+        let saved = port.world.file("infrared/Bedroom TV.ir").expect("it is on the card");
         let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
         assert_eq!(names, ["Power", "Vol_up", "Vol_dn", "RAW 700 #1", "RAW 700 #2"]);
         for start in [300, 1500] {
@@ -1184,7 +1184,7 @@ fn what_was_learned_and_not_saved_waits() {
         assert!(port.world.plays().is_empty());
         port.press(&[Key::Back]);
         port.wait(500);
-        assert!(port.device.screen() == "infrared" && !port.read().contains("Buttons"), "{}", port.read());
+        assert!(port.device.screen() == "infrared" && !port.read().contains("Unsaved"), "{}", port.read());
     }
 }
 
@@ -1200,7 +1200,7 @@ fn new_buttons_that_wait_go_to_their_remote() {
     assert_eq!(port.device.screen(), "home.favorites");
     port.press(&[Key::Ok]);
     port.wait(500);
-    port.choose("Buttons");
+    port.choose("Unsaved");
     port.wait(500);
     assert!(port.device.screen() == "infrared.learned" && port.read().contains("TV, 1 new"), "{}", port.read());
     port.choose("Save");
@@ -1217,17 +1217,17 @@ fn a_card_that_goes_while_it_saves_costs_nothing() {
     port.press(&[Key::Back]);
     port.choose("Save");
     port.world.pull_out_the_card();
-    port.choose("TV Office");
+    port.choose("Office TV");
     assert!(port.read().contains("No SD card"), "{}", port.read());
     port.world.put_in_the_card(&mut port.device);
     port.wait(1000);
     // Nothing is saved by that alone.
-    assert_eq!((port.device.screen().as_str(), port.world.file("infrared/TV Office.ir")), ("infrared.learned", None));
+    assert_eq!((port.device.screen().as_str(), port.world.file("infrared/Office TV.ir")), ("infrared.learned", None));
     port.choose("Save");
-    port.choose("TV Office");
+    port.choose("Office TV");
     port.wait(2000);
     assert_eq!(port.device.screen(), "infrared.remote");
-    assert!(port.world.file("infrared/TV Office.ir").is_some_and(|saved| saved.contains("Kaseikyo")));
+    assert!(port.world.file("infrared/Office TV.ir").is_some_and(|saved| saved.contains("Kaseikyo")));
 }
 
 /// From the first button to the saved remote the device goes through three parts, and there is only room for one. What was
@@ -1271,11 +1271,11 @@ fn what_was_learned_waits_for_code_that_comes_late() {
     comes(&mut port, Ok(()));
 
     port.choose("Save");
-    port.choose("TV Office");
+    port.choose("Office TV");
     port.wait(2000);
-    let saved = port.world.file("infrared/TV Office.ir").expect("it is saved before anything else is loaded");
+    let saved = port.world.file("infrared/Office TV.ir").expect("it is saved before anything else is loaded");
     comes(&mut port, Ok(()));
-    assert!(port.device.screen() == "infrared.remote" && port.read().contains("TV Office"), "{}", port.read());
+    assert!(port.device.screen() == "infrared.remote" && port.read().contains("Office TV"), "{}", port.read());
     let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
     assert_eq!(names, ["Power", "Vol_up"]);
 }
@@ -1413,9 +1413,9 @@ fn find_by_trying(index: Option<&[u8]>) {
 
     // All that is of the same TV comes with it.
     port.press(&[Key::Up]);
-    port.choose("TV Bedroom");
+    port.choose("Bedroom TV");
     port.wait(2000);
-    let saved = port.world.file("infrared/TV Bedroom.ir").expect("it is on the card");
+    let saved = port.world.file("infrared/Bedroom TV.ir").expect("it is on the card");
     let three = LIBRARY.split_once("# Model: Three\n#\n").expect("it is there").1;
     assert_eq!(saved, format!("Filetype: IR signals file\nVersion: 1\n#\n{three}"));
     assert_eq!(port.device.screen(), "infrared.remote");

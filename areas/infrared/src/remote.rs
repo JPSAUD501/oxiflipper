@@ -109,7 +109,9 @@ impl Scenes for Remote {
         };
         let (count, rows) = (area.keys.count(), area.keys_rows());
         match &mut area.screen {
-            Screen::Root { selected, waits } => *selected = step(*selected, Infrared::root_rows(*waits), touch),
+            Screen::Root { selected, waits } => {
+                *selected = step(*selected, Infrared::root_rows(*selected, *waits), touch);
+            }
             Screen::Keys { selected, sent } if count == 0 && touch == Touch::Press(Key::Down) => {
                 (*selected, *sent) = (0, Sent::Nothing);
                 return area.opened(Screen::Details { scroll: Scroll::default() });
@@ -217,8 +219,8 @@ impl Scenes for Remote {
 
     fn finds(area: &mut Infrared, found: Found, _: Language) -> Step {
         match (found, &mut area.screen) {
-            (Found::Waits, Screen::Root { waits, .. }) => {
-                *waits = Some(true);
+            (Found::Waits(count), Screen::Root { waits, .. }) => {
+                *waits = Some(count);
                 Change::Moved.into()
             }
             (found, _) => area.finds_any(found),
@@ -318,7 +320,7 @@ impl Infrared {
                 let is_sent = at == selected && sent != Sent::Nothing;
                 show(Row::new(Name(name.as_str()), send).detail(Detail::Chosen(is_sent)));
             }
-            Some(KeysRow::Add) => show(Row::new(sight.say(words::ADD_BUTTONS), open)),
+            Some(KeysRow::Add) => show(Row::new(sight.say(words::LEARN_MORE), open)),
             Some(KeysRow::Details) => show(Row::new(sight.say(common::DETAILS), open)),
             Some(KeysRow::NotAll) | None => show(Row::fact(sight.say(common::NOT_ALL), "")),
         };
@@ -350,13 +352,18 @@ impl Infrared {
     }
 }
 
-fn see_root(selected: usize, waits: Option<bool>, to: &mut Shown<'_>, sight: &See<'_>) {
+fn see_root(selected: usize, waits: Option<usize>, to: &mut Shown<'_>, sight: &See<'_>) {
     const ROWS: [Both; ROOT] = [words::SAVED_ONES, words::LEARN, words::UNIVERSAL, words::SETTINGS];
+    let count = waits.map_or(Text::default(), |count| Text::<4>::from_format(format_args!("{count}")));
     let row = |at: usize, show: Give<'_>| {
-        let words = ROWS.get(at).copied().unwrap_or(words::WAITS);
-        show(Row::new(sight.say(words), Action::press(sight.say(common::OPEN))));
+        let open = Action::press(sight.say(common::OPEN));
+        show(match ROWS.get(at) {
+            Some(words) => Row::new(sight.say(*words), open),
+            None => Row::new(sight.say(words::WAITS), open).detail(Detail::Text(count.as_str().into())),
+        });
     };
-    to.view("", &View::new(sight.say(words::REMOTES), Content::List(list(Infrared::root_rows(waits), selected, &row))));
+    let rows = Infrared::root_rows(selected, waits);
+    to.view("", &View::new(sight.say(words::REMOTES), Content::List(list(rows, selected, &row))));
 }
 
 fn see_options(selected: usize, has_module: Option<bool>, to: &mut Shown<'_>, sight: &See<'_>) {

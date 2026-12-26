@@ -275,7 +275,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
                 *is_sending = false;
             }
             Screen::Learn { sent: sent @ Sent::Now, .. } => *sent = Sent::Nothing,
-            Screen::Root { waits: waits @ None, .. } => *waits = Some(false),
+            Screen::Root { waits: None, .. } => area.nothing_waits(),
             Screen::Naming { is_looked_up: is_looked_up @ false, .. } => *is_looked_up = true,
             Screen::Options { is_looking: is_looking @ true, .. } => *is_looking = false,
             Screen::Learn { .. } if area.keys.count() > 0 => {

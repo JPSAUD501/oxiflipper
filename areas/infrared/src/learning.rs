@@ -56,10 +56,12 @@ impl Scenes for Learning {
         match &area.screen {
             Screen::Kinds { selected } => see_kinds(*selected, to, sight),
             Screen::SetIt => {
+                // The one that most rooms are at, which is what the first signals that it asks for are called.
+                let heading = words::with(words::SET_IT, reader(sight).degrees(23), sight.language());
                 let invite = Message {
                     picture: Picture::Receiving(Icon::Air),
-                    heading: sight.say(words::SET_IT),
-                    body: sight.say(words::THEN_TURN_ON),
+                    heading: heading.as_str(),
+                    body: sight.say(words::ON_OTHER_REMOTE),
                     progress: None,
                 };
                 let action = Some(Action::press(sight.say(words::START)));
