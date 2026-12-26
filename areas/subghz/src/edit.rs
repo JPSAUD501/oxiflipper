@@ -5,8 +5,7 @@
 use core::array::from_fn;
 
 use oxiflipper_design::{
-    Action, Alphabet, Content, Detail, Details, Fact as Shows, Icon, Keyboard, List, Message, Name, Picture, Row,
-    Touch, View,
+    Action, Alphabet, Content, Detail, Details, Fact as Shows, Icon, Keyboard, List, Message, Name, Picture, Row, View,
 };
 use oxiflipper_ports::codes::Protocol;
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -193,7 +192,16 @@ impl Subghz {
         Step::Go(Route::Errand(errand(Thing { path: self.path.clone(), name: self.title(), parts: Kinds::none() })))
     }
 
-    pub(crate) fn press_edit(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
+    pub(crate) fn edit_rows(&self) -> usize {
+        match self.screen() {
+            Screen::Edit(about) => self.edits(about).count(),
+            Screen::Counter => 2,
+            Screen::Moves => self.ways().len(),
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn press_edit(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
         let row = self.row();
         match self.screen() {
             Screen::Details(about) => self.go(Screen::Edit(about)),
@@ -231,6 +239,13 @@ impl Subghz {
                 }
                 None => Change::Stay.into(),
             },
+            _ => Change::Stay.into(),
+        }
+    }
+
+    pub(crate) fn press_counter(&mut self) -> Step {
+        let row = self.row();
+        match self.screen() {
             Screen::Counter if row == 0 => {
                 let (Some(counter), Some(kind)) = (self.counter(), self.kind()) else { return Change::Stay.into() };
                 let lengths = digits(kind);
@@ -250,7 +265,6 @@ impl Subghz {
                 Some(number) => self.go(Screen::Changing(Counter::Is(number))),
                 None => self.leave(),
             },
-            Screen::TypeCounter => self.type_on(touch, true, around),
             _ => Change::Stay.into(),
         }
     }
@@ -274,16 +288,31 @@ impl Subghz {
         Change::Returned.into()
     }
 
-    pub(crate) fn show_edit(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    pub(crate) fn show_details(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let about = self.screen().about().unwrap_or(About::File);
+        if let Screen::Position(about) = self.screen() {
+            return self.show_position(about, to, sight);
+        }
         let title = self.title_of(about, sight);
         let name = Name(title.as_str());
-        let Some(opened) = self.facts() else {
+        match (self.facts(), self.screen()) {
+            (None, _) => {
+                to.view("opening", &View::new(name, Content::Loading(sight.say(common::OPENING))));
+            }
+            (Some(opened), Screen::Details(about)) => self.show_facts(about, name, opened, to, sight),
+            _ => self.show_menu(about, name, to, sight),
+        }
+    }
+
+    pub(crate) fn show_counter(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let title = self.title();
+        let name = Name(title.as_str());
+        if self.facts().is_none() {
             if let Screen::Changing(_) = self.screen() {
                 return to.view("counter.saving", &View::new(name, Content::Loading(sight.say(words::SAVING))));
             }
             return to.view("opening", &View::new(name, Content::Loading(sight.say(common::OPENING))));
-        };
+        }
         let message = |picture, heading: Both, body: Both| {
             Content::Message(Message {
                 picture: Picture::Icon(picture),
@@ -293,8 +322,6 @@ impl Subghz {
             })
         };
         match self.screen() {
-            Screen::Details(about) => self.show_details(about, name, opened, to, sight),
-            Screen::Edit(about) => self.show_menu(about, name, to, sight),
             Screen::Counter => {
                 let number = Value::from_format(format_args!("{:04X}", self.counter().unwrap_or(0)));
                 let mode = self.mode().unwrap_or(0);
@@ -367,7 +394,7 @@ impl Subghz {
         to.view("edit", &View::new(name, Content::Menu(list)));
     }
 
-    fn show_details(
+    fn show_facts(
         &self,
         about: About,
         name: Name<'_>,

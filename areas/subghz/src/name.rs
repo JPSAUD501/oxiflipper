@@ -10,7 +10,12 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Stays, Step, words::common};
 
-use crate::{About, Counter, Kind, Options, Problem, Screen, Sheet, Subghz, make::NOT_VALID, words};
+use crate::{
+    About, Counter, Kind, Options, Problem, Screen, Sheet, Subghz,
+    make::NOT_VALID,
+    part::{Cut, Group, has},
+    words,
+};
 
 const NUMBERS: Both = Both("Numbers", "Números");
 const TYPE_IT: Both = Both("Type it", "Digitar");
@@ -128,8 +133,12 @@ impl Subghz {
         }
     }
 
-    pub(crate) fn press_name(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
-        let Screen::Names(about) = self.screen() else { return self.type_on(touch, true, around) };
+    pub(crate) fn name_rows(&self) -> usize {
+        if let Screen::Names(about) = self.screen() { self.names(about).count() } else { 0 }
+    }
+
+    pub(crate) fn press_name(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
+        let Screen::Names(about) = self.screen() else { return Change::Stay.into() };
         if about == About::New && !self.has_numbers() {
             return Change::Stay.into();
         }
@@ -144,7 +153,7 @@ impl Subghz {
         }
     }
 
-    pub(crate) fn type_on(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+    pub(crate) fn type_on<C: Cut>(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         let screen = self.screen();
         let Some(keyboard) = self.sheet.keyboard_mut() else { return self.leave() };
         match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
@@ -155,7 +164,7 @@ impl Subghz {
                     let name = Line::of(keyboard.text());
                     self.choose_name(about, name.as_str())
                 }
-                Screen::TypeNumber(part) => self.set_number(part),
+                Screen::TypeNumber(part) if const { has::<C>(Group::New) } => self.set_number(part),
                 _ => match self.typed_counter() {
                     Some(number) if self.is_far(number) => self.go(Screen::FarAhead),
                     Some(number) => self.go(Screen::Changing(Counter::Is(number))),
@@ -187,12 +196,12 @@ impl Subghz {
         Change::Corrected.into()
     }
 
-    pub(crate) fn was_saved(&mut self, failure: Option<ProblemCode>) -> Step {
+    pub(crate) fn was_saved<C: Cut>(&mut self, failure: Option<ProblemCode>) -> Step {
         let Screen::Saving(about) = self.screen() else { return Change::Stay.into() };
         if let Some(step) = failure.and_then(|code| self.card_trouble(code)) {
             return step;
         }
-        if about == About::New {
+        if const { has::<C>(Group::New) } && about == About::New {
             return self.was_made(failure);
         }
         if let Some(code) = failure {

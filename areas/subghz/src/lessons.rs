@@ -438,6 +438,18 @@ const MAKERS: &[Maker] = &[
     Maker { protocol: Protocol::KeeLoq, key: "", ways: &[only(&[MANUAL, NORMAL])] },
 ];
 
+/// What says which course a remote has, and how many ways that is. It is apart from the words, which only the part that
+/// teaches has.
+static COURSES: [(Protocol, &str, u8); MAKERS.len()] = {
+    let mut courses = [(Protocol::KeeLoq, "", 0); MAKERS.len()];
+    let mut at = 0;
+    while at < courses.len() {
+        courses[at] = (MAKERS[at].protocol, MAKERS[at].key, MAKERS[at].ways.len() as u8);
+        at += 1;
+    }
+    courses
+};
+
 const NO_STEP: SubghzStep<'static> =
     SubghzStep { name: "", does: SubghzStepDoes::Person, is_old: false, button: "", seconds: 0, times: 0, maker: "" };
 
@@ -499,8 +511,8 @@ static STEPS: [SubghzStep<'static>; ALL.1] = {
 impl Course {
     /// The one for remotes of this kind. `key` is the name of the key of their maker.
     pub fn of(protocol: Protocol, key: &str) -> Self {
-        let is_it = |maker: &Maker| maker.protocol == protocol && (maker.key.is_empty() || maker.key == key);
-        Self(MAKERS.iter().position(is_it).unwrap_or(MAKERS.len() - 1) as u8)
+        let is_it = |(of, name, _): &(Protocol, &str, u8)| *of == protocol && (name.is_empty() || *name == key);
+        Self(COURSES.iter().position(is_it).unwrap_or(COURSES.len() - 1) as u8)
     }
 
     pub(crate) fn all() -> impl Iterator<Item = Self> {
@@ -517,12 +529,13 @@ impl Course {
     }
 
     pub(crate) fn lessons(self) -> impl ExactSizeIterator<Item = Lesson> {
-        (0..self.maker().ways.len()).map(move |at| Lesson { course: self, at: at as u8 })
+        let (_, _, count) = COURSES[usize::from(self.0)];
+        (0..count.into()).map(move |at: usize| Lesson { course: self, at: at as u8 })
     }
 
     /// The name of the key of the maker, for a protocol that has many.
     pub(crate) fn key(self) -> &'static str {
-        self.maker().key
+        COURSES[usize::from(self.0)].1
     }
 
     /// The ways, as a program gets them.
@@ -547,7 +560,7 @@ impl Lesson {
     }
 
     pub fn protocol(self) -> Protocol {
-        self.course.maker().protocol
+        COURSES[usize::from(self.course.0)].0
     }
 
     pub fn course(self) -> Course {

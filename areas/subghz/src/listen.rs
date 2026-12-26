@@ -171,6 +171,22 @@ impl Subghz {
         all.into_iter().filter_map(|(choice, is_there)| is_there.then_some(choice))
     }
 
+    /// How many rows the screen has to go through.
+    pub(crate) fn heard_rows(&self) -> usize {
+        match self.screen() {
+            Screen::Signals => self.signals().count(),
+            Screen::Repeated => self.rows.count(Of::Repeated),
+            Screen::Decode { .. } => self.rows.count(Of::Recording),
+            Screen::Found => 3,
+            Screen::Listen { is_on: false } if self.from_card == FromCard::Wanted => 0,
+            Screen::Listen { is_on } => {
+                let count = self.rows.count(Of::Air);
+                if is_on || count == 0 { count } else { count + AFTER.len() }
+            }
+            _ => 0,
+        }
+    }
+
     pub(crate) fn press_heard(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
         let row = self.row();
         match self.screen() {
@@ -255,7 +271,7 @@ impl Subghz {
                     let is_heard = signals == Signals::Heard;
                     show(if is_heard { row.detail(Detail::Text(unsaved.as_str().into())) } else { row });
                 };
-                let list = List { count: self.count(), selected: self.row(), row: &row, empty: None };
+                let list = List { count: self.heard_rows(), selected: self.row(), row: &row, empty: None };
                 to.view("", &View::new(sight.say(words::SIGNALS), Content::List(list)));
             }
             Screen::Listen { is_on } => self.show_listen(is_on, to, sight),
@@ -317,7 +333,7 @@ impl Subghz {
             return to
                 .view("listen", &View { back, more, right, ..View::new(title.as_str(), Content::Message(empty)) });
         }
-        let list = List { count: self.count(), selected: self.row(), row: &row, empty: Some(empty) };
+        let list = List { count: self.heard_rows(), selected: self.row(), row: &row, empty: Some(empty) };
         to.view("listen", &View { back, ..View::new(title.as_str(), Content::List(list)) });
     }
 

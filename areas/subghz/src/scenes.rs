@@ -17,7 +17,7 @@ use crate::{
     Meaning, Model, Modulation, Module, Numbers, Of, Opened, Options, Part, Place, Problem, Screen, Sent, Sheet, Sky,
     Strongest, Subghz, Waiting, What, Where, Why, Wrong,
     lessons::{Course, Does, Whose},
-    make::Making,
+    make::{Making, whole},
     name::Naming,
     teach::stages,
     words,
@@ -156,7 +156,7 @@ fn making(screen: Screen, model: Model, first: u64) -> Subghz {
     let naming = Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None };
     let names = Screen::Names(About::New);
     let area = if screen == names { blank(names) } else { over(names, screen) };
-    with(area, Sheet::Making(Making { model, numbers, is_typed: false, naming }))
+    with(area, Sheet::Making(Making { model, title: whole(model), numbers, is_typed: false, naming }))
 }
 
 fn dial(mut area: Subghz, text: &str) -> Subghz {
@@ -576,7 +576,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("radio", problem(Problem::radio(Some(&Why::NoRadio))));
     give("modulation", problem(Problem::radio(Some(&Why::NoModulation))));
     let mut wrong_numbers = asked(Asked::Edit);
-    wrong_numbers.was_done(Asked::Edit, Some(ProblemCode::Invalid));
+    wrong_numbers.was_refused(Asked::Edit, ProblemCode::Invalid);
     give("wrong-numbers", wrong_numbers);
     give("not-changed", problem(Problem::file(words::NOTHING_CHANGED, ProblemCode::Failed)));
     give("not-here", problem(Problem::other(ProblemCode::NotFound)));

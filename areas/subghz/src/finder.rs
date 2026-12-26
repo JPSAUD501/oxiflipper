@@ -23,7 +23,7 @@ pub(crate) const NOTHING_YET: Both = Both("Nothing yet", "Nada ainda");
 const HOLD_CLOSER: Both = Both("Hold the remote closer", "Chegue o controle perto");
 
 /// How many rows the options of the search have.
-pub(crate) const OPTIONS: usize = 2;
+const OPTIONS: usize = 2;
 
 /// What the search for a frequency found.
 #[derive(Default, Stays)]
@@ -108,6 +108,14 @@ impl Subghz {
         }
     }
 
+    pub(crate) fn finder_rows(&self) -> usize {
+        match self.screen() {
+            Screen::Others => self.finder.finds().count(),
+            Screen::FinderOptions => OPTIONS,
+            _ => 0,
+        }
+    }
+
     pub(crate) fn press_finder(&mut self, options: &mut Options) -> Step {
         match self.screen() {
             Screen::Analyzer { is_on: true } => STAY,
@@ -171,7 +179,7 @@ impl Subghz {
                     let times = Text::<8>::from_format(format_args!("{}x", find.times));
                     show(Row::new(long(find.hertz).as_str(), use_it).detail(Detail::Text(times.as_str().into())));
                 };
-                let list = List { count: self.count(), selected: self.row(), row: &row, empty: None };
+                let list = List { count: self.finder_rows(), selected: self.row(), row: &row, empty: None };
                 to.view("analyzer.others", &View::new(sight.say(OTHERS), Content::List(list)));
             }
             _ => {
