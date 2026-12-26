@@ -1,0 +1,53 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[gfile007]
+pulses: 500 -116 124 -120 128 132 248 -236 252 -240 -112 -244 -10000 / 012341415163474151414323615741512341418141578941418143474341876349418987894141434A51874189436141432B69812C
+sent: 03 03A38B2 400000 23
+text: "Schrader GG4\r\nId:0x303A38B2\r\nBat:255\r\nTemp:23 C Bar:27.6"
+file: "Protocol: Schrader GG4\nId: 809121970\nBit: 64\nData: 30 30 3A 38 B2 A0 49 EB\nBatt: 255\nPressure: 27.599998\nTs: 1700000000\nTemp: 23.000000\n"
+ours: "Filetype: Flipper Tire Pressure Monitoring System Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Schrader GG4\nId: 3815602\nBit: 64\nData: 30 30 3A 38 B2 A0 49 EB\nBatt: 255\nPressure: 4.000000\nTs: 1700000000\nTemp: 23.000000\n"
+opened: "Schrader GG4\r\nId:0x003A38B2\r\nBat:255\r\nTemp:23 C Bar:4.0"
+saved: "Protocol: Schrader GG4\nId: 3815602\nBit: 64\nData: 30 30 3A 38 B2 A0 49 EB\nBatt: 255\nPressure: 4.000000\nTs: 1700000000\nTemp: 23.000000\n"
+
+[gfile020]
+pulses: 492 -120 128 -116 248 132 -236 124 252 -240 -124 244 -244 120 -10000 / 0123232321435623217123897A732323517321417179892323832356217149817651BC232323212323235321B95349232121D1897141232E
+sent: 04 03A38B2 0 22
+text: "Schrader GG4\r\nId:0x403A38B2\r\nBat:255\r\nTemp:22 C Bar:0.0"
+file: "Protocol: Schrader GG4\nId: 1077557426\nBit: 64\nData: 30 40 3A 38 B2 00 48 27\nBatt: 255\nPressure: 0.000000\nTs: 1700000000\nTemp: 22.000000\n"
+ours: "Filetype: Flipper Tire Pressure Monitoring System Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Schrader GG4\nId: 3815602\nBit: 64\nData: 30 40 3A 38 B2 00 48 27\nBatt: 255\nPressure: 0.000000\nTs: 1700000000\nTemp: 22.000000\n"
+opened: "Schrader GG4\r\nId:0x003A38B2\r\nBat:255\r\nTemp:22 C Bar:0.0"
+saved: "Protocol: Schrader GG4\nId: 3815602\nBit: 64\nData: 30 40 3A 38 B2 00 48 27\nBatt: 255\nPressure: 0.000000\nTs: 1700000000\nTemp: 22.000000\n"
+
+[gfile050]
+pulses: 496 -116 128 132 -112 -120 252 -236 -240 124 -124 248 -10000 / 0121213425643721312121216127352431213461212868219AB121282521B8612731B868212168B82168216821B52128212165913C
+sent: 03 03A38B2 345000 23
+text: "Schrader GG4\r\nId:0x303A38B2\r\nBat:255\r\nTemp:23 C Bar:23.8"
+file: "Protocol: Schrader GG4\nId: 809121970\nBit: 64\nData: 30 30 3A 38 B2 8A 49 C7\nBatt: 255\nPressure: 23.805000\nTs: 1700000000\nTemp: 23.000000\n"
+ours: "Filetype: Flipper Tire Pressure Monitoring System Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Schrader GG4\nId: 3815602\nBit: 64\nData: 30 30 3A 38 B2 8A 49 C7\nBatt: 255\nPressure: 3.450000\nTs: 1700000000\nTemp: 23.000000\n"
+opened: "Schrader GG4\r\nId:0x003A38B2\r\nBat:255\r\nTemp:23 C Bar:3.5"
+saved: "Protocol: Schrader GG4\nId: 3815602\nBit: 64\nData: 30 30 3A 38 B2 8A 49 C7\nBatt: 255\nPressure: 3.450000\nTs: 1700000000\nTemp: 23.000000\n"
+
+[gfile051]
+pulses: 496 -116 128 132 -112 -120 248 -236 -240 252 256 -10000 / 012121342565272568219121372521212134A43127A72121A4312725219791372198212125(21)4 252197256834312121912137912B
+sent: 27 03A38B2 0 22
+ours: "Filetype: Flipper Tire Pressure Monitoring System Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Schrader GG4\nId: 3815602\nBit: 64\nData: 32 70 3A 38 B2 00 48 3B\nBatt: 255\nPressure: 0.000000\nTs: 1700000000\nTemp: 22.000000\n"
+opened: "Schrader GG4\r\nId:0x003A38B2\r\nBat:255\r\nTemp:22 C Bar:0.0"
+saved: "Protocol: Schrader GG4\nId: 3815602\nBit: 64\nData: 32 70 3A 38 B2 00 48 3B\nBatt: 255\nPressure: 0.000000\nTs: 1700000000\nTemp: 22.000000\n"
+
+[frost]
+pulses: 480 -120 120 240 -240 -10000 / 0(12)4 13124(21)11 343421213121242121343124213421342121343124(21)4 3421312421343421212125
+sent: 00 0A38B24 220000 -12
+text: "Schrader GG4\r\nId:0x00A38B24\r\nBat:255\r\nTemp:2e+19 C Bar:15.2"
+file: "Protocol: Schrader GG4\nId: 10717988\nBit: 64\nData: 30 00 A3 8B 24 58 26 50\nBatt: 255\nPressure: 15.179999\nTs: 1700000000\nTemp: 1.844674e+19\n"
+ours: "Filetype: Flipper Tire Pressure Monitoring System Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Schrader GG4\nId: 10717988\nBit: 64\nData: 30 00 A3 8B 24 58 26 50\nBatt: 255\nPressure: 2.200000\nTs: 1700000000\nTemp: -12.000000\n"
+opened: "Schrader GG4\r\nId:0x00A38B24\r\nBat:255\r\nTemp:-12 C Bar:2.2"
+saved: "Protocol: Schrader GG4\nId: 10717988\nBit: 64\nData: 30 00 A3 8B 24 58 26 50\nBatt: 255\nPressure: 2.200000\nTs: 1700000000\nTemp: -12.000000\n"
+
+[a wrong bit]
+pulses: 480 -120 120 240 -240 -10000 / 0(12)4 13124(21)11 343421213121242121343124312421342121343124(21)4 3421312421343421212125
+
+[zeros]
+pulses: 480 -120 120 -10000 / 0(12)67 3
+text: "Schrader GG4\r\nId:0x00000000\r\nBat:255\r\nTemp:2e+19 C Bar:0.0"
+file: "Protocol: Schrader GG4\nId: 0\nBit: 64\nData: 00 00 00 00 00 00 00 00\nBatt: 255\nPressure: 0.000000\nTs: 1700000000\nTemp: 1.844674e+19\n"
