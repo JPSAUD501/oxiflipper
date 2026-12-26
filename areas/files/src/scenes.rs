@@ -215,6 +215,7 @@ fn jobs(give: &mut dyn FnMut(&'static str, Files)) {
     give("copy-failed", copy(failed(ProblemCode::Failed)));
     give("card-out", copy(State::Waiting));
     give("another-card", copy(failed(ProblemCode::Changed)));
+    give("copy-damaged", copy(failed(ProblemCode::Damaged)));
     let to = Task::Move { merges: false, is_copy: false };
     give("move", job(GATE, to, State::BEGINS));
     give("moved", job(GATE, to, State::Done));
@@ -262,8 +263,9 @@ fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     let note = |path, note| about(path, false, Screen::Note(note, After::Menu));
     let photos = |note| Files { folder: Line::of("/ext/Fotos"), ..new("/ext/Fotos", Screen::Note(note, After::Leave)) };
     give("", photos(Note::Gone));
-    give("", photos(Note::FolderNotRead));
-    let screen = Screen::Note(Note::FolderNotRead, After::Leave);
+    let not_read = Note::FolderNotRead(ProblemCode::CardUnreadable);
+    give("", photos(not_read));
+    let screen = Screen::Note(not_read, After::Leave);
     give("disk", Files { folder: Line::of("/ext/Pendrive.img"), ..new("/ext/Pendrive.img", screen) });
     give("", note("/ext/som.wav", Note::NoMod));
     give("", note(GATE, Note::DoesNotOpen { is_full: false }));

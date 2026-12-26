@@ -28,6 +28,9 @@ embassy-time = { workspace = true, features = ["defmt", "tick-hz-32_768"] }
 embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
+oxiflipper-app.workspace = true
+oxiflipper-archive.workspace = true
+oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
@@ -56,6 +59,8 @@ oxiflipper-usb.workspace = true
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
 heapless = "0.9.4"
+oxiflipper-area-badusb = { path = "../areas/badusb" }
+oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }

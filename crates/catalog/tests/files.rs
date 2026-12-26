@@ -190,7 +190,7 @@ impl World {
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
                 let Desks { card, images, .. } = &desks;
-                let worker = Worker { card, images, clock, stop: running.stop(), tell: &tell };
+                let worker = Worker { card, images: Some(images), clock, stop: running.stop(), tell: &tell };
                 ending.set(running.run(clock, || does(part, &worker, work, held, order.permit.as_ref())).await);
             });
             tasks.add(async {
@@ -657,7 +657,8 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
         card.fail_after(120, Fault::Gone);
         let (running, ()) = runner.next().await;
         let tell = running.tell();
-        let worker = Worker { card: &desks.card, images: &desks.images, clock, stop: running.stop(), tell: &tell };
+        let Desks { card, images, .. } = &desks;
+        let worker = Worker { card, images: Some(images), clock, stop: running.stop(), tell: &tell };
         let mut held = area::Held::default();
         ending.set(running.run(clock, || does(part, &worker, work, &mut held, order.permit.as_ref())).await);
     });

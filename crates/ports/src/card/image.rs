@@ -12,26 +12,24 @@ use oxiflipper_storage::{BLOCK, Block, Blocks, Error, Fault, File};
 use crate::{Answer, Ask, Card, Desk, Files, Folder, Path, Slot};
 
 /// The slot for one disk image. What is asked of it as a [`Card`] is about the files of the image that is in it, where each
-/// path begins as on the card. A job uses it through [`with_image`].
+/// path begins as on the card. A job uses it through [`open_image`].
 pub trait Images: Card {
     /// The next [`Ask::Mount`] is for this one.
     fn put(&self, image: Path<'_>);
 }
 
-/// Opens an image, does something with its files, and closes it with all that was written.
+/// Opens an image. From then on its files are what is asked for of `images`, until [`close_image`].
 ///
-/// When this is dropped, the image is as a card that was pulled out, and the next one that is opened takes its place.
-pub async fn with_image<T, E: From<Error>>(
-    images: &dyn Images,
-    image: Path<'_>,
-    work: impl AsyncFnOnce(&dyn Card) -> Result<T, E>,
-) -> Result<T, E> {
+/// When whoever opened it goes away without closing it, the image is as a card that was pulled out, and the next one that is
+/// opened takes its place.
+pub async fn open_image(images: &dyn Images, image: Path<'_>) -> Result<(), Error> {
     images.put(image);
-    let mut slot = Slot::new(images);
-    slot.mount().await?;
-    let done = work(images).await;
-    let closed = slot.unmount().await;
-    done.and_then(|done| closed.map(|()| done).map_err(E::from))
+    Slot::new(images).mount().await.map(|_| ())
+}
+
+/// Closes the image that is open, with all that was written.
+pub async fn close_image(images: &dyn Images) -> Result<(), Error> {
+    Slot::new(images).unmount().await
 }
 
 /// The slot itself. Its [`desk`](Self::desk) is served like that of the card, over a storage of [`Disk::Image`].

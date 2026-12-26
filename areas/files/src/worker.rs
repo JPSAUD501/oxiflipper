@@ -3,11 +3,11 @@
 //! Does each [`Work`] with the files of the card. Each part of the area has a function of its own for its works, so that it
 //! brings the code of no other one.
 
-use core::ops::ControlFlow;
+use core::{ops::ControlFlow, pin::pin};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text, is_same_name};
-use oxiflipper_ports::{Card, Clock, Files, Images, Path, Slot, Stop, with_image};
+use oxiflipper_ports::{Card, Clock, Files, Images, Path, Slot, Stop, close_image, open_image};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Info, Place, Space};
 use oxiflipper_trash::{self as trash, Measured, Put, Who, split};
@@ -28,8 +28,9 @@ mod unpack;
 /// Whoever has the card, the time and the ears of the screens.
 pub struct Worker<'a> {
     pub card: &'a dyn Card,
-    /// For what is in a disk image.
-    pub images: &'a dyn Images,
+    /// For what is in a disk image. When there is none, the image is in use: another job has one open, or there is no
+    /// memory left for it.
+    pub images: Option<&'a dyn Images>,
     pub clock: &'a dyn Clock,
     pub stop: &'a Stop,
     pub tell: &'a Tell<'a, Found>,
@@ -86,19 +87,39 @@ impl Worker<'_> {
         }
     }
 
+    fn images(&self) -> Result<&dyn Images, Error> {
+        self.images.ok_or(Error::InUse)
+    }
+
     fn outside(&self) -> On<'_> {
         let Self { card, clock, stop, tell, .. } = *self;
         On { card, image: None, clock, stop, tell }
     }
 
+    /// The files that are in an image, or those of the card.
+    async fn open<'a>(&'a self, image: Option<&'a str>) -> Result<On<'a>, Error> {
+        let outside = self.outside();
+        let Some(image) = image else { return Ok(outside) };
+        let images = self.images()?;
+        open_image(images, Path::named(image)?).await?;
+        Ok(On { card: images, image: Some(image), ..outside })
+    }
+
+    async fn close(&self, image: Option<&str>) -> Result<(), Error> {
+        if image.is_some() { close_image(self.images()?).await } else { Ok(()) }
+    }
+
     /// Does something with the files that are in an image, or with those of the card.
     async fn with(&self, image: Option<&str>, work: impl AsyncFnOnce(On<'_>) -> Done) -> Done {
-        let outside = self.outside();
-        let Some(image) = image else { return work(outside).await };
-        let done = with_image(self.images, Path::named(image)?, async |card| {
-            work(On { card, image: Some(image), ..outside }).await
-        });
-        done.await.map_err(of_image)
+        let done = match self.open(image).await {
+            Ok(on) => {
+                let done = pin!(work(on)).await;
+                let closed = self.close(image).await;
+                done.and_then(|()| Ok(closed?))
+            }
+            Err(error) => Err(error.into()),
+        };
+        if image.is_some() { done.map_err(of_image) } else { done }
     }
 }
 

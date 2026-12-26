@@ -237,8 +237,8 @@ impl Files {
                 let content = message(picture(Icon::Folder), sight.say(job::GONE), sight.say(NOT_THERE));
                 ("gone", of_folder.into(), content, press(LIST))
             }
-            Note::FolderNotRead => {
-                let (icon, heading, body) = match split_image(self.folder.as_str()) {
+            Note::FolderNotRead(code) => {
+                let (icon, heading, mut body) = match split_image(self.folder.as_str()) {
                     None => (
                         Icon::Folder,
                         Both("Folder not read", "Pasta não lida"),
@@ -250,6 +250,9 @@ impl Files {
                         Both("It is damaged, or of another kind", "Tem defeito, ou é de outro tipo"),
                     ),
                 };
+                if code == ProblemCode::Busy {
+                    body = job::IN_USE;
+                }
                 ("not-read", of_folder.into(), message(picture(icon), sight.say(heading), sight.say(body)), None)
             }
             Note::DoesNotOpen { is_full } => {

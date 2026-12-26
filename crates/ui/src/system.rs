@@ -199,9 +199,13 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
 impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     const LEADS: Leads = Leads(R::AREAS);
 
+    /// Nothing here borrows the whole, so that it can be made in its place and not on the stack.
+    #[inline]
     pub fn new(memory: M) -> Self {
-        let mut system = Self {
-            first: R::first(),
+        let (mut first, mut last) = (R::first(), 0);
+        first.renew(&mut last);
+        Self {
+            first,
             rooms: [const { None }; OPEN],
             folded: [const { None }; FOLDED],
             chain: [None; OPEN + FOLDED],
@@ -212,13 +216,11 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             began_with: None,
             stood: [const { None }; _],
             lacks: None,
-            last: 0,
+            last,
             apart: [const { None }; 3],
             memory,
             options: R::Options::default(),
-        };
-        system.renew();
-        system
+        }
     }
 
     /// What there is on this device, for a list of it. One that is not begun has no name.

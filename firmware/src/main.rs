@@ -31,9 +31,13 @@ mod header;
 mod held;
 mod interface;
 mod interrupts;
+#[expect(dead_code, reason = "no job runs yet")]
+mod jobs;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "no job runs yet")]
+mod placed;
 mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
 mod ports;

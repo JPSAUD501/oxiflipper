@@ -263,7 +263,7 @@ impl<A: App> Shell<A> {
 
     /// The same, by a clock that did not begin with the shell.
     pub fn begun(app: A, settings: Settings, now: u32) -> Self {
-        let mut shell = Self::closed(app, settings, now);
+        let mut shell = Self::closed(|| app, settings, now);
         shell.first_look();
         shell
     }
@@ -278,13 +278,13 @@ impl<A: App> Shell<A> {
     /// What this takes on the stack is free again before the shell does anything.
     #[inline(never)]
     fn put_in(place: &mut MaybeUninit<Self>, app: impl FnOnce() -> A, settings: Settings) -> &mut Self {
-        place.write(Self::closed(app(), settings, 0))
+        place.write(Self::closed(app, settings, 0))
     }
 
     /// For the pictures of the documentation and the checks that go over all of them: with a scene in it, which may be of
     /// something that sends. The person said yes to that, and nothing begins, because no key did it.
     pub fn of_scene(app: A, settings: Settings) -> Self {
-        let mut shell = Self::closed(app, settings, 0);
+        let mut shell = Self::closed(|| app, settings, 0);
         shell.is_of_scene = true;
         shell.kept = shell.settings_in_short();
         shell.follow_touch(Change::Opened, true);
@@ -292,9 +292,9 @@ impl<A: App> Shell<A> {
     }
 
     #[inline]
-    fn closed(app: A, settings: Settings, now: u32) -> Self {
+    fn closed(app: impl FnOnce() -> A, settings: Settings, now: u32) -> Self {
         Self {
-            app,
+            app: app(),
             settings,
             favorites: Favorites::default(),
             home: AtHome::default(),

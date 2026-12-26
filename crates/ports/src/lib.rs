@@ -50,7 +50,7 @@ pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{
     Answer, Ask, Card, Desk, Disk, Files, Folder, Image, ImageSlot, Images, Listed, Path, ROOM, Saving, Slot,
-    refuse_late, serve, with_image,
+    close_image, open_image, refuse_late, serve,
 };
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;

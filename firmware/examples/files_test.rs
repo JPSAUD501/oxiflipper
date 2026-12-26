@@ -25,6 +25,9 @@ use oxiflipper_ports::{Card, Files, Folder, Path};
 use oxiflipper_storage::{Error, Place};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -76,6 +79,7 @@ mod platform {
 #[path = "../src/ports"]
 mod ports {
     pub mod clock;
+    #[allow(dead_code, reason = "this needs only some of it")]
     pub mod files;
 }
 #[path = "../src/power.rs"]
@@ -87,6 +91,8 @@ mod random;
 #[path = "../src/restart.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod second_core;
@@ -190,7 +196,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     display: display::Wires,
     panel: oxiflipper_parts::identity::Panel,
     keys: keys::Wires,
@@ -202,11 +208,16 @@ fn start() {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    let parts = Parts { shared, keeper, display: board.display, panel: board.identity.panel, keys: board.keys };
+    let card = board.card;
+    let parts = Parts { shared, card, display: board.display, panel: board.identity.panel, keys: board.keys };
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -214,14 +225,16 @@ fn start() {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, display, panel, keys } = parts;
+    let Parts { shared, card, display, panel, keys } = parts;
+    let keeper = keeper(card, shared);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let ports::files::Desks { front, listening, asked, beacon, guest, device } =
+    let ports::files::Desks { front, listening, asked, beacon, guest, device, .. } =
         platform::card::start(tasks, keeper, &ports::clock::Ticking);
-    tasks.spawn(defmt::unwrap!(interface::run(display, panel, &shared.display_and_card, keys)));
+    let wires = interface::Wires { display, panel, bus: &shared.display_and_card, keys };
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
 
     for heard in &REPORT.heard {
         tasks.spawn(defmt::unwrap!(listen(keeper, heard)));

@@ -3,6 +3,8 @@
 //! What takes a tar archive apart, packed or not. It is a part of its own, because a packed one needs a
 //! window of 32 KB beside its code.
 
+use core::pin::pin;
+
 use oxiflipper_archive::WINDOW;
 use oxiflipper_ports::Path;
 use oxiflipper_trash::{self as trash, Between, Watch};
@@ -19,7 +21,7 @@ impl Worker<'_> {
             Ok(images) => images,
             Err(cut) => return ending(Err(cut)),
         };
-        ending(images.blame(self.unpack(images, from.as_str(), to.as_str(), window).await))
+        ending(images.blame(pin!(self.unpack(images, from.as_str(), to.as_str(), window)).await))
     }
 
     async fn unpack(&self, images: ImagesOf<'_>, from: &str, to: &str, window: &mut [u8; WINDOW]) -> Done {
@@ -30,14 +32,14 @@ impl Worker<'_> {
             there.check_room(trash::unpacked_size(&mut on.files(), from).await?).await?;
             Ok::<_, Cut>(on.files().stat(Path::named(from)?).await?.size)
         };
-        let size = self.with_both(images, prepare).await?;
+        let size = pin!(self.with_both(images, prepare)).await?;
         let mut count = 0;
         let unpack = async |between: Between<'_, '_>, watch: Watch<'_>| {
             let end;
             (end, count) = trash::unpack(between, from, to, window, watch).await?;
             Ok(end)
         };
-        self.through(images, size, unpack).await?;
+        pin!(self.through(images, size, unpack)).await?;
         self.tell.fact(Found::Count(count)).await;
         self.now_in(images.to, to, true).await;
         Ok(())
