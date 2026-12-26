@@ -147,6 +147,16 @@ macro_rules! numbers {
 
 numbers!(u8 u16 u32 i16 i32);
 
+impl<const COUNT: usize> Crosses<'_> for [u8; COUNT] {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.raw(self);
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
+        from.raw(COUNT)?.try_into().map_err(|_| Bad)
+    }
+}
+
 impl Crosses<'_> for bool {
     fn write(&self, to: &mut Writer<'_>) {
         to.put(u8::from(*self));

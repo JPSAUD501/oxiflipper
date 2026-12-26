@@ -4,12 +4,13 @@ use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoHardware, NoRandom, Note,
-    Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Answer as Known, App, Ask, Block, Bytes, Change, Crypt, Deed, Device, Entry, Files, Glow, Language, NoHardware,
+    NoKey, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries, read_reply,
+    Answer, BLOCKS, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries,
+    read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -45,7 +46,9 @@ impl<A: App> Inside<A> {
     }
 
     /// Does what the message on the desk is about, and leaves what the app has to say there. It says how long that is.
-    pub fn answer(&mut self, length: usize, firmware: &mut dyn Firmware) -> Result<usize, TooMuch> {
+    ///
+    /// `room` is what [`App::ROOM`] asks for, and the same each time.
+    pub fn answer(&mut self, length: usize, room: &mut [u8], firmware: &mut dyn Firmware) -> Result<usize, TooMuch> {
         // Out of the desk, because the app may ask for something while it is at it.
         let mut word = Line::default();
         let desk = firmware.desk();
@@ -75,8 +78,21 @@ impl<A: App> Inside<A> {
         // Each part of it needs requests of its own, and a driver in the firmware that answers them.
         let hardware = &mut NoHardware;
         let name = name.as_str();
-        let with =
-            &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
+        let with = &mut With {
+            now,
+            language,
+            units,
+            name,
+            turn,
+            clock,
+            battery,
+            random,
+            files,
+            sound,
+            device,
+            hardware,
+            room,
+        };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
                 (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
@@ -451,6 +467,25 @@ impl Body<'_, '_> {
     }
 }
 
+impl Body<'_, '_> {
+    /// Asks for what nobody else may see, and leaves nothing of it on the desk.
+    fn ask_secret<T>(
+        &mut self,
+        request: Request<'_>,
+        take: impl FnOnce(&mut Reader<'_>) -> Result<T, Bad>,
+    ) -> Result<T, NoKey> {
+        let mut firmware = self.0.try_borrow_mut().map_err(|_| NoKey::Silent)?;
+        let answer = ask(&mut **firmware, request).map_err(|_| NoKey::Silent);
+        let taken = answer.and_then(|mut answer| match answer.take::<Option<NoKey>>() {
+            Ok(None) => take(&mut answer).map_err(|Bad| NoKey::Silent),
+            Ok(Some(none)) => Err(none),
+            Err(Bad) => Err(NoKey::Silent),
+        });
+        firmware.desk()[..REQUEST].fill(0);
+        taken
+    }
+}
+
 impl Device for Body<'_, '_> {
     fn light(&mut self, glow: Option<Glow>) {
         self.act(Request::Light(glow));
@@ -487,5 +522,33 @@ impl Device for Body<'_, '_> {
 
     fn did(&mut self, deed: Deed) {
         self.act(Request::Tell(deed));
+    }
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        self.ask_secret(Request::OwnKey, |answer| answer.take())
+    }
+
+    fn use_slot(&mut self, slot: u8, crypt: Crypt, start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        let mut start = *start;
+        let mut work = |piece: &mut [Block]| {
+            let before = piece.last().copied().unwrap_or_default();
+            let request = Request::UseSlot { slot, crypt, start, blocks: piece.as_flattened() };
+            let done = self.ask_secret(request, |answer| {
+                let mut done = [Block::default(); BLOCKS];
+                let done_now = &mut done[..piece.len()];
+                done_now.as_flattened_mut().copy_from_slice(answer.raw(size_of_val(piece))?);
+                Ok(done)
+            })?;
+            piece.copy_from_slice(&done[..piece.len()]);
+            // The next ones go on from the last that is encrypted.
+            start = match crypt {
+                Crypt::Encrypt => piece.last().copied().unwrap_or_default(),
+                Crypt::Decrypt => before,
+            };
+            Ok(())
+        };
+        let done = blocks.chunks_mut(BLOCKS).try_for_each(&mut work);
+        // What is only half done, and what is still open, would look as if it was locked.
+        done.inspect_err(|_| blocks.fill(Block::default()))
     }
 }

@@ -2,10 +2,11 @@
 
 use core::ops::ControlFlow;
 
+use oxiflipper_archive::{END, filling};
 use oxiflipper_rescue::Path;
 use oxiflipper_storage::{Blocks, Error, File, Place, Storage};
 
-use crate::{Event, Reason, Sink, Workspace, header, read_archive, tar::BLOCK};
+use crate::{Event, Reason, Sink, Workspace, header, read_archive};
 
 /// The folder that Momentum shows as `/int`. Every setting is in it, and nobody else's files are.
 pub const SETTINGS: &str = ".int";
@@ -65,10 +66,9 @@ pub async fn save_settings<B: Blocks>(
             append(files, &mut copy, &mut at, &work.input[..count]).await?;
             from += count as u64;
         }
-        let filling = (info.size.next_multiple_of(BLOCK as u64) - info.size) as usize;
-        append(files, &mut copy, &mut at, &[0; BLOCK][..filling]).await?;
+        append(files, &mut copy, &mut at, filling(info.size)).await?;
     }
-    append(files, &mut copy, &mut at, &[0; 2 * BLOCK]).await?;
+    append(files, &mut copy, &mut at, &END).await?;
     files.replace(&new, to).await.map_err(Reason::writing)?;
     Ok(at)
 }

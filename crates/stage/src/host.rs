@@ -58,6 +58,7 @@ pub struct World {
     clock: Clock,
     set: u32,
     pub opened: u32,
+    room: Vec<u8>,
 }
 
 struct Asking {
@@ -196,6 +197,7 @@ impl World {
             clock,
             set: now,
             opened: now,
+            room: Vec::new(),
         }
     }
 
@@ -226,6 +228,7 @@ impl World {
             sound: &mut Mouth { speaker: &mut self.speaker, now, is_on },
             device: &mut Hands { body: &mut self.body, now, is_on },
             hardware: &mut Tools { bench: &mut self.bench, given: self.rights, now },
+            room: &mut self.room,
         })
     }
 
@@ -281,6 +284,7 @@ impl<A: App> Host<A> {
         world.rights = A::RIGHTS;
         world.bench.named = A::RIGHTS;
         world.slot.give_to(A::ABOUT.folder);
+        world.room = vec![0; A::ROOM];
         if let Some(OldFile { from, to }) = A::OLD_FILE {
             // It refuses a name that is taken. Whatever else goes wrong, the next time is another chance.
             let _ = world.slot.rename(&format!("/ext/{from}"), to);

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_archive::WINDOW;
 use oxiflipper_files::Reader;
 use oxiflipper_rescue::{Crc, Options, PAGE, Package, PackageReader, Page, Path, Program, Vectors};
 use oxiflipper_storage::{Blocks, Storage};
 
-use crate::{Event, Image, LIST, Part, Problem, Reason, Sink, Step, Workspace, read_archive, unpack::WINDOW};
+use crate::{Event, Image, LIST, Part, Problem, Reason, Sink, Step, Workspace, read_archive};
 
 /// What the device says about itself.
 #[derive(Clone, Copy, Debug)]

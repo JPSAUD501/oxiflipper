@@ -162,7 +162,8 @@ impl Oregon {
             Step::More { model, .. } if self.count < model.bits() + SUM_BITS => return None,
             Step::More { common, model } => {
                 let more = More { bits: model.bits(), data: turned_digits(self.bits) };
-                (Step::Preamble, Some(Reading::of(sensor, 32, common, Some(more))))
+                let reading = Reading::of(sensor, 32, common, Some(more));
+                (Step::Preamble, Some(reading).filter(|reading| reading.checksum() != Some(false)))
             }
         };
         self.step = step;

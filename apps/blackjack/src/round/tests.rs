@@ -47,6 +47,7 @@ fn a_game_goes_as_in_momentum() {
             sound: &mut Silence,
             device: &mut Still,
             hardware: &mut NoHardware,
+            room: &mut [],
         };
         let mut app = Blackjack::open(None, &mut with);
         app.touch(Touch::Press(Key::Ok), true, &mut with);

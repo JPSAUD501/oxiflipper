@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{BEATS, Battery, Deed, Device, Glow, NoRandom, Rgb, Units};
+use std::collections::BTreeMap;
+
+use aes::{
+    Aes256,
+    cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit},
+};
+use oxiflipper_kit::{BEATS, Battery, Block, Crypt, Deed, Device, Glow, NoKey, NoRandom, Rgb, SLOTS, Units};
 
 /// The light, the motor, the light of the display, the battery and the chip's random numbers. It writes down what an app
 /// did with them.
@@ -13,6 +19,10 @@ pub struct Body {
     /// What the chip gives as random bytes, in this order, and from the first one on again after the last. With none in
     /// it the chip gives nothing.
     pub random: Vec<u8>,
+    /// What the app gets for a key of its own. None is that the device does not answer.
+    pub own_key: Option<[u8; 32]>,
+    /// The keys inside the chip, by their slot. A new device has none that an app may use.
+    pub slots: BTreeMap<u8, [u8; 32]>,
     given: usize,
     glow: Option<Glow>,
     backlight: Option<u8>,
@@ -54,7 +64,21 @@ impl Body {
     pub fn new(battery: Battery, random: Vec<u8>) -> Self {
         let (shaken, deeds) = (Vec::new(), Vec::new());
         let (units, name) = (Units::Metric, "Flipper");
-        Self { battery, units, name, random, given: 0, glow: None, backlight: None, blink: None, shaken, deeds }
+        let (own_key, slots) = (Some([0x5A; 32]), BTreeMap::new());
+        Self {
+            battery,
+            units,
+            name,
+            random,
+            own_key,
+            slots,
+            given: 0,
+            glow: None,
+            backlight: None,
+            blink: None,
+            shaken,
+            deeds,
+        }
     }
 
     /// The color that the app shows while nothing covers it.
@@ -144,6 +168,35 @@ impl Device for Hands<'_> {
 
     fn did(&mut self, deed: Deed) {
         self.body.deeds.push(deed);
+    }
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        self.body.own_key.ok_or(NoKey::Silent)
+    }
+
+    fn use_slot(&mut self, slot: u8, crypt: Crypt, start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        let Some(key) = self.body.slots.get(&slot).filter(|_| SLOTS.contains(&slot)) else {
+            blocks.fill(Block::default());
+            return Err(NoKey::Empty);
+        };
+        let (cipher, mut last) = (Aes256::new(&(*key).into()), *start);
+        let mix = |block: &mut Block, with: Block| block.iter_mut().zip(with).for_each(|(byte, with)| *byte ^= with);
+        for block in blocks {
+            let before = *block;
+            match crypt {
+                Crypt::Encrypt => {
+                    mix(block, last);
+                    cipher.encrypt_block(block.into());
+                    last = *block;
+                }
+                Crypt::Decrypt => {
+                    cipher.decrypt_block(block.into());
+                    mix(block, last);
+                    last = before;
+                }
+            }
+        }
+        Ok(())
     }
 }
 

@@ -17,8 +17,10 @@ pub enum Broken {
 pub enum Value<'a> {
     Number(u64),
     Bytes(&'a [u8]),
-    /// A fixed number, which no message of ours has.
-    Fixed,
+    /// A number that always takes four bytes, or eight. No message of ours has one, but those of others do. A `float` is the
+    /// first of them, by its bits, and a `double` the second.
+    Fixed32(u32),
+    Fixed64(u64),
 }
 
 impl<'a> Value<'a> {
@@ -36,6 +38,26 @@ impl<'a> Value<'a> {
     pub fn int32(self) -> Result<i32, Broken> {
         // A negative one travels as 64 bits.
         i32::try_from(self.number()?.cast_signed()).map_err(|_| Broken::Value)
+    }
+
+    /// A `sint32` or a `sint64`, where a small number takes few bytes on both sides of zero.
+    pub fn signed(self) -> Result<i64, Broken> {
+        let number = self.number()?;
+        Ok((number >> 1).cast_signed() ^ -(number & 1).cast_signed())
+    }
+
+    pub fn fixed32(self) -> Result<u32, Broken> {
+        match self {
+            Self::Fixed32(number) => Ok(number),
+            _ => Err(Broken::Wire),
+        }
+    }
+
+    pub fn fixed64(self) -> Result<u64, Broken> {
+        match self {
+            Self::Fixed64(number) => Ok(number),
+            _ => Err(Broken::Wire),
+        }
     }
 
     pub fn bytes(self, most: usize) -> Result<&'a [u8], Broken> {
@@ -86,12 +108,12 @@ pub(crate) fn key(bytes: &mut &[u8]) -> Result<(u32, u8), Broken> {
 pub(crate) fn value<'a>(bytes: &mut &'a [u8], kind: u8) -> Result<Value<'a>, Broken> {
     Ok(match kind {
         0 => Value::Number(varint(bytes)?),
-        1 => take(bytes, 8).map(|_| Value::Fixed)?,
+        1 => Value::Fixed64(u64::from_le_bytes(array(bytes)?)),
         2 => {
             let length = usize::try_from(varint(bytes)?).map_err(|_| Broken::Wire)?;
             Value::Bytes(take(bytes, length)?)
         }
-        5 => take(bytes, 4).map(|_| Value::Fixed)?,
+        5 => Value::Fixed32(u32::from_le_bytes(array(bytes)?)),
         _ => return Err(Broken::Wire),
     })
 }
@@ -100,6 +122,12 @@ fn take<'a>(bytes: &mut &'a [u8], length: usize) -> Result<&'a [u8], Broken> {
     let (taken, rest) = bytes.split_at_checked(length).ok_or(Broken::Wire)?;
     *bytes = rest;
     Ok(taken)
+}
+
+fn array<const LENGTH: usize>(bytes: &mut &[u8]) -> Result<[u8; LENGTH], Broken> {
+    let (taken, rest) = bytes.split_first_chunk().ok_or(Broken::Wire)?;
+    *bytes = rest;
+    Ok(*taken)
 }
 
 fn varint(bytes: &mut &[u8]) -> Result<u64, Broken> {
@@ -147,6 +175,25 @@ impl<'b> Writer<'b> {
 
     pub fn int32(&mut self, field: u32, number: i32) {
         self.number(field, i64::from(number).cast_unsigned());
+    }
+
+    /// A `sint32` or a `sint64`.
+    pub fn signed(&mut self, field: u32, number: i64) {
+        self.number(field, (number << 1 ^ number >> 63).cast_unsigned());
+    }
+
+    pub fn fixed32(&mut self, field: u32, number: u32) {
+        if number != 0 {
+            self.varint(u64::from(field) << 3 | 5);
+            self.put(&number.to_le_bytes());
+        }
+    }
+
+    pub fn fixed64(&mut self, field: u32, number: u64) {
+        if number != 0 {
+            self.varint(u64::from(field) << 3 | 1);
+            self.put(&number.to_le_bytes());
+        }
     }
 
     /// One with more bytes than `most` is cut between two letters, so what the definitions allow always fits.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble};
+use oxiflipper_kit::{Block, Crypt, Deed, Entry, Glow, NoKey, Over, Rgb, Trouble};
 
 use crate::device::Beats;
 use crate::sound::Tune;
@@ -87,7 +87,20 @@ pub enum Request<'a> {
         name: &'a str,
         size: u32,
     },
+    /// The answer has the key, or [`NoKey`].
+    OwnKey,
+    /// The answer has the blocks after it, or [`NoKey`].
+    UseSlot {
+        slot: u8,
+        crypt: Crypt,
+        start: Block,
+        /// Of whole ones, [`BLOCKS`] at the most.
+        blocks: &'a [u8],
+    },
 }
+
+/// How many blocks one [`Request::UseSlot`] has at the most.
+pub const BLOCKS: usize = 16;
 
 /// How the answer to each of them starts.
 pub type Reply = Result<(), Trouble>;
@@ -115,6 +128,8 @@ crosses_as!(Request<'a> {
     19 => RandomBytes { most },
     20 => Tell(deed),
     21 => Make { name, size },
+    22 => OwnKey,
+    23 => UseSlot { slot, crypt, start, blocks },
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });
@@ -129,6 +144,10 @@ crosses_as!(Trouble {
     6 => Damaged,
     7 => NotAllowed,
 });
+
+crosses_as!(Crypt { 0 => Encrypt, 1 => Decrypt });
+
+crosses_as!(NoKey { 0 => Empty, 1 => Silent });
 
 crosses_whole!(Entry<'a> { name, is_folder, size });
 

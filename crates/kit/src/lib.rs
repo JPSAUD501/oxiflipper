@@ -16,10 +16,12 @@ mod app;
 mod device;
 mod files;
 mod hardware;
+mod note_name;
 mod path;
 mod random;
 mod rights;
 mod scene;
+mod secrets;
 mod sound;
 mod time;
 mod typing;
@@ -27,7 +29,7 @@ mod words;
 
 pub use about::{About, Group, License, Origin};
 pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
-pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
+pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom};
 pub use files::{Entry, Fault, Files, Over, Trouble, read_lines, save_lines};
 pub use hardware::{
     Ban, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, By, CardId, ContactKey, ContactKeys,
@@ -36,8 +38,12 @@ pub use hardware::{
     Power, Pull, Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiMode,
     SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
 };
+pub use note_name::{key_named, name_of_key};
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;
+/// What the firmware has for its own screens: the colors of [`Device::light`], whether two paths are one, and names for
+/// files that nobody typed.
+pub use oxiflipper_design::{Hsv, NameWords, NewName, Rgb, inside, is_same_path};
 /// The keys of a computer, for [`Stroke`], and what is pressed, for [`Usb`] and [`Bluetooth`].
 pub use oxiflipper_hid as hid;
 /// The signals of remotes, for [`Infrared`].
@@ -48,10 +54,13 @@ pub use oxiflipper_rfid as rfid;
 pub use oxiflipper_signal as signal;
 /// Codes and presets, for [`SubGhz`].
 pub use oxiflipper_subghz as subghz;
+/// What was typed after the name of a command, for [`News::Command`].
+pub use oxiflipper_terminal::Arguments;
 pub use path::{file_named, name_of};
 pub use random::Random;
 pub use rights::{Right, Rights};
 pub use scene::{Card, Reply, Scene, Step};
+pub use secrets::{Block, Crypt, NoKey, SLOTS};
 pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
 pub use time::{Clock, DateTime, Hours, Order, Weekday};
 pub use typing::{End, STROKES, Stroke, Through, Typed};

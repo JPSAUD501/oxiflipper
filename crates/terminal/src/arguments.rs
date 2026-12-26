@@ -113,14 +113,42 @@ impl<'a> Arguments<'a> {
     }
 }
 
-/// What upstream takes off both ends.
-pub(crate) fn trim(text: &str) -> &str {
+/// Without what upstream takes off both ends of a line.
+pub fn trim(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\r', '\n'])
 }
 
 #[cfg(test)]
 mod tests {
+    use std::string::String;
+
+    use oxiflipper_golden::{open, unquote};
+
     use super::*;
+
+    #[test]
+    fn times_and_texts_are_read_as_in_momentum() {
+        for case in open("toolbox/words").cases() {
+            for duration in case.all("duration") {
+                let (time, text) = duration.split_once(' ').expect("two values");
+                let text = String::from_utf8(unquote(text)).expect("a text");
+                assert_eq!(Arguments::new(&text).duration(1), time.parse().ok(), "{text}");
+            }
+            let Some(text) = case.find("text") else { continue };
+            let text = String::from_utf8(unquote(text)).expect("a text");
+            let [word, rest] = ["word", "rest"].map(|key| case.find(key).map(unquote));
+            let mut arguments = Arguments::new(&text);
+            // Upstream takes a quote that is never closed for a word, and leaves it there to be read again.
+            if text == "\"never closed" {
+                assert_eq!(arguments.quoted(), None);
+                continue;
+            }
+            assert_eq!(arguments.quoted().map(|word| word.as_bytes().to_vec()), word, "{text}");
+            if let Some(rest) = rest {
+                assert_eq!(arguments.rest().as_bytes(), rest, "{text}");
+            }
+        }
+    }
 
     #[test]
     fn paths_come_with_and_without_quotes() {
