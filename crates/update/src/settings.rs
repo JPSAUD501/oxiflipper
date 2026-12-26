@@ -3,9 +3,9 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_rescue::Path;
-use oxiflipper_storage::{Error, File, Place};
+use oxiflipper_storage::{BLOCK, Error, File, Place};
 
-use crate::{Event, Files, Reason, Sink, Workspace, header, read_archive, tar::BLOCK};
+use crate::{Event, Files, Reason, Sink, Workspace, header, read_archive};
 
 /// The folder that Momentum shows as `/int`. Every setting is in it, and nobody else's files are.
 pub const SETTINGS: &str = ".int";

@@ -22,6 +22,8 @@ use core::{
     ptr::{addr_of_mut, read_volatile},
 };
 
+use arena::Arena;
+use cage::{Cage, Seat};
 use cortex_m::{asm, peripheral::MPU};
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
@@ -39,14 +41,16 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoHardware,
-    NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With, bluetooth::Name,
+    self as kit, Answer as Known, App, Battery, Block, Clock, Crypt, DateTime, Deed, Entry, Files, Glow, Hours,
+    Language, LogLevel, Naming, NoHardware, NoKey, NoRandom, Note, Order, Over, Random, Rgb, Sound, Space, Trouble,
+    Units, With, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
-use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, load};
+use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, Slots, load};
 use oxiflipper_services::record::{self, Cause, Last};
 use oxiflipper_tetris::Tetris;
+use report::Findings;
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -82,10 +86,6 @@ mod watch;
 mod calendar {
     pub fn slept() {}
 }
-
-use arena::Arena;
-use cage::{Cage, Seat};
-use report::Findings;
 
 mod made {
     include!(concat!(env!("OUT_DIR"), "/packages.rs"));
@@ -462,7 +462,8 @@ fn is_as(here: &impl App, screen: &Screen) -> bool {
 
 fn at(time: u32) -> Now {
     let (language, units, turn) = (Language::Portuguese, Units::Metric, Turn::Landscape);
-    Now { time, language, units, name: Name::new(NAME), turn, clock: CLOCK, battery: Battery::default() }
+    let (battery, naming) = (Battery::default(), Naming::default());
+    Now { time, language, units, name: Name::new(NAME), turn, clock: CLOCK, battery, naming }
 }
 
 /// The same for the app that runs here.
@@ -474,8 +475,23 @@ fn with<'a>(
     device: &'a mut Mute,
     hardware: &'a mut NoHardware,
 ) -> With<'a> {
-    let Now { language, units, turn, clock, battery, .. } = at(now);
-    With { now, language, units, name: NAME, turn, clock, battery, random, files, sound, device, hardware }
+    let Now { language, units, turn, clock, battery, naming, .. } = at(now);
+    With {
+        now,
+        language,
+        units,
+        name: NAME,
+        turn,
+        clock,
+        battery,
+        naming,
+        random,
+        files,
+        sound,
+        device,
+        hardware,
+        room: &mut [],
+    }
 }
 
 fn picture(screen: &Screen) -> Frame {
@@ -575,9 +591,9 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Fin
     found.is("it closes by itself", left == Ok(true) && guest.tell(OK, at(60), |_| ()).await == Err(End::Stopped));
 }
 
-/// The longest that a picture of an app may keep everything else waiting, in milliseconds. The two are the hardest ones for
-/// what draws them, which was looked for among the texts that a message has room for.
-const LONGEST_WAIT: u32 = 130;
+/// The longest that a task which sleeps for 10 ms may wait for its turn beside a picture of an app, in milliseconds. The two
+/// are among the hardest ones for what draws them, which was looked for among the texts that a message has room for.
+const LONGEST_WAIT: u32 = 30;
 
 async fn hold(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Findings) {
     for (file, what) in [
@@ -662,6 +678,22 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
+}
+
+impl Slots for Mute {
+    async fn work(&mut self, _: u8, _: Crypt, _: &Block, _: &mut [Block]) -> Result<(), NoKey> {
+        Err(NoKey::Empty)
+    }
 }
 
 /// A folder with one file, that takes whatever is saved and keeps none of it.
@@ -678,7 +710,7 @@ impl Memory {
 /// For the app that runs here.
 impl Files for Memory {
     fn list(&mut self, _: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        each(Entry { name: FILE, is_folder: false, size: self.text.len() as u32 });
+        each(Entry { name: FILE, is_folder: false, size: self.text.len() as u32, changed: None, place: 0 });
         Ok(())
     }
 
@@ -721,12 +753,24 @@ impl Files for Memory {
     fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         self.text(name).map(drop)
     }
+
+    fn shorten(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+        Err(Trouble::Protected)
+    }
+
+    fn make_folder(&mut self, _: &str) -> Result<(), Trouble> {
+        Err(Trouble::Protected)
+    }
+
+    fn space(&mut self) -> Result<Space, Trouble> {
+        Err(Trouble::NoCard)
+    }
 }
 
 /// For the one in a cage.
 impl oxiflipper_sandbox::Files for Memory {
-    async fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        Files::list(self, folder, each)
+    async fn list(&mut self, folder: &str, from: u32, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        Files::list_from(self, folder, from, each)
     }
 
     async fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
@@ -769,5 +813,21 @@ impl oxiflipper_sandbox::Files for Memory {
 
     async fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         Files::delete(self, name)
+    }
+
+    async fn add_from(&mut self, name: &str, from: &str, at: u32, most: u16) -> Result<u16, Trouble> {
+        Files::add_from(self, name, from, at, most.into()).map(|count| count as u16)
+    }
+
+    async fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        Files::shorten(self, name, size)
+    }
+
+    async fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
+        Files::make_folder(self, name)
+    }
+
+    async fn space(&mut self) -> Result<Space, Trouble> {
+        Files::space(self)
     }
 }

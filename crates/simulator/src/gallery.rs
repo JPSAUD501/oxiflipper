@@ -5,7 +5,7 @@
 use std::{error::Error, path::Path};
 
 use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Turn, Weight};
-use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, PIECES, Pose, SCREENS};
+use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, MOVING, PIECES, Pose, SCREENS, SHAPES};
 use oxiflipper_ui::Language;
 
 use crate::sheet::Sheet;
@@ -47,6 +47,19 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
         }
         Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("motion.{name}.png")))?;
     }
+    let sketch = |draw: fn(&mut Canvas<'_>), time: u32| {
+        let mut frame = Frame::new();
+        let moment = Moment { now: time, age: time, ..Moment::default() };
+        draw(&mut Canvas::new(&mut frame, Turn::Landscape, moment));
+        check("the drawings of an app", &frame, Fit::Whole).map(|()| frame)
+    };
+    let frames = SHAPES.iter().map(|draw| sketch(*draw, 0)).collect::<Result<Vec<_>, _>>()?;
+    Sheet { scale: 4, columns: 2, turn: Turn::Landscape }.save(&frames, &folder.join("shapes.png"))?;
+    let times = (0..MOMENTS as u32).map(|at| at * 120);
+    let moving = MOVING.iter().flat_map(|draw| times.clone().map(|time| sketch(*draw, time)));
+    let frames = moving.collect::<Result<Vec<_>, _>>()?;
+    Sheet { scale: 2, columns: MOMENTS, turn: Turn::Landscape }.save(&frames, &folder.join("moving.png"))?;
+
     let letters = REGULAR.map(|lines| letters(Weight::Regular, lines)).into_iter();
     let frames = letters.chain(BOLD.map(|lines| self::letters(Weight::Bold, lines))).chain([icons(), large_icons()]);
     let frames = frames.collect::<Vec<_>>();

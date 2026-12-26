@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    Drawing, Icon, Portrait,
+    Animation, Drawing, Icon, Portrait,
     action::{Action, ROW},
     brand::MARK,
     canvas::{Area, Canvas},
@@ -35,6 +35,9 @@ pub enum Picture<'a> {
     /// For the moments that are ours: the first start, an empty list, the end of a long job.
     Dolphin,
     Large(&'a Drawing<'a>),
+    /// The same for one that moves: what the person has to do with the device, or what it is doing now. It goes on for
+    /// as long as it is there.
+    Moving(Animation<'a>),
     /// The dolphin of the person, as old as it is by now.
     Portrait(Portrait),
     /// The one number that all of it is about, with the words under it: a code to type somewhere else, the time that an
@@ -93,6 +96,7 @@ impl Picture<'_> {
             Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) => (2 * Icon::SIZE, 2 * Icon::SIZE),
             Self::Dolphin => (MARK.width(), MARK.height()),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
+            Self::Moving(animation) => (animation.width(), animation.height()),
             Self::Portrait(_) => (Portrait::SIZE, Portrait::SIZE),
             Self::Number(number) => (numerals_width(number), NUMERAL_HEIGHT),
             Self::Pins(_) => (0, 0),
@@ -124,6 +128,7 @@ impl Picture<'_> {
             Self::Icon(icon) => canvas.draw_large(icon.drawing(), x, y),
             Self::Dolphin => motion::draw_mark(canvas, x, y, canvas.moment().age),
             Self::Large(drawing) => canvas.draw(drawing, x, y),
+            Self::Moving(animation) => canvas.draw(&animation.at(canvas.moment().age), x, y),
             Self::Portrait(portrait) => portrait.draw(canvas, x, y),
             // They are over their words, and not beside them: see `Message::draw_under`.
             Self::Number(_) | Self::Pins(_) => {}

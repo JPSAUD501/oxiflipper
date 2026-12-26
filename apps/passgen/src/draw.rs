@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Canvas, Drawing, Key, LINE, Line, Weight, drawing};
+use oxiflipper_design::{Align, Canvas, Key, LINE, Line, Weight};
 
 use crate::words::Words;
-
-const UP: Drawing = drawing!("..#.." ".###." "#####");
-const DOWN: Drawing = drawing!("#####" ".###." "..#..");
-const LEFT: Drawing = drawing!("..#" ".##" "###" ".##" "..#");
-const RIGHT: Drawing = drawing!("#.." "##." "###" "##." "#..");
-const OK: Drawing = drawing!(".###." "#####" "#####" "#####" ".###.");
 
 /// How many letters are on a line in portrait. Half of a password is easier to keep in mind, too.
 const HALF: usize = 8;
@@ -67,9 +61,9 @@ fn draw_kind(shown: &Shown<'_>, words: &Words, x: i32, y: i32, canvas: &mut Canv
     let right = left + width;
     canvas.write(shown.kind, right, y + 5, Align::Right, Weight::Bold);
     let middle = right - Weight::Bold.width(shown.kind) / 2 - 2;
-    for (key, arrow, y) in [(Key::Up, &UP, y), (Key::Down, &DOWN, y + 14)] {
+    for (key, y) in [(Key::Up, y), (Key::Down, y + 14)] {
         if (shown.arrows)(key) {
-            canvas.draw(arrow, middle, y);
+            canvas.draw(key.mark(), middle, y);
         }
     }
 }
@@ -81,9 +75,9 @@ fn draw_length(shown: &Shown<'_>, words: &Words, x: i32, y: i32, canvas: &mut Ca
     canvas.write(words.length, left, y + 5, Align::Left, Weight::Regular);
     let right = left + width;
     canvas.write(number.as_str(), right - 6 - NUMBER / 2, y + 5, Align::Center, Weight::Bold);
-    for (key, arrow, x) in [(Key::Left, &LEFT, right - 12 - NUMBER + 3), (Key::Right, &RIGHT, right - 3)] {
+    for (key, x) in [(Key::Left, right - 12 - NUMBER + 3), (Key::Right, right - 3)] {
         if (shown.arrows)(key) {
-            canvas.draw(arrow, x, y + 6);
+            canvas.draw(key.mark(), x, y + 6);
         }
     }
 }
@@ -92,8 +86,9 @@ fn draw_length(shown: &Shown<'_>, words: &Words, x: i32, y: i32, canvas: &mut Ca
 fn draw_ok(words: &Words, x: i32, align: Align, canvas: &mut Canvas<'_>) {
     let top = canvas.height() - LINE - 2;
     canvas.rule(top);
-    let width = OK.width() + 3 + Weight::Regular.width(words.another);
+    let mark = Key::Ok.mark();
+    let width = mark.width() + 3 + Weight::Regular.width(words.another);
     let left = if align == Align::Center { x - width / 2 } else { x - width };
-    canvas.draw(&OK, left, top + 4);
+    canvas.draw(mark, left, top + 4);
     canvas.write(words.another, left + width, top + 3, Align::Right, Weight::Regular);
 }

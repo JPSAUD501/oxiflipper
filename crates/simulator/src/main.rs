@@ -13,6 +13,7 @@ use oxiflipper_ui::{
 };
 use oxiflipper_updating::Reader;
 
+mod app_icons;
 mod apps;
 mod brand;
 mod gallery;
@@ -29,7 +30,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             screens(&root.join("docs/screens"))?;
             apps::write(&root.join("docs/screens/apps"))
         }
-        Some("gallery") => gallery::write(&root.join("docs/design/gallery")),
+        Some("gallery") => {
+            let folder = root.join("docs/design/gallery");
+            gallery::write(&folder)?;
+            app_icons::write(&folder)
+        }
         Some("brand") => brand::write(&root.join("assets/brand")),
         _ => Err("say what to draw: screens, gallery or brand".into()),
     }

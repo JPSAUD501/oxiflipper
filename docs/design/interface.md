@@ -2,7 +2,7 @@
 
 The display has 128 by 64 dots, each on or off, and there are six keys. A person holds the device in one hand, often standing, often in a hurry, with a card or a remote in the other. These rules are for that moment.
 
-The pieces are in [`crates/design`](../../crates/design/src/lib.rs). Our screens and mods use the same ones. All of them are at work, in every way to hold the device, in the gallery: [landscape](gallery/landscape.en.png), [portrait](gallery/portrait.en.png), and the same in Portuguese, [landscape](gallery/landscape.pt-BR.png) and [portrait](gallery/portrait.pt-BR.png). The same pieces with more in them than anyone would like, or nothing, are in the extremes: [landscape](gallery/extremes.landscape.en.png) and [portrait](gallery/extremes.portrait.en.png). Everything that moves is there step by step: [landscape](gallery/motion.landscape.png) and [portrait](gallery/motion.portrait.png). What no screen uses yet is on sheets of its own: [landscape](gallery/pieces.landscape.en.png) and [portrait](gallery/pieces.portrait.en.png).
+The pieces are in [`crates/design`](../../crates/design/src/lib.rs). Our screens and mods use the same ones. All of them are at work, in every way to hold the device, in the gallery: [landscape](gallery/landscape.en.png), [portrait](gallery/portrait.en.png), and the same in Portuguese, [landscape](gallery/landscape.pt-BR.png) and [portrait](gallery/portrait.pt-BR.png). The same pieces with more in them than anyone would like, or nothing, are in the extremes: [landscape](gallery/extremes.landscape.en.png) and [portrait](gallery/extremes.portrait.en.png). Everything that moves is there step by step: [landscape](gallery/motion.landscape.png) and [portrait](gallery/motion.portrait.png). What no screen uses yet is on sheets of its own: [landscape](gallery/pieces.landscape.en.png) and [portrait](gallery/pieces.portrait.en.png). What an app draws by itself is on two more: [shapes and words](gallery/shapes.png), and [what moves](gallery/moving.png).
 
 ## Before drawing a screen
 
@@ -119,7 +119,7 @@ Pick by what the person is doing.
 | Using a remote | `Pad` | The keys, each with what it does. `Adjust` for more and less of one thing, `Pair` for two different ones, or only one when the remote has no other. Each `Side` of a `Pair` says whether its key sends `once`, such as Power, sends `repeated` while it is down, acts for as long as it is `held`, or only `shows` other keys, and the shell keeps to that. Until the name of the remote was read, a bar is in the place of OK and no arrow is there |
 | Setting one amount | `Value` | It is sent as it changes, and the screen says so. All four directions are taken, so OK opens a list with the rest. Whatever the values become, the keys stay: what has no room gives up its air, then its bold letters, and at last its middle, with "…", the one that Left and Right change after all the others. `pressed` shows the key that was used, also when the number is at its end |
 | Setting an exact number | `Dial` | Digit by digit. A sign at the start is a place too, and so is a word after the digits, such as AM or PM, which `with_words` gives. Digits that have no room as large ones are written small. The number is a part of what OK does: a key that went down for one never sends another. While the number cannot be used, a note says why and there is nothing on OK |
-| Waiting, or being told something | `Message` | One picture, one heading, one sentence, and how far it is. A held OK is for every word there, so what counts by itself goes in `progress`, never in the words: a bar that fills, or one that gets shorter when time runs out. `Invite` is the same for how to use what is in the title. Both can have `more`, which Down opens. In landscape there is no room for it beside both Back and OK. A `Message` can have `right`, too, for what Right does. In the place of the icon there can be a `Picture::Portrait` of the dolphin, a `Picture::Number`, for a code to type somewhere else or for the time that an alarm rings, and `Picture::Pins`, for which wire goes to which pin |
+| Waiting, or being told something | `Message` | One picture, one heading, one sentence, and how far it is. A held OK is for every word there, so what counts by itself goes in `progress`, never in the words: a bar that fills, or one that gets shorter when time runs out. `Invite` is the same for how to use what is in the title. Both can have `more`, which Down opens. In landscape there is no room for it beside both Back and OK. A `Message` can have `right`, too, for what Right does. In the place of the icon there can be a `Picture::Portrait` of the dolphin, a `Picture::Number`, for a code to type somewhere else or for the time that an alarm rings, `Picture::Pins`, for which wire goes to which pin, and `Picture::Moving`, which shows the person what to do with their hands |
 | Opening by its name a screen that writes or sends | `Message` or `Invite` | Nothing begins by itself. Its first state says that there is nothing yet, "Not measured yet", and what begins it is on OK, with a verb: "Measure" |
 | Waiting for something that is there in a moment | `Loading` | One short sentence. For the first 300 ms there is only the title, so what is quick does not flash |
 | Waiting for a long job with an end | `Journey` | An update, or anything that takes most of a minute. It says what is being done, and what not to do |
@@ -128,7 +128,7 @@ Pick by what the person is doing.
 | Reading what is known | `Details` | A long value goes under its name, line by line. On this and on a `Page` the arrows only read: Up and Down go line by line, and Left and Right page by page. The last line of a page is the first one of the next, so nobody goes over a line that was not there. The names are ours, and a value can come from anywhere. Where OK writes or sends them, no two values look the same, as in a `Page` that OK runs. A long name takes the lines that it needs, with its value under it. A word of a name that has no room on a line breaks the picture, wherever the person is in it. A number and its unit stay on one line: U+00A0 is the space between them |
 | Reading a text, a file, or what a script prints | `Page` | `Reading::Words` is for our words and for a text that OK runs. `Reading::Columns` has letters that are all as wide, and `Reading::Bytes` has the bytes themselves, so a screen offers one from the other on OK, and the place stays. A file can be of any size: the page gets the part around `Scroll::place`. With `Scroll::end` it stays at what comes last until the person goes up. `notes` are what we say about the text, over a line that the text cannot draw, `mark` is where a script stopped, and `state` says what is out of sight. When OK runs it, no two texts look the same: a line that goes on from the one over it starts with an arrow, spaces that could be missed are drawn, and a letter we do not have has its number. Its arrows only read, as those of `Details` do |
 | Watching something live | `Graph`, which can have `more` and `right` as a `Message` does, and marks of time that go with it, or a `List` with `Strength` or `News` | What changes several times a second is `News`: a held key gets to its end while it does. A number that OK sends has to rest first, so stop the work and then offer to use what was found. New rows go to the end, and the selection stays on its row |
-| Typing | `Keyboard` | Offer names first: most of the time nobody has to type. What only has some lengths says so with `with_lengths`, and is not saved with another. The `Alphabet` says which letters there are: a place whose letter cannot be used is empty, and the others stay where they always are. A file that gets a new name has the cursor before its ending, by `with_cursor` |
+| Typing | `Keyboard` | Offer names first: most of the time nobody has to type. What only has some lengths says so with `with_lengths`, and is not saved with another. What may be left out can be saved empty, by `or_nothing`. The `Alphabet` says which letters there are: a place whose letter cannot be used is empty, and the others stay where they always are. A file that gets a new name has the cursor before its ending, by `with_cursor` |
 | Working a computer from here | `Typewriter` | Its letters are where those of `Keyboard` are, but each OK is a key that goes down there and comes up with the finger, so nothing is saved and nothing is at the end. Shift, Ctrl, Alt and Cmd go with the next key, or stay down after a second OK, and a third one lets go. They are in sight on every page, so no line says which are down. A sign that the layout of the computer does not have is not there. `Typewriter::numbers` is its number pad |
 | Opening a thing from the main menu, in the style that they chose | `Launcher` | The one place where things are looked at for fun, so nothing else uses it: everywhere else it is a `List`. Every style moves with the four arrows, goes round, and shows the whole name of the one that is selected, over its neighbors if it has to. Those are hidden whole, never cut in half. `short` is for a name of ours that a tile has no room for. In portrait the tiles are pictures, with one name under all of them |
 | Using buttons that a script or an app from elsewhere placed | `Panel` | It is always upright, because it was made for 64 by 128 dots, and the keys turn with it. While the device lies down, a mark in a free corner says to turn it. A remote of ours is a `Pad` |
@@ -172,6 +172,7 @@ A name is never taken for another one:
 
 - A taken name gets a number, before the type of a file: "Garage 2", "gate 2.sub". A number that was there never changes, because "Casa 13" may be another house: the second "Casa 12" is "Casa 12 2".
 - When the name was typed, Save puts the number in the field, the keyboard says "Name in use" until the next key, and the next OK saves it. That is a `Change::Corrected`.
+- A text that cannot be saved as it is stays in the field, and `Keyboard::refuse` puts the reason in the place of the letters until the next key: what is wanted, and not that it is wrong. "Only A to Z and 2 to 7".
 - What was only heard can be sent too, so its name has the last four digits of its code: "Princeton 3F01". The same remote heard again is the same row, with its strength brought up to date.
 
 **The picture knows when this fails.** Every [`Frame`](../../crates/design/src/frame.rs) says how its words fit, and `cargo screens` and `cargo gallery` refuse one where our words are missing, split in the middle, in letters we do not have, or over something else. When a new piece can hold more than it shows, give it a place among the [extremes](../../crates/gallery/src/poses.rs). No other text moves: the person should not have to wait to read, and this display smears.
@@ -197,18 +198,21 @@ A picture is drawn in one go, and nothing else in the same task gets its turn be
 
 **A text is laid out once for each picture, and nothing is kept for the next one.** That one pass goes through the whole text, says how long it is, and remembers where some of its lines start. Pages and the lines in sight begin again from the closest of them. To keep it from one picture to the next would not help the first one, which is the one that a person waits for. It would also need a place for it in every text that scrolls, and a way to know that the text is still the same.
 
-[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 31 kinds of screen, with 25 texts in up to seven places and in every way to hold the device: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
+[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places and in every way to hold the device: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
 
 | | With what is mostly there | With the hardest texts |
 | --- | --- | --- |
-| Lists, menus and the launcher | 0.9 to 2.0 ms | 3.4 to 7.0 ms |
-| Messages, questions and what was found | 0.5 to 1.3 ms | 3.4 to 6.3 ms |
-| Pages and details to read | 1.0 to 2.0 ms | 4.5 to 7.7 ms |
-| Pages and details that OK runs or writes | 1.4 ms | 16.8 ms |
-| A number with facts, and a pad | 1.2 to 1.7 ms | 13.8 ms |
-| Everything else | 0.2 to 3.0 ms | 0.2 to 7.1 ms |
+| Lists, menus and the launcher | 0.9 to 2.0 ms | 3.5 to 7.1 ms |
+| Messages, questions and what was found | 0.5 to 1.4 ms | 3.6 to 6.6 ms |
+| Pages and details to read | 1.1 to 2.1 ms | 4.6 to 7.5 ms |
+| Pages and details that OK runs or writes | 1.5 ms | 16.3 ms |
+| A number with facts, and a pad | 1.3 to 1.7 ms | 14.2 ms |
+| Words of several kinds in a bubble, and one along the edge | 2.3 ms | 16.1 ms |
+| Everything else | 0.1 to 2.9 ms | 0.1 to 7.9 ms |
 
-Two rows are over the goal. Where OK runs or writes a text, each letter that the display does not have is spelled by its number, and a text of nothing else has thousands of lines. A number with 48 facts, or a pad with hundreds of letters on each key, draws all of them although they do not fit, and says that the picture is broken.
+A shape as large as the picture takes from 0.4 ms for a box to 2.6 ms for a triangle, and ten of them together 11 ms.
+
+Three rows are over the goal. Where OK runs or writes a text, each letter that the display does not have is spelled by its number, and a text of nothing else has thousands of lines. A number with 48 facts, or a pad with hundreds of letters on each key, draws all of them although they do not fit, and says that the picture is broken. And a text of several kinds of words is measured to its end, however long it is.
 
 ## Held in landscape, in the left hand, or in portrait
 
@@ -235,7 +239,7 @@ Turning the picture keeps everything: the screen, the selection, what was typed,
 - Capitals are 7 dots tall, small letters 5, and tails 2. Accents have a place of their own, so a line is always 10 dots and nothing is ever cut.
 - Each letter is as wide as it needs. Digits are all the same, so a number does not move as it changes.
 - **Large digits,** 14 dots tall, are for the one number a screen is about: a temperature, a frequency, the time on the lock. As the picture of a `Message` they are twice that where there is room.
-- **Letters that are all as wide,** 6 dots with their gap, are for a file and for what a script prints, where columns have to stay columns.
+- **Letters that are all as wide,** 6 dots with their gap, are for a file and for what a script prints, where columns have to stay columns. They are the regular ones, each in a cell of its own: `Weight::Even`.
 - A letter the alphabet does not have shows as an empty box. No two letters, and no two pairs of them, look the same, which a test checks.
 
 ## Icons
@@ -243,8 +247,22 @@ Turning the picture keeps everything: the screen, the selection, what was typed,
 They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a message is the same icon at twice the size, smoothed by the code.
 
 - An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
-- What a mod, a script or a theme brings goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
+- Each external app has a picture of its own, drawn by the rules of [app icons](app-icons.md). It, and what a mod, a script or a theme brings, goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
 - An icon never stands alone, except on a tab, and there the title says its name.
+
+## Drawing
+
+A game, or a tool whose picture is its own, has a `Drawing`, and this is what the [`Canvas`](../../crates/design/src/canvas.rs) gives it. Everything else is a piece, and says what it shows instead of drawing it.
+
+![Shapes, turned things, inks and kinds of words](gallery/shapes.png)
+
+- **One call for one thing.** There are lines, triangles, circles, frames and boxes with corners of any radius, a bubble for what somebody says, and `dim` for what steps back behind something. A thick frame is a dark box with a clear one inside. A bar with words in it is the words, and then `fill` with `Ink::Flip` over what is done.
+- **Any number will do.** A shape is cut at the edge of its canvas, and what is left of it does not move, however large the numbers are. A dot is drawn only once, so `Ink::Flip` works for all of them. Nothing uses floating point, and only the rows in sight cost time.
+- **The ink belongs to a canvas,** and so does the side that is up. `with_ink` and `turned` give a canvas for as long as it is needed, so nobody has to put anything back. All that is drawn there is turned, words too, and the picture still knows when those do not fit. Light letters have to be on something dark, or the picture is broken.
+- **Words of several kinds in one text** are `Span`s, bold, even or light on dark, and they break into lines as one text. How a word looks is beside it and never a mark inside it, so a text from somewhere else cannot change how it looks. Bold and inverted are for a word or two.
+- **An app may bring its own letters,** a `Font` of small drawings, for a score or a sign that ours do not have. Ours are for everything that has to be read.
+- **A key is drawn with `Key::mark`,** so that a game that explains itself uses the marks that every screen has.
+- **A scroll bar** is along the right edge or the lower one of any canvas. A list and a page have theirs already.
 
 ## Marks
 
@@ -337,7 +355,15 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 - **It never delays a key.** What a key does is there on the next frame, whatever was moving. A result that shows its check for a moment can be left before it is written.
 - **What is done a hundred times a day does not move.** Going through a list, from tab to tab, into a screen and back, or into the quick panel is one frame.
 - **It says something.** Waves say which way a signal goes, the sea says how far, and the fin says that it did not hang. Nothing is there only to be pretty, except the dolphin in the moments that are its own.
-- **It ends.** Nothing goes on moving on a screen that waits for the person, except a name too long for it.
+- **It ends.** Nothing goes on moving on a screen that waits for the person, except a name too long for it, and a picture that shows them what to do.
+
+![A picture that moves in a message, in a row and on a canvas](gallery/moving.png)
+
+An app moves a picture with an [`Animation`](../../crates/design/src/animation.rs): its drawings, all as large, and one time for all of them. Nobody starts it, stops it or hears about it. Which drawing shows comes from the clock of the shell, which draws again by itself, so the app does not wake for it.
+
+- **In a `Message`** it goes on for as long as the message is there, because it shows what to do, or what is going on.
+- **In a row** it goes once when the row is selected, and then rests at its first drawing. The others stand still, so a list never has more than one thing that moves.
+- **On a `Drawing`** it goes on with `Canvas::play`. For something that happens once, `Animation::at` takes an age that the app counts. From a package a `Drawing` crosses as the dots of one moment, so there it moves only when the app wakes ([Apps](../architecture/apps.md)).
 
 ## What belongs to the firmware
 

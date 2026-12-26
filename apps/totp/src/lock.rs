@@ -4,10 +4,11 @@
 //! from the number of the chip, the PIN and some noise in the file.
 
 use hmac::{Hmac, KeyInit, Mac};
+use oxiflipper_kit::{Crypt, Device, NoKey};
 use sha2::Sha512;
 use zeroize::Zeroizing;
 
-use crate::device::{BLOCK, Device, Refusal, Slot};
+use crate::keys::{BLOCK, Slot};
 
 pub const LONGEST_PIN: usize = 16;
 
@@ -40,6 +41,7 @@ pub enum Arrow {
 pub struct Lock {
     pub scheme: Scheme,
     pub slot: Slot,
+    id: [u8; 8],
     iv: Zeroizing<[u8; BLOCK]>,
 }
 
@@ -90,7 +92,7 @@ impl Lock {
                 let places = iv.iter_mut().zip(pin.as_slice()).zip(1_u8..);
                 places.for_each(|((byte, arrow), place)| *byte ^= arrow.wrapping_mul(place));
             }
-            return Self { scheme, slot, iv };
+            return Self { scheme, slot, id, iv };
         }
         let mut password = Zeroizing::new([0; 8 + LONGEST_PIN]);
         password[..8].copy_from_slice(&id);
@@ -106,45 +108,45 @@ impl Lock {
         // The last place that there is room for is never taken, because of a "- 1" upstream.
         let from = usize::from(hash[63]) % (64 - BLOCK - 1);
         iv.copy_from_slice(&hash[from..from + BLOCK]);
-        Self { scheme, slot, iv }
+        Self { scheme, slot, id, iv }
     }
 
     /// This and [`Lock::open`] take whole blocks.
-    pub fn close(&self, device: &mut impl Device, bytes: &mut [u8]) -> Result<(), Refusal> {
+    pub fn close(&self, device: &mut dyn Device, bytes: &mut [u8]) -> Result<(), NoKey> {
         turn(bytes);
-        device.encrypt(self.slot, &self.start(), bytes.as_chunks_mut().0)?;
+        self.slot.work(Crypt::Encrypt, &self.start(), bytes.as_chunks_mut().0, device)?;
         turn(bytes);
         Ok(())
     }
 
-    pub fn open(&self, device: &mut impl Device, bytes: &mut [u8]) -> Result<(), Refusal> {
+    pub fn open(&self, device: &mut dyn Device, bytes: &mut [u8]) -> Result<(), NoKey> {
         turn(bytes);
-        device.decrypt(self.slot, &self.start(), bytes.as_chunks_mut().0)?;
+        self.slot.work(Crypt::Decrypt, &self.start(), bytes.as_chunks_mut().0, device)?;
         turn(bytes);
         Ok(())
     }
 
     /// What the file keeps, so that a wrong PIN and another device are found out.
-    pub fn mark(&self, device: &mut impl Device) -> Result<[u8; BLOCK], Refusal> {
-        let mut mark = self.known(device);
+    pub fn mark(&self, device: &mut dyn Device) -> Result<[u8; BLOCK], NoKey> {
+        let mut mark = self.known();
         self.close(device, &mut mark)?;
         Ok(mark)
     }
 
-    pub fn fits(&self, device: &mut impl Device, mark: &[u8; BLOCK]) -> Result<bool, Refusal> {
+    pub fn fits(&self, device: &mut dyn Device, mark: &[u8; BLOCK]) -> Result<bool, NoKey> {
         let mut mark = *mark;
         self.open(device, &mut mark)?;
         // Upstream does not look at what only fills it up.
         let count = if self.scheme == Scheme::First { BLOCK } else { 8 };
-        Ok(mark[..count] == self.known(device)[..count])
+        Ok(mark[..count] == self.known()[..count])
     }
 
-    fn known(&self, device: &impl Device) -> [u8; BLOCK] {
+    fn known(&self) -> [u8; BLOCK] {
         if self.scheme == Scheme::First {
             return *b"FFF_Crypto_pass\0";
         }
         let mut known = [0; BLOCK];
-        known[..8].copy_from_slice(&device.id());
+        known[..8].copy_from_slice(&self.id);
         known
     }
 

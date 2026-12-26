@@ -5,7 +5,7 @@
 use oxiflipper_files::{Error, Fault, Writer, parts};
 use oxiflipper_subghz::{
     Cipher, Group, Hidden, LastSettings, LastSettingsReader, Learning, MakerKey, Name, Protocol, Registers, Sealer,
-    SecretReader, Secrets, Settings, SettingsReader,
+    SecretReader, Secrets, Settings, SettingsReader, real_frequency,
 };
 
 use crate::support::{each_part, text, write};
@@ -291,4 +291,10 @@ fn a_table_is_read() {
     assert_eq!(sealed(&[Secrets::Table(table)]), file.trim_end());
     let half = &file[..file.len() - 20];
     assert_eq!(read_secrets(half), (vec![], vec![], Some(Fault::TooFew)));
+}
+
+/// What Momentum shows on its display for the two that most remotes have.
+#[test]
+fn a_radio_is_tuned_to_the_nearest_step_below() {
+    assert_eq!([433_920_000, 315_000_000].map(real_frequency), [433_919_830, 314_999_664]);
 }

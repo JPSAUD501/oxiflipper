@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{Action, Content, Fit, Frame, HOLD, Icon, Key, Message, Moment, Picture, Signal, Turn, View};
 use oxiflipper_flipp_pomodoro::{Pomodoro, hints, stage::Kind};
-use oxiflipper_kit::{Card, Language};
+use oxiflipper_kit::{Card, Language, Rgb};
 use oxiflipper_stage::{Slot, Stage};
 
 const SETTINGS: &str = "pomodoro_timer.conf";
@@ -47,6 +47,29 @@ fn a_block_that_ends_behind_the_lock_calls_and_counts() {
     assert!(stage.said().contains(&Signal::Attention.pattern()));
     let session = stage.slot().text("session.txt").expect("it is saved as it ends");
     assert!(session.contains("\nFinished: 1\nStage: 1\n"), "{session}");
+}
+
+#[test]
+fn the_call_of_the_light_blinks_until_there_is_a_key() {
+    let mut stage = stage(&[1, 1, 1, 3]);
+    stage.press(Key::Ok);
+    stage.wait(60_000);
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        stage.wait(500);
+        seen.push(stage.backlight());
+    }
+    seen.dedup();
+    assert!(seen.len() >= 6, "{seen:?}");
+    while stage.backlight().is_none() {
+        stage.wait(10);
+    }
+    // Red for the break that comes next.
+    assert_eq!(stage.light(), Some(Rgb::RED));
+    stage.press(Key::Up);
+    assert_eq!(stage.backlight(), None);
+    stage.wait(5_000);
+    assert_eq!(stage.backlight(), None);
 }
 
 #[test]

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::BTreeMap;
+
 use oxiflipper_golden::{Case, quote};
 use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::Book;
 use crate::chance::{Chance, how_many};
@@ -62,7 +65,64 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
         case
     });
     book.write("gps/ways", cases.collect());
+
+    let cases = REPORTS.iter().map(|(name, body)| {
+        let line = with_checksum(body);
+        let said: BTreeMap<String, Value> =
+            oracle.ask(&format!("gps line {}", quote(line.as_bytes()))).expect("it has no troubles");
+        let mut case = Case::new(*name);
+        case.add("line", line);
+        for (key, value) in said {
+            case.add(&key, value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+        }
+        case
+    });
+    book.write("gps/reports", cases.collect());
 }
+
+/// Lines that the app does not ask about. The first ones are those of receivers, as the comments of `minmea.c` have them.
+const REPORTS: [(&str, &str); 37] = [
+    ("a course", "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K"),
+    ("a course with a mode", "GPVTG,096.5,T,083.5,M,0.0,N,0.0,K,D"),
+    ("a course without the magnetic one", "GPVTG,188.36,T,,M,0.820,N,1.519,K,A"),
+    ("a course that is not known", "GNVTG,,T,,M,,N,,K,N"),
+    ("a course without its end", "GPVTG,054.7,T"),
+    ("a course without anything", "GPVTG"),
+    ("a course with other letters", "GPVTG,054.7,M,034.4,T,005.5,K,010.2,N"),
+    ("a course over the ground, simulated", "GPVTG,1,T,2,M,3,N,4,K,S"),
+    ("a course with a letter in a number", "GPVTG,05x.7,T,034.4,M,005.5,N,010.2,K"),
+    ("satellites in use", "GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1"),
+    ("satellites in use, with their system", "GNGSA,A,3,10,12,23,25,32,,,,,,,,2.38,1.21,2.05,1"),
+    ("satellites in use, forced", "GLGSA,M,2,65,66,74,,,,,,,,,,3.0,2.0,"),
+    ("no satellites in use", "GPGSA,A,1,,,,,,,,,,,,,99.99,99.99,99.99"),
+    ("satellites in use, without the end", "GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5"),
+    ("four satellites", "GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00"),
+    ("three satellites and an empty one", "GPGSV,3,3,11,22,42,067,42,24,14,311,43,27,05,244,00,,,,"),
+    ("two satellites", "GPGSV,4,2,11,08,51,203,30,09,45,215,28"),
+    ("a line without satellites", "GPGSV,4,4,13"),
+    ("a satellite that is not heard", "GAGSV,1,1,02,08,06,029,,10,63,150,31"),
+    ("a satellite and the number of a signal", "GPGSV,3,3,09,08,06,029,33,1"),
+    (
+        "four satellites and the number of a signal",
+        "GBGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00,B",
+    ),
+    ("errors", "GPGST,024603.00,3.2,6.6,4.7,47.3,5.8,5.6,22.0"),
+    ("errors that are not known", "GNGST,024603.00,,,,,,,"),
+    ("errors without their end", "GNGST,024603.00,3.2,6.6"),
+    ("no satellite is wrong", "GNGBS,170556.00,3.0,2.9,8.3,,,,"),
+    ("a satellite is wrong", "GPGBS,235458.00,1.4,1.3,3.1,03,0.01,-21.4,3.8"),
+    ("a day", "GPZDA,201530.00,04,07,2002,00,00"),
+    ("a day in a zone", "GPZDA,201530.00,29,02,2024,-03,30"),
+    ("a day in a zone that is none", "GPZDA,201530.00,29,02,2024,14,00"),
+    ("a day that is not known", "GPZDA,,,,,,"),
+    ("the last second of 1999", "GPZDA,235959,31,12,1999,00,00"),
+    ("a second that was put in", "GPZDA,235960,31,12,2016,00,00"),
+    ("a day that no calendar has", "GPZDA,120000,31,02,2023,00,00"),
+    ("the date of a position", "GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E"),
+    ("the date without a position", "GNRMC,101500.00,V,,,,,,,251226,,,N,V"),
+    ("a position without a date", "GNRMC,101500.00,A,3751.65,S,14507.36,E,,,,,"),
+    ("a line of a maker", "PUBX,00,081350.00,4717.113210,N,00833.915187,E"),
+];
 
 fn hear(oracle: &mut Oracle, name: String, bytes: &[u8]) -> Option<Case> {
     let mut case = Case::new(name);

@@ -25,7 +25,7 @@ impl Display {
         DISPLAY_RESET.set(true);
         wait(1000);
         let mut display = Self(());
-        send(false, &panel::start(which()));
+        send(false, &panel::start(which().voltages(0)));
         display.show(&Frame::new());
         send(false, &panel::ON);
         display

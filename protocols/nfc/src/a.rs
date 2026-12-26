@@ -320,6 +320,10 @@ impl<T: Tag> Chip<T> {
         &self.tag
     }
 
+    pub fn tag_mut(&mut self) -> &mut T {
+        &mut self.tag
+    }
+
     /// Whether a reader chose it, and is still talking to it.
     pub fn is_chosen(&self) -> bool {
         self.course.state == State::Chosen

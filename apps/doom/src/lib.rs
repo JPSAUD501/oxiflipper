@@ -10,6 +10,7 @@
 mod art;
 mod draw;
 mod fingers;
+mod icon;
 mod level;
 mod math;
 mod save;
@@ -22,7 +23,7 @@ mod words;
 mod world;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Change, Fault, Group, Language, License, Origin, Scene, Trouble, With};
+use oxiflipper_kit::{About, App, Both, Change, Deed, Fault, Group, Language, License, Origin, Scene, Trouble, With};
 
 use fingers::Fingers;
 use level::LEVELS;
@@ -135,6 +136,7 @@ impl Doom {
 
     fn new_game(&mut self, with: &mut With<'_>) -> Change {
         self.steps = 0;
+        with.device.did(Deed::Played);
         self.begin(0, HEALTHY, with)
     }
 
@@ -295,6 +297,7 @@ impl App for Doom {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
@@ -337,7 +340,8 @@ impl App for Doom {
         let at = match &mut self.state {
             State::Title { is_saved } => {
                 return match touch {
-                    _ if is_ok => self.go_on(with),
+                    _ if is_ok && *is_saved => self.go_on(with),
+                    _ if is_ok => self.new_game(with),
                     Touch::Press(Key::Right) if *is_saved => self.new_game(with),
                     _ => {
                         self.song.begin(with.now, with.sound);

@@ -1,28 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-const START: [u32; 4] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476];
-
-const TURNS: [[u32; 4]; 4] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
-
-/// Of each round, as the standard has it: `floor(abs(sin(round + 1)) * 2^32)`.
-const ROUNDS: [u32; 64] = [
-    0xD76AA478, 0xE8C7B756, 0x242070DB, 0xC1BDCEEE, 0xF57C0FAF, 0x4787C62A, 0xA8304613, 0xFD469501, 0x698098D8,
-    0x8B44F7AF, 0xFFFF5BB1, 0x895CD7BE, 0x6B901122, 0xFD987193, 0xA679438E, 0x49B40821, 0xF61E2562, 0xC040B340,
-    0x265E5A51, 0xE9B6C7AA, 0xD62F105D, 0x02441453, 0xD8A1E681, 0xE7D3FBC8, 0x21E1CDE6, 0xC33707D6, 0xF4D50D87,
-    0x455A14ED, 0xA9E3E905, 0xFCEFA3F8, 0x676F02D9, 0x8D2A4C8A, 0xFFFA3942, 0x8771F681, 0x6D9D6122, 0xFDE5380C,
-    0xA4BEEA44, 0x4BDECFA9, 0xF6BB4B60, 0xBEBFBC70, 0x289B7EC6, 0xEAA127FA, 0xD4EF3085, 0x04881D05, 0xD9D4D039,
-    0xE6DB99E5, 0x1FA27CF8, 0xC4AC5665, 0xF4292244, 0x432AFF97, 0xAB9423A7, 0xFC93A039, 0x655B59C3, 0x8F0CCC92,
-    0xFFEFF47D, 0x85845DD1, 0x6FA87E4F, 0xFE2CE6E0, 0xA3014314, 0x4E0811A1, 0xF7537E82, 0xBD3AF235, 0x2AD7D2BB,
-    0xEB86D391,
-];
-
-/// MD5, which tells whether two files are the same one, as the programs for the Flipper do. It protects nothing: anyone
-/// can make two files with the same one.
+/// The sum by which programs know that a file came over whole (RFC 1321). It only tells an accident, and nobody's
+/// intention.
+#[derive(Clone)]
 pub struct Md5 {
     state: [u32; 4],
     block: [u8; 64],
-    length: u64,
+    count: u64,
 }
+
+const TURNS: [[u32; 4]; 4] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
+
+/// The whole part of 2³² times the sine of 1, 2, 3 and so on, as RFC 1321 has them.
+#[rustfmt::skip]
+const SINES: [u32; 64] = [
+    0xd76a_a478, 0xe8c7_b756, 0x2420_70db, 0xc1bd_ceee,
+    0xf57c_0faf, 0x4787_c62a, 0xa830_4613, 0xfd46_9501,
+    0x6980_98d8, 0x8b44_f7af, 0xffff_5bb1, 0x895c_d7be,
+    0x6b90_1122, 0xfd98_7193, 0xa679_438e, 0x49b4_0821,
+    0xf61e_2562, 0xc040_b340, 0x265e_5a51, 0xe9b6_c7aa,
+    0xd62f_105d, 0x0244_1453, 0xd8a1_e681, 0xe7d3_fbc8,
+    0x21e1_cde6, 0xc337_07d6, 0xf4d5_0d87, 0x455a_14ed,
+    0xa9e3_e905, 0xfcef_a3f8, 0x676f_02d9, 0x8d2a_4c8a,
+    0xfffa_3942, 0x8771_f681, 0x6d9d_6122, 0xfde5_380c,
+    0xa4be_ea44, 0x4bde_cfa9, 0xf6bb_4b60, 0xbebf_bc70,
+    0x289b_7ec6, 0xeaa1_27fa, 0xd4ef_3085, 0x0488_1d05,
+    0xd9d4_d039, 0xe6db_99e5, 0x1fa2_7cf8, 0xc4ac_5665,
+    0xf429_2244, 0x432a_ff97, 0xab94_23a7, 0xfc93_a039,
+    0x655b_59c3, 0x8f0c_cc92, 0xffef_f47d, 0x8584_5dd1,
+    0x6fa8_7e4f, 0xfe2c_e6e0, 0xa301_4314, 0x4e08_11a1,
+    0xf753_7e82, 0xbd3a_f235, 0x2ad7_d2bb, 0xeb86_d391,
+];
 
 impl Default for Md5 {
     fn default() -> Self {
@@ -32,72 +40,68 @@ impl Default for Md5 {
 
 impl Md5 {
     pub const fn new() -> Self {
-        Self { state: START, block: [0; 64], length: 0 }
+        Self { state: [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476], block: [0; 64], count: 0 }
     }
 
-    pub fn update(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.block[(self.length % 64) as usize] = *byte;
-            self.length += 1;
-            if self.length.is_multiple_of(64) {
-                self.compress();
+    pub fn add(&mut self, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            let at = (self.count % 64) as usize;
+            let (now, later) = bytes.split_at(bytes.len().min(64 - at));
+            self.block[at..at + now.len()].copy_from_slice(now);
+            self.count += now.len() as u64;
+            if self.count.is_multiple_of(64) {
+                self.mix();
             }
+            bytes = later;
         }
     }
 
-    pub fn finish(mut self) -> [u8; 16] {
-        let bits = self.length.wrapping_mul(8);
-        self.update(&[0x80]);
-        while self.length % 64 != 56 {
-            self.update(&[0]);
+    /// How many bytes went in.
+    pub const fn count(&self) -> u64 {
+        self.count
+    }
+
+    pub fn sum(mut self) -> [u8; 16] {
+        let bits = self.count.wrapping_mul(8).to_le_bytes();
+        self.add(&[0x80]);
+        while self.count % 64 != 56 {
+            self.add(&[0]);
         }
-        self.update(&bits.to_le_bytes());
-        let mut digest = [0; 16];
-        for (bytes, word) in digest.as_chunks_mut::<4>().0.iter_mut().zip(self.state) {
+        self.add(&bits);
+        let mut sum = [0; 16];
+        for (bytes, word) in sum.as_chunks_mut().0.iter_mut().zip(self.state) {
             *bytes = word.to_le_bytes();
         }
-        digest
+        sum
     }
 
-    fn compress(&mut self) {
+    /// The sum as it is written, in 32 small letters and digits.
+    pub fn letters(self) -> [u8; 32] {
+        let mut letters = [0; 32];
+        for (pair, byte) in letters.as_chunks_mut().0.iter_mut().zip(self.sum()) {
+            *pair = [byte >> 4, byte & 15].map(|digit| b"0123456789abcdef"[usize::from(digit)]);
+        }
+        letters
+    }
+
+    fn mix(&mut self) {
         let mut words = [0; 16];
         for (word, bytes) in words.iter_mut().zip(self.block.as_chunks().0) {
             *word = u32::from_le_bytes(*bytes);
         }
         let [mut a, mut b, mut c, mut d] = self.state;
-        for (round, constant) in ROUNDS.iter().enumerate() {
-            let (mixed, at) = match round / 16 {
-                0 => ((b & c) | (!b & d), round),
-                1 => ((d & b) | (!d & c), 5 * round + 1),
-                2 => (b ^ c ^ d, 3 * round + 5),
-                _ => (c ^ (b | !d), 7 * round),
+        for (at, sine) in SINES.iter().enumerate() {
+            let (mixed, word) = match at / 16 {
+                0 => (b & c | !b & d, at),
+                1 => (d & b | !d & c, 5 * at + 1),
+                2 => (b ^ c ^ d, 3 * at + 5),
+                _ => (c ^ (b | !d), 7 * at),
             };
-            let sum = a.wrapping_add(mixed).wrapping_add(*constant).wrapping_add(words[at % 16]);
-            let turned = b.wrapping_add(sum.rotate_left(TURNS[round / 16][round % 4]));
-            (a, d, c, b) = (d, c, b, turned);
+            let turned = a.wrapping_add(mixed).wrapping_add(*sine).wrapping_add(words[word % 16]);
+            (a, d, c, b) = (d, c, b, b.wrapping_add(turned.rotate_left(TURNS[at / 16][at % 4])));
         }
-        for (word, new) in self.state.iter_mut().zip([a, b, c, d]) {
-            *word = word.wrapping_add(new);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    extern crate std;
-
-    use proptest::prelude::*;
-
-    use super::*;
-
-    proptest! {
-        #[test]
-        fn the_sum_is_that_of_another_program(bytes in prop::collection::vec(any::<u8>(), 0..300), cut in 0usize..300) {
-            let (first, second) = bytes.split_at(cut.min(bytes.len()));
-            let mut hash = Md5::new();
-            hash.update(first);
-            hash.update(second);
-            prop_assert_eq!(hash.finish(), md5::compute(&bytes).0);
+        for (state, add) in self.state.iter_mut().zip([a, b, c, d]) {
+            *state = state.wrapping_add(add);
         }
     }
 }

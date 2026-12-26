@@ -15,7 +15,6 @@
 #![forbid(unsafe_code)]
 
 mod boot;
-mod crc;
 mod disk;
 mod find;
 mod flash;
@@ -25,8 +24,9 @@ mod program;
 mod text;
 mod wait;
 
+pub use oxiflipper_hash::Crc32 as Crc;
+
 pub use boot::{Mode, Notes, Seen, Start, start};
-pub use crc::Crc;
 pub use disk::{Disk, Folder, Node, Trouble};
 pub use find::{find_updater, on_card};
 pub use flash::{Flash, NotWritten, PAGE, PIECES, Page, Piece, Torn, Vectors};

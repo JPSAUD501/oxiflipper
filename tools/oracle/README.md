@@ -45,6 +45,12 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid_tools settings` | the bits of each setting of both chips |
 | `lfrfid_tools open_raw FILE` | what a recording (`.ask.raw`, `.psk.raw`) has: each time that the signal is high, and that with the low one after it |
 | `lfrfid_tools save_raw FREQUENCY WAVES...` | a recording of those |
+| `library codes` | what goes to a terminal for each color, move of the cursor and the like. A move is by 3, and a place is row 3 and column 14 |
+| `library digest 8\|8-reflected\|16 GENERATOR KEY BYTES` | the sum with a key for each bit that some sensors send |
+| `library spread left\|right COUNT LENGTH BYTES` | so many bits as pulses. On the right, the last bit is the last one of its byte |
+| `library manchester HALF BITS` | bits, written as 0 and 1, in a Manchester code |
+| `library join PULSES...`, `library filter SHORTEST PULSES...` | the pulses with those of the same level joined, two at a time as a timer gives them, and as the worker of the radio does it with those that are too short |
+| `library keys BYTES...` | the keys that a terminal sent, each as its modifiers and its code. After each word nothing comes for a moment |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as. `"Schrader GG4"` and `POCSAG` are only heard by name, because Momentum leaves them out of its table |
 | `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
@@ -73,6 +79,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc nonce NONCE STEPS` | the nonce that comes that many steps later, and if it is one of the weak ones |
 | `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
+| `nfc terms KIND BYTES` | how one may talk to a card. A kind is `ats`, or `atqb` for the three bytes that say it there |
+| `nfc slix` | what each model of a SLIX can do |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `nfc read PROTOCOL [OPTIONS] card FILE` | how the app reads a card that Momentum itself plays: each frame, and the card it ends with. The options are `write FILE`, `dictionary KEYS` and `password HEX\|amiibo\|xiaomi\|tonie` |
 | `nfc read PROTOCOL [OPTIONS] answers ANSWERS...` | the same, with a card whose answers come with the request, in order |
@@ -106,9 +114,12 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |
+| `ccid talk EVENTS...` | what the reader with a smart card in it, and the card of the app `ccid_test`, answer. An event is `3:insert`, `3:remove`, or `3:62000000...` for a packet, where the number is only its time |
+| `ccid describe` | how the reader describes itself to a computer, and the requests of its class that it answers |
 | `expansion talk opens\|refuses TAKES EVENTS...` | what the Flipper does with a module on the header, from the moment in which its port is open. A session opens or is refused, and takes that many bytes, or all with -1. An event is `500:in:0101` for bytes of the module, `500:noise`, or `500:say:0A..` for what the session says |
 | `expansion settings FILE` | the port that the person chose |
 | `gps hear LINES` | what is known after these lines of a receiver |
+| `gps line LINE` | what is in a line of any kind, also of those that the app does not look at. Numbers with a point are in millionths |
 | `gps way LATITUDE LONGITUDE LATITUDE LONGITUDE` | the text about the way from the second place, where the Flipper is, to the first one |
 | `bluetooth profile serial COLOR BRANCH` | what the device tells the radio about itself for the phone apps. A color is 0 to 3: unknown, black, white, transparent |
 | `bluetooth profile remote NAME` | the same as the remote. An empty name is the usual one |
@@ -126,6 +137,17 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `packs letters NAME FILE TEXT` | the display with that text in the letters of the file, and its measures. The name is that of the file in a pack, such as `Primary` |
 | `packs home file PATH BYTES... SETTINGS... start EVENTS...` | what the home screen shows, with the time of each change. A setting is a word and its value: `pack`, `speed`, `stay`, `all`, `butthurt`, `level`, `letter`, `tired`, `chance` or `card fine\|missing\|broken`. An event is `wait MS`, `key`, `right`, `check`, `next`, `leave`, `return`, or a setting again |
 | `old-settings KIND [FILE]` | what Momentum's settings are with that file on the card, by its own names, and the file that it saves of them. With no `FILE` there is none. A kind is `keys`, `bluetooth`, `modules`, `notification`, `desktop`, `power`, `infrared`, `backlight`, `momentum`, `name`, `radio-limits`, `badusb` or `remote` |
+| `toolbox sums BYTES` | the MD5 and the CRC-32 of a file |
+| `toolbox squeeze WINDOW AHEAD BYTES` | what the packer makes, with the two sizes of heatshrink in bits |
+| `toolbox stream gzip\|heatshrink [WINDOW AHEAD] FILE STEPS...` | what comes out of a packed stream. A step is `read COUNT`, `seek PLACE` or `rewind` |
+| `toolbox tar STEPS...` | an archive. A step is `folder NAME` or `file NAME BYTES` |
+| `toolbox untar PATH FILE NAMES...` | what is in the archive with that path, and the bytes of these files |
+| `toolbox varint NUMBER`, `toolbox unvarint BYTES` | a number with seven bits in each byte, without a sign and with one |
+| `toolbox without BITS LENGTH EVERY` | the bits, without every so many of them |
+| `toolbox color ONE TWO THREE` | the hue, strength and level of a color, and the color of three such numbers |
+| `toolbox note NAME` | the frequency of a note |
+| `toolbox duration TEXT`, `toolbox quoted TEXT` | how the arguments of a command are read |
+| `toolbox name WORD before\|after YEAR MONTH DAY HOUR MINUTE SECOND` | the name of a new file, with that word before or after the date |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 A frame of NFC is hex with its CRC. `/7` after it says how many bits it has, and `:0110` is a parity bit for each byte, where
@@ -216,6 +238,11 @@ and one digit per pulse that says which value it is.
 - **`lfrfid_tools/settings`**: the bits of each setting of a T5577 and an EM4305, in the word that has all of them.
 - **`lfrfid_tools/raw`**: the bytes of a recording, and its `waves` until the end or the first error. The writer of these
   files drops the last buffer when a person stops it. In the ones here that buffer is there.
+- **`library/digests`**, **`library/pulses`**: the name is the question, as in the table above. `join` keeps the last ones
+  to itself, and `filter` starts with the silence before the first one.
+- **`library/codes`**: by their names in `cli_ansi.h`.
+- **`library/keys`**: `bytes` are those that came at once. A `key` is the sum of its modifiers (2 for Alt, 4 for Ctrl, 8 for
+  Meta) and its code: a letter, or 81 to 86 for Left, Right, Up, Down, Home and End, and 00 for one without a name.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
 - **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not come
   here. The real names are all those that `keeloq.c`, `kinggates_stylo_4k.c` and `faac_slh.c` treat in a way of their own,
@@ -294,7 +321,9 @@ and one digit per pulse that says which value it is.
   keys. `value` says that Momentum takes it for a block with a value.
 - **`nfc/felica`**: the name is the card key, the challenge, the write counter, the blocks and what is in them. `read_mac`
   signs what the card reads out, and `write_mac` a write of the first 16 bytes.
-- **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
+- **`nfc/terms`**: the longest frame, the longest wait in cycles of the field, the bit rates by who talks, and whether a
+  block can have an address (NAD) and a number (CID).
+- **`nfc/slix`**, **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
 - **`nfc/radio`**: the times that each protocol gives the chip: how long the field is on before the first question, how
   long the reader waits for an answer, how long between two questions, and how long a card waits before it answers. `fc` is a
   cycle of 13.56 MHz.
@@ -357,6 +386,10 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`ccid/describe`**: the descriptors, and `clocks`, what it says when a computer asks for them. The two other requests of
+  the class are refused, so they have no line.
+- **`ccid/talks`**: `card` is the card that goes in or out, `in` a whole message of the computer, and `out` one packet back,
+  where `nothing` is an empty one. The card is the one of the app `ccid_test`.
 - **`console/shell`**, **`console/device`**, **`console/files`**: what a terminal `send`s, and what it was `said`, until nothing
   more comes for a second. `did` is what the device did. The greeting is left out. The facts of the device are made up,
   the same ones as in `crates/device/tests/asked/fake.rs`.
@@ -368,6 +401,8 @@ and one digit per pulse that says which value it is.
   session gets, and `end` the time at which it lets go of the port. `made-up` ones do what a module may, and most of them
   have one or two things go wrong on the way.
 - **`gps/lines`**: what is known after them. A place that is not known is left out.
+- **`gps/reports`**: what is in one `line` of another kind, as in the table above. What the line leaves out is not there, or is
+  a zero where Momentum makes it one: the satellites, in the order `number elevation azimuth strength`, and the zone.
 - **`gps/ways`**: how far it is and in which direction, as the screen says it.
 - **`bluetooth/profile`**, **`bluetooth/pairing`**, **`bluetooth/battery`**, **`bluetooth/beacon`**: each `asked` is one
   thing that Momentum asks of the radio, in order. Numbers of services and texts are as a person reads them, and values
@@ -393,6 +428,14 @@ and one digit per pulse that says which value it is.
   screen shows from that millisecond on: the animation, the picture, and the bubble if there is one.
 - **`old-settings/*`**: a `file` as it was on the card, in hex when it is not text, what each value `is` after Momentum read it, and
   the file that it `saved` again. The files are made up, from those that it saves itself.
+- **`toolbox/sums`**, **`toolbox/bits`**, **`toolbox/varints`**, **`toolbox/names`**: as in the table above.
+- **`toolbox/packed`**: a `file` with a stream, and then each `read` of it: the place after it, and the bytes. The first is all of
+  it, the second its start after going back there, and the third its second half after leaving out what was between.
+- **`toolbox/archives`**: a `file` with its `path`, which says how it is packed, if Momentum reads it `whole`, and then its
+  folders and files in order. Those `made by us` come from `crates/archive`.
+- **`toolbox/colors`**: three numbers, then their hue, strength and level, and then the color of the three as such numbers.
+- **`toolbox/notes`**: the frequency in hundredths of a hertz, and the name. Zero is that it is none.
+- **`toolbox/words`**: how long each `duration` is in milliseconds, and the first `word` of a text and the `rest`.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -458,8 +501,8 @@ answer, and only a device can say. Each model is only as good as this:
 - **The cipher of the Flipper** ([`hardware.c`](shim/hardware.c)) has made-up keys for U2F, and changes nothing for the
   keystore of sub-GHz.
 
-What it does not have: the other workers, the way a plugin finds out what card it has and asks for its blocks with keys
-of its own (`verify` and `read`), a MIFARE Classic in `nfc read`, `emulate` and `describe`, and the radios but for what the Sub-GHz chip and the NFC chip are
+What it does not have: the other workers, the way a plugin finds out what card it has and asks for its blocks with keys of its own (`verify` and `read`), a
+MIFARE Classic in `nfc read`, `emulate` and `describe`, and the radios but for what the Sub-GHz chip and the NFC chip are
 told. `nfc-base` calls the functions of the pollers and the listeners one by one, so the order is the one that the request
 gives, and not the one of their state machines: `nfc read` and `nfc emulate` have that. `nfc-ultralight` runs those of its
 family whole, and leaves out how the card is chosen. `nfc-felica` runs those of its families as they are. There, a search
@@ -873,6 +916,25 @@ with what we answer instead.
 - **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
   `u2f_data_cnt_write` says.
 
+### The smart card reader
+
+Our own code does otherwise in all of these. [Its test](../../protocols/ccid/tests/momentum.rs) has a list of the cases,
+with what we answer instead.
+
+- **A message of an unknown kind gets no answer and stays in the buffer.** The next one goes behind it: `a message that
+  nobody knows, and one more`. Nothing looks if there is room, so a computer can write past the end (Read).
+- **A message that was cut waits for the next one,** and takes it for its own end: `a command that was cut, and one more
+  message`.
+- **A computer that asks for T=1 stops the device.** `SetParameters` ends in a `furi_check`. It has no recorded case,
+  because the oracle stops too.
+- **An empty slot answers as if all went well.** A card can be turned on that is not there, and says hello with nothing.
+- **A card that was turned off stays on.** See `a card is turned off`.
+- **The parameters are not the ones that were set,** and their length is wrong: `the parameters of T=0`.
+- **An error has the data of the answer before in front of it:** `an error after some data`.
+- **A command that wants 256 bytes gets none.** They are written as 0, and it reads that as no room: `instruction 02 with
+  room for 256`. And of data it takes 254 bytes, not 255.
+- **It says that it gives the card no voltage at all.** The 0 was meant to be 5 V.
+
 ### Expansion modules
 
 Our own code does otherwise in all of these. [Its test](../../protocols/expansion/tests/modules/momentum.rs) has the cases,
@@ -984,6 +1046,17 @@ Our own code does otherwise in all of these. [Its test](../../crates/old-setting
 - **A switch that is neither `true` nor `false` is off,** also when it is on in a new device: `a switch that is neither`.
 - **Numbers that no screen offers are kept**, such as a pin that is not there or a brightness that is no number:
   `values that it never writes`.
+
+### The toolbox
+
+**Read** in its C, and asked where an answer is possible:
+
+- An archive packed with heatshrink that is cut short never ends: `compress_decode_stream_chunk_heatshrink` goes round for
+  ever when nothing more comes.
+- An archive may name a file `../../x`, and it is written there.
+- A name of 100 bytes is read back without its last one. A longer one, which other programs keep in two parts, is read
+  without its first part, so the file is written elsewhere.
+- Numbers with a sign go wrong from half of their range on: twice one of them does not fit in 32 bits.
 
 ### Flipper Format
 

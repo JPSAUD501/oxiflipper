@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod icon;
 pub mod tempo;
 
 use oxiflipper_design::{Action, Content, Icon, Key, Line, List, Row, Touch, View, step};
@@ -160,6 +161,7 @@ impl App for BpmTapper {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::Out, steps: &[] },

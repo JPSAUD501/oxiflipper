@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod player;
 mod song;
 
@@ -14,7 +15,7 @@ use oxiflipper_design::{
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, With,
 };
-use oxiflipper_tones::{DOWN, Foot, LEFT, RIGHT, UP, beside, name_of_key};
+use oxiflipper_tones::{Foot, beside, name_of_key};
 use oxiflipper_tunes::Note;
 
 use player::Player;
@@ -152,14 +153,14 @@ fn draw(player: &Player, words: &Words, canvas: &mut Canvas<'_>) {
     let seconds = began / 1_000_000;
     let time = Line::from_format(format_args!("{}:{:02}", seconds / 60, seconds % 60));
     let middle = left.x + left.width / 2;
-    beside(canvas, [&LEFT, &RIGHT], time.as_str(), middle, left.y + 32, Weight::Regular);
+    beside(canvas, [Key::Left, Key::Right], time.as_str(), middle, left.y + 32, Weight::Regular);
 
     if is_portrait {
         let place = area.take_bottom(LINE + 1);
-        beside(canvas, [&DOWN, &UP], volume.as_str(), middle, place.y + 1, Weight::Regular);
+        beside(canvas, [Key::Down, Key::Up], volume.as_str(), middle, place.y + 1, Weight::Regular);
     } else {
         // In the strip at the end, where OK has the other side.
-        beside(canvas, [&DOWN, &UP], volume.as_str(), 24, canvas.height() - 9, Weight::Regular);
+        beside(canvas, [Key::Down, Key::Up], volume.as_str(), 24, canvas.height() - 9, Weight::Regular);
         area.take_left(4);
     }
     draw_notes(canvas, area, player);
@@ -237,6 +238,7 @@ impl App for MusicPlayer {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SONGS, steps: &[] },

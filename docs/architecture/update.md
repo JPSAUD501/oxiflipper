@@ -8,9 +8,9 @@ How a firmware takes the place of another one, and what the device does when tha
 | --- | --- | --- |
 | 0 to 5, 24 KB | The **resident part**. It runs first, every time, and starts the firmware, the updater of the card or the recovery | Only an installation that comes from another firmware |
 | 6 and 7 | The **journal**: what was being done to the firmware | The resident part and the updater |
-| 8 to 205, 792 KB | The firmware | The updater |
-| 206 to 210, 20 KB | The letters and icons that the person chose | Nobody yet |
-| 211 to 214, 16 KB | The [store](#the-store), with what has to outlive a restart and an update | The firmware, and no update of ours |
+| 8 to 203, 784 KB | The firmware | The updater |
+| 204 to 208, 20 KB | The letters and icons that the person chose | Nobody yet |
+| 209 to 214, 24 KB | The [store](#the-store), with what has to outlive a restart and an update | The firmware, and no update of ours |
 | 215 and up | ST's radio stack, and what ST keeps there | Nobody here |
 
 **The resident part is why an update cannot leave the device without a way on.** Momentum's firmware fills all of its 860 KB and writes over itself from RAM, so a loss of power on the way leaves nothing that starts, and a computer has to help. Ours costs 32 KB, and as long as it is there the device goes on by itself. An update of ours never erases it, so what is wrong in it stays wrong until somebody installs all of the flash. That is the reason to keep it small and to put nothing in it that can wait.
@@ -32,7 +32,7 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 ## The store
 
-**The settings are in the flash and not on the card,** because the lock, the alarms and the pairings have to be there without one. [`oxiflipper-kept`](../../crates/kept/src/lib.rs) keeps small values there, each under its name, and says how they lie in the pages. [`store.rs`](../../firmware/src/ports/store.rs) of the firmware is the way there for everything else, and [its table](../../firmware/src/ports/store/table.rs) has a line for each value. The firmware starts it, and nobody keeps anything there yet but an example, in the emulator.
+**The settings are in the flash and not on the card,** because the lock, the alarms and the pairings have to be there without one. [`oxiflipper-kept`](../../crates/kept/src/lib.rs) keeps small values there, each under its name, and says how they lie in the pages. [`store.rs`](../../firmware/src/ports/store.rs) of the firmware is the way there for everything else, and [its table](../../firmware/src/ports/store/table.rs) has a line for each value. The firmware does not start it yet: only examples do, in the emulator.
 
 - **The store and the theme have the last pages that are ours,** and [`Page`](../../crates/rescue/src/flash.rs) has their numbers. A place right behind the firmware would move with each build, and a larger one would write over it.
 - **An update writes only the pages that its package has.** So the store stays as long as no firmware of ours has any of these pages, and one that would does not link: `memory.x` ends the firmware before them. The updater refuses a package that says it is ours and reaches them.

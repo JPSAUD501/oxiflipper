@@ -16,7 +16,7 @@ use core::{
 
 use cortex_m::asm;
 use defmt_rtt as _;
-use embassy_executor::{InterruptExecutor, Spawner};
+use embassy_executor::{InterruptExecutor, SendSpawner, Spawner};
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Instant, Timer};
@@ -46,8 +46,10 @@ mod card;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/display.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod display;
 #[path = "../src/feedback.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod feedback;
 #[path = "../src/flash.rs"]
 #[allow(dead_code, reason = "it has no job here")]
@@ -106,6 +108,7 @@ mod shared;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod sleep;
 #[path = "../src/speaker.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
 #[path = "../src/strip.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -187,7 +190,8 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    start();
+    let (tasks, parts) = start();
+    tasks.spawn(defmt::unwrap!(begin(parts)));
     loop {
         asm::wfi();
     }
@@ -203,7 +207,7 @@ struct Parts {
 
 /// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
-fn start() {
+fn start() -> (SendSpawner, Parts) {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
@@ -211,7 +215,7 @@ fn start() {
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     let parts = Parts { shared, keeper, display: board.display, panel: board.identity.panel, keys: board.keys };
     interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+    (EXECUTOR.start(interrupt::LCD), parts)
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.

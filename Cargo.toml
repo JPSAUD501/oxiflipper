@@ -25,6 +25,7 @@ oxiflipper-animations = { path = "crates/animations" }
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
+oxiflipper-archive = { path = "crates/archive" }
 oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }
@@ -64,12 +65,14 @@ oxiflipper-services = { path = "crates/services" }
 oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-sketch = { path = "crates/sketch" }
+oxiflipper-speaker = { path = "crates/speaker" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-stays = { path = "crates/stays" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-synth = { path = "crates/synth" }
 oxiflipper-table = { path = "crates/table" }
 oxiflipper-tags = { path = "crates/tags" }
+oxiflipper-terminal = { path = "crates/terminal" }
 oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }

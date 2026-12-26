@@ -8,9 +8,13 @@ use embassy_stm32::{
     spi::{Config, Error, Spi, mode::Master},
     time::Hertz,
 };
+use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::Timer;
 use oxiflipper_design::Frame;
-use oxiflipper_parts::{identity::Panel, panel};
+use oxiflipper_parts::{
+    identity::{Panel, Voltages},
+    panel,
+};
 
 use crate::{shared::DisplayAndCard, turns::Turns};
 
@@ -29,6 +33,33 @@ pub struct Wires {
 
 pub struct Display {
     wires: Wires,
+    panel: Panel,
+    /// What it has.
+    voltages: Voltages,
+}
+
+struct Wanted {
+    /// What the person adds to the contrast of the panel.
+    contrast: i8,
+    /// In the place of all that, for a test of the panel.
+    trial: Option<Voltages>,
+}
+
+static WANTED: CriticalSectionMutex<Wanted> = CriticalSectionMutex::new(Wanted { contrast: 0, trial: None });
+
+/// More is darker. It counts from the next picture on, or from [`Display::adjust`].
+pub fn set_contrast(contrast: i8) {
+    WANTED.lock(|wanted| wanted.contrast = contrast);
+}
+
+/// The same for all of its voltages. None gives back what the person chose.
+#[expect(dead_code, reason = "no test of the panel yet")]
+pub fn try_voltages(trial: Option<Voltages>) {
+    WANTED.lock(|wanted| wanted.trial = trial);
+}
+
+fn wanted(panel: Panel) -> Voltages {
+    WANTED.lock(|wanted| wanted.trial.unwrap_or_else(|| panel.voltages(wanted.contrast)))
 }
 
 impl Display {
@@ -40,15 +71,38 @@ impl Display {
 
         let mut turn = bus.take().await;
         let mut link = Link::new(&mut wires.data, &mut turn);
-        link.send(Level::Low, &panel::start(panel))?;
+        let voltages = wanted(panel);
+        link.send(Level::Low, &panel::start(voltages))?;
         link.clear()?;
         link.send(Level::Low, &panel::ON)?;
         drop(link);
-        Ok(Self { wires })
+        Ok(Self { wires, panel, voltages })
     }
 
     pub fn show(&mut self, mut turn: Turn<'_>, frame: &Frame) -> Result<(), Error> {
-        Link::new(&mut self.wires.data, &mut turn).draw(frame)
+        self.catch_up(&mut turn)?.draw(frame)
+    }
+
+    /// Whether it does not have the contrast that is wanted, and no new picture brings it.
+    #[expect(dead_code, reason = "the interface asks once a program can change a setting")]
+    pub fn is_behind(&self) -> bool {
+        self.voltages != wanted(self.panel)
+    }
+
+    /// The contrast without a picture.
+    #[expect(dead_code, reason = "the interface asks once a program can change a setting")]
+    pub fn adjust(&mut self, mut turn: Turn<'_>) -> Result<(), Error> {
+        self.catch_up(&mut turn).map(drop)
+    }
+
+    fn catch_up<'t>(&'t mut self, bus: &'t mut DisplayAndCard) -> Result<Link<'t>, Error> {
+        let voltages = wanted(self.panel);
+        let mut link = Link::new(&mut self.wires.data, bus);
+        if voltages != self.voltages {
+            link.adjust(voltages)?;
+            self.voltages = voltages;
+        }
+        Ok(link)
     }
 }
 
@@ -72,6 +126,10 @@ impl<'t> Link<'t> {
     #[inline(never)]
     fn clear(&mut self) -> Result<(), Error> {
         self.draw(&Frame::new())
+    }
+
+    fn adjust(&mut self, voltages: Voltages) -> Result<(), Error> {
+        self.send(Level::Low, &panel::adjust(voltages))
     }
 
     fn draw(&mut self, frame: &Frame) -> Result<(), Error> {

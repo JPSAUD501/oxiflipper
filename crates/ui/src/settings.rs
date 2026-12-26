@@ -482,6 +482,47 @@ impl Settings {
         self.sound.iter().for_each(|sound| say((SOUND, words::SOUND, "settings.sound"), sound, &true, to));
     }
 
+    fn groups(&self) -> [(&'static str, &dyn Options); 20] {
+        [
+            ("display", &self.display),
+            ("speaker", &self.speaker),
+            ("vibration", &self.vibration),
+            ("clock", &self.clock),
+            ("alarms", &self.alarms),
+            ("power", &self.power),
+            ("names", &self.names),
+            ("identity", &self.identity),
+            ("advanced", &self.advanced),
+            ("lock", &self.lock),
+            ("lock_shows", &self.lock_shows),
+            ("line", &self.line),
+            ("dolphin", &self.dolphin),
+            ("home", &self.home),
+            ("mods", &self.mods),
+            ("connection", &self.connection),
+            ("files", &self.files),
+            ("system", &self.system),
+            ("log", &self.log),
+            ("look", &self.look),
+        ]
+    }
+
+    /// Gives the one with this name, such as "lock.after". Only its group is made into texts for that, so a list can
+    /// ask for each of its rows in every picture.
+    pub fn find(&self, name: &str, to: &mut dyn FnMut(&Setting<'_>)) {
+        let Some((wanted, key)) = name.split_once('.') else { return };
+        let mut give = |setting: &Setting<'_>| {
+            if setting.key == key {
+                to(setting);
+            }
+        };
+        if wanted == DEVICE {
+            self.each_of_device(&mut |_, setting| give(setting));
+        } else if let Some((_, group)) = self.groups().into_iter().find(|(name, _)| *name == wanted) {
+            group.each(&mut give);
+        }
+    }
+
     fn set_of_device(&mut self, key: &str, to: Option<&str>) -> Result<(), Unset> {
         match (key, &mut self.sound) {
             (LANGUAGE, _) => self.language = read(to, Language::English)?,
@@ -498,26 +539,9 @@ impl Settings {
 impl Groups for Settings {
     fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
         self.each_of_device(to);
-        self.display.each(&mut |setting| to("display", setting));
-        self.speaker.each(&mut |setting| to("speaker", setting));
-        self.vibration.each(&mut |setting| to("vibration", setting));
-        self.clock.each(&mut |setting| to("clock", setting));
-        self.alarms.each(&mut |setting| to("alarms", setting));
-        self.power.each(&mut |setting| to("power", setting));
-        self.names.each(&mut |setting| to("names", setting));
-        self.identity.each(&mut |setting| to("identity", setting));
-        self.advanced.each(&mut |setting| to("advanced", setting));
-        self.lock.each(&mut |setting| to("lock", setting));
-        self.lock_shows.each(&mut |setting| to("lock_shows", setting));
-        self.line.each(&mut |setting| to("line", setting));
-        self.dolphin.each(&mut |setting| to("dolphin", setting));
-        self.home.each(&mut |setting| to("home", setting));
-        self.mods.each(&mut |setting| to("mods", setting));
-        self.connection.each(&mut |setting| to("connection", setting));
-        self.files.each(&mut |setting| to("files", setting));
-        self.system.each(&mut |setting| to("system", setting));
-        self.log.each(&mut |setting| to("log", setting));
-        self.look.each(&mut |setting| to("look", setting));
+        for (name, group) in self.groups() {
+            group.each(&mut |setting| to(name, setting));
+        }
     }
 
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {

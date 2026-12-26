@@ -131,13 +131,30 @@ impl Panel {
         }
     }
 
-    /// The ratio of its resistors, from 0 to 7, and its contrast, from 0 to 63.
-    pub const fn contrast(self) -> (u8, u8) {
-        match self {
+    /// How it looks right, with what the person adds to the contrast.
+    pub fn voltages(self, more: i8) -> Voltages {
+        let (ratio, contrast) = match self {
             Self::Erc => (5, 32),
             Self::Mgg => (6, 28),
-        }
+        };
+        let contrast = more.saturating_add(contrast).clamp(0, Voltages::MOST as i8) as u8;
+        Voltages { contrast, ratio, is_bias_seventh: false }
     }
+}
+
+/// What makes the dots of a display darker or lighter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Voltages {
+    /// Up to [`Voltages::MOST`].
+    pub contrast: u8,
+    /// Of its resistors, from 0 to 7.
+    pub ratio: u8,
+    /// 1/7, and not 1/9.
+    pub is_bias_seventh: bool,
+}
+
+impl Voltages {
+    pub const MOST: u8 = 63;
 }
 
 const fn case(byte: u8) -> Option<Case> {

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The interface's letter, in two weights. Capitals are 7 dots tall, small letters 5, and tails go 2 below the line.
-//! Accents fit in what is left, so a line of text is always [`LINE`] rows, from one above the capitals. Each letter is
-//! as wide as it needs, and every digit is 4 dots wide so that a number does not move as it changes.
+//! The interface's letter, in two weights, and the lighter one with one width for all of its letters. Capitals are 7 dots
+//! tall, small letters 5, and tails go 2 below the line. Accents fit in what is left, so a line of text is always
+//! [`LINE`] rows, from one above the capitals. Each letter is as wide as it needs, and every digit is 4 dots wide so that
+//! a number does not move as it changes.
 
 use core::fmt::Write as _;
 
@@ -28,6 +29,9 @@ pub enum Weight {
     #[default]
     Regular,
     Bold,
+    /// The regular letters, each in the middle of a place that is as wide for all of them. What is in one line is under
+    /// what has the same place in the line over it.
+    Even,
 }
 
 /// Which side of the point the text is on.
@@ -49,9 +53,14 @@ struct Letter {
 impl Weight {
     const fn table(self) -> &'static [Letter; COUNT] {
         match self {
-            Self::Regular => &REGULAR,
+            Self::Regular | Self::Even => &REGULAR,
             Self::Bold => &BOLD,
         }
+    }
+
+    /// How wide the place of a letter is.
+    const fn place_of(self, letter: &Letter) -> u8 {
+        if matches!(self, Self::Even) { CELL as u8 - 1 } else { letter.width }
     }
 
     /// How wide each letter is with its accent, by its code. One that is not here has [`IS_BOX`].
@@ -59,6 +68,7 @@ impl Weight {
         match self {
             Self::Regular => &REGULAR_WIDTHS,
             Self::Bold => &BOLD_WIDTHS,
+            Self::Even => &EVEN_WIDTHS,
         }
     }
 
@@ -94,7 +104,7 @@ impl Weight {
     #[inline]
     pub(crate) fn width_of(self, character: char) -> i32 {
         let width = self.widths().get(character as usize).map(|width| width & !IS_BOX);
-        width.unwrap_or_else(|| self.sign(character).unwrap_or(&UNKNOWN).width).into()
+        width.unwrap_or_else(|| self.place_of(self.sign(character).unwrap_or(&UNKNOWN))).into()
     }
 
     /// The same as [`Self::find`], which nobody has to ask about the letters of another alphabet.
@@ -108,18 +118,20 @@ impl Weight {
         match self {
             Self::Regular => &REGULAR_SPELLED,
             Self::Bold => &BOLD_SPELLED,
+            Self::Even => &EVEN_SPELLED,
         }
     }
 
     const fn measure(self) -> [u8; LATIN] {
-        let mut widths = [UNKNOWN.width | IS_BOX; LATIN];
+        let mut widths = [self.place_of(&UNKNOWN) | IS_BOX; LATIN];
         let mut code = 0;
         while code < LATIN {
             let (base, mark) = split(code as u8 as char);
             if let Some(letter) = self.find(base) {
                 // An "i" is thinner than most of its accents.
                 let mark = if let Some(mark) = mark { mark.rows(self).1 as u8 } else { 0 };
-                widths[code] = if mark > letter.width { mark } else { letter.width };
+                let own = self.place_of(letter);
+                widths[code] = if mark > own { mark } else { own };
             }
             code += 1;
         }
@@ -132,7 +144,7 @@ impl Weight {
         let mut digit = 0;
         while digit < widths.len() {
             let first = if digit < 10 { b'0' } else { b'a' - 10 };
-            widths[digit] = self.table()[first as usize + digit - FIRST as usize].width;
+            widths[digit] = self.place_of(&self.table()[first as usize + digit - FIRST as usize]);
             digit += 1;
         }
         widths
@@ -281,9 +293,9 @@ impl<'a> Label<'a> {
 
 /// The space between a number and its unit: "0.5 A" is read as one thing, so a line ends there only when both together are
 /// wider than all of it. For words that are ours: where every letter of a name counts it is a sign like any other.
-const JOINED: char = '\u{a0}';
+pub(crate) const JOINED: char = '\u{a0}';
 /// Where a line may end. A file often has a name without spaces.
-const BREAKS: [char; 4] = [' ', '_', '-', '/'];
+pub(crate) const BREAKS: [char; 4] = [' ', '_', '-', '/'];
 
 const fn is_break(letter: char) -> bool {
     matches!(letter, ' ' | '_' | '-' | '/')
@@ -520,11 +532,12 @@ const fn spelled_width(letter: char, weight: Weight) -> i32 {
     if !is_only_ours(letter)
         && let Some(letter) = weight.sign(letter)
     {
-        return letter.width as i32 + 1;
+        return weight.place_of(letter) as i32 + 1;
     }
     let widths = match weight {
         Weight::Regular => const { &Weight::Regular.digit_widths() },
         Weight::Bold => const { &Weight::Bold.digit_widths() },
+        Weight::Even => const { &Weight::Even.digit_widths() },
     };
     let code = letter as u32;
     let (boxes, mut digits) = boxes_and_digits(code);
@@ -969,8 +982,7 @@ impl Canvas<'_> {
         let mut column = 0;
         for letter in line.chars() {
             if !matches!(letter, ' ' | '\t' | '\r') {
-                let middle = (CELL - 1 - Weight::Regular.width_of(letter)) / 2;
-                self.letter(letter, x + column * CELL + middle, y, Weight::Regular);
+                self.letter(letter, x + column * CELL, y, Weight::Even);
             }
             column = column_after(letter, column);
         }
@@ -1001,6 +1013,10 @@ impl Canvas<'_> {
     }
 
     fn letter(&mut self, character: char, x: i32, y: i32, weight: Weight) {
+        let x = match weight {
+            Weight::Regular | Weight::Bold => x,
+            Weight::Even => x + (CELL - 1 - Weight::Regular.width_of(character)) / 2,
+        };
         let (base, mark) = split(character);
         let letter = weight.find(base).unwrap_or_else(|| {
             self.worsen(Fit::Shortened);
@@ -1038,7 +1054,7 @@ impl Canvas<'_> {
 }
 
 impl Align {
-    const fn point(self, area: Area) -> i32 {
+    pub(crate) const fn point(self, area: Area) -> i32 {
         match self {
             Self::Left => area.x,
             Self::Center => area.x + area.width / 2,
@@ -1046,7 +1062,7 @@ impl Align {
         }
     }
 
-    const fn left(self, x: i32, width: i32) -> i32 {
+    pub(crate) const fn left(self, x: i32, width: i32) -> i32 {
         match self {
             Self::Left => x,
             Self::Center => x - width / 2,
@@ -1198,8 +1214,10 @@ static UNKNOWN: Letter = letter(0, "#####/#...#/#...#/#...#/#...#/#...#/#####");
 
 static REGULAR_WIDTHS: [u8; LATIN] = Weight::Regular.measure();
 static BOLD_WIDTHS: [u8; LATIN] = Weight::Bold.measure();
+static EVEN_WIDTHS: [u8; LATIN] = Weight::Even.measure();
 static REGULAR_SPELLED: [u8; LATIN] = spelled_widths(Weight::Regular);
 static BOLD_SPELLED: [u8; LATIN] = spelled_widths(Weight::Bold);
+static EVEN_SPELLED: [u8; LATIN] = spelled_widths(Weight::Even);
 
 #[rustfmt::skip]
 static REGULAR: [Letter; COUNT] = table(&[

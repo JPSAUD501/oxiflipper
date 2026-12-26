@@ -5,6 +5,8 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
+
 use oxiflipper_kit::{About, Both, Card, Group, License, Origin, Scene};
 use oxiflipper_sketch::{Kind, Sketch, keys};
 
@@ -39,6 +41,7 @@ impl Kind for Paint {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "with the pencil down", card: Card::In(&[]), steps: keys!(half!()) },

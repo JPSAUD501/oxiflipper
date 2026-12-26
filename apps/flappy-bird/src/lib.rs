@@ -8,6 +8,7 @@
 
 mod art;
 mod game;
+mod icon;
 
 use oxiflipper_arcade::{Arcade, Best, Game, Went, number};
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, LINE, Weight, numerals_width};
@@ -36,6 +37,7 @@ impl Game for Flight {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "with a best", card: BEST, steps: &[] },
@@ -50,6 +52,7 @@ impl Game for Flight {
     ];
     /// Momentum's app has it here too, so a best goes back and forth.
     const BEST: Best = Best::Number("flappy_high.save");
+    const HAS_POINTS: bool = true;
     const PACE: u32 = 40;
     const HOW: Both<&'static str> =
         Both { english: "OK flaps. Avoid the pipes", portuguese: "OK bate as asas. Desvie dos canos" };

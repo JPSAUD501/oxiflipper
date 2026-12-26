@@ -514,8 +514,9 @@ impl On {
     }
 
     pub fn heard(&mut self, work: &Work, told: Told<Found>, options: &Options) -> Change {
-        self.chosen = Chosen::of(options);
-        match told {
+        let before = core::mem::replace(&mut self.chosen, Chosen::of(options));
+        let is_other = self.remote == Remote::Meeting && before.meeting() != self.chosen.meeting();
+        let change = match told {
             Told::Found(Found::State(state)) => self.is(state),
             Told::Found(Found::Known(known)) => match &mut self.doing {
                 Doing::Typing(typing) => match typing.knows(known.signs) {
@@ -547,7 +548,9 @@ impl On {
                 Change::Stay
             }
             Told::Found(Found::Now(_)) | Told::Progress { .. } => Change::Stay,
-        }
+        };
+        // The keys are for another program from here on, and no picture said so yet.
+        if is_other && change == Change::Stay { Change::Keys } else { change }
     }
 
     fn is(&mut self, State { link, lamps }: State) -> Change {

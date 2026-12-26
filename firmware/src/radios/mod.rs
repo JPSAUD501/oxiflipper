@@ -8,8 +8,10 @@ use oxiflipper_services::log::Level;
 
 use crate::{bench::Bench, log};
 
+#[expect(dead_code, reason = "no job runs yet")]
 pub mod nfc;
-mod spi;
+pub mod spi;
+pub mod subghz;
 
 use spi::{Inside, Pause, Ready, Selected, Wires};
 

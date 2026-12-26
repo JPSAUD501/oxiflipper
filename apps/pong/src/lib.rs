@@ -7,12 +7,13 @@
 
 mod draw;
 mod game;
+mod icon;
 mod settings;
 mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, Origin, Random, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Fault, Glow, Group, Language, Origin, Random, Rgb, Scene, Step, Trouble, With,
 };
 
 use draw::draw;
@@ -79,10 +80,20 @@ impl Pong {
         entries.iter().copied().chain(self.trouble.map(Entry::NotSaved))
     }
 
-    fn go_on(&mut self, with: &With<'_>) -> Change {
+    fn go_on(&mut self, with: &mut With<'_>) -> Change {
         self.game.get_ready();
         (self.state, self.stepped) = (State::Playing, with.now);
+        self.show_way(with);
         Change::Opened
+    }
+
+    /// The light of the device says whose ball it is, for as long as there is one.
+    fn show_way(&self, with: &mut With<'_>) {
+        let color = match self.game.ball.towards {
+            Side::Person => Rgb::BLUE,
+            Side::Rival => Rgb::RED,
+        };
+        with.device.light(self.is_playing().then_some(Glow::new(color)));
     }
 
     fn keep(&mut self, with: &mut With<'_>) {
@@ -129,6 +140,7 @@ impl App for Pong {
             authors: "nmrr, SimplyMinimal",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
@@ -222,7 +234,9 @@ impl App for Pong {
         // step is made up for, or the game would be slower than it says.
         let due = self.stepped.wrapping_add(PACE);
         self.stepped = if with.now.wrapping_sub(due) < PACE { due } else { with.now };
-        if !self.game.step(|| 1 + with.random.below(3) as i32) {
+        let is_point = self.game.step(|| 1 + with.random.below(3) as i32);
+        self.show_way(with);
+        if !is_point {
             return Change::Progress;
         }
         // The end can be under the points that are there, because the pause has it too. When they are even then, the
@@ -230,14 +244,16 @@ impl App for Pong {
         let (person, rival) = self.game.points;
         if self.game.leader().is_some() && self.end.points().is_some_and(|end| person.max(rival) >= end) {
             self.state = State::Over { selected: 0 };
+            self.show_way(with);
             return Change::Opened;
         }
         Change::Felt
     }
 
-    fn pause(&mut self, _with: &mut With<'_>) {
+    fn pause(&mut self, with: &mut With<'_>) {
         if self.is_playing() {
             self.state = State::Paused { selected: 0 };
+            self.show_way(with);
         }
     }
 

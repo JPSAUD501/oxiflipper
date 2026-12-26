@@ -3,8 +3,8 @@
 use core::ops::Range;
 
 use oxiflipper_design::{
-    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame, Graph,
-    Grown, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait,
+    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame,
+    Graph, Grown, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait,
     Progress, Question, ROW, Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View,
     WIDTH, within,
 };
@@ -198,6 +198,33 @@ impl<'a> Crosses<'a> for Drawing<'a> {
     }
 }
 
+impl<'a> Crosses<'a> for Animation<'a> {
+    fn write(&self, to: &mut Writer<'_>) {
+        let (Ok(width), Ok(height)) = (u8::try_from(self.width()), u8::try_from(self.height())) else {
+            return to.refuse();
+        };
+        to.put(self.every());
+        to.put(width);
+        to.put(height);
+        to.put(self.bits());
+    }
+
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        let (every, width, height) = (from.take()?, from.take::<u8>()?, from.take::<u8>()?);
+        Self::of(width.into(), height.into(), from.take()?, every).ok_or(Bad)
+    }
+}
+
+/// What is in the place of the icon of a [`Row`], when it is not one of ours.
+#[derive(Clone, Copy)]
+enum Beside<'a> {
+    Nothing,
+    Still(Drawing<'a>),
+    Moving(Animation<'a>),
+}
+
+crosses_as!(Beside<'a> { 0 => Nothing, 1 => Still(drawing), 2 => Moving(animation) });
+
 impl<'a> Crosses<'a> for Side<'a> {
     fn write(&self, to: &mut Writer<'_>) {
         to.put::<u8>(match self.does() {
@@ -227,14 +254,15 @@ fn put_row(to: &mut Writer<'_>, row: &Row<'_>) {
     to.put(row.action);
     to.put(row.held);
     to.put(row.icon);
-    to.put(row.own_picture().copied());
+    let moving = row.own_animation().map(Beside::Moving);
+    to.put(moving.or(row.own_picture().copied().map(Beside::Still)).unwrap_or(Beside::Nothing));
     to.put(row.detail);
 }
 
 /// A [`Row`]. A picture is only lent to it, so that has a place of its own while the row is drawn.
 struct Lined<'a> {
     row: Row<'a>,
-    picture: Option<Drawing<'a>>,
+    beside: Beside<'a>,
 }
 
 impl<'a> Lined<'a> {
@@ -246,12 +274,16 @@ impl<'a> Lined<'a> {
             None => Row::fact(name, ""),
         };
         (row.name, row.held, row.icon) = (name, from.take()?, from.take()?);
-        let picture = from.take()?;
-        Ok(Self { row: row.detail(from.take()?), picture })
+        let beside = from.take()?;
+        Ok(Self { row: row.detail(from.take()?), beside })
     }
 
     fn row(&self) -> Row<'_> {
-        self.picture.as_ref().map_or(self.row, |picture| self.row.picture(picture))
+        match &self.beside {
+            Beside::Nothing => self.row,
+            Beside::Still(drawing) => self.row.picture(drawing),
+            Beside::Moving(animation) => self.row.animation(*animation),
+        }
     }
 }
 
@@ -277,8 +309,12 @@ fn put_message(to: &mut Writer<'_>, message: &Message<'_>) {
             to.put::<u8>(6);
             to.many(pins, MOST_PINS);
         }
-        Picture::Portrait(portrait) => {
+        Picture::Moving(animation) => {
             to.put::<u8>(7);
+            to.put(animation);
+        }
+        Picture::Portrait(portrait) => {
+            to.put::<u8>(8);
             to.put(portrait);
         }
     }
@@ -307,6 +343,7 @@ enum Shown<'a> {
     Number(&'a str),
     /// So many of the pins beside it.
     Pins(usize),
+    Moving(Animation<'a>),
     Portrait(Portrait),
 }
 
@@ -321,7 +358,8 @@ impl<'a> Told<'a> {
             4 => Shown::Large(from.take()?),
             5 => Shown::Number(from.take()?),
             6 => Shown::Pins(from.many(&mut pins)?.len()),
-            7 => Shown::Portrait(from.take()?),
+            7 => Shown::Moving(from.take()?),
+            8 => Shown::Portrait(from.take()?),
             _ => return Err(Bad),
         };
         Ok(Self { picture, pins, heading: from.take()?, body: from.take()?, progress: from.take()? })
@@ -336,6 +374,7 @@ impl<'a> Told<'a> {
             Shown::Large(drawing) => Picture::Large(drawing),
             Shown::Number(number) => Picture::Number(number),
             Shown::Pins(count) => Picture::Pins(&self.pins[..*count]),
+            Shown::Moving(animation) => Picture::Moving(*animation),
             Shown::Portrait(portrait) => Picture::Portrait(*portrait),
         };
         Message { picture, heading: self.heading, body: self.body, progress: self.progress }

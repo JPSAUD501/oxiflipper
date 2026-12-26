@@ -7,7 +7,7 @@ use oxiflipper_design::{Action, Detail, Name, Row, Text};
 use oxiflipper_ports::machine::CardIs;
 use oxiflipper_ui::{
     Both, By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Stays, Target, Words,
-    options::{Kind, LONGEST, NoOptions, Setting},
+    options::{Kind, LONGEST, NoOptions},
     settings::{Alarms, DateOrder, Hours, NamesBy},
     words::{LANGUAGE, card, common},
 };
@@ -565,19 +565,10 @@ impl Seen<'_> {
     }
 }
 
-/// Gives the setting with this name.
-fn with_setting(settings: &Device, name: &str, give: &mut dyn FnMut(&Setting<'_>)) {
-    settings.each(&mut |group, setting| {
-        if name.split_once('.') == Some((group, setting.key)) {
-            give(setting);
-        }
-    });
-}
-
 /// Goes so many values on, or back. A choice goes round and a number stops at its ends.
 pub(crate) fn change(settings: &mut Device, name: &str, steps: i32) {
     let mut next = Text::<LONGEST>::default();
-    with_setting(settings, name, &mut |setting| {
+    settings.find(name, &mut |setting| {
         next = match setting.kind {
             Kind::Switch => Text::of(if setting.now == "on" { "off" } else { "on" }),
             Kind::Choice(give) => {
@@ -599,7 +590,7 @@ pub(crate) fn change(settings: &mut Device, name: &str, steps: i32) {
 
 pub(crate) fn is_number(settings: &Device, name: &str) -> bool {
     let mut is_number = false;
-    with_setting(settings, name, &mut |setting| is_number = matches!(setting.kind, Kind::Number { .. }));
+    settings.find(name, &mut |setting| is_number = matches!(setting.kind, Kind::Number { .. }));
     is_number
 }
 
@@ -875,7 +866,7 @@ impl Rows<'_> {
     fn show_setting(&self, name: &str, show: &mut dyn FnMut(Row<'_>)) {
         let (settings, language) = (self.sight.settings, self.sight.language());
         let is_idle = is_idle(settings, name);
-        with_setting(settings, name, &mut |setting| {
+        settings.find(name, &mut |setting| {
             let words = setting.words.of(language);
             let change = Row::new(words, Action::press(self.sight.say(common::CHANGE)));
             match setting.kind {

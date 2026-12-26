@@ -5,7 +5,7 @@ use oxiflipper_signal::{self as signal, Level, Pulse};
 use crate::protocols::Listeners;
 use crate::{Code, SILENCE, Selection};
 
-/// Hears all protocols at once.
+/// Hears all protocols at once, in what comes out of [`Debounce`](oxiflipper_codes::Debounce) or of a recording.
 #[derive(Clone, Debug)]
 pub(crate) struct Receiver {
     selection: Selection,

@@ -153,6 +153,10 @@ impl<'d, D: Driver<'d>> Device<'d, D> {
         Self { usb: builder.build(), line }
     }
 
+    pub const fn line(&self) -> &'d Line {
+        self.line
+    }
+
     pub async fn run(&mut self) -> ! {
         loop {
             match select(self.usb.run_until_suspend(), self.line.is_stuck()).await {

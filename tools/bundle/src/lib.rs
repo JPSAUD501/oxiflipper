@@ -5,8 +5,9 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use oxiflipper_archive::{END, filling, header};
 use oxiflipper_rescue::{Crc, PAGE, Page, Program};
-use oxiflipper_update::{LIST, Md5, header};
+use oxiflipper_update::{LIST, Md5};
 
 /// What a package can have. What is none of them is left out, and any mix is a package.
 #[derive(Clone, Default)]
@@ -121,7 +122,7 @@ fn listed(files: &BTreeMap<String, Vec<u8>>, time: u64) -> Vec<(String, Option<V
             Some(bytes) => {
                 let mut sum = Md5::new();
                 sum.add(bytes);
-                let sum: String = sum.sum().iter().map(|byte| format!("{byte:02x}")).collect();
+                let sum: String = sum.letters().map(char::from).iter().collect();
                 writeln!(list, "F:{sum}:{}:{name}", bytes.len())
             }
         };
@@ -139,9 +140,9 @@ pub fn archive(entries: &[(String, Option<Vec<u8>>)]) -> Vec<u8> {
         let size = bytes.as_ref().map(|bytes| bytes.len() as u64);
         archive.extend(header(name, size).unwrap_or_else(|| panic!("{name} is too long for an archive")));
         archive.extend(bytes.iter().flatten());
-        archive.resize(archive.len().next_multiple_of(512), 0);
+        archive.extend(filling(size.unwrap_or(0)));
     }
-    archive.resize(archive.len() + 1024, 0);
+    archive.extend(END);
     archive
 }
 

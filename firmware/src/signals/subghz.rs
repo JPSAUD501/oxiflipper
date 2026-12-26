@@ -9,7 +9,7 @@ use embassy_stm32::{
     peripherals::{PA1, TIM2},
     timer::UpDma,
 };
-use oxiflipper_cc1101::{Board, Sending};
+use oxiflipper_cc1101::{Board, Direct, Sending};
 use oxiflipper_edges::{Heard, Tick, Waves, Width};
 use oxiflipper_ports::codes::{Debounce, SILENCE};
 use oxiflipper_signal::{Level, Source};
@@ -68,7 +68,7 @@ impl<'b> Air<'b> {
 /// The chip sends what the data pin says for as long as this is there. Before and after, it drives the pin itself.
 pub trait OnAir {}
 
-impl<B: Board> OnAir for Sending<'_, '_, B> {}
+impl<B: Board> OnAir for Sending<'_, B, Direct> {}
 
 /// The pin for a signal while the chip is not on the air yet. Nothing here drives it, and a weak pull keeps it low in
 /// the moment in which the chip has let go and nobody has it: with OOK, a high pin goes out.

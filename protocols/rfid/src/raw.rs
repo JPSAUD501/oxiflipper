@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::{Carrier, Pulse};
+use oxiflipper_signal::{
+    Carrier, Pulse,
+    varint::{self, TooLarge},
+};
 use oxiflipper_stays::Stays;
 
 use crate::Demodulation;
@@ -89,13 +92,13 @@ impl Wave {
 #[derive(Clone, Debug)]
 pub struct RawReader {
     header: Option<RawHeader>,
+    /// The start of the file, and later the length of each chunk.
     start: [u8; HEADER],
-    /// How many bytes there are of the start, or of the length of a chunk.
+    /// How many bytes there are of that.
     count: u8,
     /// How many bytes the chunk still has.
     left: u32,
-    number: u32,
-    shift: u8,
+    length: varint::Reader,
     high: Option<u32>,
 }
 
@@ -107,7 +110,7 @@ impl Default for RawReader {
 
 impl RawReader {
     pub const fn new() -> Self {
-        Self { header: None, start: [0; HEADER], count: 0, left: 0, number: 0, shift: 0, high: None }
+        Self { header: None, start: [0; HEADER], count: 0, left: 0, length: varint::Reader::new(), high: None }
     }
 
     /// Known after the first 20 bytes. To play a recording again and again, go on with the byte after them.
@@ -126,11 +129,11 @@ impl RawReader {
             return Ok(None);
         };
         if self.left == 0 {
-            self.number |= u32::from(byte) << (8 * self.count);
+            self.start[usize::from(self.count)] = byte;
             self.count += 1;
             if self.count == 4 {
                 self.count = 0;
-                self.left = core::mem::take(&mut self.number);
+                self.left = u32::from_le_bytes(self.start.as_chunks().0[0]);
                 if self.left > header.chunk {
                     return Err(RawError::TooLong);
                 }
@@ -138,31 +141,17 @@ impl RawReader {
             return Ok(None);
         }
         self.left -= 1;
-        let wave = self.length(byte)?;
-        if self.left == 0 && (self.shift > 0 || self.high.is_some()) {
+        let mut wave = None;
+        if let Some(length) = self.length.feed(byte).map_err(|TooLarge| RawError::OutOfRange)? {
+            match self.high.take() {
+                Some(high) => wave = Some(Wave { high, period: length }),
+                None => self.high = Some(length),
+            }
+        }
+        if self.left == 0 && (self.length.is_inside() || self.high.is_some()) {
             return Err(RawError::Cut);
         }
         Ok(wave)
-    }
-
-    /// Seven bits of a length in each byte, the lowest first. The highest bit says that more come.
-    fn length(&mut self, byte: u8) -> Result<Option<Wave>, RawError> {
-        let bits = u32::from(byte & 0x7F);
-        if bits != 0 && (self.shift > 28 || bits.leading_zeros() < self.shift.into()) {
-            return Err(RawError::OutOfRange);
-        }
-        self.number |= bits.checked_shl(self.shift.into()).unwrap_or(0);
-        self.shift = self.shift.saturating_add(7);
-        if byte & 0x80 != 0 {
-            return Ok(None);
-        }
-        self.shift = 0;
-        let number = core::mem::take(&mut self.number);
-        let Some(high) = self.high.take() else {
-            self.high = Some(number);
-            return Ok(None);
-        };
-        Ok(Some(Wave { high, period: number }))
     }
 
     /// Whether the file may end here.
@@ -201,19 +190,11 @@ impl Chunk {
         if self.length + Self::WAVE > Self::MOST {
             return false;
         }
-        for mut number in [wave.high, wave.period] {
-            while number >= 0x80 {
-                self.put(number as u8 | 0x80);
-                number >>= 7;
-            }
-            self.put(number as u8);
+        for byte in [wave.high, wave.period].into_iter().flat_map(varint::bytes) {
+            self.bytes[Self::START + self.length] = byte;
+            self.length += 1;
         }
         true
-    }
-
-    fn put(&mut self, byte: u8) {
-        self.bytes[Self::START + self.length] = byte;
-        self.length += 1;
     }
 
     /// The bytes to add to the file, and nothing is left. They are none when there are no waves.

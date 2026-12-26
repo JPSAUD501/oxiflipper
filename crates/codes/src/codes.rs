@@ -4,6 +4,10 @@ use oxiflipper_signal::{Encoder, Pulse};
 
 use crate::{Code, Fact, Key, MakerKey, New, Owner, Press, Refused, Remote, Secret, Selection, Sending};
 
+/// After a silence as long as this one, in microseconds, whoever listens calls [`Codes::silence`]. No code has a longer
+/// one inside, and upstream has nothing like it.
+pub const SILENCE: u32 = 150_000;
+
 /// What only somebody can do who knows how each protocol does it.
 ///
 /// There is one place for what is heard and one for what is said, so it is lent to one job at a time. Whatever is not
@@ -16,7 +20,7 @@ pub trait Codes {
     /// the codes of more than one protocol, the first in the order of [`Protocol`](crate::Protocol) counts.
     fn hear(&mut self, pulse: Pulse) -> Option<Code>;
 
-    /// Nothing came for [`SILENCE`](crate::SILENCE). Most codes are over with the silence after them. Upstream only hears
+    /// Nothing came for [`SILENCE`]. Most codes are over with the silence after them. Upstream only hears
     /// those once something else ends the silence.
     fn silence(&mut self) -> Option<Code>;
 

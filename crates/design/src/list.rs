@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    Icon,
+    Animation, Icon,
     action::{Action, Aside, ROW, Takes, draw_wait, filled},
     canvas::{Area, Canvas},
     drawing,
@@ -80,8 +80,9 @@ pub struct Row<'a> {
     /// What OK does with it. It shows while the row is selected.
     pub action: Option<Action<'a>>,
     pub icon: Option<Icon>,
-    /// In the place of the icon: see [`Self::picture`].
+    /// In the place of the icon: see [`Self::picture`] and [`Self::animation`].
     picture: Option<&'a Drawing<'a>>,
+    animation: Option<Animation<'a>>,
     /// What a held OK does: see [`Self::held`].
     pub held: Option<Action<'a>>,
     pub detail: Detail<'a>,
@@ -110,8 +111,9 @@ impl<'a> Row<'a> {
     /// Something to read among things to do: "Last copy", "yesterday". OK does nothing on it.
     pub fn fact(name: impl Into<Label<'a>>, value: impl Into<Label<'a>>) -> Self {
         let detail = Detail::Text(value.into());
-        let (name, action, icon, picture, held) = (name.into(), None, None, None, None);
-        Self { name, action, icon, picture, held, detail, is_action: false, is_alone: false }
+        let (name, action, icon, held) = (name.into(), None, None, None);
+        let (picture, animation) = (None, None);
+        Self { name, action, icon, picture, animation, held, detail, is_action: false, is_alone: false }
     }
 
     /// Something to do, such as "Lock", and not a thing to do something with.
@@ -132,15 +134,25 @@ impl<'a> Row<'a> {
         Self { icon: Some(icon), ..self }
     }
 
-    /// A picture that is not ours, from a mod, a script or a theme, in the place of the icon. One of another size is in
+    /// A picture that is not one of ours, from an app, a mod, a script or a theme, in the place of the icon. One of another size is in
     /// the middle of that place, and what goes past its edges is left out, so it never covers a word.
     pub const fn picture(self, picture: &'a Drawing<'a>) -> Self {
-        Self { picture: Some(picture), ..self }
+        Self { picture: Some(picture), animation: None, ..self }
+    }
+
+    /// The same for one that moves. It is played once when the row is selected, and then it rests, as all else on a
+    /// screen that waits for the person.
+    pub const fn animation(self, animation: Animation<'a>) -> Self {
+        Self { picture: None, animation: Some(animation), ..self }
     }
 
     /// What is in the place of the icon, when it is not one of ours.
     pub const fn own_picture(&self) -> Option<&'a Drawing<'a>> {
         self.picture
+    }
+
+    pub const fn own_animation(&self) -> Option<Animation<'a>> {
+        self.animation
     }
 
     /// What OK does when it is held, beside what a press of it does: "Open" is a press and "Send" is held. A press only
@@ -161,7 +173,7 @@ impl<'a> Row<'a> {
 
     fn places(&self, width: i32, portrait: bool, selected: bool) -> Places {
         let mut name = Area::new(2, 0, width - 3, ROW);
-        if self.icon.is_some() || self.picture.is_some() {
+        if self.icon.is_some() || self.picture.is_some() || self.animation.is_some() {
             name.take_left(if portrait { 11 } else { 12 });
         }
         let needed = Weight::Regular.width_or_more(self.name.text);
@@ -241,7 +253,9 @@ impl<'a> Row<'a> {
         let (width, portrait) = (canvas.width(), canvas.is_portrait());
         let places = self.places(width, portrait, is_selected);
         let Places { name, has_label, is_label_last, is_under } = places;
-        if let Some(picture) = self.picture.or(self.icon.map(Icon::drawing)) {
+        let age = if is_selected { canvas.moment().age } else { u32::MAX };
+        let moving = self.animation.map(|animation| animation.once(age));
+        if let Some(picture) = moving.as_ref().or(self.picture).or(self.icon.map(Icon::drawing)) {
             let place = Area::new(2, 1, Icon::SIZE, Icon::SIZE);
             let middle = Area { x: 0, y: 0, ..place }.center(picture.width(), picture.height());
             canvas.part(place).draw(picture, middle.x, middle.y);
@@ -545,8 +559,11 @@ pub(crate) fn scroll_bar(canvas: &mut Canvas<'_>, first: i32, shown: i32, count:
     for y in (0..height).step_by(2) {
         canvas.dot(x + 1, y, Ink::Dark);
     }
-    let length = (height * shown / count.max(1)).max(6);
-    let top = (height - length) * first / (count - shown).max(1);
+    let part = |all: i32, some: i32, of: i32| {
+        (i64::from(all) * i64::from(some) / i64::from(of.max(1))).clamp(0, all.max(0).into()) as i32
+    };
+    let length = part(height, shown, count).max(6);
+    let top = part(height - length, first, count.saturating_sub(shown));
     canvas.fill(Area::new(x, top, 2, length), Ink::Dark);
 }
 

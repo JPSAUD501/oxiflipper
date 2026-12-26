@@ -9,6 +9,7 @@
 mod best;
 mod draw;
 mod game;
+mod icon;
 mod words;
 
 #[cfg(test)]
@@ -245,6 +246,7 @@ impl App for SimonSays {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const OLD_FILE: Option<OldFile> =
         Some(OldFile { from: "apps/Games/game_simon_says.save", to: "game_simon_says.save" });

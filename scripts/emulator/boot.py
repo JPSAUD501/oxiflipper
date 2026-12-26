@@ -43,9 +43,9 @@ from contextlib import suppress
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
-from typing import NoReturn
 
 from built import complaint
+from trial import end_when_stopped
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
 EMULATOR = Path(os.environ.get("OXIFLIPPER_EMULATOR") or CACHE / "oxiflipper/emulator").absolute()
@@ -392,13 +392,7 @@ def main() -> int:
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
-    def stop(number: int, _: object) -> NoReturn:
-        signal.signal(number, signal.SIG_IGN)  # `timeout` sends it twice, and the second would cut the end short.
-        sys.exit(128 + number)
-
-    for number in (signal.SIGTERM, signal.SIGHUP):
-        if signal.getsignal(number) != signal.SIG_IGN:  # `nohup` asks to outlive the terminal.
-            signal.signal(number, stop)
+    end_when_stopped()
     flipper = Flipper(given.firmware, given.card, options, given.patience)
     try:
         code = code_of(lambda: flipper.walk(steps))
