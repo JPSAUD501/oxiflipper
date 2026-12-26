@@ -72,8 +72,8 @@ pub(crate) fn within(levels: &[u8; 8], limit: i8, has_amplifier: bool, frequency
     }
     let column = match frequency.hertz() {
         ..=361_000_000 => 0,
-        ..=481_000_000 => 1,
-        ..=891_500_000 => 2,
+        361_000_001..=481_000_000 => 1,
+        481_000_001..=891_500_000 => 2,
         _ => 3,
     };
     let fits = LEVELS.iter().filter(|(_, halves)| Halves::from(halves[column]) <= limit);
