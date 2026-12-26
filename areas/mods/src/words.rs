@@ -28,6 +28,9 @@ pub const ITS_FILES: Both = Both("Its files", "Arquivos");
 pub const FAVORITE: Both = Both("Favorite", "Favorito");
 pub const MOVE: Both = Both("Move", "Mover");
 pub const DELETE: Both = Both("Delete", "Apagar");
+pub const DELETE_IT: Both = Both("Delete it?", "Apagar?");
+pub const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");
+pub const TO_TRASH: Both = Both("To trash", "À lixeira");
 
 pub const WHAT_FOR: Both = Both("What for", "Para quê");
 pub const VERSION: Both = Both("Version", "Versão");
@@ -36,6 +39,7 @@ pub const UNKNOWN: Both = Both("Unknown", "Não se sabe");
 pub const SIZE: Both = Both("Size", "Tamanho");
 pub const ONLY_ITS_OWN: Both = Both("Only its own files", "Só os arquivos dele");
 pub const PINS: Both = Both("Pins", "Pinos");
+pub const SENDS: Both = Both("Transmits", "Transmite");
 pub const MADE_FOR: Both = Both("Made for", "Feito para");
 pub const LICENSE: Both = Both("License", "Licença");
 pub const FILE: Both = Both("File", "Arquivo");
@@ -44,9 +48,8 @@ pub const ERROR: Both = Both("Error", "Erro");
 pub const THIS_ONE_HAS: Both = Both("This one has", "Este tem");
 
 pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
-pub const PAUSED: Both = Both("A script is paused", "Há um script pausado");
-pub const HAS_TO_END: Both = Both("It has to end first", "Ele precisa terminar antes");
-pub const END_IT: Both = Both("End it", "Encerrar");
+pub const TRANSMITS: Both = Both("This mod transmits", "Este mod transmite");
+pub const ON_A_KEY: Both = Both("Only on a key that you press", "Só na tecla que você apertar");
 pub const UPDATE: Both = Both("Update", "Atualizar");
 
 pub const NOT_DONE: Both = Both("It did not work", "Não deu certo");
@@ -59,11 +62,13 @@ pub const DELETING: Both = Both("Deleting", "Apagando");
 pub const DELETED: Both = Both("Deleted", "Apagado");
 pub const IN_THE_TRASH: Both = Both("In the trash", "Na lixeira");
 
+pub const WRITE: Both = Both("Write", "Gravar");
+
 pub const fn right(right: Right) -> Both {
     match right {
         Right::Keyboard => Both("Keyboard", "Teclado"),
         Right::AllFiles => Both("All files", "Arquivos"),
-        Right::Write => Both("Write", "Gravar"),
+        Right::Write => WRITE,
         Right::Pins => PINS,
         Right::Radio => Both("Radio", "Rádio"),
         Right::Card => Both("Card", "Cartão"),

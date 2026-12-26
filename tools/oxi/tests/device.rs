@@ -71,6 +71,39 @@ fn only_the_person_lets_a_program_in() {
     assert!(!asked, "the person is not asked to let in what they just put out");
 }
 
+#[test]
+fn a_pairing_that_is_given_back_is_gone_on_both_sides() {
+    let (bench, device) = Bench::paired("leave", false);
+    device.unpair().expect("it is its own");
+    assert_eq!(run(&device, "files.list", json!({ "path": "/ext" })), Err("NOT_PAIRED"));
+    assert_eq!(device.greeting().expect("it answers").program, None);
+
+    bench.answer(&device, Act::Yes).expect("it can come again");
+    assert_eq!(run(&device, "connection.leave", json!({})), Ok(json!({})));
+    assert_eq!(device.greeting().expect("it answers").program, None);
+    assert_eq!(run(&device, "connection.leave", json!({})), Err("NOT_PAIRED"));
+}
+
+#[test]
+fn a_program_has_others_forgotten_only_by_the_person() {
+    let (bench, device) = Bench::paired("forget", true);
+    let list = || run(&device, "connection.list", json!({})).expect("it is paired")["things"].clone();
+    let things = list();
+    assert_eq!((&things[0]["name"], &things[0]["is_here"]), (&json!("test"), &json!(true)));
+    // The question is there before it takes a key, and goes to the row that does it.
+    let answer = |keys: &'static [Key]| {
+        job(&bench, &device, "connection.forget", json!({ "all": true }), || {
+            bench.flipper.pass(2_000);
+            keys.iter().for_each(|key| bench.flipper.act(Act::Press(*key)));
+            bench.flipper.pass(1_000);
+        })
+    };
+    assert_eq!(why(&answer(&[Key::Back]).expect("it ended")), Code::Refused);
+    assert_eq!(list().as_array().map(Vec::len), Some(1));
+    let _ = answer(&[Key::Down, Key::Ok]);
+    assert_eq!(run(&device, "connection.list", json!({})), Err("NOT_PAIRED"));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_secret_that_others_can_read_is_not_used() {
@@ -132,6 +165,7 @@ fn a_save_leaves_everything_else_as_it_was() {
     assert_eq!(names(), before);
 
     bench.flipper.act(Act::FillCard);
+    let before = names();
     let no_room = device.save("/ext/a.txt", &[7; 5_000], Save::Over);
     assert_eq!(no_room.map_err(|error| error.code()), Err("FAILED"));
     assert_eq!(names(), before);
@@ -178,7 +212,7 @@ fn a_long_folder_comes_in_parts() {
 }
 
 #[test]
-fn back_stops_a_program_until_the_person_lets_it_go_on() {
+fn a_program_that_back_stopped_hears_who_did_it_and_waits() {
     let (bench, device) = Bench::paired("back", true);
     let ended = job(&bench, &device, "tag.read", json!({}), || {
         bench.flipper.pass(500);
@@ -188,14 +222,26 @@ fn back_stops_a_program_until_the_person_lets_it_go_on() {
     assert_eq!((ended.state(), why(&ended)), (State::Stopped, Code::StoppedByPerson));
 
     let write = || run(&device, "files.write", json!({ "path": "/ext/a.txt", "text": "a" }));
-    // The old messages say nothing of it, and the library finds out why.
+    // A file is saved with old messages, which have no word for it.
     assert_eq!(write(), Err("STOPPED_BY_PERSON"));
-    assert_eq!(run(&device, "tag.read", json!({})), Err("STOPPED_BY_PERSON"));
-    assert_eq!(run(&device, "status", json!({})).expect("it can read")["is_stopped"], true);
+    let refused = device.run("tag.read", json!({}), &mut Wait::for_the_end()).expect_err("it is too soon");
+    assert_eq!((refused.code(), refused.again_after_ms()), ("STOPPED_BY_PERSON", 10_000));
     assert!(run(&device, "files.list", json!({ "path": "/ext" })).is_ok());
 
-    bench.flipper.act(Act::LetGoOn);
+    bench.flipper.pass(10_000);
     assert_eq!(write(), Ok(json!({ "size": 1 })));
+
+    // The display still says that it acts, and it is not there any more. It hears of it when it comes back.
+    device.close();
+    bench.flipper.act(Act::Press(Key::Back));
+    bench.flipper.pass(60_000);
+    let later = bench.device();
+    let last = || run(&later, "history.read", json!({})).expect("it may read")["entries"][0]["number"].clone();
+    let before = last();
+    let refused = later.save("/ext/b.txt", b"b", Save::New).expect_err("it does not know yet");
+    assert_eq!((refused.code(), refused.again_after_ms()), ("STOPPED_BY_PERSON", 0));
+    assert_eq!(last(), before, "it does nothing more, though it is free by now");
+    assert!(later.save("/ext/b.txt", b"b", Save::New).is_ok());
 }
 
 #[test]
@@ -252,6 +298,53 @@ fn events_go_on_after_the_cable_was_out() {
     assert!(!card(), "each comes once, and in its order");
 }
 
+/// Two connections: one changes things, and the other hears of it.
+#[test]
+fn a_program_puts_together_what_the_person_has_at_hand() {
+    let (bench, device) = Bench::paired("home", false);
+    let (hears, heard) = mpsc::channel();
+    let follows = bench.device();
+    thread::spawn(move || {
+        for event in follows.with_patience(LONG).events(0).expect("it is paired").map_while(Result::ok) {
+            let _ = match event.what {
+                Some(What::Home(home)) => hears.send(format!("{:?} {}", home.list(), home.revision)),
+                Some(What::Dolphin(dolphin)) => hears.send(format!("level {}", dolphin.level)),
+                _ => continue,
+            };
+        }
+    });
+    let hear = || heard.recv_timeout(LONG).expect("something changed");
+
+    let television = json!({ "kind": "THING", "to": "/ext/infrared/Television.ir" });
+    let added = run(&device, "favorites.add", television.clone()).expect("there is room");
+    assert_eq!((&added["name"], added["is_gone"] == true), (&json!("Television"), false));
+    let list = run(&device, "favorites.list", json!({})).expect("it was read");
+    assert_eq!(hear(), format!("Favorites {}", list["revision"]));
+    assert_eq!(list["entries"][0]["to"], television["to"]);
+    let opened = run(&device, "home.open", television).expect("it is there");
+    assert!(opened["screen"].as_str().is_some_and(|screen| screen.starts_with("infrared.")), "{opened}");
+
+    let menu = run(&device, "menu.list", json!({})).expect("it was read");
+    let away = json!({ "id": 0, "revision": menu["revision"] });
+    let changed = run(&device, "menu.remove", away.clone()).expect("it is the one that was read");
+    assert_eq!(hear(), format!("Menu {}", changed["revision"]));
+    assert_eq!(run(&device, "menu.remove", away), Err("CHANGED"));
+    let reset = run(&device, "menu.reset", json!({ "revision": changed["revision"] })).expect("it is read");
+    assert_eq!(reset["revision"], menu["revision"]);
+    let old = device.read_file(reset["path"].as_str().expect("a path")).expect("the one of before is kept");
+    assert!(String::from_utf8_lossy(&old).contains("Menu: "));
+    assert_eq!(hear(), format!("Menu {}", menu["revision"]));
+
+    run(&device, "dolphin.set", json!({ "what": "LEVEL", "number": 3 })).expect("there is such a level");
+    assert_eq!(hear(), "level 3");
+    // It is on the card, so it is there when the device is on again.
+    bench.flipper.act(Act::Restart);
+    let device = bench.device();
+    assert_eq!(run(&device, "dolphin.read", json!({})).expect("it can be read")["level"], 3);
+    assert_eq!(run(&device, "lock.now", json!({ "keys_only": true })).expect("nothing goes on")["is_locked"], true);
+    assert_eq!(run(&device, "lock.open", json!({})), Err("LOCKED"));
+}
+
 #[test]
 fn a_program_sets_an_alarm_answers_it_and_turns_the_device_off() {
     let (bench, device) = Bench::paired("alarm", false);
@@ -296,7 +389,10 @@ fn a_program_sets_an_alarm_answers_it_and_turns_the_device_off() {
 #[test]
 fn what_is_not_marked_as_planned_works() {
     let (_bench, device) = Bench::paired("promises", false);
-    for operation in operations() {
+    // The last one is over for this program, and so are the others after it.
+    let (leaves, others): (Vec<_>, Vec<_>) =
+        operations().iter().partition(|operation| operation.name == "connection.leave");
+    for operation in others.into_iter().chain(leaves) {
         // The first two are how a connection starts, and `events` holds the last two.
         if ["hello", "pair", "events.follow", "events.leave"].contains(&operation.name) {
             continue;

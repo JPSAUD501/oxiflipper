@@ -180,7 +180,7 @@ fn trouble(does: Does, trouble: Trouble) -> Notice {
 }
 
 /// A clock on the display, with what can be typed in it.
-pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial {
+pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial<'static> {
     match settings.clock.hours {
         Hours::H24 => Dial::new(short!("{hour:02}:{minute:02}").as_str()),
         Hours::H12 => {
@@ -533,7 +533,6 @@ impl Settings {
                 to.view("lock.passcode.about", &View { action, ..View::new(say(PASSCODE), page) });
             }
             Screen::Code(asking) => asking.show(to, sight),
-            Screen::Hand(hand) => hand.show(self.note, to, sight),
             Screen::Saved => {
                 let heading = Both("Passcode saved", "Código salvo");
                 let body = Both("Remember it, or write it down", "Decore ou anote");

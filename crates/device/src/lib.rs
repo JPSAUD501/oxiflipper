@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What programs on a cable or on a phone ask of the device and of its files.
+//!
+//! They ask in two ways, and both are carried out here, over the same functions: in the commands of `oxiflipper-console`,
+//! with [`DeviceCommands`] and [`FileCommands`], and in the messages that every Flipper knows, with [`Messages`].
+//!
+//! It knows no hardware. The firmware opens two doors: [`Device`] for what the device is and does, and [`Card`] for the
+//! files. Every call does a short piece, of a file or of a list, so several programs are served in turns and each can be
+//! stopped. A call can also be dropped where it waits, and nothing is left half done on the card.
+//!
+//! The words, the order of the parts and the codes are those of Momentum, as qFlipper, the phone apps and the scripts
+//! rely on them.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod commands;
+mod door;
+mod facts;
+mod failure;
+mod files;
+mod md5;
+mod messages;
+mod part;
+mod path;
+mod tree;
+
+pub use commands::DeviceCommands;
+pub use door::{
+    Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Light, LogLevel, Memory, Moment,
+    Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units,
+};
+pub use failure::Failure;
+pub use files::FileCommands;
+pub use messages::Messages;
+pub use path::{LONGEST_PATH, Path};

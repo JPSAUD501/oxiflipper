@@ -4,9 +4,10 @@
 
 mod common;
 
-use std::process::Stdio;
+use std::{process::Stdio, thread};
 
 use common::{Bench, LONG};
+use oxiflipper_client::{Device, Done, Keys, Wait, oxi::problem::Code};
 use oxiflipper_design::Key;
 use oxiflipper_oxi::simulate::{Act, Notice};
 use rmcp::{
@@ -114,6 +115,23 @@ async fn an_agent_sees_the_display_as_an_image() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_agent_makes_a_theme_and_sees_it_without_a_flipper() {
+    let bench = Bench::new("model-theme", false);
+    let folder = bench.home.join("Rain");
+    let icons = folder.join("Icons/Archive");
+    std::fs::create_dir_all(&icons).expect("there is room");
+    std::fs::write(icons.join("dir_10px.bmx"), [8, 0, 0, 0, 1, 0, 0, 0, 0, 0x81]).expect("there is room");
+    let agent = Agent::new(&bench).await;
+    let checked = agent.call("theme_check", json!({ "folder": folder, "preview": true })).await;
+    assert!(checked.content.iter().any(|part| part.as_image().is_some()), "{checked:?}");
+    let packed = agent.call("theme_pack", json!({ "folder": folder })).await;
+    let said = packed.structured_content.expect("it was made");
+    let made = said["themes"][0]["saved"].as_str().expect("it says where").to_owned();
+    std::fs::write(format!("{made}/mine.txt"), "mine").expect("there is room");
+    assert_eq!(agent.call("theme_pack", json!({ "folder": folder })).await.is_error, Some(true));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_agent_hears_how_far_it_is_and_what_came_of_it() {
     let (bench, _) = Bench::paired("model-progress", true);
     let mut agent = Agent::new(&bench).await;
@@ -137,8 +155,27 @@ async fn an_agent_that_was_stopped_is_told_not_to_try_again() {
     let write = json!({ "operation": "write", "path": "/ext/a.txt", "text": "a" });
     for stopped in [result(asked).await, agent.call("files_write", write).await] {
         assert_eq!(stopped.is_error, Some(true));
-        assert!(words(&stopped).contains("do not try again"), "{}", words(&stopped));
+        assert!(words(&stopped).contains("Do not try again"), "{}", words(&stopped));
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_waits_for_another_one_is_not_told_to_stop() {
+    let (bench, _) = Bench::paired("model-other", true);
+    let other = Device::new(bench.flipper.address(), Keys::at(bench.home.join("beta")));
+    block_in_place(|| bench.answer_as("beta", &other, Act::Yes)).expect("the person said yes");
+    let agent = Agent::new(&bench).await;
+    let reads = thread::spawn(move || other.run("tag.read", json!({}), &mut Wait::at_most(LONG)));
+    block_in_place(|| bench.sees(started));
+    let waits = agent.start("wait", json!({ "job": 1 })).await;
+    bench.flipper.act(Act::Press(Key::Back));
+    let waited = words(&result(waits).await);
+    assert!(waited.contains("beta") && !waited.contains("Do not try again"), "{waited}");
+    let write = json!({ "operation": "write", "path": "/ext/a.txt", "text": "a" });
+    assert_eq!(agent.call("files_write", write).await.is_error, Some(false));
+
+    let Ok(Done::Job(read)) = reads.join().expect("it does not panic") else { panic!("it is a job") };
+    assert_eq!(read.problem.expect("it says why").code(), Code::StoppedByPerson);
 }
 
 #[tokio::test(flavor = "multi_thread")]

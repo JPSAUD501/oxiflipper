@@ -6,12 +6,12 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use oxiflipper_ports::{
-    self as ports, BridgeNews, Broken, DoorCode, Drives, Fault, HeardByte, NoAnswer, Pin, Pull, SerialLine, Supply,
-    Taken, Use, WakerSlot,
+    self as ports, BridgeNews, Broken, Connected, DoorCode, Drives, Fault, HeardByte, Holder, ModuleEnd, NoAnswer, Pin,
+    PinSet, Pull, SerialLine, Supply, Taken, Use, WakerSlot,
 };
 
 /// The header, and what a test wires to it.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Header {
     pub pins: Pins,
     pub power: Power,
@@ -20,6 +20,22 @@ pub struct Header {
     pub ear: SerialEar,
     pub reader: DoorReader,
     pub modules: Modules,
+}
+
+impl Default for Header {
+    fn default() -> Self {
+        let power = Power::default();
+        let wired = Wired { is_low_rail_off: power.is_low_rail_off.clone(), ..Wired::default() };
+        Self {
+            pins: Pins(Rc::new(wired)),
+            power,
+            wires: Wires::default(),
+            bridge: Bridge::default(),
+            ear: SerialEar::default(),
+            reader: DoorReader::default(),
+            modules: Modules::default(),
+        }
+    }
 }
 
 impl Header {
@@ -83,13 +99,18 @@ pub struct Pins(Rc<Wired>);
 #[derive(Default)]
 struct Wired {
     place: Place,
-    taken: Cell<u8>,
-    drives: RefCell<[Option<Drives>; 8]>,
-    pulls: Cell<[Pull; 8]>,
-    outside: Cell<[Option<bool>; 8]>,
+    taken: Cell<PinSet>,
+    drives: Cell<[Option<Drives>; PINS]>,
+    pulls: Cell<[Pull; PINS]>,
+    outside: Cell<[Option<bool>; PINS]>,
     volts: Cell<u16>,
     changes: Cell<u32>,
+    stays: RefCell<VecDeque<u32>>,
+    /// 3.3 V is off.
+    is_low_rail_off: Rc<Cell<bool>>,
 }
+
+const PINS: usize = Pin::ALL.len() + Pin::RESERVED.len();
 
 impl Pins {
     /// Something else has them.
@@ -107,23 +128,30 @@ impl Pins {
         self.0.outside.set(outside);
     }
 
+    /// The same, after so many microseconds at the other level.
+    pub fn hold_after(&self, microseconds: u32, pin: Pin, level: bool) {
+        self.hold(pin, Some(level));
+        self.0.stays.borrow_mut().push_back(microseconds);
+    }
+
     /// In hundredths of a volt, on every pin that can be measured.
     pub fn set_volts(&self, volts: u16) {
         self.0.volts.set(volts);
     }
 
     pub fn drives(&self, pin: Pin) -> Option<Drives> {
-        self.0.drives.borrow()[pin as usize]
+        self.0.drives.get()[pin as usize]
     }
 }
 
 impl ports::Pins for Pins {
-    fn uses(&self) -> [Use; 18] {
-        let mut uses = [Use::Free; 18];
+    fn uses(&self) -> [Use; Pin::PLACES] {
+        let mut uses = [Use::Free; Pin::PLACES];
         for ground in [8, 11, 18] {
             uses[ground - 1] = Use::Ground;
         }
-        for pin in Pin::ALL {
+        uses[9 - 1] = if self.0.is_low_rail_off.get() { Use::Off } else { Use::On };
+        for pin in Pin::ALL.into_iter().chain(Pin::RESERVED) {
             uses[usize::from(pin.number()) - 1] = match self.drives(pin) {
                 None if self.0.place.other.borrow().is_some() => Use::InUse,
                 None => Use::Free,
@@ -135,7 +163,11 @@ impl ports::Pins for Pins {
         uses
     }
 
-    fn take(&mut self, pins: u8, takes_over: bool) -> Result<(), Taken> {
+    fn user(&self) -> Option<Holder> {
+        self.0.place.other.borrow().as_ref().map(|taken| taken.by.clone())
+    }
+
+    fn take(&mut self, pins: PinSet, takes_over: bool) -> Result<(), Taken> {
         self.0.place.take(takes_over)?;
         self.0.taken.set(pins);
         Ok(())
@@ -143,7 +175,9 @@ impl ports::Pins for Pins {
 
     fn drive(&mut self, pin: Pin, to: Drives) {
         assert!(self.0.taken.get() & pin.bit() != 0, "nobody took this pin");
-        self.0.drives.borrow_mut()[pin as usize] = Some(to);
+        let mut drives = self.0.drives.get();
+        drives[pin as usize] = Some(to);
+        self.0.drives.set(drives);
     }
 
     fn listen(&mut self, pin: Pin, pull: Pull) {
@@ -152,6 +186,7 @@ impl ports::Pins for Pins {
         pulls[pin as usize] = pull;
         self.0.pulls.set(pulls);
         self.0.changes.set(0);
+        self.0.stays.borrow_mut().clear();
     }
 
     fn is_high(&self, pin: Pin) -> bool {
@@ -167,6 +202,13 @@ impl ports::Pins for Pins {
         self.0.changes.get()
     }
 
+    fn stays(&mut self, _: Pin, into: &mut [u32]) -> usize {
+        let mut stays = self.0.stays.borrow_mut();
+        let count = into.len().min(stays.len());
+        into.iter_mut().zip(stays.drain(..count)).for_each(|(place, stay)| *place = stay);
+        count
+    }
+
     fn poll_volts(&mut self, _: &mut Context<'_>, pin: Pin) -> Poll<Option<u16>> {
         Poll::Ready(pin.measures().then_some(self.0.volts.get()))
     }
@@ -174,43 +216,59 @@ impl ports::Pins for Pins {
     fn rest(&mut self) {
         self.0.place.is_taken.set(false);
         self.0.taken.set(0);
-        *self.0.drives.borrow_mut() = [None; 8];
-        self.0.pulls.set([Pull::None; 8]);
+        self.0.drives.set([None; PINS]);
+        self.0.pulls.set([Pull::None; PINS]);
     }
 }
 
-/// 5 V on pin 1.
+/// 5 V on pin 1, and 3.3 V on pin 9.
 #[derive(Clone, Default)]
-pub struct Power(Rc<Cell<(Supply, Option<Fault>)>>);
+pub struct Power {
+    /// 5 V, and what is wrong with it.
+    supply: Rc<Cell<(Supply, Option<Fault>)>>,
+    is_low_rail_off: Rc<Cell<bool>>,
+}
 
 impl Power {
     /// What is wrong from now on. It goes off when it is on.
     pub fn fail(&self, fault: Option<Fault>) {
-        let supply = match (self.0.get().0, fault) {
+        let supply = match (self.supply.get().0, fault) {
             (Supply::On, Some(fault)) => Supply::Failed(fault),
             (supply, _) => supply,
         };
-        self.0.set((supply, fault));
+        self.supply.set((supply, fault));
+    }
+
+    pub fn has_low_rail(&self) -> bool {
+        !self.is_low_rail_off.get()
     }
 
     pub fn is_on(&self) -> bool {
-        self.0.get().0 == Supply::On
+        self.supply.get().0 == Supply::On
     }
 }
 
 impl ports::Power for Power {
     fn supply(&self) -> Supply {
-        self.0.get().0
+        self.supply.get().0
     }
 
     fn poll_on(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Fault>> {
-        let (_, fault) = self.0.get();
-        self.0.set((fault.map_or(Supply::On, Supply::Failed), fault));
+        let (_, fault) = self.supply.get();
+        self.supply.set((fault.map_or(Supply::On, Supply::Failed), fault));
         Poll::Ready(fault.map_or(Ok(()), Err))
     }
 
     fn turn_off(&mut self) {
-        self.0.set((Supply::Off, self.0.get().1));
+        self.supply.set((Supply::Off, self.supply.get().1));
+    }
+
+    fn poll_volts(&mut self, _: &mut Context<'_>) -> Poll<Option<u16>> {
+        Poll::Ready(Some(if self.is_on() { 508 } else { 0 }))
+    }
+
+    fn set_low_rail(&mut self, is_on: bool) {
+        self.is_low_rail_off.set(!is_on);
     }
 }
 
@@ -426,16 +484,24 @@ impl ports::DoorReader for DoorReader {
 
 /// The expansion modules.
 #[derive(Clone, Default)]
-pub struct Modules(Rc<Cell<bool>>);
+pub struct Modules(Rc<Cell<(Option<Connected>, Option<ModuleEnd>)>>);
 
 impl Modules {
-    pub fn connect(&self, is_connected: bool) {
-        self.0.set(is_connected);
+    pub fn connect(&self, module: Connected) {
+        self.0.set((Some(module), self.0.get().1));
+    }
+
+    pub fn end(&self, why: ModuleEnd) {
+        self.0.set((None, Some(why)));
     }
 }
 
 impl ports::Modules for Modules {
-    fn is_connected(&self) -> bool {
-        self.0.get()
+    fn connected(&self) -> Option<Connected> {
+        self.0.get().0
+    }
+
+    fn last_end(&self) -> Option<ModuleEnd> {
+        self.0.get().1
     }
 }

@@ -103,7 +103,10 @@ fn found(give: Give<'_>) {
     give("", saved(GATE, ds1990(), Screen::Opening { then: Then::Ready }));
     give("", saved(GATE, ds1990(), Screen::Ready));
     give("long", saved(LONG, ds1990(), Screen::Ready));
-    // The one that is a key for a reader is not here, because it only shows with a permit.
+    let using = || saved(GATE, ds1990(), Screen::Using { seconds: 0, is_all: false });
+    give("", using());
+    give("asked", Ibutton { served: 1, ..using() });
+    give("", Ibutton::new(Began::File, Screen::Linked));
     let broken_file = |why| saved(GATE, ds1990(), Screen::Broken { why, is_still_there: false });
     let error = |line, fault| Error { line, fault };
     give("", broken_file(Why::File(error(4, Fault::NotHex))));

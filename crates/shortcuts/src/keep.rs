@@ -17,9 +17,10 @@ use crate::{
 };
 
 const OURS: &str = "oxiflipper/home.txt";
+/// What the menu was before it was reset, with each of its rows in our words.
+pub const OLD_MENU: &str = "oxiflipper/menu.old.txt";
 const FAVORITES: &str = "favorites.txt";
 const THEIR_MENU: &str = ".int/.mainmenu_apps.txt";
-const OLD_MENU: &str = ".int/.mainmenu_apps.old.txt";
 const ARROWS: &str = ".int/.desktop_keybinds.txt";
 const OLD_ARROWS: &str = ".int/.desktop.keybinds";
 const DOLPHIN: &str = ".int/.dolphin.state";
@@ -275,23 +276,28 @@ impl Loaded {
         let section = Section::List(self.list);
         let mut saving = files.save(path(OURS)?).await?;
         write_others(&mut saving, self.ours.as_mut(), section).await?;
+        self.write(&mut saving, edit).await?;
+        saving.finish().await?;
+        if is_shared { write_theirs(files, self.list).await } else { Ok(()) }
+    }
+
+    async fn write(&mut self, saving: &mut Saving<'_>, edit: Option<&Edit>) -> Result<(), Error> {
         if self.list == List::Menu {
-            write_line(&mut saving, &[OWN_MENU]).await?;
+            write_line(saving, &[OWN_MENU]).await?;
         }
         for at in 0..self.rows.all().len() {
             let target = match (self.rows.all()[at].at, edit) {
                 (At::New, Some(Edit::Add { target, .. })) => Some(target.clone()),
-                (at, _) => self.target(&mut saving, at).await?,
+                (at, _) => self.target(saving, at).await?,
             };
             let Some(mut target) = target else { continue };
             if let Some(Edit::Moved { from, to }) = edit {
                 target = target.moved(from.as_str(), to.as_str()).unwrap_or(target);
             }
             let (kind, to) = target.parts();
-            write_line(&mut saving, &[self.list.key(), ": ", kind, " ", to]).await?;
+            write_line(saving, &[self.list.key(), ": ", kind, " ", to]).await?;
         }
-        saving.finish().await?;
-        if is_shared { write_theirs(files, self.list).await } else { Ok(()) }
+        Ok(())
     }
 }
 
@@ -370,24 +376,32 @@ pub async fn each(
 
 /// Does to the files what was done on the device. After an [`Edit::Moved`] the list is to be read again.
 pub async fn edit(files: &mut Files<'_>, list: List, edit: &Edit) -> Result<(), Error> {
+    if *edit == Edit::Reset {
+        return reset(files, list).await;
+    }
     let mut loaded = Loaded::new(files, list).await?;
     let before = loaded.rows.clone();
     let added = match edit {
         Edit::Add { target, .. } => Some(list.row(target, At::New)),
-        Edit::Remove { .. } | Edit::Shift { .. } | Edit::Moved { .. } => None,
+        Edit::Remove { .. } | Edit::Shift { .. } | Edit::Moved { .. } | Edit::Reset => None,
     };
     loaded.rows.edit(edit, added);
     let is_shared = loaded.theirs.is_none() || matches!(edit, Edit::Moved { .. }) || !before.shares_with(&loaded.rows);
     loaded.save(files, Some(edit), is_shared).await
 }
 
-/// The menu as it came, for both firmwares. The file of before stays beside it, for whoever wants it back.
-pub async fn reset_menu(files: &mut Files<'_>) -> Result<(), Error> {
-    if is_there(files, THEIR_MENU).await? {
-        files.replace(path(THEIR_MENU)?, path(OLD_MENU)?).await?;
+/// The list as it came, for both firmwares. What the person had made of the menu stays in [`OLD_MENU`], and one that is as
+/// it came does not take its place.
+async fn reset(files: &mut Files<'_>, list: List) -> Result<(), Error> {
+    let mut loaded = Loaded::new(files, list).await?;
+    let first = list.first();
+    if list == List::Menu && !loaded.rows.is_like(&first) {
+        let mut saving = files.save(path(OLD_MENU)?).await?;
+        write_others(&mut saving, None, Section::List(list)).await?;
+        loaded.write(&mut saving, None).await?;
+        saving.finish().await?;
     }
-    let mut loaded = Loaded::new(files, List::Menu).await?;
-    loaded.rows = List::Menu.first();
+    loaded.rows = first;
     loaded.save(files, None, true).await
 }
 

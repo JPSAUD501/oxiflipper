@@ -1,6 +1,6 @@
 {
   "name": "file.unpack",
-  "description": "Takes the files out of a .tar archive.",
+  "description": "Takes the files out of an archive: .tar, .tar.gz, .tgz or .ths.",
   "effect": "CHANGES",
   "longestMs": 1800000,
   "isPlanned": true,

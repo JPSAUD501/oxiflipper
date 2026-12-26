@@ -130,6 +130,11 @@ pub trait App {
         Change::Stay
     }
 
+    /// A program changed the favorites, the menu or the arrows. See [`Area::lists_changed`](crate::Area::lists_changed).
+    fn lists_changed(&mut self, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
     /// So many bytes more are needed for what the work that goes on saves. It fails after this.
     fn lacks(&mut self, _bytes: u64) {}
 
@@ -151,6 +156,11 @@ pub trait App {
 
     /// Opens a screen by its name, such as "infrared.learn", or the one for a file.
     fn open(&mut self, _: &str, _: Option<&str>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        Err(ProblemCode::Unsupported)
+    }
+
+    /// The same for a place with what it is about, such as a folder in the list of files.
+    fn open_spot(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
     }
 

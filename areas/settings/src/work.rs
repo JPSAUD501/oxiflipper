@@ -7,7 +7,6 @@ use oxiflipper_ports::{
     machine::{Ask, CardIs, Erase, Facts, Machine, Power, Speeds, Start, Told as Answer, Trouble, Whole},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_shortcuts::{Entry, Part, read_part, reset_menu};
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_ui::{Ending, Told, card_code};
 
@@ -38,10 +37,6 @@ pub enum Work {
     Restart(Start),
     Reset,
     Wipe,
-    /// Some rows of the favorites or of the main menu.
-    Rows(Part),
-    /// The main menu as it came.
-    ResetMenu,
 }
 
 /// What a page shows and does not know by itself.
@@ -56,14 +51,14 @@ pub enum Topic {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
-            Self::Watch(_) | Self::Read(_) | Self::Rows(_) => Effect::Reads,
+            Self::Watch(_) | Self::Read(_) => Effect::Reads,
             Self::SetTime { .. }
             | Self::SetDate { .. }
             | Self::Release
             | Self::TakeBack
             | Self::Measure
             | Self::Restart(_) => Effect::Changes,
-            Self::Format { .. } | Self::Reset | Self::Wipe | Self::ResetMenu => Effect::Replaces,
+            Self::Format { .. } | Self::Reset | Self::Wipe => Effect::Replaces,
         }
     }
 
@@ -82,8 +77,6 @@ impl oxiflipper_ui::Work for Work {
             Self::Restart(_) => "device.restart",
             Self::Reset => "device.reset",
             Self::Wipe => "device.wipe",
-            Self::Rows(_) => "settings.rows",
-            Self::ResetMenu => "menu.reset",
         }
     }
 }
@@ -101,9 +94,6 @@ pub enum Found {
     Also(Also),
     /// Why it is about to end without what it was for.
     Trouble(Trouble),
-    Row(Entry),
-    /// How many rows the list has. It comes after them.
-    Count(usize),
 }
 
 /// What is on the card, and not what the card is.
@@ -133,8 +123,7 @@ const OFTEN: u64 = 2_000;
 const EACH_SECOND: u64 = 1_000;
 
 /// Does one work. Whoever has the drivers calls this for each [`Order`](oxiflipper_ui::Order) of this area, passes what
-/// it tells to the shell, and then how it ended. What waits in the [`Favorites`](oxiflipper_ui::Favorites) of both lists is
-/// written before it, or the rows are those from before the last change.
+/// it tells to the shell, and then how it ended.
 pub async fn run(
     work: Work,
     permit: Option<oxiflipper_ui::Permit>,
@@ -144,13 +133,6 @@ pub async fn run(
 ) -> Ending {
     let whole = Whole::new(machine);
     let ending = match work {
-        Work::Rows(part) => {
-            let mut give = |entry| tell(Told::Found(Found::Row(entry)));
-            let count = read_part(files, part, &mut give).await;
-            return done(count.map(|count| tell(Told::Found(Found::Count(count)))));
-        }
-        Work::ResetMenu if permit.is_none() => return Ending::Failed(ProblemCode::Refused),
-        Work::ResetMenu => return done(reset_menu(files).await),
         Work::Watch(topics) => watch(topics, clock, &whole, stop, tell).await,
         Work::Read(Topic::Card) => {
             let mut is_in_use = false;
@@ -209,10 +191,6 @@ async fn look_at_files(files: &mut Files<'_>) -> Result<Also, Error> {
         Err(error) => return Err(error),
     };
     Ok(Also { trash_things: totals.things, trash_bytes: totals.bytes, is_blocked })
-}
-
-fn done(done: Result<(), Error>) -> Ending {
-    done.map_or_else(|error| Ending::Failed(card_code(error)), |()| Ending::Done)
 }
 
 const fn problem(trouble: Trouble) -> ProblemCode {

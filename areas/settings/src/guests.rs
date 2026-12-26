@@ -14,7 +14,6 @@ use oxiflipper_ui::{
 use oxiflipper_whole::Wiped;
 
 use crate::{
-    hand,
     rows::{DELETE_ALL, FORMAT, HOME, OFF},
     say::Short,
     show::{Asked, GOT_IT, Notice, all_of_it},
@@ -299,7 +298,7 @@ pub enum Told {
     NotSaved,
 }
 
-/// What to tell when the card refuses what [`Hand`](crate::hand::Hand) changed, which is after the person saw it changed.
+/// What to tell when the card refuses a change of what is at hand, which is after the person saw it changed.
 pub fn not_saved(why: ProblemCode) -> Arrival {
     Arrival::new(&NOT_SAVED).with(why as u32)
 }
@@ -335,9 +334,13 @@ impl Guest for Told {
                 let body = match why {
                     // The lists have room, so it is the card that has none.
                     Some(ProblemCode::Full) => card::FULL,
-                    why => hand::reason(why.unwrap_or(ProblemCode::Failed)),
+                    Some(ProblemCode::NoCard) => card::MISSING,
+                    Some(ProblemCode::CardUnreadable) => card::NOT_READ,
+                    Some(ProblemCode::CardLocked) => card::LOCKED,
+                    _ => common::FAILED,
                 };
-                let notice = Notice::new("home.refused", HOME, hand::NOT_SAVED, body).ok(GOT_IT, false);
+                let heading = Both("Not saved", "Não salvou");
+                let notice = Notice::new("home.refused", HOME, heading, body).ok(GOT_IT, false);
                 notice.show(Icon::Warning, None, to, language);
             }
         }

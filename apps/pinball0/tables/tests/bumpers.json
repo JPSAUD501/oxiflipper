@@ -1,0 +1,14 @@
+{
+    "score": {"display": true},
+    "balls": [{"position": [310, 60]}],
+    "bumpers": [
+        {"position": [320, 300], "radius": 20},
+        {"position": [160, 520]},
+        {"position": [480, 520]},
+        {"position": [320, 800], "radius": 80}
+    ],
+    "rails": [
+        {"start": [10, 0], "end": [10, 1280]},
+        {"start": [630, 1280], "end": [630, 0]}
+    ]
+}

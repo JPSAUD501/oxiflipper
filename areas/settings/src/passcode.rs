@@ -2,18 +2,13 @@
 
 //! The passcode, as it is chosen, given twice, and given once more to change it.
 
-use oxiflipper_design::{Key, Touch, Turn, system::Passcode};
-use oxiflipper_ui::{Both, Code, Settings as Device, Shown, Sight, options::NoOptions};
-
-use crate::say::short;
+use oxiflipper_design::{Key, Line, Touch, Turn, system::Passcode};
+use oxiflipper_ui::{Both, Code, PasscodeAnswer, Settings as Device, Shown, Sight, options::NoOptions};
 
 const CURRENT: Both = Both("Current passcode", "Código atual");
 const NEW: Both = Both("New passcode", "Novo código");
 const AGAIN: Both = Both("Once more", "Mais uma vez");
 const ARROWS_AND_OK: Both = Both("Arrows and OK", "Setas e OK");
-const WRONG: Both = Both("Wrong. Try again", "Errado. Tente de novo");
-/// Followed by how many seconds it is.
-const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
 const DIFFERENT: Both = Both("Different. Start again", "Diferente. Comece de novo");
 
 /// One time that the steps are given.
@@ -21,10 +16,8 @@ pub(crate) struct Asking {
     stage: Stage,
     steps: [Key; Code::LONGEST],
     given: usize,
-    /// What was wrong with those from before.
-    wrong: Option<Both>,
-    /// For how long none are taken, in milliseconds.
-    wait: u32,
+    /// The two times were not the same.
+    is_different: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -56,26 +49,16 @@ pub(crate) enum Given {
 
 impl Asking {
     const fn new(stage: Stage) -> Self {
-        Self { stage, steps: [Key::Ok; Code::LONGEST], given: 0, wrong: None, wait: 0 }
+        Self { stage, steps: [Key::Ok; Code::LONGEST], given: 0, is_different: false }
     }
 
-    /// The wait is the same wherever the passcode is asked for, so leaving is no way around it.
-    pub fn current(after: After, settings: &Device, now: u32) -> Self {
-        let wait = settings.tries.wait(now);
-        Self { wait, ..Self::new(Stage::Current(after)) }
+    /// What was wrong is counted in the settings, as it is for the lock, so leaving is no way around the wait.
+    pub const fn current(after: After) -> Self {
+        Self::new(Stage::Current(after))
     }
 
     pub const fn chosen(length: usize) -> Self {
         Self::new(Stage::New { length })
-    }
-
-    /// When it takes steps again, if it takes none now.
-    pub const fn wait(&self) -> Option<u32> {
-        if self.wait > 0 { Some(self.wait) } else { None }
-    }
-
-    pub const fn has_waited(&mut self) {
-        self.wait = 0;
     }
 
     /// What the one that there is was asked for.
@@ -91,12 +74,19 @@ impl Asking {
         }
     }
 
-    pub fn touch(&mut self, touch: Touch, now: u32, settings: &mut Device) -> Given {
+    /// How many steps are on the display. Those that were wrong go once that is counted, and not before.
+    fn given(&self, settings: &Device) -> usize {
+        let is_over = self.given == self.length(settings) && !settings.tries.is_checking();
+        if is_over { 0 } else { self.given }
+    }
+
+    pub fn touch(&mut self, touch: Touch, settings: &mut Device) -> Given {
         // A slow OK is a step like any other.
         let (Touch::Press(key) | Touch::Hold(key @ Key::Ok)) = touch else { return Given::Going };
-        if self.wait > 0 || key == Key::Back {
+        if key == Key::Back || self.after().is_some() && !settings.tries.takes() {
             return Given::Going;
         }
+        self.given = self.given(settings);
         let length = self.length(settings);
         if let Some(step) = self.steps.get_mut(self.given) {
             *step = key;
@@ -108,21 +98,19 @@ impl Asking {
         let given = &self.steps[..length];
         match &self.stage {
             Stage::Current(after) => {
-                if settings.code.is_some_and(|code| settings.tries.give(&code, given, now)) {
-                    return Given::Right(*after);
-                }
-                self.wrong = Some(WRONG);
-                self.wait = settings.tries.wait(now);
+                let is_right =
+                    settings.code.is_some_and(|code| settings.tries.give(&code, given) == PasscodeAnswer::Right);
+                return if is_right { Given::Right(*after) } else { Given::Going };
             }
             Stage::New { .. } => match Code::new(given) {
                 Some(first) => *self = Self::new(Stage::Again(first)),
-                None => self.wrong = Some(DIFFERENT),
+                None => self.is_different = true,
             },
             Stage::Again(first) if first.is(given) => {
                 settings.code = Some(*first);
                 return Given::Saved;
             }
-            Stage::Again(_) => *self = Self { wrong: Some(DIFFERENT), ..Self::chosen(length) },
+            Stage::Again(_) => *self = Self { is_different: true, ..Self::chosen(length) },
         }
         self.given = 0;
         Given::Going
@@ -139,13 +127,15 @@ impl Asking {
             Stage::New { .. } => ("lock.passcode.new", NEW),
             Stage::Again(_) => ("lock.passcode.again", AGAIN),
         };
-        let waiting = short!("{} {}\u{a0}s", sight.say(WRONG_WAIT), self.wait.div_ceil(1_000));
-        let hint = match self.wrong.filter(|_| self.given == 0) {
-            _ if self.wait > 0 => waiting.as_str(),
-            Some(wrong) => sight.say(wrong),
-            None => sight.say(ARROWS_AND_OK),
+        let (length, given, tries) = (self.length(sight.settings), self.given(sight.settings), &sight.settings.tries);
+        let is_current = given == 0 && self.after().is_some();
+        let hint = match self.is_different && given == 0 {
+            _ if is_current => tries.hint(sight.language(), sight.settings.lock.erase_after_ten),
+            true => Line::of(sight.say(DIFFERENT)),
+            false => Line::of(sight.say(ARROWS_AND_OK)),
         };
-        let (length, given) = (self.length(sight.settings), self.given);
-        to.passcode(name, &Passcode { heading: sight.say(heading), length, given, refused_for: None, hint });
+        let refused_for = tries.refused_for().filter(|_| is_current);
+        let (heading, hint) = (sight.say(heading), hint.as_str());
+        to.passcode(name, &Passcode { heading, length, given, refused_for, hint });
     }
 }

@@ -3,6 +3,7 @@
 //! A key that is read and written while it comes and goes. The other side is our own emulated key, so this shows that
 //! the two fit together and that a loss is noticed, and not that a real key does the same.
 
+use oxiflipper_edges::Key as _;
 use oxiflipper_ibutton::{
     Copied, Copying, Dallas, Found, Host, Image, Job, Key, LARGEST, Model, Reading, Rom, Slave, Slot, Writing,
 };

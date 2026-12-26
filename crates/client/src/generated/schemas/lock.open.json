@@ -2,7 +2,6 @@
   "name": "lock.open",
   "description": "Opens the lock. It is refused with LOCKED, unless the person lets this way work while the device is locked.",
   "effect": "CHANGES",
-  "isPlanned": true,
   "tool": "home_change",
   "inputSchema": {
     "type": "object",

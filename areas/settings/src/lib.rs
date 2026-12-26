@@ -21,7 +21,6 @@ use oxiflipper_ui::{
 
 mod agent;
 mod guests;
-mod hand;
 mod news;
 mod passcode;
 mod ringer;
@@ -34,7 +33,6 @@ pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, asks, not_saved, wiped};
 
 use agent::Wanted;
 pub use agent::answer;
-use hand::{Hand, Next, Of};
 pub use news::{Changed, News};
 use passcode::{After, Asking, Given};
 pub use ringer::Ringer;
@@ -78,16 +76,16 @@ struct Known {
     facts: Option<Facts>,
 }
 
-#[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard and the rows in")]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
 enum Screen {
     List(Page, Item),
     Time {
-        dial: Dial,
+        dial: Dial<'static>,
         /// What it said at first, when that is no reason to set it.
         began: Option<Alarm>,
         what: What,
     },
-    Points(Dial),
+    Points(Dial<'static>),
     Typing(Keyboard),
     Battery(Scroll),
     Card(Scroll),
@@ -111,7 +109,6 @@ enum Screen {
     Code(Asking),
     Saved,
     Removed,
-    Hand(Hand),
 }
 
 /// Whose time a dial has.
@@ -155,7 +152,7 @@ enum Lack {
 }
 
 /// Back from these goes to where the person came from. From any other page it goes up in Settings.
-const LEAVES: [&str; 13] = [
+const LEAVES: [&str; 10] = [
     "about",
     "battery.details",
     "battery.off",
@@ -164,17 +161,11 @@ const LEAVES: [&str; 13] = [
     "card.format",
     "card.speed",
     "clock.first",
-    "home.arrows",
-    "home.favorites",
-    "home.menu",
     "reset",
     "wipe",
 ];
 /// Said with a [`Spot`] for one of these, when the person came to it from inside Settings.
 const FROM_INSIDE: &str = "inside";
-/// The same for what is at hand, when the person came from elsewhere. With a row and neither of the two that row is
-/// carried.
-const FROM_ELSEWHERE: &str = "elsewhere";
 /// Screens of other areas that keys lead to from here.
 const REPAIR: &str = "update.repair";
 const INTRO: &str = "home.start.language";
@@ -235,7 +226,6 @@ impl Settings {
             | Screen::Trouble(Does::Format, _) => "card.format",
             Screen::Asks(Asks::Reset, _) | Screen::Trouble(Does::Reset, _) => "reset",
             Screen::Asks(Asks::Wipe, _) | Screen::Trouble(Does::Wipe, _) => "wipe",
-            Screen::Hand(hand) => hand.of().name(),
             _ => "",
         }
     }
@@ -288,7 +278,6 @@ impl Settings {
                 Some(After::Remove) => (Page::Passcode, Item::RemovePasscode),
                 None => (Page::Length, Item::Steps(asking.length(settings))),
             },
-            Screen::Hand(hand) => (Page::Home, Item::Hand(hand.of())),
             // No key gets here.
             Screen::Goes(..) => (Page::Index, Item::Open(Page::Advanced)),
         })
@@ -355,7 +344,11 @@ impl Settings {
             Some(_) => favorites.remove(&target).map(|_| ()),
             None => favorites.add(target, None).map(|_| ()),
         };
-        self.note = done.err().map(hand::reason);
+        self.note = done.err().map(|code| match code {
+            ProblemCode::NoCard => card::MISSING,
+            ProblemCode::Full => Both("No room", "Sem lugar"),
+            _ => common::FAILED,
+        });
         Change::Moved.into()
     }
 
@@ -450,7 +443,6 @@ impl Settings {
         let top = Scroll::default;
         match item {
             Item::Open(page) => return self.open_page(page, around.settings()),
-            Item::Hand(of) => return self.open(Screen::Hand(Hand::new(of))),
             Item::Area(screen, _) => return Step::Go(Route::to(screen)),
             Item::About => return self.open(Screen::About(top())),
             Item::Language(language) => {
@@ -508,10 +500,10 @@ impl Settings {
             }
             Item::Passcode => return self.open(Screen::Guide(top())),
             Item::NewPasscode => {
-                return self.open(Screen::Code(Asking::current(After::New, around.settings(), around.now)));
+                return self.open(Screen::Code(Asking::current(After::New)));
             }
             Item::RemovePasscode => {
-                return self.open(Screen::Code(Asking::current(After::Remove, around.settings(), around.now)));
+                return self.open(Screen::Code(Asking::current(After::Remove)));
             }
             Item::Steps(length) => return self.open(Screen::Code(Asking::chosen(length))),
             Item::Points => {
@@ -615,26 +607,12 @@ impl Settings {
         }
     }
 
-    fn touch_hand(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_>) -> Step {
-        self.note = None;
-        let Screen::Hand(hand) = &mut self.screen else { return Change::Stay.into() };
-        match hand.touch(touch, is_ok, around) {
-            Next::Stays(change) => change.into(),
-            Next::Leaves => self.back(around.settings()),
-            Next::Goes(route) => Step::Go(route),
-            Next::Resets => {
-                self.doing = Some(Work::ResetMenu);
-                Change::Moved.into()
-            }
-        }
-    }
-
     fn touch_screen(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_>) -> Step {
         let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
         let is_step = matches!(touch, Touch::Press(_) | Touch::Repeat(_));
         let stay = Change::Stay.into();
         match &mut self.screen {
-            Screen::List(..) | Screen::Hand(_) => stay,
+            Screen::List(..) => stay,
             Screen::Time { dial, what, .. } => {
                 if let (true, Some(at)) = (is_ok, show::read(dial)) {
                     let what = *what;
@@ -701,7 +679,7 @@ impl Settings {
             Screen::Trouble(Does::Wipe, _) if is_ok => self.open(Screen::Asks(Asks::Wipe, 0)),
             Screen::Trouble(Does::Measure, _) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
             Screen::Saved if is_ok => self.back(around.settings()),
-            Screen::Code(asking) => match asking.touch(touch, around.now, around.change_device()) {
+            Screen::Code(asking) => match asking.touch(touch, around.change_device()) {
                 Given::Going => Change::Moved.into(),
                 Given::Right(After::New) => self.open_page(Page::Length, around.settings()),
                 Given::Right(After::Remove) => {
@@ -733,7 +711,6 @@ impl Settings {
             Screen::List(Page::Name | Page::Advanced, _) | Screen::Asks(Asks::Reset, _) => Work::Read(Topic::Facts),
             Screen::Asks(Asks::Wipe, _) => Work::Watch(&[Topic::Facts, Topic::Card]),
             Screen::About(_) => Work::Watch(&[Topic::Facts, Topic::Power]),
-            Screen::Hand(hand) => return hand.wants().map(Work::Rows),
             _ => return None,
         })
     }
@@ -758,11 +735,6 @@ impl Settings {
             Found::Also(also) => {
                 if let Some(wanted) = &mut self.wanted {
                     wanted.also = also;
-                }
-            }
-            Found::Row(_) | Found::Count(_) => {
-                if let Screen::Hand(hand) = &mut self.screen {
-                    return hand.find(found).into();
                 }
             }
         }
@@ -800,13 +772,7 @@ impl Settings {
         self.doing = None;
         let is_done = ending == Ending::Done;
         match work {
-            Work::Watch(_) | Work::Read(_) | Work::Rows(_) | Work::SetTime { .. } | Work::SetDate { .. } => {
-                Change::Stay.into()
-            }
-            Work::ResetMenu => match &mut self.screen {
-                Screen::Hand(hand) => hand.was_reset(ending, around).into(),
-                _ => Change::Stay.into(),
-            },
+            Work::Watch(_) | Work::Read(_) | Work::SetTime { .. } | Work::SetDate { .. } => Change::Stay.into(),
             Work::Release if is_done => {
                 let step = self.open(Screen::Out);
                 self.known.card = Some(CardIs::Released);
@@ -887,9 +853,6 @@ impl Area for Settings {
             Entry { name: "wipe", words: DELETE_ALL },
             Entry { name: "language", words: LANGUAGE },
             Entry { name: "about", words: ABOUT },
-            Entry { name: "home.favorites", words: Of::Favorites.title() },
-            Entry { name: "home.menu", words: Of::Menu.title() },
-            Entry { name: "home.arrows", words: Of::Arrows.title() },
         ],
         files: &[],
         operations: &[
@@ -930,13 +893,6 @@ impl Area for Settings {
             "reset" => Screen::Asks(Asks::Reset, 0),
             "wipe" => Screen::Asks(Asks::Wipe, 0),
             "about" => Screen::About(Scroll::default()),
-            entry if let Some(of) = Of::find(entry) => {
-                let is_visit = !matches!(about, FROM_INSIDE | FROM_ELSEWHERE);
-                Screen::Hand(match row {
-                    Some(row) if is_visit => Hand::carrying(of, row),
-                    row => Hand::on(of, row.unwrap_or(0)),
-                })
-            }
             entry => {
                 let page = Page::of(entry)?;
                 let item = row.and_then(|row| page.items(settings.clock.date).get(row).copied());
@@ -956,13 +912,11 @@ impl Area for Settings {
             Screen::Goes(..) => Says::Critical,
             Screen::Ready { .. } | Screen::Saved | Screen::Removed => Says::Signal(Signal::Done),
             Screen::Trouble(..) => Says::Signal(Signal::Failed),
-            Screen::Hand(hand) => hand.says(),
             _ => Says::Nothing,
         };
         let end = match &self.screen {
             Screen::Ready { puts_back: false } => Some(End::Screen(2_000)),
             Screen::Removed => Some(End::Screen(1_500)),
-            Screen::Code(asking) => asking.wait().map(End::Screen),
             _ => None,
         };
         let is_awaited = matches!(self.screen, Screen::Speed(Some(_)) | Screen::Goes(..));
@@ -984,9 +938,6 @@ impl Area for Settings {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_>) -> Step {
-        if let Screen::Hand(_) = self.screen {
-            return self.touch_hand(touch, is_ok, around);
-        }
         if touch == Touch::Press(Key::Back) && !matches!(self.screen, Screen::Typing(_)) {
             return self.back(around.settings());
         }
@@ -1010,12 +961,8 @@ impl Area for Settings {
     }
 
     fn end(&mut self, around: &mut Around<'_, '_>) -> Step {
-        match &mut self.screen {
+        match &self.screen {
             Screen::Ready { .. } | Screen::Removed => self.back(around.settings()),
-            Screen::Code(asking) => {
-                asking.has_waited();
-                Change::Moved.into()
-            }
             _ => Change::Stay.into(),
         }
     }
@@ -1038,12 +985,6 @@ impl Area for Settings {
         self.doing.or_else(|| self.watches().filter(|_| !self.rests))
     }
 
-    fn begins(&mut self, work: &Work) {
-        if let (Work::Rows(part), Screen::Hand(hand)) = (work, &mut self.screen) {
-            hand.begins(*part);
-        }
-    }
-
     fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_>) -> Step {
         match told {
             Told::Found(found) => self.find(found, around),
@@ -1055,28 +996,16 @@ impl Area for Settings {
                 Change::Progress.into()
             }
             Told::Over(ending) if self.doing == Some(*work) => self.is_over(*work, ending, around),
-            Told::Over(ending) => {
-                match &mut self.screen {
-                    // There may be more of them to read, for the row that the person is on by now.
-                    Screen::Hand(hand) => return hand.is_over(ending).into(),
-                    _ => self.rests = true,
-                }
+            Told::Over(_) => {
+                self.rests = true;
                 Change::Stay.into()
             }
         }
     }
 
     fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_>) -> Step {
-        match &mut self.screen {
-            Screen::Hand(hand) => {
-                hand.read_again();
-                Change::Keys.into()
-            }
-            _ => {
-                self.rests = false;
-                Change::Stay.into()
-            }
-        }
+        self.rests = false;
+        Change::Stay.into()
     }
 
     fn returned(&mut self, with: Returned<'_>, around: &mut Around<'_, '_>) -> Step {
@@ -1095,13 +1024,6 @@ impl Area for Settings {
             Returned::NotOpened(_) => Some(common::FAILED),
             Returned::Left | Returned::Answer(_) => None,
         };
-        if let Screen::Hand(hand) = &mut self.screen {
-            // It may be another list by now.
-            hand.read_again();
-            if let Returned::Answer(answer) = with {
-                hand.picked(answer, around);
-            }
-        }
         Change::Returned.into()
     }
 
@@ -1114,12 +1036,6 @@ impl Area for Settings {
     }
 
     fn fold(&self) -> Option<Spot> {
-        if let Screen::Hand(hand) = &self.screen {
-            let from = if self.entered.is_none() { FROM_INSIDE } else { FROM_ELSEWHERE };
-            return hand
-                .row()
-                .map(|row| Spot::new(hand.of().spot()).on_row(row).about(oxiflipper_design::Line::of(from)));
-        }
         let Screen::List(page, item) = self.screen else { return None };
         Page::of(page.name())?;
         let row = page.items(DateOrder::DayFirst).iter().position(|other| *other == item)?;
@@ -1251,7 +1167,6 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", Settings::new(Screen::Trouble(Does::Restart, Trouble::Failed)));
 
     give("", list(Page::Home));
-    hand::scenes(&mut |words, hand| give(words, Settings::new(Screen::Hand(hand))));
     give("", list(Page::Lock));
     give("usb", on(Page::Lock, Item::Person(rows::LOCK_USB)));
     give("", asks(Asks::Usb));
@@ -1263,7 +1178,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", list(Page::Length));
     give("weak", on(Page::Length, Item::Steps(Code::SHORTEST)));
     give("", list(Page::Passcode));
-    give("", Settings::new(Screen::Code(Asking::current(After::New, &Device::default(), 0))));
+    give("", Settings::new(Screen::Code(Asking::current(After::New))));
     give("", Settings::new(Screen::Code(Asking::chosen(6))));
     give("", Settings::new(Screen::Saved));
     give("", Settings::new(Screen::Removed));

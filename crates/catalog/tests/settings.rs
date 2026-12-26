@@ -4,7 +4,6 @@
 //! pretend one, and all else is what runs on the real one.
 
 use std::cell::RefCell;
-use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use oxiflipper_area_home as home;
@@ -21,10 +20,9 @@ use oxiflipper_protocol::oxi::{
     AlarmAnswer, AlarmAnswerAnswer, AlarmDelete, AlarmSave, CardFormat, JobFound, Operation, ProblemCode, Reply,
     Request, ScreenContent, SettingsGet, SettingsList, SettingsSet,
 };
-use oxiflipper_shortcuts::{List, MENU, each, edit};
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
-    Code, Ending, Language, Order, Reply as Said, SdCard, Settings, Told, Tries, Yes,
+    Code, Ending, Language, Order, Reply as Said, Settings, Told, Yes,
     settings::{Alarm, Alarms, DateOrder, Days, Hours, LockAfter, OwnName},
 };
 use oxiflipper_whole::Wiped;
@@ -48,8 +46,7 @@ struct World {
     clock: Clock,
     machine: Machine,
     card: Card,
-    /// For the works and for the lists.
-    desks: &'static [Desk; 2],
+    desk: &'static Desk,
     tasks: Tasks<'static>,
     going: Option<Going>,
     jobs: u32,
@@ -67,19 +64,19 @@ impl World {
     fn new() -> Self {
         let pretend = oxiflipper_pretend::Device::new();
         pretend.clock.set_date(NOW);
-        let [desks, slots]: [&'static [Desk; 2]; 2] =
-            [(); 2].map(|()| &*Box::leak(Box::new([Desk::new(), Desk::new()])));
+        let [desk, slot]: [&'static Desk; 2] = [(); 2].map(|()| &*Box::leak(Box::new(Desk::new())));
         let mut tasks = Tasks::new();
         let (card, clock) = (pretend.card.clone(), pretend.clock.clone());
         tasks.add(async move {
-            serve(&mut Storage::new(card), &[&desks[0], &desks[1], &slots[0]], &clock).await;
+            let storage = RefCell::new(Storage::new(card));
+            serve(async || storage.borrow_mut(), &[desk, slot], &clock).await;
         });
-        tasks.add(async { Slot::new(&slots[0]).mount().await.expect("a card") });
+        tasks.add(async { Slot::new(slot).mount().await.expect("a card") });
         Self {
             clock: pretend.clock,
             machine: pretend.machine,
             card: pretend.card,
-            desks,
+            desk,
             tasks,
             going: None,
             jobs: 0,
@@ -92,7 +89,7 @@ impl World {
         let going = Going { number: order.number, stop: Rc::default(), told: Rc::default() };
         let (clock, machine) = (self.clock.clone(), self.machine.clone());
         let (stop, told) = (going.stop.clone(), going.told.clone());
-        let mut files = Files::new(&self.desks[0]);
+        let mut files = Files::new(self.desk);
         self.tasks.add(async move {
             let mut tell = |what| told.borrow_mut().push(what);
             let ports = (&clock as _, &machine as _, &mut files);
@@ -102,42 +99,12 @@ impl World {
         self.going = Some(going);
     }
 
-    /// Writes what was done to the favorites and to the menu, as whoever has the card does before each work.
-    fn keep_lists(&mut self, device: &mut Device) {
-        for (list, rows) in [(List::Favorites, &mut device.shell.favorites), (List::Menu, &mut device.shell.home.menu)]
-        {
-            while let Some(change) = rows.next().cloned() {
-                let mut files = Files::new(&self.desks[1]);
-                self.tasks.add(async move { edit(&mut files, list, &change).await.expect("room") });
-                self.tasks.settle();
-                rows.is_done();
-            }
-        }
-    }
-
-    /// All that the card has of a list.
-    fn read_list(&mut self, list: List) -> Vec<oxiflipper_ui::Target> {
-        let all = Rc::new(RefCell::new(Vec::new()));
-        let (into, mut files) = (all.clone(), Files::new(&self.desks[1]));
-        self.tasks.add(async move {
-            let add = |_, target| {
-                into.borrow_mut().push(target);
-                ControlFlow::Continue(())
-            };
-            each(&mut files, list, add).await.expect("a card");
-        });
-        self.tasks.settle();
-        all.take()
-    }
-
-    fn text(&self, path: &str) -> String {
-        String::from_utf8(self.card.file(path).expect("it is there")).expect("text")
-    }
-
     /// Goes on for a moment, and begins what is wanted next.
     fn run(&mut self, device: &mut Device) {
-        self.keep_lists(device);
         self.tasks.run_for(&self.clock, 10);
+        if let Some(record) = device.shell.lock_to_keep() {
+            device.shell.lock_is_kept(&record, true);
+        }
         loop {
             let Some(going) = &self.going else {
                 let begin = |_: &Work| {
@@ -180,14 +147,11 @@ impl Port {
         Self { device: Device::new(System::default(), turn, language), world: World::new(), ringer }
     }
 
-    /// With these files on the card, and with the lists of the person read from it.
+    /// With these files on the card.
     fn with(all: &[(&str, &str)]) -> Self {
         let mut port = Self::new();
         all.iter().for_each(|(path, text)| port.world.card.put(path, text.as_bytes()));
         port.world.tasks.settle();
-        let [favorites, menu] = [List::Favorites, List::Menu].map(|list| port.world.read_list(list));
-        port.device.shell.favorites.fill(favorites.into_iter());
-        port.device.shell.home.menu.fill(menu.into_iter());
         port
     }
 
@@ -525,7 +489,7 @@ fn a_passcode_is_given_twice_and_wrong_ones_make_the_person_wait() {
     port.go_to("Remove");
     port.press(&[Key::Ok]);
     let mut wrong = 0;
-    let wait = |port: &Port| port.device.shell.settings.tries.wait(port.device.now);
+    let wait = |port: &Port| port.device.shell.settings.tries.wait();
     while wait(&port) == 0 {
         port.press(&[Key::Down; 4]);
         wrong += 1;
@@ -538,7 +502,7 @@ fn a_passcode_is_given_twice_and_wrong_ones_make_the_person_wait() {
     port.wait(wait(&port) + 100);
     port.press(&PASSCODE);
     assert!(port.device.shell.settings.code.is_none());
-    assert_eq!(port.device.shell.settings.tries, Tries::default());
+    assert_eq!(port.device.shell.settings.tries.wrong(), 0);
 }
 
 #[test]
@@ -718,70 +682,6 @@ fn a_restart_is_told_which_one() {
 
 /// The scenes have the settings that the device comes with. These are the ones that make its rows longest.
 #[test]
-fn a_favorite_is_carried_past_all_the_others_and_comes_back_after_it_was_removed() {
-    let gate = |number: usize| format!("/ext/subghz/Gate {number:02}.sub\n");
-    let text = |numbers: &mut dyn Iterator<Item = usize>| numbers.map(gate).collect::<String>();
-    let mut port = Port::with(&[("favorites.txt", &text(&mut (0..15)))]);
-    port.open("settings.home");
-    port.go_to("Favorites");
-    port.press(&[Key::Ok, Key::Down]);
-    assert_eq!(port.row().0, "Gate 00");
-    port.press(&[Key::Ok, Key::Ok]);
-    assert_eq!(port.device.screen(), "settings.home.move");
-    port.press(&[Key::Down; 20]);
-    port.press(&[Key::Ok]);
-    assert_eq!((port.device.screen().as_str(), port.row().0.as_str()), ("settings.home.favorites", "Gate 00"));
-    assert_eq!(port.world.text("favorites.txt"), text(&mut (1..15).chain([0])));
-
-    // What stands around it is what stands around it in the file.
-    port.press(&[Key::Up]);
-    assert_eq!(port.row().0, "Gate 14");
-    port.press(&[Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!(port.device.screen(), "settings.home.removed");
-    assert_eq!(port.world.text("favorites.txt"), text(&mut (1..14).chain([0])));
-    port.press(&[Key::Ok]);
-    assert_eq!((port.device.screen().as_str(), port.row().0.as_str()), ("settings.home.favorites", "Gate 14"));
-    assert_eq!(port.world.text("favorites.txt"), text(&mut (1..15).chain([0])));
-
-    // Back while it is carried leaves it where it was.
-    port.press(&[Key::Ok, Key::Ok, Key::Up, Key::Up, Key::Back]);
-    assert_eq!(port.row().0, "Gate 14");
-    assert_eq!(port.world.text("favorites.txt"), text(&mut (1..15).chain([0])));
-}
-
-#[test]
-fn what_no_card_can_keep_is_not_changed_and_can_be_tried_again() {
-    let files = "/ext/subghz/Gate.sub\n/ext/nfc/Work.nfc\n";
-    let ready = SdCard::Ready { serial: 1, has_trash: false };
-    let mut port = Port::with(&[("favorites.txt", files)]);
-    port.open("settings.home.favorites");
-    port.press(&[Key::Down, Key::Ok]);
-    port.device.shell.sd_card(SdCard::Missing);
-    port.press(&[Key::Down, Key::Ok]);
-    assert_eq!(port.device.screen(), "settings.home.not-saved");
-    port.press(&[Key::Back, Key::Back]);
-    assert_eq!(port.row().0, "Gate", "what was read stays on the display");
-    port.press(&[Key::Ok, Key::Down, Key::Ok]);
-    port.device.shell.sd_card(ready);
-    port.press(&[Key::Ok]);
-    assert_eq!(port.device.screen(), "settings.home.removed");
-    assert_eq!(port.world.text("favorites.txt"), "/ext/nfc/Work.nfc\n");
-
-    let mut port = Port::with(&[]);
-    port.open("settings.home.arrows");
-    port.device.shell.sd_card(SdCard::Missing);
-    port.press(&[Key::Ok]);
-    port.go_to("Action");
-    port.press(&[Key::Ok]);
-    port.go_to("Turn off");
-    port.press(&[Key::Ok]);
-    assert_eq!(port.device.screen(), "settings.home.not-saved");
-    port.device.shell.sd_card(ready);
-    port.press(&[Key::Ok]);
-    assert_eq!(port.row().1, "Turn off");
-}
-
-#[test]
 fn what_a_card_wants_can_be_read_before_the_yes() {
     let all =
         ["lock.usb", "lock.bluetooth", "lock.at_start", "mods.send", "subghz.wider", "subghz.beyond", "look.theme"];
@@ -807,55 +707,6 @@ fn an_erase_that_was_cut_short_is_asked_for_again() {
     port.wait(1_000);
     port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "settings.wipe");
-}
-
-#[test]
-fn an_arrow_opens_what_was_picked_for_it() {
-    let mut port = Port::with(&[]);
-    port.open("settings.home.arrows");
-    port.go_to("Hold Up");
-    assert_eq!(port.row().1, "Nothing");
-    port.press(&[Key::Ok]);
-    port.go_to("Action");
-    port.press(&[Key::Ok]);
-    port.go_to("Turn off");
-    port.press(&[Key::Ok]);
-    assert_eq!(port.row(), ("Hold Up".to_owned(), "Turn off".to_owned()));
-    // It opens on what is there now, one list further in each time.
-    port.press(&[Key::Ok, Key::Ok]);
-    assert_eq!(port.row().0, "Turn off");
-    port.press(&[Key::Back, Key::Up, Key::Ok]);
-    port.go_to("Settings pages");
-    port.press(&[Key::Ok]);
-    port.go_to("Battery");
-    port.press(&[Key::Ok]);
-    assert_eq!(port.row(), ("Hold Up".to_owned(), "Battery".to_owned()));
-    port.go_to("Reset");
-    port.press(&[Key::Ok, Key::Down, Key::Ok]);
-    port.go_to("Hold Up");
-    assert_eq!(port.row().1, "Nothing");
-}
-
-#[test]
-fn the_menu_goes_back_to_how_it_came_and_the_old_one_stays() {
-    let theirs = "MenuAppList Version 1\nNFC\nApps\n";
-    let mut port = Port::with(&[(".int/.mainmenu_apps.txt", theirs)]);
-    port.open("settings.home.menu");
-    port.press(&[Key::Down]);
-    assert_eq!(port.row().0, "NFC");
-    port.go_to("Reset");
-    port.press(&[Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!(port.device.screen(), "settings.home.menu");
-    assert_eq!(port.world.text(".int/.mainmenu_apps.old.txt"), theirs);
-    assert_eq!(port.device.shell.home.menu.count(), MENU.len());
-    port.press(&[Key::Down]);
-    assert_eq!(port.row().0, "Mods");
-    // One that is there already is not there twice.
-    port.press(&[Key::Up, Key::Ok, Key::Ok]);
-    port.go_to("Files");
-    port.press(&[Key::Ok]);
-    assert_eq!(port.row().0, "Files");
-    assert_eq!(port.device.shell.home.menu.count(), MENU.len());
 }
 
 #[test]

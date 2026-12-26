@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 153] = [
+pub const OPERATIONS: [(&str, &str); 172] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -41,6 +41,7 @@ pub const OPERATIONS: [(&str, &str); 153] = [
     ("trash.list", include_str!("schemas/trash.list.json")),
     ("trash.restore", include_str!("schemas/trash.restore.json")),
     ("trash.empty", include_str!("schemas/trash.empty.json")),
+    ("file.pack", include_str!("schemas/file.pack.json")),
     ("look.themes", include_str!("schemas/look.themes.json")),
     ("look.check", include_str!("schemas/look.check.json")),
     ("look.use", include_str!("schemas/look.use.json")),
@@ -67,6 +68,8 @@ pub const OPERATIONS: [(&str, &str); 153] = [
     ("badusb.check", include_str!("schemas/badusb.check.json")),
     ("badusb.type", include_str!("schemas/badusb.type.json")),
     ("badusb.layouts", include_str!("schemas/badusb.layouts.json")),
+    ("badusb.assign", include_str!("schemas/badusb.assign.json")),
+    ("badusb.shuffle", include_str!("schemas/badusb.shuffle.json")),
     ("computer.connect", include_str!("schemas/computer.connect.json")),
     ("computer.press", include_str!("schemas/computer.press.json")),
     ("computer.type", include_str!("schemas/computer.type.json")),
@@ -74,6 +77,8 @@ pub const OPERATIONS: [(&str, &str); 153] = [
     ("computer.click", include_str!("schemas/computer.click.json")),
     ("computer.keep_awake", include_str!("schemas/computer.keep_awake.json")),
     ("meeting.press", include_str!("schemas/meeting.press.json")),
+    ("computer.read", include_str!("schemas/computer.read.json")),
+    ("computer.leave", include_str!("schemas/computer.leave.json")),
     ("pins.look", include_str!("schemas/pins.look.json")),
     ("pins.set", include_str!("schemas/pins.set.json")),
     ("pins.power", include_str!("schemas/pins.power.json")),
@@ -85,6 +90,8 @@ pub const OPERATIONS: [(&str, &str); 153] = [
     ("sfp.read", include_str!("schemas/sfp.read.json")),
     ("door.read", include_str!("schemas/door.read.json")),
     ("modules.look", include_str!("schemas/modules.look.json")),
+    ("serial.write", include_str!("schemas/serial.write.json")),
+    ("serial.read", include_str!("schemas/serial.read.json")),
     ("settings.list", include_str!("schemas/settings.list.json")),
     ("settings.get", include_str!("schemas/settings.get.json")),
     ("settings.set", include_str!("schemas/settings.set.json")),
@@ -108,6 +115,11 @@ pub const OPERATIONS: [(&str, &str); 153] = [
     ("tag.copy", include_str!("schemas/tag.copy.json")),
     ("ibutton.kinds", include_str!("schemas/ibutton.kinds.json")),
     ("ibutton.search", include_str!("schemas/ibutton.search.json")),
+    ("rfid.kinds", include_str!("schemas/rfid.kinds.json")),
+    ("rfid.unlock", include_str!("schemas/rfid.unlock.json")),
+    ("rfid.record", include_str!("schemas/rfid.record.json")),
+    ("rfid.send", include_str!("schemas/rfid.send.json")),
+    ("rfid.analyze", include_str!("schemas/rfid.analyze.json")),
     ("subghz.listen", include_str!("schemas/subghz.listen.json")),
     ("subghz.facts", include_str!("schemas/subghz.facts.json")),
     ("subghz.save", include_str!("schemas/subghz.save.json")),
@@ -160,6 +172,13 @@ pub const OPERATIONS: [(&str, &str); 153] = [
     ("crash.list", include_str!("schemas/crash.list.json")),
     ("crash.read", include_str!("schemas/crash.read.json")),
     ("crash.delete", include_str!("schemas/crash.delete.json")),
+    ("infrared.facts", include_str!("schemas/infrared.facts.json")),
+    ("infrared.send", include_str!("schemas/infrared.send.json")),
+    ("infrared.try", include_str!("schemas/infrared.try.json")),
+    ("infrared.listen", include_str!("schemas/infrared.listen.json")),
+    ("infrared.save", include_str!("schemas/infrared.save.json")),
+    ("infrared.edit", include_str!("schemas/infrared.edit.json")),
+    ("infrared.libraries", include_str!("schemas/infrared.libraries.json")),
     ("info", include_str!("schemas/info.json")),
     ("files.list", include_str!("schemas/files.list.json")),
     ("files.read", include_str!("schemas/files.read.json")),
@@ -176,7 +195,7 @@ pub const OPERATIONS: [(&str, &str); 153] = [
 pub const TOOLS: [(&str, &str); 22] = [
     (
         "status",
-        "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, which job runs, and whether the person stopped you. Works before pairing. Call it first, and again when something was refused.",
+        "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, and which job runs. Works before pairing. Call it first. That the person pressed Back to stop you is not here: what was refused or stopped says it.",
     ),
     (
         "look",
@@ -259,7 +278,7 @@ pub const TOOLS: [(&str, &str); 22] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 25] = [
+pub const PROBLEMS: [(&str, &str); 27] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -277,13 +296,21 @@ pub const PROBLEMS: [(&str, &str); 25] = [
     ("STOPPED", "A program asked the job to stop."),
     (
         "STOPPED_BY_PERSON",
-        "The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.",
+        "The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses.",
     ),
     ("TOO_LONG", "It took longer than it may."),
-    ("LINK_LOST", "The connection ended while it was sending."),
+    ("LINK_LOST", "The connection of its program ended while it was sending."),
     ("REGION", "It is not allowed where the device is."),
     ("FAILED", "It did not work."),
     ("EXISTS", "There is something with that name already."),
+    (
+        "OTHER_STOPPED",
+        "The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped.",
+    ),
+    (
+        "OTHER_NOT_PAIRED",
+        "This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.",
+    ),
     (
         "TOO_MANY_OPEN",
         "Too many screens are open on the device, one over the other. Go back first, and then ask again.",

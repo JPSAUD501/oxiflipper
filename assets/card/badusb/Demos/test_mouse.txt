@@ -1,0 +1,31 @@
+REM Tries the mouse. Put the pointer over an empty drawing, and then press OK on the Flipper.
+WAIT_FOR_BUTTON_PRESS
+DEFAULT_DELAY 100
+
+REM Each button once. The menu of the right one goes away with Escape.
+LEFTCLICK
+MIDDLECLICK
+RIGHTCLICK
+ESC
+
+REM A square with the button held
+HOLD LEFTCLICK
+MOUSEMOVE 20 0
+REPEAT 9
+MOUSEMOVE 0 20
+REPEAT 9
+MOUSEMOVE -20 0
+REPEAT 9
+MOUSEMOVE 0 -20
+REPEAT 9
+RELEASE LEFTCLICK
+
+REM The wheel, down and up again
+MOUSESCROLL -10
+DELAY 500
+MOUSESCROLL 10
+
+REM A key that is held
+HOLD m
+DELAY 1000
+RELEASE m

@@ -2,7 +2,6 @@
   "name": "dolphin.read",
   "description": "Says how the dolphin is, which grows with what the person does.",
   "effect": "READS",
-  "isPlanned": true,
   "tool": "home_read",
   "inputSchema": {
     "type": "object",

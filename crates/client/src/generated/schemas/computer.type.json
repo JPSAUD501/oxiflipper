@@ -17,6 +17,11 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "Between two letters. 0 is as fast as most programs take it."
+      },
+      "layout": {
+        "type": "string",
+        "maxLength": 48,
+        "description": "The keyboard of the computer, such as \"pt-BR\": see \"badusb.layouts\". Without one it is the one in the settings."
       }
     },
     "required": [

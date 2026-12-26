@@ -36,6 +36,7 @@ mod table;
 
 pub use blocks::{BLOCK, Block, Blocks, Fault};
 pub use file::File;
+pub use format::Format;
 pub use names::{LONGEST_NAME, Name};
 pub use save::Save;
 pub use shape::System;
