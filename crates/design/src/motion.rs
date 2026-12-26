@@ -6,10 +6,7 @@
 use crate::{
     Drawing,
     canvas::{Area, Canvas},
-    dolphin::{
-        leap::Leap,
-        water::Sea,
-    },
+    dolphin::{leap::Leap, water::Sea},
     drawing,
     frame::Ink,
 };

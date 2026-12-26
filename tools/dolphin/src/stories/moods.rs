@@ -11,7 +11,7 @@ use crate::{
     things::{cloud, sun},
 };
 
-use super::{DARK, Part, Story, at, below, beak, bump, call, forehead, greeting};
+use super::{DARK, Part, Story, at, beak, below, bump, call, forehead, greeting};
 
 pub const ALL: [Story; 3] = [
     Story {
@@ -258,7 +258,17 @@ fn turns_away(on: &mut Picture, time: f32) {
     let nod = curve(&[(0.1, 0.0), (0.5, -8.0), (1.5, -8.0), (1.8, 6.0), (2.6, 0.0), (4.4, 0.0)], time);
     // Seen from the front it is still as wide as it is thick.
     let width = cos.abs().max(0.3);
-    water.show(on, Dolphin { eye, nod: HOME.nod + nod, width, faces_left: cos < 0.0, at: (HOME.at.0 - 7.0 * turn, HOME.at.1), ..HOME });
+    water.show(
+        on,
+        Dolphin {
+            eye,
+            nod: HOME.nod + nod,
+            width,
+            faces_left: cos < 0.0,
+            at: (HOME.at.0 - 7.0 * turn, HOME.at.1),
+            ..HOME
+        },
+    );
     // That was a snort.
     for (one, up) in [5.0, 0.0, 9.0].into_iter().enumerate() {
         let age = time - 1.75 - 0.12 * one as f32;

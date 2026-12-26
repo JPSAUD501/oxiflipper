@@ -97,7 +97,8 @@ pub fn save(folder: &Path, names: &[&str]) -> io::Result<()> {
             save_one(&draw(scene, turn), turn, folder, &format!("{}.{held}", scene.name))?;
         }
     }
-    for (name, long, act) in ACTS.iter().chain([&UPDATE]).filter(|(name, ..)| names.is_empty() || names.contains(name)) {
+    for (name, long, act) in ACTS.iter().chain([&UPDATE]).filter(|(name, ..)| names.is_empty() || names.contains(name))
+    {
         for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
             let ages = (0..long / APART).map(|picture| picture * APART);
             let pictures: Vec<Frame> = ages

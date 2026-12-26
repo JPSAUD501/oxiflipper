@@ -334,7 +334,7 @@ impl Portrait {
         let moment = canvas.moment();
         let part = &mut canvas.part(photo.inset(1, 1));
         let row = part.height() - 4;
-        let size = 28.0 + f32::from(level) * 0.6;
+        let size = 44.0 + f32::from(level) * 0.6;
         let held = moment.ok_held_for.map_or(0, |time| time % Self::BREATH);
         let comes = if moment.motion == Motion::Less { 1.0 } else { eased(moment.age + 200, 0, 520) };
         let sea = Sea::new(row, held, &[]);

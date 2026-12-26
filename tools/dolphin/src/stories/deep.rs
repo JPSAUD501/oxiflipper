@@ -15,7 +15,7 @@ use crate::{
     things::{Eyes, SCREEN, Shows, arms, card, chest, clam, hook, jellyfish, octopus, plug, television, worm},
 };
 
-use super::{DARK, HAPPY, Part, Story, at, below, beak, bump, drops, greeting};
+use super::{DARK, HAPPY, Part, Story, at, beak, below, bump, drops, greeting};
 
 pub const ALL: [Story; 8] = [
     Story {

@@ -7,9 +7,7 @@ use crate::{
     motion::{curve, eased, part, path, poses, thrown},
     picture::{Ink, Picture, Point},
     props::{GULL, NOTE, NOTES, PENGUIN, put, put_mirrored},
-    stage::{
-        HOME, Light, SEA, Water, bubble, comes_up, dives, drips, leaps, rises, splash, waves,
-    },
+    stage::{HOME, Light, SEA, Water, bubble, comes_up, dives, drips, leaps, rises, splash, waves},
     things::{
         Bottle, Eyes, ball, boat, bottle, buoy, floe, fluke, flying_gull, heart, letter, periscope, spout, sun, whale,
     },
@@ -697,7 +695,8 @@ fn sings(on: &mut Picture, time: f32) {
         _ => Eye::Open,
     };
     let mouth = if is_singing { 10.0 + 9.0 * beat } else { 0.0 };
-    water.show(on,
+    water.show(
+        on,
         Dolphin {
             eye,
             nod: HOME.nod + 5.0 * beat * force + curve(&[(6.3, 0.0), (6.5, -6.0), (8.6, -4.0), (9.2, 0.0)], time),
@@ -739,7 +738,8 @@ fn dances(on: &mut Picture, time: f32) {
     let force = eased(0.1, 0.5, time) * (1.0 - eased(3.8, 4.4, time));
     let turn = time * std::f32::consts::TAU / 0.6;
     let (sin, cos) = turn.sin_cos();
-    water.show(on,
+    water.show(
+        on,
         Dolphin {
             at: (HOME.at.0 + 2.0 * sin * force, HOME.at.1 - 4.0 * cos.abs() * force),
             heading: HOME.heading + 9.0 * sin * force,

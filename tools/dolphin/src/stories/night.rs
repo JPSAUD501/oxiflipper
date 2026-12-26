@@ -544,7 +544,8 @@ fn fireworks(on: &mut Picture, time: f32) {
             }
         }
         let fin = if (14.0..15.2).contains(&time) { greeting(time) } else { HOME.fin };
-        water.show(on, Dolphin { eye, nod: HOME.nod + nod, fin, at: (HOME.at.0 - back, HOME.at.1 + back / 2.0), ..LIT });
+        water
+            .show(on, Dolphin { eye, nod: HOME.nod + nod, fin, at: (HOME.at.0 - back, HOME.at.1 + back / 2.0), ..LIT });
         water.draw(on, light);
         if light == Light::Night {
             // The sea sees it as well.
