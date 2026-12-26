@@ -42,7 +42,6 @@ pub struct World {
     pub now: Rc<Cell<u64>>,
     pub is_debug: Rc<Cell<bool>>,
     still: Option<Still>,
-    still: Option<Still>,
     /// Something of it goes out, through the air or the contacts.
     pub sends: Rc<Cell<bool>>,
     /// What the person says when they are asked about a key.
@@ -68,7 +67,6 @@ impl World {
             files: files.clone(),
             now: Rc::new(Cell::new(100)),
             is_debug: device.is_debug.clone(),
-            still: device.still,
             still: device.still,
             sends: Rc::default(),
             answer: Rc::default(),
