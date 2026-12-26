@@ -5,11 +5,26 @@ use oxiflipper_files::{Error, Fault as Wrong, Line, Part, Reader, Writer};
 
 use crate::{Both, Language};
 
-/// The files of an app. A name is from the folder of the app: `Home.txt`, or `old/Home.txt`. There is no way out of
-/// that folder, except for the file that the person chose elsewhere and the app was opened with.
+/// The files of an app. A name is from the folder of the app: `Home.txt`, or `old/Home.txt`. One that starts with `/ext`
+/// is from the top of the card: `/ext/subghz/Gate.sub`. Outside of its own folder an app may read the file that the
+/// person chose last, in [`Ask::Browse`](crate::Ask::Browse) or to open the app with. Everything else there takes a
+/// right: [`Right::AllFiles`](crate::Right::AllFiles) to list and to read, and [`Right::Write`](crate::Right::Write) to
+/// change a file or to make one.
 ///
 /// Each call is over when it returns, however long the card takes, so an app has nothing to wait for. While one runs
 /// the device still answers Back.
+///
+/// The card may go away at any time, and the power too. What a call says that it did is on the card. After one that
+/// could not say so:
+///
+/// - [`save`](Files::save), [`rename`](Files::rename), [`replace`](Files::replace) and [`delete`](Files::delete) are
+///   done or were never made. No file is lost, and none is there halfway.
+/// - [`add`](Files::add) with up to 512 bytes is there whole or not at all. Of more than that the beginning may be.
+///   A file that it was to make may be there with nothing in it.
+/// - [`write`](Files::write) changes a file in its place, so what was there before is gone. The file may have the
+///   first of the new bytes and the last of the old ones, and changes from one to the other at a multiple of 512. One
+///   that makes no sense like that is saved, or made anew with `add` under another name and then given its own with
+///   `replace`.
 pub trait Files {
     /// Gives what is in a folder, in any order, until `each` says that it is enough. The one of the app is "", and it
     /// is empty when it is not there.
@@ -21,6 +36,18 @@ pub trait Files {
     /// Writes the text that `fill` gives, piece by piece, until it gives none. When it cannot be saved whole, the file
     /// from before is still there. It makes the folder.
     fn save(&mut self, name: &str, over: Over, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Trouble>;
+
+    fn size(&mut self, name: &str) -> Result<u32, Trouble>;
+
+    /// Writes over what a file has from this place on, and says how much of `bytes` that was. The file gets no longer by
+    /// it, so at its end that is not all of them.
+    fn write(&mut self, name: &str, at: u32, bytes: &[u8]) -> Result<usize, Trouble>;
+
+    /// Puts this at the end of a file, and makes the file and its folder when they are not there.
+    fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Trouble>;
+
+    /// Gives a file the name of another one, and takes its place. When there is no other one it is `rename`.
+    fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble>;
 
     /// Refuses a name that another file has. One that only changes from "home" to "Home" is not another.
     fn rename(&mut self, name: &str, to: &str) -> Result<(), Trouble>;
@@ -57,6 +84,8 @@ pub enum Trouble {
     Protected,
     /// The card cannot have this name, or it leads out of the folder.
     BadName,
+    /// The person did not give the app the right to it.
+    NotAllowed,
     /// The card, or what it says of its files, is damaged.
     Damaged,
 }
@@ -93,8 +122,8 @@ impl Trouble {
                 portuguese: message(Icon::SdCard, "Sem cartão SD", "Coloque um e tente de novo"),
             },
             Self::Full => Both {
-                english: message(Icon::SdCard, "The SD card is full", "Nothing was saved"),
-                portuguese: message(Icon::SdCard, "O cartão SD está cheio", "Nada foi salvo"),
+                english: message(Icon::SdCard, "The SD card is full", "Make room and try again"),
+                portuguese: message(Icon::SdCard, "O cartão SD está cheio", "Libere espaço e tente de novo"),
             },
             Self::Taken => Both {
                 english: message(Icon::Warning, "Name in use", "Nothing was saved"),
@@ -111,6 +140,10 @@ impl Trouble {
             Self::BadName => Both {
                 english: message(Icon::Warning, "This name does not work", "Choose another one"),
                 portuguese: message(Icon::Warning, "Este nome não serve", "Escolha outro"),
+            },
+            Self::NotAllowed => Both {
+                english: message(Icon::Lock, "Not allowed", "You can allow it in Mods"),
+                portuguese: message(Icon::Lock, "Não permitido", "Você pode permitir em Mods"),
             },
             Self::Damaged => Both {
                 english: message(Icon::SdCard, "SD card error", "It did not do what was asked"),

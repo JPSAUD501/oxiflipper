@@ -22,7 +22,7 @@ pub(crate) enum Sheet {
     Frequencies {
         /// None until they were read.
         lists: Option<Lists>,
-        dial: Option<Dial>,
+        dial: Option<Dial<'static>>,
     },
     /// None when nobody told the device where it is.
     Region {
@@ -161,21 +161,21 @@ impl Sheet {
         }
     }
 
-    pub const fn dial(&self) -> Option<&Dial> {
+    pub const fn dial(&self) -> Option<&Dial<'static>> {
         match self {
             Self::Frequencies { dial, .. } => dial.as_ref(),
             _ => None,
         }
     }
 
-    pub const fn dial_mut(&mut self) -> Option<&mut Dial> {
+    pub const fn dial_mut(&mut self) -> Option<&mut Dial<'static>> {
         match self {
             Self::Frequencies { dial, .. } => dial.as_mut(),
             _ => None,
         }
     }
 
-    pub fn set_dial(&mut self, new: Dial) {
+    pub fn set_dial(&mut self, new: Dial<'static>) {
         match self {
             Self::Frequencies { dial, .. } => *dial = Some(new),
             _ => *self = Self::Frequencies { lists: None, dial: Some(new) },

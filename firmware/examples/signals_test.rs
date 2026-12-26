@@ -43,30 +43,62 @@ use panic_probe as _;
 
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/bluetooth.rs"]
+mod bluetooth;
 #[path = "../src/board.rs"]
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/calendar.rs"]
+mod calendar;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/feedback.rs"]
+mod feedback;
+#[path = "../src/flash.rs"]
+mod flash;
 #[path = "../src/header/mod.rs"]
 mod header;
+#[path = "../src/held.rs"]
+mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
 mod keys;
+#[path = "../src/light.rs"]
+mod light;
+#[path = "../src/log.rs"]
+mod log;
+#[path = "../src/random.rs"]
+mod random;
+#[path = "../src/restart.rs"]
+mod restart;
+#[path = "../src/second_core.rs"]
+mod second_core;
+#[path = "../src/secrets.rs"]
+mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
 mod shared;
 #[path = "../src/signals/mod.rs"]
 mod signals;
+#[path = "../src/sleep.rs"]
+mod sleep;
+#[path = "../src/speaker.rs"]
+mod speaker;
+#[path = "../src/strip.rs"]
+mod strip;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/usb.rs"]
+mod usb;
+#[path = "../src/watch.rs"]
+mod watch;
 
 use bench::Bench;
 use board::Board;
@@ -114,7 +146,7 @@ impl Deref for InTheArena {
         unsafe extern "C" {
             static _arena_start: Report;
         }
-        // SAFETY: the arena has 140 KB at an address that suits any number, nothing else is in it, and whatever it starts
+        // SAFETY: the arena has 112 KB at an address that suits any number, nothing else is in it, and whatever it starts
         // with is a value of these.
         unsafe { &_arena_start }
     }
@@ -164,7 +196,7 @@ async fn draw(wires: display::Wires, panel: Panel, bus: &'static Turns<DisplayAn
     const A_PICTURE: u32 = 64 * 3000;
     let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
     loop {
-        defmt::unwrap!(display.show(&Frame::new()).await);
+        defmt::unwrap!(display.show(bus.take().await, &Frame::new()));
         asm::delay(A_PICTURE);
         REPORT.pictures.fetch_add(1, Relaxed);
         REPORT.millis.store(Instant::now().as_millis() as u32, Relaxed);

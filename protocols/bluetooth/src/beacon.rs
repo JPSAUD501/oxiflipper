@@ -58,6 +58,12 @@ impl Power {
         -495, -400, -315, -245, -180, -130, -85, -50, -15, 0, 100, 200, 300, 400, 500, 600,
     ];
 
+    /// The step with this number, from 0 to 31. Only so can each of them be asked for, because some are closer to each
+    /// other than one dBm.
+    pub const fn of_step(step: u8) -> Option<Self> {
+        if (step as usize) < Self::STEPS.len() { Some(Self(step)) } else { None }
+    }
+
     /// The strongest that is not over this many dBm, or the weakest that there is.
     pub fn up_to_dbm(dbm: i8) -> Self {
         let step = Self::STEPS.partition_point(|step| *step <= i16::from(dbm) * 100);
