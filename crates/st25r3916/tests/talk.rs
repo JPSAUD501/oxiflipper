@@ -6,6 +6,7 @@
 
 mod model;
 
+use std::mem::ManuallyDrop;
 use std::pin::{Pin, pin};
 
 use model::{Answers, Door, Echo, Script, Shared, beside, chip, frame, meet, pass, run, started, step, text, world};
@@ -443,4 +444,23 @@ fn drop_card_after(steps: usize, guise: &Guise, technology: Technology, question
     run(&world, pin!(reader_radio.reading().talk(&mut again)), others).expect("it goes on");
     assert_ne!(again.heard.last().map(String::as_str), Some("silence"), "after {steps} steps");
     !is_done
+}
+
+/// The processor can start again in the middle of a job, and the chip goes on with it: nobody was there to drop anything.
+#[test]
+fn a_chip_that_nobody_stopped_is_put_to_rest() {
+    let mut works = 0;
+    for steps in 0..60 {
+        let world = world();
+        let door = chip(&world);
+        world.borrow_mut().cards.push((Technology::A, Box::new(turning(FOUR))));
+        let mut radio = started(&door);
+        let mut reader = a::Reader::new(Asker::new(20));
+        let mut reading = ManuallyDrop::new(radio.reading());
+        is_done_after(steps, &world, reading.talk(&mut reader));
+        works += u32::from(!door.is_at_rest());
+        assert_eq!(oxiflipper_st25r3916::rest(door.clone()), Ok(()), "after {steps} steps");
+        assert!(door.is_at_rest(), "after {steps} steps");
+    }
+    assert!(works > 10, "{works}");
 }

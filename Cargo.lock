@@ -2319,6 +2319,7 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "heapless",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
