@@ -82,6 +82,11 @@ pub enum Request<'a> {
         most: u16,
     },
     Tell(Deed),
+    /// Makes a file of this size, whatever is in it.
+    Make {
+        name: &'a str,
+        size: u32,
+    },
 }
 
 /// How the answer to each of them starts.
@@ -109,6 +114,7 @@ crosses_as!(Request<'a> {
     18 => Backlight(percent),
     19 => RandomBytes { most },
     20 => Tell(deed),
+    21 => Make { name, size },
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

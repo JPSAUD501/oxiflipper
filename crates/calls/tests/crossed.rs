@@ -95,6 +95,7 @@ impl Firmware for Outside<'_> {
                 put_found(to, self.files.write(name, at, bytes).map(|count| count as u16));
             }
             Request::Add { name, bytes } => put_reply(to, self.files.add(name, bytes)),
+            Request::Make { name, size } => put_reply(to, self.files.make(name, size)),
             Request::Replace { name, to: new } => put_reply(to, self.files.replace(name, new)),
             Request::Play(tune) => put_found(to, Ok(self.sound.play(&notes(tune)) as u8)),
             Request::PlayNext(tune) => put_found(to, Ok(self.sound.add(&notes(tune)) as u8)),
@@ -146,6 +147,8 @@ impl<A: App> Crossed<A> {
         let called = Called {
             now: with.now,
             language: with.language,
+            units: with.units,
+            name: with.name,
             turn: with.turn,
             clock: with.clock,
             battery: with.battery,
