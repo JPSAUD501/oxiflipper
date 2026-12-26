@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use core::num::NonZeroU8;
+use oxiflipper_ui::Stays;
 
 use oxiflipper_design::Line;
 use oxiflipper_subghz::Protocol;
@@ -9,11 +9,15 @@ use oxiflipper_ui::Language;
 
 use crate::{Heard, words};
 
-/// Which of the two lists: what was heard, or what was found in a recording.
+/// Which of the lists.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub(crate) enum Of {
+pub enum Of {
+    /// What was heard.
     Air,
+    /// What was found in a recording.
     Recording,
+    /// What the repeater sent again.
+    Repeated,
 }
 
 /// One row, which is one remote however often it was pressed.
@@ -33,7 +37,7 @@ pub(crate) struct Row {
     of: Of,
 }
 
-/// What a listening and a look into a recording found, in the order in which it came.
+/// What a listening, a look into a recording and the repeater found, in the order in which it came.
 #[derive(Stays)]
 pub(crate) struct Rows {
     rows: [Option<Row>; Rows::MOST],
@@ -101,7 +105,7 @@ impl Rows {
         // From -90 dBm, where the noise ends, to -50 dBm, beside the antenna (Assumed).
         let strength = ((heard.strength.0 + 1_000) / 100).clamp(0, 4) as u8;
         if let Some(row) = self.change(heard.at).filter(|_| heard.is_again) {
-            row.times = row.times.saturating_add(1);
+            row.times = heard.times;
             (row.strength, row.tail, row.is_removed) = (strength, heard.tail, false);
             return false;
         }
@@ -111,10 +115,10 @@ impl Rows {
             at: heard.at,
             protocol: heard.protocol,
             tail: heard.tail,
-            times: 1,
+            times: heard.times,
             strength,
             label,
-            is_saved: false,
+            is_saved: heard.is_saved,
             is_removed: false,
             of,
         };
@@ -130,6 +134,17 @@ impl Rows {
         if let Some(place) = self.rows.iter().position(|row| row.is_some_and(|row| row.at == at)) {
             self.rows[place] = None;
             self.rows[place..].rotate_left(1);
+        }
+    }
+
+    /// The other one was the same remote. What the person called it stays.
+    pub fn join(&mut self, into: u8, gone: u8, times: u8) {
+        let name = self.with(gone).filter(|gone| gone.is_saved).map(|gone| gone.label);
+        if let Some(row) = self.change(into) {
+            row.times = times;
+            if let Some(label) = name {
+                (row.is_saved, row.label) = (true, label);
+            }
         }
     }
 

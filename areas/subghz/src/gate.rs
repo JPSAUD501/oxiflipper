@@ -4,13 +4,14 @@
 
 use oxiflipper_design::{Action, Axis, Content, Icon, Key, Line, Message, Name, Pad, Picture, Progress, Side, View};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_subghz as subghz;
+use oxiflipper_subghz::{self as subghz, Protocol};
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{About, CounterStep, Kind, Module, Options, Problem, Screen, Sent, Subghz, Why, words};
 
 const WHILE_HELD: Both = Both("It sends while you hold it", "Envia enquanto segura");
 const LET_GO: Both = Both("Let go of OK to stop", "Solte OK para parar");
+const HOLD_TO_REPEAT: Both = Both("Hold to repeat", "Segure e repete");
 const ONCE: Both = Both("It sends it all once", "Envia tudo uma vez");
 const FROM_OUTSIDE: Both = Both("From the outside radio", "Pelo rádio externo");
 const MOVES: Both = Both("The counter moves", "O contador anda");
@@ -64,7 +65,7 @@ impl Subghz {
 
     pub(crate) fn was_sent(&mut self, failure: Option<ProblemCode>) -> Step {
         let Some(code) = failure else {
-            if let Sent::Now(_) = self.way.top().sent {
+            if self.way.top().sent.is_going() {
                 self.way.top_mut().sent = Sent::Done;
                 self.is_old = true;
             }
@@ -93,19 +94,20 @@ impl Subghz {
         }
     }
 
-    fn show_invite(&self, name: Name<'_>, sent: Sent, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let is_recording = self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
+    pub(crate) fn show_invite(&self, name: Name<'_>, sent: Sent, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let is_recording = self.is_sending_recording()
+            || self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
         let icon = if is_recording { Icon::Sound } else { Icon::Gate };
-        let is_sending = matches!(sent, Sent::Now(_));
+        let is_sending = sent.is_going();
         let moves = self.how_it_moves(sight.options.counter_step, sight);
         let (picture, heading, body) = match sent {
-            Sent::Now(_) if is_recording => (Picture::Emitting(icon), words::SENDING, ""),
-            Sent::Now(_) => (Picture::Emitting(icon), words::SENDING, sight.say(LET_GO)),
+            _ if is_sending && is_recording => (Picture::Emitting(icon), words::SENDING, sight.say(HOLD_TO_REPEAT)),
+            Sent::Now(_) | Sent::ToItsEnd => (Picture::Emitting(icon), words::SENDING, sight.say(LET_GO)),
             Sent::Done => (Picture::Icon(Icon::Check), words::SENT, ""),
             Sent::Nothing => {
                 let body = match &moves {
                     Some(moves) => moves.as_str(),
-                    None if sight.options.module == Module::Outside => sight.say(FROM_OUTSIDE),
+                    None if self.radio.module == Module::Outside => sight.say(FROM_OUTSIDE),
                     None if is_recording => sight.say(ONCE),
                     None => sight.say(WHILE_HELD),
                 };
@@ -114,8 +116,7 @@ impl Subghz {
         };
         let progress = (is_sending && is_recording).then_some(Progress::Known(self.samples.percent));
         let message = Message { picture, heading: sight.say(heading), body, progress };
-        let send = sight.say(common::SEND);
-        let action = if is_recording { Action::press(send) } else { Action::at_once(send) }.sends();
+        let action = Action::at_once(sight.say(common::SEND)).sends();
         let more = if self.has_buttons() { words::MORE } else { common::DETAILS };
         let view = View {
             action: Some(action),
@@ -154,18 +155,31 @@ impl Subghz {
     fn button_words(&self, button: u8, sight: &Sight<'_, Options>) -> Line {
         const UP: Both = Both("Up", "Subir");
         const DOWN: Both = Both("Down", "Descer");
-        const TEACH: Both = Both("Teach", "Cadastrar");
-        let protocol = match self.facts().map(|opened| &opened.kind) {
-            Some(Kind::Code { code, .. }) => Some(code.protocol()),
+        const ARM: Both = Both("Arm", "Armar");
+        const DISARM: Both = Both("Disarm", "Desarmar");
+        const RING: Both = Both("Ring", "Tocar");
+        const ALARM: Both = Both("Alarm", "Alarme");
+        let code = match self.facts().map(|opened| &opened.kind) {
+            Some(Kind::Code { code, .. }) => Some(code),
             _ => None,
         };
-        let known = match (protocol, button) {
-            (Some(subghz::Protocol::SomfyTelis), 1) => Some(common::STOP),
-            (Some(subghz::Protocol::SomfyTelis), 2) => Some(UP),
-            (Some(subghz::Protocol::SomfyTelis), 4) => Some(DOWN),
-            (Some(subghz::Protocol::SomfyTelis), 8) => Some(TEACH),
+        let maker = code.and_then(|code| code.maker().name);
+        let maker = maker.as_ref().map_or("", |name| name.as_str());
+        let known = code.and_then(|code| match (code.protocol(), button) {
+            (Protocol::SomfyTelis, 0x1) | (Protocol::Princeton, 0xF3) => Some(common::STOP),
+            (Protocol::SomfyTelis, 0x2) | (Protocol::Princeton, 0x30) => Some(UP),
+            (Protocol::SomfyTelis, 0x4) | (Protocol::Princeton, 0xFC) => Some(DOWN),
+            (Protocol::SomfyTelis, 0x8) | (Protocol::FaacSlh, 0x10) => Some(words::TEACH),
+            (Protocol::KeeLoq, 0xF) if matches!(maker, "Aprimatic" | "BFT" | "Dea_Mio") => Some(words::TEACH),
+            (Protocol::GangQi, 0xD) | (Protocol::Hollarm, 0x2) => Some(ARM),
+            (Protocol::GangQi, 0xE) | (Protocol::Hollarm, 0x1) => Some(DISARM),
+            (Protocol::GangQi, 0x7) | (Protocol::Hollarm, 0x8) => Some(RING),
+            (Protocol::GangQi, 0xB) | (Protocol::Hollarm, 0x4) => Some(ALARM),
+            (Protocol::Hay21, 0x5A) => Some(Both("On/Off", "Ligar")),
+            (Protocol::Hay21, 0xC3) => Some(Both("Mode", "Modo")),
+            (Protocol::Hay21, 0x88) => Some(Both("Hold", "Manter")),
             _ => None,
-        };
+        });
         match known {
             Some(words) => Line::of(sight.say(words)),
             None => Line::from_format(format_args!("{} {button:X}", sight.say(BUTTON))),

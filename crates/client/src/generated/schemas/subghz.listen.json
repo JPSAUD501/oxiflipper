@@ -16,8 +16,8 @@
       },
       "modulation": {
         "type": "string",
-        "maxLength": 16,
-        "description": "Such as \"AM650\" or \"FM476\". Empty for the one that the person has set."
+        "maxLength": 31,
+        "description": "Such as \"AM650\" or \"FM476\", or the name of one that the person has in \"/ext/subghz/assets/setting_user\", which is NOT_FOUND when it is not there. Empty for the one that the person has set."
       }
     },
     "additionalProperties": false
@@ -99,6 +99,48 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 4294967295
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the north, unless `is_south`."
+              },
+              "is_south": {
+                "type": "boolean"
+              },
+              "longitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the east, unless `is_west`."
+              },
+              "is_west": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "latitude",
+              "is_south",
+              "longitude",
+              "is_west"
+            ],
+            "description": "Where it was heard, when a GPS said so."
+          },
+          "mode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How the counter moves with each press. 0 for the usual way, and \"subghz.edit\" says what the others are."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What some receivers know all of their remotes by. A remote says it while it teaches, and else only its file has it."
           }
         },
         "required": [
@@ -115,7 +157,8 @@
           "has_counter",
           "counter",
           "milliseconds",
-          "pulses"
+          "pulses",
+          "mode"
         ]
       }
     }

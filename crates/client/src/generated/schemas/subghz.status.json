@@ -1,0 +1,127 @@
+{
+  "name": "subghz.status",
+  "description": "Says how the radio outside, the GPS and the region are. With a GPS that is on it takes a few seconds, because it looks for a place.",
+  "effect": "READS",
+  "longestMs": 30000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "module": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "Which radio the person chose: \"automatic\", \"inside\" or \"outside\"."
+      },
+      "has_module": {
+        "type": "boolean",
+        "description": "A radio outside answers."
+      },
+      "gps": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "\"off\", \"automatic\", or how fast it speaks."
+      },
+      "gps_answers": {
+        "type": "boolean",
+        "description": "The GPS says something that makes sense."
+      },
+      "satellites": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "place": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "To the north, unless `is_south`."
+          },
+          "is_south": {
+            "type": "boolean"
+          },
+          "longitude": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "To the east, unless `is_west`."
+          },
+          "is_west": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "latitude",
+          "is_south",
+          "longitude",
+          "is_west"
+        ],
+        "description": "Nothing while it does not know."
+      },
+      "has_time": {
+        "type": "boolean",
+        "description": "In UTC, such as 133005 for 13:30:05."
+      },
+      "time": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "country": {
+        "type": "string",
+        "maxLength": 2,
+        "description": "Such as \"BR\". Empty when nobody told the Flipper where it is, and then it only sends when the person allowed that. \"subghz.region\" says where it may send, and for how long."
+      },
+      "limits": {
+        "type": "string",
+        "maxLength": 8,
+        "description": "How far the person let it send: \"region\", \"beyond\" for the three usual bands, or \"wider\". No program changes that."
+      },
+      "uses_module": {
+        "type": "boolean",
+        "description": "The radio outside is the one that would be used now."
+      },
+      "gps_speed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How fast the GPS speaks, once it was understood."
+      },
+      "has_maker_keys": {
+        "type": "boolean",
+        "description": "The card has keys of makers, which KeeLoq and FAAC SLH need."
+      },
+      "has_nice_table": {
+        "type": "boolean",
+        "description": "The card has the table without which there is no Nice FloR-S, and the one of Alutech AT-4N."
+      },
+      "has_alutech_table": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "module",
+      "has_module",
+      "gps",
+      "gps_answers",
+      "satellites",
+      "has_time",
+      "time",
+      "country",
+      "limits",
+      "uses_module",
+      "gps_speed",
+      "has_maker_keys",
+      "has_nice_table",
+      "has_alutech_table"
+    ]
+  }
+}

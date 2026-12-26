@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use crate::{Code, Learning, MakerKey, Name, protocols};
+use oxiflipper_stays::Stays;
 
 /// What a protocol needs from the card to read or make its codes. [`Protocol::needs`](crate::Protocol::needs) says which.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]

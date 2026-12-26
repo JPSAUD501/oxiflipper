@@ -211,11 +211,12 @@ $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...
 # On the Flipper, a header of the radio brings furi.h before it is needed.
 $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include furi.h
 
+# One uses a variable that never changes where C wants a constant, and the other has functions that nobody calls for the card
+# that it is compiled for. gcc takes the first and leaves the second out only when it optimizes.
+$(VARIANTS:%=$(OBJECTS)/variants/%.o): THEIRS += -O1
+
 # A Flipper is built without the checks of the strings, and one plugin asks for more letters than a number has.
 $(OBJECTS)/theirs/furi/core/string.o: THEIRS += -DNDEBUG
-
-# It uses a variable that never changes where C wants a constant, which gcc only takes when it optimizes.
-$(OBJECTS)/variants/ndef_%.o: THEIRS += -O1
 
 # Bad KB has a profile of its own with the same name.
 $(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::{fmt, str};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_files::{Data, Items, Line};
 use oxiflipper_signal::bits;
@@ -61,7 +61,7 @@ pub struct Maker {
 }
 
 /// A short name, which does not need the text it comes from.
-#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Stays)]
 pub struct Name {
     bytes: [u8; Name::LONGEST],
     length: u8,
@@ -116,12 +116,12 @@ impl Code {
         }
     }
 
-    /// Whether a remote that is held said the same again. How fast it was measured to be is never twice the same, and
-    /// who made it is something that we found out.
+    /// Whether a remote that is held said the same again. How fast it was measured to be is never twice the same, who made
+    /// it is something that we found out, and some remotes number the codes of a press.
     pub fn is_same(&self, other: &Self) -> bool {
         let said = |code: &Self| match code.extra {
             Extra::Pace(_) | Extra::Maker(_) | Extra::Held(_) => Self { extra: Extra::None, ..*code },
-            _ => *code,
+            _ => crate::protocols::of_press(code),
         };
         said(self) == said(other)
     }

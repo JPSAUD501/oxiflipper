@@ -7,6 +7,9 @@ use oxiflipper_ui::Both;
 pub const SIGNALS: Both = Both("Signals", "Sinais");
 pub const LISTEN: Both = Both("Listen", "Ouvir");
 pub const RECORD: Both = Both("Record", "Gravar");
+pub const FIND: Both = Both("Find", "Procurar");
+pub const REPEATER: Both = Both("Repeater", "Repetidor");
+pub const HEARD: Both = Both("Heard", "Ouvidos");
 pub const SAVED_ONES: Both = Both("Saved", "Salvos");
 pub const RADIO: Both = Both("Sub-GHz", "Sub-GHz");
 
@@ -27,6 +30,8 @@ pub const SAVE_ALL: Both = Both("Save all", "Salvar tudo");
 pub const SOUND: Both = Both("Sound", "Som");
 pub const ABOVE: Both = Both("Above", "Acima de");
 pub const ALL_OF_IT: Both = Both("All", "Tudo");
+pub const TELL_BY: Both = Both("Tell me by", "Avisar por");
+pub const EACH_FOR: Both = Both("Each for", "Cada um");
 pub const OFF: Both = Both("Off", "Não");
 
 pub const OUTSIDE_RADIO: Both = Both("Outside radio", "Rádio externo");
@@ -52,12 +57,18 @@ pub const SAVE: Both = Both("Save", "Salvar");
 pub const SAVE_AS: Both = Both("Save as", "Salvar como");
 pub const MORE: Both = Both("More", "Mais");
 pub const EDIT: Both = Both("Edit", "Editar");
+/// A receiver learns the remote.
+pub const TEACH: Both = Both("Teach", "Cadastrar");
 pub const DELETE: Both = Both("Delete", "Apagar");
 pub const REMOVE: Both = Both("Remove", "Tirar");
 pub const REMOVED: Both = Both("Removed", "Tirado");
 pub const UNDO: Both = Both("Undo", "Desfazer");
 pub const GOT_IT: Both = Both("Got it", "Entendi");
+pub const CODE: Both = Both("Code", "Código");
+pub const SERIAL: Both = Both("Serial", "Série");
+pub const BUTTON: Both = Both("Button", "Botão");
 pub const COUNTER: Both = Both("Counter", "Contador");
+pub const SEED: Both = Both("Seed", "Semente");
 pub const WHAT_IS_IT: Both = Both("What is it?", "O que é?");
 
 pub const PRESS_OK: Both = Both("Press OK", "Aperte OK");
@@ -79,6 +90,7 @@ pub const NO_KEYS: Both = Both("Its maker needs the SD card", "Este fabricante p
 pub const DID_NOT_START: Both = Both("The radio did not start", "O rádio não ligou");
 pub const OUT_OF_REACH: Both = Both("Out of reach", "Fora do alcance");
 pub const OFF_AND_ON: Both = Both("Turn it off and on", "Desligue e ligue");
+pub const NO_PLACE: Both = Both("No GPS signal yet", "Sem sinal do GPS");
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 pub const NOTHING: Both = Both("", "");
 pub const BEGIN_WITH: Both = Both("Begin with", "Começar em");

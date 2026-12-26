@@ -3,26 +3,33 @@
 //! The radio under 1 GHz without its screens: the work of its area, over a pretend device.
 
 use std::cell::{Cell, RefCell};
+use std::num::NonZeroU32;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
-    Found, Hearing, Held, How, Kind, Listening, Modulation, Opened, Recording, Repeats, Sending, Setting, Tools, What,
-    WhenFull, Which, Work, work,
+    Changes, Chosen, Counter, Course, Finding, Found, Given, Hearing, Held, How, Kind, Learning as Lesson, ListEdit,
+    Listening, Model, Modulation, Numbers, Opened, Origin, Recording, Repeating, Repeats, Sending, Serial, Setting,
+    Tables, Tools, Wants, Watching, What, WhenFull, Where, Which, Work, work,
 };
 use oxiflipper_design::Line;
-use oxiflipper_ports::{self as ports, Antenna, Barred, Desk, Files, Limits, Slot, serve};
+use oxiflipper_ports::{self as ports, Antenna, Band, Barred, Desk, Files, Limits, Region, SerialPins, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_subghz::{
-    BinRaw, Cipher, Code, Extra, Key, New, Pace, Protocol, Remote, Secret, Selection, Sender, Signal, Step, SubReader,
+    BinRaw, Cipher, Code, Extra, Key, Learning, Maker, MakerKey, Name, New, Owner, Pace, Protocol, Remote, Secret,
+    Selection, Sender, Signal, Step, Strength, SubReader,
 };
 use oxiflipper_ui::Language;
 
-const SETTING: Setting =
-    Setting { frequency: 433_420_000, modulation: Modulation::Am650, antenna: Antenna::Inside, has_sound: false };
+const SETTING: Setting = Setting {
+    frequency: 433_420_000,
+    modulation: Chosen::Ours(Modulation::Am650),
+    antenna: Antenna::Inside,
+    has_sound: false,
+};
 const LISTENING: Listening = Listening {
     setting: SETTING,
     hop: None,
@@ -31,19 +38,24 @@ const LISTENING: Listening = Listening {
     repeats: Repeats::OneRow,
     when_full: WhenFull::Stop,
     saves_all: false,
+    gps: None,
     ends_with_first: false,
 };
 const LISTEN: Work = Work::Listen(LISTENING);
-const RECORDING: Recording = Recording { setting: SETTING, above: None };
+const RECORDING: Recording = Recording { setting: SETTING, above: None, after: None };
 const RECORD: Work = Work::Record(RECORDING);
 
 struct Permit;
 impl ports::Permit for Permit {}
 
-/// The cards here have no keys of makers.
+/// Leaves each block as it is, because the key of the chip is only in the chip.
 struct NoKeys;
 impl Cipher for NoKeys {
     fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        block
+    }
+
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
         block
     }
 }
@@ -71,13 +83,17 @@ impl Room {
         loop {
             let (running, asked) = self.jobs.next().await;
             let mut radio = self.device.radio.clone();
+            let changes = running.changes();
             let tools = Tools {
                 files: Files::new(&self.desks[0]),
                 clock: &self.device.clock,
                 radio: &mut radio,
+                gps: &mut self.device.gps.clone(),
                 cipher: &mut NoKeys,
-                permit: matches!(asked, Work::Send(_)).then_some(&Permit),
+                random: &self.device.random,
+                permit: matches!(asked, Work::Send(_) | Work::Repeat(_)).then_some(&Permit),
                 language: Language::English,
+                change: &|| changes.take(),
             };
             let (stop, tell) = (running.stop(), running.tell::<Found>());
             self.result.set(running.run(&self.device.clock, || work(&asked, tools, &mut held, stop, &tell)).await);
@@ -165,7 +181,11 @@ fn remote(counter: u32) -> Code {
 
 /// As a person who holds the key for a moment.
 fn pressed(code: &Code) -> Vec<Pulse> {
-    let once = || Sender::new(code, &Secret::None).expect("it can be sent");
+    pressed_with(code, &Secret::None)
+}
+
+fn pressed_with(code: &Code, secret: &Secret) -> Vec<Pulse> {
+    let once = || Sender::new(code, secret).expect("it can be sent");
     once().chain(once()).chain(once()).chain([Pulse::low(200_000)]).collect()
 }
 
@@ -188,6 +208,7 @@ fn send(path: &str, how: How) -> Work {
         what: What::File(Line::of(path)),
         which: Which::Key(Key::Ok),
         how,
+        seed: None,
         moves: Step::By(1),
         limits: Limits::Region,
         antenna: Antenna::Inside,
@@ -248,7 +269,7 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     stage.give(&pulses);
     let found = stage.stop(Why::Person);
     assert!(found.iter().any(|found| matches!(found, Found::Heard(_))), "it was recognized meanwhile");
-    assert!(matches!(found.last(), Some(Found::Louder { tenths: 1.., .. })));
+    assert!(matches!(found.last(), Some(Found::Louder { tenths: 1.., .. })), "{found:?}");
     let first = stage.file("subghz/.draft.sub");
 
     stage.start(RECORD);
@@ -268,6 +289,34 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     stage.start(send(&kept, How::Times(1)));
     stage.run_for(50);
     assert_eq!(stage.stop(Why::Person), [Found::Sent(0)]);
+
+    // It begins again while the key is down, and the last one goes to its end.
+    let length = pulses.iter().map(|pulse| u64::from(pulse.length())).sum::<u64>() / 1_000;
+    stage.start(send(&kept, How::Held));
+    stage.run_for(length * 5 / 2);
+    assert!(room.jobs.change(1, send(&kept, How::Times(1))));
+    assert_eq!(stage.end(), (Ok(()), vec![Found::Sent(3)]));
+    // Where no screen shows how it goes on, it ends with the key.
+    stage.start(send(&kept, How::Held));
+    stage.run_for(50);
+    let before = room.device.clock.time();
+    stage.room.jobs.stop(1, Why::LetGo);
+    while room.device.radio.emitter.is_sending() {
+        stage.run_for(10);
+    }
+    assert!(room.device.clock.time() - before < length / 2);
+    assert_eq!(stage.end().0, Ok(()));
+
+    // What it takes changed, and the one that is there goes on.
+    let half = stage.file("subghz/.draft.sub");
+    room.device.radio.set_strength(-500);
+    stage.start(Work::Record(Recording { above: Some(Strength(-700)), after: Some(1), ..RECORDING }));
+    stage.run_for(200);
+    stage.give(&pressed(&remote(9)));
+    stage.stop(Why::Person);
+    assert!(stage.file("subghz/.draft.sub").starts_with(&half));
+    let (_, found) = stage.does(Work::Decode { what: What::Draft, opens: Some(1) });
+    assert_eq!(counter_of(opened(&found)), Some(9));
 
     assert_eq!(stage.does(save(What::Draft, "Bell")), (Ok(()), vec![]));
     assert_eq!(room.device.card.file("subghz/.draft.sub"), None);
@@ -310,4 +359,620 @@ fn a_program_gets_the_whole_of_what_it_asked_for_and_never_writes_over_a_file() 
     assert_eq!(counter_of(opened(&found)), Some(9));
     let (result, found) = stage.does(decode(2));
     assert!(result.is_ok() && !found.iter().any(|found| matches!(found, Found::Opened(_))), "there are only two");
+
+    // What is kept is what came, and only when there is something and its name is free.
+    let keep = |name: &str, which| Work::Keep {
+        path: Line::of(&format!("/ext/subghz/{name}.sub")),
+        from: Origin::Recording { path: path.clone(), which },
+    };
+    assert_eq!(stage.does(keep("Other", 2)).0, Err(ProblemCode::NotFound));
+    assert_eq!(stage.does(keep("Two", 1)).0, Err(ProblemCode::Exists));
+    assert_eq!(stage.does(keep("Other", 1)).0, Ok(()));
+    assert_eq!(counter_of(&saved(&stage.file("subghz/Other.sub"))), Some(9));
+    let from = Origin::Air(Listening { ends_with_first: true, finds_unknown: true, ..LISTENING });
+    stage.start(Work::Keep { path: Line::of("/ext/subghz/Bits.sub"), from });
+    let bit = |is_one| if is_one { [Pulse::high(900), Pulse::low(300)] } else { [Pulse::high(300), Pulse::low(900)] };
+    let row = || (0..36).flat_map(|at| bit(at % 3 == 0)).chain([Pulse::high(300), Pulse::low(12_000)]);
+    room.device.radio.set_strength(-1_000);
+    stage.run_for(300);
+    room.device.radio.set_strength(-500);
+    stage.run_for(200);
+    stage.give(&(0..6).flat_map(|_| row()).collect::<Vec<_>>());
+    room.device.radio.set_strength(-1_000);
+    assert_eq!(stage.end().0, Ok(()));
+    let file = String::from_utf8(stage.file("subghz/Bits.sub")).expect("it is text");
+    assert!(file.contains("Protocol: BinRAW"), "{file}");
+
+    // A code that no file has goes out as it was told, and leaves nothing.
+    let told = What::Told { frequency: 433_920_000, modulation: Modulation::Am650, code: remote(7) };
+    let Work::Send(sending) = send("/ext/subghz/Other.sub", How::Times(2)) else { unreachable!() };
+    let (result, found) = stage.does(Work::Send(Sending { what: told, moves: Step::By(0), ..sending }));
+    assert_eq!((result, found.last()), (Ok(()), Some(&Found::Sent(2))));
+    let plays = room.device.radio.emitter.plays();
+    let mut hearing = Hearing::new(Selection::ALL);
+    let sent = plays[0].pulses.iter().find_map(|pulse| hearing.hear(*pulse, 0)).or_else(|| hearing.silence(0));
+    assert_eq!(sent.as_ref().and_then(counter_of), Some(7));
+}
+
+#[test]
+fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
+    const HEAD: &str = "Filetype: Flipper SubGhz Setting File\nVersion: 1\n";
+    const LONG: &str = "02 0D 03 07 08 32 0B 06 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 FB 22 11 \
+                        21 B6 00 00 00 C0 00 00 00 00 00 00";
+    let wide = LONG.replace("10 17", "10 07");
+    let own = |name: &str, data: &str| {
+        format!("Custom_preset_name: {name}\nCustom_preset_module: CC1101\nCustom_preset_data: {data}\n")
+    };
+    let text =
+        format!("{HEAD}{}{}{}{}", own("AM650", &wide), own("Torn", "02 0D 03"), own("Wide", &wide), own("Slow", LONG));
+    let room = Room::new();
+    room.device.card.put("subghz/assets/setting_user", text.as_bytes());
+    let mut stage = Stage::new(&room);
+    let named = |name| Name::new(name).expect("it is short");
+    let own = vec![Found::Own(named("Wide")), Found::Own(named("Slow"))];
+    assert_eq!(stage.does(Work::ReadOwn), (Ok(()), own));
+
+    let set = |name| Setting { modulation: Chosen::Own(named(name)), ..SETTING };
+    let listen = |name| Work::Listen(Listening { setting: set(name), ..LISTENING });
+    let (result, found) = stage.does(listen("Gone"));
+    assert_eq!((result, &found[..]), (Err(ProblemCode::NotFound), &[Found::NoModulation][..]));
+    stage.start(listen("Wide"));
+    stage.give(&pressed(&remote(7)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(gate)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(save(What::Heard(gate.at), "Gate")).0, Ok(()));
+    let has_it =
+        |file: Vec<u8>| String::from_utf8(file).expect("it is text").contains(&format!("Custom_preset_data: {wide}\n"));
+    assert!(has_it(stage.file("subghz/Gate.sub")));
+
+    // Also after the device was off, and out of a recording.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.does(Work::Recall).1.len(), 1);
+    assert_eq!(stage.does(save(What::Heard(gate.at), "Again")).0, Ok(()));
+    assert!(has_it(stage.file("subghz/Again.sub")));
+    let path = Line::of("/ext/subghz/Tape.sub");
+    let how = Recording { setting: set("Wide"), ..RECORDING };
+    stage.start(Work::RecordTo { how, path: path.clone(), seconds: 3 });
+    stage.give(&pressed(&remote(8)));
+    assert_eq!(stage.end().0, Ok(()));
+    let from = Origin::Recording { path, which: 0 };
+    assert_eq!(stage.does(Work::Keep { path: Line::of("/ext/subghz/Out.sub"), from }).0, Ok(()));
+    assert!(has_it(stage.file("subghz/Out.sub")));
+
+    // Where listening begins changes nothing else.
+    assert_eq!(stage.does(Work::ChangeLists(ListEdit::First(868_350_000))).0, Ok(()));
+    let file = String::from_utf8(stage.file("subghz/assets/setting_user")).expect("it is text");
+    assert_eq!(file, format!("{text}Default_frequency: 868350000\n"));
+}
+
+/// With its checksum, as a module says it.
+fn sentence(text: &str) -> String {
+    format!("${text}*{:02X}\r\n", text.bytes().fold(0, |sum, byte| sum ^ byte))
+}
+
+#[test]
+fn what_was_heard_is_still_there_for_the_next_time_with_its_place_and_its_name() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    // It is the third of the speeds that are tried.
+    room.device.gps.set_speed(19_200);
+    let gps = Some(Serial { pins: SerialPins::Pins15And16, speed: None });
+    stage.start(Work::Listen(Listening { gps, finds_unknown: true, ..LISTENING }));
+    for _ in 0..8 {
+        room.device.gps.say(&sentence("GPGGA,173004,2333.0312,S,04637.9986,W,1,09,1.0,760.0,M,0.0,M,,"));
+        stage.run_for(500);
+    }
+    stage.give(&pressed(&remote(7)));
+    stage.run_for(1_000);
+    let pace = Extra::Pace(Pace { pulse: 350, guard: Some(30) });
+    stage.give(&pressed(&Code::new(Protocol::Princeton, 24, 0x12_3456).expect("it fits").with(pace)));
+    let found = stage.stop(Why::Person);
+    assert!(!room.device.gps.is_heard(), "it gives the pins back");
+    let places = found.iter().filter_map(|found| if let Found::Heard(it) = found { Some(it.at) } else { None });
+    let [gate, bell] = places.collect::<Vec<_>>()[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(save(What::Heard(gate), "Gate")).0, Ok(()));
+
+    // The device was off.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.does(Work::LookBack).1, [Found::Waiting { heard: 1, has_recording: false }]);
+    let (_, found) = stage.does(Work::Recall);
+    let [Found::Heard(first), Found::Heard(second)] = &found[..] else { panic!("{found:?}") };
+    let name = first.maker.as_ref().map(|name| name.as_str());
+    assert_eq!((first.at, name, first.is_saved), (gate, Some("Gate"), true));
+    assert_eq!((second.at, second.protocol, second.is_saved), (bell, Some(Protocol::Princeton), false));
+    let (_, found) = stage.does(Work::Open { what: What::Heard(gate) });
+    assert_eq!(counter_of(opened(&found)), Some(7));
+    let Some(Found::Opened(Opened { place, .. })) = found.last() else { panic!("{found:?}") };
+    assert_eq!(*place, Some(Where { latitude: -23_550_520, longitude: -46_633_310 }));
+
+    // The next listening goes on with this list, and one that hears nothing leaves it alone.
+    stage.start(LISTEN);
+    stage.stop(Why::Person);
+    drop(stage);
+    assert_eq!(Stage::new(&room).does(Work::Recall).1.len(), 2);
+}
+
+#[test]
+fn a_remote_that_has_a_name_is_listed_with_it_and_once_when_the_person_wants_it_so() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    stage.start(LISTEN);
+    stage.give(&pressed(&remote(7)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(save(What::Heard(heard.at), "Gate")).0, Ok(()));
+
+    // Somebody else listens, and it is another code of the same remote.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    stage.start(Work::Listen(Listening { repeats: Repeats::EachOne, ..LISTENING }));
+    for counter in [8, 9] {
+        stage.give(&pressed(&remote(counter)));
+        stage.run_for(1_000);
+    }
+    let found = stage.stop(Why::Person);
+    let name = |at| Found::Named { at, name: Line::of("Gate") };
+    let [Found::Heard(one), first, Found::Heard(other), second] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((first, second), (&name(one.at), &name(other.at)));
+
+    stage.start(LISTEN);
+    let found = stage.stop(Why::Person);
+    assert_eq!(found, [Found::Joined { into: one.at, gone: other.at, times: 2 }]);
+    let (_, found) = stage.does(Work::Recall);
+    let [Found::Heard(only)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((only.times, only.is_saved), (2, true));
+    let (_, found) = stage.does(Work::Open { what: What::Heard(only.at) });
+    assert_eq!(counter_of(opened(&found)), Some(9), "the last one is what the receiver knows");
+}
+
+#[test]
+fn the_frequency_of_a_remote_is_found_where_it_is_and_not_where_it_is_known() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let is_at = 433_657_000_u32;
+    // Each kHz beside it takes a fifth of a dBm away.
+    room.device.radio.hold(Some(Box::new(move |hertz| -400 - (hertz.abs_diff(is_at) / 500).min(600) as i16)));
+    let finding = Finding { above: Strength(-930), antenna: Antenna::Inside, seconds: None, presses: 1 };
+    let (result, found) = stage.does(Work::Find(finding));
+    let Some(Found::Frequency(found)) = found.last() else { panic!("{found:?}") };
+    assert_eq!((result, found.hertz % 1_000), (Ok(()), 0));
+    assert!(found.hertz.abs_diff(is_at) <= 10_000, "{}", found.hertz);
+
+    // More than one press is counted by letting go, and not by how long a key is down.
+    stage.start(Work::Find(Finding { presses: 2, ..finding }));
+    let press = |hertz: u32| {
+        let tone: Box<dyn Fn(u32) -> i16> = Box::new(move |at| -400 - (at.abs_diff(hertz) / 500).min(600) as i16);
+        room.device.radio.hold(Some(tone));
+    };
+    press(is_at);
+    stage.run_for(6_000);
+    room.device.radio.hold(None);
+    stage.run_for(2_000);
+    press(868_350_000);
+    let (result, found) = stage.end();
+    let finds = found.iter().filter_map(|found| if let Found::Frequency(it) = found { Some(it.hertz) } else { None });
+    let finds = finds.map(|hertz| hertz / 1_000_000).collect::<Vec<_>>();
+    assert_eq!((result, &finds[..]), (Ok(()), &[433, 868][..]));
+
+    room.device.radio.hold(None);
+    let (result, found) = stage.does(Work::Find(Finding { seconds: Some(3), ..finding }));
+    let is_nothing = |found: &Found| matches!(found, Found::Near { now: None, .. });
+    assert!(result.is_ok() && found.iter().all(is_nothing), "{found:?}");
+
+    // Who does not look for it goes from one to the next, and rests where somebody is.
+    stage.start(Work::Listen(Listening { hop: Some(Strength(-700)), ..LISTENING }));
+    let mut were_at = std::collections::BTreeSet::new();
+    for _ in 0..10 {
+        stage.run_for(100);
+        were_at.insert(room.device.radio.frequency());
+    }
+    room.device.radio.set_strength(-500);
+    stage.run_for(200);
+    let is_at = room.device.radio.frequency();
+    stage.run_for(700);
+    assert!(were_at.len() > 3 && room.device.radio.frequency() == is_at, "{were_at:?}");
+    stage.stop(Why::Person);
+}
+
+#[test]
+fn a_repeater_says_what_it_hears_and_never_what_it_said() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let radio = &room.device.radio;
+    let repeating = Repeating { setting: SETTING, hop: None, each: 9, limits: Limits::Region, seconds: None };
+    let pulses = |counter| {
+        let once = || Sender::new(&remote(counter), &Secret::None).expect("it can be sent");
+        once().chain(once()).chain([Pulse::low(20_000)]).collect::<Vec<_>>()
+    };
+    stage.start(Work::Repeat(repeating));
+    stage.give(&pulses(7));
+    assert_eq!(radio.emitter.plays().len(), 1);
+    while radio.emitter.is_sending() {
+        stage.run_for(1);
+    }
+    let echo = radio.emitter.plays()[0].pulses.clone();
+    let mut hearing = Hearing::new(Selection::ALL);
+    let sent = echo.iter().find_map(|pulse| hearing.hear(*pulse, 0)).or_else(|| hearing.silence(0));
+    assert_eq!(sent.as_ref().and_then(counter_of), Some(7), "its counter is the one of the remote");
+    for pulse in &echo {
+        radio.ear.give([*pulse]);
+        stage.run_for(0);
+    }
+    assert_eq!(radio.emitter.plays().len(), 1, "it heard itself");
+    stage.run_for(2_000);
+    stage.give(&pulses(8));
+    // Back ends it in the middle of a signal.
+    let found = stage.stop(Why::Person);
+    assert_eq!(radio.emitter.plays().len(), 2);
+    assert!(found.contains(&Found::Sent(9)) && !found.contains(&Found::Sent(18)), "{found:?}");
+
+    radio.bar(Some(Barred::Region));
+    let barred = vec![Found::Barred(Barred::Region)];
+    assert_eq!(stage.does(Work::Repeat(repeating)), (Err(ProblemCode::Region), barred));
+    assert_eq!(radio.emitter.plays().len(), 2);
+}
+
+#[test]
+fn a_radio_outside_that_is_pulled_out_leaves_the_one_inside_and_what_is_recorded() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let radio = &room.device.radio;
+    radio.set_module(true);
+    let outside = |antenna| Setting { antenna, ..SETTING };
+    let watching = Watching { gps: None, looks_outside: true, seconds: Some(2) };
+    assert_eq!(
+        stage.does(Work::Watch(watching)).1,
+        [Found::Region(None), Found::Tables(Tables::default()), Found::HasModule(true)]
+    );
+
+    stage.start(Work::Listen(Listening { setting: outside(Antenna::Automatic), ..LISTENING }));
+    stage.run_for(1_000);
+    radio.set_module(false);
+    stage.run_for(1_000);
+    stage.give(&pressed(&remote(7)));
+    let found = stage.stop(Why::Person);
+    assert!(matches!(found[..], [Found::IsOutside, Found::IsInside, Found::Heard(_)]), "{found:?}");
+
+    radio.set_module(true);
+    stage.start(Work::Record(Recording { setting: outside(Antenna::Outside), ..RECORDING }));
+    stage.give(&pressed(&remote(8)));
+    radio.set_module(false);
+    let (result, found) = stage.end();
+    assert_eq!((result, found.last()), (Err(ProblemCode::Unsupported), Some(&Found::NoModule)));
+    let what = What::Draft;
+    let (_, found) = stage.does(Work::Decode { what, opens: Some(0) });
+    assert_eq!(counter_of(opened(&found)), Some(8), "what came until then is whole");
+}
+
+/// Made up, as no key of a maker may be here.
+const MAKER_KEY: u64 = 0x0102_0304_0506_0708;
+const ALUTECH: [u8; 32] = [
+    0x6A, 0xF3, 0x7B, 0xE0, 0x54, 0x76, 0x10, 0x32, 0xA1, 0xB2, 0xC3, 0xD4, 0xEC, 0xA8, 0x64, 0x21, 0x5E, 0x6F, 0x70,
+    0x81, 0x92, 0xA3, 0xB4, 0xC5, 0x13, 0x57, 0x9B, 0xDF, 0, 0, 0, 0,
+];
+
+/// What the card would have for this kind.
+fn secret_of(model: Model) -> Secret {
+    let recipe = model.recipe();
+    match (recipe.key, recipe.protocol) {
+        (Some(name), _) => {
+            let learning = match (recipe.protocol, name) {
+                (Protocol::FaacSlh, _) => Learning::Faac,
+                (_, "BFT") => Learning::Secure,
+                _ => Learning::Normal,
+            };
+            let key = MakerKey { name: Name::new(name).expect("it is short"), learning, key: MAKER_KEY };
+            Secret::Maker(recipe.open_owner().or_else(|| Owner::of(&key)).expect("it is known how it is used"))
+        }
+        (None, Protocol::AlutechAt4n) => Secret::Table(ALUTECH),
+        (None, Protocol::NiceFlorS) => Secret::Table(core::array::from_fn(|at| (at * 37 + 11) as u8)),
+        (None, _) => Secret::None,
+    }
+}
+
+#[test]
+fn every_kind_of_new_remote_is_heard_as_itself_with_the_numbers_it_was_given() {
+    let random = Device::new().random;
+    for model in Model::all() {
+        let (recipe, secret) = (model.recipe(), secret_of(model));
+        let is_heard = |numbers: Numbers| {
+            let what = format!("{} {recipe:?} {numbers:X?}", model.brand().name());
+            let code = recipe.code(&numbers, &secret).unwrap_or_else(|refused| panic!("{refused:?}: {what}"));
+            let mut hearing = Hearing::new(Selection::ALL);
+            let mut heard: Vec<_> =
+                pressed_with(&code, &secret).into_iter().filter_map(|pulse| hearing.hear(pulse, 0)).collect();
+            heard.extend(hearing.silence(0));
+            let same = heard.iter().find(|heard| (heard.protocol(), heard.bits()) == (recipe.protocol, recipe.bits));
+            let same = same.unwrap_or_else(|| panic!("{heard:?} is not {code:?}: {what}"));
+            // Nothing in the air says who made it, nor its seed.
+            let same = match code.extra() {
+                extra @ (Extra::Maker(_) | Extra::Seed(_)) => same.with(*extra),
+                _ => *same,
+            };
+            let remote = if recipe.is_rolling() {
+                Remote { serial: numbers.first, button: numbers.button, counter: Some(numbers.counter) }
+            } else {
+                assert_eq!(code.key(), numbers.first, "{what}");
+                code.remote(&secret).expect("it has parts")
+            };
+            assert_eq!(same.remote(&secret), Some(remote), "{what}");
+        };
+        let numbers = recipe.roll(&random);
+        is_heard(numbers);
+        // The largest that can be typed for each is one that it can have, or the keyboard does not take it.
+        for (part, digits) in recipe.parts() {
+            let largest = u64::MAX >> (64 - 4 * digits);
+            if let Some(typed) = recipe.with(numbers, *part, largest) {
+                is_heard(typed);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_new_remote_is_on_the_card_once_it_has_a_name_and_only_a_key_sends_it() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let model = |maker: &str, protocol| {
+        let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
+        Model::all().find(is_it).expect("it can be made")
+    };
+    let roll = |stage: &mut Stage<'_>, model| {
+        let (result, found) = stage.does(Work::Roll(model));
+        let [Found::Rolled(numbers)] = found[..] else { panic!("{result:?} {found:?}") };
+        (What::New { model, numbers }, numbers)
+    };
+    let (atomo, numbers) = roll(&mut stage, model("CAME", Protocol::CameAtomo));
+    assert_eq!(stage.does(save(atomo.clone(), "Gate")), (Ok(()), vec![]));
+    let gate = saved(&stage.file("subghz/Gate.sub"));
+    assert_eq!(gate.remote(&Secret::None).map(|remote| remote.serial), Some(numbers.first));
+    assert_eq!(stage.does(save(atomo, "Gate")).0, Err(ProblemCode::Exists));
+    assert!(room.device.radio.emitter.plays().is_empty(), "nothing is sent by making it");
+    assert_eq!(stage.does(send("/ext/subghz/Gate.sub", How::Times(1))), (Ok(()), vec![Found::Sent(1)]));
+    assert_eq!(counter_of(&saved(&stage.file("subghz/Gate.sub"))), Some(numbers.counter + 1));
+
+    // Without the keys of the makers there is nothing to give a name to.
+    let beninca = model("Beninca", Protocol::KeeLoq);
+    assert_eq!(stage.does(Work::Roll(beninca)), (Err(ProblemCode::Unsupported), vec![]));
+    let keys = "Filetype: Flipper SubGhz Keystore File\nVersion: 0\nEncryption: 0\n0102030405060708:2:Beninca\n";
+    room.device.card.put("subghz/assets/keeloq_mfcodes_user", keys.as_bytes());
+    // The card was in a computer meanwhile.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    let (new, _) = roll(&mut stage, beninca);
+    assert_eq!(stage.does(save(new, "Garage")), (Ok(()), vec![]));
+    let (result, found) = stage.does(Work::Open { what: What::File(Line::of("/ext/subghz/Garage.sub")) });
+    let Some(Found::Opened(Opened { kind: Kind::Code { code, secret, .. }, .. })) = found.last() else {
+        panic!("{found:?}")
+    };
+    let remote = code.remote(secret).expect("its maker is known");
+    assert_eq!((result, remote.button, remote.counter), (Ok(()), 1, Some(5)));
+}
+
+#[test]
+fn a_new_remote_gets_what_only_the_old_one_of_its_gate_says() {
+    const SEED: u32 = 0x0123_4567;
+    let room = Room::new();
+    room.device.card.put(
+        "subghz/assets/keeloq_mfcodes_user",
+        "Filetype: Flipper SubGhz Keystore File\nVersion: 0\nEncryption: 0\n\
+         0102030405060708:5:FAAC_SLH\n0102030405060708:3:BFT\n0102030405060708:2:DoorHan\n"
+            .as_bytes(),
+    );
+    let mut stage = Stage::new(&room);
+    let secret = |name, learning| {
+        let key = MakerKey { name: Name::new(name).expect("it is short"), learning, key: 0x0102_0304_0506_0708 };
+        Secret::Maker(Owner::of(&key).expect("it is known how it is used"))
+    };
+    let old = |protocol, button, counter, secret: &Secret| {
+        let remote = Remote { serial: 0x5_3F01, button, counter: Some(counter) };
+        New { protocol, bits: 64, remote, seed: Some(SEED) }.code(secret).expect("it can be made")
+    };
+    let seed = NonZeroU32::new(SEED).expect("it is one");
+    let learn = |wants| Work::Learn(Lesson { setting: SETTING, wants });
+    let new = |stage: &mut Stage<'_>, maker: &str, protocol, name: &str| {
+        let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
+        let model = Model::all().find(is_it).expect("it can be made");
+        let numbers = model.recipe().roll(&room.device.random);
+        assert_eq!(stage.does(save(What::New { model, numbers }, name)), (Ok(()), vec![]));
+        numbers
+    };
+
+    // The master remote of a FAAC says the seed, and no other button of it does.
+    let faac = secret("FAAC_SLH", Learning::Faac);
+    let numbers = new(&mut stage, "FAAC", Protocol::FaacSlh, "Gate");
+    stage.start(learn(Wants::Seed(Protocol::FaacSlh)));
+    stage.give(&pressed_with(&old(Protocol::FaacSlh, 6, 8, &faac), &faac));
+    assert_eq!(room.result.get(), None);
+    stage.give(&pressed_with(&old(Protocol::FaacSlh, 0x10, 9, &faac), &faac));
+    assert_eq!(stage.end(), (Ok(()), vec![Found::Seed(seed)]));
+    let Work::Send(sending) = send("/ext/subghz/Gate.sub", How::Times(1)) else { unreachable!() };
+    assert_eq!(stage.does(Work::Send(Sending { seed: Some(seed), ..sending })), (Ok(()), vec![Found::Sent(1)]));
+    let gate = saved(&stage.file("subghz/Gate.sub"));
+    assert_eq!(*gate.extra(), Extra::Seed(Some(SEED)));
+    let is = Remote { serial: numbers.first, button: numbers.button, counter: Some(numbers.counter + 1) };
+    assert_eq!(gate.remote(&faac), Some(is), "it counts on where it was, under the new seed");
+
+    // A BFT says its seed with all buttons down, and then any button makes a whole copy of it.
+    let bft = secret("BFT", Learning::Secure);
+    stage.start(learn(Wants::Seed(Protocol::KeeLoq)));
+    stage.give(&pressed_with(&old(Protocol::KeeLoq, 0xF, 8, &bft), &bft));
+    assert_eq!(stage.end(), (Ok(()), vec![Found::Seed(seed)]));
+    stage.start(learn(Wants::Remote { maker: Course::of(Protocol::KeeLoq, "BFT"), seed }));
+    stage.give(&pressed_with(&old(Protocol::KeeLoq, 0xF, 8, &bft), &bft));
+    assert_eq!(room.result.get(), None, "all buttons are still down");
+    stage.give(&pressed_with(&old(Protocol::KeeLoq, 2, 9, &bft), &bft));
+    let (result, found) = stage.end();
+    let [Found::Heard(heard)] = &found[..] else { panic!("{result:?} {found:?}") };
+    assert_eq!(stage.does(save(What::Heard(heard.at), "Copy")), (Ok(()), vec![]));
+    let copy = saved(&stage.file("subghz/Copy.sub"));
+    assert_eq!(copy.maker().seed, Some(SEED));
+    assert_eq!(copy.remote(&bft), Some(Remote { serial: 0x5_3F01, button: 2, counter: Some(9) }));
+
+    // The old one of a DoorHan is one that is here, in whichever folder, and never the new one itself.
+    new(&mut stage, "DoorHan", Protocol::KeeLoq, "New");
+    for path in ["subghz/Old.sub", "subghz/Beach/Older.sub"] {
+        room.device.card.put(path, &stage.file("subghz/New.sub"));
+    }
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    let (result, found) = stage
+        .does(Work::Others { maker: Course::of(Protocol::KeeLoq, "DoorHan"), path: Line::of("/ext/subghz/New.sub") });
+    let file = |name: &str| Found::File { name: Line::of(name), is_folder: false };
+    assert_eq!((result, found), (Ok(()), vec![file("Old.sub"), file("Beach/Older.sub")]));
+}
+
+const PLAIN_KEYS: &str = "Filetype: Flipper SubGhz Keystore File\nVersion: 0\nEncryption: 0\n\
+                          0102030405060708:3:BFT\n0102030405060708:2:DoorHan\n";
+const KEYS: &str = "subghz/assets/keeloq_mfcodes_user";
+
+fn model_of(maker: &str, protocol: Protocol) -> Model {
+    let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
+    Model::all().find(is_it).expect("it can be made")
+}
+
+fn create(name: &str, model: Model, given: Given, is_numbered: bool) -> Work {
+    Work::Create { path: Line::of(name), model, given, is_numbered }
+}
+
+#[test]
+fn a_program_makes_a_remote_with_its_numbers_and_never_in_the_place_of_another() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let atomo = model_of("CAME", Protocol::CameAtomo);
+    let given = Given { serial: Some(0x1234_5678), counter: Some(0x20), ..Given::default() };
+    let gate = "/ext/subghz/Gate.sub";
+    let (result, found) = stage.does(create(gate, atomo, given, false));
+    let remote = opened(&found).remote(&Secret::None).expect("it has parts");
+    assert_eq!((result, remote.serial, remote.counter), (Ok(()), 0x1234_5678, Some(0x20)));
+    let first = stage.file("subghz/Gate.sub");
+
+    let free = Found::NameTaken(Line::of("/ext/subghz/Gate 2.sub"));
+    assert_eq!(stage.does(create(gate, atomo, given, false)), (Err(ProblemCode::Exists), vec![free.clone()]));
+    let (result, found) = stage.does(create(gate, atomo, Given::default(), true));
+    assert_eq!((result, &found[0]), (Ok(()), &free));
+    assert_ne!(stage.file("subghz/Gate 2.sub"), first);
+    assert_eq!(stage.file("subghz/Gate.sub"), first);
+    assert!(room.device.radio.emitter.plays().is_empty());
+
+    // Which kinds need what the card does not have is known before somebody chooses one.
+    let brand = |maker| Model::all().map(Model::brand).find(|brand| brand.name() == maker);
+    assert_eq!(stage.does(Work::LookForKeys(brand("CAME"))).1, [Found::Known(0b0111_1111)]);
+    let bft = model_of("BFT", Protocol::KeeLoq);
+    let (result, found) = stage.does(create("/ext/subghz/Bft.sub", bft, Given::default(), false));
+    assert_eq!((result, found), (Err(ProblemCode::Unsupported), vec![]));
+}
+
+#[test]
+fn what_changes_in_a_saved_remote_is_what_was_asked_for_and_nothing_else() {
+    let room = Room::new();
+    room.device.card.put(KEYS, PLAIN_KEYS.as_bytes());
+    let mut stage = Stage::new(&room);
+    let change = |stage: &mut Stage<'_>, name: &str, to| {
+        stage.does(Work::Change { path: Line::from_format(format_args!("/ext/subghz/{name}.sub")), to })
+    };
+    let nothing = Changes::default();
+    let given = Given { serial: Some(0x1234_5678), counter: Some(0x20), ..Given::default() };
+    let atomo = model_of("CAME", Protocol::CameAtomo);
+    assert_eq!(stage.does(create("/ext/subghz/Gate.sub", atomo, given, false)).0, Ok(()));
+
+    // How it moves is a field of its own, and the counter stays.
+    let (result, found) = change(&mut stage, "Gate", Counter::Moves(2).into());
+    let Some(Found::Opened(Opened { kind: Kind::Code { code, mode, .. }, .. })) = found.last() else {
+        panic!("{result:?} {found:?}")
+    };
+    assert_eq!((*mode, counter_of(code)), (2, Some(0x20)));
+    let (_, found) = change(&mut stage, "Gate", Changes { button: Some(3), frequency: Some(868_350_000), ..nothing });
+    let Some(Found::Opened(gate)) = found.last() else { panic!("{found:?}") };
+    let Kind::Code { code, mode, .. } = &gate.kind else { panic!("{gate:?}") };
+    assert_eq!((gate.frequency, *mode), (868_350_000, 2));
+    let remote = Remote { serial: 0x1234_5678, button: 3, counter: Some(0x20) };
+    assert_eq!(code.remote(&Secret::None), Some(remote));
+
+    // What such a remote cannot have leaves the file as it is.
+    let before = stage.file("subghz/Gate.sub");
+    for to in [
+        Changes { mode: Some(4), ..nothing },
+        Changes { counter: Some(0x1_0000), ..nothing },
+        Changes { seed: Some(1), ..nothing },
+        Changes { maker: Name::new("BFT"), ..nothing },
+    ] {
+        assert_eq!(change(&mut stage, "Gate", to), (Err(ProblemCode::Invalid), vec![]), "{to:?}");
+    }
+    assert_eq!(stage.file("subghz/Gate.sub"), before);
+
+    // A way that nobody knows, which a file can have from elsewhere, is not taken for another one.
+    let text = String::from_utf8(before).expect("it is text").replace("CounterMode: 2", "CounterMode: 7");
+    assert_eq!(stage.does(create("/ext/subghz/Other.sub", atomo, given, false)).0, Ok(()));
+    drop(stage);
+    room.device.card.put("subghz/Other.sub", text.as_bytes());
+    let mut stage = Stage::new(&room);
+    let once = || send("/ext/subghz/Other.sub", How::Times(1));
+    assert_eq!(stage.does(once()), (Err(ProblemCode::Invalid), vec![]));
+    assert_eq!(room.device.radio.emitter.plays().len(), 0);
+    let (result, _) = change(&mut stage, "Other", Counter::Moves(3).into());
+    assert_eq!(result, Ok(()));
+    assert_eq!(stage.does(once()), (Ok(()), vec![Found::Sent(1)]));
+
+    // A BFT counts on under the seed of the old one, and a wrong maker is put right.
+    let given = Given { counter: Some(0x30), ..Given::default() };
+    let bft = model_of("BFT", Protocol::KeeLoq);
+    assert_eq!(stage.does(create("/ext/subghz/Bft.sub", bft, given, false)).0, Ok(()));
+    let (_, found) = change(&mut stage, "Bft", Changes { seed: Some(0x5_1234), ..nothing });
+    let owned = |found: &[Found]| match found.last() {
+        Some(Found::Opened(Opened { kind: Kind::Code { code, secret, .. }, .. })) => {
+            (code.maker(), code.remote(secret).and_then(|remote| remote.counter))
+        }
+        other => panic!("{other:?}"),
+    };
+    let maker = |name| Maker { name: Name::new(name), seed: Some(0x5_1234) };
+    assert_eq!(owned(&found), (maker("BFT"), Some(0x30)));
+    let (_, found) = change(&mut stage, "Bft", Changes { maker: Name::new("DoorHan"), ..nothing });
+    assert_eq!(owned(&found), (maker("DoorHan"), Some(0x30)));
+    for to in [Changes { button: Some(0x1F), ..nothing }, Changes { serial: Some(0x1000_0000), ..nothing }] {
+        assert_eq!(change(&mut stage, "Bft", to), (Err(ProblemCode::Invalid), vec![]), "{to:?}");
+    }
+    let unknown = Changes { maker: Name::new("Nobody"), ..nothing };
+    assert_eq!(change(&mut stage, "Bft", unknown), (Err(ProblemCode::Unsupported), vec![]));
+}
+
+#[test]
+fn keys_that_were_encrypted_here_are_read_like_the_plain_ones() {
+    let room = Room::new();
+    room.device.card.put("mine.txt", PLAIN_KEYS.as_bytes());
+    let broken = format!("{PLAIN_KEYS}0102030405060708:99:Other\n");
+    room.device.card.put("broken.txt", broken.as_bytes());
+    let mut stage = Stage::new(&room);
+    let start = Some([7; 16]);
+    let encrypt = |from: &str, to: &str, start| Work::Encrypt {
+        path: Line::from_format(format_args!("/ext/{to}")),
+        from: Line::of(from),
+        start,
+        is_numbered: false,
+    };
+    assert_eq!(stage.does(encrypt("/ext/mine.txt", KEYS, start)), (Ok(()), vec![]));
+    let file = String::from_utf8(stage.file(KEYS)).expect("it is text");
+    assert!(file.contains("Encryption: 1") && !file.contains("BFT"), "{file}");
+    let free = Found::NameTaken(Line::from_format(format_args!("/ext/{KEYS} 2")));
+    assert_eq!(stage.does(encrypt("/ext/mine.txt", KEYS, None)), (Err(ProblemCode::Exists), vec![free]));
+    let door = model_of("DoorHan", Protocol::KeeLoq);
+    assert_eq!(stage.does(create("/ext/subghz/Door.sub", door, Given::default(), false)).0, Ok(()));
+
+    // Half of a file would look like all of it.
+    assert_eq!(stage.does(encrypt("/ext/broken.txt", "half", start)).0, Err(ProblemCode::Unsupported));
+    assert_eq!(room.device.card.file("half"), None);
+}
+
+#[test]
+fn a_program_reads_how_long_a_band_of_the_region_is_closed() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let mut bands = [None; Region::BANDS];
+    bands[0] = Some(Band { from: 868_000_000, to: 868_600_000, power: 14, duty: 1 });
+    let region = Some(Region { country: *b"PT", bands });
+    room.device.radio.set_region(region);
+    room.device.radio.bar(Some(Barred::TimeUp { minutes: 12 }));
+    assert_eq!(stage.does(Work::ReadRegion).1, [Found::Region(region), Found::Waits([12, 0, 0, 0, 0, 0])]);
 }

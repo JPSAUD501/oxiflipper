@@ -194,7 +194,17 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzEdit(_)
         | Request::SubghzRecord(_)
         | Request::SubghzDecode(_)
-        | Request::SubghzFrequencies(_) => Area::Signals,
+        | Request::SubghzFrequencies(_)
+        | Request::SubghzFind(_)
+        | Request::SubghzRepeat(_)
+        | Request::SubghzStatus
+        | Request::SubghzKinds(_)
+        | Request::SubghzCreate(_)
+        | Request::SubghzSteps(_)
+        | Request::SubghzRegion
+        | Request::SubghzEncrypt(_)
+        | Request::SubghzKeep(_)
+        | Request::SubghzSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
         Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,

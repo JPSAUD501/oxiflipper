@@ -1,6 +1,6 @@
 {
   "name": "subghz.edit",
-  "description": "Changes the counter of a saved remote whose code is another one with each press. It sends nothing. A receiver that is far from the new number no longer opens for this remote.",
+  "description": "Changes a saved remote. What is left out stays as it is, and at least one thing has to change. It sends nothing. A receiver that knew the remote may not open for it any more, so ask the person before you change one that they use.",
   "effect": "REPLACES",
   "longestMs": 10000,
   "isPlanned": true,
@@ -15,17 +15,187 @@
       "counter": {
         "type": "integer",
         "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For a remote whose code is another one with each press. A receiver that is far from the new number does not open."
+      },
+      "mode": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How the counter moves with each press of this remote. 0 is one more each time. Some kinds have others, which go through a few numbers again and again: KeeLoq up to 6, CAME Atomo up to 3, Nice FloR-S and Alutech AT-4N up to 2."
+      },
+      "button": {
+        "type": "integer",
+        "minimum": 0,
         "maximum": 4294967295
+      },
+      "serial": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "maker": {
+        "type": "string",
+        "maxLength": 31,
+        "description": "Whose key a KeeLoq remote uses, by the name that this key has on the card."
+      },
+      "frequency": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In hertz."
       }
     },
     "required": [
-      "path",
-      "counter"
+      "path"
     ],
     "additionalProperties": false
   },
   "outputSchema": {
     "type": "object",
-    "properties": {}
+    "properties": {
+      "signal": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+          },
+          "bits": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "key": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 12,
+            "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+          },
+          "frequency": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "In hertz."
+          },
+          "modulation": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"AM650\". Empty for one that was made for this file."
+          },
+          "pulse": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+          },
+          "maker": {
+            "type": "string",
+            "maxLength": 31,
+            "description": "Who made the remote, where that is known."
+          },
+          "serial": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What tells this remote from others of its kind: the last 32 bits of it."
+          },
+          "button": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "is_rolling": {
+            "type": "boolean",
+            "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+          },
+          "has_counter": {
+            "type": "boolean"
+          },
+          "counter": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "milliseconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How long a recording is, and how much is in it."
+          },
+          "pulses": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the north, unless `is_south`."
+              },
+              "is_south": {
+                "type": "boolean"
+              },
+              "longitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the east, unless `is_west`."
+              },
+              "is_west": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "latitude",
+              "is_south",
+              "longitude",
+              "is_west"
+            ],
+            "description": "Where it was heard, when a GPS said so."
+          },
+          "mode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How the counter moves with each press. 0 for the usual way, and \"subghz.edit\" says what the others are."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What some receivers know all of their remotes by. A remote says it while it teaches, and else only its file has it."
+          }
+        },
+        "required": [
+          "protocol",
+          "bits",
+          "key",
+          "frequency",
+          "modulation",
+          "pulse",
+          "maker",
+          "serial",
+          "button",
+          "is_rolling",
+          "has_counter",
+          "counter",
+          "milliseconds",
+          "pulses",
+          "mode"
+        ],
+        "description": "The remote as it is now."
+      }
+    }
   }
 }

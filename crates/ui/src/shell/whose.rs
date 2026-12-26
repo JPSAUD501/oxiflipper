@@ -79,6 +79,13 @@ impl<A: App> Shell<A> {
             {
                 given.by = by;
             }
+            // It may still wait for the job before it.
+            if let Some(pending) = &mut self.pending
+                && !pending.is_command
+                && !needs_permit(&pending.work)
+            {
+                pending.by = by;
+            }
         }
     }
 
@@ -154,6 +161,8 @@ impl<A: App> Shell<A> {
             change = Change::Returned;
         }
         self.with(A::home);
+        // What begins there comes from no program.
+        self.askers.set(self.app.place(), By::Person);
         Change::Returned
     }
 }
