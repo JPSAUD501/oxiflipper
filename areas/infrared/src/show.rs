@@ -3,15 +3,15 @@
 //! What more than one part shows, and the pieces that all screens are made of.
 
 use oxiflipper_design::{
-    Action, Commands, Content, Detail, Icon, Keyboard, Line, List, Message, Name, Page, Picture, Row, View,
+    Action, Commands, Content, Detail, Found as Card, Icon, Keyboard, Line, List, Message, Name, Page, Picture, Row, View,
 };
 use oxiflipper_ui::{Both, Choice, Language, Shown, Sight, Target, words::common};
 
 use crate::{
     Infrared, Options, Reason, Trouble,
     act::Offer,
-    button::Reader,
-    keys::Keys,
+    button::{Kind, Reader},
+    keys::{Keys, Purpose},
     screen::{Asked, Goal, Heading, Naming, Screen, Source, Write},
     words,
 };
@@ -115,6 +115,30 @@ impl Infrared {
         let title = if is_saved { words::RENAME } else { words::WHICH_BUTTON };
         let list = list(self.offer_count(what), selected, &row);
         to.view("key.name", &View::new(sight.say(title), Content::List(list)));
+    }
+
+    pub fn see_learned(&self, selected: usize, to: &mut Shown<'_>, sight: &See<'_>) {
+        let Keys::Learned(learned) = &self.keys else { return };
+        let count = self.keys.count();
+        let (title, thing) = match learned.purpose() {
+            Purpose::New => {
+                let buttons = if count == 1 { Both("button", "botão") } else { Both("buttons", "botões") };
+                let kind = if learned.kind() == Kind::Any { words::REMOTE } else { learned.kind().words() };
+                let thing = format_args!("{}, {count} {}", sight.say(kind), sight.say(buttons));
+                (words::LEARNED, Line::from_format(thing))
+            }
+            Purpose::Add => {
+                let new = if count == 1 { Both("new", "novo") } else { Both("new", "novos") };
+                (words::BUTTONS_ADDED, Line::from_format(format_args!("{}, {count} {}", self.stem(), sight.say(new))))
+            }
+            Purpose::Replace(_) => (words::NEW_SIGNAL, self.keys.say(0, reader(sight))),
+        };
+        let save = Action::press(sight.say(words::SAVE));
+        // A new remote gets its name first.
+        let save = if learned.purpose() == Purpose::New { save } else { save.commits() };
+        let actions = [save, Action::press(sight.say(words::TEST)), Action::press(sight.say(words::GO_ON))];
+        let found = Card { icon: learned.kind().icon(), thing: Name(thing.as_str()), actions: &actions, selected };
+        to.view("learned", &View::new(sight.say(title), Content::Found(found)));
     }
 
     pub fn see_names(

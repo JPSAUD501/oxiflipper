@@ -182,7 +182,9 @@ async fn work(room: &Room) {
             0 => infrared::run(&work, ports, held, stop, &tell).await,
             1 => infrared::run_learning(&work, ports, held, stop, &tell).await,
             2 => infrared::run_universal(&work, ports, held, stop, &tell).await,
-            _ => infrared::run_editing(&work, ports, held, stop, &tell).await,
+            3 => infrared::run_editing(&work, ports, held, stop, &tell).await,
+            4 => infrared::run_saving(&work, ports, held, stop, &tell).await,
+            _ => infrared::run_agent(&work, ports, held, stop, &tell).await,
         };
         room.ending.set(running.run(clock, begin).await);
         *room.kept.borrow_mut() = Some(kept);

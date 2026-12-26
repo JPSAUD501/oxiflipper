@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The part with the signals of many devices: a library, what goes out of it until something answers, and the remote that
-//! is made of what did.
+//! The part with the signals of many devices: a library, and what goes out of it until something answers.
 
 use oxiflipper_design::{
     Action, Axis, Content, Detail, Icon, Key, Line, Message, Name, Pad, Picture, Progress, Row, Side, Text, Touch,
-    View, Weight, leap, step,
+    View, Weight, leap,
 };
 use oxiflipper_protocol::oxi::{ProblemCode, Request};
 use oxiflipper_ui::{Around, At, Both, Change, Language, Shown, Step, words::common};
@@ -16,8 +15,8 @@ use crate::{
     button::Kind,
     keys::{Keys, Learned, Mark, Names},
     part::Scenes,
-    screen::{Asked, Goal, LIBRARIES, Naming, Screen, Source, Write},
-    show::{Give, See, list, message, reader, see_typing},
+    screen::{Asked, Goal, LIBRARIES, Screen, Source},
+    show::{Give, See, list, message, reader},
     words,
     work::{How, What, Work},
 };
@@ -56,10 +55,6 @@ impl Scenes for Universal {
 
     fn see(area: &Infrared, to: &mut Shown<'_>, sight: &See<'_>) {
         match &area.screen {
-            Screen::Typing { what, keyboard } => see_typing(*what, keyboard, to, sight),
-            Screen::Names { source, selected, taken, is_ready } => {
-                area.see_names(*source, *selected, *taken, *is_ready, to, sight);
-            }
             Screen::Universal { selected } => {
                 let row = |at: usize, show: Give<'_>| {
                     let open = Action::press(sight.say(common::OPEN));
@@ -137,7 +132,6 @@ impl Scenes for Universal {
     fn arrow(area: &mut Infrared, touch: Touch, _: &mut Around<'_, '_, Options>) -> Step {
         let count = area.keys.count();
         match &mut area.screen {
-            Screen::Names { selected, taken, .. } => *selected = step(*selected, Infrared::name_rows(*taken), touch),
             Screen::Universal { selected } => *selected = leap(*selected, LIBRARIES.len() + 1, touch),
             Screen::Library { selected } => *selected = leap(*selected, count + 1, touch),
             Screen::Tried { at, number, .. } => {
@@ -151,7 +145,6 @@ impl Scenes for Universal {
 
     fn ok(area: &mut Infrared, around: &mut Around<'_, '_, Options>) -> Step {
         match &mut area.screen {
-            Screen::Names { .. } => area.takes_name(around.settings().language),
             Screen::Universal { selected } => match LIBRARIES.get(*selected) {
                 Some(library) => {
                     area.from = Goal::Universal(*selected);
@@ -186,18 +179,10 @@ impl Scenes for Universal {
         }
     }
 
-    fn types(area: &mut Infrared, touch: Touch, is_ok: bool, around: &Around<'_, '_, Options>) -> Option<Step> {
-        area.type_in(touch, is_ok, around, |area, what, name| match what {
-            Naming::Remote(source) => area.named(source, name),
-            Naming::New(_) | Naming::Key(_) => Change::Stay.into(),
-        })
-    }
-
     fn wants(area: &Infrared) -> Option<Work> {
         let path = || area.path.clone();
         match &area.screen {
             Screen::Opening { .. } => Some(Work::Library { path: path() }),
-            Screen::Names { is_ready: false, .. } => Some(Work::Remotes),
             Screen::Trying { at, from: number, to, .. } => Some(Work::Try {
                 path: path(),
                 name: area.keys.name(*at),
@@ -209,16 +194,12 @@ impl Scenes for Universal {
                 let what = What::Numbered { path: path(), name: area.keys.name(*at), number: *number };
                 Some(area.sends(what, How::Held))
             }
-            Screen::Writing(Write::New(Source::Library { at, number }), name) => {
-                let to = Infrared::new_path(name);
-                Some(Work::Collect { path: path(), name: area.keys.name(*at), number: *number, to })
-            }
             Screen::Asked(Asked::Libraries { from }) => Some(Work::Libraries { from: *from }),
             _ => None,
         }
     }
 
-    fn finds(area: &mut Infrared, found: Found, language: Language) -> Step {
+    fn finds(area: &mut Infrared, found: Found, _: Language) -> Step {
         match (found, &mut area.screen, &mut area.keys) {
             (Found::Group { name, count }, Screen::Opening { .. }, keys) => {
                 if let Keys::Saved(_) = keys {
@@ -232,8 +213,6 @@ impl Scenes for Universal {
                 *model = name;
                 return Change::Progress.into();
             }
-            (Found::Remote(name), ..) => area.is_taken(&name, language),
-            (Found::Free(name), ..) => return area.is_free(&name),
             (found, ..) => return area.finds_any(found),
         }
         Change::Stay.into()

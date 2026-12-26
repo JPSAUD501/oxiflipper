@@ -3,35 +3,39 @@
 //! Does the works of the screens over the ports. It knows no driver, so it runs on a computer too. Each part has a
 //! function that does its own works, and what is in here is in more than one of them.
 
-use core::{cell::Cell, ops::ControlFlow};
+use core::ops::ControlFlow;
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::{Line, free_name};
+use oxiflipper_design::Line;
 use oxiflipper_files::{Header, Part, Place};
 use oxiflipper_infrared::{Edit as Change, Editor, File as Kind, KINDS, Message, Signal, SignalReader, model, name};
 use oxiflipper_ports::{Clock, Ear, Files, Folder, Path, Pins, Saving, Sender, Stop, Stopped, Unsent};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::{Carrier, Repeat};
-use oxiflipper_storage::{Error, File, Place as Entries};
+use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Ending, card_code};
 
 use crate::{
-    FOLDER, Found, Held, REMOTE, Reason, Trouble,
+    FOLDER, Found, Held, Reason, Trouble,
     held::OnCard,
     keys::{Heard, State},
     light::{Out, Unlit},
     work::{Given, How},
 };
 
+mod agent;
 mod editing;
 mod learning;
 mod library;
 mod remote;
+mod saving;
 mod universal;
 
+pub use agent::run_agent;
 pub use editing::run_editing;
 pub use learning::run_learning;
 pub use remote::run;
+pub use saving::run_saving;
 pub use universal::run_universal;
 
 const CARD: &str = "/ext/";
@@ -261,38 +265,6 @@ async fn buttons(files: &mut Files<'_>, file: &mut File, held: &mut Held, tell: 
     Ok(())
 }
 
-async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
-    let mut from = Entries::default();
-    loop {
-        let mut found = None;
-        let see = |listed: oxiflipper_ports::Listed<'_>| {
-            if found.is_some() {
-                return ControlFlow::Break(());
-            }
-            let stem = listed.name.len().checked_sub(REMOTE.len()).and_then(|at| listed.name.split_at_checked(at));
-            if let Some((stem, end)) = stem
-                && end.eq_ignore_ascii_case(REMOTE)
-                && !listed.is_cut
-            {
-                found = Some(Line::of(stem));
-            }
-            ControlFlow::Continue(())
-        };
-        let next = match files.list(SAVED.itself(), from, see).await {
-            // Nobody saved one yet.
-            Err(Error::NotFound) => return Ok(()),
-            next => next?,
-        };
-        if let Some(name) = found {
-            tell.fact(Found::Remote(name)).await;
-        }
-        match next {
-            Some(place) => from = place,
-            None => return Ok(()),
-        }
-    }
-}
-
 async fn open_draft(files: &mut Files<'_>, held: &Held) -> Result<File> {
     let OnCard { is_there, size, .. } = *held.on_card();
     // A computer may have changed it.
@@ -401,31 +373,6 @@ async fn named(files: &mut Files<'_>, path: &str, wanted: &str, held: &mut Held)
     let (at, place) = by_number.ok_or(Reason::Gone)?;
     let entry = next(files, &mut file, place, held.room()).await?.ok_or(Reason::Gone)?;
     Ok((at, entry))
-}
-
-/// Whether nothing has this path. If something does, the free name that is most like it is told.
-async fn is_free(files: &mut Files<'_>, path: &str, tell: &Tell<'_, Found>) -> Result<bool> {
-    let is_there = async |files: &mut Files<'_>, path: &str| match files.stat(path_of(path)?).await {
-        Ok(_) => Ok::<_, Failure>(true),
-        Err(Error::NotFound) => Ok(false),
-        Err(error) => Err(error.into()),
-    };
-    if !is_there(files, path).await? {
-        return Ok(true);
-    }
-    let (_, file) = path.rsplit_once('/').unwrap_or_default();
-    let stem = file.strip_suffix(REMOTE).unwrap_or(file);
-    for tried in 1_u32.. {
-        // The names before this one are taken.
-        let left = Cell::new(tried);
-        let free = free_name(stem, |_| left.replace(left.get().saturating_sub(1)) > 0).ok_or(Reason::Taken)?;
-        let path = Line::from_format(format_args!("{FOLDER}/{}{REMOTE}", free.as_str()));
-        if !is_there(files, path.as_str()).await? {
-            tell.fact(Found::Free(free)).await;
-            break;
-        }
-    }
-    Ok(false)
 }
 
 /// The name of a new button, or the same with this number when the remote has one with that name.

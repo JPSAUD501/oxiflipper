@@ -124,6 +124,21 @@ pub enum Edit {
     },
 }
 
+impl Edit {
+    /// The place of the button that it is about, when that is known.
+    pub(crate) const fn at(&self) -> Option<usize> {
+        match self {
+            Self::Replace { which: Which::At(at), .. }
+            | Self::Recognize { which: Some(Which::At(at)) }
+            | Self::Rename { which: Which::At(at), .. }
+            | Self::Delete { which: Which::At(at) }
+            | Self::Move { which: Which::At(at), .. }
+            | Self::Carrier { which: Which::At(at), .. } => Some(*at),
+            _ => None,
+        }
+    }
+}
+
 /// A button of a remote.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Which {

@@ -553,6 +553,28 @@ impl Infrared {
         }
     }
 
+    /// OK on what was learned.
+    pub fn ok_learned(&mut self) -> Step {
+        let (Screen::Learned { selected }, Keys::Learned(learned)) = (&self.screen, &self.keys) else {
+            return Change::Stay.into();
+        };
+        let selected = *selected;
+        match (selected, learned.purpose()) {
+            (0, Purpose::New) => self.opened(Infrared::names(Source::Learned)),
+            (0, _) => self.opened(Screen::Writing(Write::Learned, Line::default())),
+            (1, _) => {
+                let remote = self.remote();
+                self.opened(remote)
+            }
+            _ => {
+                let next = learned.next();
+                // From here on it is for the person.
+                self.most = None;
+                self.opened(Infrared::listen(next))
+            }
+        }
+    }
+
     pub fn let_go(&mut self) -> Step {
         match &mut self.screen {
             Screen::Pad { pressed, .. } => *pressed = None,

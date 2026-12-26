@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The part that changes a remote that is saved, for a person and for a program. All else in its file stays as it is.
+//! The part where a person changes a remote that is saved. All else in its file stays as it is.
 
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Line, List, Message, Name, Picture, Question, Row, Scroll, Text,
     Touch, View, free_name, is_same_name, leap, step, within,
 };
 use oxiflipper_infrared::Message as Code;
-use oxiflipper_protocol::oxi::{InfraredEdit, InfraredEditChange, InfraredSave, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{ProblemCode, Request};
 use oxiflipper_ui::{Around, At, Both, Change, Errand, Language, Route, Shown, Step, words::common};
 
 use crate::{
-    Found, Held, Infrared, Looks, Options, REMOTE, Reason, Trouble,
+    Found, Held, Infrared, Looks, Options, Reason, Trouble,
     act::Offer,
-    ask::{POSSIBLE, Result, Said, name, whole},
+    ask::Result,
     keys::{Keys, Learned, Mark, State},
     part::Scenes,
-    screen::{ANSWERS, Asked, CARRIERS, EditRow, Goal, KeyRow, Naming, Screen, Write},
+    screen::{ANSWERS, CARRIERS, EditRow, Goal, KeyRow, Naming, Screen, Write},
     show::{Give, See, kilohertz, list, message, reader, see_typing},
     words,
     work::{Edit, How, Which, Work},
@@ -32,21 +32,8 @@ impl Scenes for Editing {
         None
     }
 
-    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<()> {
-        let (path, asked, edit) = match request {
-            Request::InfraredFacts(asked) => {
-                let name = whole(asked.button, ProblemCode::NotFound)?;
-                (asked.path, Asked::List { name, from: asked.from }, None)
-            }
-            Request::InfraredSave(asked) if !asked.path.ends_with(REMOTE) => return Err(ProblemCode::Invalid),
-            Request::InfraredSave(asked) => (asked.path, Asked::Edit(0), Some(insert(asked)?)),
-            Request::InfraredEdit(asked) => (asked.path, Asked::Edit(asked.revision), Some(edit(asked)?)),
-            _ => return Err(ProblemCode::Unsupported),
-        };
-        if let Some(edit) = edit {
-            area.keys = Keys::Asked(edit);
-        }
-        area.is_asked(path, Screen::Asked(asked))
+    fn ask(_: &mut Infrared, _: &Request<'_>) -> Result<()> {
+        Err(ProblemCode::Unsupported)
     }
 
     fn see(area: &Infrared, to: &mut Shown<'_>, sight: &See<'_>) {
@@ -264,13 +251,6 @@ impl Scenes for Editing {
                 Write::Carrier { at, frequency } => Edit::Carrier { which: Which::At(at), frequency },
                 Write::New(_) | Write::Learned => return None,
             })),
-            Screen::Asked(Asked::List { name, from }) => {
-                Some(Work::List { path: path(), name: name.clone(), from: *from })
-            }
-            Screen::Asked(Asked::Edit(revision)) => {
-                let Keys::Asked(edit) = &area.keys else { return None };
-                Some(Work::Edit { path: path(), edit: edit.clone(), revision: Some(*revision) })
-            }
             _ => None,
         }
     }
@@ -287,39 +267,6 @@ impl Scenes for Editing {
             (found, _) => area.finds_any(found),
         }
     }
-}
-
-fn edit(asked: &InfraredEdit<'_>) -> Result<Edit> {
-    let InfraredEdit { new_protocol: protocol, new_address: address, new_command: command, .. } = *asked;
-    let InfraredEdit { new_timings: timings, carrier, duty, .. } = *asked;
-    if asked.button.is_empty() && asked.change != InfraredEditChange::Recognize {
-        return Err(ProblemCode::Invalid);
-    }
-    let which = Which::Named(whole(asked.button, ProblemCode::NotFound)?);
-    Ok(match asked.change {
-        InfraredEditChange::Nothing => return Err(ProblemCode::Invalid),
-        InfraredEditChange::Rename => Edit::Rename { which, name: Line::of(name(asked.name)?) },
-        InfraredEditChange::Move => {
-            Edit::Move { which, to: asked.position.checked_sub(1).ok_or(ProblemCode::Invalid)? as usize }
-        }
-        InfraredEditChange::Delete => Edit::Delete { which },
-        InfraredEditChange::Carrier if POSSIBLE.contains(&carrier) => Edit::Carrier { which, frequency: carrier },
-        InfraredEditChange::Carrier => return Err(ProblemCode::Invalid),
-        InfraredEditChange::Replace => {
-            Edit::Replace { which, signal: Said { protocol, address, command, timings, carrier, duty }.signal()? }
-        }
-        InfraredEditChange::Recognize => Edit::Recognize { which: (!asked.button.is_empty()).then_some(which) },
-    })
-}
-
-fn insert(asked: &InfraredSave<'_>) -> Result<Edit> {
-    let InfraredSave { protocol, address, command, timings, carrier, duty, is_numbered, .. } = *asked;
-    Ok(Edit::Insert {
-        name: Line::of(name(asked.button)?),
-        is_numbered,
-        signal: Said { protocol, address, command, timings, carrier, duty }.signal()?,
-        at: asked.position.checked_sub(1).map_or(usize::MAX, |at| at as usize),
-    })
 }
 
 impl Infrared {

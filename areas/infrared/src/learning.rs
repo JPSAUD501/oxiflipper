@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The part that learns: from what a remote is for, through each of its buttons and their names, until it is saved. What
-//! was learned is tried under the keys of the device, which is the first part, and is still there after that.
+//! The part that listens: from what a remote is for, through each of its buttons and their names, until the person has all
+//! of them.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Found as Card, Icon, Key, Line, Message, Name, Picture, Row, Signal, Touch, View, leap,
+    Action, Content, Detail, Icon, Key, Line, Message, Name, Picture, Row, Signal, Touch, View, leap,
     step, within,
 };
 use oxiflipper_protocol::oxi::{InfraredListenHearAs, Operation, ProblemCode, Request};
-use oxiflipper_ui::{Around, At, Both, Change, Choice as _, Language, Shown, Step, Words, words::common};
+use oxiflipper_ui::{Around, At, Change, Choice as _, Language, Shown, Step, Words, words::common};
 
 use crate::{
     Found, HearAs, Infrared, Options,
@@ -17,10 +17,10 @@ use crate::{
     button::{Button, Kind},
     keys::{Called, Keys, Learned, Purpose, Slot},
     part::Scenes,
-    screen::{Goal, Naming, Screen, Sent, Source, Write},
+    screen::{Goal, Naming, Screen, Sent},
     show::{Give, See, choice, list, reader, see_typing},
     words,
-    work::{How, To, What, Work},
+    work::{How, What, Work},
 };
 
 pub(crate) struct Learning;
@@ -35,7 +35,6 @@ impl Scenes for Learning {
                 Infrared::listen(0)
             }
             "learn.kind" => Infrared::kinds(options.kind),
-            "learned" => Screen::Opening { then: Goal::Learned },
             _ => return None,
         };
         Some(())
@@ -76,9 +75,6 @@ impl Scenes for Learning {
             Screen::Naming { what, selected, .. } => area.see_naming(*what, *selected, to, sight),
             Screen::Typing { what, keyboard } => see_typing(*what, keyboard, to, sight),
             Screen::Learned { selected } => area.see_learned(*selected, to, sight),
-            Screen::Names { source, selected, taken, is_ready } => {
-                area.see_names(*source, *selected, *taken, *is_ready, to, sight);
-            }
             _ => area.see_any(to, sight),
         }
     }
@@ -104,7 +100,6 @@ impl Scenes for Learning {
             }
             Screen::Naming { selected, .. } => *selected = leap(*selected, rows, touch),
             Screen::Learned { selected } => *selected = step(*selected, 3, touch),
-            Screen::Names { selected, taken, .. } => *selected = step(*selected, Infrared::name_rows(*taken), touch),
             _ => return area.arrow_any(touch),
         }
         Change::Moved.into()
@@ -133,24 +128,7 @@ impl Scenes for Learning {
                 let (at, selected) = (*at, *selected);
                 area.call(at, selected)
             }
-            Screen::Learned { selected } => {
-                let (selected, Keys::Learned(learned)) = (*selected, &area.keys) else { return Change::Stay.into() };
-                match (selected, learned.purpose()) {
-                    (0, Purpose::New) => area.opened(Infrared::names(Source::Learned)),
-                    (0, _) => area.opened(Screen::Writing(Write::Learned, Line::default())),
-                    (1, _) => {
-                        let remote = area.remote();
-                        area.opened(remote)
-                    }
-                    _ => {
-                        let next = learned.next();
-                        // From here on it is for the person.
-                        area.most = None;
-                        area.opened(Infrared::listen(next))
-                    }
-                }
-            }
-            Screen::Names { .. } => area.takes_name(around.settings().language),
+            Screen::Learned { .. } => area.ok_learned(),
             _ => area.ok_any(),
         }
     }
@@ -162,7 +140,6 @@ impl Scenes for Learning {
     fn wants(area: &Infrared) -> Option<Work> {
         let Keys::Learned(learned) = &area.keys else { return None };
         match &area.screen {
-            Screen::Opening { .. } => Some(Work::Draft { session: area.session }),
             Screen::Learn { selected, sent: Sent::Now, .. } => {
                 Some(area.sends(What::Learned(learned.heard(learned.slot(*selected))?), How::Held))
             }
@@ -179,33 +156,13 @@ impl Scenes for Learning {
             Screen::Naming { what, is_looked_up: false, .. } => {
                 area.unnamed(*what).map(|(kind, message)| Work::Name { kind, message })
             }
-            Screen::Names { is_ready: false, .. } => Some(Work::Remotes),
-            Screen::Writing(write, name) => {
-                let to = match write {
-                    Write::New(Source::Learned) => To::New(Infrared::new_path(name)),
-                    Write::Learned => To::Path(area.path.clone()),
-                    _ => return None,
-                };
-                Some(Work::Save { to, learned: learned.clone() })
-            }
             _ => None,
         }
     }
 
-    fn finds(area: &mut Infrared, found: Found, language: Language) -> Step {
+    fn finds(area: &mut Infrared, found: Found, _: Language) -> Step {
         match (found, &mut area.screen, &mut area.keys) {
-            (Found::Kind(kind), Screen::Opening { .. }, Keys::Learned(learned)) => *learned = Learned::new(kind),
-            (Found::For(path), Screen::Opening { .. }, Keys::Learned(learned)) => {
-                learned.add();
-                area.path = path;
-            }
-            (Found::Has(name), Screen::Opening { .. }, Keys::Learned(learned)) => learned.is_there(name.as_str()),
-            (Found::Kept { name, heard }, Screen::Opening { .. }, Keys::Learned(learned)) => {
-                learned.take(name.as_str(), heard);
-            }
-            (Found::Name(name), ..) => return area.was_found(&name),
-            (Found::Remote(name), ..) => area.is_taken(&name, language),
-            (Found::Free(name), ..) => return area.is_free(&name),
+            (Found::Name(name), ..) => area.was_found(&name),
             (Found::Heard(heard), Screen::Learn { selected, .. }, Keys::Learned(learned)) => {
                 // On the row of a setting it is for whatever is missing.
                 let row = if *selected < learned.rows() { *selected } else { learned.next() };
@@ -213,7 +170,7 @@ impl Scenes for Learning {
                 if area.gave.operation == Some(Operation::InfraredListen) {
                     area.gave.add(learned.row(slot, heard).as_str());
                 }
-                return area.was_heard(slot);
+                area.was_heard(slot)
             }
             (found, Screen::Learn { wrong, .. }, _) => {
                 let words = match found {
@@ -224,39 +181,14 @@ impl Scenes for Learning {
                     _ => return Change::Stay.into(),
                 };
                 *wrong = Some(words.into());
-                return Change::Heard(Signal::Failed).into();
+                Change::Heard(Signal::Failed).into()
             }
-            (found, ..) => return area.finds_any(found),
+            (found, ..) => area.finds_any(found),
         }
-        Change::Stay.into()
     }
 }
 
 impl Infrared {
-    fn see_learned(&self, selected: usize, to: &mut Shown<'_>, sight: &See<'_>) {
-        let Keys::Learned(learned) = &self.keys else { return };
-        let count = self.keys.count();
-        let (title, thing) = match learned.purpose() {
-            Purpose::New => {
-                let buttons = if count == 1 { Both("button", "botão") } else { Both("buttons", "botões") };
-                let kind = if learned.kind() == Kind::Any { words::REMOTE } else { learned.kind().words() };
-                let thing = format_args!("{}, {count} {}", sight.say(kind), sight.say(buttons));
-                (words::LEARNED, Line::from_format(thing))
-            }
-            Purpose::Add => {
-                let new = if count == 1 { Both("new", "novo") } else { Both("new", "novos") };
-                (words::BUTTONS_ADDED, Line::from_format(format_args!("{}, {count} {}", self.stem(), sight.say(new))))
-            }
-            Purpose::Replace(_) => (words::NEW_SIGNAL, self.keys.say(0, reader(sight))),
-        };
-        let save = Action::press(sight.say(words::SAVE));
-        // A new remote gets its name first.
-        let save = if learned.purpose() == Purpose::New { save } else { save.commits() };
-        let actions = [save, Action::press(sight.say(words::TEST)), Action::press(sight.say(words::GO_ON))];
-        let found = Card { icon: learned.kind().icon(), thing: Name(thing.as_str()), actions: &actions, selected };
-        to.view("learned", &View::new(sight.say(title), Content::Found(found)));
-    }
-
     /// Something was heard on this row, so the next one waits.
     pub fn was_heard(&mut self, slot: Slot) -> Step {
         let Keys::Learned(learned) = &self.keys else { return Change::Stay.into() };
@@ -313,8 +245,7 @@ impl Infrared {
     fn typed(&mut self, what: Naming, name: &Line) -> Step {
         let at = match what {
             Naming::New(at) => at,
-            Naming::Remote(source) => return self.named(source, name),
-            Naming::Key(_) => return Change::Stay.into(),
+            Naming::Remote(_) | Naming::Key(_) => return Change::Stay.into(),
         };
         let Keys::Learned(learned) = &self.keys else { return Change::Stay.into() };
         let free = learned.free(name.as_str(), at);

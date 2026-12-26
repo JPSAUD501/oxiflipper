@@ -17,12 +17,14 @@ use oxiflipper_ui::{
 
 use crate::{
     Found, Infrared, Options, Reason, Work,
+    agent::Agent,
     button::Kind,
     editing::Editing,
     keys::{Keys, Learned, Names},
     learning::Learning,
     remote::Remote,
-    screen::{Asked, Goal, Heading, Naming, Pressed, Screen, Sent, Source, Write},
+    saving::Saving,
+    screen::{Asked, Goal, Heading, Naming, Pressed, Screen, Sent, Write},
     universal::Universal,
     words,
 };
@@ -52,13 +54,15 @@ pub(crate) trait Scenes {
 /// The door of a part.
 pub(crate) struct Part<S>(PhantomData<S>);
 
-pub(crate) const COUNT: u8 = 4;
+pub(crate) const COUNT: u8 = 6;
 
 pub(crate) const fn door(part: u8) -> &'static dyn Door<Infrared> {
     match part {
         Learning::PART => &Part::<Learning>(PhantomData),
         Universal::PART => &Part::<Universal>(PhantomData),
         Editing::PART => &Part::<Editing>(PhantomData),
+        Saving::PART => &Part::<Saving>(PhantomData),
+        Agent::PART => &Part::<Agent>(PhantomData),
         _ => &Part::<Remote>(PhantomData),
     }
 }
@@ -68,19 +72,11 @@ impl Goal {
         Some(match self {
             Self::Leave => return None,
             Self::Root(_) | Self::Options(_) | Self::Remote | Self::Keys(_) => Remote::PART,
-            Self::Kinds | Self::Learn | Self::Learned => Learning::PART,
+            Self::Kinds | Self::Learn => Learning::PART,
+            Self::Learned => Saving::PART,
             Self::Universal(_) | Self::Library(_) | Self::Tried { .. } => Universal::PART,
             Self::Details | Self::Edit(_) | Self::EditKeys(_) | Self::Order(_) | Self::Key(_) => Editing::PART,
         })
-    }
-}
-
-impl Source {
-    const fn part(self) -> u8 {
-        match self {
-            Self::Learned => Learning::PART,
-            Self::Library { .. } => Universal::PART,
-        }
     }
 }
 
@@ -97,9 +93,12 @@ impl Infrared {
             | Screen::Sent { .. } => Remote::PART,
             Screen::Kinds { .. }
             | Screen::SetIt
-            | Screen::Learn { .. }
-            | Screen::Learned { .. }
-            | Screen::Writing(Write::Learned, _) => Learning::PART,
+            | Screen::Learn { .. } => Learning::PART,
+            // A program gets its answer from the part that heard it. It is for the person from the first key on.
+            Screen::Learned { .. } if self.gave.operation.is_some() => self.on,
+            Screen::Learned { .. } | Screen::Names { .. } | Screen::Writing(Write::New(_) | Write::Learned, _) => {
+                Saving::PART
+            }
             Screen::Universal { .. }
             | Screen::Library { .. }
             | Screen::Trying { .. }
@@ -114,14 +113,13 @@ impl Infrared {
             | Screen::Key { .. }
             | Screen::Carrier { .. }
             | Screen::KeyDetails { .. }
-            | Screen::DeleteKey { .. }
-            | Screen::Asked(Asked::List { .. } | Asked::Edit(_)) => Editing::PART,
+            | Screen::DeleteKey { .. } => Editing::PART,
+            Screen::Asked(Asked::List { .. } | Asked::Edit(_)) => Agent::PART,
             Screen::Naming { what, .. } | Screen::Typing { what, .. } => match what {
                 Naming::New(_) => Learning::PART,
                 Naming::Key(_) => Editing::PART,
-                Naming::Remote(source) => source.part(),
+                Naming::Remote(_) => Saving::PART,
             },
-            Screen::Names { source, .. } | Screen::Writing(Write::New(source), _) => source.part(),
             Screen::Writing(
                 Write::Rename { .. } | Write::Delete { .. } | Write::Move { .. } | Write::Carrier { .. },
                 _,

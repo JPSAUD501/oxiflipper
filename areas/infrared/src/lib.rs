@@ -15,6 +15,7 @@ use oxiflipper_ui::{
 };
 
 mod act;
+mod agent;
 mod ask;
 mod button;
 mod editing;
@@ -25,6 +26,7 @@ mod learning;
 mod light;
 mod part;
 mod remote;
+mod saving;
 mod scenes;
 mod screen;
 mod show;
@@ -34,7 +36,7 @@ mod work;
 
 pub use button::{Button, Kind};
 pub use held::{Hearing, Held};
-pub use jobs::{Ports, run, run_editing, run_learning, run_universal};
+pub use jobs::{Ports, run, run_agent, run_editing, run_learning, run_saving, run_universal};
 pub use keys::{Heard, Learned, State};
 pub use light::{Light, Out};
 pub use screen::Layer;
@@ -208,14 +210,14 @@ impl Area for Infrared {
     const LEADS: &'static [(Lead, u8)] = &[
         (Lead::Entry("learn"), 1),
         (Lead::Entry("learn.kind"), 1),
-        (Lead::Entry("learned"), 1),
+        (Lead::Entry("learned"), 4),
         (Lead::Operation(Operation::InfraredListen), 1),
         (Lead::Entry("universal"), 2),
         (Lead::Operation(Operation::InfraredTry), 2),
         (Lead::Operation(Operation::InfraredLibraries), 2),
-        (Lead::Operation(Operation::InfraredFacts), 3),
-        (Lead::Operation(Operation::InfraredSave), 3),
-        (Lead::Operation(Operation::InfraredEdit), 3),
+        (Lead::Operation(Operation::InfraredFacts), 5),
+        (Lead::Operation(Operation::InfraredSave), 5),
+        (Lead::Operation(Operation::InfraredEdit), 5),
     ];
     type Options = Options;
     type Work = Work;
