@@ -5,9 +5,12 @@ use core::cell::Cell;
 use crate::{
     action::{Aside, ROW},
     canvas::{Area, Canvas},
-    frame::{Fit, Ink, WIDTH},
+    frame::{Fit, Ink},
     keys::{Key, Touch},
-    letters::{Align, ExactLine, LINE, Weight, count_lines, exact_value, exact_width_within, shortened, wrap},
+    letters::{
+        Align, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, count_lines, cut_words, exact_width_within,
+        shortened,
+    },
     line::Line,
     list::scroll_bar,
     numerals::{NUMERAL_HEIGHT, numerals_width},
@@ -86,7 +89,12 @@ impl Value<'_> {
         let is_of_number = |letter: &char| letter.is_ascii_digit() || matches!(letter, '-' | '−' | '+' | '.' | ',');
         let unit = self.number.chars().filter(|letter| !is_of_number(letter));
         let names = self.facts.iter().flat_map(|fact| core::iter::once('\n').chain(fact.name.chars()));
-        unit.chain(names).for_each(|letter| _ = step.push(letter));
+        for letter in unit.chain(names) {
+            if step.room() == 0 {
+                break;
+            }
+            step.push(letter);
+        }
         step
     }
 
@@ -186,8 +194,9 @@ impl Fact<'_> {
             Packing::Tight | Packing::Short | Packing::Least => (Weight::Regular, if self.sideways { 15 } else { 0 }),
         };
         let is_cut = packing == Packing::Least || packing == Packing::Short && !self.sideways;
-        let room = || width - Weight::Regular.width(self.name) - 4 - arrows;
-        let is_beside = is_cut || weight.width_within(self.value, room()).is_some();
+        let room = width - 4 - arrows;
+        let fits_after = |name| weight.width_within(self.value, room - name).is_some();
+        let is_beside = is_cut || Weight::Regular.width_within(self.name, room).is_some_and(fits_after);
         let lines = if is_beside { LINE } else { 2 * LINE };
         lines + i32::from(packing == Packing::Airy)
     }
@@ -279,16 +288,16 @@ impl<'a> Dial<'a> {
     }
 
     fn is_digit(&self, at: usize) -> bool {
-        self.text().as_bytes().get(at).is_some_and(u8::is_ascii_digit)
+        self.text.as_bytes().get(at).is_some_and(u8::is_ascii_digit)
     }
 
     fn has_sign(&self) -> bool {
-        self.text().starts_with(['+', '-'])
+        self.text.as_bytes().first().is_some_and(|sign| matches!(sign, b'+' | b'-'))
     }
 
     /// The places that change, from left to right.
     fn places(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
-        let end = self.text().len();
+        let end = self.text.as_bytes().len();
         (0..=end).filter(move |at| match *at {
             0 if self.has_sign() => true,
             at if at == end => !self.words.is_empty(),
@@ -425,8 +434,16 @@ impl Dialing<'_> {
 
 /// Which of several texts, and how far into it. A text that changes does not move the ones after it.
 pub(crate) type Place = (usize, usize);
-/// Gives where each line starts, and how tall it is.
-pub(crate) type Lines<'a> = dyn Fn(&mut dyn FnMut(Place, i32)) + 'a;
+
+/// What is laid out in lines, of which only a few are in sight. It keeps none of them: each one says where the next one
+/// starts.
+pub(crate) trait Lines {
+    /// Where the first one starts, if there is any.
+    fn first(&self) -> Option<Place>;
+
+    /// How tall the line is that starts here, and where the next one starts, which is a place further on.
+    fn after(&self, at: Place) -> (i32, Option<Place>);
+}
 
 /// How far into a text the person is. It is a place in the text and not a number of lines, because the lines are others
 /// when the device is turned.
@@ -516,38 +533,28 @@ impl Scroll {
 
     /// Which lines are in sight in this height. Only the person changes the place: what one way to hold the device cannot
     /// show is there again in the other. `has_end` says whether the last of these lines is the last of all.
-    ///
-    /// `each_line` lays out all of the text each time that it is called, which is what a picture of a long one costs. So it
-    /// is called once, and once more for each page, or for the steps when there is none.
-    pub(crate) fn sight(&self, each_line: &Lines<'_>, height: i32, has_end: bool) -> Sight {
-        let at = self.at.get();
-        let (mut line, mut end) = (Spot::default(), Spot::default());
-        let mut last = [Spot::default(); MOST_IN_SIGHT];
-        each_spot(each_line, &mut |spot| {
-            line = if spot.start <= at { spot } else { line };
-            last[spot.index % MOST_IN_SIGHT] = spot;
-            end = Spot { index: spot.index + 1, top: spot.bottom(), ..spot };
-        });
+    pub(crate) fn sight(&self, lines: &impl Lines, height: i32, has_end: bool) -> Sight {
+        let (laid, line) = Laid::out(lines, self.at.get());
+        let end = laid.end;
         // The first one from which on all fit.
-        let last = last.into_iter().take(end.index);
-        let furthest = last.filter(|spot| end.top - spot.top <= height).min_by_key(|spot| spot.index).unwrap_or(end);
-
-        line = line.or_before(furthest);
+        let furthest = laid.around(|spot| end.top - spot.top <= height).1;
+        let line = line.or_before(furthest);
         let (steps, pages) = (self.steps.take(), self.pages.take());
-        let mut from = line.index.saturating_add_signed(steps as isize).min(furthest.index);
-        let mut first = if from == furthest.index { furthest } else { line };
-        if pages == 0 && from != first.index {
-            first = page_from(each_line, height, from, 0);
-        }
+        let from = line.index.saturating_add_signed(steps as isize).min(furthest.index);
+        let mut first = if from == line.index { line } else { laid.around(|spot| spot.index >= from).1 };
         for _ in 0..pages.unsigned_abs() {
-            first = page_from(each_line, height, from, pages.signum()).or_before(furthest);
-            from = first.index;
+            let next = laid.page(first, height, pages.signum()).or_before(furthest);
+            if next.index == first.index {
+                break;
+            }
+            first = next;
         }
         if first.index != line.index && first.index < end.index {
             let is_end = first.index == furthest.index && self.follows.get() && has_end;
             self.at.set(if is_end { END } else { first.start });
         }
-        Sight { first: first.index, furthest: furthest.index, count: end.index }
+        let from = (end.index > 0).then_some(first.start);
+        Sight { first: first.index, from, furthest: furthest.index, count: end.index }
     }
 
     /// The same for lines of this many bytes each, of which there may be more than anyone can count one by one.
@@ -577,21 +584,11 @@ struct Spot {
 /// What a [`Scroll`] shows, in lines.
 pub(crate) struct Sight {
     pub first: usize,
+    /// Where that one starts. An empty text has none.
+    pub from: Option<Place>,
     /// The first line when the last one is in sight.
     pub furthest: usize,
     pub count: usize,
-}
-
-/// No picture has room for more lines.
-const MOST_IN_SIGHT: usize = WIDTH / LINE as usize + 1;
-
-fn each_spot(each_line: &Lines<'_>, see: &mut dyn FnMut(Spot)) {
-    let (mut index, mut top) = (0, 0);
-    each_line(&mut |start, tall| {
-        see(Spot { index, start, top, tall });
-        index += 1;
-        top += tall;
-    });
 }
 
 impl Spot {
@@ -604,33 +601,74 @@ impl Spot {
     }
 }
 
-/// The first line of the page after the one that starts with this line, of the one before it, or of the same one. They
-/// share a line, when more than one fits.
-fn page_from(each_line: &Lines<'_>, height: i32, from: usize, way: i32) -> Spot {
-    let mut page = Spot::default();
-    let mut over = [Spot::default(); MOST_IN_SIGHT];
-    let mut bottom = 0;
-    each_spot(each_line, &mut |spot| {
-        if spot.index < from {
-            over[spot.index % MOST_IN_SIGHT] = spot;
-        } else if spot.index == from {
-            page = spot;
-            bottom = spot.top + height;
-            if way < 0 {
-                let over = over.into_iter().take(from);
-                let has_room = |over: &Spot| over.index + 1 == from || over.top + height >= spot.bottom();
-                page = over.filter(has_room).min_by_key(|over| over.index).unwrap_or(spot);
-            }
-        } else if way > 0 && (spot.index == from + 1 || spot.bottom() <= bottom) {
-            page = spot;
-        }
-    });
-    page
+/// How many places a [`Laid`] keeps.
+const KNOWN: usize = 32;
+
+/// Lines that were gone through once, from the first to the last. That is most of what a picture of a long text costs, so
+/// it is done one time for each picture. It keeps where some of them start, and whoever looks for another one goes on
+/// from there.
+struct Laid<'a, L> {
+    lines: &'a L,
+    /// One of every so many, from the first one on.
+    known: [Spot; KNOWN],
+    every: usize,
+    /// What comes after the last line.
+    end: Spot,
 }
 
-/// Where a part of a text starts in it.
-pub(crate) fn start_in(text: &str, part: &str) -> usize {
-    part.as_ptr() as usize - text.as_ptr() as usize
+impl<'a, L: Lines> Laid<'a, L> {
+    /// Also gives the line that this place is in.
+    fn out(lines: &'a L, at: Place) -> (Self, Spot) {
+        let (mut known, mut every) = ([Spot::default(); KNOWN], 1);
+        let (mut line, mut end) = (Spot::default(), Spot::default());
+        let mut next = lines.first();
+        while let Some(start) = next {
+            let (tall, after) = lines.after(start);
+            (end.start, end.tall) = (start, tall);
+            if end.index == 0 || start <= at {
+                line = end;
+            }
+            if end.index & (every - 1) == 0 {
+                if end.index == KNOWN * every {
+                    every *= 2;
+                    (0..KNOWN / 2).for_each(|place| known[place] = known[2 * place]);
+                }
+                known[end.index / every] = end;
+            }
+            (end.index, end.top) = (end.index + 1, end.bottom());
+            next = after;
+        }
+        (Self { lines, known, every, end }, line)
+    }
+
+    /// The last line that is not past something, and the first one that is. When there is none of the one kind it is the
+    /// first line of all, and of the other it is the end.
+    fn around(&self, is_past: impl Fn(&Spot) -> bool) -> (Spot, Spot) {
+        let known = &self.known[..self.end.index.div_ceil(self.every)];
+        let near = known.partition_point(|spot| !is_past(spot)).saturating_sub(1);
+        let mut before = known.get(near).copied().unwrap_or_default();
+        let mut spot = before;
+        while spot.index < self.end.index {
+            if is_past(&spot) {
+                return (before, spot);
+            }
+            before = spot;
+            let Some(start) = self.lines.after(spot.start).1 else { break };
+            let tall = self.lines.after(start).0;
+            spot = Spot { index: spot.index + 1, start, top: spot.bottom(), tall };
+        }
+        (before, self.end)
+    }
+
+    /// The first line of the page after the one that starts with this line, or of the one before it. They share a line,
+    /// when more than one fits.
+    fn page(&self, from: Spot, height: i32, way: i32) -> Spot {
+        if way > 0 {
+            self.around(|spot| spot.index > from.index + 1 && spot.bottom() > from.top + height).0
+        } else {
+            self.around(|spot| spot.index + 1 >= from.index || spot.top + height >= from.bottom()).1
+        }
+    }
 }
 
 /// Everything known about a thing: see [`Scroll::touch`].
@@ -642,19 +680,56 @@ pub struct Details<'a> {
     pub scroll: &'a Scroll,
 }
 
-/// One line of [`Details`].
-#[derive(Clone, Copy)]
-enum Part<'a> {
-    Name(&'a Fact<'a>),
-    Value(&'a str),
-    Exact(ExactLine<'a>),
+/// What [`Details`] has to say, in lines. Each name and each value is a text of its own, so a line starts at twice the
+/// place of its fact, and one more in a value.
+struct Known<'a> {
+    facts: &'a [Fact<'a>],
+    width: i32,
+    is_exact: bool,
 }
 
-impl Part<'_> {
-    const fn height(&self) -> i32 {
-        match self {
-            Self::Name(_) => ROW,
-            Self::Value(_) | Self::Exact(_) => LINE,
+impl Lines for Known<'_> {
+    fn first(&self) -> Option<Place> {
+        (!self.facts.is_empty()).then_some((0, 0))
+    }
+
+    #[inline]
+    fn after(&self, (of, start): Place) -> (i32, Option<Place>) {
+        let next = of / 2 + 1;
+        let following = || (next < self.facts.len()).then_some((2 * next, 0));
+        let Some(fact) = self.facts.get(of / 2) else { return (LINE, None) };
+        if of.is_multiple_of(2) {
+            let first = if self.is_exact { 0 } else { fact.value.len() - after_spaces(fact.value).len() };
+            let is_under = Details::beside(fact, self.width, self.is_exact).is_none();
+            let has_lines = is_under && (self.is_exact || first < fact.value.len());
+            return (ROW, if has_lines { Some((of + 1, first)) } else { following() });
+        }
+        (LINE, self.cut(fact, start).next.map(|next| (of, start + next)).or_else(following))
+    }
+}
+
+impl Known<'_> {
+    /// How the value is written under its name. No line of it starts further in, because each has a mark of its own.
+    const fn exactly(&self) -> Exactly {
+        Exactly { room: self.width - 8, further: 0, weight: Weight::Bold, has_ends: false }
+    }
+
+    #[inline]
+    fn cut(&self, fact: &Fact<'_>, start: usize) -> Cut {
+        let rest = &fact.value[start..];
+        if self.is_exact { self.exactly().cut(rest, start > 0) } else { cut_words(rest, self.width - 8, Weight::Bold) }
+    }
+
+    fn draw(&self, canvas: &mut Canvas<'_>, (of, start): Place, y: i32) {
+        let Some(fact) = self.facts.get(of / 2) else { return };
+        if of.is_multiple_of(2) {
+            return Details::draw_fact(canvas, fact, y, self.width, self.is_exact);
+        }
+        let (rest, cut) = (&fact.value[start..], self.cut(fact, start));
+        if self.is_exact {
+            canvas.write_exactly(&ExactLine::cut(rest, cut, start > 0), 6, y + 1, Weight::Bold);
+        } else {
+            canvas.write(rest[..cut.end].trim_end(), 6, y + 1, Align::Left, Weight::Bold);
         }
     }
 }
@@ -670,28 +745,10 @@ impl<'a> Details<'a> {
         }
     }
 
-    /// Gives each line, and where it starts. Each name and each value is a text of its own.
-    fn each(&self, width: i32, is_exact: bool, show: &mut dyn FnMut(Place, Part<'a>)) {
-        for (fact, at) in self.facts.iter().zip(0..) {
-            show((2 * at, 0), Part::Name(fact));
-            let start = |line| (2 * at + 1, start_in(fact.value, line));
-            let room = width - 8;
-            let is_under = Self::beside(fact, width, is_exact).is_none();
-            if is_under && is_exact {
-                exact_value(fact.value, room, 0, Weight::Bold)
-                    .for_each(|line| show(start(line.line), Part::Exact(line)));
-            } else if is_under {
-                wrap(fact.value, room, Weight::Bold).for_each(|line| show(start(line), Part::Value(line)));
-            }
-        }
-    }
-
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
         let (width, height) = (canvas.width() - 3, canvas.height());
-        let each_line = |show: &mut dyn FnMut(Place, i32)| {
-            self.each(width, is_exact, &mut |start, part| show(start, part.height()));
-        };
-        let Sight { first, furthest, count } = self.scroll.sight(&each_line, height, true);
+        let lines = Known { facts: self.facts, width, is_exact };
+        let Sight { first, from, furthest, count } = self.scroll.sight(&lines, height, true);
         // OK is about all of it, and not only what is in sight.
         aim_with_facts(canvas, self.facts);
         for fact in self.facts {
@@ -704,26 +761,22 @@ impl<'a> Details<'a> {
             }
         }
 
-        let (mut y, mut index) = (0, 0);
-        self.each(width, is_exact, &mut |_, part| {
-            index += 1;
-            if index > first && y + part.height() <= height {
-                Self::draw_part(canvas, part, y, width, is_exact);
+        let (mut y, mut next) = (0, from);
+        while let Some(at) = next {
+            let (tall, after) = lines.after(at);
+            if y + tall > height {
+                break;
             }
-            y += if index > first { part.height() } else { 0 };
-        });
+            lines.draw(canvas, at, y);
+            (y, next) = (y + tall, after);
+        }
         if furthest > 0 {
             let bar = canvas.area().take_right(3);
             scroll_bar(&mut canvas.part(bar), first as i32, (count - furthest) as i32, count as i32);
         }
     }
 
-    fn draw_part(canvas: &mut Canvas<'_>, part: Part<'_>, y: i32, width: i32, is_exact: bool) {
-        let fact = match part {
-            Part::Name(fact) => fact,
-            Part::Value(line) => return canvas.write(line, 6, y + 1, Align::Left, Weight::Bold),
-            Part::Exact(line) => return canvas.write_exactly(&line, 6, y + 1, Weight::Bold),
-        };
+    fn draw_fact(canvas: &mut Canvas<'_>, fact: &Fact<'_>, y: i32, width: i32, is_exact: bool) {
         let line = Area::new(2, y + 1, width - 4, LINE);
         canvas.write_lines(fact.name, line, Align::Left, Weight::Regular);
         let Some(value) = Self::beside(fact, width, is_exact) else { return };
@@ -961,18 +1014,33 @@ mod tests {
         }
     }
 
+    struct Tall<'a>(&'a [i32]);
+
+    impl Lines for Tall<'_> {
+        fn first(&self) -> Option<Place> {
+            Some((0, 0))
+        }
+
+        fn after(&self, (_, at): Place) -> (i32, Option<Place>) {
+            (self.0[at], (at + 1 < self.0.len()).then_some((0, at + 1)))
+        }
+    }
+
     /// However tall its lines are.
     #[test]
     fn a_page_has_as_much_as_fits_and_a_line_of_the_one_before() {
-        let tall = [11, 10, 10, 10, 11, 11, 10, 11, 10, 10, 10, 10, 10, 11];
+        // More of them than anyone knows the places of.
+        let tall = [11, 10, 10, 10, 11, 11, 10, 11, 10, 10, 10, 10, 10, 11].repeat(9);
         let sum = |from: usize, to: usize| tall[from..=to].iter().sum::<i32>();
-        let each_line = |show: &mut dyn FnMut(Place, i32)| tall.iter().for_each(|tall| show((0, 0), *tall));
+        let lines = Tall(&tall);
+        let (laid, _) = Laid::out(&lines, (0, 0));
         for (height, line) in (5..70).flat_map(|height| (0..tall.len()).map(move |line| (height, line))) {
-            let next = page_from(&each_line, height, line, 1).index;
+            let spot = laid.around(|spot| spot.index >= line).1;
+            let next = laid.page(spot, height, 1).index;
             let is_last = line + 1 == tall.len();
             assert!(next == line + usize::from(!is_last) || sum(line, next) <= height, "{height} {line}: {next}");
             assert!(next + 1 >= tall.len() || sum(line, next + 1) > height, "{height} {line}: {next}");
-            let before = page_from(&each_line, height, line, -1).index;
+            let before = laid.page(spot, height, -1).index;
             assert!(before == line.saturating_sub(1) || sum(before, line) <= height, "{height} {line}: {before}");
             assert!(before == 0 || sum(before - 1, line) > height, "{height} {line}: {before}");
         }

@@ -44,7 +44,7 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **Taking a pairing back does not close the way.** The program is a stranger from then on. Where the person set that nobody is asked it can go on at once, also with a message that waited, and where they said yes to whoever is there it can with the old ones. When Back stopped it just before, that still counts for it.
 
-**A paired program proves itself with a secret of 16 random bytes.** A challenge would keep the secret off the wire, but whoever can read the wire on that computer can also read the file with the secret, and a hash costs flash. The device keeps it in the internal memory and never on the card, which anyone can take out.
+**A paired program proves itself with a secret of 16 random bytes.** A challenge would keep the secret off the wire, but whoever can read the wire on that computer can also read the file with the secret, and a hash costs flash. The device keeps it in the internal memory and never on the card, which anyone can take out. It is there [as plain bytes](update.md#the-store), so whoever reads the flash of the device can act as that program.
 
 **An old app cannot say who it is.** So the person is asked once whether to let whoever is on that cable act, when it first does more than read what the device is. That yes lasts until `ask_again`. The setting that never asks, as upstream does, is in `Manners`. A phone that was bonded with the code on the display was accepted by that. An old app that waits for the answer sees a request that takes long. How long each app waits is **Assumed** to be enough.
 

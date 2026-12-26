@@ -5,6 +5,8 @@
 
 use std::{env, error::Error, fmt::Write as _, fs, path::Path, process::Command};
 
+use oxiflipper_rescue::{PAGE, Page};
+
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
@@ -63,6 +65,14 @@ fn memory() -> Result<String, Box<dyn Error>> {
     let memory = fs::read_to_string("memory.x")?;
     if !memory.contains(FIRST) {
         return Err("memory.x does not start the flash where the chip does".into());
+    }
+    // An update leaves these pages alone, and the next firmware looks for them in the same place.
+    for (name, pages) in [("THEME", Page::THEME), ("STORE", Page::STORE)] {
+        let start = Page::START as usize + usize::from(pages.start) * PAGE;
+        let border = format!("{name} : ORIGIN = {start:#010X}, LENGTH = {}K", pages.len() * PAGE / 1024);
+        if !memory.contains(&border) {
+            return Err(format!("memory.x and crates/rescue do not agree: there is no {border}").into());
+        }
     }
     let is_behind = env::var_os("OXIFLIPPER_BEHIND_RESIDENT").is_some();
     Ok(if is_behind { memory.replace(FIRST, BEHIND_RESIDENT) } else { memory })

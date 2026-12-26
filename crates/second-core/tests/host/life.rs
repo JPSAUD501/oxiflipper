@@ -2,7 +2,7 @@
 
 //! What depends on the order in which things happen, and on time.
 
-use oxiflipper_bluetooth::{Power, RootKeys};
+use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Pace, Power, RootKeys};
 use oxiflipper_second_core::{
     Channel, Code, Found, Host, Kind, News, Pattern, Role, Speed, Stack, Test, Unfit, Unsupported, Version, Why,
 };
@@ -236,4 +236,21 @@ fn what_comes_before_the_phone_proved_itself_is_nothing() {
     let receive = radio.place("19ed82ae-ed21-4c9d-4145-228e62fe0000");
     assert_eq!(radio.tell(&mut host, &written(receive, b"hello"), 0), None);
     assert!(!host.send(b"hello"));
+}
+
+#[test]
+fn a_beacon_that_the_second_core_refuses_is_told_and_not_asked_for_again() {
+    const UNKNOWN_COMMAND: u8 = 1;
+    let (mut radio, mut host) = (Radio::default(), host(Role::Alone));
+    radio.talk(&mut host, 0);
+    let address = Address([0xC0, 1, 2, 3, 4, 5]);
+    let (pace, power) = (Pace::between(200, 300), Power::up_to_dbm(0));
+    let beacon = Beacon::new(address, AddressKind::RandomStatic, pace, power, &[2, 0xFF, 1]);
+    radio.refuses.insert(0xFCB0, vec![UNKNOWN_COMMAND]);
+    host.beacon(beacon);
+    assert_eq!(radio.talk(&mut host, 0), ["BeaconRefused"]);
+    assert!(host.beacon_on().is_none() && host.next(0).is_none());
+    host.beacon(beacon);
+    assert!(radio.talk(&mut host, 0).is_empty());
+    assert_eq!(host.beacon_on(), beacon.as_ref());
 }

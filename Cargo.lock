@@ -1925,6 +1925,7 @@ dependencies = [
 name = "oxiflipper-badusb"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-oracle",
@@ -2107,6 +2108,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+ "oxiflipper-protocol",
 ]
 
 [[package]]
@@ -2318,6 +2320,8 @@ dependencies = [
  "embassy-time",
  "embassy-time-driver",
  "embassy-time-queue-utils",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "heapless",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
@@ -2327,18 +2331,24 @@ dependencies = [
  "oxiflipper-cc1101",
  "oxiflipper-console",
  "oxiflipper-counter",
+ "oxiflipper-desfire",
  "oxiflipper-design",
  "oxiflipper-device",
  "oxiflipper-edges",
  "oxiflipper-expansion",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
+ "oxiflipper-kept",
  "oxiflipper-kit",
  "oxiflipper-link",
  "oxiflipper-modules",
+ "oxiflipper-nfc",
  "oxiflipper-parts",
  "oxiflipper-ports",
  "oxiflipper-protocol",
@@ -2348,12 +2358,17 @@ dependencies = [
  "oxiflipper-second-core",
  "oxiflipper-services",
  "oxiflipper-signal",
+ "oxiflipper-slix",
  "oxiflipper-speaker",
+ "oxiflipper-st25r3916",
+ "oxiflipper-st25tb",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-tetris",
  "oxiflipper-turns",
+ "oxiflipper-type4",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
  "oxiflipper-usb",
  "panic-probe",
 ]
@@ -2692,6 +2707,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-kept"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-rescue",
+]
+
+[[package]]
 name = "oxiflipper-key-copier"
 version = "0.1.0"
 dependencies = [
@@ -2842,6 +2865,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-old-settings"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-oracle"
 version = "0.1.0"
 dependencies = [
@@ -2949,8 +2981,10 @@ dependencies = [
 name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-nfc",
  "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-storage",
@@ -3144,9 +3178,14 @@ name = "oxiflipper-second-core"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-parts",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
 ]
 
 [[package]]

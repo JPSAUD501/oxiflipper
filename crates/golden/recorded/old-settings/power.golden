@@ -1,0 +1,67 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+is: auto_poweroff_delay_ms 0
+is: charge_supress_percent 0
+saved: 21020000000000000000000000000000
+
+[all is changed]
+file: 2102360000000000804F120055000000
+is: auto_poweroff_delay_ms 1200000
+is: charge_supress_percent 85
+saved: 2102360000000000804F120055000000
+
+[more bytes than it needs]
+file: 2102360000000000804F120055000000AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+is: auto_poweroff_delay_ms 1200000
+is: charge_supress_percent 85
+saved: 2102360000000000804F120055000000
+
+[one byte less]
+file: 2102360000000000804F1200550000
+is: auto_poweroff_delay_ms 0
+is: charge_supress_percent 0
+saved: 21020000000000000000000000000000
+
+[half a header]
+file: 21023600
+is: auto_poweroff_delay_ms 0
+is: charge_supress_percent 0
+saved: 21020000000000000000000000000000
+
+[empty]
+file: 
+is: auto_poweroff_delay_ms 0
+is: charge_supress_percent 0
+saved: 21020000000000000000000000000000
+
+[another sum]
+file: 2102370000000000804F120055000000
+is: auto_poweroff_delay_ms 0
+is: charge_supress_percent 0
+saved: 21020000000000000000000000000000
+
+[another kind]
+file: 2002360000000000804F120055000000
+is: auto_poweroff_delay_ms 0
+is: charge_supress_percent 0
+saved: 21020000000000000000000000000000
+
+[a newer version]
+file: 2103360000000000804F120055000000
+is: auto_poweroff_delay_ms 0
+is: charge_supress_percent 0
+saved: 21020000000000000000000000000000
+
+[the version before]
+file: 2101E10000000000804F1200
+is: auto_poweroff_delay_ms 1200000
+is: charge_supress_percent 0
+saved: 2102E10000000000804F120000000000
+
+[values that it never writes]
+file: 21028200000000000000000082000000
+is: auto_poweroff_delay_ms 0
+is: charge_supress_percent 130
+saved: 21028200000000000000000082000000
