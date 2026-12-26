@@ -8,7 +8,7 @@ cable: a person who types commands, and a program that sends every old message i
 
 CARD is an image with a FAT file system and nothing on it, and stays as it is. Without steps it does all.
 --package is what `cargo bundle` made. Then `updates` also has it installed, until the device starts again for the updater.
-That needs mtools.
+That needs mtools, and it does not hold yet: the example stops after the yes, and nobody knows why.
 It ends with 0 when every answer was right, 1 when one was not, and with the other codes of scripts/emulator/boot.py,
 which it uses. OXIFLIPPER_EMULATOR says which emulator.
 """
@@ -35,7 +35,7 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts/emulator"), str(ROOT / "scripts/usb-test")]
 import boot  # noqa: E402
-from computer import Computer  # noqa: E402
+from computer import Computer, Refused  # noqa: E402
 
 sys.path.insert(0, str(boot.EMULATOR / "scripts"))
 import fe_ble  # noqa: E402
@@ -117,7 +117,7 @@ class Port:
         return self
 
     def __exit__(self, *_: object) -> None:
-        with suppress(OSError):
+        with suppress(OSError, Refused):
             self.is_open(False)
             time.sleep(0.2)
         self.computer.line.close()
@@ -777,6 +777,8 @@ def updates(device: Device) -> None:
         cable.write(install)
         cable.allow(3, patience=300)
         cable.until(b"Restarting to apply update")
+        # Whoever leaves before the device goes does not want it any more.
+        time.sleep(3)
     device.until(lambda report: report.presses == 0, 60)
 
 
