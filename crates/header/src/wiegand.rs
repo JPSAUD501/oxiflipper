@@ -87,6 +87,7 @@ impl Wiegand {
         let code = core::mem::take(self);
         Some(match (code.unread, code.count as u8) {
             (Some(unread), _) => Err(unread),
+            (None, _) if code.is_of_two() => Err(Unread::Mixed),
             (None, _) if code.has_a_hole() => Err(Unread::Lost),
             (None, count) if is_known(count) => Ok(Bits { value: code.bits, count }),
             (None, count) => Err(Unread::Length(count)),
@@ -101,10 +102,26 @@ impl Wiegand {
         }
     }
 
+    fn gaps(&self) -> &[u16] {
+        self.gaps.get(..self.count.saturating_sub(1)).unwrap_or_default()
+    }
+
+    /// Whether two readers spoke at once, each at its own beat. Then a short gap and a long one take turns, and each comes
+    /// back the same. When they are half a beat apart, only the length of the code can tell.
+    fn is_of_two(&self) -> bool {
+        let gaps = self.gaps();
+        let takes_turns = |gaps: &&[u16]| {
+            let &[first, other, next] = *gaps else { return false };
+            let differ = |one: u16, two: u16, part: u16| one.abs_diff(two) > one.min(two) / part;
+            !differ(first, next, 16) && differ(first, other, 4)
+        };
+        gaps.len() > 6 && gaps.windows(3).filter(takes_turns).count() * 2 > gaps.len()
+    }
+
     /// Whether a reader that keeps its time left a few times longer than that between two bits. Then it said more, or it
     /// said two codes with a short silence between them. One that does not keep its time tells nothing by it.
     fn has_a_hole(&self) -> bool {
-        let gaps = self.gaps.get(..self.count.saturating_sub(1)).unwrap_or_default();
+        let gaps = self.gaps();
         let Some(usual) = gaps.iter().min().copied().map(u32::from) else { return false };
         let is_usual = |gap: &&u16| u32::from(**gap) * 4 <= usual * 5;
         let is_long = |gap: &&u16| u32::from(**gap) * 4 >= usual * 7;

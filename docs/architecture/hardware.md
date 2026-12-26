@@ -206,6 +206,7 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 - **Pulses are as fast as the timers go:** 32 MHz, one tick high and one low. The fewer ticks a period has, the fewer steps its duty has, and at 32 MHz only half is left.
 - **A clock on TX** stops in the deep sleep, and so do the pulses and the serial ports with the clocks that they have here (**Read** in RM0434). So the chip may not sleep that deep while a job has one.
 - **A debug probe for another device** needs two pins of ours that it can read and write within a microsecond, and nothing else. `Loose` gives that, on any two pins.
+- **A reader of doors has no pull from us** on D0 and D1, as in upstream. Many readers hold their wires at 5 V, and a pin with its pull on may not see more than its supply (**Read** in DS11929). That A4 and A7 bear 5 V without one is **Assumed**. A reader that only pulls its wires low needs a resistor on each. [`door.rs`](../../firmware/src/header/door.rs) goes by the time of each fall, which the interrupt takes. So bits that were lost, or two readers at once, are told from a code by their times. Two readers half a beat apart are not, unless no code has as many bits.
 
 ### Who has a serial port
 
@@ -230,6 +231,7 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 - **A key that we pretend to be,** with a real reader. The answer to a bit has to start within a few microseconds, and at overdrive speed within one or two. The emulator does not measure that.
 - **5 V with too much on them,** and a cable that goes in and out meanwhile. The emulator's charger knows no fault.
 - **The converter,** against a meter. Its noise with the converter of the core voltage running is unknown, as is whether the trim of the reference is read from the right place.
+- **A reader of doors,** of each kind: whether its bits keep their time as closely as we expect (a gap that is 1.75 times the shortest one is a lost bit, when the others are all within a quarter of it), and whether 3.3 V or 5 V are on its wires.
 
 ## On the internal I2C
 

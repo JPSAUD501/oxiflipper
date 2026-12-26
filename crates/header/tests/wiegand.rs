@@ -37,8 +37,7 @@ fn a_code_is_all_that_came_before_a_silence() {
 /// Nobody asked between the two, as while a picture is drawn, and the second one has a time of its own.
 #[test]
 fn two_codes_are_told_apart_by_their_times() {
-    let second =
-        code(7, 4, 2_000).enumerate().map(|(place, (bit, gap))| (bit, if place == 0 { 30_000 } else { gap }));
+    let second = code(7, 4, 2_000).enumerate().map(|(place, (bit, gap))| (bit, if place == 0 { 30_000 } else { gap }));
     let heard = hear(code(0x216_611E, 26, 1_000).chain(second));
     assert_eq!(heard, [Ok(Bits { value: 0x216_611E, count: 26 }), Ok(Bits { value: 7, count: 4 })]);
 }
@@ -54,7 +53,11 @@ fn what_is_no_code_says_why() {
     assert_eq!(hear(card().take(26).chain(next)), [Err(Unread::Lost)]);
     assert_eq!(hear(card().chain(card())), [Err(Unread::TooMany)]);
     assert_eq!(hear(card().take(25)), [Err(Unread::Length(25))]);
-    assert_eq!(hear(card().flat_map(|(bit, gap)| [(bit, gap - 50), (!bit, 50)])), [Err(Unread::Mixed)]);
+    // A second reader speaks right after each bit of the first one.
+    for after in [50, 300, 600] {
+        let both = card().take(26).flat_map(|(bit, gap)| [(bit, gap - after), (!bit, after)]);
+        assert_eq!(hear(both), [Err(Unread::Mixed)]);
+    }
 }
 
 /// One that counts in milliseconds is often a whole one late.
