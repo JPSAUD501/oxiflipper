@@ -958,7 +958,6 @@ With them it reads 1,562 good pictures, 720 scripts of 60 animations, 1,350 list
 - A name of 100 bytes is read back without its last one. A longer one, which other programs keep in two parts, is read
   without its first part, so the file is written elsewhere.
 - Numbers with a sign go wrong from half of their range on: twice one of them does not fit in 32 bits.
-- `ab` is inside of the folder `a`, because only the length of the first is compared (`storage_common_is_subdir`).
 
 ### Flipper Format
 
