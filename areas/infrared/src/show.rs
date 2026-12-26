@@ -10,7 +10,7 @@ use oxiflipper_infrared::Message as Code;
 use oxiflipper_ui::{Both, Choice, Language, Shown, Sight, Target, words::common};
 
 use crate::{
-    Infrared, Looks, Options, Reason, SendFrom, Trouble,
+    Held, Infrared, Looks, Options, Reason, SendFrom, Trouble,
     act::Offer,
     button::{Button, Kind, Reader},
     keys::{Keys, Learned, Purpose, State},
@@ -687,6 +687,13 @@ fn kilohertz(frequency: u32) -> Line {
     }
 }
 
+/// Of a recording. The receiver hides the carrier, so what this device and Momentum write for it is a guess, and a file
+/// cannot say whether somebody chose it.
+fn carrier_of(frequency: u32) -> Line {
+    let words = kilohertz(frequency);
+    if frequency == Held::CARRIER.frequency { Line::from_format(format_args!("{}?", words.as_str())) } else { words }
+}
+
 /// Two digits for each byte.
 fn hex(number: u32, bits: u32) -> Text<8> {
     let width = 2 * bits.div_ceil(8) as usize;
@@ -720,7 +727,7 @@ impl Facts {
             Looks::Raw { frequency, lengths } => [
                 (words::PROTOCOL, Line::of(sight.say(words::UNKNOWN))),
                 (words::TIMINGS, Line::from_format(format_args!("{lengths}"))),
-                (words::CARRIER, kilohertz(frequency)),
+                (words::CARRIER, carrier_of(frequency)),
             ],
             Looks::Broken(Trouble { reason, line }) => {
                 let reason =

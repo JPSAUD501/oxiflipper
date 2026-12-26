@@ -295,8 +295,8 @@ impl World {
                 device.shell.tell(number, Told::Over(Ending::Done));
                 return;
             }
-            Work::Files(files::Work::List { folder, show, .. }) => {
-                let is_over = self.list(folder.as_str(), show, number, hangs_after, device);
+            Work::Files(files::Work::List { folder, from, show }) => {
+                let is_over = self.list(folder.as_str(), from, show, number, hangs_after, device);
                 self.going = (!is_over).then_some(Going {
                     number,
                     name,
@@ -321,6 +321,7 @@ impl World {
     fn list(
         &self,
         folder: &str,
+        from: &files::From,
         show: &files::Show,
         number: u32,
         hangs_after: Option<usize>,
@@ -337,7 +338,11 @@ impl World {
         let mut rows: Vec<_> = there.unwrap_or_default().iter().filter(is_shown).collect();
         rows.sort_by_key(|(_, is_folder)| !is_folder);
         if there.is_ok() {
-            let window = files::Found::Window { first: 0, total: rows.len(), at: 0 };
+            let at = match from {
+                files::From::Name { name, .. } => rows.iter().position(|(row, _)| *row == name.as_str()).unwrap_or(0),
+                _ => 0,
+            };
+            let window = files::Found::Window { first: 0, total: rows.len(), at };
             device.shell.tell(number, Told::Found(Found::Files(window)));
         }
         for (name, is_folder) in rows.into_iter().take(hangs_after.unwrap_or(usize::MAX)) {
@@ -672,6 +677,20 @@ fn a_module_is_looked_for_before_each_send() {
     port.press(&[Key::Up]);
     assert!(port.read().contains("The battery is too low"), "{}", port.read());
     assert_eq!(port.world.room.lit.take(), []);
+}
+
+#[test]
+fn whoever_chose_the_module_chooses_whether_it_gets_5_volts() {
+    for power_module in [false, true] {
+        let mut system = System::default();
+        (system.options.infrared.send_from, system.options.infrared.power_module) =
+            (infrared::SendFrom::Pin2, power_module);
+        let mut port = Port::with(system);
+        open(&mut port);
+        port.press(&[Key::Up]);
+        assert_eq!(port.world.room.lit.take(), [(infrared::Light::Module, power_module)]);
+        assert!(!port.world.room.pretend.header.power.is_on());
+    }
 }
 
 #[test]
@@ -1221,6 +1240,13 @@ fn a_remote_is_edited_and_the_rest_of_the_file_stays() {
     let moved = port.world.file(ON_CARD).expect("it is there");
     let names: Vec<_> = moved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
     assert_eq!(names, ["Vol_up", "Power", "Vol_dn", "Ok", "Netflix"]);
+
+    // Over the first one is the last one, on the display and in the file.
+    port.press(&[Key::Ok, Key::Up, Key::Up, Key::Ok]);
+    port.wait(1000);
+    let moved = port.world.file(ON_CARD).expect("it is there");
+    let names: Vec<_> = moved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
+    assert_eq!(names, ["Vol_up", "Vol_dn", "Ok", "Netflix", "Power"]);
     assert!(port.world.plays().is_empty());
 }
 
@@ -1327,9 +1353,59 @@ fn back_ends_the_trying_at_once() {
     assert_eq!(port.world.plays().len(), count);
 
     // With nobody there to stop it, it gets to the end and says so.
+    port.world.forget();
     port.press(&[Key::Ok]);
     port.wait(1000);
     assert_eq!(port.device.screen(), "infrared.trying.none");
+    // What is there twice in a row goes out twice: a projector asks for that before it turns off.
+    let power = |address, command| Message::new(Protocol::Nec, address, command).expect("it fits");
+    assert_eq!(port.messages(), [power(1, 1), power(1, 1), power(7, 2)]);
+}
+
+#[test]
+fn trying_goes_on_where_it_stopped() {
+    let mut port = Port::new();
+    port.world.put("infrared/assets/tv.ir", LIBRARY);
+    port.press(UNIVERSAL);
+    port.press(&[Key::Ok]);
+    port.wait(500);
+    port.press_for(Key::Ok, 10);
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "infrared.tried");
+    port.wait(1000);
+    port.world.forget();
+    port.press(&[Key::Down]);
+    port.wait(1000);
+    assert_eq!(port.device.screen(), "infrared.trying.none");
+    assert_eq!(port.messages(), [Message::new(Protocol::Nec, 7, 2).expect("it fits")]);
+}
+
+#[test]
+fn another_file_is_tried_like_a_library() {
+    // A library that the person has, and a remote.
+    for (text, count) in [(LIBRARY, 3), (FILE, 1)] {
+        let mut port = Port::new();
+        port.world.put(ON_CARD, text);
+        port.press(UNIVERSAL);
+        port.press(&[Key::Up, Key::Ok]);
+        port.wait(500);
+        port.press(&[Key::Down]);
+        // The file that was used last is the one that is selected the next time.
+        for _ in 0..2 {
+            assert_eq!(port.device.screen(), "files.pick");
+            port.press(&[Key::Ok]);
+            port.wait(500);
+            assert_eq!(port.device.screen(), "infrared.universal.keys");
+            port.world.forget();
+            port.press(&[Key::Ok]);
+            port.wait(1000);
+            assert_eq!((port.device.screen().as_str(), port.messages().len()), ("infrared.trying.none", count));
+            port.press(&[Key::Back, Key::Back, Key::Ok]);
+            port.wait(500);
+        }
+        port.press(&[Key::Back]);
+        assert_eq!(port.device.screen(), "infrared.universal");
+    }
 }
 
 /// Nothing of the area says that it found a library when there is none.
@@ -1808,6 +1884,22 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     port.press(&[Key::Ok, Key::Ok]);
     port.hear_lengths(&[900; 9]);
     assert!(port.read().contains("9 timings"), "{}", port.read());
+}
+
+#[test]
+fn what_it_listens_for_changes_while_it_listens() {
+    let mut port = Port::new();
+    port.press(LEARN_ANY);
+    // Only what a protocol knows.
+    port.press(&[Key::Up, Key::Ok]);
+    port.hear_lengths(&[900; 9]);
+    assert_eq!((port.device.screen().as_str(), port.rows_chosen()), ("infrared.learn", 0));
+    assert!(port.read().contains("Unknown"), "{}", port.read());
+    // Everything as it comes, also what a protocol knows.
+    port.press(&[Key::Ok]);
+    port.hear("test_kaseikyo decoder_input1");
+    assert_eq!(port.device.screen(), "infrared.key.name");
+    assert!(port.read().contains("99 timings"), "{}", port.read());
 }
 
 #[test]

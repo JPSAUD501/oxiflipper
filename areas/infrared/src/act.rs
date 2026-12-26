@@ -650,7 +650,7 @@ impl Infrared {
         let language = around.settings().language;
         match &mut self.screen {
             Screen::Root { selected, .. } => match *selected {
-                0 => Self::pick(words::WHICH),
+                0 => Self::pick(words::WHICH, None),
                 1 => self.opened(Self::kinds(around.options.kind)),
                 2 => self.opened(Screen::Universal { selected: 0 }),
                 3 => self.opened(Screen::Options { selected: 0, is_looking: false }),
@@ -775,7 +775,10 @@ impl Infrared {
                     self.path = Line::from_format(format_args!("{ASSETS}{}", library.file));
                     self.reopen(Goal::Library(0))
                 }
-                None => Self::pick(words::OTHER_FILE),
+                None => {
+                    let last = Some(&self.path).filter(|path| !path.as_str().is_empty() && self.library().is_none());
+                    Self::pick(words::OTHER_FILE, last)
+                }
             },
             Screen::Library { selected } if *selected < self.keys.count() => {
                 let at = *selected;

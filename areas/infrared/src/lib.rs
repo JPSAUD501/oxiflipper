@@ -473,9 +473,11 @@ impl Area for Infrared {
 
 impl Infrared {
     /// The person picks a file of a remote on the card.
-    fn pick(title: Both) -> Step {
+    /// It begins on this file, when there is one.
+    fn pick(title: Both, last: Option<&Line>) -> Step {
         let files = Kinds::new(Self::CARD.files).unwrap_or_default();
-        let pick = Pick { title: Title::Ours(title), files, takes_folder: false, folder: Line::of(FOLDER) };
+        let folder = last.cloned().unwrap_or_else(|| Line::of(FOLDER));
+        let pick = Pick { title: Title::Ours(title), files, takes_folder: false, folder };
         Step::Go(Route::Errand(Errand::Pick(pick)))
     }
 
