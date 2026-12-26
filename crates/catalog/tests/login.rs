@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
 use oxiflipper_area_login::{self as login, job};
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
 use oxiflipper_ports::{self as ports, Asking, Desk, Files, Slot, serve};
@@ -23,7 +23,7 @@ mod chip;
 mod device;
 
 use chip::Software;
-use device::Device;
+use device::{Device, System};
 
 const KEY: &str = "u2f/key.u2f";
 const GITHUB: &str = "github.com";
@@ -387,6 +387,7 @@ fn a_new_key_is_made_added_to_a_site_and_logs_in_there() {
     assert_eq!(stage.sees(), "login.ask");
     let first = stage.allows(&request);
     assert_eq!((stage.sees().as_str(), first[0]), ("login.done", 1));
+    let points = stage.device.shell.home.dolphin.points();
     stage.wait(1500);
     assert_eq!(stage.sees(), "login");
     assert!(count(&stage.allows(&request)) > count(&first));
@@ -395,6 +396,8 @@ fn a_new_key_is_made_added_to_a_site_and_logs_in_there() {
     stage.wait(1500);
     let (status, alone) = stage.ask(&sign_in(GITHUB, &handle, false));
     assert_eq!((status, alone[0], stage.sees().as_str()), (YES, 0, "login.alone"));
+    // The dolphin counts what the person agreed to: the second login, and not this one.
+    assert_eq!(stage.device.shell.home.dolphin.points(), points + 3);
     stage.wait(1000);
     stage.press(Key::Down);
     assert!(stage.sees() == "login.about" && stage.reads().contains("Logins"));
@@ -571,7 +574,7 @@ fn a_program_opens_it_and_never_says_yes_there() {
     let mut stage = Stage::at_home(&room);
     assert_eq!(stage.state(), (LoginResultState::Closed, String::new()));
     stage.world.jobs += 1;
-    let order = stage.device.shell.ask(stage.world.jobs, &Request::LoginOpen, None).expect("it opens");
+    let order = stage.device.ask(stage.world.jobs, &Request::LoginOpen, None).expect("it opens");
     start(&room, order);
     stage.wait(100);
     assert!(stage.sees() == "login" && room.device.cable.is_key());

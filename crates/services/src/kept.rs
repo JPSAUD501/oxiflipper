@@ -31,15 +31,6 @@ pub const fn repair(header: u32) -> Option<[u32; COUNT]> {
     Some(registers)
 }
 
-/// What the device does when it starts.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Boot {
-    /// Also when upstream had an update half done, which only it can go on with.
-    Firmware,
-    /// ST's, over USB.
-    Bootloader,
-}
-
 /// The settings that both firmwares keep in one register.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct System(pub u32);
@@ -48,21 +39,7 @@ impl System {
     const HAND: u32 = 1 << 12;
     const LIGHT_SLEEP: u32 = 1 << 13;
     const SILENT: u32 = 1 << 14;
-    const BOOT: u32 = 0b1111 << 16;
-    const BOOTLOADER: u32 = 1 << 16;
     const TWELVE_HOURS: u32 = 1 << 23;
-
-    pub const fn boot(self) -> Boot {
-        if self.0 & Self::BOOT == Self::BOOTLOADER { Boot::Bootloader } else { Boot::Firmware }
-    }
-
-    pub const fn with_boot(self, boot: Boot) -> Self {
-        let mode = match boot {
-            Boot::Firmware => 0,
-            Boot::Bootloader => Self::BOOTLOADER,
-        };
-        Self(self.0 & !Self::BOOT | mode)
-    }
 
     /// The person holds it with the left hand.
     pub const fn is_left_handed(self) -> bool {
@@ -124,11 +101,6 @@ mod tests {
         assert_eq!((system.log_level(), system.log_port()), (5, LogPort::LowPowerSerial(115_200)));
         assert!(system.is_left_handed() && system.is_silent() && system.has_twelve_hours());
         assert!(!system.sleeps_lightly());
-        assert_eq!(system.boot(), Boot::Firmware);
-
-        // Only the way to start changes, also of what nobody uses.
-        let next = System(u32::MAX).with_boot(Boot::Bootloader);
-        assert_eq!((next.0, next.boot()), (0xfff1_ffff, Boot::Bootloader));
     }
 
     #[test]

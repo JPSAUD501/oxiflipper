@@ -19,6 +19,7 @@ oxiflipper-bomberduck = { path = "../../apps/bomberduck" }
 oxiflipper-bpm-tapper = { path = "../../apps/bpm-tapper" }
 oxiflipper-caesar-cipher = { path = "../../apps/caesar-cipher" }
 oxiflipper-calculator = { path = "../../apps/calculator" }
+oxiflipper-can-tools = { path = "../../apps/can-tools" }
 oxiflipper-chess = { path = "../../apps/chess" }
 oxiflipper-cntdown-tim = { path = "../../apps/cntdown-tim" }
 oxiflipper-color-guess = { path = "../../apps/color-guess" }
@@ -48,6 +49,7 @@ oxiflipper-iconedit = { path = "../../apps/iconedit" }
 oxiflipper-image-viewer = { path = "../../apps/image-viewer" }
 oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-key-copier = { path = "../../apps/key-copier" }
+oxiflipper-design.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-malveke-gb-photo = { path = "../../apps/malveke-gb-photo" }
 oxiflipper-metronome = { path = "../../apps/metronome" }
@@ -94,6 +96,10 @@ oxiflipper-wav-player = { path = "../../apps/wav-player" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
 oxiflipper-yatzee = { path = "../../apps/yatzee" }
 oxiflipper-zombiez = { path = "../../apps/zombiez" }
+
+[dev-dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-stage.workspace = true
 
 [lints]
 workspace = true

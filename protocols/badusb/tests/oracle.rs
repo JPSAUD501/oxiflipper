@@ -265,13 +265,6 @@ impl Subject for Scripts {
                     && (ours.1.as_str(), theirs.1.as_str()) == ("paused", "wait for button")
             },
         },
-        Difference {
-            why: "the default delay goes before every command, also after a button",
-            is: |script, _, _| {
-                script.has(|line| line.starts_with("WAIT_FOR"))
-                    && script.has(|line| line.starts_with("DEFAULT_DELAY") || line.starts_with("DEFAULTDELAY"))
-            },
-        },
     ];
 
     fn inputs() -> BoxedStrategy<Self::Input> {

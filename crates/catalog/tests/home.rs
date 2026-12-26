@@ -10,18 +10,18 @@ use std::{
 };
 
 use oxiflipper_area_home as home;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{HOLD, Key, Turn};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::ScreenContent;
 use oxiflipper_shortcuts::{List, each, edit};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, Order, Told};
+use oxiflipper_ui::{Ending, Language, Order, Ticket, Told, options::Number};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 struct Card {
     chip: Chip,
@@ -63,11 +63,11 @@ impl Card {
             self.run(edit(&mut self.files(), List::Favorites, &change)).expect("room");
             device.shell.favorites.is_done();
         }
-        let begin = |_: &Work| {
+        let begin = |_: &Ticket| {
             self.jobs += 1;
             Some(self.jobs)
         };
-        let Some(Order { number, work, .. }) = device.shell.order(begin) else { return };
+        let Some(Order { number, work, .. }) = device.next(begin) else { return };
         let Work::Home(work) = work else { return };
         let mut all = Vec::new();
         let done = self.run(home::run(&mut self.files(), &work, &System::has_screen, &mut |found| all.push(found)));
@@ -152,4 +152,21 @@ fn a_favorite_whose_file_is_gone_can_be_put_away_and_brought_back() {
     card.press(&mut device, &[Key::Ok]);
     assert_eq!((device.screen().as_str(), selected(&mut device, 0).as_str()), ("home.favorites", "Gate"));
     assert_eq!(text(&card), theirs);
+}
+
+#[test]
+fn a_signal_used_from_the_favorites_closes_after_the_time_that_was_chosen() {
+    let mut card = Card::with(std::iter::once("subghz/Gate.sub".to_owned()));
+    card.chip.card.put("favorites.txt", b"/ext/subghz/Gate.sub\n");
+    let mut device = card.device();
+    device.shell.settings.files.closes_after = Number::near(2);
+    device.press_for(Key::Ok, HOLD + 500, &mut |device| card.serve(device));
+    assert_eq!(device.screen(), "subghz.gate");
+    device.wait_and(2_000, &mut |device| card.serve(device));
+    assert_eq!(device.screen(), "home.favorites");
+    // It does not close while the key sends.
+    device.press_for(Key::Ok, HOLD, &mut |device| card.serve(device));
+    device.shell.down(Key::Ok, device.now);
+    device.wait_and(3_000, &mut |device| card.serve(device));
+    assert_eq!(device.screen(), "subghz.gate");
 }

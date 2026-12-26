@@ -6,8 +6,8 @@
 use oxiflipper_bluetooth::Uuid;
 use oxiflipper_golden::{Case, Golden, open};
 use oxiflipper_hid::{
-    Address, BluetoothIdentity, Buttons, Key, Keyboard, Lamps, Link, Media, Mouse, Name, Report, Slots, UsbIdentity,
-    bluetooth, usb,
+    Address, AppAddress, BluetoothIdentity, Buttons, Key, Keyboard, Lamps, Link, Media, Mouse, Name, Report, Slots,
+    UsbIdentity, bluetooth, usb,
 };
 
 fn described<'a>(golden: &'a Golden, link: &str) -> &'a Case {
@@ -66,7 +66,9 @@ fn bluetooth_describes_what_momentum_does() {
     let mut address = identity.address.0;
     address.reverse();
     assert_eq!(address.to_vec(), momentum.hex("address"));
-    assert_eq!(identity.name.as_str().as_bytes(), momentum.quoted("name"));
+    // It says what it is, and not the name of an app.
+    let kept = momentum.quoted("name");
+    assert_eq!((kept.as_slice(), identity.name.as_str()), (&b"BadKB Oracle"[..], "Keyboard Oracle"));
 }
 
 /// The remote of upstream, whose service has what the keyboard of a script has.
@@ -115,6 +117,24 @@ fn the_remote_is_called_as_in_momentum() {
         let seen = format!("128 to 160, services 02{service}, name {}", profile.name.as_str());
         assert_eq!(asked("seen every "), Some(seen.as_str()), "{case}");
     }
+}
+
+/// A computer knows a device by its address, so two that share one would take each other's pairing.
+#[test]
+fn an_app_is_nobody_else_by_bluetooth() {
+    let flipper = Address([0x80, 0xE1, 0x26, 0xFF, 0x34, 0x56]);
+    let app = |folder, address| BluetoothIdentity::of_app(flipper, "Oracle", folder, "Air Mouse", address, Name::EMPTY);
+    let own = |folder| app(folder, AppAddress::Own).address;
+    let script = BluetoothIdentity::of(flipper, "Oracle", None, Name::EMPTY).address;
+    let remote = BluetoothIdentity::of_remote(flipper, "Oracle", Name::EMPTY).address;
+    let all = [flipper, script, remote, own("air_mouse"), own("pc_monitor"), own("totp"), own("")];
+    assert!(all.iter().enumerate().all(|(at, one)| !all[..at].contains(one)), "{all:?}");
+    assert_eq!(app("air_mouse", AppAddress::Chosen(flipper)).address, own("air_mouse"));
+
+    // `mac_xor` in upstream, which gives its scripts 2.
+    assert_eq!(app("air_mouse", AppAddress::Numbered(2)).address, script);
+    assert_eq!(app("air_mouse", AppAddress::Numbered(0x0100)).address.0[4], 0x35);
+    assert_eq!(app("air_mouse", AppAddress::Own).name.as_str(), "Air Mouse Oracle");
 }
 
 /// The boot protocol is in appendix B of USB's Device Class Definition for HID, 1.11: no number, and only keys.

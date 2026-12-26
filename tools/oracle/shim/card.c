@@ -221,6 +221,23 @@ bool storage_simply_remove(Storage* storage, const char* path) {
     return error == FSE_OK || error == FSE_NOT_EXIST;
 }
 
+bool file_info_is_dir(const FileInfo* info) {
+    return info->flags & FSF_DIRECTORY;
+}
+
+bool storage_dir_open(File* file, const char* path) {
+    UNUSED(file);
+    refuse("the card of the oracle has no list of %s", path);
+}
+
+bool storage_dir_read(File* file, FileInfo* info, char* name, uint16_t size) {
+    UNUSED(file);
+    UNUSED(info);
+    UNUSED(name);
+    UNUSED(size);
+    refuse("no folder is open");
+}
+
 bool storage_simply_mkdir(Storage* storage, const char* path) {
     UNUSED(storage);
     UNUSED(path);

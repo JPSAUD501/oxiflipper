@@ -28,8 +28,8 @@ pub use container::Container;
 pub use emulated::Emulated;
 pub use file::Loading;
 pub use reader::Reading;
-pub use tag::Tag;
-pub use version::{Chip, Program, Version};
+pub use tag::{Rest, Tag};
+pub use version::{Chip, Program, Sizes, Version};
 pub use writer::Writing;
 
 /// Why a card is not read or written to the end, although it answers.

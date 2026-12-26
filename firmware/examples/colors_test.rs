@@ -21,7 +21,7 @@ use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use oxiflipper_ports::Backlight as _;
 use oxiflipper_services::{
-    colors::{Look, Rainbow, Rgb},
+    colors::{Look, ORANGE, Rainbow, Rgb},
     glow,
 };
 use panic_probe as _;
@@ -172,7 +172,7 @@ fn light_display(is_display_lit: bool) {
 #[embassy_executor::task]
 async fn try_all() {
     let mut found = Findings;
-    let still = Look::Still([Rgb::ORANGE, [0, 0, 255].into(), [255, 255, 255].into()]);
+    let still = Look::Still([ORANGE, [0, 0, 255].into(), [255, 255, 255].into()]);
     let none = Look::Still([Rgb::default(); 3]);
     let wave = Rainbow { is_wave: true, step: 5, every: 100, strength: 255 };
 

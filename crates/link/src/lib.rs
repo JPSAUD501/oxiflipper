@@ -20,7 +20,7 @@ use oxiflipper_protocol::{
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
         ActorWay, Effect, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult, HistoryReadResultEntry,
-        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, Reply, Request, SaidMessage,
+        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, RadioUsed, Reply, Request, SaidMessage,
     },
     pb::{CommandStatus, HeardMain, HeardMainContent, OXI, STORAGE_WRITE_REQUEST, SaidMainContent},
     read, system,
@@ -266,6 +266,7 @@ impl Actor {
 }
 
 /// What comes of hearing a session.
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum Heard {
     /// There is nothing to hear, or it cannot be done yet.
     Waits,
@@ -284,6 +285,7 @@ enum Step {
     Other(Order<'static>),
 }
 
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum May {
     Go,
     /// Not before the person answered.
@@ -620,6 +622,12 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     /// The programs that are paired, to show them and to keep them.
     pub const fn pairings(&self) -> &[Option<Pairing>; MOST_PAIRINGS] {
         self.state.pairings.list()
+    }
+
+    /// Whether this one is paired and connected now.
+    pub fn is_here(&self, program: &Program) -> bool {
+        let is_it = |paired| self.state.pairings.get(paired).is_some_and(|pairing| pairing.program == *program);
+        self.state.sessions.iter().any(|session| session.is_open && session.paired.is_some_and(is_it))
     }
 
     /// The person took a pairing back. What that program does stops now, and it sees nothing more.
@@ -1234,6 +1242,27 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         Ok(Heard::Done)
     }
 
+    /// Why a test that takes the cable or the Bluetooth radio may not begin: whoever asks is there and would not come back
+    /// to it, or another program is.
+    fn cuts_off(&self, index: usize, request: &Request<'_>) -> Option<ProblemCode> {
+        // What sends ends with the connection of who asked for it, so nobody can wait for the rest of that.
+        let (way, comes_back) = match request {
+            Request::UsbSet(asked) => (ActorWay::Usb, asked.lasts_ms > 0),
+            Request::CardFollow(_) => (ActorWay::Usb, false),
+            Request::RadioListen(asked) if asked.radio == RadioUsed::Bluetooth => {
+                (ActorWay::Bluetooth, asked.longest_ms > 0)
+            }
+            Request::RadioSend(asked) if asked.radio == RadioUsed::Bluetooth => (ActorWay::Bluetooth, false),
+            _ => return None,
+        };
+        let is_there = |session: &Session| session.is_open && !session.is_ending && session.way == way;
+        if is_there(&self.sessions[index]) && !comes_back {
+            return Some(ProblemCode::Invalid);
+        }
+        let mut others = self.sessions.iter().enumerate().filter(|(at, _)| *at != index);
+        others.any(|(_, session)| is_there(session)).then_some(ProblemCode::Busy)
+    }
+
     fn hear_ours(&mut self, index: usize, command_id: u32, request: Request<'_>) -> Result<Heard, Full> {
         let (Some(meaning), Some(operation)) = (catalog::of_ours(&request), request.operation()) else {
             return self.refuse(index, command_id, ProblemCode::Unsupported);
@@ -1247,6 +1276,9 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             May::Go => {}
             May::Later(heard) => return Ok(heard),
             May::No(code) => return self.refuse(index, command_id, code),
+        }
+        if let Some(code) = self.cuts_off(index, &request) {
+            return self.refuse(index, command_id, code);
         }
         if operation.longest_ms().is_some() {
             if let Some(job) = self.jobs.running() {
@@ -1332,6 +1364,14 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 session.reply(command_id, Reply::EventsLeave)?;
                 session.follows = None;
             }
+            Request::ConnectionLeave => {
+                let paired = self.sessions[index].paired.and_then(|paired| self.pairings.get(paired));
+                let Some(pairing) = paired else { return self.refuse(index, command_id, ProblemCode::NotPaired) };
+                self.write_down(index, &meaning);
+                // Before the pairing goes, as all that waits for an answer goes with it.
+                self.sessions[index].reply(command_id, Reply::ConnectionLeave)?;
+                self.forget(&pairing.program);
+            }
             Request::HistoryRead(asked) => {
                 let mut entries = [HistoryReadResultEntry::default(); PAGE];
                 let mut older = self.history.before(asked.before);
@@ -1356,7 +1396,6 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::AppInstall(_)
             | Request::AppDelete(_)
             | Request::ConnectionList(_)
-            | Request::ConnectionLeave
             | Request::ConnectionForget(_)
             | Request::LoginRead
             | Request::LoginOpen
@@ -1396,11 +1435,15 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ChipsRead(_)
             | Request::ChipsWrite(_)
             | Request::SfpRead
-            | Request::DoorRead
+            | Request::DoorRead(_)
             | Request::ModulesLook
+            | Request::SerialWrite(_)
+            | Request::SerialRead(_)
             | Request::BadusbCheck(_)
             | Request::BadusbType(_)
             | Request::BadusbLayouts
+            | Request::BadusbAssign(_)
+            | Request::BadusbShuffle
             | Request::RegistersRead(_)
             | Request::MemoryRead
             | Request::TasksRead(_)
@@ -1465,6 +1508,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ComputerClick(_)
             | Request::ComputerKeepAwake(_)
             | Request::MeetingPress(_)
+            | Request::ComputerRead
+            | Request::ComputerLeave
             | Request::TagFacts(_)
             | Request::TagSave(_)
             | Request::TagEdit(_)
@@ -1473,13 +1518,45 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TagCopy(_)
             | Request::IbuttonKinds
             | Request::IbuttonSearch(_)
+            | Request::RfidKinds(_)
+            | Request::RfidUnlock(_)
+            | Request::RfidRecord(_)
+            | Request::RfidSend(_)
+            | Request::RfidAnalyze(_)
+            | Request::NfcUndo(_)
+            | Request::NfcKinds
+            | Request::NfcEdit(_)
+            | Request::NfcLog
+            | Request::NfcOpen(_)
+            | Request::NfcListen(_)
+            | Request::NfcScan(_)
+            | Request::NfcSend(_)
+            | Request::PageRead(_)
+            | Request::PageWrite(_)
             | Request::SubghzListen(_)
             | Request::SubghzFacts(_)
             | Request::SubghzSave(_)
             | Request::SubghzEdit(_)
             | Request::SubghzRecord(_)
             | Request::SubghzDecode(_)
-            | Request::SubghzFrequencies(_) => {
+            | Request::SubghzFrequencies(_)
+            | Request::InfraredFacts(_)
+            | Request::InfraredSend(_)
+            | Request::InfraredTry(_)
+            | Request::InfraredListen(_)
+            | Request::InfraredSave(_)
+            | Request::InfraredEdit(_)
+            | Request::InfraredLibraries(_)
+            | Request::SubghzFind(_)
+            | Request::SubghzRepeat(_)
+            | Request::SubghzStatus
+            | Request::SubghzKinds(_)
+            | Request::SubghzCreate(_)
+            | Request::SubghzSteps(_)
+            | Request::SubghzRegion
+            | Request::SubghzEncrypt(_)
+            | Request::SubghzKeep(_)
+            | Request::SubghzSend(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };
@@ -1673,7 +1750,8 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Protected
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
-        | ProblemCode::Damaged => ProblemRetry::AfterChange,
+        | ProblemCode::Damaged
+        | ProblemCode::Silent => ProblemRetry::AfterChange,
     };
     Problem { code, retry, job: 0, again_after_ms: 0, missing_kb: 0 }
 }

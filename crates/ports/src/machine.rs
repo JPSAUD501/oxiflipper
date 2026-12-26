@@ -2,6 +2,7 @@
 
 use core::future::poll_fn;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 use oxiflipper_storage::Stamp;
@@ -65,7 +66,7 @@ pub enum Erase {
     Everything,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Start {
     Again,
     /// ST's bootloader, where a computer can put another firmware on it.
@@ -96,7 +97,7 @@ pub enum Told {
     Speeds(Speeds),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Trouble {
     NoCard,
     /// The card is another one than was meant.
@@ -111,7 +112,7 @@ pub enum Trouble {
 }
 
 /// What does not change while the device is on, but for the memory.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Facts {
     /// The one it was made with.
     pub name: Text<8>,
@@ -131,7 +132,7 @@ pub struct Facts {
 }
 
 /// The color that it was made with.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Case {
     Unknown,
     Black,
@@ -139,7 +140,7 @@ pub enum Case {
     Clear,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Power {
     pub percent: u8,
     pub state: Charging,
@@ -156,7 +157,7 @@ pub struct Power {
     pub on_for: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Charging {
     InUse,
     Charging,
@@ -167,14 +168,14 @@ pub enum Charging {
     Resting,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Charger {
     pub millivolts: u16,
     /// 0 when it does not charge.
     pub milliamps: u16,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put what the card says in")]
 pub enum CardIs {
     None,
@@ -188,11 +189,11 @@ pub enum CardIs {
 }
 
 /// What a card says that it is.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct CardFacts {
     pub name: Text<32>,
     /// "FAT32".
-    pub format: &'static str,
+    pub format: Text<8>,
     pub kilobytes: u64,
     pub free_kilobytes: u64,
     pub maker: Text<16>,
@@ -204,7 +205,7 @@ pub struct CardFacts {
 }
 
 /// What [`Deed::Measure`] counts, for each size of a block.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Speeds(pub [Speed; Speeds::BLOCKS.len()]);
 
 impl Speeds {
@@ -213,7 +214,7 @@ impl Speeds {
 }
 
 /// In bytes each second.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Speed {
     pub written: u32,
     pub read: u32,

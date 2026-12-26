@@ -4,12 +4,12 @@
 
 use core::iter::Peekable;
 
+use oxiflipper_archive::expand;
 use oxiflipper_design::Line;
 use oxiflipper_kit::{Files, Trouble, file_named};
 
 use crate::{
     album::{Album, FIRST_RATE, LONGEST_SIDE, RATES, Size, trim},
-    packed::open_icon,
     png::{self, Rule, SIGNATURE},
     store::{Format, SPEED},
 };
@@ -116,7 +116,7 @@ fn read_bmx(head: [u8; 8], source: &mut Source<'_>, free: &mut [u8]) -> Result<F
     }
     let rows = &mut free[..size.bytes()];
     rows.fill(0);
-    let is_whole = open_icon(&mut source, rows);
+    let is_whole = expand(&mut source, rows) == Some(rows.len());
     trim(size, rows);
     Ok(single(Format::Bmx, size, is_whole))
 }
@@ -145,7 +145,7 @@ fn read_code(source: &mut Source<'_>, free: &mut [u8]) -> Result<Found, Fault> {
         frame.fill(0);
         let mut list = List { first: tokens.next_list(), tokens: &mut tokens };
         is_whole &= if facts.is_icon {
-            open_icon(&mut list, frame)
+            expand(&mut list, frame) == Some(frame.len())
         } else {
             frame.iter_mut().all(|row| list.next().map(|byte| *row = byte).is_some())
         };

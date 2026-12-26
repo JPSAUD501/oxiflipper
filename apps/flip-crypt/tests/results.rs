@@ -20,9 +20,7 @@ fn keys(method: Method, key: &str) -> Keys {
     for each in method.keys() {
         match each {
             Key::Number(number) => choose(&mut keys, *number, numbers.next().expect("a number").expect("a number")),
-            Key::Phrase(phrase) => {
-                keys.set_phrase(*phrase, oxiflipper_design::Line::from_format(format_args!("{key}")));
-            }
+            Key::Phrase(phrase) => keys.set_phrase(*phrase, key),
         }
     }
     keys
@@ -157,8 +155,8 @@ fn what_goes_there_comes_back() {
     let longest: String = letters.chars().cycle().take(420).collect();
     let texts: Vec<String> = (1..=30).chain([420]).map(|count| longest.chars().take(count).collect()).collect();
     let mut keys = Keys::default();
-    keys.set_phrase(Phrase::Word, oxiflipper_design::Line::from_format(format_args!("Maçã 1")));
-    keys.set_phrase(Phrase::Secret, oxiflipper_design::Line::from_format(format_args!("Sixteen letters!")));
+    keys.set_phrase(Phrase::Word, "Maçã 1");
+    keys.set_phrase(Phrase::Secret, "Sixteen letters!");
     let loses = |method| matches!(method, Method::Baconian | Method::Playfair | Method::Polybius);
     for method in every_method().filter(|method| method.group() != Group::Hashes && !loses(*method)) {
         // More steps than any number has, so each of them is there.
@@ -181,8 +179,8 @@ fn what_goes_there_comes_back() {
 #[test]
 fn the_longest_result_can_be_read() {
     let mut keys = Keys::default();
-    keys.set_phrase(Phrase::Word, oxiflipper_design::Line::from_format(format_args!("Word")));
-    keys.set_phrase(Phrase::Secret, oxiflipper_design::Line::from_format(format_args!("Sixteen letters!")));
+    keys.set_phrase(Phrase::Word, "Word");
+    keys.set_phrase(Phrase::Secret, "Sixteen letters!");
     let loses = |method| matches!(method, Method::Playfair | Method::Polybius);
     for method in every_method().filter(|method| method.group() != Group::Hashes && !loses(*method)) {
         // The first one that has no room.

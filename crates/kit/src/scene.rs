@@ -21,7 +21,7 @@ pub enum Card {
 }
 
 /// What something outside says when the app asks it this. For [`Part::I2c`] the address of the chip is in front of what
-/// was asked.
+/// was asked: one byte, or for one of 10 bits the two that go over the wire when it is written to.
 #[derive(Clone, Copy, Debug)]
 pub struct Reply {
     pub from: Part,

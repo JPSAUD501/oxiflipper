@@ -9,7 +9,7 @@ use crate::{
     frame::{Fit, Ink},
     keyboard::{Commands, Keyboard},
     letters::{Align, LINE, Label, Rule, Weight, count_lines, fits},
-    line::Line,
+    line::Number,
     list::List,
     message::{Found, Journey, Message, Question},
     motion::{self, STEP},
@@ -220,6 +220,7 @@ impl<'a> View<'a> {
     }
 
     /// Writes the title at the top of the area, and leaves the rest of it.
+    #[inline(never)]
     fn title(&self, content: &Content<'_>, canvas: &mut Canvas<'_>, area: &mut Area) {
         let portrait = canvas.is_portrait();
         let list = content.list();
@@ -265,7 +266,7 @@ impl<'a> View<'a> {
         }
         let count = list.filter(|list| !portrait && self.status.is_none() && list.overflows(area.height - LINE));
         let count =
-            count.and_then(|list| Some(Line::from_format(format_args!("{}/{}", list.selected()? + 1, list.count))));
+            count.and_then(|list| Some(Number::from_format(format_args!("{}/{}", list.selected()? + 1, list.count))));
 
         let mut room = Area { height: 0, ..*area }.inset(2, 0);
         if let (Some(status), false) = (&self.status, portrait) {
@@ -274,7 +275,7 @@ impl<'a> View<'a> {
             status.draw(&mut canvas.part(place));
         }
         // The name of what everything here acts on comes before how many there are.
-        let has_room = |count: &Line| {
+        let has_room = |count: &Number| {
             Weight::Bold.width_or_more(self.title.text) + 4 + Weight::Regular.width(count.as_str()) <= room.width
         };
         if let Some(count) = count.filter(|count| !is_menu || has_room(count)) {
@@ -332,6 +333,7 @@ impl<'a> View<'a> {
 /// What takes less than this is not worth a picture that goes away again.
 const PATIENCE: u32 = 4 * STEP;
 
+#[inline(never)]
 fn load(canvas: &mut Canvas<'_>, words: &str) {
     let Some(age) = canvas.moment().age.checked_sub(PATIENCE) else { return };
     let mut area = canvas.area().inset(2, 0);
@@ -351,6 +353,7 @@ impl<'a> Content<'a> {
 }
 
 impl Tabs<'_> {
+    #[inline(never)]
     fn draw(&self, canvas: &mut Canvas<'_>) {
         let portrait = canvas.is_portrait();
         let (width, height) = (canvas.width(), canvas.height());

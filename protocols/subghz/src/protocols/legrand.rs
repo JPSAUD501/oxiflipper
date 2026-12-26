@@ -81,10 +81,6 @@ impl Kind for Legrand {
     type Listener = Ears;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         if let Extra::Pace(pace) = code.extra() {
             tell(Fact::Pulse(pace.pulse));

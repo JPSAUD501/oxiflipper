@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 /// A GPS module on the pins, which speaks by itself for as long as it has power. What it says is for `oxiflipper-gps` to
 /// read.
 pub trait Gps {
@@ -15,7 +17,7 @@ pub trait Gps {
 }
 
 /// The two pairs of pins that a serial line can be on, the one that sends first.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum SerialPins {
     Pins13And14,
     Pins15And16,

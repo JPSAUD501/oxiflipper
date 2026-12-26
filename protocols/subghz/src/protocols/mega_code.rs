@@ -71,16 +71,12 @@ impl Kind for MegaCode {
     type Listener = Ears;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key() as u32;
         if key >> 23 != 1 {
             return;
         }
-        tell(Fact::Serial((key >> 3 & 0xFFFF).into()));
+        tell(Fact::serial((key >> 3 & 0xFFFF).into()));
         tell(Fact::Facility((key >> 19) as u8 & 0xF));
         tell(Fact::Button(key as u8 & 7, None));
     }

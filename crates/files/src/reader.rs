@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::str;
+use oxiflipper_stays::Stays;
 
 use crate::Value;
 use crate::value::ends_word;
@@ -31,7 +32,7 @@ struct Given {
 }
 
 /// A place in a file where a line starts, to come back to.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Place {
     /// In bytes from the start of the file.
     pub offset: u32,

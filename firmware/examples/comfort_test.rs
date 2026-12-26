@@ -21,7 +21,7 @@ use oxiflipper_kit::{Note, Pitch, SAMPLES, Sound as _};
 use oxiflipper_parts::{identity::Panel, light::ADDRESS};
 use oxiflipper_ports::{Backlight as _, Person as _};
 use oxiflipper_services::{
-    colors::{Look, Rgb},
+    colors::{Look, ORANGE},
     glow,
 };
 use oxiflipper_signal::Pulse;
@@ -250,7 +250,7 @@ async fn feel(shared: &Shared, found: &mut Findings) {
 }
 
 async fn color(shared: &Shared, found: &mut Findings) {
-    let look = [Rgb::ORANGE, [0, 0, 255].into(), [255, 255, 255].into()];
+    let look = [ORANGE, [0, 0, 255].into(), [255, 255, 255].into()];
     apply(&Comfort { colors: Some(Look::Still(look)), ..dimmer() });
     Timer::after(SETTLED).await;
     let sent = || strip::SENT.lock(|sent| *sent);

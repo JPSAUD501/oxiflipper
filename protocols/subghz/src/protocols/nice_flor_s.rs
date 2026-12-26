@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Pulse};
 
 use super::rolling::{LongBits, is_short_first, other_button};
 use super::{Kind, Listener};
-use crate::remote::{around, next};
+use crate::count::{around, next};
 use crate::sender::Find;
 use crate::{Code, Extra, Fact, Key, Model, Press, Protocol, Refused, Remote, Secret};
 
@@ -181,17 +181,13 @@ impl Kind for NiceFlorS {
     type Listener = Ears;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        matches!(bits, BITS | ONE_BITS)
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         if code.bits() == ONE_BITS {
             tell(Fact::Model(Model::NiceOne));
         }
         let remote = Self::remote(code, secret);
         if let Some(remote) = remote {
-            tell(Fact::Serial(remote.serial));
+            tell(Fact::serial(remote.serial));
         }
         tell(Fact::Button(button(code.key()), None));
         remote.and_then(|remote| remote.counter).map(Fact::Counter).into_iter().for_each(&mut *tell);
@@ -240,7 +236,7 @@ impl Kind for NiceFlorS {
     }
 
     fn blank(bits: u16) -> Option<Code> {
-        Self::fits(bits).then(|| Code::heard(Protocol::NiceFlorS, bits, 0))
+        Code::new(Protocol::NiceFlorS, bits, 0)
     }
 
     fn frame(code: &Code, secret: &Secret) -> Result<Code, Refused> {

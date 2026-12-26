@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_rescue::Unread;
+use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
 /// What was being done.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Step {
     /// Read the description.
     Package,
@@ -28,7 +29,7 @@ pub enum Step {
 }
 
 /// Why it did not work.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Reason {
     /// A part of the package is missing, or is not what it should be at all.
     NotWhole,
@@ -53,7 +54,7 @@ pub enum Reason {
 }
 
 /// Which file it was about.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Part {
     Description,
     Loader,
@@ -63,7 +64,7 @@ pub enum Part {
     Backup,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Problem {
     pub step: Step,
     pub reason: Reason,

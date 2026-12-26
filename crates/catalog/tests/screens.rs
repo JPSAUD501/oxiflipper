@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 
-use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
@@ -16,7 +15,7 @@ use oxiflipper_ui::{
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 /// The same, when it has been there for a moment and nothing on it moves.
 fn each_scene(mut give: impl FnMut(&str, Device)) {
@@ -78,10 +77,10 @@ fn each_screen_has_a_name_that_no_other_one_has() {
         let mut device = Device::new(system, Turn::Landscape, Language::English);
         let name = (device.screen(), words);
         assert!(names.insert(name.clone()), "there are two of {name:?}");
-        // What is wrong with the card is said over whatever is open.
+        // What is wrong with the card is said over whatever is open, and so is what is on its way from there.
         let is_known = System::cards()
             .map(|card| card.name)
-            .chain(["sdcard"])
+            .chain(["sdcard", "opening"])
             .any(|area| name.0.strip_prefix(area).is_some_and(|screen| screen.is_empty() || screen.starts_with('.')));
         assert!(is_known, "{name:?} is of no area");
     });
@@ -229,13 +228,13 @@ fn the_back_that_stops_a_program_does_not_leave_the_screen_too() {
 fn a_work_that_is_over_leaves_no_screen_that_says_it_goes_on() {
     let mut works = HashSet::new();
     each_of_an_area(|name, mut device| {
-        let Some(order) = device.shell.order(|_| Some(1)) else { return };
-        let work = order.work.name();
-        works.insert(work);
+        let Some(order) = device.next(|_| Some(1)) else { return };
+        let work = order.work.name().to_owned();
+        works.insert(work.clone());
         device.shell.tell(order.number, Told::Over(Ending::Stopped));
         assert_eq!(device.shell.look(0).lend(|screen| screen.says), ScreenSays::Nothing, "{name}");
         // Where it leads back to may have work of its own.
-        assert!(device.shell.order(|_| Some(2)).is_none_or(|next| next.work.name() != work), "{name}");
+        assert!(device.next(|_| Some(2)).is_none_or(|next| next.work.name() != work), "{name}");
     });
     assert!(works.contains("infrared.learn") && works.contains("files.list"), "{works:?}");
 }
@@ -282,7 +281,7 @@ fn every_setting_can_be_given_back_as_it_was_read() {
                 Kind::Number { least, most, step } => {
                     [least, least + step, most].into_iter().map(|number| number.to_string()).collect()
                 }
-                Kind::Text { most } => vec!["a".repeat(most), String::new()],
+                Kind::Text { least, most } => vec!["a".repeat(most), "a".repeat(least)],
                 Kind::Color => vec!["#000000".to_owned(), "#FFFFFF".to_owned()],
             };
             assert!(ends.len() > 1, "{key} is no choice");

@@ -28,8 +28,8 @@ mod work;
 use oxiflipper_design::{Icon, Key, Signal, Touch, View};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step,
-    To, Told, options,
+    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot,
+    Stays, Step, To, Told, options,
     options::{Choice, Number},
     words::common,
 };
@@ -52,7 +52,7 @@ options! {
 }
 
 /// Between the voltages of a row that is on and one that is off.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Bias {
     Ninth,
     Seventh,
@@ -82,7 +82,7 @@ const TITLE: Both = Both("Developer", "Técnico");
 /// its row there, and its screen.
 macro_rules! places {
     ($($place:ident = $name:literal $words:expr, from $parent:ident $row:literal, $page:ident = $make:expr;)*) => {
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub(crate) enum Place {
             Start,
             $($place,)*
@@ -124,6 +124,7 @@ macro_rules! places {
         }
 
         #[allow(clippy::large_enum_variant, reason = "there is one, and no heap to put it in")]
+        #[derive(Stays)]
         enum Screen {
             Start(start::Start),
             $($place($page),)*
@@ -154,8 +155,8 @@ use infrared::{Pin, Signals};
 use inside::{Live, Log, Memory, Registers, Tasks};
 use radios::{Bluetooth, Subghz};
 use samples::{Pages, Texts};
-use start::{Links, Warning};
-use usb::{SmartCard, Usb};
+use start::{Links, Lists, Warning};
+use usb::{Slot, SmartCard, Usb};
 
 places! {
     Debug = "debug" Both("Debug mode", "Modo de depuração"), from Start 0, Warning = |_, _, _: &_| Warning::debug();
@@ -168,10 +169,10 @@ places! {
     Track = "memory.track" inside::TRACK, from Memory 5, Warning = |_, _, _: &_| Warning::track();
     Registers = "registers" inside::REGISTERS, from Start 3, Registers = |_, _, _: &_| Registers::new();
     Tasks = "tasks" inside::TASKS, from Start 4, Tasks = |row, _, _: &_| Tasks::new(row);
-    Samples = "samples" samples::SAMPLES, from Start 5, Links = |row, _, _: &_| Links::new(&samples::LINKS, row);
+    Samples = "samples" samples::SAMPLES, from Start 5, Links = |row, _, _: &_| Links::new(Lists::Samples, row);
     Texts = "samples.box" samples::TEXTS, from Samples 0, Texts = |_, _, _: &_| Texts::new();
     Pages = "samples.page" samples::PAGES, from Samples 1, Pages = |_, _, _: &_| Pages::new();
-    Device = "device" body::DEVICE, from Start 6, Links = |row, _, _: &_| Links::new(&body::LINKS, row);
+    Device = "device" body::DEVICE, from Start 6, Links = |row, _, _: &_| Links::new(Lists::Device, row);
     Keys = "keys" body::KEYS, from Device 0, Keys = |_, _, _: &_| Keys::new();
     Display = "display" display::DISPLAY, from Device 1,
         Display = |_, _, around: &Around<'_, '_, Options>| Display::new(around.options);
@@ -180,7 +181,7 @@ places! {
     Vibration = "vibration" body::VIBRATION, from Device 4, Vibration = |_, _, _: &_| Vibration::new();
     Sound = "sound" body::SOUND, from Device 5, Sound = |row, _, _: &_| Sound::new(row);
     Battery = "battery" body::BATTERY, from Device 6, Battery = |_, _, _: &_| Battery::new();
-    Radios = "radios" radios::RADIOS, from Start 7, Links = |row, _, _: &_| Links::new(&radios::LINKS, row);
+    Radios = "radios" radios::RADIOS, from Start 7, Links = |row, _, _: &_| Links::new(Lists::Radios, row);
     Subghz = "subghz" radios::SUBGHZ, from Radios 0, Subghz = |row, _, _: &_| Subghz::new(row);
     Bluetooth = "bluetooth" radios::BLUETOOTH, from Radios 1, Bluetooth = |_, _, _: &_| Bluetooth::new();
     Pin = "infrared.pin" infrared::ON_PIN, from Radios 2, Pin = |_, _, _: &_| Pin::new();
@@ -188,10 +189,11 @@ places! {
     Nfc = "nfc" fields::NFC, from Radios 4, Nfc = |_, _, _: &_| Nfc::new();
     Infrared = "infrared" infrared::SIGNALS, from Radios 5, Signals = |_, _, _: &_| Signals::new();
     Usb = "usb" usb::USB, from Start 8, Usb = |row, _, _: &_| Usb::new(row);
-    Card = "usb.card" usb::CARD, from Usb 8, SmartCard = |_, _, _: &_| SmartCard::new(false);
+    Card = "usb.card" usb::CARD, from Usb 8, SmartCard = |_, _, _: &_| SmartCard::new(Slot::Empty);
 }
 
 /// Where the person is.
+#[derive(Stays)]
 pub struct Diagnostics {
     place: Place,
     /// Back leads out of the area from here, because it was opened here.
@@ -222,12 +224,14 @@ fn why(code: ProblemCode) -> Both {
     }
 }
 
-impl Diagnostics {
-    fn at(place: Place, row: Option<usize>, about: &str, around: &Around<'_, '_, Options>) -> Self {
-        let screen = place.screen(row.unwrap_or(0), about, around);
+impl Default for Diagnostics {
+    fn default() -> Self {
+        let (place, screen) = (Place::Start, Screen::Start(start::Start::new(0)));
         Self { place, root: place, screen, limit: None, is_over: false, problem: None }
     }
+}
 
+impl Diagnostics {
     fn go(&mut self, place: Place, row: usize, around: &Around<'_, '_, Options>) {
         self.screen = place.screen(row, "", around);
         (self.place, self.limit, self.is_over) = (place, None, false);
@@ -257,7 +261,7 @@ impl Diagnostics {
             Then::Use(place) => {
                 self.go(place, 0, around);
                 if let Screen::Card(card) = &mut self.screen {
-                    *card = SmartCard::new(true);
+                    *card = SmartCard::new(Slot::Card { takes_over: false });
                 }
                 Change::Opened.into()
             }
@@ -274,7 +278,10 @@ impl Diagnostics {
     fn act<T>(&mut self, act: impl FnOnce(&mut dyn Page) -> T) -> T {
         let before = self.screen.page().what();
         let done = act(self.screen.page_mut());
-        self.is_over &= self.screen.page().what() == before;
+        if self.is_over && self.screen.page().what() != before {
+            // What a program asked for was over, so its limit is not that of what comes after.
+            (self.is_over, self.limit) = (false, None);
+        }
         done
     }
 
@@ -307,9 +314,12 @@ impl Area for Diagnostics {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let To::Screen(At { entry, about, row }) = to else { return None };
-        Some(Self::at(Place::named(entry)?, row, about, around))
+        self.place = Place::named(entry)?;
+        self.root = self.place;
+        self.screen = self.place.screen(row.unwrap_or(0), about, around);
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -412,9 +422,10 @@ impl Area for Diagnostics {
         false
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let (place, screen, limit) = ask::screen(request, around)?;
-        Ok(Self { place, root: place, screen, limit, is_over: false, problem: None })
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        (self.place, self.screen, self.limit) = ask::screen(request, around)?;
+        self.root = self.place;
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {

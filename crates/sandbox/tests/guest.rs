@@ -2,19 +2,41 @@
 
 //! What an app may say and ask, with a made-up app that says anything, and files on a card in memory.
 
-use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending};
+#[path = "guest/air.rs"]
+mod air;
+#[path = "guest/cards.rs"]
+mod cards;
+#[path = "guest/computer.rs"]
+mod computer;
+#[path = "guest/driver.rs"]
+mod driver;
+#[path = "guest/wires.rs"]
+mod wires;
+
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    future::{Future, pending},
+    rc::Rc,
+};
 
 use embassy_futures::select::select;
-use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
-use oxiflipper_design::{Signal, Turn};
+use oxiflipper_calls::{
+    Call, DESK, Did, Event, NO_MORE, OnBluetooth, REQUEST, Reader, Request, Rest, Tune, Writer, entries, read_reply,
+};
+use oxiflipper_design::{Action, Key, Line, Signal, Touch, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
+    self as kit, Battery, BatteryDetails, Block, Clock, Crypt, DateTime, Deed, Fact, Glow, Hours, Language, LogLevel,
+    Modules, NamedBy, Naming, NoKey, NoRandom, Note, Order, Over, Pitch, Refusal, Rgb, Right, Rights, SAMPLES,
+    SerialPort, Sound, Space, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, Now, Screen};
+use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, NoDrivers, Now, Screen, Slots};
 use oxiflipper_storage::Storage;
+
+#[path = "guest/nfc.rs"]
+mod nfc;
 
 /// One thing that the app does when it gets its turn. It sees the answer to the one before on the desk.
 type Step = Box<dyn FnMut(&mut [u8], usize) -> Left>;
@@ -95,6 +117,30 @@ fn says(did: Did<'static>, wakes: Option<u32>) -> Step {
     })
 }
 
+/// A screen on which OK does this.
+fn offers(action: Action<'static>) -> Step {
+    Box::new(move |desk, _| {
+        let length = write(desk, |to| {
+            to.put(Did::Moved);
+            to.put(false);
+            to.put(false);
+            to.put(None::<u32>);
+            to.put(None::<u8>);
+            to.put(true);
+            to.put("Board");
+            to.put(false);
+            to.put(Some(action));
+            [None::<u8>; 5].into_iter().for_each(|part| to.put(part));
+            to.put(5_u8);
+            to.put("Word");
+        });
+        left(Call::Next, length)
+    })
+}
+
+/// The person presses what OK does.
+const OK: Event<'static> = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
+
 /// A page with a word, and nothing else that a screen can have.
 fn screen() -> Vec<u8> {
     let mut bytes = [0; 64];
@@ -137,6 +183,7 @@ const NOW: Now = Now {
     turn: Turn::Landscape,
     clock: CLOCK,
     battery: BATTERY,
+    naming: Naming { by: NamedBy::Date, is_word_first: true },
 };
 const BATTERY: Battery = Battery { percent: None, is_charging: false };
 const CLOCK: Clock =
@@ -177,6 +224,74 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        0
+    }
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        Ok([7; 32])
+    }
+}
+
+/// It has a key in slot 12, which changes each byte by one.
+impl Slots for Mute {
+    async fn work(&mut self, slot: u8, _: Crypt, _: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        blocks.as_flattened_mut().iter_mut().for_each(|byte| *byte += 1);
+        if slot == 12 { Ok(()) } else { Err(NoKey::Empty) }
+    }
+}
+
+/// A device that knows something of itself, and whose app may not know which one it is.
+struct Known;
+
+impl Slots for Known {}
+
+impl kit::Device for Known {
+    fn light(&mut self, _: Option<Glow>) {}
+
+    fn blink(&mut self, _: Rgb, _: u16) {}
+
+    fn vibrate(&mut self, _: &[u16]) -> usize {
+        0
+    }
+
+    fn backlight(&mut self, _: Option<u8>) {}
+
+    fn random_bytes(&mut self, _: &mut [u8]) -> Result<(), NoRandom> {
+        Err(NoRandom)
+    }
+
+    fn did(&mut self, _: Deed) {}
+
+    fn fact(&mut self, fact: Fact) -> Option<Line> {
+        fact.right().is_none().then(|| Line::of("1.0"))
+    }
+
+    fn battery_details(&mut self) -> Option<BatteryDetails> {
+        let (millivolts, milliamperes, temperature) = (1, -1, 3);
+        Some(BatteryDetails { millivolts, milliamperes, temperature, left: 4, fits: 5, health: 6 })
+    }
+
+    fn modules(&mut self) -> Modules {
+        Modules { wifi: SerialPort::Second, ..Modules::default() }
+    }
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        0
+    }
 }
 
 struct Room {
@@ -376,6 +491,95 @@ fn a_large_file_is_changed_in_its_place_and_at_its_end() {
 }
 
 #[test]
+fn an_app_makes_folders_and_puts_one_file_behind_another() {
+    let room = Room::new();
+    let steps = vec![
+        asks(Request::MakeFolder { name: "" }),
+        hears("its own", Ok(()), asks(Request::MakeFolder { name: "one/two" })),
+        hears("folders", Ok(()), asks(Request::MakeFolder { name: "One" })),
+        hears("again", Ok(()), asks(Request::MakeFolder { name: "old.txt" })),
+        hears("a file", Err(Trouble::Taken), asks(Request::MakeFolder { name: "/ext/subghz" })),
+        hears("elsewhere", Err(Trouble::NotAllowed), asks(Request::MakeFolder { name: "../other/one" })),
+        hears("out of it", Err(Trouble::BadName), asks(Request::Delete { name: "one" })),
+        hears("not empty", Err(Trouble::Protected), asks(Request::Delete { name: "one/two" })),
+        // From the file that the person chose, and only that one.
+        hears(
+            "empty",
+            Ok(()),
+            asks(Request::AddFrom { name: "one/new.txt", from: "/ext/nfc/Casa.nfc", at: 1, most: 700 }),
+        ),
+        Box::new(|desk: &mut [u8], length| {
+            assert_eq!(&desk[..length], [0, 3, 0]);
+            asks(Request::AddFrom { name: "one/new.txt", from: "old.txt", at: 0, most: 2 })(desk, length)
+        }),
+        Box::new(|desk: &mut [u8], length| {
+            assert_eq!(&desk[..length], [0, 2, 0]);
+            let from = "/ext/apps_data/other/secret.txt";
+            asks(Request::AddFrom { name: "one/new.txt", from, at: 0, most: 2 })(desk, length)
+        }),
+        hears(
+            "a secret",
+            Err(Trouble::NotAllowed),
+            asks(Request::AddFrom { name: "/ext/nfc/Casa.nfc", from: "old.txt", at: 0, most: 2 }),
+        ),
+        hears("to it", Err(Trouble::NotAllowed), asks(Request::Shorten { name: "one/new.txt", size: 4 })),
+        hears("shorter", Ok(()), asks(Request::Shorten { name: "one/new.txt", size: 9 })),
+        hears("no longer", Ok(()), asks(Request::Shorten { name: "/ext/nfc/Casa.nfc", size: 0 })),
+        hears("not its own", Err(Trouble::NotAllowed), says(Did::Stay, None)),
+    ];
+    assert_eq!(room.play(steps), Ok(()));
+    assert_eq!(room.device.card.names("apps_data/mine/one"), ["new.txt"]);
+    assert_eq!(room.device.card.file("apps_data/mine/one/new.txt"), Some(b"ardb".to_vec()));
+}
+
+/// Each answer goes on where the one before ended, whatever the card calls that place.
+#[test]
+fn a_long_folder_comes_in_several_answers() {
+    let room = Room::new();
+    let mut expected: Vec<String> = (0..70).map(|number| format!("one of many files {number}.txt")).collect();
+    expected.iter().for_each(|name| room.device.card.put(&format!("apps_data/mine/long/{name}"), name.as_bytes()));
+    let found = Rc::new(RefCell::new(Vec::new()));
+    let list = |from| asks(Request::List { folder: "long", from });
+    let mut steps = vec![list(0)];
+    for _ in 0..10 {
+        let found = found.clone();
+        steps.push(Box::new(move |desk, length| {
+            let mut from = Reader::new(&desk[..length]);
+            assert_eq!(read_reply(&mut from), Ok(Ok(())));
+            let next: u32 = from.take().expect("where it goes on");
+            for entry in entries(&mut from) {
+                let entry = entry.expect("an entry");
+                assert_eq!((entry.size as usize, entry.is_folder), (entry.name.len(), false));
+                found.borrow_mut().push(entry.name.to_owned());
+            }
+            if next == NO_MORE { says(Did::Moved, None)(desk, length) } else { list(next)(desk, length) }
+        }));
+    }
+    steps.push(Box::new(|_, _| panic!("it had no end")));
+    assert_eq!(room.play(steps), Ok(()));
+    let mut found = found.take();
+    found.sort();
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn an_app_asks_for_the_room_on_the_card() {
+    let room = Room::new();
+    let steps: Vec<Step> = vec![
+        asks(Request::Space),
+        Box::new(|desk, length| {
+            let mut from = Reader::new(&desk[..length]);
+            assert_eq!(read_reply(&mut from), Ok(Ok(())));
+            let space: Space = from.take().expect("two numbers");
+            assert!(space.free > 0 && space.free < space.total, "{space:?}");
+            says(Did::Stay, None)(desk, length)
+        }),
+    ];
+    assert_eq!(room.play(steps), Ok(()));
+}
+
+#[test]
 fn an_app_gives_samples_and_its_screen_stays() {
     /// Takes one note, and says that a stream plays.
     struct Heard<'a>(&'a RefCell<Vec<Note>>);
@@ -427,40 +631,24 @@ fn an_app_gives_samples_and_its_screen_stays() {
 }
 
 #[test]
-fn a_long_folder_comes_in_several_answers() {
-    let room = Room::new();
-    let names: Vec<String> = (0..60).map(|number| format!("{number} is a name with some letters.txt")).collect();
-    for name in &names {
-        room.device.card.put(&format!("apps_data/mine/many/{name}"), b"1");
-    }
-    let found = std::rc::Rc::new(RefCell::new(Vec::new()));
-    let steps = (0..4).map(|_| {
-        let found = found.clone();
-        let look = move |desk: &mut [u8], length: usize| {
-            let mut from = Reader::new(&desk[..length]);
-            if !found.borrow().is_empty() || length > 200 {
-                assert_eq!(read_reply(&mut from), Ok(Ok(())));
-                let is_all = bool::read(&mut from).expect("it says whether that was all");
-                let names = entries(&mut from).map(|entry| entry.expect("an entry").name.to_owned());
-                found.borrow_mut().extend(names);
-                if is_all {
-                    return says(Did::Stay, None)(desk, 0);
-                }
-            }
-            let from = found.borrow().len() as u16;
-            let length = write(desk, |to| to.put(Request::List { folder: "many", from }));
-            left(Call::Ask, length)
-        };
-        Box::new(look) as Step
-    });
-    // The first one only asks.
-    let screen = Screen::new();
-    let mut guest = Guest::new(script(steps.collect()), room.home(), Mute, Mute, &screen);
-    let end = room.run(guest.tell(Event::Back, NOW, |_| ()));
-    assert_eq!(end, Ok(()));
-    let mut found = found.take();
-    found.sort_by_key(|name| names.iter().position(|other| other == name));
-    assert_eq!(found, names);
+fn an_app_reads_what_the_device_says_of_itself() {
+    let expects = |what: &'static [u8], mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            assert_eq!(&desk[..length], what);
+            then(desk, length)
+        })
+    };
+    let steps = vec![
+        asks(Request::Fact(Fact::Version)),
+        expects(b"\0\x01\x03\x001.0", asks(Request::Fact(Fact::Chip))),
+        expects(b"\0\0", asks(Request::BatteryDetails)),
+        expects(b"\0\x01\x01\0\xFF\xFF\x03\0\x04\0\x05\0\x06", asks(Request::Modules)),
+        // The second port, the first one, and the number of the pin.
+        expects(b"\0\x01\0\x04", says(Did::Stay, None)),
+    ];
+    let (room, screen) = (Room::new(), Screen::new());
+    let mut guest = Guest::new(script(steps), room.home(), Mute, Known, &screen);
+    assert_eq!(room.run(guest.tell(Event::CardChanged, NOW, |_| ())), Ok(()));
 }
 
 /// The file from before stays, whatever the app does instead of the end of a new one.
@@ -630,4 +818,140 @@ fn an_app_gives_strokes_and_its_screen_stays() {
         assert_eq!(screen.wakes(), Some(9000));
         assert_eq!(guest.strokes(NOW, 9, &mut into).await, Err(End::Nonsense), "more than it was asked for");
     });
+}
+
+/// Without a driver a call has its answer too, and one that is no role is not one to go on from.
+#[test]
+fn the_hardware_answers_and_the_app_goes_on() {
+    let room = Room::new();
+    let refused = |mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            let answer = Reader::new(&desk[..length]).take::<Option<Refusal>>();
+            assert_eq!(answer, Ok(Some(Refusal::NotPossible)));
+            then(desk, length)
+        })
+    };
+    let ask = |ask: OnBluetooth<'static>| -> Step {
+        Box::new(move |desk, _| {
+            let length = write(desk, |to| {
+                to.put(Request::Bluetooth(Rest::FOLLOWS));
+                to.put(ask);
+            });
+            left(Call::Ask, length)
+        })
+    };
+    let all = Rights::NONE.with(Right::Accessory);
+    let play = |steps| {
+        let screen = Screen::new();
+        let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
+        room.run(guest.with_drivers(NoDrivers, all, all).tell(Event::Wake, NOW, |_| ()))
+    };
+    let steps = vec![ask(OnBluetooth::Forget), refused(ask(OnBluetooth::Forget)), refused(says(Did::Stay, None))];
+    assert_eq!(play(steps), Ok(()));
+    let bad = Box::new(|desk: &mut [u8], _| {
+        let length = write(desk, |to| {
+            to.put(Request::Bluetooth(Rest::FOLLOWS));
+            // A role, and a number that none has.
+            to.raw(&[0, 1, 0, 9]);
+        });
+        left(Call::Ask, length)
+    });
+    assert_eq!(play(vec![ask(OnBluetooth::Forget), refused(bad)]), Err(End::Nonsense));
+}
+
+/// Writes down what gets into the log, up to what matters.
+struct Book<'a>(&'a RefCell<Vec<(LogLevel, String)>>);
+
+impl Slots for Book<'_> {}
+
+impl kit::Device for Book<'_> {
+    fn light(&mut self, _: Option<Glow>) {}
+
+    fn blink(&mut self, _: Rgb, _: u16) {}
+
+    fn vibrate(&mut self, _: &[u16]) -> usize {
+        0
+    }
+
+    fn backlight(&mut self, _: Option<u8>) {}
+
+    fn random_bytes(&mut self, _: &mut [u8]) -> Result<(), NoRandom> {
+        Err(NoRandom)
+    }
+
+    fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        Some(LogLevel::Info)
+    }
+
+    fn log(&mut self, level: LogLevel, text: &str) {
+        self.0.borrow_mut().push((level, text.to_owned()));
+    }
+
+    fn micros(&mut self) -> u32 {
+        0
+    }
+}
+
+/// A line that ends in the middle could look like one of the firmware, and a terminal does what some letters say.
+#[test]
+fn the_log_has_what_an_app_says_in_one_line_and_why_it_ended() {
+    let room = Room::new();
+    let says = |level, text| asks(Request::Log { level, text });
+    let fails: Step = Box::new(|desk, _| {
+        let length = write(desk, |to| to.raw(b"src/lib.rs:7"));
+        left(Call::Fail, length)
+    });
+    let steps = vec![says(LogLevel::Info, "one\r\n\x1b[31mtwo"), says(LogLevel::Debug, "too much"), fails];
+    let (log, screen) = (RefCell::new(Vec::new()), Screen::new());
+    let mut guest = Guest::new(script(steps), room.home(), Mute, Book(&log), &screen);
+    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Failed));
+    drop(guest);
+    let expected = [(LogLevel::Info, "one   [31mtwo"), (LogLevel::Error, "It failed at src/lib.rs:7")];
+    assert_eq!(log.into_inner(), expected.map(|(level, text)| (level, text.to_owned())));
+}
+
+/// Whatever the app says, only the person has something else opened, and only what the app may read.
+#[test]
+fn nothing_opens_by_itself() {
+    let room = Room::new();
+    let open = Did::Open { file: "old.txt", comes_back: true };
+    let screen = Screen::new();
+    for (event, wanted) in [(Event::Back, open), (Event::Wake, Did::Closed)] {
+        let mut guest = Guest::new(script(vec![says(open, None)]), room.home(), Mute, Mute, &screen);
+        assert_eq!(room.run(guest.tell(event, NOW, |did| did == wanted)), Ok(true));
+        assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Stopped));
+    }
+    let home = room.home();
+    let whole = |file| home.whole(file).map(|file| file.as_str().to_owned());
+    assert_eq!(whole("old.txt"), Ok("/ext/apps_data/mine/old.txt".to_owned()));
+    assert_eq!(whole("/ext/nfc/Casa.nfc"), Ok("/ext/nfc/Casa.nfc".to_owned()));
+    assert_eq!(whole("/ext/apps_data/other/secret.txt"), Err(Trouble::NotAllowed));
+    assert_eq!(whole("/assets/a.txt"), Err(Trouble::BadName));
+}
+
+#[test]
+fn a_key_of_the_chip_is_used_only_where_it_is_an_apps() {
+    let room = Room::new();
+    let use_slot = |slot| asks(Request::UseSlot { slot, crypt: Crypt::Encrypt, start: [0; 16], blocks: &[1; 32] });
+    let sees = |answer: Vec<u8>, mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            assert_eq!(desk[..length], answer);
+            then(desk, length)
+        })
+    };
+    let steps = vec![
+        asks(Request::OwnKey),
+        sees([&[0, 0][..], &[7; 32]].concat(), use_slot(12)),
+        sees([&[0, 0][..], &[2; 32]].concat(), use_slot(11)),
+        // Nothing of the blocks comes back.
+        sees(vec![0, 1, 0], use_slot(13)),
+        sees(vec![0, 1, 0], says(Did::Stay, None)),
+    ];
+    assert_eq!(room.play(steps), Ok(()));
+    let half = asks(Request::UseSlot { slot: 12, crypt: Crypt::Encrypt, start: [0; 16], blocks: &[1; 17] });
+    assert_eq!(room.play(vec![half]), Err(End::Nonsense));
+    let many = asks(Request::UseSlot { slot: 12, crypt: Crypt::Encrypt, start: [0; 16], blocks: &[1; 17 * 16] });
+    assert_eq!(room.play(vec![many]), Err(End::Nonsense));
 }

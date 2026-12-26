@@ -7,16 +7,17 @@ use core::future::poll_fn;
 use core::pin::{Pin, pin};
 use core::task::Poll;
 
-use oxiflipper_badusb::Layout;
+use oxiflipper_badusb::{BuiltIn, Layout};
+use oxiflipper_design::Text;
 use oxiflipper_hid::{Buttons, Modifiers};
 use oxiflipper_ports::{
-    Clock, Permit, Random, Stop,
-    computer::{Computer, Down, Gone, Hands, Link, Remote},
+    Card, Clock, Files, Folder, Permit, Random, Stop,
+    computer::{Asker, Computer, Down, Gone, Hands, LEAVES_AFTER, Link, Remote, State},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Ending, Told};
+use oxiflipper_ui::{By, Ending, Told, card_code};
 
-use crate::work::{Along, Does, Every, Finger, Found, Held, Keeps, Known, Most, Press, Speed, Then, Work};
+use crate::work::{Along, Does, Every, Finger, Found, Held, Keeps, Known, Most, Now, Press, Speed, Then, Work};
 
 /// What it needs of the device.
 #[derive(Clone, Copy)]
@@ -26,6 +27,10 @@ pub struct Tools<'p> {
     pub random: &'p dyn Random,
     /// The keyboard that the computer takes the device for. It is a setting of the person.
     pub layout: &'p Layout,
+    /// For another keyboard that a program asks for.
+    pub card: &'p dyn Card,
+    /// Whose work it is, as its [`Order`](oxiflipper_ui::Order) says.
+    pub by: By,
     /// Letting go ends what a key holds, and stopping ends anything.
     pub stop: &'p Stop,
 }
@@ -42,6 +47,8 @@ const SWIPE: [i8; 5] = [12, 24, 38, 24, 12];
 const TAP: u32 = 30;
 /// In milliseconds. How often the pointer moves.
 const TICK: u32 = 16;
+
+const LAYOUTS: Folder = Folder::new("badusb/assets/layouts");
 
 /// Why it ended before its end.
 enum Cut {
@@ -64,14 +71,33 @@ pub async fn work(work: &Work, permit: Option<&impl Permit>, tools: Tools<'_>, t
     let signs = signs.fold(0, |all, sign| all | 1 << sign);
     let (name, usual) = (tools.computer.called(work.role.name.as_str()), tools.computer.called(""));
     let known = Known { name, usual, signs };
-    if let Does::Asks = work.does {
-        tell(Told::Found(Found::Known(known)));
-        return Ending::Done;
-    }
+    let theirs;
+    let tools = match &work.does {
+        Does::Asks => {
+            tell(Told::Found(Found::Known(known)));
+            return Ending::Done;
+        }
+        Does::Looks { program, system } => {
+            let now = Now { state: tools.computer.now(), name, program: *program, system: *system };
+            tell(Told::Found(Found::Now(now)));
+            return Ending::Done;
+        }
+        Does::Leaves => return leaves(tools).await,
+        Does::Types { layout, .. } if !layout.as_str().is_empty() => {
+            match tools.stop.race(|| layout_of(tools.card, layout.as_str())).await {
+                Ok(Ok(layout)) => theirs = layout,
+                Ok(Err(code)) => return Ending::Failed(code),
+                Err(_) => return Ending::Stopped,
+            }
+            Tools { layout: &theirs, ..tools }
+        }
+        _ => tools,
+    };
     if let Does::Waits { .. } | Does::Connects = work.does {
         tell(Told::Found(Found::Known(known)));
     }
-    let remote = Remote::new(tools.computer, &work.role);
+    let by = if tools.by == By::Person { Asker::Person } else { Asker::Program };
+    let remote = Remote::new(tools.computer, &work.role, by);
     let ended = match (&work.does, permit) {
         (Does::Waits { keeps }, _) => {
             let waits = pin!(waits(&remote, *keeps, tell));
@@ -95,9 +121,50 @@ pub async fn work(work: &Work, permit: Option<&impl Permit>, tools: Tools<'_>, t
     match ended {
         Ok(()) => Ending::Done,
         Err(Cut::Stopped) => Ending::Stopped,
-        Err(Cut::Gone) => Ending::Failed(ProblemCode::NotFound),
+        Err(Cut::Gone) => Ending::Failed(match tools.computer.now() {
+            Some(State { link: Link::InUse, .. }) => ProblemCode::Busy,
+            _ => ProblemCode::NotFound,
+        }),
         Err(Cut::Problem(code)) => Ending::Failed(code),
     }
+}
+
+/// Until nobody has the device for a keyboard. No remote is there now, so the link ends by itself.
+async fn leaves(tools: Tools<'_>) -> Ending {
+    const LOOKS_EVERY: u64 = 50;
+    let end = tools.clock.now() + u64::from(LEAVES_AFTER) + 1000;
+    let is_there = || {
+        let link = tools.computer.now().map(|state| state.link);
+        matches!(link, Some(Link::Waits(_) | Link::Here(_)))
+    };
+    while is_there() {
+        if tools.clock.now() >= end {
+            return Ending::Failed(ProblemCode::Failed);
+        }
+        if tools.stop.race(|| tools.clock.sleep(LOOKS_EVERY)).await.is_err() {
+            return Ending::Stopped;
+        }
+    }
+    Ending::Done
+}
+
+/// One that the firmware has, or a file of the person's.
+async fn layout_of(card: &dyn Card, name: &str) -> Result<Layout, ProblemCode> {
+    if let Some(ours) = BuiltIn::find(name) {
+        return Ok(ours.layout());
+    }
+    // There is no such keyboard. NOT_FOUND would say that no computer is there.
+    let code = |error| match card_code(error) {
+        ProblemCode::NotFound => ProblemCode::Invalid,
+        code => code,
+    };
+    let mut files = Files::new(card);
+    let path = Text::<64>::from_format(format_args!("{name}.kl"));
+    let mut file = files.open(LAYOUTS.path(path.as_str()).map_err(code)?).await.map_err(code)?;
+    let mut bytes = [0; Layout::FILE_SIZE];
+    let count = files.read(&mut file, 0, &mut bytes).await.map_err(code)?;
+    let is_whole = file.size() == bytes.len() as u64 && count == bytes.len();
+    if is_whole { Ok(Layout::of(&bytes)) } else { Err(ProblemCode::Invalid) }
 }
 
 /// What stays down before, between and after what it presses.
@@ -120,8 +187,8 @@ const fn goes_out_whole(does: &Does) -> bool {
         Does::Taps { hold_ms, times, .. } => *hold_ms == 0 && *times == 1,
         Does::Holds { for_ms, .. } => *for_ms == 0,
         Does::Puts(_) | Does::Moves { .. } | Does::Rolls(_) | Does::Swipes { .. } => true,
-        Does::Asks | Does::Waits { .. } | Does::Connects | Does::Clicks { .. } => false,
-        Does::Stirs { .. } | Does::Types { .. } | Does::Points { .. } => false,
+        Does::Asks | Does::Looks { .. } | Does::Waits { .. } | Does::Connects | Does::Leaves => false,
+        Does::Clicks { .. } | Does::Stirs { .. } | Does::Types { .. } | Does::Points { .. } => false,
     }
 }
 
@@ -168,7 +235,7 @@ impl Doing<'_> {
     async fn does(&self, does: &Does) -> Result<(), Cut> {
         match *does {
             // Whoever gave these has them done above.
-            Does::Asks | Does::Waits { .. } => Ok(()),
+            Does::Asks | Does::Looks { .. } | Does::Waits { .. } | Does::Leaves => Ok(()),
             Does::Connects => self.connects().await,
             Does::Taps { press, hold_ms, times, .. } => {
                 let down = self.with(press)?;
@@ -214,7 +281,7 @@ impl Doing<'_> {
             }
             Does::Clicks { button, rate, most } => self.clicks(button, rate, most).await,
             Does::Stirs { every, most_ms } => self.stirs(every, most_ms).await,
-            Does::Types { ref text, gap_ms } => self.types(text.as_str(), gap_ms).await,
+            Does::Types { ref text, gap_ms, .. } => self.types(text.as_str(), gap_ms).await,
             Does::Points { x, y, wheel, buttons, then } => self.points((x, y), wheel, buttons, then).await,
         }
     }
@@ -392,7 +459,7 @@ impl Doing<'_> {
                 (Some((x, y)), _) => (-x, -y),
                 (None, Every::Milliseconds(_)) => *away.insert((5, 0)),
                 // In any direction, and never nowhere.
-                (None, Every::Minutes(..)) => {
+                (None, Every::Between(..)) => {
                     let side = |distance: i8| if self.random(0, 1) == 0 { distance } else { -distance };
                     let step = || i8::try_from(self.random(1, 120)).unwrap_or(1);
                     *away.insert((side(step()), side(step())))
@@ -402,7 +469,7 @@ impl Doing<'_> {
             self.progress(done, 0);
             let rest = match every {
                 Every::Milliseconds(milliseconds) => milliseconds,
-                Every::Minutes(least, most) => self.random(u32::from(least) * 60_000, u32::from(most) * 60_000),
+                Every::Between(least, most) => self.random(least, most),
             };
             let next = clock.now() + u64::from(rest);
             if next > end {

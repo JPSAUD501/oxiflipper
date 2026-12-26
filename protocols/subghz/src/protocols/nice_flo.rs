@@ -36,10 +36,6 @@ impl Kind for NiceFlo {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        matches!(bits, 12..=24)
-    }
-
     fn remote(code: &Code, _secret: &Secret) -> Option<Remote> {
         Some(Remote { serial: code.key() >> 4, button: code.key() as u8 & 0xF, counter: None })
     }

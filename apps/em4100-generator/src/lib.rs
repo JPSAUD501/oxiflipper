@@ -6,11 +6,14 @@
 #![forbid(unsafe_code)]
 
 mod file;
+mod icon;
 mod words;
 
 pub mod codes;
 
-use oxiflipper_design::{Action, Content, Icon, Key, Line, Message, Name, Picture, Question, Touch, View, step};
+use oxiflipper_design::{
+    Action, Content, Icon, Key, Line, Message, Name, Picture, Question, Signal, Touch, View, step,
+};
 use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Fault, Group, Language, License, Origin, Scene};
 use oxiflipper_kit::{Right, Rights, Step, Trouble, With, name_of};
 
@@ -61,7 +64,10 @@ impl Em4100Generator {
 
     fn save(&mut self, start: [u8; 2], place: Place, with: &mut With<'_>) -> Change {
         self.screen = match file::save(with.files, start, place) {
-            Ok(file) => Screen::Saved { file },
+            Ok(file) => {
+                self.screen = Screen::Saved { file };
+                return Change::Says(Signal::Done);
+            }
             Err(Trouble::Taken) => Screen::IsThere { start, selected: 0 },
             Err(trouble) => Screen::Problem(Fault::Card(trouble)),
         };
@@ -87,6 +93,7 @@ impl App for Em4100Generator {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
 

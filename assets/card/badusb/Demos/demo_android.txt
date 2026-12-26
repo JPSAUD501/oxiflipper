@@ -1,0 +1,8 @@
+REM Opens the browser and looks for something. It changes nothing on the phone.
+DEFAULT_STRING_DELAY 30
+DELAY 500
+GUI b
+DELAY 2500
+CTRL l
+DELAY 500
+STRINGLN What can a Flipper Zero do?

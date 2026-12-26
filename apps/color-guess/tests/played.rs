@@ -57,6 +57,16 @@ fn a_round_and_a_color_of_their_own_are_there_the_next_time() {
     assert_eq!(round(&next), round(&stage));
 }
 
+/// The first color is 00E090, so more green is closer to it and more red is farther.
+#[test]
+fn a_farther_guess_is_felt_for_longer() {
+    let mut stage = after(Card::In(&[]), &[Key::Ok, Key::Ok, Key::Right, Key::Right, Key::Up]);
+    assert_eq!((stage.felt(), stage.shaken().len()), (1, 0));
+    [Key::Left, Key::Up].into_iter().for_each(|key| stage.press(key));
+    let felt: Vec<_> = stage.shaken().iter().map(|shaken| shaken.until - shaken.from).collect();
+    assert_eq!((stage.felt(), felt), (1, vec![100]));
+}
+
 #[test]
 fn the_time_stands_still_in_a_pause() {
     let mut stage = after(Card::In(&[]), &[Key::Ok, Key::Ok]);

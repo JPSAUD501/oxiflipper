@@ -3,6 +3,8 @@
 use core::fmt;
 use core::ops::Not;
 
+use oxiflipper_stays::Stays;
+
 /// High is when the light is on, the radio sends, or the field is loaded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
@@ -11,7 +13,7 @@ pub enum Level {
 }
 
 /// How long a signal stays at one level, in microseconds. It takes four bytes, because a job may hold a thousand of them.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub struct Pulse(u32);
 
 const HIGH: u32 = 1 << 31;
@@ -53,6 +55,13 @@ impl Pulse {
 impl fmt::Debug for Pulse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:?}({})", self.level(), self.length())
+    }
+}
+
+/// A bit that is 1 is high.
+impl From<bool> for Level {
+    fn from(is_high: bool) -> Self {
+        if is_high { Self::High } else { Self::Low }
     }
 }
 

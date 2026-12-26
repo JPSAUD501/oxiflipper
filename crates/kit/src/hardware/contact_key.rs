@@ -12,11 +12,14 @@ pub trait ContactKeys {
     /// The name is as [`Files`](crate::Files) takes it.
     fn save(&mut self, file: &str) -> Result<(), Refusal>;
 
-    /// The device is this key for a reader. It [`Sends`](crate::Nature::Sends).
+    /// The device is this key for a reader. Each time that one took the number of a key of Dallas it is a
+    /// [`News::Served`](crate::News::Served). The other two only say their number, and nobody can tell whether a reader
+    /// heard it. It [`Sends`](crate::Nature::Sends).
     fn be(&mut self, key: KeyRole<'_>) -> Result<(), Refusal>;
 
     /// Makes a blank this key, and reads it back. The firmware tries the kinds of blanks until one took it. It ends with
-    /// [`Ending::Whole`](crate::Ending::Whole) once the key is right, and waits for one until then. It
+    /// [`Ending::Whole`](crate::Ending::Whole) once the key is right, and waits for one until then. How each try went is
+    /// [`News::Tried`](crate::News::Tried). It
     /// [`Sends`](crate::Nature::Sends).
     fn write(&mut self, key: KeyRole<'_>) -> Result<(), Refusal>;
 }

@@ -3,7 +3,7 @@
 //! What weather stations and tire sensors send below 1 GHz, and the files that keep it.
 //!
 //! - [`Receiver`] hears the 26 kinds of weather sensors at once and gives a [`Reading`], and [`TireReceiver`] gives a
-//!   [`Tire`]. Both are fed like the receiver of remotes, with what comes out of `oxiflipper_subghz::Debounce`.
+//!   [`Tire`]. Both are fed like the receiver of remotes, with what comes out of `oxiflipper_codes::Debounce`.
 //! - [`Latest`] is the list of who was heard, with the last thing each sensor said.
 //! - [`SavedReader`] reads the files of both kinds, and [`Saved::lines`] writes them.
 //! - [`Wake`] is the field that makes a tire sensor talk while the car stands still.

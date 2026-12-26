@@ -5,6 +5,7 @@
 use core::slice;
 
 use oxiflipper_files::{Data, Error, Fault, Line, Part};
+use oxiflipper_stays::Stays;
 
 use crate::file::{Head, Load, Stored};
 use crate::tag::reply;
@@ -28,7 +29,7 @@ const MORE: u8 = 0x88;
 const PART: usize = 5;
 
 /// The number of a card, in one of the three lengths that there are.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Stays)]
 pub enum Uid {
     Four([u8; 4]),
     Seven([u8; 7]),
@@ -36,7 +37,7 @@ pub enum Uid {
 }
 
 /// Who a card of type A says it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Identity {
     pub uid: Uid,
     /// As people and files write it, with the high byte first. Over the air, the low one comes first.
@@ -317,6 +318,10 @@ impl<T: Tag> Chip<T> {
 
     pub fn tag(&self) -> &T {
         &self.tag
+    }
+
+    pub fn tag_mut(&mut self) -> &mut T {
+        &mut self.tag
     }
 
     /// Whether a reader chose it, and is still talking to it.

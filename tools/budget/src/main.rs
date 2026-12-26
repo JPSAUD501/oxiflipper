@@ -6,6 +6,8 @@
 //! ```sh
 //! cargo budget                 # the firmware, and each part that comes from the card
 //! cargo budget badusb          # the crates that one part is made of
+//! cargo budget --stack         # the deepest ways through the firmware, function by function
+//! cargo budget --stack FILE    # the same for a program that is built: an example, or a firmware with other features
 //! cargo budget --keep FILE     # also writes the numbers down
 //! cargo budget --since FILE    # also says what changed since they were written, maybe in another checkout
 //! ```
@@ -22,16 +24,15 @@ mod table;
 use std::env;
 use std::error::Error;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use measure::{Measure, Programs};
+use measure::{Measure, Programs, Ways};
 use oxiflipper_rescue::{PAGE, Page};
 use table::number;
 
 /// What happens when the firmware is larger than its limits. The first one that has the skeleton of the platform in it is
-/// not linked yet, and after that this is `Gate::Fails`. Until then the stack is over its limit on paper: the start of
-/// `main` counts below the deepest task, and it ends before any task runs.
+/// not linked yet, and after that this is `Gate::Fails`.
 const FIRMWARE: Gate = Gate::Warns;
 
 /// Flash for the firmware: from behind the part that starts it to before what it keeps, as in `firmware/memory.x`.
@@ -44,21 +45,29 @@ enum Gate {
 }
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
-    let (mut part, mut since, mut keep) = (None, None, None);
+    let (mut part, mut since, mut keep, mut shows_stack) = (None, None, None, false);
     let mut arguments = env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let file = match &*argument {
             "--since" => &mut since,
             "--keep" => &mut keep,
+            "--stack" => {
+                shows_stack = true;
+                continue;
+            }
             name if !name.starts_with('-') && part.is_none() => {
                 part = Some(argument);
                 continue;
             }
-            _ => return Err("usage: cargo budget [PART] [--since FILE] [--keep FILE]".into()),
+            _ => return Err("usage: cargo budget [PART | --stack [PROGRAM]] [--since FILE] [--keep FILE]".into()),
         };
         *file = Some(PathBuf::from(arguments.next().ok_or_else(|| format!("{argument} needs a file"))?));
     }
 
+    if shows_stack {
+        println!("{}", table::ways(&Ways::of(part.as_ref().map(Path::new))?));
+        return Ok(ExitCode::SUCCESS);
+    }
     let programs = Programs::build()?;
     if let Some(name) = part {
         println!("{}", table::crates(&programs.crates_of(&name)?, None));

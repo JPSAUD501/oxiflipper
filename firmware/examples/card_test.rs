@@ -22,6 +22,9 @@ use oxiflipper_card::Seen;
 use oxiflipper_storage::{Error, Place, sd::Slot};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+#[allow(dead_code)]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -80,6 +83,8 @@ mod random;
 #[path = "../src/restart.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod second_core;
@@ -278,7 +283,7 @@ async fn prepare(keeper: &card::Keeper) -> Result<(), Error> {
                 place.store(speed.bytes_per_second, Relaxed);
             }
         };
-        keeper.measure(&mut tell).await?;
+        keeper.measure(&mut [0; 1024], &mut tell).await?;
     }
     Ok(())
 }

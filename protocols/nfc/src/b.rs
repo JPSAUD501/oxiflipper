@@ -3,12 +3,13 @@
 //! ISO14443-3 type B: how a reader chooses one card, and the card that lets itself be chosen.
 
 use oxiflipper_files::{Data, Error, Fault, Line, Part};
+use oxiflipper_stays::Stays;
 
 use crate::file::{Head, Load, Stored};
 use crate::tag::reply;
 use crate::{
-    Card, Checksum, Choice, Chosen, Cycles, Frame, Heard, Listen, Protocol, Reaction, Receive, Reply, Session, Tag,
-    Technology, Told, Trouble,
+    Card, Checksum, Choice, Chosen, Cycles, Frame, Heard, Listen, Protocol, Rates, Reaction, Receive, Reply, Session,
+    Tag, Technology, Terms, Told, Trouble, terms,
 };
 
 const ASK: u8 = 0x05;
@@ -32,7 +33,7 @@ const ANSWER: Cycles = Cycles(9000);
 const LONGEST: u8 = 0x08;
 
 /// Who a card of type B says it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Identity {
     /// The number of the card. Many make up a new one each time they get a field.
     pub uid: [u8; 4],
@@ -46,6 +47,18 @@ impl Identity {
     /// Whether it says that it talks ISO14443-4.
     pub fn has_blocks(&self) -> bool {
         self.protocol[1] & 0x0F == 1
+    }
+
+    /// How one may talk to it.
+    pub fn terms(&self) -> Terms {
+        let [rates, longest, wait] = self.protocol;
+        Terms {
+            longest: terms::longest(longest >> 4),
+            wait: terms::wait(wait >> 4),
+            rates: Rates::new(rates),
+            takes_numbers: wait & 0x01 != 0,
+            takes_addresses: wait & 0x02 != 0,
+        }
     }
 
     /// Its part of a file.

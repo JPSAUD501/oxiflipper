@@ -52,11 +52,11 @@ use oxiflipper_infrared::{Decoder, Found};
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{
     self as port, Blanking, Contact as _, Late, Listening, Loading, Permit, Reading, Sender, Stop, Unsent,
-    contact::Pull,
+    codes::SILENCE as BETWEEN_CODES, contact::Pull,
 };
 use oxiflipper_rfid::{Card, Demodulation, Progress, Protocol, Reader, Writing};
 use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, Source};
-use oxiflipper_subghz::{Receiver, SILENCE as BETWEEN_CODES, Selection};
+use oxiflipper_subghz::{Codes, Engine, Selection};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -620,18 +620,19 @@ async fn hear_subghz(bench: &mut Bench, rings: &mut Rings<'static>) {
     let pin = bench.subghz_data.reborrow();
     let mut air =
         subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), subghz::Pin::Inside(pin), BETWEEN_CODES);
-    let mut receiver = Receiver::new(Selection::ALL);
+    let mut codes = Engine::default();
+    codes.listen(Selection::ALL);
     let mut pulses = [Pulse::low(0); 1];
     loop {
         let Either::First(heard) = select(air.hear(&mut pulses), OK.wait()).await else {
-            receiver = Receiver::new(Selection::ALL);
+            codes.listen(Selection::ALL);
             REPORT.done.fetch_add(1, Relaxed);
             continue;
         };
         note_all(heard, &pulses);
         let found = match heard {
-            port::Heard::Pulses(_) => receiver.feed(pulses[0]),
-            port::Heard::Silence => receiver.silence(),
+            port::Heard::Pulses(_) => codes.hear(pulses[0]),
+            port::Heard::Silence => codes.silence(),
             port::Heard::Lost => None,
         };
         if let Some(code) = found {
@@ -965,7 +966,7 @@ async fn write_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
     write_gaps(&mut coil, &pressed().await, Pulses::new(400, 56, 400)).await;
     let gaps = defmt::unwrap!(card.t5577().and_then(|image| image.write(None, None)));
     write_gaps(&mut coil, &pressed().await, gaps).await;
-    let gaps = defmt::unwrap!(card.em4305()).write();
+    let gaps = defmt::unwrap!(card.em4305()).write(None);
     write_gaps(&mut coil, &pressed().await, gaps).await;
 }
 
@@ -1099,7 +1100,7 @@ async fn write(coil: &mut RfidCoil<'_>, permit: &Pressed, card: &Card) -> Option
             Timer::after_millis(Writing::PAUSE.into()).await;
         }
         if let Some(image) = card.em4305() {
-            if is_written(write_and_read(coil, permit, image.write(), demodulation).await) {
+            if is_written(write_and_read(coil, permit, image.write(None), demodulation).await) {
                 return Some("EM4305");
             }
             Timer::after_millis(Writing::PAUSE.into()).await;

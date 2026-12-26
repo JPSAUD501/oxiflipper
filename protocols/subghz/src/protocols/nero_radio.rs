@@ -40,13 +40,9 @@ impl Kind for NeroRadio {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        matches!(bits, 56 | 57)
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
-        tell(Fact::Serial((key >> 28) << 16 | key >> 8 & 0xFFFF));
+        tell(Fact::serial((key >> 28) << 16 | key >> 8 & 0xFFFF));
         tell(Fact::Checksum(key as u8, None));
         tell(Fact::Button((key >> 24) as u8 & 0xF, None));
     }

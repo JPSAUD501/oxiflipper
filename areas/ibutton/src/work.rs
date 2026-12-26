@@ -2,14 +2,14 @@
 
 //! What the screens want done, and what comes of it.
 
-use oxiflipper_design::Line;
-use oxiflipper_files::Error;
+use oxiflipper_design::{Line, Text};
+use oxiflipper_files::{Error, Fault};
 use oxiflipper_ibutton::{Blank, Key, Protocol, Rom};
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::Language;
+use oxiflipper_ui::{Language, Needs, Stays};
 
 /// A key, and where its memory is. That can be 8 KB, so no screen ever has it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum What {
     /// The file with this path has all of it.
@@ -18,7 +18,7 @@ pub enum What {
 }
 
 /// A key that is in no file.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum New {
     /// It was read, and [`Shelf`](crate::Shelf) has its memory.
     Read(Key),
@@ -35,7 +35,7 @@ impl New {
 }
 
 /// Which of the keys that are on the pins at once.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Which {
     Any,
     /// The next one after this. It is the same one when there is no other.
@@ -44,7 +44,7 @@ pub enum Which {
 }
 
 /// A few bytes: a number as it was typed, or some of a memory.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Piece {
     bytes: [u8; Self::MOST],
     count: u8,
@@ -66,7 +66,7 @@ impl Piece {
 }
 
 /// What becomes another one in a file.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Edit {
     /// It stays the same kind of key. A wrong check only gets in when it is meant.
     Number {
@@ -79,7 +79,8 @@ pub enum Edit {
     },
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+#[allow(clippy::large_enum_variant, reason = "there is one at a time, and no heap to put the paths in")]
 pub enum Work {
     Read(Which),
     /// Says which key is on the pins, again whenever it is another one.
@@ -103,7 +104,7 @@ pub enum Work {
     },
     /// As a new file. When the name is taken, it says which one is free, and uses that if it may.
     Save {
-        new: New,
+        what: What,
         path: Line,
         is_numbered: bool,
     },
@@ -113,6 +114,8 @@ pub enum Work {
         revision: u32,
         edit: Edit,
     },
+    /// In the draft, so that it is not lost with the screen.
+    Keep(New),
     /// Changes the memory of a key that is in no file.
     Put {
         new: New,
@@ -142,13 +145,35 @@ impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
             Self::Read(_) | Self::Look | Self::Search { .. } => Effect::Listens,
-            Self::Open { .. } | Self::Peek { .. } | Self::Names { .. } | Self::Put { .. } | Self::Kinds => {
-                Effect::Reads
-            }
+            Self::Open { .. }
+            | Self::Peek { .. }
+            | Self::Names { .. }
+            | Self::Keep(_)
+            | Self::Put { .. }
+            | Self::Kinds => Effect::Reads,
             Self::Save { .. } => Effect::Changes,
             Self::Edit { .. } => Effect::Replaces,
             Self::Use { .. } => Effect::Sends,
             Self::Copy { .. } | Self::CopyMemory { .. } => Effect::WritesTag,
+        }
+    }
+
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Read(_)
+            | Self::Look
+            | Self::Search { .. }
+            | Self::Use { .. }
+            | Self::Copy { .. }
+            | Self::CopyMemory { .. } => Needs::IBUTTON,
+            Self::Open { .. }
+            | Self::Peek { .. }
+            | Self::Names { .. }
+            | Self::Save { .. }
+            | Self::Edit { .. }
+            | Self::Keep(_)
+            | Self::Put { .. }
+            | Self::Kinds => Needs::NOTHING,
         }
     }
 
@@ -162,6 +187,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Names { .. } => "ibutton.names",
             Self::Save { .. } => "ibutton.save",
             Self::Edit { .. } => "ibutton.edit",
+            Self::Keep(_) => "ibutton.keep",
             Self::Put { .. } => "ibutton.put",
             Self::Use { .. } => "ibutton.use",
             Self::Copy { .. } => "ibutton.copy",
@@ -172,7 +198,7 @@ impl oxiflipper_ui::Work for Work {
 }
 
 /// What is on the pins while nothing is read yet.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Seen {
     Nothing,
     /// A key began to say what it has.
@@ -182,7 +208,7 @@ pub enum Seen {
 }
 
 /// How a copy ended.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum End {
     /// The number was read back from this sort of blank.
     Copied(Blank),
@@ -203,7 +229,7 @@ pub const WINDOW: usize = 256;
 /// How many names are proposed: some places, and what the key is.
 pub const NAMES: usize = 5;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the rest in")]
 pub enum Found {
     Seen(Seen),
@@ -215,6 +241,8 @@ pub enum Found {
     },
     /// It says this again and again, and the check of it is wrong.
     Wrong(Rom),
+    /// Whether the draft has the key as it is now. Without a card it has not.
+    Kept(bool),
     /// The key on the pins is this one now.
     There(Option<Rom>),
     /// One in the list of all came, or went away.
@@ -228,7 +256,7 @@ pub enum Found {
         revision: u32,
     },
     /// What is wrong with a file that does not open.
-    Broken(Error),
+    Broken(Wrong),
     /// Of the memory, from this place on. What is past its end is zeros.
     Bytes {
         from: u32,
@@ -252,4 +280,42 @@ pub enum Found {
         is_other: bool,
     },
     Ended(End),
+}
+
+/// What is wrong with a file, and where. It is an [`Error`] that a screen can keep.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub struct Wrong {
+    pub line: u32,
+    pub flaw: Flaw,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub enum Flaw {
+    OtherKind,
+    OtherVersion(u32),
+    /// The field with this key.
+    Missing(Text<32>),
+    Unknown,
+    NotText,
+    NotHex,
+    NoSense,
+    TooMuch,
+    TooFew,
+}
+
+impl From<Error> for Wrong {
+    fn from(Error { line, fault }: Error) -> Self {
+        let flaw = match fault {
+            Fault::OtherKind => Flaw::OtherKind,
+            Fault::OtherVersion(version) => Flaw::OtherVersion(version),
+            Fault::Missing(key) => Flaw::Missing(Text::of(key)),
+            Fault::Unknown => Flaw::Unknown,
+            Fault::NotText => Flaw::NotText,
+            Fault::NotHex => Flaw::NotHex,
+            Fault::NotNumber | Fault::NotSwitch | Fault::OutOfRange => Flaw::NoSense,
+            Fault::TooLong | Fault::TooMany => Flaw::TooMuch,
+            Fault::TooFew => Flaw::TooFew,
+        };
+        Self { line, flaw }
+    }
 }

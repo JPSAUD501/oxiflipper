@@ -14,6 +14,7 @@ use crate::{
     list::{TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
     steps::toward,
 };
+use oxiflipper_stays::Stays;
 
 const ROWS: usize = 4;
 /// The letters of a page with places for all of them.
@@ -22,7 +23,7 @@ const FULL: usize = 28;
 const EXTRA: usize = FULL - SYMBOLS.len();
 
 /// A key of the computer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Cap {
     /// What is typed, whichever keys of the layout give it.
     Sign(char),
@@ -62,10 +63,10 @@ impl Modifier {
 }
 
 /// The ones that go with a key.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Modifiers([Latch; 4]);
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 enum Latch {
     #[default]
     Up,
@@ -110,7 +111,7 @@ pub struct TypewriterWords<'a> {
     pub command: &'a str,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 enum Page {
     Letters,
     Digits,
@@ -129,7 +130,7 @@ enum Place {
     Next,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub struct Typewriter {
     page: Page,
     /// Counted over the caps of the page and then the ones beside them.
@@ -474,6 +475,7 @@ impl Typewriter {
         })
     }
 
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, words: &TypewriterWords<'_>) {
         let (room, portrait) = (canvas.area(), canvas.is_portrait());
         let (_, count) = self.columns();

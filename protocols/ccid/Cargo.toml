@@ -1,0 +1,15 @@
+[package]
+name = "oxiflipper-ccid"
+description = "A reader with a smart card in it, as a computer finds it at its cable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

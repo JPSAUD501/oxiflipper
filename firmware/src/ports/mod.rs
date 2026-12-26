@@ -16,6 +16,7 @@ pub mod files;
 pub mod gps;
 pub mod links;
 pub mod log;
+pub mod machine;
 pub mod modules;
 pub mod near;
 pub mod person;

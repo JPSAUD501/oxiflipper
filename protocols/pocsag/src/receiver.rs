@@ -5,10 +5,10 @@ use oxiflipper_signal::{Decoder, Level, Pulse};
 use crate::word::{Content, IDLE, SYNC, corrected, is_sync};
 use crate::{Call, Function, Heard, Speed};
 
-/// Hears the pages in what comes out of [`Debounce`](oxiflipper_subghz::Debounce) or of a recording, at any speed.
+/// Hears the pages in what comes out of [`Debounce`](oxiflipper_codes::Debounce) or of a recording, at any speed.
 ///
 /// A page is given once the next one, an idle word or the end of the signal says that it is over. Whoever listens calls
-/// `silence` as for the other protocols, after [`SILENCE`](oxiflipper_subghz::SILENCE), but there seldom is any: a radio
+/// `silence` as for the other protocols, after [`SILENCE`](oxiflipper_codes::SILENCE), but there seldom is any: a radio
 /// that tells two frequencies apart hears noise when nobody sends, and that ends a page as well.
 #[derive(Clone, Debug)]
 pub struct Receiver {

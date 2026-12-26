@@ -2,8 +2,9 @@
 
 //! The device as a finder tag: a lost Flipper is found like a lost key, in the network of Apple, Samsung or Tile.
 //!
-//! The screens are here, and the beacon itself is with the [`Keeper`], because it goes on without them. It is begun and not
-//! finished, so the device does not show it yet: nothing in the firmware has a keeper.
+//! The screens are here, and the beacon itself is with the [`Keeper`], because it goes on without them. Whether it is on
+//! is for the shell, which has its mark, its row in the quick panel and what Back ends. It is begun and not finished, so
+//! the device does not show it yet: nothing in the firmware has a keeper.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -16,17 +17,18 @@ use oxiflipper_design::{
 use oxiflipper_files::hex_byte;
 use oxiflipper_findmy::{Network, PublicKey, Signal as Heard};
 use oxiflipper_ports::Silent;
-use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Nature, Pick, Returned,
-    Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, options::Number, words::common,
+    Answer, App, Area, Around, At, Beside, Both, By, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Nature,
+    Pick, Returned, Route, Says, Shell, Shown, Sight, Spot, Stays, Step, Title, To, Told, options, options::Number,
+    words::common,
 };
 
 mod keeper;
 mod work;
 
 pub use keeper::{Keeper, Parts, Watching};
-pub use work::{Found, New, Owner, PROGRAM, Standing, Work, Wrong};
+pub use work::{Found, New, Owner, PROGRAM, Put, Source, Standing, Work, Wrong};
 
 const FIND: Both = Both("Find Flipper", "Achar o Flipper");
 const ADD: Both = Both("Add", "Adicionar");
@@ -57,6 +59,7 @@ const HELP_TEXT: Both = Both(
     concat!(
         "Phones that pass by hear this Flipper and tell the network where it was. You see it on a map, on your phone or ",
         "computer.\n\n",
+        "Once active, it goes on when you leave this screen. To turn it off, come back here or hold Back.\n\n",
         "Apple: on a computer, run \"oxi find keys\". It makes a .keys file for here and keeps the secret part there. ",
         "With it you see the map in Macless Haystack or OpenHaystack.\n\n",
         "Samsung and Tile: this copies a finder tag that is yours. In the phone app nRF Connect, save what it sends and ",
@@ -69,6 +72,7 @@ const HELP_TEXT: Both = Both(
     concat!(
         "Celulares que passam perto ouvem este Flipper e contam à rede onde ele estava. Você vê no mapa, no celular ou ",
         "computador.\n\n",
+        "Depois de ativo, ele continua quando você sai desta tela. Para desligar, volte aqui ou segure Voltar.\n\n",
         "Apple: no computador, rode \"oxi find keys\". Ele faz um arquivo .keys para cá e guarda a parte secreta lá. Com ",
         "ela você vê o mapa no Macless Haystack ou OpenHaystack.\n\n",
         "Samsung e Tile: isto copia um rastreador que é seu. No app nRF Connect, salve o que ele envia e ponha o arquivo ",
@@ -97,11 +101,12 @@ options! {
     }
 }
 
+#[derive(Stays)]
 pub struct Find {
     screen: Screen,
     /// There is none until the [`Keeper`] said how it is.
     standing: Option<Standing>,
-    /// Nobody stopped to say how it is.
+    /// Somebody says how it is. Back on a program ends that, and the next key begins it again.
     is_told: bool,
     /// The row to begin on, until it is known which rows there are.
     row: Option<usize>,
@@ -113,12 +118,14 @@ pub struct Find {
     is_typed: bool,
 }
 
+#[derive(Stays)]
 struct Typed {
     address: Keyboard,
     data: Keyboard,
 }
 
 #[allow(clippy::large_enum_variant, reason = "an area is one value, and there is no heap to put the path in")]
+#[derive(Stays)]
 enum Screen {
     Rows {
         selected: Item,
@@ -149,7 +156,7 @@ enum Screen {
     Help(Scroll),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Turns {
     On,
     Off,
@@ -165,7 +172,7 @@ enum Switch<'a> {
     Borrowed(&'a str),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Item {
     Add,
     Active,
@@ -177,7 +184,7 @@ enum Item {
     Help,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Trouble {
     Wrong(Wrong),
     NotRead,
@@ -187,7 +194,7 @@ enum Trouble {
 }
 
 /// Where Back goes from there.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Before {
     Rows,
     Source,
@@ -196,7 +203,7 @@ enum Before {
 }
 
 impl<'a> Switch<'a> {
-    /// A touch counts at once, before the one who does it says so.
+    /// A touch counts at once, before the keeper says so.
     fn of(standing: &'a Standing, turns: Option<Turns>) -> Self {
         match (standing.silent, turns, &standing.owner) {
             (Some(Silent::NoStack | Silent::CannotDoIt), ..) => Self::Cannot,
@@ -319,6 +326,21 @@ impl Typed {
     }
 }
 
+/// Turns the beacon on or off for a program that asked for "find.start" or "find.stop". Whoever answers it does what the
+/// shell wants beside the screen after that, and then [`Keeper::answer`] says how it is. `who` is the name of the program.
+pub fn turn<A: App>(shell: &mut Shell<A>, keeper: &Keeper<'_>, is_on: bool, who: &str) -> Result<(), ProblemCode> {
+    if is_on {
+        keeper.can_begin(By::Agent, who)?;
+    }
+    shell.turn_for_program(Beside::Beacon, is_on)
+}
+
+impl Default for Find {
+    fn default() -> Self {
+        Self::new(Screen::Rows { selected: Item::Active, turns: None })
+    }
+}
+
 impl Find {
     fn new(screen: Screen) -> Self {
         Self { screen, standing: None, is_told: true, row: None, typed: None, file: Line::default(), is_typed: false }
@@ -346,7 +368,7 @@ impl Find {
         let file = self.thing().map(Line::of);
         Step::Card(match file {
             Some(file) => trouble.titled(Title::Theirs(file)),
-            None => trouble.titled(Title::Ours(TAG)),
+            None => trouble.titled(Title::Ours(TAG.into())),
         })
     }
 
@@ -360,7 +382,7 @@ impl Find {
         self.is_typed = false;
         self.screen = Screen::Source { is_typing: false };
         Step::Go(Route::Errand(Errand::Pick(Pick {
-            title: Title::Ours(FROM_FILE),
+            title: Title::Ours(FROM_FILE.into()),
             files,
             takes_folder: false,
             folder,
@@ -406,8 +428,9 @@ impl Find {
         .into()
     }
 
-    fn touch_rows(&mut self, touch: Touch, is_ok: bool, options: &mut Options) -> Step {
+    fn touch_rows(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         let Screen::Rows { selected, turns } = &mut self.screen else { return Change::Stay.into() };
+        self.is_told = true;
         let Some(standing) = &self.standing else { return Change::Stay.into() };
         let all = Item::all(standing);
         let item = all[selected.place(all)];
@@ -424,24 +447,28 @@ impl Find {
                 Switch::Cannot | Switch::Borrowed(_) if !is_ok => return Change::Stay.into(),
                 Switch::Cannot => return Step::Go(Route::to("connection.radio")),
                 Switch::On => {
+                    around.turns(Beside::Beacon, false);
                     *turns = Some(Turns::Off);
                     return Change::Moved.into();
                 }
                 Switch::Off | Switch::Borrowed(_) => {
+                    around.turns(Beside::Beacon, true);
                     *turns = Some(Turns::On);
-                    return Change::Sent.into();
+                    return Change::Moved.into();
                 }
             },
             // OK goes round, and the arrows end where the numbers do.
             (Item::Every, Some(by)) => {
+                let options = &mut *around.options;
                 let next = options.every.step(by);
                 options.every = if is_ok && next == options.every { Number::near(1) } else { next };
             }
             (Item::Strength, Some(by)) => {
+                let options = &mut *around.options;
                 let next = options.strength.step(by);
                 options.strength = if is_ok && next == options.strength { Number::near(0) } else { next };
             }
-            (Item::Address, _) if is_ok => options.show_address = !options.show_address,
+            (Item::Address, _) if is_ok => around.options.show_address = !around.options.show_address,
             (Item::Add | Item::Tag, _) if is_ok => {
                 self.screen = Screen::Source { is_typing: false };
                 return Change::Opened.into();
@@ -577,8 +604,8 @@ impl Area for Find {
         is_in_menu: false,
         entries: &[],
         files: &[],
-        // The keeper answers them, because none of them has a screen.
-        operations: &[],
+        // None of them has a screen. To turn it on or off is for `turn`, and the keeper says how it is.
+        operations: &[Operation::FindRead, Operation::FindStart, Operation::FindStop, Operation::FindSave],
         guests: &[],
     };
     type Options = Options;
@@ -586,10 +613,10 @@ impl Area for Find {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
         let To::Screen(At { entry: "", row, .. }) = to else { return None };
-        let row = Some(row.unwrap_or(0));
-        Some(Self { row, ..Self::new(Screen::Rows { selected: Item::Active, turns: None }) })
+        self.row = Some(row.unwrap_or(0));
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -702,7 +729,7 @@ impl Area for Find {
         match &mut self.screen {
             Screen::Address | Screen::Data => return self.type_in(touch, is_ok, turn, around.now),
             _ if is_back => return self.back(),
-            Screen::Rows { .. } => return self.touch_rows(touch, is_ok, around.options),
+            Screen::Rows { .. } => return self.touch_rows(touch, is_ok, around),
             Screen::Source { is_typing: false } if is_ok => return self.pick(),
             Screen::Source { .. } if is_ok => {
                 self.typed.get_or_insert_with(|| Typed::new(self.standing.as_ref()));
@@ -757,6 +784,10 @@ impl Area for Find {
             Screen::Rows { .. } if self.standing.is_none() => Step::Leave,
             Screen::Rows { turns, .. } => {
                 (*turns, self.is_told) = (None, false);
+                // What stopped this stopped the program that had it, too.
+                if let Some(standing) = &mut self.standing {
+                    standing.owner.take_if(|owner| matches!(owner, Owner::Agent(_)));
+                }
                 Change::Moved.into()
             }
             Screen::Reading | Screen::Saving { .. } => {
@@ -769,8 +800,6 @@ impl Area for Find {
 
     fn work(&self) -> Option<Work> {
         match &self.screen {
-            Screen::Rows { turns: Some(Turns::On), .. } => Some(Work::TurnOn),
-            Screen::Rows { turns: Some(Turns::Off), .. } => Some(Work::TurnOff),
             Screen::Rows { .. } => self.is_told.then_some(Work::Watch),
             Screen::Reading => Some(Work::Read { path: self.file.clone() }),
             Screen::Saving { new } => Some(Work::Save(new.clone())),
@@ -788,18 +817,28 @@ impl Area for Find {
                 Change::Opened.into()
             }
             (Work::Save(_), Told::Over(Ending::Failed(code))) => self.failed(code, Trouble::NotSaved),
-            (Work::TurnOn | Work::TurnOff, Told::Over(ending)) => {
+            // It is beside the screen, and the one that is on may be about something else.
+            (Work::Beacon { .. }, Told::Over(Ending::Failed(code))) => {
                 let silent = self.standing.as_ref().and_then(|standing| standing.silent);
-                if let (Ending::Failed(ProblemCode::Failed), Some(silent)) = (ending, silent) {
-                    return self.trouble(Trouble::Radio(silent), Before::Rows);
+                let Screen::Rows { turns, .. } = &mut self.screen else { return Change::Stay.into() };
+                *turns = None;
+                match silent {
+                    Some(silent) if code == ProblemCode::Failed => self.trouble(Trouble::Radio(silent), Before::Rows),
+                    _ => Change::Moved.into(),
                 }
-                if let Screen::Rows { turns, .. } = &mut self.screen {
-                    *turns = None;
-                }
-                if ending == Ending::Done { Change::Stay } else { Change::Moved }.into()
             }
             _ => Change::Stay.into(),
         }
+    }
+
+    fn lasting(beside: Beside, options: &Options) -> Option<Work> {
+        let Options { every, strength, .. } = *options;
+        (beside == Beside::Beacon).then_some(Work::Beacon { every, strength })
+    }
+
+    fn does(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {
+        let Request::FindSave(asked) = request else { return None };
+        Some(Put::asked(asked).map(Work::Put))
     }
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
@@ -863,6 +902,7 @@ impl Area for Find {
         give("on", rows(Item::Active, standing(Some(Owner::Person))));
         give("borrowed", rows(Item::Active, standing(Some(Owner::Agent(Text::of("claude"))))));
         give("cannot", rows(Item::Active, Standing { silent: Some(Silent::CannotDoIt), ..standing(None) }));
+        give("tag", rows(Item::Tag, standing(None)));
         give("every", rows(Item::Every, standing(Some(Owner::Person))));
         give("address", rows(Item::Address, standing(None)));
         give("wait", Self::new(Screen::Rows { selected: Item::Active, turns: None }));

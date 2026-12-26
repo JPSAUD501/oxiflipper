@@ -68,8 +68,8 @@ pub enum Lack {
 }
 
 impl Vault {
-    /// The key comes from the phrase and not from chance, which an app does not have. So who only has the file with the
-    /// phrase still learns nothing from it, and the same phrase gives the same files.
+    /// The key comes from the phrase and not from chance. Who only has the file with the phrase still learns nothing from
+    /// it, and the same phrase gives the same files.
     fn of(phrase: Phrase) -> Self {
         let text = phrase.text();
         let mut key = Zeroizing::new([0; KEY]);

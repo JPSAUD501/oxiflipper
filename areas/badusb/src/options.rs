@@ -7,14 +7,14 @@ use oxiflipper_design::Text;
 use oxiflipper_hid::{Address, Name, Pairing, UsbIdentity};
 use oxiflipper_ports::Me;
 use oxiflipper_ui::{
-    Both, Choice, Language, options,
+    Both, Choice, Language, Stays, options,
     options::{Kind, Value},
 };
 
 use crate::{keyboards::LayoutName, words::*};
 
 /// The way to the computer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Way {
     #[default]
     Cable,
@@ -55,7 +55,7 @@ impl Choice for Way {
 }
 
 /// What the person does on both sides so that a computer knows the device.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Pair {
     Compare,
     Type,
@@ -93,7 +93,7 @@ impl Choice for Pair {
 }
 
 /// So many digits of a number in base 16, or none at all, which is the usual one.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Digits<const COUNT: usize>(Text<COUNT>);
 
 impl<const COUNT: usize> Digits<COUNT> {
@@ -129,7 +129,7 @@ impl<const COUNT: usize> Digits<COUNT> {
 }
 
 impl<const COUNT: usize> Value for Digits<COUNT> {
-    const KIND: Kind = Kind::Text { most: COUNT };
+    const KIND: Kind = Kind::Text { least: 0, most: COUNT };
 
     fn say(&self, give: &mut dyn FnMut(&str)) {
         give(self.as_str());
@@ -157,6 +157,10 @@ options! {
         /// Whether the computer stays paired after the script.
         pub bluetooth_remember: bool = true => REMEMBER,
         pub bluetooth_pair: Pair = Pair::Compare => TO_PAIR,
+        /// The path of the script that ran last. One whose path is longer than this is not kept.
+        pub last: Text<96> = Text::default() => LAST_SCRIPT,
+        /// The person said what is to happen with the scripts of the old folder.
+        pub old_asked: bool = false => OLD_FOLDER_ASKED,
     }
 }
 
@@ -233,6 +237,7 @@ impl Options {
                 .copied()
                 .find(|pair| pair.pairing() == settings.pairing)
                 .unwrap_or(Pair::Compare),
+            ..Self::default()
         }
     }
 }
@@ -247,7 +252,7 @@ pub fn made_valid([first, rest @ ..]: [u8; 6]) -> [u8; 6] {
 }
 
 /// Who the person wants the device to be, for whoever does the work.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Mine {
     pub way: Way,
     usb: UsbIdentity,

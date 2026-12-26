@@ -2,10 +2,12 @@
 
 use core::ops::Range;
 
+use oxiflipper_stays::Stays;
+
 use Model::*;
 
 /// Every tag of the family that Momentum tells apart.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Stays)]
 pub enum Model {
     Ultralight,
     UltralightC,

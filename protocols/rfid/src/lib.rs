@@ -29,6 +29,7 @@ mod reader;
 mod register;
 pub mod t5577;
 mod wiegand;
+mod words;
 mod writing;
 
 pub use cards::*;

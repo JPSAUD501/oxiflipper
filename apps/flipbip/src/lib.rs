@@ -14,6 +14,7 @@
 mod base58;
 pub mod dice;
 mod draw;
+mod icon;
 pub mod keys;
 pub mod passphrase;
 pub mod phrase;
@@ -28,7 +29,9 @@ mod words;
 use core::hint::black_box;
 
 use oxiflipper_design::{Key as Button, Scroll, Touch, View, leap, step};
-use oxiflipper_kit::{About, Answer, App, Ask, Both, Change, Group, Language, License, Origin, Scene, Trouble, With};
+use oxiflipper_kit::{
+    About, Answer, App, Ask, Both, Change, Group, Language, License, NoRandom, Origin, Scene, Trouble, With,
+};
 use oxiflipper_qr::Code;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -75,8 +78,17 @@ struct Draft {
     size: Size,
     words: Zeroizing<[u16; MOST]>,
     count: usize,
-    /// It comes from a die, so there is nothing to correct in it.
-    is_new: bool,
+    source: Source,
+}
+
+/// Where the words of a wallet come from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// The random numbers of the chip.
+    Chip,
+    Die,
+    /// The person has them already.
+    Person,
 }
 
 /// Nothing secret is in it. What is would not be `Copy`.
@@ -87,8 +99,9 @@ enum Screen {
     Home,
     Size {
         selected: usize,
-        is_new: bool,
+        source: Source,
     },
+    NoRandom(NoRandom),
     /// What a die is for.
     Die(Size),
     /// The face on the display.
@@ -177,18 +190,31 @@ enum Entry {
     Words,
     Passphrase,
     Save,
-    New,
-    Enter,
+    Other(Source),
     Delete,
     Safety,
 }
 
 const COINS: [Entry; 4] =
     [Entry::Coin(Coin::Bitcoin), Entry::Coin(Coin::Ethereum), Entry::Coin(Coin::Dogecoin), Entry::Coin(Coin::Zcash)];
-const WITH_SAVED: &[Entry] = &[Entry::Words, Entry::Passphrase, Entry::New, Entry::Enter, Entry::Delete, Entry::Safety];
+const WITH_SAVED: &[Entry] = &[
+    Entry::Words,
+    Entry::Passphrase,
+    Entry::Other(Source::Chip),
+    Entry::Other(Source::Die),
+    Entry::Other(Source::Person),
+    Entry::Delete,
+    Entry::Safety,
+];
 /// Another wallet would take the place of this one, so it has to be saved or left first.
 const WITH_UNSAVED: &[Entry] = &[Entry::Words, Entry::Passphrase, Entry::Save, Entry::Safety];
-const WITH_NONE: &[Entry] = &[Entry::New, Entry::Enter, Entry::Passphrase, Entry::Safety];
+const WITH_NONE: &[Entry] = &[
+    Entry::Other(Source::Chip),
+    Entry::Other(Source::Die),
+    Entry::Other(Source::Person),
+    Entry::Passphrase,
+    Entry::Safety,
+];
 
 /// The rows after the words of a draft.
 #[derive(Clone, Copy)]
@@ -229,6 +255,13 @@ const fn arrow(touch: Touch) -> Option<Button> {
 }
 
 impl Draft {
+    /// All the words of a wallet that is new.
+    fn of(phrase: &Phrase, size: Size, source: Source) -> Self {
+        let mut words = Zeroizing::new([0; MOST]);
+        words[..size.words()].copy_from_slice(phrase.words());
+        Self { size, words, count: size.words(), source }
+    }
+
     /// None while a word is missing, or when they do not belong together.
     fn phrase(&self) -> Option<Phrase> {
         Phrase::new(&self.words[..self.count])
@@ -422,8 +455,7 @@ impl FlipBip {
             Some(Entry::Passphrase) if self.passphrase.is_empty() => self.ask_passphrase(with),
             Some(Entry::Passphrase) => self.open(Screen::Passphrase { selected: 0 }),
             Some(Entry::Save) => self.save(false, with),
-            Some(Entry::New) => self.open(Screen::Size { selected: 0, is_new: true }),
-            Some(Entry::Enter) => self.open(Screen::Size { selected: 0, is_new: false }),
+            Some(Entry::Other(source)) => self.open(Screen::Size { selected: 0, source }),
             Some(Entry::Delete) => self.open(Screen::Sure { doubt: Doubt::Delete, selected: 0 }),
             Some(Entry::Safety) => self.open_text(Screen::Safety),
             None => Change::Stay,
@@ -452,6 +484,16 @@ impl FlipBip {
         }
     }
 
+    fn make(&mut self, size: Size, with: &mut With<'_>) -> Change {
+        let mut chance = Zeroizing::new([0; Size::TwentyFour.entropy()]);
+        let chance = &mut chance[..size.entropy()];
+        if let Err(none) = with.device.random_bytes(chance) {
+            return self.open(Screen::NoRandom(none));
+        }
+        self.draft = Phrase::of_entropy(chance).map(|phrase| Draft::of(&phrase, size, Source::Chip));
+        self.open(Screen::Draft { selected: 0 })
+    }
+
     /// Adds the roll on the display, and goes on to the words after the last one.
     fn roll(&mut self, face: u8) -> Change {
         self.rolls.add(face);
@@ -460,9 +502,7 @@ impl FlipBip {
             None => Change::Moved,
             Some(Err(dice::Unfair)) => self.open(Screen::Unfair),
             Some(Ok(phrase)) => {
-                let mut words = Zeroizing::new([0; MOST]);
-                words[..size.words()].copy_from_slice(phrase.words());
-                self.draft = Some(Draft { size, words, count: size.words(), is_new: true });
+                self.draft = Some(Draft::of(&phrase, size, Source::Die));
                 self.rolls = Rolls::new(size);
                 self.open(Screen::Draft { selected: 0 })
             }
@@ -521,7 +561,7 @@ impl FlipBip {
             return Change::Moved;
         }
         match selected.checked_sub(draft.count).and_then(|at| after.get(at)) {
-            None if draft.is_new => Change::Stay,
+            None if draft.source != Source::Person => Change::Stay,
             None | Some(After::Next) => self.start_word(selected),
             Some(After::Save) => self.save(false, with),
             Some(After::Use) => {
@@ -565,16 +605,19 @@ impl FlipBip {
     fn touch_screen(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         match self.screen {
             Screen::Home => self.touch_home(touch, is_ok, with),
-            Screen::Size { selected, is_new } if is_ok => {
+            Screen::Size { selected, source } if is_ok => {
                 let size = Size::ALL[selected];
-                if is_new {
-                    return self.open(Screen::Die(size));
+                match source {
+                    Source::Chip => self.make(size, with),
+                    Source::Die => self.open(Screen::Die(size)),
+                    Source::Person => {
+                        self.draft = Some(Draft { size, words: Zeroizing::new([0; MOST]), count: 0, source });
+                        self.start_word(0)
+                    }
                 }
-                self.draft = Some(Draft { size, words: Zeroizing::new([0; MOST]), count: 0, is_new });
-                self.start_word(0)
             }
-            Screen::Size { selected, is_new } => {
-                self.screen = Screen::Size { selected: step(selected, Size::ALL.len(), touch), is_new };
+            Screen::Size { selected, source } => {
+                self.screen = Screen::Size { selected: step(selected, Size::ALL.len(), touch), source };
                 Change::Moved
             }
             Screen::Die(size) if is_ok => {
@@ -643,9 +686,9 @@ impl FlipBip {
                 return Some(self.open(Screen::Sure { doubt: Doubt::Leave, selected: 0 }));
             }
             Screen::Opening | Screen::Home => return None,
-            Screen::Die(size) => Screen::Size { selected: place_of(size), is_new: true },
+            Screen::Die(size) => Screen::Size { selected: place_of(size), source: Source::Die },
             Screen::Roll(_) if self.rolls.count() == 0 => {
-                Screen::Size { selected: place_of(self.rolls.size()), is_new: true }
+                Screen::Size { selected: place_of(self.rolls.size()), source: Source::Die }
             }
             Screen::Roll(face) => {
                 return Some(self.open(Screen::Sure { doubt: Doubt::LoseRolls(face), selected: 0 }));
@@ -659,7 +702,7 @@ impl FlipBip {
                 (None, draft) => {
                     let selected = draft.as_ref().map_or(0, |draft| place_of(draft.size));
                     self.draft = None;
-                    Screen::Size { selected, is_new: false }
+                    Screen::Size { selected, source: Source::Person }
                 }
             },
             Screen::Draft { .. } => {
@@ -755,6 +798,7 @@ impl App for FlipBip {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 

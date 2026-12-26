@@ -2,23 +2,24 @@
 
 use core::num::{NonZeroU8, NonZeroU16};
 use core::ops::{BitOr, BitOrAssign};
+use oxiflipper_stays::Stays;
 
 /// A key by its place on a keyboard. Which letter comes out is up to the layout that the computer is set to.
 ///
 /// The numbers are those of page 7 of USB's HID Usage Tables, and the names say what is on an American keyboard.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Key(NonZeroU8);
 
 /// Keys that change what another one means. They have bits of their own and take no place among the six keys.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Modifiers(u8);
 
 /// A key for sound, for the screen or for an app. The numbers are those of page 12 of USB's HID Usage Tables.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Media(NonZeroU16);
 
 /// The buttons of the mouse.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Buttons(u8);
 
 const fn key(usage: u8) -> Key {
@@ -169,6 +170,10 @@ impl Buttons {
     pub const RIGHT: Self = Self(1 << 1);
     /// The wheel, pressed.
     pub const MIDDLE: Self = Self(1 << 2);
+
+    pub const fn new(bits: u8) -> Self {
+        Self(bits)
+    }
 
     pub const fn bits(self) -> u8 {
         self.0

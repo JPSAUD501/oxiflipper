@@ -7,6 +7,7 @@
 
 mod draw;
 mod game;
+mod icon;
 mod mind;
 mod save;
 mod words;
@@ -274,6 +275,7 @@ impl App for Reversi {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/game_reversi.save", to: "reversi.save" });
 
     const SCENES: &'static [Scene] = &[

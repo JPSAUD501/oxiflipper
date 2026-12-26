@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 use oxiflipper_storage::Stamp;
@@ -17,6 +18,10 @@ pub trait Links {
     /// One of those that were let in, in the order in which they were. The last one is a computer that was allowed until
     /// its cable comes out, while there is one.
     fn peer(&self, at: usize) -> Option<Peer>;
+
+    /// Waits until something else than at `seen` is let in, is here, is called or is on the second core, and gives the number
+    /// of that. It is never 0, so with 0 it is ready at once.
+    fn poll_changed(&self, cx: &mut Context<'_>, seen: u32) -> Poll<u32>;
 
     /// The person came to see who is let in, so whoever heard a no may ask once more.
     fn ask_again(&self);
@@ -54,7 +59,7 @@ pub struct Peer {
     pub seen: Stamp,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum PeerKind {
     /// It said who it is, and the person let it act for good.
     Program,
@@ -64,13 +69,13 @@ pub enum PeerKind {
     Unknown,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum LinkWay {
     Cable,
     Bluetooth,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Which {
     /// The one with this [`Peer::id`].
     One(u32),
@@ -92,7 +97,7 @@ pub struct Deed {
     pub state: DeedState,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum DeedState {
     Done,
     GoesOn,
@@ -102,7 +107,7 @@ pub enum DeedState {
 }
 
 /// The Bluetooth of the second core, which is a program of the maker of the chip.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Stack {
     /// None when there is none.
     pub found: Option<StackVersion>,
@@ -111,13 +116,41 @@ pub struct Stack {
     pub is_fit: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct StackVersion {
     pub major: u8,
     pub minor: u8,
     pub patch: u8,
-    /// As its maker calls it, the same in every language: "light".
-    pub kind: &'static str,
+    pub kind: StackKind,
+}
+
+/// Which of the programs of its maker it is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum StackKind {
+    Light,
+    Full,
+    Hci,
+    Beacon,
+    Basic,
+    FullExtended,
+    HciExtended,
+    Other,
+}
+
+impl StackKind {
+    /// As its maker calls it, the same in every language.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Full => "full",
+            Self::Hci => "HCI",
+            Self::Beacon => "beacon",
+            Self::Basic => "basic",
+            Self::FullExtended => "full extended",
+            Self::HciExtended => "HCI extended",
+            Self::Other => "other",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

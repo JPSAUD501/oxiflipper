@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Progress, Runner, Why};
 use oxiflipper_area_look::{self as look, Bench, Block, Header, Kind, PREPARED, Summary, Tools};
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::Tasks;
@@ -18,7 +18,7 @@ use oxiflipper_ui::{Ending, Language, Order, Permit, SdCard, Told, Work as _};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 const RAIN: &str = "asset_packs/Rain";
 
@@ -117,7 +117,7 @@ impl World<'_> {
 
     fn run(&mut self, device: &mut Device) {
         let (jobs, next) = (&self.room.jobs, self.jobs + 1);
-        if let Some(order) = device.shell.order(|_| jobs.front().is_none().then_some(next)) {
+        if let Some(order) = device.next(|_| jobs.front().is_none().then_some(next)) {
             self.begin(order);
         }
         loop {
@@ -183,7 +183,7 @@ impl<'r> Stage<'r> {
 
     /// The link takes what a program asks for, and it is done to its end.
     fn ask(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
-        let order = self.device.shell.ask(self.world.jobs + 1, request, None)?;
+        let order = self.device.ask(self.world.jobs + 1, request, None)?;
         self.world.begin(order);
         self.world.run(&mut self.device);
         Ok(())

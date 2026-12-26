@@ -3,7 +3,7 @@
 use oxiflipper_kit::{
     Infrared, Lasts, Nature, Part, Refusal, Right,
     infrared::Signal,
-    signal::{Level, Pulse},
+    signal::{Carrier, Level, Pulse},
 };
 
 use super::{Act, Does, Hears, Tools, length};
@@ -33,5 +33,13 @@ impl Infrared for Tools<'_> {
 
     fn listen_raw(&mut self, _: u32) -> Result<(), Refusal> {
         Tools::listen(self, Part::Infrared, Right::Radio, Hears::Raw)
+    }
+
+    fn send_made(&mut self, carrier: Carrier, lasts: Lasts) -> Result<(), Refusal> {
+        self.check(Part::Infrared, Right::Radio, Nature::Sends)?;
+        if !(10_000..=1_000_000).contains(&carrier.frequency) || !(1..=1_000_000).contains(&carrier.duty) {
+            return Err(Refusal::NotPossible);
+        }
+        self.make(Part::Infrared, lasts, Act::MakesInfrared(carrier, lasts))
     }
 }

@@ -9,7 +9,7 @@ use oxiflipper_design::{
 use oxiflipper_infrared::{Found as Decoded, Message, Protocol, Raw};
 use oxiflipper_protocol::oxi::{InfraredTestResult, JobFound};
 use oxiflipper_signal::{Level, Pulse};
-use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, words::common};
+use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays, words::common};
 
 use crate::{
     Give, Options, Place, Screen, What,
@@ -26,6 +26,7 @@ const MORE: Both = Both("Listen more", "Ouvir mais");
 const KEPT: usize = 32;
 
 /// The timings of the last signals, one after the other and round at the end. The screen only has the number of each.
+#[derive(Stays)]
 pub struct Held {
     timings: [u16; Self::ROOM],
     /// How many there ever were. The next one goes to the place of the oldest.
@@ -35,7 +36,7 @@ pub struct Held {
     last: u32,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Stays)]
 struct Kept {
     number: u32,
     start: u32,
@@ -135,7 +136,7 @@ fn mark(timings: impl Iterator<Item = u16>) -> u16 {
     (mark >> 16 ^ mark & 0xFFFF) as u16
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct One {
     number: u32,
     heard: Heard,
@@ -163,12 +164,14 @@ impl One {
 }
 
 /// The details of one, which are read from what is held.
+#[derive(Stays)]
 struct Open {
     scroll: Scroll,
     timings: Text<1536>,
     is_kept: bool,
 }
 
+#[derive(Stays)]
 pub(crate) struct Signals {
     rows: [Option<One>; KEPT],
     count: usize,
@@ -355,6 +358,7 @@ impl Page for Signals {
 }
 
 /// 50 bursts on pin 2, to be measured with an instrument.
+#[derive(Stays)]
 pub(crate) struct Pin {
     is_sending: bool,
     /// In microseconds.

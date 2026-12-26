@@ -39,13 +39,9 @@ impl Kind for Marantec24 {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 24
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::Serial(remote.serial));
+            tell(Fact::serial(remote.serial));
             tell(Fact::Button(remote.button, None));
         }
     }

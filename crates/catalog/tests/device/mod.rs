@@ -3,19 +3,30 @@
 //! The shell with a clock and with fingers.
 
 use oxiflipper_area_home as home;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
-use oxiflipper_protocol::oxi::{ScreenContent, ScreenRow};
-use oxiflipper_ui::{Condition, Date, Ending, Language, Order, Settings, Shell, Told};
+use oxiflipper_pretend::Heap;
+use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
+use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Memory, Order, Settings, Shell, Ticket, Told, Yes};
 
-pub struct Device {
-    pub shell: Shell<System>,
+#[allow(dead_code, reason = "see `Held`")]
+pub type System = oxiflipper_catalog::System<Heap>;
+#[allow(
+    dead_code,
+    reason = "each file of tests is a program of its own, and not all of them do work that keeps things"
+)]
+pub type Held = oxiflipper_catalog::Held<Heap>;
+
+pub struct Device<M: Memory = Heap> {
+    pub shell: Shell<oxiflipper_catalog::System<M>>,
     /// In milliseconds.
     pub now: u32,
+    /// The part of its area whose code does the last thing that was wanted.
+    pub part: u8,
 }
 
-impl Device {
-    pub fn new(system: System, turn: Turn, language: Language) -> Self {
+impl<M: Memory> Device<M> {
+    pub fn new(system: oxiflipper_catalog::System<M>, turn: Turn, language: Language) -> Self {
         let settings = Settings::new(language, turn);
         let mut shell = Shell::of_scene(system, settings);
         shell.condition = Some(Condition {
@@ -25,7 +36,7 @@ impl Device {
             name: Text::of("Tucano"),
             ..Condition::default()
         });
-        Self { shell, now: 0 }
+        Self { shell, now: 0, part: 0 }
     }
 
     /// Presses a key as the person sees it, and gives them the time to see what it did. `meanwhile` is done all the time.
@@ -50,15 +61,47 @@ impl Device {
 
     /// What is to be done next. The first screen looks for its rows each time that it is on, and has none here.
     #[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them do work")]
-    pub fn order(&mut self, mut begin: impl FnMut(&Work) -> Option<u32>) -> Option<Order<Work>> {
+    pub fn order(&mut self, mut begin: impl FnMut(&Ticket) -> Option<u32>) -> Option<Order<Work>> {
         loop {
-            let order = self.shell.order(&mut begin)?;
+            let order = self.next(&mut begin)?;
             let Work::Home(work) = &order.work else { return Some(order) };
             let is_first_start = matches!(work, home::Work::Things);
             let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
             self.shell.tell(order.number, Told::Found(Found::Home(found)));
             self.shell.tell(order.number, Told::Over(Ending::Done));
         }
+    }
+
+    /// The same, also when it is for the first screen.
+    pub fn next(&mut self, begin: impl FnOnce(&Ticket) -> Option<u32>) -> Option<Order<Work>> {
+        let order = self.shell.order(begin)?;
+        Some(self.whole(order))
+    }
+
+    fn whole(&mut self, order: Order<Ticket>) -> Order<Work> {
+        self.part = order.work.part.part;
+        self.shell.whole(order).expect("its screen is on")
+    }
+
+    /// What is to go on beside the screen.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn order_beside(&mut self, begin: impl FnMut(Beside, &Ticket) -> Option<u32>) -> Option<Order<Work>> {
+        let order = self.shell.order_beside(begin)?;
+        Some(self.whole(order))
+    }
+
+    /// Another value for a work that goes on.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn change(&mut self, number: u32) -> Option<Order<Work>> {
+        let order = self.shell.change(number)?;
+        Some(self.whole(order))
+    }
+
+    /// The link takes what a program asks for.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<Work>, ProblemCode> {
+        let order = self.shell.ask(number, request, yes)?;
+        Ok(self.whole(order))
     }
 
     /// The name of the screen that is on.

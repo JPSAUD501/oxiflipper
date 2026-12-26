@@ -8,11 +8,16 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-app.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
+oxiflipper-stays.workspace = true
 oxiflipper-storage.workspace = true
+
+[dev-dependencies]
+oxiflipper-pretend = { path = "../pretend" }
 
 [lints]
 workspace = true

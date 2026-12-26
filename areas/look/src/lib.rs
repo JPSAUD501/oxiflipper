@@ -18,7 +18,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions, Says,
-    SdCard, Shown, Sight, Spot, Step, Title, To, Told,
+    SdCard, Shown, Sight, Spot, Stays, Step, Title, To, Told,
     options::{Number, Rgb, Value as _},
     settings,
     settings::{Menu, Rainbow},
@@ -45,6 +45,7 @@ use words::{
 };
 pub use work::{Found, ThemeName, Tools, Work, work};
 
+#[derive(Stays)]
 pub struct Look {
     screen: Screen,
     kept: Kept,
@@ -53,10 +54,34 @@ pub struct Look {
     /// What the light shows in the place of what the settings say.
     shines: Option<[Rgb; 3]>,
     /// Scenes come without settings of their own, so this is what theirs would have. The first touch makes it so.
-    made_up: Option<fn(&mut settings::Look)>,
+    made_up: Option<MadeUp>,
+}
+
+/// What a scene has other than the settings that every device begins with.
+#[derive(Clone, Copy, Stays)]
+enum MadeUp {
+    Theme,
+    ThemeAndMenu,
+    Color,
+    Rainbow,
+}
+
+impl MadeUp {
+    fn change(self, look: &mut settings::Look) {
+        match self {
+            Self::Theme => look.theme = Text::of("Watch Dogs"),
+            Self::ThemeAndMenu => (look.theme, look.menu) = (Text::of("Watch Dogs"), Menu::CoverFlow),
+            Self::Color => look.has_color = true,
+            Self::Rainbow => {
+                (look.has_color, look.rainbow) = (true, Rainbow::Wave);
+                look.light_2 = Rgb([0x1E, 0x90, 0xFF]);
+            }
+        }
+    }
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put what is typed in")]
+#[derive(Stays)]
 enum Screen {
     Rows {
         page: Page,
@@ -97,18 +122,19 @@ enum Screen {
         keyboard: Keyboard,
     },
     Strength {
-        dial: Dial<'static>,
+        dial: Dial,
     },
 }
 
 /// What is done with a theme.
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 struct Job {
     theme: ThemeName,
     /// Otherwise it is only looked at.
     is_use: bool,
 }
 
+#[derive(Stays)]
 enum Listing {
     /// Where the person is once it was read.
     Reading(Wanted),
@@ -119,7 +145,7 @@ enum Listing {
     },
 }
 
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 enum Wanted {
     InUse,
     Row(usize),
@@ -128,6 +154,7 @@ enum Wanted {
 
 /// What was found and is too long for a screen.
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the names in")]
+#[derive(Stays)]
 enum Kept {
     Nothing,
     Themes(Themes, Option<Asked>),
@@ -135,6 +162,7 @@ enum Kept {
 }
 
 /// What came of a work with a theme.
+#[derive(Stays)]
 struct Report {
     theme: ThemeName,
     is_use: bool,
@@ -151,6 +179,12 @@ const ORIGINAL_ROW: usize = 1;
 const BEFORE_THEMES: usize = 2;
 /// Light 1, 2 and 3 have six digits: two for each part of the color.
 const DIGITS: &[usize] = &[6];
+
+impl Default for Look {
+    fn default() -> Self {
+        Self::new(Self::page(Page::First, 0))
+    }
+}
 
 impl Look {
     const fn new(screen: Screen) -> Self {
@@ -195,7 +229,7 @@ impl Look {
     fn sees(&self, look: &settings::Look) -> settings::Look {
         let mut look = look.clone();
         if let Some(make_up) = self.made_up {
-            make_up(&mut look);
+            make_up.change(&mut look);
         }
         look
     }
@@ -289,7 +323,7 @@ impl Look {
             }
             // Without a card in its way, the one before is still being written.
             Err(code) => CardTrouble::of(code)
-                .map_or(Change::Stay.into(), |trouble| Step::Card(trouble.titled(Title::Ours(page.title())))),
+                .map_or(Change::Stay.into(), |trouble| Step::Card(trouble.titled(Title::Ours(page.title().into())))),
         }
     }
 
@@ -555,7 +589,7 @@ fn strength(dial: &Dial) -> Option<Number<1, 255>> {
 
 /// The themes are on the card, and it is in their way.
 fn about_themes(why: ProblemCode) -> Option<CardTrouble> {
-    Some(CardTrouble::of(why)?.titled(Title::Ours(THEME)).saying(THEMES_ON_IT))
+    Some(CardTrouble::of(why)?.titled(Title::Ours(THEME.into())).saying(THEMES_ON_IT))
 }
 
 impl Area for Look {
@@ -580,11 +614,11 @@ impl Area for Look {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let To::Screen(At { entry, about, row }) = to else { return None };
         let look = &around.settings().look;
         let selected = row.unwrap_or(0);
-        let screen = match entry {
+        self.screen = match entry {
             "" => Self::page(Page::First, selected),
             "themes" => Self::themes(row.map_or(Wanted::InUse, Wanted::Row)),
             "menus" => Self::menus(look),
@@ -593,7 +627,8 @@ impl Area for Look {
             _ => return None,
         };
         // See `fold`.
-        Some(Self { is_entry: !entry.is_empty() && about.is_empty(), ..Self::new(screen) })
+        self.is_entry = !entry.is_empty() && about.is_empty();
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -656,7 +691,7 @@ impl Area for Look {
             let look = &mut around.change_device().look;
             // No key changes the theme: that takes a work.
             let theme = look.theme.clone();
-            make_up(look);
+            make_up.change(look);
             look.theme = theme;
         }
         let step = self.follow(touch, is_ok, around);
@@ -782,25 +817,26 @@ impl Area for Look {
         Some(if self.is_entry { spot } else { spot.about(oxiflipper_design::Line::of("look")) })
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         let theme = |name: &str| ThemeName::whole(name).ok_or(ProblemCode::NotFound);
         let is_there = |name: &str| oxiflipper_packs::is_name(name) && !name.contains(['/', '\\']);
-        let (screen, kept) = match request {
+        self.screen = match request {
             Request::LookThemes(request) => {
                 let after = ThemeName::whole(request.after).ok_or(ProblemCode::Invalid)?;
-                let kept = Kept::Themes(Themes::new(), Some(Asked::new(after)));
-                (Self::themes(Wanted::InUse), kept)
+                self.kept = Kept::Themes(Themes::new(), Some(Asked::new(after)));
+                Self::themes(Wanted::InUse)
             }
             Request::LookCheck(request) if is_there(request.name) => {
-                (Self::begin(Job { theme: theme(request.name)?, is_use: false }), Kept::Nothing)
+                Self::begin(Job { theme: theme(request.name)?, is_use: false })
             }
             Request::LookUse(request) if request.name.is_empty() || is_there(request.name) => {
-                (Self::begin(Job { theme: theme(request.name)?, is_use: true }), Kept::Nothing)
+                Self::begin(Job { theme: theme(request.name)?, is_use: true })
             }
             Request::LookCheck(_) | Request::LookUse(_) => return Err(ProblemCode::NotFound),
             _ => return Err(ProblemCode::Unsupported),
         };
-        Ok(Self { kept, is_entry: true, ..Self::new(screen) })
+        self.is_entry = true;
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -826,26 +862,19 @@ impl Area for Look {
             names.for_each(|name| themes.push(name, None));
             Self { kept: Kept::Themes(themes, None), ..Self::new(ready(selected, None)) }
         };
-        let uses_watch_dogs = |look: &mut settings::Look| look.theme = Text::of("Watch Dogs");
         let job = |is_use| Job { theme: named("Watch Dogs"), is_use };
 
         give("", Self::new(Self::page(Page::First, 0)));
-        give(
-            "chosen",
-            Self {
-                made_up: Some(|look| (look.theme, look.menu) = (Text::of("Watch Dogs"), Menu::CoverFlow)),
-                ..Self::new(Self::page(Page::First, 1))
-            },
-        );
+        give("chosen", Self { made_up: Some(MadeUp::ThemeAndMenu), ..Self::new(Self::page(Page::First, 1)) });
         give("too-many-favorites", Self::new(Screen::TooMany(Page::First)));
 
-        give("", Self { made_up: Some(uses_watch_dogs), ..listed(&mut THEMES.into_iter(), 6) });
+        give("", Self { made_up: Some(MadeUp::Theme), ..listed(&mut THEMES.into_iter(), 6) });
         give("none", listed(&mut [].into_iter(), ORIGINAL_ROW));
         give("reading", Self::new(Self::themes(Wanted::InUse)));
         // The one in use is not on this card.
         give(
             "gone",
-            Self { made_up: Some(uses_watch_dogs), ..Self::new(ready(ORIGINAL_ROW, Some(ProblemCode::NoCard))) },
+            Self { made_up: Some(MadeUp::Theme), ..Self::new(ready(ORIGINAL_ROW, Some(ProblemCode::NoCard))) },
         );
         give("too-many", listed(&mut core::iter::repeat_n("A theme", 101), 102));
         give("", Self::new(Screen::Add));
@@ -883,14 +912,9 @@ impl Area for Look {
         give("next", Self::new(Self::page(Page::Animations, 1)));
 
         give("", Self::new(Self::page(Page::Light, 0)));
-        let has_color = |look: &mut settings::Look| look.has_color = true;
-        let is_rainbow = |look: &mut settings::Look| {
-            (look.has_color, look.rainbow) = (true, Rainbow::Wave);
-            look.light_2 = Rgb([0x1E, 0x90, 0xFF]);
-        };
-        give("installed", Self { made_up: Some(has_color), ..Self::new(Self::page(Page::Light, 1)) });
+        give("installed", Self { made_up: Some(MadeUp::Color), ..Self::new(Self::page(Page::Light, 1)) });
         for (words, selected) in [("different", 1), ("code", 3), ("rainbow", 5), ("strength", 8)] {
-            give(words, Self { made_up: Some(is_rainbow), ..Self::new(Self::page(Page::Light, selected)) });
+            give(words, Self { made_up: Some(MadeUp::Rainbow), ..Self::new(Self::page(Page::Light, selected)) });
         }
         give("", Self::new(Screen::Ask));
         let glows = |screen| Self { shines: Some([Rgb([255, 69, 0]); 3]), ..Self::new(screen) };

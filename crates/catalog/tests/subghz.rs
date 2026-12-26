@@ -3,22 +3,35 @@
 //! The signals under 1 GHz with keys and with a program. What a work finds is said by the test, and what does the work
 //! has its own in `crates/pretend`.
 
-use oxiflipper_area_subghz::{Found, Heard, How, Kind, Opened, Sending, Work};
-use oxiflipper_catalog::{self as catalog, System};
-use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::Barred;
+use std::num::NonZeroU32;
+
+use oxiflipper_area_subghz::{
+    Found, Gist, Heard, How, Kind, Meaning, Model, Modulation, Numbers, Opened, Origin, Report, Sending, Strongest,
+    What, Work,
+};
+use oxiflipper_catalog as catalog;
+use oxiflipper_design::{Color, Key, Line, Turn};
+use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::{
-    JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzListen, SubghzRecord, SubghzSave,
+    JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzFacts, SubghzKeep,
+    SubghzKinds, SubghzKindsResult, SubghzListen, SubghzRecord, SubghzReport, SubghzSave, SubghzSend, SubghzStepDoes,
+    SubghzSteps,
 };
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Code, Extra, Pace, Preset, Protocol, Radio, Secret, Strength};
-use oxiflipper_ui::{By, Ending, Language, Order, Told, Work as _};
+use oxiflipper_subghz::{
+    Code, Codes, Engine, Extra, Learning, MakerKey, Name, New, Owner, Pace, Preset, Protocol, Radio, Remote, Secret,
+    Strength,
+};
+use oxiflipper_ui::{By, Ending, Language, Order, Ticket, Told, Work as _, settings::LockAfter};
+use oxiflipper_weather::{Reading, Sensor};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 const GATE: &str = "/ext/subghz/Gate.sub";
+const TAPE: &str = "/ext/subghz/Bell.sub";
+const SENSOR: &str = "/ext/subghz/Garden.sub";
 
 struct Port {
     device: Device,
@@ -31,21 +44,40 @@ struct Air {
     jobs: u32,
     /// How each sending was asked for, and by whom.
     sent: Vec<(How, By)>,
+    /// Who let the repeater begin.
+    repeats: Vec<By>,
+    /// The numbers of the next new remote. Without them the card does not have what its maker needs.
+    dice: Option<Numbers>,
+    /// What got a name.
+    made: Vec<(Model, Numbers, String)>,
+    /// The modulations of the person.
+    own: Vec<&'static str>,
+    /// So many signals are left from the last time.
+    on_card: u8,
     /// What the next sending says before it fails.
     barred: Option<Barred>,
+    /// What every file says, when it is not the one of [`opened`].
+    code: Option<(Code, Meaning)>,
+    /// How what goes on goes on, whenever the screen makes another one of it.
+    changed: Vec<How>,
 }
 
 impl Air {
     /// Does what is over at once. To listen, to record and to send while a key is down go on.
     fn run(&mut self, device: &mut Device) {
         loop {
+            let order = self.going.as_ref().and_then(|order| device.shell.change(order.number));
+            let order = order.and_then(|order| device.shell.whole(order));
+            if let Some(Order { work: catalog::Work::Subghz(Work::Send(Sending { how, .. })), .. }) = order {
+                self.changed.push(how);
+            }
             if let Some(order) = self.going.take_if(|order| !device.shell.wants(order.number)) {
                 device.shell.tell(order.number, Told::Over(Ending::Stopped));
             }
             if self.going.is_some() {
                 return;
             }
-            let begin = |_: &catalog::Work| {
+            let begin = |_: &Ticket| {
                 self.jobs += 1;
                 Some(self.jobs)
             };
@@ -58,7 +90,25 @@ impl Air {
         let catalog::Work::Subghz(work) = &order.work else { panic!("nothing else has any work") };
         let mut tell = |told| _ = device.shell.tell(order.number, told);
         match work {
-            Work::Open { .. } => tell(Told::Found(catalog::Found::Subghz(Found::Opened(opened())))),
+            Work::Open { .. } | Work::Change { .. } => {
+                let mut opened = opened();
+                if let Some((code, means)) = self.code {
+                    opened.kind = Kind::Code { code, means, mode: 0 };
+                }
+                if let Work::Open { what: What::File(path) } = work
+                    && path.as_str() == TAPE
+                {
+                    opened.kind = Kind::Recording { milliseconds: 3_200, pulses: 1_284 };
+                }
+                if let Work::Open { what: What::File(path) } = work
+                    && path.as_str() == SENSOR
+                {
+                    // The last digit of its sum is another one.
+                    let reading = Reading::again(Sensor::Oregon2, 32, 0x1D20_4850, 24 << 56 | 0x4400_5245);
+                    opened.kind = Kind::Report(Report::Weather(reading));
+                }
+                tell(Told::Found(catalog::Found::Subghz(Found::Opened(opened))));
+            }
             Work::Send(Sending { how, .. }) => {
                 if let Some(barred) = self.barred.take() {
                     tell(Told::Found(catalog::Found::Subghz(Found::Barred(barred))));
@@ -70,7 +120,43 @@ impl Air {
                     return self.going = Some(order);
                 }
             }
-            Work::Listen(_) | Work::RecordTo { .. } => return self.going = Some(order),
+            Work::Repeat(_) => {
+                let permit = order.permit.as_ref().expect("nothing is sent without it");
+                self.repeats.push(permit.by());
+                return self.going = Some(order);
+            }
+            Work::Listen(_)
+            | Work::Learn(_)
+            | Work::RecordTo { .. }
+            | Work::Find(_)
+            | Work::Keep { .. }
+            | Work::Create { .. }
+            | Work::LookForKeys(_)
+            | Work::ReadRegion => {
+                return self.going = Some(order);
+            }
+            Work::Roll { typed, .. } => match typed.or(self.dice) {
+                Some(numbers) => tell(Told::Found(catalog::Found::Subghz(Found::Rolled(numbers)))),
+                None => return tell(Told::Over(Ending::Failed(ProblemCode::Unsupported))),
+            },
+            Work::Save { what: What::New { model, numbers }, name } => {
+                self.made.push((*model, *numbers, name.as_str().to_owned()));
+            }
+            Work::ReadOwn => {
+                for name in &self.own {
+                    let name = Name::new(name).expect("it is short");
+                    tell(Told::Found(catalog::Found::Subghz(Found::Own(name))));
+                }
+            }
+            Work::LookBack => {
+                let waiting = Found::Waiting { heard: self.on_card, has_recording: false };
+                tell(Told::Found(catalog::Found::Subghz(waiting)));
+            }
+            Work::Recall => {
+                for at in 0..self.on_card {
+                    tell(Told::Found(catalog::Found::Subghz(heard(at, 0x3F01 + u16::from(at)))));
+                }
+            }
             _ => {}
         }
         tell(Told::Over(Ending::Done));
@@ -103,7 +189,7 @@ impl Port {
 
     fn ask(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
         let number = self.air.jobs + 1;
-        let order = self.device.shell.ask(number, request, None)?;
+        let order = self.device.ask(number, request, None)?;
         self.air.jobs = number;
         assert!(order.work.effect() <= request.operation().expect("it has a name").effect());
         self.air.begin(order, &mut self.device);
@@ -136,14 +222,27 @@ fn code() -> Code {
     Code::new(Protocol::Princeton, 24, 0x5C_3F01).expect("it fits").with(pace)
 }
 
+/// One of a FAAC, which has two ways to be taught.
+fn rolling() -> (Code, Meaning) {
+    let name = Name::new("FAAC_SLH").expect("it is short");
+    let owner = Owner::of(&MakerKey { name, learning: Learning::Faac, key: 0x0102_0304_0506_0708 });
+    let secret = Secret::Maker(owner.expect("it is known how it is used"));
+    let remote = Remote { serial: 0xA5_3F01, button: 6, counter: Some(2) };
+    let (codes, new) = (Engine::default(), New { protocol: Protocol::FaacSlh, bits: 64, remote, seed: Some(7) });
+    let code = codes.create(&new, &secret).expect("it can be made");
+    (code, Meaning::read(&codes, &code, &secret))
+}
+
 fn opened() -> Opened {
-    let radio = Radio { frequency: 433_920_000, preset: Preset::Am650, position: None };
-    Opened { radio, kind: Kind::Code { code: code(), secret: Secret::None, mode: 0 }, when: Stamp::EARLIEST }
+    let code = code();
+    let kind = Kind::Code { code, means: Meaning::read(&Engine::default(), &code, &Secret::None), mode: 0 };
+    let modulation = Some(Modulation::Am650);
+    Opened { frequency: 433_920_000, modulation, place: None, kind, when: Stamp::EARLIEST }
 }
 
 fn heard(at: u8, tail: u16) -> Found {
-    let (protocol, strength) = (Some(Protocol::Princeton), Strength(-500));
-    Found::Heard(Heard { at, protocol, tail, maker: None, strength, is_again: false })
+    let (gist, strength) = (Gist::Remote { protocol: Protocol::Princeton, tail }, Strength(-500));
+    Found::Heard(Heard { at, gist, maker: None, strength, times: 1, is_saved: false, is_again: false })
 }
 
 #[test]
@@ -159,6 +258,41 @@ fn a_gate_opens_with_one_key_that_is_held() {
     assert_eq!(port.device.screen(), "subghz.refused");
     port.press_for(Key::Back, 50);
     assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 1));
+}
+
+#[test]
+fn a_recording_goes_to_its_end_after_the_key_and_again_while_it_is_down() {
+    let mut port = Port::open("", Some(TAPE));
+    port.press_for(Key::Ok, 100);
+    port.wait(2_000);
+    assert_eq!(port.air.changed, [How::Times(1)]);
+    assert!(port.air.going.is_some(), "it goes on without the key");
+    port.press_for(Key::Down, 50);
+    assert_eq!(port.device.screen(), "subghz.recording", "only Back ends it");
+    port.press_for(Key::Ok, 1_000);
+    assert_eq!(port.air.changed, [How::Times(1), How::Held, How::Times(1)]);
+    port.end(Ending::Done);
+    assert_eq!((port.air.sent.len(), port.air.going.is_none()), (1, true));
+
+    port.wait(2_000);
+    port.press_for(Key::Ok, 100);
+    assert!(port.air.going.is_some());
+    port.press_for(Key::Back, 50);
+    assert_eq!((port.device.screen().as_str(), port.air.going.is_none()), ("subghz.recording", true));
+}
+
+#[test]
+fn a_file_of_a_sensor_shows_what_it_says_and_a_wrong_sum_is_told() {
+    let mut port = Port::open("", Some(SENSOR));
+    assert_eq!(port.device.screen().as_str(), "subghz.details");
+    port.press_for(Key::Ok, 2_000);
+    assert!(port.air.sent.is_empty(), "nobody can send it");
+
+    port.ask(&Request::SubghzFacts(SubghzFacts { path: SENSOR })).expect("it opens");
+    let JobFound::SubghzFacts(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let SubghzReport::Weather(weather) = result.report else { panic!("{result:?}") };
+    assert_eq!((weather.temperature.map(|it| it.celsius), weather.humidity), (Some(440), Some(25)));
+    assert!(weather.is_wrong);
 }
 
 #[test]
@@ -184,12 +318,186 @@ fn what_was_heard_stays_until_the_person_leaves() {
     assert!(port.air.going.is_none() && port.rows() > 1);
     port.press_for(Key::Back, 50);
     assert_eq!(port.device.screen(), "home.favorites");
+
+    // The first screen offers what the last time left.
+    let mut port = Port::new();
+    let without = {
+        port.device.shell.open("subghz", None).expect("it opens");
+        port.air.run(&mut port.device);
+        port.rows()
+    };
+    let mut port = Port::new();
+    port.air.on_card = 2;
+    port.device.shell.open("subghz", None).expect("it opens");
+    port.wait(3_000);
+    assert_eq!(port.rows(), without + 1);
+    // It is the last one, just over the first.
+    port.press_for(Key::Up, 50);
+    port.press_for(Key::Ok, 50);
+    assert_eq!(port.device.screen(), "subghz.listen");
+    assert!(port.rows() > 2 && port.air.going.is_none(), "both are there, and nothing listens");
+}
+
+#[test]
+fn the_light_says_that_it_listens_under_what_was_opened_from_there() {
+    let mut port = Port::open("subghz.listen", None);
+    port.device.shell.settings.lock.after = LockAfter::Seconds10;
+    port.find(heard(0, 0x3F01));
+    port.wait(1_000);
+    port.press_for(Key::Ok, 50);
+    assert_eq!((port.device.screen().as_str(), port.device.shell.light()), ("subghz.found", Some(Color::Green)));
+    let has_light = |port: &mut Port| {
+        (0..150).any(|_| {
+            port.wait(10);
+            port.device.shell.light() == Some(Color::Blue)
+        })
+    };
+    port.wait(1_000);
+    assert!(has_light(&mut port), "that it was found is said once");
+    port.wait(20_000);
+    assert!(has_light(&mut port) && !port.device.shell.is_locked() && port.air.going.is_some());
+    port.press_for(Key::Back, 50);
+    assert_eq!(port.device.screen(), "subghz.listen");
+    assert!(port.air.going.is_some(), "Back is the way back, and does not end it");
+}
+
+#[test]
+fn a_modulation_of_the_person_comes_after_ours() {
+    let mut port = Port::open("subghz.listen", None);
+    port.air.own = vec!["Wide", "Slow"];
+    port.press_for(Key::Down, 50);
+    let set = |port: &Port| match port.air.going.as_ref().map(|order| &order.work) {
+        Some(catalog::Work::Subghz(Work::Listen(how))) => how.setting.modulation.as_str().to_owned(),
+        _ => panic!("it does not listen"),
+    };
+    port.press_for(Key::Down, 50);
+    port.press_for(Key::Down, 50);
+    for name in ["Slow", "Wide", "Pagers"] {
+        port.press_for(Key::Left, 50);
+        assert_eq!(set(&port), name);
+    }
+}
+
+#[test]
+fn a_frequency_that_is_found_is_the_one_to_listen_on() {
+    let mut port = Port::open("subghz.analyzer", None);
+    port.find(Found::Frequency(Strongest { hertz: 433_657_000, strength: Strength(-500) }));
+    assert!(port.air.going.is_none(), "it stops at the first one");
+    // A key that was on its way does not take a number that just came to rest.
+    port.wait(1_000);
+    port.press_for(Key::Ok, 50);
+    let Some(Order { work: catalog::Work::Subghz(Work::Listen(how)), .. }) = &port.air.going else {
+        panic!("it does not listen")
+    };
+    assert_eq!((how.setting.frequency, how.hop), (433_657_000, None));
+}
+
+#[test]
+fn a_new_remote_has_the_numbers_that_the_person_sees_and_is_saved_with_its_name() {
+    let mut port = Port::open("subghz.new.brand", None);
+    let press = |port: &mut Port, keys: &[Key]| keys.iter().for_each(|key| port.press_for(*key, 50));
+    // CAME is the eighth, and the hand took over with a key that went to the last one.
+    press(&mut port, &[Key::Down; 8]);
+    press(&mut port, &[Key::Ok]);
+    assert_eq!((port.device.screen().as_str(), port.rows()), ("subghz.new.kind", 9));
+
+    // The last row looks for the frequency of an old remote, and comes back to the kind that has it.
+    press(&mut port, &[Key::Up, Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.analyzer");
+    port.find(Found::Frequency(Strongest { hertz: 868_340_000, strength: Strength(-500) }));
+    port.wait(1_000);
+    press(&mut port, &[Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.new.kind");
+
+    // The card does not have what this maker needs, which is known before anybody thinks of a name.
+    press(&mut port, &[Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.new.no-keys");
+    port.wait(1_000);
+    press(&mut port, &[Key::Back]);
+    assert_eq!(port.device.screen(), "subghz.new.kind");
+
+    let dice = Numbers { first: 0x120, ..Numbers::default() };
+    port.air.dice = Some(dice);
+    press(&mut port, &[Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.name");
+    press(&mut port, &[Key::Up, Key::Ok, Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.new.number");
+    // Another digit in the place of the last one.
+    press(&mut port, &[Key::Left, Key::Ok, Key::Right, Key::Right, Key::Ok, Key::Left, Key::Left, Key::Down, Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.new.numbers");
+    press(&mut port, &[Key::Up, Key::Ok, Key::Down]);
+    assert_eq!(port.device.screen(), "subghz.name");
+    assert!(port.air.made.is_empty(), "nothing is on the card before it has a name");
+    press(&mut port, &[Key::Ok]);
+    let [(model, numbers, name)] = &port.air.made[..] else { panic!("{:?}", port.air.made) };
+    assert_eq!((model.brand().name(), model.recipe().frequency), ("CAME", 868_350_000));
+    assert_eq!((*numbers, name.as_str()), (Numbers { first: 0x121, ..dice }, "Garage"));
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 0), "to make it sends nothing");
+}
+
+#[test]
+fn a_receiver_is_taught_one_step_after_the_other_and_only_a_key_sends_in_them() {
+    let mut port = Port::new();
+    port.air.code = Some(rolling());
+    port.device.shell.open("", Some(GATE)).expect("it opens");
+    port.air.run(&mut port.device);
+    port.wait(3_000);
+    let press = |port: &mut Port, keys: &[Key]| keys.iter().for_each(|key| port.press_for(*key, 50));
+    let is_learning = |port: &Port| {
+        let work = port.air.going.as_ref().map(|order| &order.work);
+        matches!(work, Some(catalog::Work::Subghz(Work::Learn(_))))
+    };
+
+    // The person takes over with the first key.
+    press(&mut port, &[Key::Up, Key::Down, Key::Down, Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.teach.how");
+    press(&mut port, &[Key::Down, Key::Ok, Key::Ok]);
+    assert!(is_learning(&port));
+    // To stop it is to be a step before it, from which it is one key away.
+    press(&mut port, &[Key::Back]);
+    assert!(port.air.going.is_none() && port.device.screen() == "subghz.teach");
+    press(&mut port, &[Key::Ok]);
+    port.find(Found::Seed(NonZeroU32::MIN));
+    port.wait(1_500);
+    assert_eq!((port.air.going.is_none(), port.air.sent.len()), (true, 0), "to be at a step sends nothing");
+
+    // Right only goes on from what was sent.
+    press(&mut port, &[Key::Right, Key::Up]);
+    port.press_for(Key::Ok, 1_500);
+    port.wait(3_000);
+    port.press_for(Key::Ok, 1_500);
+    assert_eq!(port.air.sent, [(How::Held, By::Person); 2]);
+    press(&mut port, &[Key::Right]);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach", 2));
+    port.press_for(Key::Ok, 1_500);
+    press(&mut port, &[Key::Right]);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 3));
+}
+
+#[test]
+fn a_repeater_is_on_from_one_key_to_the_next() {
+    let mut port = Port::open("subghz.repeater", None);
+    port.wait(1_000);
+    assert_eq!((port.device.screen().as_str(), port.air.repeats.len()), ("subghz.repeater", 0), "to open it does not");
+    port.press_for(Key::Ok, 50);
+    assert_eq!(port.air.repeats, [By::Person]);
+    // What comes and goes meanwhile takes nobody's leave away.
+    port.find(heard(0, 0x3F01));
+    port.find(Found::Repeats(true));
+    port.find(Found::Sent(9));
+    port.find(Found::Repeats(false));
+    port.wait(600_000);
+    assert!(port.air.going.is_some() && port.air.repeats.len() == 1, "it has no end of its own");
+    port.press_for(Key::Back, 50);
+    assert!(port.air.going.is_none());
+    assert_eq!((port.device.screen().as_str(), port.rows()), ("subghz.repeated", 1));
 }
 
 #[test]
 fn a_program_hears_a_remote_saves_it_and_sends_it() {
     let mut port = Port::new();
-    port.ask(&Request::SubghzListen(SubghzListen { frequency: 868_350_000, modulation: "FM476" })).expect("it listens");
+    let listen = SubghzListen { frequency: 868_350_000, modulation: "FM476", takes_sensors: false };
+    port.ask(&Request::SubghzListen(listen)).expect("it listens");
     let Some(Order { work: catalog::Work::Subghz(Work::Listen(how)), .. }) = &port.air.going else {
         panic!("it does not listen")
     };
@@ -214,14 +522,35 @@ fn a_program_hears_a_remote_saves_it_and_sends_it() {
         pulse,
     };
     let number = port.air.jobs + 1;
-    let order = port.device.shell.ask(number, &Request::SubghzSave(save), None).expect("it saves");
+    let order = port.device.ask(number, &Request::SubghzSave(save), None).expect("it saves");
     let catalog::Work::Subghz(Work::Make { path, radio, code: made }) = &order.work else { panic!("it does not save") };
-    assert_eq!((path.as_str(), *radio, *made), (GATE, opened().radio, code()));
+    let described = Radio { frequency: 433_920_000, preset: Preset::Am650, position: None };
+    assert_eq!((path.as_str(), *radio, *made), (GATE, described, code()));
     port.air.jobs = number;
     port.device.shell.tell(number, Told::Over(Ending::Done));
     let unknown = SubghzSave { protocol: "Security+ 2.0", bits: 62, ..save };
     port.wait(3_000);
     assert_eq!(port.ask(&Request::SubghzSave(unknown)), Err(ProblemCode::Unsupported), "its file says more");
+
+    // It can also have what was heard as it is, and send a code that has no file.
+    let keep = SubghzKeep { path: GATE, takes_unknown: true, ..SubghzKeep::default() };
+    let tape = SubghzKeep { from: TAPE, which: 1, takes_unknown: false, ..keep };
+    let both = SubghzKeep { frequency: 433_920_000, ..tape };
+    assert_eq!(port.ask(&Request::SubghzKeep(both)), Err(ProblemCode::Invalid), "a recording has its frequency");
+    port.ask(&Request::SubghzKeep(tape)).expect("it keeps one");
+    let from = Origin::Recording { path: Line::of(TAPE), which: 1 };
+    let Some(Order { work: catalog::Work::Subghz(work), .. }) = &port.air.going else { panic!("it does nothing") };
+    assert_eq!(*work, Work::Keep { path: Line::of(GATE), from });
+    port.end(Ending::Failed(ProblemCode::NotFound));
+    port.wait(3_000);
+    let send =
+        SubghzSend { protocol: "Princeton", bits, key: &key, frequency: 433_920_000, modulation: "", pulse, times: 3 };
+    port.ask(&Request::SubghzSend(send)).expect("it sends");
+    assert_eq!(port.air.sent, [(How::Times(3), By::Agent)]);
+    port.air.sent.clear();
+    port.wait(3_000);
+    let endless = SubghzSend { times: 201, ..send };
+    assert_eq!(port.ask(&Request::SubghzSend(endless)), Err(ProblemCode::Invalid));
 
     port.ask(&Request::SignalSend(SignalSend { path: GATE, button: "", times: 2 })).expect("it sends");
     assert_eq!(port.air.sent, [(How::Times(2), By::Agent)]);
@@ -233,4 +562,87 @@ fn a_program_hears_a_remote_saves_it_and_sends_it() {
     port.press_for(Key::Back, 50);
     assert!(port.air.going.is_none());
     assert_eq!(port.ask(&Request::SubghzRecord(record)), Err(ProblemCode::StoppedByPerson));
+}
+
+#[test]
+fn a_program_chooses_a_new_remote_from_what_can_be_made() {
+    let mut port = Port::new();
+    port.ask(&Request::SubghzKinds(SubghzKinds { maker: "" })).expect("it reads");
+    port.end(Ending::Done);
+    let JobFound::SubghzKinds(SubghzKindsResult::Makers(makers)) = port.device.shell.found() else {
+        panic!("it has no answer")
+    };
+    assert!(makers.makers.iter().any(|maker| maker.name == "CAME"));
+
+    port.wait(3_000);
+    port.ask(&Request::SubghzKinds(SubghzKinds { maker: "CAME" })).expect("it reads");
+    port.find(Found::Known(0b0111_1111));
+    port.end(Ending::Done);
+    let JobFound::SubghzKinds(SubghzKindsResult::OfMaker(of)) = port.device.shell.found() else {
+        panic!("it has no answer")
+    };
+    let missing: Vec<_> = of.missing.iter().map(|missing| of.kinds[missing.row as usize].kind).collect();
+    assert_eq!((of.kinds.len(), &missing[..]), (8, &["Space"][..]));
+    let atomo = of.kinds.iter().find(|kind| kind.kind == "Atomo").expect("it is there");
+    assert_eq!((atomo.frequency, atomo.is_rolling, atomo.serial_digits, atomo.code_digits), (433_920_000, true, 8, 0));
+
+    port.wait(3_000);
+    let gate = SubghzCreate { path: GATE, maker: "CAME", kind: "Atomo", ..SubghzCreate::default() };
+    for (wrong, code) in [
+        (SubghzCreate { maker: "Nobody", ..gate }, ProblemCode::NotFound),
+        (SubghzCreate { frequency: 315_000_000, ..gate }, ProblemCode::NotFound),
+        (SubghzCreate { kind: "", ..gate }, ProblemCode::Invalid),
+        (SubghzCreate { counter: Some(0x1_0000), ..gate }, ProblemCode::Invalid),
+        (SubghzCreate { code: &[1], ..gate }, ProblemCode::Invalid),
+        (SubghzCreate { path: "/ext/subghz/Gate.txt", ..gate }, ProblemCode::Invalid),
+    ] {
+        assert_eq!(port.ask(&Request::SubghzCreate(wrong)), Err(code), "{wrong:?}");
+    }
+    let free = "/ext/subghz/Gate 2.sub";
+    let is_taken = Found::NameTaken(Line::of(free));
+    port.ask(&Request::SubghzCreate(gate)).expect("it makes one");
+    port.find(is_taken.clone());
+    port.end(Ending::Failed(ProblemCode::Exists));
+    let JobFound::SubghzCreate(result) = port.device.shell.found() else { panic!("it does not say what is free") };
+    assert_eq!((result.path, result.signal), (free, None));
+
+    let mut port = Port::new();
+    port.ask(&Request::SubghzCreate(SubghzCreate { is_numbered: true, ..gate })).expect("it makes one");
+    port.find(is_taken);
+    let (code, means) = rolling();
+    let kind = Kind::Code { code, means, mode: 0 };
+    port.find(Found::Opened(Opened { kind, ..opened() }));
+    port.end(Ending::Done);
+    let JobFound::SubghzCreate(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let signal = result.signal.expect("it is there");
+    assert_eq!((result.path, signal.counter, signal.seed), (free, 2, Some(7)));
+    assert_eq!(result.lesson.expect("a receiver learns it").ways.len(), 2);
+}
+
+#[test]
+fn a_program_gets_the_steps_as_data_and_the_limits_only_to_read() {
+    let mut port = Port::new();
+    port.air.code = Some(rolling());
+    let steps = |way| Request::SubghzSteps(SubghzSteps { path: GATE, way });
+    port.ask(&steps("remote")).expect("it reads");
+    let JobFound::SubghzSteps(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let lesson = result.lesson.expect("it is taught");
+    let does: Vec<_> = lesson.steps.iter().map(|step| (step.name, step.does)).collect();
+    assert_eq!(lesson.ways.iter().map(|way| way.name).collect::<Vec<_>>(), ["box", "remote"]);
+    assert_eq!(does[1..3], [("master-hear", SubghzStepDoes::Hears), ("send-some", SubghzStepDoes::Sends)]);
+    assert!(port.air.sent.is_empty());
+
+    port.wait(3_000);
+    assert_eq!(port.ask(&steps("by-magic")), Err(ProblemCode::Invalid));
+    let edit = SubghzEdit { path: GATE, ..SubghzEdit::default() };
+    assert_eq!(port.ask(&Request::SubghzEdit(edit)), Err(ProblemCode::Invalid), "nothing is to change");
+    port.ask(&Request::SubghzRegion).expect("it reads");
+    let mut bands = [None; Region::BANDS];
+    bands[0] = Some(Band { from: 868_000_000, to: 868_600_000, power: 14, duty: 1 });
+    port.find(Found::Region(Some(Region { country: *b"PT", bands })));
+    port.find(Found::Waits([12, 0, 0, 0, 0, 0]));
+    port.end(Ending::Done);
+    let JobFound::SubghzRegion(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let [band] = result.bands else { panic!("{result:?}") };
+    assert_eq!((result.country, result.limits, band.duty, band.minutes), ("PT", "region", 1, 12));
 }

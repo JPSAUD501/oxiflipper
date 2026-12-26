@@ -64,6 +64,25 @@ fn a_t5577_is_written_with_every_kind_of_password() {
     assert_eq!(write(OLD, None), blocks(&golden, &opened));
 }
 
+/// A line of the person's password list is read as upstream would want it, and a line that is none is skipped.
+#[test]
+fn a_line_of_the_password_list_is_a_password_or_nothing() {
+    use oxiflipper_rfid::t5577::{BadLine, password_in};
+
+    assert_eq!(password_in("51243648"), Ok(Some(0x5124_3648)));
+    assert_eq!(password_in("0x51243648"), Ok(Some(0x5124_3648)));
+    assert_eq!(password_in("51 24 36 48"), Ok(Some(0x5124_3648)));
+    assert_eq!(password_in("  \tFFFFFFFF  "), Ok(Some(0xFFFF_FFFF)));
+    assert_eq!(password_in("\u{feff}00000000"), Ok(Some(0)));
+    // An empty line and a comment are nothing, not a bad line.
+    assert_eq!(password_in(""), Ok(None));
+    assert_eq!(password_in("# the gate"), Ok(None));
+    // Too few digits, too many, and a letter that is not hex.
+    assert_eq!(password_in("512436"), Err(BadLine));
+    assert_eq!(password_in("5124364812"), Err(BadLine));
+    assert_eq!(password_in("5124364Z"), Err(BadLine));
+}
+
 /// A T5577 as its data sheet has it: a write has as many bits as the password bit of block 0 asks for, and the password is
 /// what block 7 has.
 #[derive(Clone)]
@@ -139,7 +158,18 @@ fn an_em4305_is_written() {
         expected.extend(&word[1..]);
     }
     let image = card(CARD).em4305().expect("the chip sends it");
-    assert_eq!(field(image.write()), pack_pulses(&expected));
+    assert_eq!(field(image.write(None)), pack_pulses(&expected));
+}
+
+/// A card that asks for a password before it takes a word gets a login command first, with that password.
+#[test]
+fn an_em4305_is_written_after_a_login() {
+    let image = card(CARD).em4305().expect("the chip sends it");
+    let plain: Vec<Pulse> = image.write(None).collect();
+    let logged_in: Vec<Pulse> = image.write(Some(0x1234_5678)).collect();
+    // The login is one command more, so the write is longer, and it holds the field steady at the end either way.
+    assert!(logged_in.len() > plain.len(), "a login goes out first");
+    assert_eq!(logged_in.last(), plain.last());
 }
 
 #[test]
@@ -149,6 +179,21 @@ fn one_block_of_the_second_page_is_written() {
     assert_eq!(write(Page::Second, 3, false), Some(blocks(&golden, &["3 89ABCDEF of page 1 with 12345678"])));
     assert_ne!(write(Page::Second, 3, true), write(Page::Second, 3, false));
     assert_eq!(write(Page::Second, 4, false), None);
+}
+
+#[test]
+fn only_the_blocks_that_are_asked_for_are_written() {
+    let golden = oxiflipper_golden::open("lfrfid_tools/t5577");
+    let block = |page, at, data| t5577::Block { page, at, data };
+    let write = |blocks: &[t5577::Block], password| t5577::write_blocks(blocks, password).map(field);
+    let two = [block(Page::First, 1, 0xFFAA_2004), block(Page::First, 2, 0x54C4_80A0)];
+    assert_eq!(write(&two, None), Some(blocks(&golden, &["1 FFAA2004", "2 54C480A0"])));
+    let second = [block(Page::First, 2, 0x54C4_80A0), block(Page::Second, 3, 0x89AB_CDEF)];
+    let expected = blocks(&golden, &["2 54C480A0 with 12345678", "3 89ABCDEF of page 1 with 12345678"]);
+    assert_eq!(write(&second, OLD), Some(expected));
+    assert_eq!(write(&[], None), None);
+    assert_eq!(write(&[two[0]; 10], None), None);
+    assert_eq!(write(&[block(Page::Second, 4, 0)], None), None);
 }
 
 /// What no protocol uses, and a person may want for a reader that nobody knows.

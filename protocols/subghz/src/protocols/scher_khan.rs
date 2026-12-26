@@ -81,7 +81,7 @@ impl Kind for ScherKhan {
         };
         model.map(Fact::Model).into_iter().for_each(&mut *tell);
         if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::Serial(remote.serial));
+            tell(Fact::serial(remote.serial));
             tell(Fact::Button(remote.button, None));
             remote.counter.map(Fact::Counter).into_iter().for_each(tell);
         }

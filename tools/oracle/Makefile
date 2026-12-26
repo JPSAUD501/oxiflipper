@@ -16,7 +16,7 @@ INCLUDES := -Ishim/furi -Ishim \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
 	targets/f7/furi_hal applications/services applications applications/main/nfc lib/bit_lib lib/datetime \
 	lib/flipper_application lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue applications/system/findmy \
-	lib/stm32wb_copro/wpan lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2)
+	lib/stm32wb_copro/wpan lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2 lib/microtar/src)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -69,7 +69,8 @@ MOMENTUM_SOURCES := \
 	applications/system/findmy/scenes/findmy_scene_config_import.c lib/toolbox/path.c lib/toolbox/saved_struct.c \
 	lib/print/printf_tiny.c lib/print/wrappers.c \
 	lib/toolbox/args.c lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
-	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
+	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c lib/toolbox/pulse_joiner.c \
+	lib/toolbox/cli/cli_ansi.c lib/subghz/subghz_worker.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
 	lib/subghz/transmitter.c lib/subghz/subghz_file_encoder_worker.c lib/subghz/subghz_setting.c \
@@ -78,6 +79,9 @@ MOMENTUM_SOURCES := \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/lfrfid/lfrfid_raw_file.c lib/lfrfid/tools/em4305.c lib/lfrfid/tools/t5577.c lib/lfrfid/tools/varint_pair.c \
 	lib/toolbox/varint.c \
+	lib/microtar/src/microtar.c lib/toolbox/tar/tar_archive.c lib/toolbox/colors.c lib/toolbox/crc32_calc.c \
+	lib/toolbox/md5_calc.c lib/toolbox/name_generator.c \
+	applications/services/notification/notification_messages_notes.c \
 	lib/ibutton/ibutton_key.c lib/ibutton/ibutton_protocols.c lib/toolbox/pretty_format.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
@@ -89,7 +93,9 @@ MOMENTUM_SOURCES := \
 	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
 	applications/services/expansion/expansion_settings.c applications/services/expansion/expansion_worker.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
-	targets/f7/furi_hal/furi_hal_usb_u2f.c \
+	targets/f7/furi_hal/furi_hal_usb_u2f.c targets/f7/furi_hal/furi_hal_usb_ccid.c \
+	$(patsubst %, applications/debug/ccid_test/%.c, ccid_test_app_commands iso7816/iso7816_handler \
+	iso7816/iso7816_response iso7816/iso7816_t0_apdu) \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
 	ecp_curves md md5 platform_util sha1 sha256) \
 	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_THREADS), $(wildcard $(addprefix $(MOMENTUM)/, \
@@ -268,10 +274,14 @@ $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...
 
 # On the Flipper, a header of the radio brings furi.h before it is needed.
 $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include furi.h
+$(OBJECTS)/theirs/applications/services/notification/notification_messages_notes.o: THEIRS += -include furi.h
 
 # One uses a variable that never changes where C wants a constant, and the other has functions that nobody calls for the card
 # that it is compiled for. gcc takes the first and leaves the second out only when it optimizes.
 $(VARIANTS:%=$(OBJECTS)/variants/%.o): THEIRS += -O1
+
+# A Flipper is built without the checks of the strings, and one plugin asks for more letters than a number has.
+$(OBJECTS)/theirs/furi/core/string.o: THEIRS += -DNDEBUG
 
 # Bad KB has a profile of its own with the same name.
 $(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \
@@ -328,9 +338,34 @@ CONSOLE_SOURCES := \
 	applications/services/storage/storage_internal_api.c applications/services/storage/storage_processing.c \
 	applications/services/storage/storage_sd_api.c applications/services/storage/storages/storage_ext.c
 
+# The commands of the areas. What they talk to is in console/areas.c.
+CONSOLE_SOURCES += \
+	applications/services/cli/cli_command_gpio.c applications/services/cli/commands/buzzer.c \
+	applications/services/crypto/crypto_cli.c applications/services/loader/loader_cli.c \
+	applications/services/bt/bt_cli.c applications/system/updater/cli/updater_cli.c \
+	applications/main/onewire/onewire_cli.c applications/main/ibutton/ibutton_cli.c \
+	applications/main/lfrfid/lfrfid_cli.c applications/main/infrared/infrared_cli.c \
+	$(addprefix applications/main/nfc/cli/, nfc_cli.c nfc_cli_commands.c nfc_cli_command_processor.c) \
+	$(addprefix applications/main/nfc/cli/commands/, nfc_cli_command_emulate.c nfc_cli_command_field.c \
+	nfc_cli_command_scanner.c helpers/nfc_cli_format.c helpers/nfc_cli_protocol_parser.c helpers/nfc_cli_scanner.c \
+	mfu/nfc_cli_command_mfu.c mfu/nfc_cli_action_info.c mfu/nfc_cli_action_rdbl.c mfu/nfc_cli_action_wrbl.c \
+	raw/nfc_cli_command_raw.c apdu/nfc_cli_command_apdu.c dump/nfc_cli_command_dump.c \
+	$(foreach kind, iso14443_3a iso14443_3b felica iso15693_3, raw/protocol_handlers/$(kind)/nfc_cli_raw_$(kind).c) \
+	$(foreach kind, iso14443_4a iso14443_4b iso15693_3, apdu/protocol_handlers/$(kind)/nfc_cli_apdu_$(kind).c) \
+	$(foreach kind, iso14443_3a mf_ultralight, dump/protocols/$(kind)/nfc_cli_dump_$(kind).c)) \
+	$(addprefix applications/main/nfc/helpers/protocol_support/, mf_ultralight/mf_ultralight_render.c \
+	iso14443_3a/iso14443_3a_render.c) applications/services/notification/notification_messages_notes.c \
+	lib/flipper_format/flipper_format.c lib/flipper_format/flipper_format_stream.c \
+	lib/toolbox/stream/buffered_file_stream.c lib/toolbox/stream/string_stream.c lib/toolbox/stream/stream_cache.c \
+	lib/lfrfid/lfrfid_raw_file.c lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c \
+	lib/infrared/signal/infrared_brute_force.c lib/toolbox/strint.c
+
+SUBGHZ_OBJECTS := $(patsubst %, $(OBJECTS)/console/subghz/%.o, subghz_cli helpers/subghz_chat)
+
 CONSOLE_OBJECTS := $(patsubst console/%.c, $(OBJECTS)/console/ours/%.o, $(wildcard console/*.c)) \
 	$(patsubst %.c, $(OBJECTS)/console/theirs/%.o, $(CONSOLE_SOURCES)) \
-	$(MESSAGES:%=$(OBJECTS)/console/messages/%.o) $(OBJECTS)/console/power_info.o
+	$(MESSAGES:%=$(OBJECTS)/console/messages/%.o) $(OBJECTS)/console/power_info.o \
+	$(SUBGHZ_OBJECTS)
 
 $(OBJECTS)/console.o: $(CONSOLE_OBJECTS) shim/symbols.txt console/symbols.txt
 	@ld -r --force-group-allocation -m elf_i386 $(CONSOLE_OBJECTS) -o $(OBJECTS)/console-parts.o
@@ -352,6 +387,17 @@ CONSOLE_THEIRS := $(CONSOLE_INCLUDES) $(THEIRS) -DSRV_CLI -DSRAM_BASE=0 -DPB_ENA
 $(OBJECTS)/console/ours/%.o: console/%.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(CONSOLE_INCLUDES) $(OURS) $(SYSROOT) -MMD -c $< -o $@
+
+# They include all of the app, by a path from where they lie. The copies find ours.
+SUBGHZ := $(MOMENTUM)/applications/main/subghz
+$(OBJECTS)/console/subghz/copied: console/subghz_i.h $(wildcard $(SUBGHZ)/subghz_cli.? $(SUBGHZ)/helpers/subghz_chat.?)
+	@mkdir -p $(@D)/helpers
+	@cp console/subghz_i.h $(SUBGHZ)/subghz_cli.[ch] $(@D)
+	@cp $(SUBGHZ)/helpers/subghz_chat.[ch] $(@D)/helpers
+	@touch $@
+
+$(SUBGHZ_OBJECTS): %.o: $(OBJECTS)/console/subghz/copied Makefile
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $(@:.o=.c) -o $@
 
 $(OBJECTS)/console/theirs/%.o: $(MOMENTUM)/%.c Makefile
 	@mkdir -p $(@D)

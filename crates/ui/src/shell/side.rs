@@ -58,9 +58,7 @@ impl<A: App> Shell<A> {
             }
             let Some(Wanted { work, place, by: Some(by) }) = self.wanted_beside(beside) else { continue };
             if let Some(number) = begin(beside, &work) {
-                if !beside.lasts() {
-                    self.app.begins_beside(&work, place);
-                }
+                self.app.begins_beside(beside, place, true);
                 return Some(self.give_beside(beside, number, work, place, by));
             }
         }
@@ -105,6 +103,10 @@ impl<A: App> Shell<A> {
     }
 
     /// Whose place this job has.
+    pub(super) fn name_beside(&self, number: u32) -> Option<&str> {
+        self.sides[self.side_of(number)? as usize].runs.as_ref().map(|runs| runs.work.name())
+    }
+
     fn side_of(&self, number: u32) -> Option<Beside> {
         let is_it = |beside: &Beside| {
             self.sides[*beside as usize].runs.as_ref().is_some_and(|runs| runs.number == Some(number))
@@ -119,12 +121,16 @@ impl<A: App> Shell<A> {
         Some(self.sides[beside as usize].runs.as_ref().is_some_and(|runs| runs.is_wanted))
     }
 
-    /// What this job is to go on with, when that is another value of its work.
+    /// What this job is to go on with, when that is another value of its work. One that lasts is given again, too, when the
+    /// person made it theirs: whoever has it keeps it for them.
     pub(super) fn change_beside(&mut self, number: u32) -> Option<Order<A::Work>> {
         let beside = self.side_of(number).filter(|_| self.wants_beside(number) == Some(true))?;
-        let Wanted { work, place, .. } = self.wanted_beside(beside)?;
-        let runs = self.sides[beside as usize].runs.as_mut().filter(|runs| runs.work != work)?;
-        runs.work = work.clone();
+        let Wanted { work, place, by } = self.wanted_beside(beside)?;
+        let by = by.filter(|_| beside.lasts());
+        let is_other = |runs: &Runs<_>| runs.work != work || by.is_some_and(|by| by != runs.by);
+        let runs = self.sides[beside as usize].runs.as_mut().filter(|runs| is_other(runs))?;
+        (runs.work, runs.by) = (work.clone(), by.unwrap_or(runs.by));
+        self.app.begins_beside(beside, place, false);
         let permit = needs_permit(&work).then(|| Permit::new(runs.by, work.effect()));
         Some(Order { number, work, by: runs.by, permit, place, beside: Some(beside) })
     }
@@ -139,6 +145,7 @@ impl<A: App> Shell<A> {
                 self.gave = Some((number, found));
             } else if is_over {
                 (side.runs, self.is_stale) = (None, true);
+                self.app.is_done();
             }
             return Some(is_wanted);
         }
@@ -157,7 +164,15 @@ impl<A: App> Shell<A> {
             }
         }
         if is_wanted {
-            self.go_on_with(|app, device| app.heard_beside(&work, place, told, device));
+            let unheard = match &told {
+                Told::Found(found) if beside.lasts() => self.app.unheard(&work, found),
+                _ => None,
+            };
+            if let Some(arrival) = unheard {
+                // With no room left there are others that the person has to see first.
+                let _ = self.come(arrival);
+            }
+            self.go_on_with(|app, device| app.heard_beside(beside, &work, place, told, device));
         }
         Some(is_wanted)
     }
@@ -167,6 +182,9 @@ impl<A: App> Shell<A> {
     pub fn gave_way(&mut self, number: u32) {
         if let Some(beside) = self.side_of(number) {
             (self.sides[beside as usize].runs, self.is_stale) = (None, true);
+            if beside == Beside::Asked {
+                self.app.is_done();
+            }
         }
     }
 
@@ -220,6 +238,34 @@ impl<A: App> Shell<A> {
         self.is_stale = true;
     }
 
+    /// Turns one that lasts on or off for a program that asks for it by name, and not with a row of a screen. The mark and
+    /// the edge of the display say so, and it ends with Back, with the lock and with [`Shell::program_left`].
+    pub fn turn_for_program(&mut self, beside: Beside, is_on: bool) -> Result<(), ProblemCode> {
+        if !beside.lasts() || self.app.lasting(beside).is_none() {
+            return Err(ProblemCode::Unsupported);
+        }
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        if self.is_locked() {
+            return Err(ProblemCode::Locked);
+        }
+        if self.scene.is_some() || self.nature().says == Says::Critical {
+            return Err(ProblemCode::Busy);
+        }
+        let side = &mut self.sides[beside as usize];
+        side.on = is_on.then_some(side.on.unwrap_or(By::Agent));
+        self.acts();
+        Ok(())
+    }
+
+    /// The link of the program is over, or its pairing was taken back: what it had beside the screen ends. What the person
+    /// turned on as well is theirs.
+    pub fn program_left(&mut self) {
+        self.take_sides_from_program();
+        self.is_stale = true;
+    }
+
     /// Whether a program has something here.
     pub(super) fn is_beside_acting(&self) -> bool {
         self.sides.iter().any(|Side { on, runs }| {
@@ -249,25 +295,33 @@ impl<A: App> Shell<A> {
     ) -> Option<Result<Order<A::Work>, ProblemCode>> {
         let work = self.with(|app, device| app.does(request, device))?;
         Some(work.and_then(|work| {
-            if self.refused.is_some() {
-                return Err(ProblemCode::StoppedByPerson);
+            let order = self.begin_beside(number, work, most);
+            if order.is_err() {
+                self.app.is_done();
             }
-            if self.is_locked() {
-                return Err(ProblemCode::Locked);
-            }
-            let is_critical = self.nature().says == Says::Critical;
-            if self.scene.is_some() || is_critical || self.sides[Beside::Asked as usize].runs.is_some() {
-                return Err(ProblemCode::Busy);
-            }
-            let is_quiet = !matches!(work.effect(), Effect::Sends | Effect::Critical);
-            debug_assert!(is_quiet && work.effect() <= most, "{} needs a screen that says so", work.name());
-            if !is_quiet || work.effect() > most {
-                return Err(ProblemCode::Failed);
-            }
-            self.gave = None;
-            self.acts();
-            Ok(self.give_beside(Beside::Asked, number, work, Place::default(), By::Agent))
+            order
         }))
+    }
+
+    fn begin_beside(&mut self, number: u32, work: A::Work, most: Effect) -> Result<Order<A::Work>, ProblemCode> {
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        if self.is_locked() {
+            return Err(ProblemCode::Locked);
+        }
+        let is_critical = self.nature().says == Says::Critical;
+        if self.scene.is_some() || is_critical || self.sides[Beside::Asked as usize].runs.is_some() {
+            return Err(ProblemCode::Busy);
+        }
+        let is_quiet = !matches!(work.effect(), Effect::Sends | Effect::Critical);
+        debug_assert!(is_quiet && work.effect() <= most, "{} needs a screen that says so", work.name());
+        if !is_quiet || work.effect() > most {
+            return Err(ProblemCode::Failed);
+        }
+        self.gave = None;
+        self.acts();
+        Ok(self.give_beside(Beside::Asked, number, work, Place::default(), By::Agent))
     }
 
     /// What this job without a screen found. It is there until the next one begins.

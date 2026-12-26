@@ -11,5 +11,8 @@ publish.workspace = true
 oxiflipper-golden.workspace = true
 proptest.workspace = true
 
+[dependencies]
+oxiflipper-stays.workspace = true
+
 [lints]
 workspace = true

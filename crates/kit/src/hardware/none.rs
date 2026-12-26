@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::{Level, Pulse};
+use oxiflipper_bluetooth::Beacon;
+use oxiflipper_signal::{Carrier, Level, Pulse};
 
 use crate::{
-    BitShape, Bluetooth, BluetoothRole, ContactKeys, Drive, Family, Frequency, Hardware, I2c, Infrared, KeyRole, Lasts,
-    Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role, Sent, Serial, SerialPort,
-    SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbRole,
+    Band, BitShape, Bluetooth, BluetoothRole, Buttons, Came, ContactKeys, Drive, Family, Frequency, Hardware, I2c,
+    I2cAddress, I2cStep, Infrared, KeyRole, Lasts, Layer, Leader, Mistake, Nfc, OneWire, Part, Pin, Pins, Power, Pull,
+    Radio, Refusal, Region, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Session, Shift, Spi, SpiSettings,
+    SubGhz, Technology, Terminal, Tuning, Usb, UsbRole, Which, WireChip, WireTalk,
+    ccid::Status,
     hid::Report,
+    ibutton::Speed,
     infrared::Signal,
-    rfid::{Card, t5577},
-    subghz::{Name, Preset, Strength},
+    nfc,
+    rfid::{Card, Demodulation, em4305, t5577},
+    subghz::{Key, Name, Preset, Step, Strength},
 };
 
 /// For where no driver answers: nothing is there, and all that begins something is [`Refusal::NotPossible`].
@@ -79,6 +84,14 @@ impl Hardware for NoHardware {
     fn terminal(&mut self) -> &mut dyn Terminal {
         self
     }
+
+    fn session(&mut self) -> &mut dyn Session {
+        self
+    }
+
+    fn leader(&mut self) -> &mut dyn Leader {
+        self
+    }
 }
 
 impl Infrared for NoHardware {
@@ -91,6 +104,10 @@ impl Infrared for NoHardware {
     }
 
     fn listen_raw(&mut self, _: u32) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn send_made(&mut self, _: Carrier, _: Lasts) -> Result<(), Refusal> {
         REFUSED
     }
 }
@@ -120,8 +137,8 @@ impl SubGhz for NoHardware {
         Err(Refusal::NotPossible)
     }
 
-    fn may_send(&mut self, _: u32) -> Result<(), Refusal> {
-        REFUSED
+    fn may_send(&mut self, _: u32) -> Result<Band, Refusal> {
+        Err(Refusal::NotPossible)
     }
 
     fn frequency(&mut self, _: usize) -> Option<Frequency> {
@@ -134,6 +151,26 @@ impl SubGhz for NoHardware {
 
     fn has(&mut self, _: Radio) -> bool {
         false
+    }
+
+    fn region(&mut self) -> Option<Region> {
+        None
+    }
+
+    fn send_made(&mut self, _: &Tuning, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn buttons(&mut self, _: &str) -> Result<Buttons, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn press_file(&mut self, _: &str, _: Key, _: Step, _: Radio, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn mirror(&mut self, _: Option<Pin>) -> Result<(), Refusal> {
+        REFUSED
     }
 }
 
@@ -173,6 +210,18 @@ impl Nfc for NoHardware {
     fn hold_field(&mut self) -> Result<(), Refusal> {
         REFUSED
     }
+
+    fn be_reader(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn step(&mut self, _: nfc::Step<'_>, _: &mut nfc::Frame) -> Result<Came, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn prepare(&mut self, _: &[u8], _: Option<&nfc::Frame>) -> Result<(), Refusal> {
+        REFUSED
+    }
 }
 
 impl Rfid for NoHardware {
@@ -201,6 +250,42 @@ impl Rfid for NoHardware {
     }
 
     fn send_pulses(&mut self, _: &[Pulse], _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn read_only(&mut self, _: Demodulation) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn record(&mut self, _: &str, _: Carrier) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn play(&mut self, _: &str, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn listen(&mut self, _: Carrier) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn ask(&mut self, _: Carrier, _: &[Pulse]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn be_pulses(&mut self, _: &[Pulse], _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn write_em4305(&mut self, _: &em4305::Image) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn write_blocks(&mut self, _: &[t5577::Block], _: t5577::Password) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn lock_block(&mut self, _: t5577::Block, _: t5577::Password) -> Result<(), Refusal> {
         REFUSED
     }
 }
@@ -239,6 +324,14 @@ impl Usb for NoHardware {
     fn answer(&mut self, _: Option<&[u8]>) -> Result<(), Refusal> {
         REFUSED
     }
+
+    fn put_card(&mut self, _: bool) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn answer_card(&mut self, _: &[u8], _: Status) -> Result<(), Refusal> {
+        REFUSED
+    }
 }
 
 impl Bluetooth for NoHardware {
@@ -252,6 +345,14 @@ impl Bluetooth for NoHardware {
 
     fn send(&mut self, _: u8, _: &[u8]) -> Result<usize, Refusal> {
         Err(Refusal::NotPossible)
+    }
+
+    fn forget(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn beacon(&mut self, _: &Beacon) -> Result<(), Refusal> {
+        REFUSED
     }
 }
 
@@ -324,6 +425,10 @@ impl I2c for NoHardware {
         REFUSED
     }
 
+    fn steps(&mut self, _: I2cAddress, _: &mut [I2cStep<'_>]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
     fn overhear(&mut self) -> Result<(), Refusal> {
         REFUSED
     }
@@ -360,6 +465,10 @@ impl Serial for NoHardware {
         REFUSED
     }
 
+    fn talk(&mut self, _: SerialPort, _: SerialSettings) -> Result<(), Refusal> {
+        REFUSED
+    }
+
     fn write(&mut self, _: SerialPort, _: &[u8]) -> Result<usize, Refusal> {
         Err(Refusal::NotPossible)
     }
@@ -379,6 +488,26 @@ impl OneWire for NoHardware {
     fn next(&mut self, _: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal> {
         Err(Refusal::NotPossible)
     }
+
+    fn talk(&mut self, _: WireTalk, _: &[u8], _: &mut [u8]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn bit(&mut self, _: bool, _: Speed) -> Result<bool, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn next_of(&mut self, _: Which, _: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn be(&mut self, _: Pin, _: WireChip<'_>) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn answer(&mut self, _: u8, _: &[u8]) -> Result<(), Refusal> {
+        REFUSED
+    }
 }
 
 impl Power for NoHardware {
@@ -396,15 +525,43 @@ impl Power for NoHardware {
 }
 
 impl Terminal for NoHardware {
-    fn open(&mut self, _: &'static str) -> Result<(), Refusal> {
+    fn open(&mut self, _: &str) -> Result<(), Refusal> {
         REFUSED
     }
 
-    fn print(&mut self, _: &str) -> Result<(), Refusal> {
+    fn print(&mut self, _: &str) -> Result<usize, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn take_keys(&mut self) -> Result<(), Refusal> {
         REFUSED
     }
 
     fn done(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+}
+
+impl Session for NoHardware {
+    fn open(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn feed(&mut self, _: &[u8]) -> Result<usize, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn take(&mut self, _: &mut [u8]) -> Result<usize, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+}
+
+impl Leader for NoHardware {
+    fn answer(&mut self, _: Result<(), Mistake<'_>>) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn send(&mut self, _: &[u8]) -> Result<(), Refusal> {
         REFUSED
     }
 }

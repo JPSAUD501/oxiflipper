@@ -3,6 +3,8 @@
 //! From contacts opening and closing to what the person meant. Time comes in as milliseconds, from any clock that does
 //! not go back.
 
+use oxiflipper_stays::Stays;
+
 use crate::{
     Drawing, Icon,
     action::PRESS,
@@ -18,7 +20,7 @@ pub const REPEAT: u32 = 110;
 pub const TAP: u32 = 150;
 
 /// A key by what it does for the person, whichever way the device is held.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Key {
     Up,
     Down,
@@ -46,7 +48,7 @@ impl Key {
 }
 
 /// How the person holds the device.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Turn {
     /// The keys on the right.
     #[default]
@@ -84,7 +86,7 @@ impl Turn {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Touch {
     /// A direction as it goes down, so that it answers at once. OK and Back as they come up, because they can also be
     /// held, and so does any key that does what cannot be taken back.

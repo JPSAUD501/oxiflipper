@@ -5,7 +5,7 @@
 
 use oxiflipper_design::{Icon, Text};
 use oxiflipper_ports::mods as port;
-use oxiflipper_ui::Both;
+use oxiflipper_ui::{Both, Stays};
 
 use crate::words::ALL;
 
@@ -32,7 +32,7 @@ const KNOWN: [Known; 10] = [
 ];
 
 /// Which mods a list has.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Among {
     #[default]
     All,
@@ -107,7 +107,7 @@ impl Among {
 }
 
 /// The groups that have a mod.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub(crate) struct Groups {
     known: [bool; KNOWN.len()],
     /// Those that the person made, by name.

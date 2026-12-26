@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_console::{Greeting, Shell, Trust, Work};
-use oxiflipper_device::{DeviceCommands, FileCommands, Still};
+use oxiflipper_device::Still;
 use oxiflipper_protocol::gui::{InputKey, InputType};
 use oxiflipper_storage::System;
 
@@ -10,14 +10,18 @@ use crate::{
     cards,
     fake::{Fake, Files},
     run_within,
+    world::{All, World},
 };
 
 /// The other end of the cable.
 pub struct Terminal {
-    shell: Shell<(FileCommands<Files>, DeviceCommands<Fake>)>,
-    commands: (FileCommands<Files>, DeviceCommands<Fake>),
+    shell: Shell<All>,
+    commands: All,
     pub files: Files,
+    pub world: World,
     now: u64,
+    /// When the shell wants to work again.
+    wakes: Option<u64>,
     /// After so many polls the firmware drops what it does.
     polls: Option<usize>,
 }
@@ -26,8 +30,9 @@ impl Terminal {
     pub fn new(files: Files, device: Fake) -> Self {
         let mut shell = Shell::new();
         shell.open(Greeting { drawing: "", firmware: "Oxiflipper" }, Trust::Yes, 0);
-        let commands = (FileCommands::new(files.clone()), DeviceCommands::new(device));
-        Self { shell, commands, files, now: 100, polls: None }
+        let world = World::around(&files, &device);
+        let commands = world.commands(device);
+        Self { shell, commands, files, world, now: 100, wakes: None, polls: None }
     }
 
     /// With the first prompt read.
@@ -50,8 +55,13 @@ impl Terminal {
                 }
                 seen.extend_from_slice(&packet[..count]);
             }
-            if work != Work::Again {
-                return seen;
+            match work {
+                Work::Again => {}
+                Work::Wait(wakes) => {
+                    self.wakes = wakes;
+                    return seen;
+                }
+                _ => return seen,
             }
         }
     }
@@ -68,8 +78,18 @@ impl Terminal {
     }
 
     pub fn wait(&mut self, time: u64) -> Vec<u8> {
-        self.now += time;
-        self.see()
+        let (until, mut seen) = (self.now + time, Vec::new());
+        while self.now < until {
+            self.now = self.wakes.take().unwrap_or(until).clamp(self.now + 1, until);
+            self.world.now.set(self.now);
+            seen.extend(self.see());
+        }
+        seen
+    }
+
+    /// The cable is out.
+    pub fn close(&mut self) {
+        run(self.shell.close(&mut self.commands, self.now));
     }
 
     fn after(&mut self, time: u64) -> String {
@@ -77,7 +97,7 @@ impl Terminal {
     }
 
     /// The answer to a line, without its echo and the prompt after it.
-    fn says(&mut self, line: &str) -> String {
+    pub fn says(&mut self, line: &str) -> String {
         let seen = String::from_utf8(self.send(format!("{line}\r").as_bytes())).expect("text");
         let answer = seen.strip_prefix(&format!("{line}\r\n")).unwrap_or_else(|| panic!("{seen:?}"));
         answer.strip_suffix("\r\n>: ").or(answer.strip_suffix(">: ")).unwrap_or_else(|| panic!("{answer:?}")).into()
@@ -180,7 +200,7 @@ fn it_goes_off_when_the_person_had_time_to_read() {
 
     // The program that asked for it is gone before that.
     terminal.send(b"power off\r");
-    run(terminal.shell.close(&mut terminal.commands, terminal.now));
+    terminal.close();
     assert_eq!(*did.borrow(), ["Off", "Off"]);
 }
 
@@ -225,8 +245,7 @@ fn what_it_follows_ends_with_the_command() {
     terminal.send(b"input dump\r");
     keys.borrow_mut().extend([(InputKey::Ok, InputType::Press), (InputKey::Back, InputType::Repeat)]);
     assert_eq!(terminal.after(20), "key: OK type: Press\r\nkey: Back type: Repeat\r\n");
-    // The cable is out.
-    run(terminal.shell.close(&mut terminal.commands, terminal.now));
+    terminal.close();
     assert_eq!(*did.borrow(), ["follow keys true", "follow keys false"]);
 }
 
@@ -495,7 +514,7 @@ fn a_person_writes_a_text() {
     // It goes on where that ended, also when the cable is pulled out.
     terminal.send(b"storage write /ext/notes.txt\r");
     terminal.send(b"mais");
-    run(terminal.shell.close(&mut terminal.commands, terminal.now));
+    terminal.close();
     assert_eq!(terminal.files.read("notes.txt"), Some((text + "mais").into_bytes()));
 }
 

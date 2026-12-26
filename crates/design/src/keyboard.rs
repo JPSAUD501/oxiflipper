@@ -9,8 +9,9 @@ use crate::{
     frame::Ink,
     keys::{Key, Touch, Turn},
     letters::{Align, LINE, MORE, Name, Weight, more, number_of, started},
-    line::{LONGEST, Line, Text},
+    line::{LONGEST, Line, Number, Text},
 };
+use oxiflipper_stays::Stays;
 
 const ROWS: usize = 4;
 pub(crate) const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz-.";
@@ -20,7 +21,7 @@ const HEX: &str = "0123456789ABCDEF";
 /// As many letters as there is room for, each in one byte.
 const MOST: usize = 4 * LONGEST;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Alphabet {
     /// A name starts with a capital.
     Name,
@@ -35,7 +36,7 @@ pub enum Alphabet {
     Hex,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Page {
     Lower,
     /// Capital for one letter.
@@ -54,7 +55,7 @@ enum Command {
     Page,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Place {
     Letter {
         row: usize,
@@ -73,7 +74,7 @@ pub struct Commands<'a> {
     pub erase: &'a str,
     /// What a held OK on `erase` takes away: "All".
     pub all: &'a str,
-    /// Why there is a number after the name now: "Name in use". See [`Keyboard::offer`].
+    /// Why there is a number after the name now: "Name in use". Or why the text was refused. See [`Keyboard::offer`].
     pub taken: &'a str,
 }
 
@@ -85,23 +86,27 @@ pub enum Typing {
     Left,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub struct Keyboard {
     text: Line,
     longest: usize,
-    /// How many letters it may have, from few to many, when not every number of them will do.
-    lengths: &'static [usize],
+    /// How many letters it may have, a bit for each number of them. None is set when every number will do.
+    lengths: u128,
+    /// Nothing is an answer too.
+    may_be_empty: bool,
     /// Where the next letter goes, counted in letters.
     cursor: usize,
     alphabet: Alphabet,
     page: Page,
     place: Place,
-    /// The accents of the letter that OK was held on, and which one is selected.
-    accents: Option<(&'static str, usize)>,
+    /// The letter that OK was held on, and which of its accents is selected.
+    accents: Option<(char, usize)>,
     /// When the last touch put a letter, which a password shows for a moment.
     new_letter: Option<u32>,
     /// The name that was typed has another thing, and this is one that is free.
     is_offered: bool,
+    /// The text cannot be saved as it is.
+    is_refused: bool,
 }
 
 /// What a held OK gives.
@@ -154,7 +159,8 @@ impl Keyboard {
         Self {
             text: Line::default(),
             longest: longest.min(MOST),
-            lengths: &[],
+            lengths: 0,
+            may_be_empty: false,
             cursor: 0,
             alphabet,
             page: if alphabet.is_of_names() { Page::Capital } else { Page::Lower },
@@ -162,14 +168,21 @@ impl Keyboard {
             accents: None,
             new_letter: None,
             is_offered: false,
+            is_refused: false,
         }
     }
 
     /// For what only has some lengths, such as the 8 or 14 digits of a card. It cannot be saved with another, and says
     /// how many the next one has.
-    pub fn with_lengths(self, lengths: &'static [usize]) -> Self {
+    pub fn with_lengths(self, lengths: &[usize]) -> Self {
         let longest = lengths.last().map_or(self.longest, |last| (*last).min(MOST));
+        let lengths = lengths.iter().filter(|length| **length < 128).fold(0, |all, length| all | 1 << length);
         Self { lengths, longest, ..self }
+    }
+
+    /// For what a person may leave out, such as the phone of a contact: it can be saved with nothing in it.
+    pub fn or_nothing(self) -> Self {
+        Self { may_be_empty: true, ..self }
     }
 
     /// To change a text that is already there. The cursor is at its end. One that is longer than what is typed here
@@ -198,12 +211,18 @@ impl Keyboard {
 
     /// When another thing has the name that was to be saved: this one from [`free_name`](crate::free_name) takes its
     /// place, and the keyboard says why until the next key. OK is still on "Save", so whoever runs it takes no key
-    /// until there was time to see the name. For anything else that keeps a text from being saved, offer the same text
-    /// again, with that reason in [`Commands::taken`].
+    /// until there was time to see the name. For anything else that keeps a text from being saved there is
+    /// [`Keyboard::refuse`].
     pub fn offer(&mut self, name: &str) {
         if let Some(changed) = self.clone().with_text(name) {
             *self = Self { is_offered: true, ..changed };
         }
+    }
+
+    /// This text cannot be saved. It stays as it was typed, and [`Commands::taken`] says why in the place of the letters
+    /// until the next key, so there is room for a sentence.
+    pub const fn refuse(&mut self) {
+        self.is_refused = true;
     }
 
     pub fn text(&self) -> &str {
@@ -225,10 +244,14 @@ impl Keyboard {
         self.text.count() >= self.longest || self.text.room() == 0
     }
 
+    fn may_have(&self, letters: usize) -> bool {
+        self.lengths == 0 || (letters < 128 && self.lengths >> letters & 1 == 1)
+    }
+
     fn can_save(&self) -> bool {
         let has_any =
             if self.alphabet == Alphabet::Exact { !self.text().is_empty() } else { !self.text().trim().is_empty() };
-        has_any && (self.lengths.is_empty() || self.lengths.contains(&self.text.count()))
+        (has_any || self.may_be_empty) && self.may_have(self.text.count())
     }
 
     /// As it is saved: see [`Alphabet::is_tidied`].
@@ -244,18 +267,18 @@ impl Keyboard {
     }
 
     /// What tells a name with letters that are not here from another one.
-    fn number(&self) -> Option<Line> {
+    fn number(&self) -> Option<Number> {
         let is_known = |letter| letter == ' ' || Weight::Regular.has_in_names(letter);
         let is_told = matches!(self.alphabet, Alphabet::Name | Alphabet::Exact | Alphabet::File)
             && !self.text().chars().all(is_known);
-        is_told.then(|| Line::from_format(format_args!("#{:04X}", number_of(self.text()))))
+        is_told.then(|| Number::from_format(format_args!("#{:04X}", number_of(self.text()))))
     }
 
     /// What tells it from another name on Save, or how many letters there are, when that cannot be seen or the end is
     /// near. In the field, where the cursor is.
-    fn count(&self) -> Option<Line> {
+    fn count(&self) -> Option<Number> {
         if self.place == Place::Field && !self.text().is_empty() {
-            return Some(Line::from_format(format_args!("{}/{}", self.cursor, self.text.count())));
+            return Some(Number::from_format(format_args!("{}/{}", self.cursor, self.text.count())));
         }
         let count = self.text.count();
         let is_name = self.alphabet.is_of_names();
@@ -263,14 +286,15 @@ impl Keyboard {
         if let Some(number) = self.number().filter(|_| self.is_on(Command::Save)) {
             return Some(number);
         }
-        let next = self.lengths.iter().find(|length| **length >= count).unwrap_or(&self.longest);
+        let next =
+            (count..self.longest).find(|length| self.lengths != 0 && self.may_have(*length)).unwrap_or(self.longest);
         let shows = if is_name { count + 5 >= self.longest } else { count > 0 };
-        shows.then(|| Line::from_format(format_args!("{count}/{next}")))
+        shows.then(|| Number::from_format(format_args!("{count}/{next}")))
     }
 
     /// Beside the words that say why the name is another one, only what tells it apart has a place. In portrait that is
     /// in the field.
-    fn count_beside(&self, portrait: bool) -> Option<Line> {
+    fn count_beside(&self, portrait: bool) -> Option<Number> {
         if self.is_offered { self.number().filter(|_| !portrait) } else { self.count() }
     }
 
@@ -329,7 +353,7 @@ impl Keyboard {
         let letter = if self.alphabet == Alphabet::Hex { letter.to_ascii_uppercase() } else { letter };
         let count = self.text.count();
         if self.alphabet.takes(letter) && !letter.is_control() {
-            (self.accents, self.is_offered) = (None, false);
+            (self.accents, self.is_offered, self.is_refused) = (None, false, false);
             self.put(letter, now);
         }
         self.text.count() > count
@@ -349,10 +373,10 @@ impl Keyboard {
     pub fn touch(&mut self, touch: Touch, is_ok: bool, turn: Turn, now: u32) -> Typing {
         // Letting go of the key that gave a capital is not another touch.
         if !matches!(touch, Touch::Release(_)) {
-            (self.new_letter, self.is_offered) = (None, false);
+            (self.new_letter, self.is_offered, self.is_refused) = (None, false, false);
         }
-        if let Some((accents, selected)) = self.accents {
-            self.choose_accent(accents, selected, touch, now);
+        if let Some((letter, selected)) = self.accents {
+            self.choose_accent(letter, selected, touch, now);
             return Typing::Going;
         }
         match (touch, self.place) {
@@ -377,7 +401,7 @@ impl Keyboard {
             (Touch::Hold(Key::Ok), Place::Letter { .. }) => {
                 let Some(letter) = self.selected() else { return Typing::Going };
                 match self.accents_of(letter) {
-                    Some(accents) => self.accents = Some((accents, 0)),
+                    Some(_) => self.accents = Some((letter, 0)),
                     // One without accents gives its capital, so a slow press is never lost.
                     None => self.put(capital(letter), now),
                 }
@@ -388,14 +412,15 @@ impl Keyboard {
         Typing::Going
     }
 
-    fn choose_accent(&mut self, accents: &'static str, selected: usize, touch: Touch, now: u32) {
-        let count = accents.chars().count();
+    fn choose_accent(&mut self, of: char, selected: usize, touch: Touch, now: u32) {
+        let accents = accents_of(of).unwrap_or_default();
+        let count = accents.chars().count().max(1);
         match touch {
             Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => {
-                self.accents = Some((accents, (selected + count - 1) % count));
+                self.accents = Some((of, (selected + count - 1) % count));
             }
             Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => {
-                self.accents = Some((accents, (selected + 1) % count));
+                self.accents = Some((of, (selected + 1) % count));
             }
             Touch::Press(Key::Ok) | Touch::Hold(Key::Ok) => {
                 self.accents = None;
@@ -523,11 +548,21 @@ impl Keyboard {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
         // On Save the person sees what is saved.
         if self.is_on(Command::Save) && self.alphabet.is_tidied() {
-            let tidied = self.tidied();
-            if tidied.text() != self.text() {
-                return tidied.draw(canvas, name, words);
-            }
+            return self.draw_tidied(canvas, name, words);
         }
+        self.draw_as_typed(canvas, name, words);
+    }
+
+    /// Apart, because a second text is only on the stack while this one is drawn.
+    #[inline(never)]
+    fn draw_tidied(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
+        let tidied = self.tidied();
+        let shown = if tidied.text() == self.text() { self } else { &tidied };
+        shown.draw_as_typed(canvas, name, words);
+    }
+
+    #[inline(never)]
+    fn draw_as_typed(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
         let mut area = canvas.area();
         let field = area.take_top(12).inset(1, 0);
         canvas.answer();
@@ -547,12 +582,12 @@ impl Keyboard {
             let place = area.take_top(12).inset(1, 0);
             self.hint(&mut canvas.part(place), hint.as_ref());
             let grid = area.take_top(((area.height - 1) / ROWS as i32).min(13) * ROWS as i32);
-            self.middle(&mut canvas.part(grid), is_whole);
+            self.middle(&mut canvas.part(grid), is_whole, words.taken);
             canvas.rule(commands.y - 1);
             commands
         } else {
             let commands = area.take_right(38);
-            self.middle(&mut canvas.part(area), is_whole);
+            self.middle(&mut canvas.part(area), is_whole, words.taken);
             for y in (area.y + 2..area.bottom()).step_by(2) {
                 canvas.dot(commands.x, y, Ink::Dark);
             }
@@ -566,8 +601,12 @@ impl Keyboard {
     }
 
     /// The letters and, on Save, all of a text that the field has no room for: nobody keeps what they could not read. A
-    /// password is never there.
-    fn middle(&self, canvas: &mut Canvas<'_>, is_whole: bool) {
+    /// password is never there. Why it is refused comes before all of that.
+    fn middle(&self, canvas: &mut Canvas<'_>, is_whole: bool, refusal: &str) {
+        if self.is_refused {
+            canvas.write_lines(refusal, canvas.area().inset(2, 1), Align::Left, Weight::Regular);
+            return;
+        }
         if is_whole || !self.is_on(Command::Save) || self.alphabet == Alphabet::Password {
             return self.grid(canvas);
         }
@@ -722,7 +761,8 @@ impl Keyboard {
 
     /// The letters or, while OK was held on one, only its accents.
     fn grid(&self, canvas: &mut Canvas<'_>) {
-        if let Some((accents, selected)) = self.accents {
+        if let Some((letter, selected)) = self.accents {
+            let accents = accents_of(letter).unwrap_or_default();
             let panel = canvas.area().center(accents.chars().count() as i32 * 11 + 6, ROW + 6);
             canvas.outline(panel);
             for (letter, at) in accents.chars().zip(0..) {

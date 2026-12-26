@@ -36,7 +36,8 @@ pub struct Shared {
     pub flash: Flash,
     pub random: Random,
     pub second_core: SecondCore,
-    pub bluetooth: Bluetooth,
+    /// Apart, because it is most of what has to be moved to its place while the device starts.
+    pub bluetooth: &'static Bluetooth,
     pub bus: Bus,
 }
 

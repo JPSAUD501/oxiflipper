@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_files::Decimal;
+use oxiflipper_stays::Stays;
 
 /// A sensor sends degrees Celsius or Fahrenheit, and a person reads either.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Stays)]
 pub struct Temperature {
     /// Millionths of a degree Celsius, as files have it. A tenth of a degree Fahrenheit survives that.
     celsius: i32,
 }
 
 /// What a tire has more than the air around it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Stays)]
 pub struct Pressure {
     pascals: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Wind {
     /// In millimeters per second.
     pub speed: u32,
@@ -23,7 +24,7 @@ pub struct Wind {
     pub direction: Option<u16>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Battery {
     Fine,
     Low,
@@ -56,6 +57,14 @@ impl Temperature {
     /// In degrees Celsius.
     pub const fn decimal(self) -> Decimal {
         Decimal(self.celsius as i64)
+    }
+
+    pub(crate) const fn to_bits(self) -> u32 {
+        self.celsius as u32
+    }
+
+    pub(crate) const fn from_bits(bits: u32) -> Self {
+        Self { celsius: bits as i32 }
     }
 
     /// None for what is colder than anything can be, which is how a file says that there is none.

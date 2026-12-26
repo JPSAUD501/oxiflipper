@@ -45,6 +45,15 @@ pub const PIECES: &[Extreme] = &[
         let title = say(language, "Hours from London", "Horas de Londres");
         dialing(canvas, title, &dial, "h", "", say(language, "Save", "Salvar"));
     }),
+    ("dial-of-a-day", START, |canvas, language| {
+        let dial = Dial::new("25/12/2026");
+        dialing(canvas, say(language, "Valid until", "Válido até"), &dial, "", "", say(language, "Save", "Salvar"));
+    }),
+    ("dial-of-no-day", START, |canvas, language| {
+        let note = say(language, "No such day", "Esse dia não existe");
+        let title = say(language, "Valid until", "Válido até");
+        View::new(title, Content::Dial(Dialing { dial: &Dial::new("31/02/2026"), unit: "", note })).draw(canvas);
+    }),
     ("dial-of-a-speed", START, |canvas, language| {
         let note = say(language, "From 100 to 4000000", "De 100 a 4000000");
         let title = say(language, "Other speed", "Outra velocidade");
@@ -74,6 +83,37 @@ pub const PIECES: &[Extreme] = &[
     ("typing-letters-and-digits", START, |canvas, language| {
         let keyboard = Keyboard::new(Alphabet::Plain, 8).with_text("Flip");
         keyboard.iter().for_each(|keyboard| typing(canvas, language, keyboard, say(language, "Name", "Nome")));
+    }),
+    ("typing-what-may-be-left-out", START, |canvas, language| {
+        let keyboard = Keyboard::new(Alphabet::Name, LONGEST).or_nothing();
+        typing(canvas, language, &keyboard, say(language, "Phone", "Telefone"));
+    }),
+    ("typing-what-is-refused", START, |canvas, language| {
+        let keyboard = Keyboard::new(Alphabet::Password, LONGEST).with_text("JBSWY3DP1");
+        let turn = canvas.turn();
+        let to_save: &[Key] = if turn == Turn::Portrait { &[Key::Up, Key::Up] } else { &[Key::Up, Key::Up, Key::Left] };
+        keyboard.into_iter().for_each(|mut keyboard| {
+            press(&mut keyboard, to_save, turn);
+            keyboard.refuse();
+            let words = Commands {
+                taken: say(language, "Only A to Z and 2 to 7", "Só de A a Z e de 2 a 7"),
+                ..words(language)
+            };
+            let content = Content::Keyboard { keyboard: &keyboard, words };
+            View::new(say(language, "Key", "Chave"), content).draw(canvas);
+        });
+    }),
+    ("row-that-is-locked", START, |canvas, language| {
+        let open = Action::press(say(language, "Choose", "Escolher"));
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            show(match at {
+                0 => Row::fact(Name("NTAG213"), say(language, "Too small for it", "Pequeno demais")).icon(Icon::Lock),
+                1 => Row::new(Name("NTAG215"), open).icon(Icon::Card),
+                _ => Row::new(Name("NTAG216"), open).icon(Icon::Card),
+            });
+        };
+        let list = List { count: 3, selected: 0, row: &row, empty: None };
+        View::new(say(language, "Kind of card", "Tipo de cartão"), Content::List(list)).draw(canvas);
     }),
     ("code-to-type", START, |canvas, language| {
         let message = Message {
@@ -482,7 +522,7 @@ fn marks(canvas: &mut Canvas<'_>) {
     }
 }
 
-fn dialing(canvas: &mut Canvas<'_>, title: &str, dial: &Dial<'_>, unit: &str, note: &str, save: &str) {
+fn dialing(canvas: &mut Canvas<'_>, title: &str, dial: &Dial, unit: &str, note: &str, save: &str) {
     let action = Some(Action::press(save));
     View { action, ..View::new(title, Content::Dial(Dialing { dial, unit, note })) }.draw(canvas);
 }
@@ -493,15 +533,18 @@ fn press(keyboard: &mut Keyboard, keys: &[Key], turn: Turn) {
     }
 }
 
-fn typing(canvas: &mut Canvas<'_>, language: Language, keyboard: &Keyboard, title: &str) {
-    let words = Commands {
+fn words(language: Language) -> Commands<'static> {
+    Commands {
         save: say(language, "Save", "Salvar"),
         space: say(language, "Space", "Espaço"),
         erase: say(language, "Delete", "Apagar"),
         all: say(language, "All", "Tudo"),
         taken: say(language, "Name in use", "Nome em uso"),
-    };
-    View::new(title, Content::Keyboard { keyboard, words }).draw(canvas);
+    }
+}
+
+fn typing(canvas: &mut Canvas<'_>, language: Language, keyboard: &Keyboard, title: &str) {
+    View::new(title, Content::Keyboard { keyboard, words: words(language) }).draw(canvas);
 }
 
 fn ask(canvas: &mut Canvas<'_>, language: Language, thing: &str, words: &str, by: &str, selected: usize) {

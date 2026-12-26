@@ -8,7 +8,7 @@ use core::str::Chars;
 
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Both, Language, settings::Order};
+use oxiflipper_ui::{Both, Kinds, Language, settings::Order};
 
 /// The end of a name that says what kind of file it is, with its dot. ".draft" is a hidden file and no ending.
 pub fn ending(name: &str) -> &str {
@@ -114,6 +114,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         (".ir", kind(Both("Infrared remote", "Controle remoto"), Icon::Remote)),
         (".wav", of_mod(Both("Sound", "Som"), Icon::Sound, "WAV Player")),
         (".fuf", kind(Both("Firmware", "Firmware"), Icon::Update)),
+        (".oxi", kind(Both("Mod", "Mod"), Icon::Mod)),
         (".fap", kind(Both("Mod of others", "Mod de outros"), Icon::Mod)),
         (".img", kind(Both("Disk image", "Imagem de disco"), Icon::Disk)),
         (".js", kind(Both("Script", "Script"), Icon::Program)),
@@ -145,11 +146,11 @@ pub fn kind_of(path: &str) -> Option<Kind> {
 }
 
 /// The ends of the names of all files of the same thing: see [`Thing`](oxiflipper_ui::Thing).
-pub fn parts_of(path: &str) -> &'static [&'static str] {
+pub fn parts_of(path: &str) -> Kinds {
     const CARD: &[&str] = &[".nfc", ".shd"];
     const RECORDING: &[&str] = &[".ask.raw", ".psk.raw"];
     const LOGIN: &[&str] = &["key.u2f", "cnt.u2f"];
-    if ends_with(path, ".nfc") {
+    Kinds::of(if ends_with(path, ".nfc") {
         CARD
     } else if RECORDING.iter().any(|end| ends_with(path, end)) {
         RECORDING
@@ -157,7 +158,7 @@ pub fn parts_of(path: &str) -> &'static [&'static str] {
         LOGIN
     } else {
         &[]
-    }
+    })
 }
 
 /// Whether it is the key that sites know this device by, or its counter.

@@ -109,7 +109,11 @@ impl Picture<'_> {
     /// `room` is how wide its place is.
     fn draw(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, room: i32) {
         match self {
-            Self::Icon(Icon::Check) => draw_check(canvas, x, y),
+            Self::Icon(Icon::Check) => {
+                // It does not shine on the words beside it.
+                let place = Area { x: x - (room - self.size().0) / 2, width: room, ..canvas.area() };
+                draw_check(&mut canvas.part(place), x - place.x, y);
+            }
             Self::Icon(Icon::Warning) => {
                 // It shakes its head.
                 let aside = [2, -2, 1].get((canvas.moment().age / STEP) as usize).copied().unwrap_or(0);
@@ -157,6 +161,7 @@ fn draw_check(canvas: &mut Canvas<'_>, x: i32, y: i32) {
 }
 
 impl Message<'_> {
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         // "For 1 h" is not "for 8 h".
         [self.heading, self.body].into_iter().for_each(|words| canvas.aim_with_words(words));
@@ -300,6 +305,7 @@ impl Progress {
 }
 
 impl Journey<'_> {
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         [self.heading, self.body].into_iter().for_each(|words| canvas.aim_with_words(words));
         let portrait = canvas.is_portrait();
@@ -350,6 +356,7 @@ pub struct Found<'a> {
 }
 
 impl Question<'_> {
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Self { icon, thing, words, by, answers, selected } = *self;
         let about = About { icon, thing, words, by };
@@ -360,6 +367,7 @@ impl Question<'_> {
 }
 
 impl Found<'_> {
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Self { icon, thing, actions, selected } = *self;
         let about = About { icon, thing, words: "", by: "" };

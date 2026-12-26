@@ -65,6 +65,8 @@ struct Now {
     here: Option<u32>,
     errand: Errand,
     trouble: Option<Trouble>,
+    /// How many times something was another way, from 1 on.
+    changes: u32,
 }
 
 /// Which of those that paired.
@@ -114,6 +116,7 @@ impl Roles {
             here: None,
             errand: Errand::Nothing,
             trouble: None,
+            changes: 1,
         };
         Self {
             bluetooth,
@@ -198,6 +201,12 @@ impl Roles {
         self.look(|now| now.roster.iter().nth(at).map(|known| (*known, now.here == Some(known.number))))
     }
 
+    /// How many times something here was another way, from 1 on. Whoever asks is woken at the next one.
+    pub fn changes(&self, cx: &Context<'_>) -> u32 {
+        self.wait(cx);
+        self.look(|now| now.changes)
+    }
+
     /// What a person has to know of, once.
     pub fn take_trouble(&self) -> Option<Trouble> {
         self.look(|now| now.trouble.take())
@@ -261,6 +270,7 @@ impl Roles {
 
     /// Something is another way for those who wait.
     fn wake(&self) {
+        self.look(|now| now.changes = now.changes.checked_add(1).unwrap_or(1));
         self.waiting.lock(|waiting| waiting.borrow_mut().wake());
     }
 }

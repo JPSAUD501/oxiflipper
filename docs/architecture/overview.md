@@ -21,6 +21,7 @@ flowchart LR
     card["crates/card<br>who keeps the card of the device"]
     app["crates/app<br>runs the jobs"]
     ports["crates/ports<br>what a job may ask of the device"]
+    whole["crates/whole<br>how the device ends"]
     pretend["crates/pretend<br>a device in memory, for tests"]
     apps["apps/*<br>one crate per external app"]
     kit["crates/kit<br>what an app is written with"]
@@ -54,6 +55,8 @@ flowchart LR
   protocols --> files
   fw --> card
   fw --> ports
+  fw --> whole
+  whole --> ports
   card --> storage
   app --> ports
   pretend --> ports
@@ -85,7 +88,7 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **One shell around every screen.** [`Shell`](../../crates/ui/src/shell.rs) has the keys, the time, the quick panel, the lock and the signals. A screen says what it is like: whether it is at work or asks something, and when it goes on by itself. What a radio, a cable or a mod brings comes in by one door, `Shell::happened`. The shell does the rest: Back stops the work before it leaves, a held one does so before the panel opens, no key lands on a screen it was not meant for, nothing starts behind the lock, and the light ends with what it says. A screen only says what is to be done, as a value, and `Shell::order` gives it to whoever has the hardware. What sends, writes or erases comes with a `Permit`, and nothing can do it without one. An action that says so, `Action::sends` or one that `commits`, has to start it, done by the person on the picture that shows it, and not a screen, an event or the answer to something else. What sends is over as soon as anything covers the screen that sends, something else takes its place there, or the key is up when it was to be held. A key of a remote is one command, and is given once: only for a key that the picture shows, and never for an event. Whoever has the hardware asks after every key and tick, because the next key takes it back. So who writes a screen does not have to remember any of it, and cannot forget. The gallery runs in the same shell.
 
-**An area is one definition.** What a person uses the device for, such as remotes or badges, is a crate that knows no other one, and [`Area`](../../crates/ui/src/area.rs) is all that the rest of the device knows of it. The keys, a paired agent, a shortcut and a script all go through it, to the same screen and the same work. With a list for each of them, one would always be missing. The registry makes an enum of all areas, with no heap, so an open one takes the room of the largest: at most 4 KB, for each of the three that can be open at once. One that needs something of another, such as a file that the person picks, says what it wants and hears what came of it, and neither learns which one it was. [Areas](areas.md) says how to add one.
+**An area is one definition.** What a person uses the device for, such as remotes or badges, is a crate that knows no other one, and [`Area`](../../crates/ui/src/area.rs) is all that the rest of the device knows of it. The keys, a paired agent, a shortcut and a script all go through it, to the same screen and the same work. With a list for each of them, one would always be missing. The registry makes an enum of all areas, with no heap, and each open one is in memory of its own size, which the platform gives. Its code is apart from that, and can go and come back. Three can be open at once. One that needs something of another, such as a file that the person picks, says what it wants and hears what came of it, and neither learns which one it was. [Areas](areas.md) says how to add one.
 
 **A screen says what, and `design` decides where.** A screen gives a `View`: a title, a content and what OK does. One place lays it out for each way to hold the device, so no screen handles portrait by itself. A mod will give the same `View` from its own side of the sandbox, as data, and will look and turn like the rest without being trusted with the display.
 
@@ -94,6 +97,13 @@ This is what makes the project testable. A protocol is checked against captures 
 **Not all of our own code lives in flash.** Upstream fills the 860 KB that the radio stack leaves, and already keeps more than half a megabyte of its own code on the SD card (**Read** in its release `mntm-012`). We expect to have to do the same (**Assumed**, from what the areas take one by one). So an area that is not needed to start the device, to use it without a card or to recover it can be built as a module that is loaded from the card. A module is ours, comes from the same build as the firmware, and is refused when it does not. A table that can live on the card is not compiled in without need. [Modules](modules.md) has how they are loaded, which is proven in the emulator and not on a device, and the narrow door that this asks of each area.
 
 **What is too large does not get in.** `cargo budget` reads the firmware and the parts from the card as they are linked. The firmware may take 802,816 bytes of flash, which is all that is before the pages where a theme and the settings are kept. Its stack has to fit in the memory that nothing static takes. A part may take what the arena has left beside all that is open with it, which is less for some: [`parts.rs`](../../tools/budget/src/parts.rs) says which and why. A part that is too large fails in CI. The firmware only gets a warning until the first one with all areas in it is linked. The stack is worked out from the instructions, as the deepest way through the calls whether it is ever taken or not, and without what is called through a pointer, so it is no proof.
+
+**The stack is shared, so its deepest way is everybody's.** All tasks run in one interrupt, one at a time, on what `main` has there. So the stack takes the deepest task and not the sum of them, and on top of it each interrupt that can come in between, and a panic. The start is over before the first task runs, and counts apart. `cargo budget --stack` lists the deepest ways, function by function, also for an example. What holds them down:
+
+- A large value is made where it stays, in a `static`, the arena or the future of a task, by a closure or a `const fn`. Given by value it is on the stack once in each function that it goes through.
+- The compiler merges a function into the only one that calls it, and the caller then has the room of all of them for as long as it runs. Two things that never happen at the same time, such as the pieces of a view or the first and the last step of a job, stay apart with `#[inline(never)]`.
+- A picture is 1 KB, and there is one, lent to who draws. A number or a word is a `Text` of its size, and not a `Line`, which has room for the longest one.
+- Whoever waits holds a buffer all that time, in memory that is taken from the stack for good. So one that is only needed now and then is a `Block` of the arena, lent by who asks.
 
 **A job asks through ports, and gives everything back however it ends.** What takes time, such as learning a signal, is an `async` function that knows no driver. One place starts it, stops it and numbers it, for a person and for a program alike ([Jobs](jobs.md)).
 

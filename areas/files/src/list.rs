@@ -4,6 +4,7 @@
 //! there.
 
 use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ui::Stays;
 
 use crate::{
     rows::{Row, Rows},
@@ -11,7 +12,7 @@ use crate::{
 };
 
 /// What the things in it are for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Kind {
     Browse,
     /// For another area.
@@ -23,7 +24,7 @@ pub enum Kind {
     Results,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Act {
     Copy,
     Move,
@@ -31,7 +32,7 @@ pub enum Act {
 }
 
 /// Which part of it is to be read.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Seek {
     /// A search begins.
     Start,
@@ -42,6 +43,7 @@ pub enum Seek {
     Mark,
 }
 
+#[derive(Stays)]
 pub struct List {
     pub kind: Kind,
     pub rows: Rows,

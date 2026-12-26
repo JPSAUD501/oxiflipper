@@ -3,8 +3,10 @@
 //! An SFP module for a network: who made it, what it can do, and how warm and how bright it is right now. The places of
 //! the fields are those of SFF-8472.
 
+use core::fmt::Write as _;
+
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Line, Name, Picture, Scroll, Signal, Text, Touch, View};
-use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     options::{Options, same},
@@ -44,7 +46,7 @@ const NO_CONNECTOR: Both = Both("No separable connector", "Sem conector");
 const FACTS: usize = 24;
 
 /// What a module says about itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Module {
     /// The first 96 bytes at 0x50.
     id: [u8; Self::ID],
@@ -52,7 +54,7 @@ pub struct Module {
 }
 
 /// What it measures, as it is measured by the module itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Live {
     /// In 256ths of a degree Celsius.
     temperature: i16,
@@ -290,6 +292,7 @@ fn decibels(light: u16) -> Text<32> {
     format(format_args!("{sign}{}.{} dBm", tenths / 10, tenths % 10))
 }
 
+#[derive(Stays)]
 pub(crate) struct Sfp {
     pub module: Option<Module>,
     /// It is not there any more.
@@ -297,12 +300,26 @@ pub(crate) struct Sfp {
     is_nonsense: bool,
     is_on: bool,
     scroll: Scroll,
+    /// All that the module says about itself, a fact on each line, for a program.
+    pub facts: Text<512>,
 }
 
 impl Sfp {
     pub fn new() -> Self {
         let (module, scroll) = (None, Scroll::default());
-        Self { module, is_out: false, is_nonsense: false, is_on: true, scroll }
+        Self { module, is_out: false, is_nonsense: false, is_on: true, scroll, facts: Text::default() }
+    }
+
+    pub fn say_facts(&mut self) {
+        self.facts = Text::default();
+        let (Some(module), facts) = (&self.module, &mut self.facts) else { return };
+        module.facts(&|Both(words, _)| words, &mut |name, value| {
+            // A line that is cut would say something else.
+            if facts.as_str().len() + name.len() + value.len() + 3 <= 512 {
+                let space = if facts.as_str().is_empty() { "" } else { "\n" };
+                let _ = write!(facts, "{space}{name}: {value}");
+            }
+        });
     }
 
     fn show_module(&self, module: &Module, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

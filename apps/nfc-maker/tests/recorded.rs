@@ -3,9 +3,13 @@
 //! What is on a tag against what Momentum's app puts there.
 
 use oxiflipper_golden::{Case, open};
-use oxiflipper_kit::Language;
+use oxiflipper_kit::{Card, Language};
 use oxiflipper_ndef::{Area, Meaning, wrapped};
-use oxiflipper_nfc_maker::message::{Encryption, ROOM, Security, What};
+use oxiflipper_nfc_maker::{
+    message::{Encryption, ROOM, Security, What},
+    tag::{Numbers, Tag},
+};
+use oxiflipper_stage::Slot;
 
 fn ours(case: &Case) -> Vec<u8> {
     let given: Vec<String> = case.all("with").map(|text| text.trim_matches('"').to_owned()).collect();
@@ -68,5 +72,41 @@ fn a_tag_says_what_momentum_makes_it_say() {
             }
             _ => assert_eq!(wrapped(&ours).collect::<Vec<u8>>(), tag, "{}", case.name()),
         }
+    }
+}
+
+/// The lines that are the same in both files when the tag is.
+fn lines(file: &str) -> Vec<&str> {
+    // How fast ours talks is on purpose what our emulated card does, and it says how large the file of the message is.
+    let is_ours = |line: &&str| !["T0:", "TA(1):", "TB(1):", "Oxiflipper"].iter().any(|start| line.starts_with(start));
+    file.lines().filter(is_ours).collect()
+}
+
+#[test]
+fn a_tag_is_the_file_that_momentum_saves() {
+    let (golden, messages) = (open("apps/nfc_maker_tags"), open("apps/nfc_maker"));
+    for case in golden.cases() {
+        let tag = Tag::ALL.into_iter().find(|tag| tag.name() == case.get("tag")).expect("we have it");
+        let said = messages.cases().iter().find(|said| said.name() == case.get("message")).expect("it is there");
+        let said = said.hex("tag");
+        let mut memory = [0; ROOM];
+        let length = message(&said).len();
+        memory[..length].copy_from_slice(message(&said));
+
+        let theirs = String::from_utf8(case.quoted("file")).expect("a file is text");
+        // Theirs says that the counter of a SLIX2 has room for a message too.
+        let theirs = match tag {
+            Tag::Slix2 => theirs.replace("Data Content: E1 40 28", "Data Content: E1 40 27"),
+            _ => theirs,
+        };
+        let number = theirs.lines().find_map(|line| line.strip_prefix("UID: ")).expect("it has a number");
+        let number: Vec<u8> = number.split(' ').map(|byte| u8::from_str_radix(byte, 16).expect("it is hex")).collect();
+        let mut numbers = Numbers::default();
+        assert!(numbers.set(Some(tag), &number), "{}", case.name());
+
+        let mut slot = Slot::new(Card::In(&[]));
+        tag.save(&mut slot, "/ext/nfc/Tag.nfc", numbers, &mut memory, length).expect("the card has room");
+        let ours = slot.text("/ext/nfc/Tag.nfc").expect("it is there");
+        assert_eq!(lines(ours), lines(&theirs), "{}", case.name());
     }
 }

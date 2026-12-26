@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Cap, Content, Does as Typed, Modifier, Name, Touch, Turn, Typewriter, TypewriterWords, View};
 use oxiflipper_hid::{Key, Modifiers};
-use oxiflipper_ui::{Both, Change, Choice, Shown, Sight};
+use oxiflipper_ui::{Both, Change, Choice, Shown, Sight, Stays};
 
 use crate::{
     Remote,
@@ -12,7 +12,7 @@ use crate::{
     work::{Does, Held, Keeps, Press},
 };
 
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub struct Typing {
     remote: Remote,
     typewriter: Typewriter,
