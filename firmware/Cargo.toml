@@ -61,6 +61,7 @@ oxiflipper-usb.workspace = true
 heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-calls.workspace = true
+oxiflipper-console.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }

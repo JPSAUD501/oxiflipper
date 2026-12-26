@@ -147,6 +147,13 @@ impl<C: Commands> Shell<C> {
         }
     }
 
+    /// Whether there is a command with this name, wherever it can be typed.
+    pub fn knows(name: &str) -> bool {
+        let mut knows = false;
+        Self::ALL.each(&mut |command| knows |= command.name == name);
+        knows
+    }
+
     /// Someone opened the port. `now` is in milliseconds, and only goes up. `trust` is what the person said since the
     /// cable is in, or [`Trust::Yes`] when they chose never to be asked.
     pub fn open(&mut self, greeting: Greeting, trust: Trust, now: u64) {
@@ -382,8 +389,14 @@ impl<C: Commands> Shell<C> {
         let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
         let mut arguments = Arguments::new(trim(rest));
         let Some(command) = self.console.find(Self::ALL, name) else {
-            self.console.say_unknown(Self::ALL);
-            return self.done();
+            let other = if self.console.within.is_none() { commands.other(name, trim(rest)) } else { None };
+            return match other {
+                Some(run) => self.begin(run, now),
+                None => {
+                    self.console.say_unknown(Self::ALL);
+                    self.done();
+                }
+            };
         };
         if command.is_alone && self.has_app {
             return self.done_with("this command cannot be run while an application is open");
@@ -426,6 +439,11 @@ impl<C: Commands> Shell<C> {
                 }
             },
         };
+        self.begin(run, now);
+    }
+
+    /// Runs it, or asks the person first.
+    fn begin(&mut self, run: C::Run, now: u64) {
         let effect = C::effect(&run);
         if effect == Effect::Open {
             return self.run(run);

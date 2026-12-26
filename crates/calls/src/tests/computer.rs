@@ -67,12 +67,13 @@ fn each_call(each: &mut dyn FnMut(Computer<'_>)) {
         UsbInterface { endpoints: &endpoints[1..], ..own },
     ];
     let hello = Atr::new(Protocols::Both, b"oxi").expect("it is short");
+    let disk = DiskIdentity { usb: UsbIdentity::default(), revision: Name::new("1.0"), ..DiskIdentity::default() };
     let roles = [
         UsbRole::Controls(None),
         UsbRole::Controls(Some(identity)),
         UsbRole::Serial,
         UsbRole::TwoSerials,
-        UsbRole::Disk { file: "/ext/disco.img", is_read_only: true, identity: &DiskIdentity::default() },
+        UsbRole::Disk { file: "/ext/disco.img", is_read_only: true, identity: &disk },
         UsbRole::Class(&UsbClass::new(identity, &interfaces)),
         UsbRole::SmartCard(&SmartCard { reader: Some(identity), hello }),
     ];

@@ -1685,6 +1685,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-app-cable"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "oxiflipper-badusb",
+ "oxiflipper-ccid",
+ "oxiflipper-console",
+ "oxiflipper-design",
+ "oxiflipper-hid",
+ "oxiflipper-kit",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
+ "oxiflipper-usb",
+]
+
+[[package]]
 name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
@@ -2425,12 +2446,14 @@ dependencies = [
  "embassy-time-queue-utils",
  "embedded-hal 1.0.0",
  "heapless",
+ "oxiflipper-app-cable",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-calls",
  "oxiflipper-card",
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
+ "oxiflipper-console",
  "oxiflipper-counter",
  "oxiflipper-desfire",
  "oxiflipper-design",

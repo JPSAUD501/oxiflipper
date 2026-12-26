@@ -179,6 +179,35 @@ def pulled(flipper: Flipper) -> None:
     assert (heard := flipper.heard()) .endswith("-+"), heard
 
 
+def terminal(flipper: Flipper) -> None:
+    """The app has a command beside those of the firmware, for as long as it is open."""
+
+    def types(computer: Computer, line: bytes, until: bytes) -> bytes:
+        computer.write(1, line)
+        seen = b""
+        while not seen.endswith(until):
+            seen += computer.read(2)
+        return seen
+
+    prompt = b"\r\n>: "
+    with flipper.computer() as computer:
+        open_port(computer)
+        computer.write(1, b"t")
+        seen = b""
+        while not seen.endswith(prompt):
+            seen += computer.read(2)
+        assert (seen := types(computer, b"turn hello\r", prompt)) == b"turn hello\r\nolleh" + prompt, seen
+        types(computer, b"turn wait\r", b"...")
+        assert (seen := types(computer, b"\3", prompt)) == prompt, seen
+        types(computer, b"turn keys\r", b"\r\n")
+        types(computer, b"a", b"Letter('a') ")
+        types(computer, b"\x1b[A", b"Up ")
+        assert (seen := types(computer, b"\r", prompt)) == b"!" + prompt, seen
+        types(computer, b"turn close\r", prompt)
+        assert b"could not find command" in types(computer, b"turn hello\r", prompt)
+    assert (heard := flipper.heard()) == "Interrupted", heard
+
+
 STEPS: dict[str, Callable[[Flipper], None]] = {
     "a keyboard": keyboard,
     "a port beside the console": beside_the_console,
@@ -188,6 +217,7 @@ STEPS: dict[str, Callable[[Flipper], None]] = {
     "a disk": disk,
     "what it may not have": refused,
     "a cable that is pulled": pulled,
+    "a command in the terminal": terminal,
 }
 
 

@@ -67,7 +67,7 @@ const SEEN_FOR: u64 = 2_000;
 /// of the record, which waits for its own.
 const ROOM_TO_ANSWER: usize = 400;
 
-const WAYS: usize = 4;
+const WAYS: usize = 5;
 const KEYS: [InputKey; 6] =
     [InputKey::Up, InputKey::Down, InputKey::Right, InputKey::Left, InputKey::Ok, InputKey::Back];
 
@@ -333,12 +333,18 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
 
     /// Someone connected. None when there is no room for one more, or when the device is locked and the person did not
     /// allow it then.
+    ///
+    /// What comes by [`ActorWay::App`] goes through the hands of an app, so nothing that the person said before counts
+    /// there, also not that a program is paired. They are asked each time.
     pub fn open(&mut self, way: ActorWay, manners: Manners) -> Option<SessionId> {
         self.release();
         if self.state.is_locked && !manners.works_locked {
             return None;
         }
         let index = self.state.sessions.iter().position(Session::is_free)?;
+        if way == ActorWay::App {
+            self.ask_again(way);
+        }
         self.state.serial += 1;
         let opened = self.state.serial;
         self.inboxes[index].clear();
@@ -1265,7 +1271,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 let Some(program) = name(hello.program) else {
                     return self.refuse(index, command_id, ProblemCode::Invalid);
                 };
-                let paired = self.pairings.find(hello.token);
+                let is_direct = self.sessions[index].way != ActorWay::App;
+                let paired = self.pairings.find(hello.token).filter(|_| is_direct);
                 let is_paired = paired.is_some();
                 let result = HelloResult { version: VERSION, is_paired, is_locked: self.is_locked, boot: self.boot };
                 self.sessions[index].reply(command_id, Reply::Hello(result))?;

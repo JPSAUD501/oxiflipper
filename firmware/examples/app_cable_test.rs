@@ -13,7 +13,7 @@
 use core::{
     cell::{Cell, RefCell},
     fmt::Write as _,
-    future::poll_fn,
+    future::{pending, poll_fn},
     pin::pin,
 };
 
@@ -23,14 +23,16 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
-use embassy_time::Timer;
+use embassy_time::{Duration, Instant, Timer};
 use heapless::String;
-use oxiflipper_app_cable::Allowed;
+use oxiflipper_app_cable::{Allowed, AppCommands, NEWS, TerminalDesk};
+use oxiflipper_console::{Greeting, Shell, Trust, Work};
 use oxiflipper_hid::{DiskIdentity, Key, Keyboard, Name, Report, UsbIdentity};
 use oxiflipper_kit::{
-    Endpoint, EndpointKind, Leaves, News, Part, Request, Right, Rights, SmartCard, Usb as _, UsbClass, UsbInterface,
-    UsbRole, Way,
+    Endpoint, EndpointKind, Leaves, News, Part, Request, Right, Rights, SmartCard, Terminal as _, Usb as _, UsbClass,
+    UsbInterface, UsbRole, Way,
     ccid::{Atr, Status},
+    terminal::Key as Pressed,
 };
 use oxiflipper_parts::charger::{self, ADDRESS, STATE};
 use oxiflipper_ports::{Files, Folder, Path};
@@ -123,7 +125,7 @@ use board::Board;
 use placed::Placed;
 use platform::cable::{Guest, Role, Stage, Users};
 use ports::{
-    app_cable::{AppCableRole, CommandLine},
+    app_cable::{self, AppCableRole, CommandLine, Desks},
     card_reader::CardRole,
     clock::Ticking,
     disk::DiskRole,
@@ -150,11 +152,14 @@ const PARTS: [UsbInterface<'static>; 1] = [UsbInterface {
     )
 }];
 
+type Commands = AppCommands<app_cable::Shared<TerminalDesk>>;
+
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
 /// What all of it shares.
 struct Bench {
     users: Users,
+    desks: Desks,
     wish: Signal<NoopRawMutex, u8>,
     /// What the last app heard, and what it was refused.
     log: RefCell<String<200>>,
@@ -206,6 +211,7 @@ async fn begin(parts: Parts) {
     let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let bench: &Bench = defmt::unwrap!(singleton!(: Bench = Bench {
         users: Users::new(),
+        desks: Desks::new(arena),
         wish: Signal::new(),
         log: RefCell::new(String::new()),
         all: arena.free(),
@@ -264,7 +270,7 @@ impl CommandLine for Console {
     }
 }
 
-async fn answer(bench: &Bench, port: &mut Serial<'_>) -> Result<(), Gone> {
+async fn answer(bench: &'static Bench, port: &mut Serial<'_>) -> Result<(), Gone> {
     let mut packet = [0; 64];
     loop {
         let length = port.reader.read(&mut packet).await?;
@@ -274,11 +280,86 @@ async fn answer(bench: &Bench, port: &mut Serial<'_>) -> Result<(), Gone> {
                 let _: core::fmt::Result = write!(answer, "{} {}", bench.took.get(), *bench.log.borrow());
                 port.writer.write(answer.as_bytes()).await?;
             }
+            [b't'] => {
+                port.writer.write(b"yes").await?;
+                bench.wish.signal(b't');
+                return types(bench, port).await;
+            }
             [wish] => {
                 port.writer.write(b"yes").await?;
                 bench.wish.signal(wish);
             }
             _ => port.writer.write(&packet[..length]).await?,
+        }
+    }
+}
+
+/// The command line of the firmware, which has no command but that of the app.
+async fn types(bench: &'static Bench, port: &mut Serial<'_>) -> Result<(), Gone> {
+    let mut commands = Commands::new(&bench.desks.terminal);
+    let mut shell = Shell::new();
+    let now = || Instant::now().as_millis();
+    shell.open(Greeting::default(), Trust::Yes, now());
+    let mut packet = [0; 64];
+    let mut came = 0..0;
+    loop {
+        came.start += shell.feed(&packet[came.clone()]);
+        let work = shell.work(&mut commands, now()).await;
+        let mut said = [0; 64];
+        let length = shell.take(&mut said);
+        if length > 0 {
+            port.writer.write(&said[..length]).await?;
+        } else if let Work::Wait(until) = work {
+            let time = async {
+                match until {
+                    Some(at) => Timer::at(Instant::from_millis(at) + Duration::from_ticks(1)).await,
+                    None => pending().await,
+                }
+            };
+            if !came.is_empty() {
+                time.await;
+            } else if let Either::First(length) = select(port.reader.read(&mut packet), time).await {
+                came = 0..length?;
+            }
+        }
+    }
+}
+
+/// An app with a command of its own, until that is `close`.
+async fn answers(bench: &'static Bench, arena: &Arena) {
+    let rights = Rights::NONE.with(Right::Terminal);
+    let mut terminal = bench.desks.terminal(Shell::<Commands>::knows, Allowed::new(rights, rights));
+    defmt::unwrap!(terminal.open("turn").ok());
+    bench.took.set(bench.all - arena.free());
+    let mut into = [0; NEWS];
+    let mut line = String::<100>::new();
+    loop {
+        let is_whole = poll_fn(|cx| {
+            terminal.poll_news(cx, &mut into).map(|news| {
+                line.clear();
+                match news {
+                    News::Command("keys") => return None,
+                    News::Command("close") => return Some(true),
+                    News::Command("wait") => _ = line.push_str("..."),
+                    News::Command(text) => text.chars().rev().for_each(|letter| _ = line.push(letter)),
+                    News::Key(key) if key.key == Pressed::Enter => _ = line.push('!'),
+                    News::Key(key) => _ = write!(line, "{:?} ", key.key),
+                    News::Interrupted => _ = bench.log.borrow_mut().push_str("Interrupted"),
+                    _ => {}
+                }
+                Some(false)
+            })
+        })
+        .await;
+        match is_whole {
+            None => _ = terminal.take_keys(),
+            Some(true) => return,
+            Some(false) => {
+                _ = terminal.print(&line);
+                if !line.is_empty() && !line.ends_with(['.', ' ']) {
+                    _ = terminal.done();
+                }
+            }
         }
     }
 }
@@ -292,6 +373,10 @@ async fn apps(bench: &'static Bench, role: &'static AppCableRole<Console>, mut d
     loop {
         let wish = bench.wish.wait().await;
         bench.log.borrow_mut().clear();
+        if wish == b't' {
+            answers(bench, arena).await;
+            continue;
+        }
         let rights = Rights::NONE.with(Right::Keyboard).with(Right::Accessory);
         let home = defmt::unwrap!(Home::new(Files::new(desk.card()), MINE, rights, None));
         let mut app = role.open("Cable test", home, Allowed::new(rights, rights));

@@ -1821,3 +1821,22 @@ fn a_key_is_of_the_program_that_pressed_it_last() {
         assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
     }
 }
+
+#[test]
+fn a_program_that_comes_through_an_app_is_asked_about_each_time() {
+    let mut device = Device::new();
+    let cable = device.paired();
+    for _ in 0..2 {
+        let id = device.link.open(ActorWay::App, ASKS).expect("a free place");
+        // What it learned from the app is worth nothing, though it is the secret of a program that is paired.
+        device.ask(id, 1, "hello", claude());
+        assert_eq!(device.replies(id)[0].1["is_paired"], json!(false));
+        let did = device.send(id, delete(2, "/ext/a"));
+        assert!(matches!(did[..], [Did::Ask(..)]), "{did:?}");
+        device.decide(Decision::Yes([9; 16]));
+        assert!(matches!(device.settle()[..], [Did::Do(_)]));
+        device.link.close(id);
+        device.settle();
+    }
+    device.link.close(cable);
+}

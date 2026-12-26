@@ -2322,6 +2322,8 @@ pub mod oxi {
         Header = 2,
         /// A simulated device. Nothing that it does is real.
         Simulator = 3,
+        /// An app on the device that carries the bytes, over a wire or a radio of its own.
+        App = 4,
     }
 
     impl TryFrom<Value<'_>> for ActorWay {
@@ -2333,6 +2335,7 @@ pub mod oxi {
                 1 => Self::Bluetooth,
                 2 => Self::Header,
                 3 => Self::Simulator,
+                4 => Self::App,
                 _ => return Err(Broken::Value),
             })
         }

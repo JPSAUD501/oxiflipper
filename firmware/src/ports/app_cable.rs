@@ -13,7 +13,9 @@ use core::{
 
 use embassy_futures::select::select;
 use embassy_time::Timer;
-use oxiflipper_app_cable::{Allowed, AppCable, Cable, Role as AppRole};
+use oxiflipper_app_cable::{
+    Allowed, AppCable, AppSession, AppTerminal, Cable, LeadDesk, Place, Role as AppRole, SessionDesk, TerminalDesk,
+};
 use oxiflipper_design::Line;
 use oxiflipper_hid::UsbIdentity;
 use oxiflipper_kit::{By, Refusal, Trouble};
@@ -83,6 +85,43 @@ pub struct CableOfApp<'a> {
     claim: Option<Claim<'static>>,
     work: Option<Shared<Work>>,
     disk: Lender<'static, &'static dyn Role>,
+}
+
+/// What the app has with a command line and with the link, by whichever cable or radio those are reached. It takes nothing
+/// of the arena while no app has anything there.
+pub struct Desks {
+    arena: &'static Arena,
+    /// For the command line, as its `AppCommands`.
+    pub terminal: Place<Shared<TerminalDesk>>,
+    /// For the link, which opens a session by `ActorWay::App` for each that comes here.
+    pub session: Place<Shared<SessionDesk>>,
+}
+
+impl Desks {
+    pub const fn new(arena: &'static Arena) -> Self {
+        Self { arena, terminal: Place::new(), session: Place::new() }
+    }
+
+    /// `is_known` is the `knows` of the shell of the firmware.
+    pub const fn terminal(
+        &'static self,
+        is_known: fn(&str) -> bool,
+        allowed: Allowed,
+    ) -> AppTerminal<'static, Shared<TerminalDesk>, impl Fn() -> Option<Shared<TerminalDesk>>> {
+        AppTerminal::new(&self.terminal, || Shared::new(self.arena, TerminalDesk::new), is_known, allowed)
+    }
+
+    pub const fn session(
+        &'static self,
+        allowed: Allowed,
+    ) -> AppSession<'static, Shared<SessionDesk>, impl Fn() -> Option<Shared<SessionDesk>>> {
+        AppSession::new(&self.session, || Shared::new(self.arena, SessionDesk::new), allowed)
+    }
+
+    /// For an app that a program opens to lead it. Both get one of it.
+    pub fn leader(&self) -> Option<Shared<LeadDesk>> {
+        Shared::new(self.arena, LeadDesk::new)
+    }
 }
 
 impl<C: CommandLine + 'static> AppCableRole<C> {
@@ -230,7 +269,7 @@ impl Cable for CableOfApp<'_> {
 }
 
 /// Something in the arena that several have, until the last of them lets go. All of them are on one executor.
-struct Shared<T>(NonNull<Counted<T>>);
+pub struct Shared<T>(NonNull<Counted<T>>);
 
 struct Counted<T> {
     count: Cell<usize>,
