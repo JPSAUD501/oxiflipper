@@ -59,6 +59,7 @@ const HELP_TEXT: Both = Both(
     concat!(
         "Phones that pass by hear this Flipper and tell the network where it was. You see it on a map, on your phone or ",
         "computer.\n\n",
+        "Once active, it goes on when you leave this screen. To turn it off, come back here or hold Back.\n\n",
         "Apple: on a computer, run \"oxi find keys\". It makes a .keys file for here and keeps the secret part there. ",
         "With it you see the map in Macless Haystack or OpenHaystack.\n\n",
         "Samsung and Tile: this copies a finder tag that is yours. In the phone app nRF Connect, save what it sends and ",
@@ -71,6 +72,7 @@ const HELP_TEXT: Both = Both(
     concat!(
         "Celulares que passam perto ouvem este Flipper e contam à rede onde ele estava. Você vê no mapa, no celular ou ",
         "computador.\n\n",
+        "Depois de ativo, ele continua quando você sai desta tela. Para desligar, volte aqui ou segure Voltar.\n\n",
         "Apple: no computador, rode \"oxi find keys\". Ele faz um arquivo .keys para cá e guarda a parte secreta lá. Com ",
         "ela você vê o mapa no Macless Haystack ou OpenHaystack.\n\n",
         "Samsung e Tile: isto copia um rastreador que é seu. No app nRF Connect, salve o que ele envia e ponha o arquivo ",

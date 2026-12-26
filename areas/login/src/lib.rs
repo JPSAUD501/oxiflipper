@@ -25,8 +25,8 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_u2f::{Purpose, Question, Site};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Deed, End, Ending, Nature, NoOptions, Says, Shown, Sight,
-    Spot, Step, Title, To, Told, words::common,
+    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Deed, End, Ending, Nature, NoOptions, Says, Shown,
+    Sight, Spot, Step, Title, To, Told, words::common,
 };
 
 use words::*;

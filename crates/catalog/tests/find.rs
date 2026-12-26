@@ -297,9 +297,7 @@ fn a_program_has_it_until_its_link_is_over_or_the_person_keeps_it() {
     assert_eq!(port.choose("Active"), Err(ProblemCode::StoppedByPerson));
     assert_eq!(turn(&mut port, true), Err(ProblemCode::StoppedByPerson));
 
-    port.wait(10_000);
-    port.press(&[Key::Left, Key::Left]);
-    port.wait(1500);
+    port.wait(12_000);
     assert_eq!(room.address(), None);
     turn(&mut port, true).expect("it can");
     port.wait(1500);
