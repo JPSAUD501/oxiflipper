@@ -70,8 +70,10 @@ mod light;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
 #[path = "../src/platform/mod.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod platform;
 #[path = "../src/ports/mod.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod ports;
 #[path = "../src/power.rs"]
 mod power;
@@ -95,6 +97,7 @@ mod shared;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod sleep;
 #[path = "../src/speaker.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
 #[path = "../src/strip.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]

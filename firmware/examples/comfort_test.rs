@@ -27,6 +27,8 @@ use oxiflipper_services::{
 use oxiflipper_signal::Pulse;
 use panic_probe as _;
 
+#[path = "../src/ports/backlight.rs"]
+mod backlight;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -39,6 +41,8 @@ mod bus;
 mod calendar;
 #[path = "../src/clock.rs"]
 mod clock;
+#[path = "../src/platform/comfort.rs"]
+mod comfort;
 #[path = "../src/display.rs"]
 mod display;
 #[path = "../src/feedback.rs"]
@@ -57,10 +61,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
-#[path = "../src/platform/mod.rs"]
-mod platform;
-#[path = "../src/ports/mod.rs"]
-mod ports;
+#[path = "../src/ports/person.rs"]
+mod person;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "trial/report.rs"]
@@ -91,8 +93,8 @@ mod voice;
 mod watch;
 
 use board::Board;
+use comfort::{Comfort, apply};
 use feedback::Touch;
-use platform::comfort::{Comfort, apply};
 use report::Findings;
 use shared::{Shared, Speaker};
 use speaker::{Hears, Parts};
@@ -182,7 +184,7 @@ async fn see(shared: &Shared, found: &mut Findings) {
     Timer::after(SETTLED).await;
     found.check("both of them dimmed", number(lights(shared).await), number([0, 102, 0, 127]));
 
-    let person = ports::person::Person::new();
+    let person = person::Person::new();
     person.signal(Signal::Done);
     Timer::after_millis(50).await;
     found.is("a job vibrates", is_vibrating());
@@ -253,7 +255,7 @@ async fn color(shared: &Shared, found: &mut Findings) {
     found.is("and their wire does not vibrate", !is_vibrating());
     feedback::hush();
 
-    let backlight = ports::backlight::Backlight::new();
+    let backlight = backlight::Backlight::new();
     backlight.show([[255, 0, 0]; 3]);
     Timer::after(SETTLED).await;
     found.is("a job shows others", sent() == Some([[127, 0, 0].into(); 3]));
@@ -270,7 +272,7 @@ fn sample(width: i32, half: i32) -> i16 {
 
 /// The tones and the two streams that run.py waits for.
 async fn hear_app(speaker: &Turns<Speaker>, found: &mut Findings) {
-    let person = ports::person::Person::new();
+    let person = person::Person::new();
     person.signal(Signal::Done);
     Timer::after_millis(400).await;
 

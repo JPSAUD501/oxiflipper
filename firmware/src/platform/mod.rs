@@ -2,7 +2,7 @@
 
 //! What the device does as a whole, between the drivers and the screens. Each file is the owner of one thing.
 
-#[expect(dead_code, reason = "nothing opens an area yet")]
+#[allow(dead_code, reason = "only the examples open it yet")]
 pub mod card;
 #[expect(dead_code, reason = "the shell does not apply the settings yet")]
 pub mod comfort;
