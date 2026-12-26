@@ -9,7 +9,10 @@ use oxiflipper_files::{Data, Error, Fault, Line, Part};
 
 use crate::file::{Head, Load, Stored, bytes};
 use crate::frame::LONGEST_FRAME;
-use crate::{Ask, Bytes, Chosen, Cycles, Dialog, Frame, Hears, Protocol, Question, Reaction, Tag, Told, Trouble, a, b};
+use crate::{
+    Ask, Bytes, Chosen, Cycles, Dialog, Frame, Hears, Protocol, Question, Rates, Reaction, Tag, Terms, Told, Trouble,
+    a, b, terms,
+};
 
 /// The longest command or answer: 255 bytes with a head of 5, and 256 bytes with a status of 2.
 pub const LONGEST_MESSAGE: usize = 264;
@@ -51,18 +54,12 @@ const TRIES: u8 = 4;
 /// The longest frame, checksum included, that a card or a reader takes when it gives this code. We never send one that is
 /// longer than 256 bytes.
 pub(crate) fn longest(code: u8) -> usize {
-    match code {
-        0..=4 => 16 + 8 * usize::from(code),
-        5 => 64,
-        6 => 96,
-        7 => 128,
-        _ => LONGEST_FRAME,
-    }
+    terms::longest(code).min(LONGEST_FRAME)
 }
 
-/// How long a card can take to answer when it gives this code. 15 means nothing yet, and counts as 4.
+/// How long we give a card to answer when it gives this code.
 pub(crate) fn wait(code: u8) -> Cycles {
-    Cycles(4096 << if code < 15 { code } else { 4 }).plus(MARGIN)
+    terms::wait(code).plus(MARGIN)
 }
 
 /// How a card of type A says it talks: the Answer To Select, without the length in front of it.
@@ -122,6 +119,17 @@ impl Ats {
 
     fn start_of_history(&self) -> usize {
         1 + self.t0().map_or(0, |t0| (t0 & 0x70).count_ones() as usize)
+    }
+
+    /// How one may talk to the card. What it leaves out is as the standard says then.
+    pub fn terms(&self) -> Terms {
+        Terms {
+            longest: terms::longest(self.t0().map_or(2, |t0| t0 & 0x0F)),
+            wait: terms::wait(self.tb().map_or(4, |tb| tb >> 4)),
+            rates: Rates::new(self.ta().unwrap_or_default()),
+            takes_numbers: self.takes_numbers(),
+            takes_addresses: self.takes_addresses(),
+        }
     }
 
     fn longest(&self) -> usize {

@@ -5,6 +5,8 @@
 //! They are read and written in a hundred places, and a copy of the loop in each of them takes more flash than all else
 //! that is done there. So these are never inlined.
 
+use crate::{Joined, Level, Pulse};
+
 /// Up to 64 bits from a place on, as a number. Bits past the end are zero.
 #[inline(never)]
 pub fn read(bytes: &[u8], from: usize, count: u32) -> u64 {
@@ -23,6 +25,13 @@ pub fn write(bytes: &mut [u8], from: usize, count: u32, number: u64) {
             *byte = *byte & !(piece.mask() << piece.below) | part << piece.below;
         }
     }
+}
+
+/// So many bits from a place on, where each lasts so many microseconds and a 1 is high. Upstream has a flag for bits that
+/// end where a byte does. Those start as many bits further on as the first byte has too many.
+pub fn pulses(bytes: &[u8], from: usize, count: usize, length: u32) -> impl Iterator<Item = Pulse> {
+    let pulse = move |at| Pulse::new(Level::from(read(bytes, at, 1) == 1), length);
+    Joined::new((from..from.saturating_add(count)).map(pulse))
 }
 
 /// The bits of a field that are in the same byte.
