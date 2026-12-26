@@ -7,7 +7,7 @@ use crate::{
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
     keys::{Key, Touch},
-    letters::{Align, ExactLine, LINE, Weight, count_lines, exact_value, exact_width, shortened, wrap},
+    letters::{Align, ExactLine, LINE, Weight, count_lines, exact_value, exact_width, shortened, splits_word, wrap},
     line::Line,
     list::scroll_bar,
     numerals::{NUMERAL_HEIGHT, numerals_width},
@@ -564,7 +564,10 @@ pub struct Details<'a> {
 /// One line of [`Details`].
 #[derive(Clone, Copy)]
 enum Part<'a> {
-    Name(&'a Fact<'a>),
+    /// A name with its value beside it.
+    Whole(&'a Fact<'a>),
+    /// A line of a name with its value under it.
+    Name(&'a str),
     Value(&'a str),
     Exact(ExactLine<'a>),
 }
@@ -572,7 +575,7 @@ enum Part<'a> {
 impl Part<'_> {
     const fn height(&self) -> i32 {
         match self {
-            Self::Name(_) => ROW,
+            Self::Whole(_) | Self::Name(_) => ROW,
             Self::Value(_) | Self::Exact(_) => LINE,
         }
     }
@@ -588,14 +591,18 @@ impl<'a> Details<'a> {
     /// Gives each line, and where it starts. Each name and each value is a text of its own.
     fn each(&self, width: i32, is_exact: bool, show: &mut dyn FnMut(Place, Part<'a>)) {
         for (fact, at) in self.facts.iter().zip(0..) {
-            show((2 * at, 0), Part::Name(fact));
+            if Self::is_beside(fact, width, is_exact) {
+                show((2 * at, 0), Part::Whole(fact));
+                continue;
+            }
+            wrap(fact.name, width - 4, Weight::Regular)
+                .for_each(|line| show((2 * at, start_in(fact.name, line)), Part::Name(line)));
             let start = |line| (2 * at + 1, start_in(fact.value, line));
             let room = width - 8;
-            let is_under = !Self::is_beside(fact, width, is_exact);
-            if is_under && is_exact {
+            if is_exact {
                 exact_value(fact.value, room, 0, Weight::Bold)
                     .for_each(|line| show(start(line.line), Part::Exact(line)));
-            } else if is_under {
+            } else {
                 wrap(fact.value, room, Weight::Bold).for_each(|line| show(start(line), Part::Value(line)));
             }
         }
@@ -624,7 +631,7 @@ impl<'a> Details<'a> {
                 canvas.need_words(fact.name);
             }
             // Wherever the person is in it, so that whoever makes the screen sees it at once.
-            if count_lines(fact.name, width - 4, Weight::Regular) > 1 {
+            if splits_word(fact.name, width - 4, Weight::Regular) {
                 canvas.worsen(Fit::Broken);
             }
         }
@@ -633,7 +640,7 @@ impl<'a> Details<'a> {
         self.each(width, is_exact, &mut |_, part| {
             index += 1;
             if index > first && y + part.height() <= height {
-                Self::draw_part(canvas, part, y, width, is_exact);
+                draw_part(canvas, part, y, width, is_exact);
             }
             y += if index > first { part.height() } else { 0 };
         });
@@ -642,21 +649,24 @@ impl<'a> Details<'a> {
             scroll_bar(&mut canvas.part(bar), first as i32, count - furthest as i32, count);
         }
     }
+}
 
-    fn draw_part(canvas: &mut Canvas<'_>, part: Part<'_>, y: i32, width: i32, is_exact: bool) {
-        let fact = match part {
-            Part::Name(fact) => fact,
-            Part::Value(line) => return canvas.write(line, 6, y + 1, Align::Left, Weight::Bold),
-            Part::Exact(line) => return canvas.write_exactly(&line, 6, y + 1, Weight::Bold),
-        };
-        let line = Area::new(2, y + 1, width - 4, LINE);
-        canvas.write_lines(fact.name, line, Align::Left, Weight::Regular);
-        let is_beside = Self::is_beside(fact, width, is_exact);
-        if is_beside && is_exact {
-            let x = width - 2 - exact_width(fact.value, Weight::Bold);
-            canvas.write_exactly(&ExactLine::of(fact.value), x, y + 2, Weight::Bold);
-        } else if is_beside {
-            canvas.write(fact.value, width - 2, y + 2, Align::Right, Weight::Bold);
+fn draw_part(canvas: &mut Canvas<'_>, part: Part<'_>, y: i32, width: i32, is_exact: bool) {
+    let mut name = |name| {
+        canvas.write_lines(name, Area::new(2, y + 1, width - 4, LINE), Align::Left, Weight::Regular);
+    };
+    match part {
+        Part::Name(line) => name(line),
+        Part::Value(line) => canvas.write(line, 6, y + 1, Align::Left, Weight::Bold),
+        Part::Exact(line) => canvas.write_exactly(&line, 6, y + 1, Weight::Bold),
+        Part::Whole(fact) => {
+            name(fact.name);
+            if is_exact {
+                let x = width - 2 - exact_width(fact.value, Weight::Bold);
+                canvas.write_exactly(&ExactLine::of(fact.value), x, y + 2, Weight::Bold);
+            } else {
+                canvas.write(fact.value, width - 2, y + 2, Align::Right, Weight::Bold);
+            }
         }
     }
 }

@@ -153,6 +153,8 @@ A question of a pairing, a battery that is almost empty and an alarm come over a
 - **`Shell::reply`** gives what the person said, once, to whoever has the number: `Yes`, `No`, `NotAnswered`, `Locked`, or `NotDone` when what the yes leads to did not open.
 - **`Shell::withdraw`** is for whoever does not wait any more.
 
+How an erase of everything went is one too. The device started again since, and the area is not where it was, so whoever starts it lets `oxiflipper_area_settings::wiped` come with what the start before left behind.
+
 **An operation that no program ever does alone** says `needs_yes` in the `.proto` files, and one guest says that it is the question for it. `Shell::come_for` lets that come, and `Shell::ask` takes the `Yes` that it gave, for that operation and no other. The link does not do this yet, so such an operation is still planned.
 
 **A work that wants to send while it runs,** as a script does, asks with `Shell::lets`. When that says `NotYet`, the work tells its screen, which becomes a question with the same `work`, and says what the person answered with `around.lets`. The work asks again and has its `Permit`, or a no. A yes counts once. That one yes is enough for the rest of a script is only so for sending, where the setting for programs is to ask once.

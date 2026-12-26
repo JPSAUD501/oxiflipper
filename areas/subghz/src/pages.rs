@@ -77,27 +77,27 @@ impl ListenOption {
 #[derive(Clone, Copy)]
 pub(crate) enum RadioOption {
     Module,
+    ModulePin,
     Region,
     Frequencies,
     Gps,
+    GpsPins,
     CounterStep,
     NameByKind,
     DataPin,
-    ModulePin,
-    GpsPins,
 }
 
 impl RadioOption {
     pub const ALL: [Self; 9] = [
         Self::Module,
+        Self::ModulePin,
         Self::Region,
         Self::Frequencies,
         Self::Gps,
+        Self::GpsPins,
         Self::CounterStep,
         Self::NameByKind,
         Self::DataPin,
-        Self::ModulePin,
-        Self::GpsPins,
     ];
 }
 
@@ -128,7 +128,7 @@ fn between(band: &Band, sight: &Sight<'_, Options>) -> Text<64> {
     let number = |hertz: u32| Text::<12>::of(long(hertz).as_str().trim_end_matches('0').trim_end_matches('.'));
     let to = sight.say(Both("to", "a"));
     Text::from_format(format_args!(
-        "{} {to} {} MHz, {} dBm, {}%",
+        "{} {to} {}\u{a0}MHz, {}\u{a0}dBm, {}%",
         number(band.from).as_str(),
         number(band.to).as_str(),
         band.power,

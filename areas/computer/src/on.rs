@@ -275,11 +275,11 @@ impl On {
                         Text::<40>::from_format(format_args!("{moves} {}", sight.say(options.awake.words())))
                     }
                     Every::Minutes(least, most) if least == most => {
-                        Text::from_format(format_args!("{moves} {least} min"))
+                        Text::from_format(format_args!("{moves} {least}\u{a0}min"))
                     }
                     Every::Minutes(least, most) => {
                         let to = sight.say(Both("to", "a"));
-                        Text::from_format(format_args!("{moves} {least} {to} {most} min"))
+                        Text::from_format(format_args!("{moves} {least} {to} {most}\u{a0}min"))
                     }
                 };
                 let message = Message {

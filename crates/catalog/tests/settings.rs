@@ -24,9 +24,10 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_shortcuts::{List, MENU, each, edit};
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
-    Code, Ending, Language, Order, Reply as Said, Settings, Told, Tries, Yes,
+    Code, Ending, Language, Order, Reply as Said, SdCard, Settings, Told, Tries, Yes,
     settings::{Alarm, Alarms, DateOrder, Days, Hours, LockAfter, OwnName},
 };
+use oxiflipper_whole::Wiped;
 
 mod device;
 
@@ -720,6 +721,66 @@ fn a_favorite_is_carried_past_all_the_others_and_comes_back_after_it_was_removed
     port.press(&[Key::Ok, Key::Ok, Key::Up, Key::Up, Key::Back]);
     assert_eq!(port.row().0, "Gate 14");
     assert_eq!(port.world.text("favorites.txt"), text(&mut (1..15).chain([0])));
+}
+
+#[test]
+fn what_no_card_can_keep_is_not_changed_and_can_be_tried_again() {
+    let files = "/ext/subghz/Gate.sub\n/ext/nfc/Work.nfc\n";
+    let ready = SdCard::Ready { serial: 1, has_trash: false };
+    let mut port = Port::with(&[("favorites.txt", files)]);
+    port.open("settings.home.favorites");
+    port.press(&[Key::Down, Key::Ok]);
+    port.device.shell.sd_card(SdCard::Missing);
+    port.press(&[Key::Down, Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.home.not-saved");
+    port.press(&[Key::Back, Key::Back]);
+    assert_eq!(port.row().0, "Gate", "what was read stays on the display");
+    port.press(&[Key::Ok, Key::Down, Key::Ok]);
+    port.device.shell.sd_card(ready);
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.home.removed");
+    assert_eq!(port.world.text("favorites.txt"), "/ext/nfc/Work.nfc\n");
+
+    let mut port = Port::with(&[]);
+    port.open("settings.home.arrows");
+    port.device.shell.sd_card(SdCard::Missing);
+    port.press(&[Key::Ok]);
+    port.go_to("Action");
+    port.press(&[Key::Ok]);
+    port.go_to("Turn off");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.home.not-saved");
+    port.device.shell.sd_card(ready);
+    port.press(&[Key::Ok]);
+    assert_eq!(port.row().1, "Turn off");
+}
+
+#[test]
+fn what_a_card_wants_can_be_read_before_the_yes() {
+    let all =
+        ["lock.usb", "lock.bluetooth", "lock.at_start", "mods.send", "subghz.wider", "subghz.beyond", "look.theme"];
+    let mut port = Port::new();
+    // More than one question has room for. The rest is for the next one.
+    let arrival = settings::asks(all.iter().map(|name| (*name, "a value that is long")));
+    assert_eq!((arrival.number, arrival.thing.as_str().lines().count()), (3, 3));
+    let number = port.device.shell.come(arrival).expect("there is room");
+    port.wait(1_000);
+    port.press(&[Key::Down, Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.card.asks.details");
+    port.press(&[Key::Back]);
+    assert_eq!(port.device.screen(), "settings.card.asks");
+    assert!(port.device.shell.reply(|asked| asked == number).is_none(), "reading is no answer");
+    port.press(&[Key::Down, Key::Ok]);
+    assert!(matches!(port.device.shell.reply(|asked| asked == number), Some((_, Said::Yes(_)))));
+}
+
+#[test]
+fn an_erase_that_was_cut_short_is_asked_for_again() {
+    let mut port = Port::new();
+    port.device.shell.come(settings::wiped(Wiped::Halfway)).expect("there is room");
+    port.wait(1_000);
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.wipe");
 }
 
 #[test]

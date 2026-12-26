@@ -37,7 +37,7 @@ pub enum Wants {
 
 struct Question(Wants);
 
-static QUESTIONS: [Question; 13] = [
+static QUESTIONS: [Question; 16] = [
     Question(Wants::Right(Right::Keyboard)),
     Question(Wants::Right(Right::AllFiles)),
     Question(Wants::Right(Right::Write)),
@@ -45,6 +45,9 @@ static QUESTIONS: [Question; 13] = [
     Question(Wants::Right(Right::Radio)),
     Question(Wants::Right(Right::Card)),
     Question(Wants::Right(Right::Internet)),
+    Question(Wants::Right(Right::Accessory)),
+    Question(Wants::Right(Right::Terminal)),
+    Question(Wants::Right(Right::Identity)),
     Question(Wants::Sends(Sends::Radio)),
     Question(Wants::Sends(Sends::Infrared)),
     Question(Wants::Sends(Sends::Bluetooth)),
@@ -67,6 +70,9 @@ pub(crate) const GUESTS: &[&dyn Guest] = &[
     &QUESTIONS[10],
     &QUESTIONS[11],
     &QUESTIONS[12],
+    &QUESTIONS[13],
+    &QUESTIONS[14],
+    &QUESTIONS[15],
 ];
 
 /// The question for this, in the name of a mod. There is none for a name that does not fit in it.
@@ -97,6 +103,15 @@ impl Question {
             Wants::Right(Right::Card) => ("ask.card", Both("Let it always read cards?", "Deixar sempre ler cartões?")),
             Wants::Right(Right::Internet) => {
                 ("ask.internet", Both("Let it always use the internet?", "Deixar sempre usar a internet?"))
+            }
+            Wants::Right(Right::Accessory) => {
+                ("ask.accessory", Both("Let it always act as an accessory?", "Deixar sempre ser um acessório?"))
+            }
+            Wants::Right(Right::Terminal) => {
+                ("ask.terminal", Both("Let it always use the terminal?", "Deixar sempre usar o terminal?"))
+            }
+            Wants::Right(Right::Identity) => {
+                ("ask.identity", Both("Let it know which Flipper this is?", "Deixar saber qual Flipper é este?"))
             }
             Wants::Sends(Sends::Radio) => ("ask.send-radio", Both("Let it send on * MHz?", "Deixar enviar em * MHz?")),
             Wants::Sends(Sends::Infrared) => {

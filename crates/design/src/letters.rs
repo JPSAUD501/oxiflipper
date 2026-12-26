@@ -53,7 +53,7 @@ impl Weight {
             return Some(letter);
         }
         Some(match character {
-            ' ' => &SPACE,
+            ' ' | JOINED => &SPACE,
             '°' => &DEGREE,
             '·' => &MIDDLE_DOT,
             '•' => &BULLET,
@@ -76,7 +76,7 @@ impl Weight {
 
     /// The same, without the signs that are only ours and look like others: "…" is like three dots.
     pub(crate) fn has_in_names(self, character: char) -> bool {
-        self.has(character) && !matches!(character, '•' | '…' | '−' | '␣' | '¬')
+        self.has(character) && !matches!(character, JOINED | '•' | '…' | '−' | '␣' | '¬')
     }
 
     pub(crate) fn width_of(self, character: char) -> i32 {
@@ -165,6 +165,11 @@ impl<'a> Label<'a> {
             .fold((0, 0), |(count, _), piece| (count + 1, weight.width(piece.line)))
     }
 
+    /// Whether a line this wide ends in the middle of a word of it.
+    pub(crate) fn is_split(self, room: i32) -> bool {
+        splits_word(self.text, room, Weight::Regular)
+    }
+
     /// Bold, unless that is what keeps a name from fitting in this many lines.
     pub(crate) fn weight(self, room: i32, lines: i32) -> Weight {
         let is_long = self.rule != Rule::Ours && self.lines(room, Weight::Bold) > lines;
@@ -172,6 +177,9 @@ impl<'a> Label<'a> {
     }
 }
 
+/// The space between a number and its unit: "0.5 A" is read as one thing, so a line ends there only when both together are
+/// wider than all of it. For words that are ours: where every letter of a name counts it is a sign like any other.
+const JOINED: char = '\u{a0}';
 /// Where a line may end. A file often has a name without spaces.
 const BREAKS: [char; 4] = [' ', '_', '-', '/'];
 /// How long each line of a name that goes by stays, in milliseconds.
@@ -364,12 +372,14 @@ fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
     let mut end = weight.end_within(text, room);
     if at != Break::Letters && end < text.len() && !text[end..].starts_with([' ', '\n']) {
         let line = &text[..end];
-        let after_word = line.rfind(BREAKS).or_else(|| {
+        // A sign alone on a line would belong to nothing.
+        let last = |signs: &[char]| line.rfind(signs).filter(|at| *at > 0);
+        let after_word = last(&BREAKS).or_else(|| last(&[JOINED])).or_else(|| {
             // An address also breaks after a dot, and a number does not.
             let is_in_name = |at: usize| text[at + 1..].starts_with(|letter: char| letter.is_ascii_alphabetic());
-            line.rmatch_indices('.').map(|(at, _)| at).find(|at| is_in_name(*at))
+            line.rmatch_indices('.').map(|(at, _)| at).find(|at| *at > 0 && is_in_name(*at))
         });
-        end = after_word.map_or(end, |at| at + 1);
+        end = after_word.map_or(end, |at| at + text[at..].chars().next().map_or(0, char::len_utf8));
     }
     if at != Break::Words {
         let sign = sign_at(text, end);
@@ -392,8 +402,10 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
 }
 
 /// Whether a line this wide ends in the middle of a word.
-fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
-    text.lines().flat_map(|line| line.split_inclusive(BREAKS)).any(|word| weight.width(word.trim_end()) > room)
+pub(crate) fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
+    let mut words =
+        text.lines().flat_map(|line| line.split_inclusive(BREAKS)).flat_map(|word| word.split_inclusive(JOINED));
+    words.any(|word| weight.width(word.trim_end()) > room)
 }
 
 /// The longest end of a text that fits in this many lines.
@@ -1087,6 +1099,15 @@ mod tests {
         "Basement_Entrance_Access_B.sub",
         "Basement_Entrance_Access_B_and_then_the_long_way round to the parking lot-on the.other side_1.sub",
     ];
+
+    #[test]
+    fn a_number_stays_with_its_unit() {
+        let lines = |text, room| wrap(text, room, Weight::Bold).collect::<Vec<_>>();
+        let (whole, unit) = (Weight::Bold.width("4.9\u{a0}V, 0.5"), Weight::Bold.width("0.5\u{a0}A"));
+        assert_eq!(lines("4.9\u{a0}V, 0.5\u{a0}A", whole), ["4.9\u{a0}V,", "0.5\u{a0}A"]);
+        // Only where both together have no room.
+        assert_eq!(lines("0.5\u{a0}A", unit - 1), ["0.5", "A"]);
+    }
 
     fn question(canvas: &mut Canvas<'_>, name: &str) {
         let answers = [Action::press("Keep"), Action::press("Rename"), Action::press("Delete")];

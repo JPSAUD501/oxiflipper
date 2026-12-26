@@ -30,6 +30,7 @@ device-lint = [
     "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",
     "--package=oxiflipper-script",
+    "--package=oxiflipper-services",
     "--package=oxiflipper-shortcuts",
     "--package=oxiflipper-signal",
     "--package=oxiflipper-st25r3916",
@@ -39,6 +40,7 @@ device-lint = [
     "--package=oxiflipper-turns",
     "--package=oxiflipper-u2f",
     "--package=oxiflipper-update",
+    "--package=oxiflipper-whole",
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"

@@ -30,10 +30,11 @@ const REMOVED: Both = Both("Removed", "Tirado");
 const UNDO: Both = Both("Undo", "Desfazer");
 const DROP: Both = Both("Drop", "Soltar");
 const NOTHING: Both = Both("Nothing", "Nada");
-const NOT_SAVED: Both = Both("Not saved", "Não salvou");
+pub(crate) const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 const NO_ROOM: Both = Both("No room", "Sem lugar");
 const SETTINGS_PAGES: Both = Both("Settings pages", "Páginas de Ajustes");
 /// The same where the whole of it has no room.
+const CARD_SHORT: Both = Both("File", "Arquivo");
 const PAGES_SHORT: Both = Both("Pages", "Páginas");
 /// Where all of the card begins.
 const CARD: &str = "/ext";
@@ -102,6 +103,7 @@ const fn short_name(arrow: Arrow) -> Option<Both> {
 pub(crate) struct Hand {
     of: Of,
     on: On,
+    refused: Option<Refused>,
     /// In the list with all of its rows: "Add", what is there, and "Reset". Of the arrows it is the one that is changed.
     selected: usize,
     /// Of the favorites or of the menu.
@@ -133,14 +135,25 @@ enum On {
     Pick {
         shelf: Shelf,
         row: usize,
+        /// What they picked in another area and was not taken yet.
+        picked: Option<Target>,
     },
     Reset {
         row: usize,
     },
-    NotSaved {
-        why: Both,
-        is_visit: bool,
-    },
+}
+
+impl On {
+    const fn pick(shelf: Shelf, row: usize) -> Self {
+        Self::Pick { shelf, row, picked: None }
+    }
+}
+
+/// A change that was not taken. It says so over the screen where the person asked for it, which stays as it was.
+struct Refused {
+    why: Both,
+    /// The same may go well another time.
+    can_try: bool,
 }
 
 /// What there is to pick from.
@@ -159,12 +172,12 @@ enum Sort {
     Place,
     Action,
     Mod,
-    File,
-    Folder,
+    /// A file or a folder.
+    Card,
 }
 
 impl Sort {
-    const ALL: [Self; 6] = [Self::Nothing, Self::Place, Self::Action, Self::Mod, Self::File, Self::Folder];
+    const ALL: [Self; 5] = [Self::Nothing, Self::Place, Self::Action, Self::Mod, Self::Card];
 
     const fn of(target: Option<&Target>) -> Self {
         match target {
@@ -172,8 +185,7 @@ impl Sort {
             Some(Target::Place(_)) => Self::Place,
             Some(Target::Action(_)) => Self::Action,
             Some(Target::Mod(_)) => Self::Mod,
-            Some(Target::Thing(_) | Target::File(_)) => Self::File,
-            Some(Target::Folder(_)) => Self::Folder,
+            Some(Target::Thing(_) | Target::File(_) | Target::Folder(_)) => Self::Card,
         }
     }
 
@@ -183,8 +195,7 @@ impl Sort {
             Self::Place => Both("Place", "Lugar"),
             Self::Action => Both("Action", "Ação"),
             Self::Mod => Both("Mod", "Mod"),
-            Self::File => Both("File", "Arquivo"),
-            Self::Folder => Both("Folder", "Pasta"),
+            Self::Card => Both("File or folder", "Arquivo ou pasta"),
         }
     }
 }
@@ -212,7 +223,7 @@ pub(crate) const fn reason(code: ProblemCode) -> Both {
         ProblemCode::NoCard => card::MISSING,
         ProblemCode::CardUnreadable => card::NOT_READ,
         ProblemCode::Full => NO_ROOM,
-        ProblemCode::Protected => card::LOCKED,
+        ProblemCode::Protected | ProblemCode::CardLocked => card::LOCKED,
         _ => common::FAILED,
     }
 }
@@ -244,7 +255,7 @@ impl Hand {
     /// On one of all the rows that the list shows.
     pub fn on(of: Of, selected: usize) -> Self {
         let list = if of == Of::Menu { List::Menu } else { List::Favorites };
-        Self { of, on: On::List, selected, window: Window::new(list) }
+        Self { of, on: On::List, refused: None, selected, window: Window::new(list) }
     }
 
     /// For whoever only wants this one of the favorites, or of the menu, somewhere else.
@@ -267,8 +278,8 @@ impl Hand {
 
     pub const fn says(&self) -> Says {
         match self.on {
+            _ if self.refused.is_some() => Says::Signal(Signal::Failed),
             On::Removed { .. } => Says::Signal(Signal::Done),
-            On::NotSaved { .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         }
     }
@@ -340,21 +351,19 @@ impl Hand {
         if problem.is_some() { Change::Keys } else { Change::Stay }
     }
 
-    /// Both lists and what the arrows open are kept on the card, so there is nothing to change without one.
+    /// Both lists are on the card. What was read of them stays on the display when it goes, and the arrows are known
+    /// without it.
     fn instead(&self, card: Option<SdCard>) -> Option<Instead> {
-        if !matches!(self.on, On::List | On::Carried { .. }) {
+        let is_known = self.of == Of::Arrows || self.window.count().is_some();
+        if is_known || !matches!(self.on, On::List | On::Carried { .. }) {
             return None;
         }
-        let (problem, is_known) = match self.of {
-            Of::Arrows => (None, true),
-            Of::Favorites | Of::Menu => (self.window.problem(), self.window.count().is_some()),
-        };
-        match (card, problem) {
+        match (card, self.window.problem()) {
             (Some(SdCard::Missing), _) | (_, Some(ProblemCode::NoCard)) => Some(Instead::NoCard),
             (Some(SdCard::Bad(_)), _) | (_, Some(ProblemCode::CardUnreadable)) => Some(Instead::NotRead),
             (Some(SdCard::Reading), _) => Some(Instead::Loading),
             (_, Some(_)) => Some(Instead::Failed),
-            (_, None) => (!is_known).then_some(Instead::Loading),
+            (_, None) => Some(Instead::Loading),
         }
     }
 
@@ -394,12 +403,45 @@ impl Hand {
         self.back_to(On::List)
     }
 
-    fn not_saved(&mut self, code: ProblemCode, is_visit: bool) -> Next {
-        self.goes(On::NotSaved { why: reason(code), is_visit })
+    fn not_saved(&mut self, code: ProblemCode) -> Next {
+        if code == ProblemCode::NotFound {
+            // The list is another one by now.
+            self.window.read_again();
+        }
+        let can_try = !matches!(code, ProblemCode::Full | ProblemCode::NotFound);
+        self.refused = Some(Refused { why: reason(code), can_try });
+        Next::Stays(Change::Opened)
+    }
+
+    /// Nothing is changed that no card can keep.
+    fn can_keep(around: &Around<'_, '_>) -> Result<(), ProblemCode> {
+        match around.card() {
+            Some(SdCard::Missing) => Err(ProblemCode::NoCard),
+            Some(SdCard::Bad(_)) => Err(ProblemCode::CardUnreadable),
+            Some(SdCard::Reading) => Err(ProblemCode::Busy),
+            Some(SdCard::Ready { .. }) | None => Ok(()),
+        }
+    }
+
+    fn touch_refused(&mut self, is_back: bool, is_ok: bool, around: &mut Around<'_, '_>) -> Next {
+        let again = is_ok && self.refused.as_ref().is_some_and(|refused| refused.can_try);
+        if !is_back && !again {
+            return Next::Stays(Change::Stay);
+        }
+        self.refused = None;
+        let picked = if let On::Pick { picked, .. } = &mut self.on { picked.take() } else { None };
+        match picked {
+            _ if is_back => Next::Stays(Change::Returned),
+            Some(target) => self.choose_picked(target, around),
+            None => self.touch(Touch::Press(Key::Ok), true, around),
+        }
     }
 
     pub fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_>) -> Next {
         let is_back = touch == Touch::Press(Key::Back);
+        if self.refused.is_some() {
+            return self.touch_refused(is_back, is_ok, around);
+        }
         if let Some(instead) = self.instead(around.card()) {
             return match instead {
                 _ if is_back => Next::Leaves,
@@ -457,21 +499,22 @@ impl Hand {
                 self.selected = (*at + 1).min(self.count());
                 self.back_to(On::List)
             }
-            On::NotSaved { is_visit: true, .. } if is_back => Next::Leaves,
-            On::NotSaved { .. } if is_back => self.back_to(On::List),
-            On::Removed { .. } | On::NotSaved { .. } => Next::Stays(Change::Stay),
+            On::Removed { .. } => Next::Stays(Change::Stay),
             On::Reset { row } if is_back || is_ok && *row == 0 => self.back_to(On::List),
-            On::Reset { .. } if is_ok && self.of == Of::Arrows => {
-                around.home().arrows.reset();
-                self.selected = 0;
-                self.back_to(On::List)
-            }
-            On::Reset { .. } if is_ok => Next::Resets,
+            On::Reset { .. } if is_ok => match Self::can_keep(around) {
+                Err(code) => self.not_saved(code),
+                Ok(()) if self.of == Of::Menu => Next::Resets,
+                Ok(()) => {
+                    around.home().arrows.reset();
+                    self.selected = 0;
+                    self.back_to(On::List)
+                }
+            },
             On::Reset { row } => {
                 *row = step(*row, 2, touch);
                 moved(true)
             }
-            On::Pick { shelf, row } => {
+            On::Pick { shelf, row, .. } => {
                 let (shelf, row) = (*shelf, *row);
                 self.touch_pick(shelf, row, touch, is_ok, around)
             }
@@ -483,10 +526,10 @@ impl Hand {
         self.selected = selected;
         if let Some((arrow, _)) = self.arrow() {
             let row = Sort::of(around.home().arrows.get(arrow)) as usize;
-            return self.goes(On::Pick { shelf: Shelf::Sorts, row });
+            return self.goes(On::pick(Shelf::Sorts, row));
         }
         if self.of != Of::Arrows && selected == 0 {
-            return self.goes(On::Pick { shelf: Shelf::Sorts, row: 0 });
+            return self.goes(On::pick(Shelf::Sorts, 0));
         }
         if self.of == Of::Arrows || selected > self.count() {
             return self.goes(On::Reset { row: 0 });
@@ -502,7 +545,7 @@ impl Hand {
 
     fn carry(&mut self, target: &Target, around: &mut Around<'_, '_>) -> Next {
         let Some(from) = self.favorites(around).row(target) else {
-            return self.not_saved(self.why_not_there(around), false);
+            return self.not_saved(self.why_not_there(around));
         };
         let entry = self.window.get(from).cloned();
         self.goes(On::Carried { from, to: from, entry, is_visit: false })
@@ -514,14 +557,16 @@ impl Hand {
     }
 
     fn drop_it(&mut self, around: &mut Around<'_, '_>) -> Next {
-        let On::Carried { from, to, entry, is_visit } = &mut self.on else { return Next::Stays(Change::Stay) };
-        let (from, to, entry, is_visit) = (*from, *to, entry.take(), *is_visit);
-        if let Err(code) = self.favorites(around).shift(from, to) {
-            return self.not_saved(code, is_visit);
+        let On::Carried { from, to, is_visit, .. } = self.on else { return Next::Stays(Change::Stay) };
+        if from != to
+            && let Err(code) = Self::can_keep(around).and_then(|()| self.favorites(around).shift(from, to))
+        {
+            return self.not_saved(code);
         }
         if is_visit {
             return Next::Leaves;
         }
+        let entry = if let On::Carried { entry, .. } = &mut self.on { entry.take() } else { None };
         if from != to {
             self.window.shifted(from, to);
             if let Some(entry) = entry {
@@ -532,37 +577,41 @@ impl Hand {
     }
 
     fn remove(&mut self, target: Target, around: &mut Around<'_, '_>) -> Next {
-        match self.favorites(around).remove(&target) {
+        match Self::can_keep(around).and_then(|()| self.favorites(around).remove(&target)) {
             Ok(Some(at)) => {
                 self.window.removed(at);
                 self.goes(On::Removed { target, at })
             }
-            Ok(None) => self.not_saved(self.why_not_there(around), false),
-            Err(code) => self.not_saved(code, false),
+            Ok(None) => self.not_saved(self.why_not_there(around)),
+            Err(code) => self.not_saved(code),
         }
     }
 
     /// One that is there already stays where it is, and the person is on it.
     fn add(&mut self, target: Target, at: Option<usize>, around: &mut Around<'_, '_>) -> Next {
+        let can_keep = Self::can_keep(around);
         let favorites = self.favorites(around);
         let was_there = favorites.row(&target).is_some();
-        match favorites.add(target.clone(), at) {
+        match can_keep.and_then(|()| favorites.add(target.clone(), at)) {
             Ok(index) => {
                 if !was_there {
                     self.window.added(Entry { index, target, is_there: true });
                 }
                 self.back_on(index)
             }
-            Err(code) => self.not_saved(code, false),
+            Err(code) => self.not_saved(code),
         }
     }
 
     fn choose(&mut self, target: Option<Target>, around: &mut Around<'_, '_>) -> Next {
         match (self.arrow(), target) {
-            (Some((arrow, _)), target) => {
-                around.home().arrows.set(arrow, target);
-                self.back_to(On::List)
-            }
+            (Some((arrow, _)), target) => match Self::can_keep(around) {
+                Ok(()) => {
+                    around.home().arrows.set(arrow, target);
+                    self.back_to(On::List)
+                }
+                Err(code) => self.not_saved(code),
+            },
             (None, Some(target)) => self.add(target, None, around),
             (None, None) => self.back_to(On::List),
         }
@@ -570,33 +619,42 @@ impl Hand {
 
     /// What another area let the person pick.
     pub fn picked(&mut self, answer: &Answer, around: &mut Around<'_, '_>) {
-        let On::Pick { shelf: Shelf::Sorts, row } = self.on else { return };
+        let On::Pick { shelf: Shelf::Sorts, .. } = self.on else { return };
         let target = match answer {
             Answer::Picked(target) => target.clone(),
-            Answer::Path(path) if self.sorts().get(row) == Some(&Sort::Folder) => Target::Folder(path.clone()),
+            Answer::Folder(path) => Target::Folder(path.clone()),
             Answer::Path(path) if Kind::of(path.as_str()).is_some() => Target::Thing(path.clone()),
             Answer::Path(path) => Target::File(path.clone()),
             _ => return,
         };
-        self.choose(Some(target), around);
+        self.choose_picked(target, around);
+    }
+
+    fn choose_picked(&mut self, target: Target, around: &mut Around<'_, '_>) -> Next {
+        let next = self.choose(Some(target.clone()), around);
+        if let (Some(_), On::Pick { picked, .. }) = (&self.refused, &mut self.on) {
+            *picked = Some(target);
+        }
+        next
     }
 
     /// Whether the menu is as it came.
     pub fn was_reset(&mut self, ending: Ending, around: &mut Around<'_, '_>) -> Change {
-        self.on = match ending {
+        match ending {
             Ending::Done => {
                 around.home().menu.fill(MENU.iter().map(place));
                 self.window = Window::new(List::Menu);
                 self.selected = 0;
-                On::List
             }
-            Ending::Stopped => On::List,
+            Ending::Stopped => {}
             Ending::Failed(code) => {
                 let why = if code == ProblemCode::Full { card::FULL } else { reason(code) };
-                On::NotSaved { why, is_visit: false }
+                self.refused = Some(Refused { why, can_try: true });
+                return Change::Opened;
             }
-        };
-        if let On::List = self.on { Change::Returned } else { Change::Opened }
+        }
+        self.on = On::List;
+        Change::Returned
     }
 
     fn touch_pick(&mut self, shelf: Shelf, row: usize, touch: Touch, is_ok: bool, around: &mut Around<'_, '_>) -> Next {
@@ -604,11 +662,11 @@ impl Hand {
         if touch == Touch::Press(Key::Back) {
             let on = match shelf {
                 Shelf::Sorts => On::List,
-                Shelf::Places => On::Pick { shelf: Shelf::Sorts, row: sort(Sort::Place) },
-                Shelf::Actions => On::Pick { shelf: Shelf::Sorts, row: sort(Sort::Action) },
+                Shelf::Places => On::pick(Shelf::Sorts, sort(Sort::Place)),
+                Shelf::Actions => On::pick(Shelf::Sorts, sort(Sort::Action)),
                 Shelf::Pages => {
                     let row = places(&|screen| around.has(screen)).count();
-                    On::Pick { shelf: Shelf::Places, row }
+                    On::pick(Shelf::Places, row)
                 }
             };
             return self.back_to(on);
@@ -622,7 +680,7 @@ impl Hand {
         };
         if !is_ok {
             let next = leap(row, count, touch);
-            self.on = On::Pick { shelf, row: next };
+            self.on = On::pick(shelf, next);
             return Next::Stays(if next == row { Change::Stay } else { Change::Moved });
         }
         let picked = match shelf {
@@ -639,7 +697,7 @@ impl Hand {
             None => {
                 let now = self.now(around);
                 let row = pages(&|screen| around.has(screen)).position(|one| Some(place(one)) == now);
-                self.goes(On::Pick { shelf: Shelf::Pages, row: row.unwrap_or(0) })
+                self.goes(On::pick(Shelf::Pages, row.unwrap_or(0)))
             }
         }
     }
@@ -650,19 +708,19 @@ impl Hand {
     }
 
     fn use_sort(&mut self, sort: Sort, around: &mut Around<'_, '_>) -> Next {
-        let pick = |files, takes_folder| {
-            let title = Title::Ours(self.picks_for());
-            Next::Goes(Route::Errand(Errand::Pick(Pick { title, files, takes_folder, folder: Line::of(CARD) })))
-        };
         match sort {
             Sort::Nothing => self.choose(None, around),
             Sort::Mod => Next::Goes(Route::Errand(Errand::PickMod)),
-            Sort::File => pick(Kinds::new(&[Kinds::ANY]).unwrap_or_default(), false),
-            Sort::Folder => pick(Kinds::none(), true),
+            Sort::Card => {
+                let files = Kinds::new(&[Kinds::ANY]).unwrap_or_default();
+                let title = Title::Ours(self.picks_for());
+                let pick = Pick { title, files, takes_folder: true, folder: Line::of(CARD) };
+                Next::Goes(Route::Errand(Errand::Pick(pick)))
+            }
             Sort::Action => {
                 let now = self.now(around);
                 let row = Action::ALL.into_iter().position(|one| Some(action(one)) == now);
-                self.goes(On::Pick { shelf: Shelf::Actions, row: row.unwrap_or(0) })
+                self.goes(On::pick(Shelf::Actions, row.unwrap_or(0)))
             }
             Sort::Place => {
                 let now = self.now(around);
@@ -673,7 +731,7 @@ impl Hand {
                     None if is_page => places(&has).count(),
                     row => row.unwrap_or(0),
                 };
-                self.goes(On::Pick { shelf: Shelf::Places, row })
+                self.goes(On::pick(Shelf::Places, row))
             }
         }
     }
@@ -688,6 +746,11 @@ impl Hand {
     pub fn show(&self, note: Note, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words| sight.say(words), sight.language());
         let press = |words| Press::press(say(words));
+        if let Some(Refused { why, can_try }) = &self.refused {
+            let notice = Notice::new("home.not-saved", self.of.title(), NOT_SAVED, *why);
+            let notice = if *can_try { notice.ok(common::TRY_AGAIN, true) } else { notice };
+            return notice.show(Icon::Warning, None, to, language);
+        }
         if let Some(instead) = self.instead(sight.card()) {
             return self.show_instead(instead, to, sight);
         }
@@ -745,9 +808,6 @@ impl Hand {
                 let view = View::new(label(target, language), Content::Message(message));
                 to.view("home.removed", &View { action: Some(press(UNDO)), ..view });
             }
-            On::NotSaved { why, .. } => {
-                Notice::new("home.not-saved", self.of.title(), NOT_SAVED, *why).show(Icon::Warning, None, to, language);
-            }
             On::Reset { row } => {
                 let question = Asked {
                     title: Both("Reset?", "Restaurar?"),
@@ -761,7 +821,7 @@ impl Hand {
                 let name = if self.of == Of::Arrows { "home.arrows.reset" } else { "home.menu.reset" };
                 question.show(name, *row, to, language);
             }
-            On::Pick { shelf, row } => self.show_pick(*shelf, *row, note, to, sight),
+            On::Pick { shelf, row, .. } => self.show_pick(*shelf, *row, note, to, sight),
         }
     }
 
@@ -803,12 +863,15 @@ impl Hand {
             let is_now = Detail::Chosen(self.is_now(&target, sight));
             show(Row::new(label(&target, language), press(common::USE)).icon(icon(&target)).detail(is_now));
         };
-        let sort = |sort: Sort, show: &mut dyn FnMut(Row<'_>)| {
+        // Upright, only the selected row has room for all of it.
+        let is_short = |at: usize| at != selected && sight.settings.turn == Turn::Portrait;
+        let sort = |at: usize, sort: Sort, show: &mut dyn FnMut(Row<'_>)| {
             let row = match sort {
                 Sort::Nothing => {
                     let is_now = self.arrow().is_some_and(|(arrow, _)| sight.home().arrows.get(arrow).is_none());
                     Row::new(say(NOTHING), press(common::USE)).detail(Detail::Chosen(is_now))
                 }
+                Sort::Card if is_short(at) => Row::new(say(CARD_SHORT), press(common::OPEN)).detail(Detail::More),
                 sort => Row::new(say(sort.words()), press(common::OPEN)).detail(Detail::More),
             };
             show(row);
@@ -816,7 +879,7 @@ impl Hand {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match shelf {
             Shelf::Sorts => {
                 if let Some(one) = self.sorts().get(at) {
-                    sort(*one, &mut |row| match note.filter(|_| at == selected) {
+                    sort(at, *one, &mut |row| match note.filter(|_| at == selected) {
                         Some(note) => show(row.detail(Detail::Text(say(note).into()))),
                         None => show(row),
                     });
@@ -825,8 +888,7 @@ impl Hand {
             Shelf::Places => match places(&has).nth(at) {
                 Some(found) => one(place(found), show),
                 None => {
-                    let is_short = at != selected && sight.settings.turn == Turn::Portrait;
-                    let words = if is_short { PAGES_SHORT } else { SETTINGS_PAGES };
+                    let words = if is_short(at) { PAGES_SHORT } else { SETTINGS_PAGES };
                     show(Row::new(say(words), press(common::OPEN)).detail(Detail::More));
                 }
             },
@@ -904,8 +966,8 @@ pub(crate) fn scenes(give: &mut dyn FnMut(&'static str, Hand)) {
     give("", on(Of::Favorites, 2, On::Carried { from: 1, to: 3, entry, is_visit: false }));
     give("", on(Of::Favorites, 2, On::Item { target: badge(), row: 0 }));
     give("", on(Of::Favorites, 2, On::Removed { target: badge(), at: 1 }));
-    for (words, why) in [("", card::MISSING), ("no-room", NO_ROOM)] {
-        give(words, on(Of::Favorites, 2, On::NotSaved { why, is_visit: false }));
+    for (words, why, can_try) in [("", card::MISSING, true), ("no-room", NO_ROOM, false)] {
+        give(words, Hand { refused: Some(Refused { why, can_try }), ..some(2) });
     }
     let menu = |selected| filled(Of::Menu, selected, &mut MENU.iter().map(place));
     give("", menu(1));
@@ -915,7 +977,7 @@ pub(crate) fn scenes(give: &mut dyn FnMut(&'static str, Hand)) {
     give("held", Hand::on(Of::Arrows, 6));
     give("last", Hand::on(Of::Arrows, 8));
     give("", Hand { on: On::Reset { row: 0 }, ..Hand::on(Of::Arrows, 8) });
-    let pick = |of, selected, shelf, row| on(of, selected, On::Pick { shelf, row });
+    let pick = |of, selected, shelf, row| on(of, selected, On::pick(shelf, row));
     give("", pick(Of::Favorites, 0, Shelf::Sorts, 0));
     give("for-an-arrow", pick(Of::Arrows, 6, Shelf::Sorts, 0));
     give("", pick(Of::Arrows, 1, Shelf::Places, 7));

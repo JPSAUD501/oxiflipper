@@ -30,6 +30,8 @@ mod say;
 mod show;
 mod work;
 
+pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, asks, not_saved, wiped};
+
 use agent::Wanted;
 pub use agent::answer;
 use hand::{Hand, Next, Of};
@@ -103,10 +105,6 @@ enum Screen {
         /// What this version keeps on a card went with the rest, and can be put back.
         puts_back: bool,
     },
-    /// How it went, once the device started again.
-    Wiped {
-        is_all: bool,
-    },
     Trouble(Does, Trouble),
     /// What a passcode is good for.
     Guide(Scroll),
@@ -157,7 +155,7 @@ enum Lack {
 }
 
 /// Back from these goes to where the person came from. From any other page it goes up in Settings.
-const LEAVES: [&str; 14] = [
+const LEAVES: [&str; 13] = [
     "about",
     "battery.details",
     "battery.off",
@@ -171,15 +169,12 @@ const LEAVES: [&str; 14] = [
     "home.menu",
     "reset",
     "wipe",
-    "wiped",
 ];
 /// Said with a [`Spot`] for one of these, when the person came to it from inside Settings.
 const FROM_INSIDE: &str = "inside";
 /// The same for what is at hand, when the person came from elsewhere. With a row and neither of the two that row is
 /// carried.
 const FROM_ELSEWHERE: &str = "elsewhere";
-/// Said with "wiped", when some of the card may still be there.
-const SOME_IS_LEFT: &str = "some";
 /// Screens of other areas that keys lead to from here.
 const REPAIR: &str = "update.repair";
 const INTRO: &str = "home.start.language";
@@ -240,7 +235,6 @@ impl Settings {
             | Screen::Trouble(Does::Format, _) => "card.format",
             Screen::Asks(Asks::Reset, _) | Screen::Trouble(Does::Reset, _) => "reset",
             Screen::Asks(Asks::Wipe, _) | Screen::Trouble(Does::Wipe, _) => "wipe",
-            Screen::Wiped { .. } => "wiped",
             Screen::Hand(hand) => hand.of().name(),
             _ => "",
         }
@@ -297,7 +291,6 @@ impl Settings {
             Screen::Hand(hand) => (Page::Home, Item::Hand(hand.of())),
             // No key gets here.
             Screen::Goes(..) => (Page::Index, Item::Open(Page::Advanced)),
-            Screen::Wiped { .. } => return None,
         })
     }
 
@@ -705,6 +698,7 @@ impl Settings {
                 if is_yes { self.agree(asks, around) } else { self.back(around.settings()) }
             }
             Screen::Trouble(Does::Format, _) if is_ok => self.open(Screen::Asks(Asks::Format, 0)),
+            Screen::Trouble(Does::Wipe, _) if is_ok => self.open(Screen::Asks(Asks::Wipe, 0)),
             Screen::Trouble(Does::Measure, _) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
             Screen::Saved if is_ok => self.back(around.settings()),
             Screen::Code(asking) => match asking.touch(touch, around.now, around.change_device()) {
@@ -720,7 +714,6 @@ impl Settings {
             | Screen::Speed(_)
             | Screen::Goes(..)
             | Screen::Ready { .. }
-            | Screen::Wiped { .. }
             | Screen::Trouble(..)
             | Screen::Saved
             | Screen::Removed => stay,
@@ -892,7 +885,6 @@ impl Area for Settings {
             Entry { name: "name", words: NAME },
             Entry { name: "reset", words: RESET },
             Entry { name: "wipe", words: DELETE_ALL },
-            Entry { name: "wiped", words: DELETE_ALL },
             Entry { name: "language", words: LANGUAGE },
             Entry { name: "about", words: ABOUT },
             Entry { name: "home.favorites", words: Of::Favorites.title() },
@@ -910,7 +902,17 @@ impl Area for Settings {
             Operation::DeviceReset,
             Operation::DeviceWipe,
         ],
-        guests: &[&guests::CARD_FORMAT, &guests::RESET, &guests::WIPE],
+        guests: &[
+            &guests::CARD_FORMAT,
+            &guests::RESET,
+            &guests::WIPE,
+            &guests::WIPED,
+            &guests::NOT_THE_CARD,
+            &guests::HALF_WIPED,
+            &guests::ASKS,
+            &guests::UNREADABLE,
+            &guests::NOT_SAVED,
+        ],
     };
     type Options = NoOptions;
     type Work = Work;
@@ -927,7 +929,6 @@ impl Area for Settings {
             "card.format" => Screen::Asks(Asks::Format, 0),
             "reset" => Screen::Asks(Asks::Reset, 0),
             "wipe" => Screen::Asks(Asks::Wipe, 0),
-            "wiped" => Screen::Wiped { is_all: about != SOME_IS_LEFT },
             "about" => Screen::About(Scroll::default()),
             entry if let Some(of) = Of::find(entry) => {
                 let is_visit = !matches!(about, FROM_INSIDE | FROM_ELSEWHERE);
@@ -953,10 +954,8 @@ impl Area for Settings {
             _ if self.lack().is_some() => Says::Nothing,
             Screen::Speed(Some(_)) => Says::Signal(Signal::Working),
             Screen::Goes(..) => Says::Critical,
-            Screen::Ready { .. } | Screen::Wiped { is_all: true } | Screen::Saved | Screen::Removed => {
-                Says::Signal(Signal::Done)
-            }
-            Screen::Trouble(..) | Screen::Wiped { is_all: false } => Says::Signal(Signal::Failed),
+            Screen::Ready { .. } | Screen::Saved | Screen::Removed => Says::Signal(Signal::Done),
+            Screen::Trouble(..) => Says::Signal(Signal::Failed),
             Screen::Hand(hand) => hand.says(),
             _ => Says::Nothing,
         };
@@ -1247,8 +1246,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", asks(Asks::Reset));
     give("", asks(Asks::Wipe));
     give("no-card", with_card(CardIs::None, Settings::new(Screen::Asks(Asks::Wipe, 0))));
-    give("", Settings::new(Screen::Wiped { is_all: true }));
-    give("some", Settings::new(Screen::Wiped { is_all: false }));
+    give("", Settings::new(Screen::Trouble(Does::Wipe, Trouble::InUse)));
     give("", Settings::new(Screen::Trouble(Does::Reset, Trouble::Failed)));
     give("", Settings::new(Screen::Trouble(Does::Restart, Trouble::Failed)));
 

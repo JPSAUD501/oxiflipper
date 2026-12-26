@@ -46,6 +46,7 @@ fn snake() -> About {
     rights.set(Right::Keyboard, true);
     rights.set(Right::Write, true);
     rights.set(Right::Radio, false);
+    rights.set(Right::Identity, false);
     About {
         key: Key::Mod(Text::of("snake")),
         name: Text::of("Snake"),

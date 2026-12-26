@@ -28,6 +28,8 @@ const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");
 const LEAVE_IN: Both = Both("Leave the card in", "Não tire o cartão");
 const READING: Both = Both("Reading the SD card", "Lendo o cartão SD");
 const RESTARTING: Both = Both("Restarting", "Reiniciando");
+const STILL_SAVING: Both = Both("It is still saving", "Ainda está salvando");
+pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 const PUT_BACK: Both = Both("Put back", "Repor");
 /// What it needs from a card, in bytes each second for what is written in blocks of 512. **Assumed**, until cards were
 /// measured on a device.
@@ -103,6 +105,10 @@ impl Notice {
         Self { ok: Some((words, commits)), ..self }
     }
 
+    pub const fn back(self, words: Both) -> Self {
+        Self { back: Some(words), ..self }
+    }
+
     pub fn show(&self, icon: Icon, progress: Option<Progress>, to: &mut Shown<'_>, language: Language) {
         let (heading, body) = (self.heading.of(language), self.body.of(language));
         let message = Message { picture: Picture::Icon(icon), heading, body, progress };
@@ -151,11 +157,15 @@ fn trouble(does: Does, trouble: Trouble) -> Notice {
             Notice::new("card.failed", FORMAT, heading, body).ok(common::TRY_AGAIN, false)
         }
         (Does::Reset, _) => Notice::new("reset.failed", RESET, common::FAILED, nothing),
-        (Does::Wipe, _) => wiped(false),
+        (Does::Wipe, trouble) => {
+            // Once it began there is no way back from it, and how it went is told after the start.
+            let body = if trouble == Trouble::InUse { STILL_SAVING } else { nothing };
+            let heading = Both("Not deleted", "Não apagou");
+            Notice::new("wipe.failed", DELETE_ALL, heading, body).ok(common::TRY_AGAIN, false)
+        }
         (Does::Restart, _) => Notice::new("restart.failed", BATTERY, common::FAILED, nothing),
         (Does::Card, _) | (_, Trouble::InUse) => {
-            let (heading, body) =
-                (Both("Leave it in", "Não tire ainda"), Both("It is still saving", "Ainda está salvando"));
+            let (heading, body) = (Both("Leave it in", "Não tire ainda"), STILL_SAVING);
             Notice::new("card.in-use", card::TITLE, heading, body)
         }
         (_, Trouble::Full) => Notice::new("card.full", SPEED, card::FULL, card::DELETE_FIRST),
@@ -167,17 +177,6 @@ fn trouble(does: Does, trouble: Trouble) -> Notice {
             Notice::new("card.unmeasured", SPEED, heading, card::TRY_ANOTHER).ok(common::TRY_AGAIN, true)
         }
     }
-}
-
-/// After everything was to be deleted.
-fn wiped(is_all: bool) -> Notice {
-    let (heading, body) = if is_all {
-        (Both("All deleted", "Tudo apagado"), Both("Nothing was left on the card", "Nada ficou no cartão"))
-    } else {
-        let body = Both("Some of the card may be readable", "Parte do cartão ainda pode ser lida");
-        (Both("Not all of it", "Não foi tudo"), body)
-    };
-    Notice::new("wiped", DELETE_ALL, heading, body)
 }
 
 /// A clock on the display, with what can be typed in it.
@@ -259,7 +258,7 @@ impl Written {
             None => {
                 let used = power.milliamps.unsigned_abs();
                 let much = if used > A_LOT { Both(", a lot", ", alto").of(language) } else { "" };
-                (USES, short!("{used} mA{much}"))
+                (USES, short!("{used}\u{a0}mA{much}"))
             }
         };
         Self {
@@ -393,7 +392,7 @@ fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sig
     let order = [4, 5, 3, 2, 1, 0];
     let texts = order.map(|at| {
         let (block, speed) = (Speeds::BLOCKS[at], speeds.0[at]);
-        let block = if block < 1024 { short!("{block} B") } else { short!("{} KB", block / 1024) };
+        let block = if block < 1024 { short!("{block}\u{a0}B") } else { short!("{}\u{a0}KB", block / 1024) };
         [
             (short!("{read} {}", block.as_str()), say::speed(speed.read)),
             (short!("{written} {}", block.as_str()), say::speed(speed.written)),
@@ -524,10 +523,6 @@ impl Settings {
                 let notice = if *puts_back { notice.ok(PUT_BACK, true) } else { notice };
                 notice.show(Icon::Check, None, to, language);
             }
-            Screen::Wiped { is_all } => {
-                let icon = if *is_all { Icon::Check } else { Icon::Warning };
-                wiped(*is_all).show(icon, None, to, language);
-            }
             Screen::Trouble(does, why) => trouble(*does, *why).show(Icon::Warning, None, to, language),
             Screen::Guide(scroll) => {
                 let action = Some(Action::press(say(NEXT)));
@@ -540,7 +535,7 @@ impl Settings {
                 let heading = Both("Passcode saved", "Código salvo");
                 let body = Both("Remember it, or write it down", "Decore ou anote");
                 let notice = Notice::new("lock.passcode.done", PASSCODE, heading, body);
-                notice.ok(Both("Got it", "Entendi"), false).show(Icon::Check, None, to, language);
+                notice.ok(GOT_IT, false).show(Icon::Check, None, to, language);
             }
             Screen::Removed => {
                 let heading = Both("Passcode removed", "Código tirado");
