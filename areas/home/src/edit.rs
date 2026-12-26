@@ -475,8 +475,9 @@ impl Home {
                         (What::List(_), true) => SHOW,
                         (What::List(_), false) => ADD,
                     };
-                    let row = Row::new(label(&target, language), press(does)).icon(icon(&target));
-                    show(row.detail(Detail::Chosen(is_there)));
+                    let row = Row::new(label(&target, language), press(does)).detail(Detail::Chosen(is_there));
+                    // All the pages have the same one, and their names need the room.
+                    show(if *of == Choices::Pages { row } else { row.icon(icon(&target)) });
                 };
                 show_list(to, of.name(), of.title(), of.all(&has).count(), *selected, &row);
             }
