@@ -956,10 +956,7 @@ impl Area for Settings {
         }
         if let Some(lack) = self.lack() {
             return match lack {
-                Lack::NotRead if is_ok => {
-                    self.entered = None;
-                    self.open_page(Page::Card, around.settings())
-                }
+                Lack::NotRead if is_ok => self.open(Screen::Asks(Asks::Format, 0)),
                 Lack::Released if is_ok => {
                     self.doing = Some(Work::TakeBack);
                     Change::Moved.into()

@@ -314,7 +314,7 @@ impl Page {
                 Item::TakeOut,
                 Item::Speed,
                 Item::NewNames,
-                Item::Area("files.options", Both("File list", "Lista")),
+                Item::Area("files.options", Both("File list", "Lista de arquivos")),
                 Item::Format,
                 Item::Favorite,
             ],
@@ -533,6 +533,7 @@ pub(crate) fn change_new_names(settings: &mut Device, steps: i32) {
 /// name. Each of these is whole and has the word that tells it from the rows beside it.
 fn short_name(item: Item) -> Option<Both> {
     Some(match item {
+        Item::Area("files.options", _) => Both("File list", "Arquivos"),
         Item::Set("lock.asks") => Both("Ask for it", "Pedir"),
         Item::Set("lock.waits_for_link") => Both("Stay open", "Aberto"),
         Item::Person("lock.at_start") => Both("At start", "Ao ligar"),

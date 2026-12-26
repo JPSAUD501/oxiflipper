@@ -30,7 +30,6 @@ const READING: Both = Both("Reading the SD card", "Lendo o cartão SD");
 const RESTARTING: Both = Both("Restarting", "Reiniciando");
 const STILL_SAVING: Both = Both("It is still saving", "Ainda está salvando");
 pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
-const PUT_BACK: Both = Both("Put back", "Repor");
 /// What it needs from a card, in bytes each second for what is written in blocks of 512. **Assumed**, until cards were
 /// measured on a device.
 const FAST_ENOUGH: u32 = 80_000;
@@ -95,11 +94,13 @@ pub(crate) struct Notice {
     /// What OK does, and whether it writes.
     ok: Option<(Both, bool)>,
     back: Option<Both>,
+    /// What Down opens.
+    more: Option<Both>,
 }
 
 impl Notice {
     pub const fn new(name: &'static str, title: Both, heading: Both, body: Both) -> Self {
-        Self { name, title, heading, body, ok: None, back: None }
+        Self { name, title, heading, body, ok: None, back: None, more: None }
     }
 
     pub const fn ok(self, words: Both, commits: bool) -> Self {
@@ -108,6 +109,10 @@ impl Notice {
 
     pub const fn back(self, words: Both) -> Self {
         Self { back: Some(words), ..self }
+    }
+
+    pub const fn more(self, words: Both) -> Self {
+        Self { more: Some(words), ..self }
     }
 
     pub fn show(&self, icon: Icon, progress: Option<Progress>, to: &mut Shown<'_>, language: Language) {
@@ -121,8 +126,9 @@ impl Notice {
             let action = Action::press(words.of(language));
             if commits { action.commits() } else { action }
         });
-        let back = self.back.map(|words| words.of(language));
-        to.view(self.name, &View { action, back, ..View::new(self.title.of(language), Content::Message(message)) });
+        let [back, more] = [self.back, self.more].map(|words| words.map(|words| words.of(language)));
+        let view = View::new(self.title.of(language), Content::Message(message));
+        to.view(self.name, &View { action, back, more, ..view });
     }
 }
 
@@ -136,7 +142,7 @@ impl Lack {
             }
             Self::NotRead => (
                 Icon::Warning,
-                Notice::new("card.bad", card::TITLE, card::NOT_READ, card::TRY_ANOTHER).ok(card::TITLE, false),
+                Notice::new("card.bad", card::TITLE, card::NOT_READ, card::TRY_ANOTHER).ok(FORMAT, false),
             ),
             Self::Released => {
                 let heading = Both("Take it out now", "Pode tirar");
@@ -419,7 +425,7 @@ fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sig
         *fact = Fact::new(name.as_str(), value.as_str());
     }
     let content = Content::Details(Details { facts: &facts, scroll });
-    let action = Some(Action::press(say(common::TRY_AGAIN)).commits());
+    let action = Some(Action::press(say(Both("Measure again", "Medir de novo"))).commits());
     to.view("card.speeds", &View { action, ..View::new(say(SPEED), content) });
 }
 
@@ -528,13 +534,13 @@ impl Settings {
                 }
             },
             Screen::Ready { puts_back } => {
-                let notice = Notice::new(
-                    "card.ready",
-                    FORMAT,
-                    Both("Ready", "Pronto"),
-                    Both("The card is empty", "O cartão está vazio"),
-                );
-                let notice = if *puts_back { notice.ok(PUT_BACK, true) } else { notice };
+                let body = if *puts_back {
+                    Both("Empty. Our files are missing", "Vazio. Faltam nossos arquivos")
+                } else {
+                    Both("The card is empty", "O cartão está vazio")
+                };
+                let notice = Notice::new("card.ready", FORMAT, Both("Ready", "Pronto"), body);
+                let notice = if *puts_back { notice.ok(Both("Install", "Instalar"), true) } else { notice };
                 notice.show(Icon::Check, None, to, language);
             }
             Screen::Trouble(does, why) => {
