@@ -171,7 +171,8 @@ pub struct Lock<'a> {
     /// How to open it. Empty where nothing opens it from here, and where the person knows.
     pub hint: &'a str,
     pub status: Option<Status<'a>>,
-    /// What goes on behind the words, over the whole display. The dolphin is there without it.
+    /// What goes on behind the words: over the whole display, and upright over all that is above them. Our mark is there
+    /// without it.
     pub behind: Option<&'a dyn Fn(&mut Canvas<'_>)>,
     /// For how long Back is down, in milliseconds, when that opens it. The hint fills as it gets to the end.
     pub down_for: u32,
@@ -211,8 +212,9 @@ impl Lock<'_> {
         };
         let mut place = Area { y, height: tall, ..area };
         if let Some(draw) = self.behind {
-            draw(canvas);
             let ground = Area { y: place.y - 3, height: tall + edge, ..place };
+            // Upright, the words would cover the lower half of it, and over them nothing would be.
+            draw(&mut canvas.part(if portrait { Area { height: ground.y, ..whole } } else { whole }));
             canvas.fill(ground, Ink::Clear);
             canvas.outline(ground);
         } else {

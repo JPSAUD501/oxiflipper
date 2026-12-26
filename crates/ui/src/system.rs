@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request}
 
 use crate::{
     app::{App, Change, Device, Nature},
-    area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To, has},
+    area::{Answer, Around, At, Backdrop, Card, Returned, Route, Spot, Step, To, has},
     beside::Beside,
     favorites::Favorites,
     guests::Guest,
@@ -79,6 +79,7 @@ pub trait Screens<R: Registry> {
     fn card(&self) -> &'static Card;
     fn stopped(&mut self, work: &R::Work, done: u32, with: &mut With<'_, '_, R>) -> Step;
     fn beside(&self, beside: Beside) -> Option<R::Work>;
+    fn backdrop(&self) -> Option<&dyn Backdrop>;
     /// Whether this kind of work is of this area.
     fn has(&self, work: &R::Work) -> bool;
     fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step;
@@ -591,6 +592,10 @@ impl<R: Registry> App for System<R> {
         self.all().find_map(|(place, here)| Some((here.beside(beside)?, place)))
     }
 
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        self.first.backdrop()
+    }
+
     fn lasting(&self, beside: Beside) -> Option<R::Work> {
         R::lasting(beside, &self.options)
     }
@@ -1091,6 +1096,12 @@ macro_rules! areas {
             fn beside(&self, beside: $crate::Beside) -> Option<Work> {
                 match self {
                     $(Self::$Name(area) => $crate::Area::beside(area, beside).map(Work::$Name),)*
+                }
+            }
+
+            fn backdrop(&self) -> Option<&dyn $crate::Backdrop> {
+                match self {
+                    $(Self::$Name(area) => $crate::Area::backdrop(area),)*
                 }
             }
 

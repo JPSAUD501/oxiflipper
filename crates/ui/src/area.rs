@@ -6,7 +6,7 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{Icon, Label, Line, Name, Status, Text, Touch};
+use oxiflipper_design::{Canvas, Icon, Label, Line, Name, Status, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
@@ -302,6 +302,11 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     }
 }
 
+/// A picture behind something else to read. It fills the canvas it gets, which upright is the part over the words.
+pub trait Backdrop {
+    fn draw(&self, canvas: &mut Canvas<'_>);
+}
+
 /// What an area has at hand when it is shown.
 pub struct Sight<'a, O> {
     pub options: &'a O,
@@ -516,6 +521,12 @@ pub trait Area: Sized {
     /// radio that listens, a GPS. It at most listens. Behind the panel and the lock it pauses. What it finds comes to
     /// [`Area::heard`], and an area that is under another one only changes its own state then.
     fn beside(&self, _: Beside) -> Option<Self::Work> {
+        None
+    }
+
+    /// What is behind the words of the lock, when the person wants something there. Only the first screen is asked, because
+    /// it is always open. What makes it move is its work for [`Beside::Lock`].
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
         None
     }
 

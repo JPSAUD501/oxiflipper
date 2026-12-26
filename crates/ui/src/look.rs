@@ -214,7 +214,7 @@ fn say_message(message: &Message<'_>, each: Each<'_>) {
         }
         _ => {}
     }
-    if let Some(Progress::Known(percent) | Progress::Paused(percent)) = message.progress {
+    if let Some(Progress::Known(percent) | Progress::Paused(percent) | Progress::Left(percent)) = message.progress {
         say_percent(percent, each);
     }
 }

@@ -32,8 +32,8 @@ mod work;
 
 pub use app::{App, Change, Device, End, Nature, Says, Wish};
 pub use area::{
-    Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
-    Title, To,
+    Answer, Area, Around, At, Backdrop, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step,
+    Thing, Title, To,
 };
 pub use arrows::{Arrow, Arrows, AtHome};
 pub use beside::{Beside, Goes, Marks};

@@ -9,7 +9,7 @@ use oxiflipper_animations::Piece;
 use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
-use oxiflipper_packs::{Stay, Stood};
+use oxiflipper_packs::{Size, Stay, Stood};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::{
@@ -523,4 +523,38 @@ fn the_dolphin_plays_from_the_card_and_goes_on_where_it_stood() {
     device.shell.sd_card(ready);
     let (_, new) = play(device.shell.order(|_| Some(3))).expect("there is a card");
     assert_eq!(new.goes_on, None);
+}
+
+/// It is a picture and not news, so nothing about it lights the device, and in the dark there is nothing to do.
+#[test]
+fn the_dolphin_moves_behind_the_lock_when_the_person_wants_it_and_sees_it() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    device.shell.lock();
+    // It has to be held to open the device, so this is only for the light.
+    let light = |device: &mut Device| device.press_for(Key::Back, 50, &mut |_| {});
+    let begins = |device: &mut Device, number| device.shell.order_beside(|_, _| Some(number)).is_some();
+    let give = |device: &mut Device, number, piece: Piece| {
+        device.shell.tell(number, Told::Found(Found::Home(piece.into())));
+    };
+    light(&mut device);
+    assert!(!begins(&mut device, 1), "nobody asked for it");
+    device.shell.settings.lock_shows.dolphin = true;
+    assert!(begins(&mut device, 1));
+    let shows = || Piece::Shows { is_other: true, speaks: false, stood: Stood::default() };
+    device.wait_and(40_000, &mut |device| give(device, 1, shows()));
+    assert!(!device.shell.is_lit() && !device.shell.wants(1) && !begins(&mut device, 2));
+    device.shell.tell(1, Told::Over(Ending::Stopped));
+    assert!(!device.shell.is_lit() && device.shell.is_locked());
+
+    // It stands still, and is there all the same.
+    device.shell.settings.lock_shows.motion = false;
+    light(&mut device);
+    assert!(begins(&mut device, 2) && device.shell.wants(2));
+    give(&mut device, 2, Piece::Size(Size::new(128, 64).expect("it is the whole display")));
+    give(&mut device, 2, shows());
+    assert!(!device.shell.wants(2));
+    device.shell.tell(2, Told::Over(Ending::Stopped));
+    light(&mut device);
+    assert!(!begins(&mut device, 3) && device.shell.is_lit());
 }
