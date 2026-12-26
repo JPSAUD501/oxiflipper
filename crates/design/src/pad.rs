@@ -114,7 +114,9 @@ impl Pad<'_> {
         for name in [self.vertical, self.horizontal].into_iter().flat_map(Axis::names).flatten() {
             canvas.need_words(name);
         }
-        let (words, aside) = (self.vertical.words(true), self.horizontal.words(false));
+        // Each is large, so they are made where they stay, and what comes after only borrows them.
+        let words = self.vertical.words(true);
+        let aside = self.horizontal.words(false);
         let arrow = |canvas: &mut Canvas<'_>, key, x, y, words: &Line| {
             let words = words.as_str();
             let side = match (key, self.vertical, self.horizontal) {
@@ -151,18 +153,21 @@ impl Pad<'_> {
         arrow(canvas, Key::Right, width - 5, right_y - 2, &aside.1);
 
         let across = canvas.area().inset(EDGE, 0);
-        let (up, down) = match (self.vertical, words) {
+        let (over_name, under_name);
+        let (up, down) = match self.vertical {
             // A sign that has to be on a line of its own is beside its arrow.
-            (Axis::Adjust(name), (up, _)) if Weight::Regular.width(up.as_str()) > across.width => {
-                (Line::from_format(format_args!("+\n{name}")), Line::from_format(format_args!("{name}\n−")))
+            Axis::Adjust(name) if Weight::Regular.width(words.0.as_str()) > across.width => {
+                over_name = Line::from_format(format_args!("+\n{name}"));
+                under_name = Line::from_format(format_args!("{name}\n−"));
+                (over_name.as_str(), under_name.as_str())
             }
-            (_, words) => words,
+            _ => (words.0.as_str(), words.1.as_str()),
         };
-        let over = Area { y: 5, height: tall(up.as_str(), across.width), ..across };
-        self.label(canvas, Key::Up, up.as_str(), over, Align::Center);
-        let tall_down = tall(down.as_str(), across.width);
+        let over = Area { y: 5, height: tall(up, across.width), ..across };
+        self.label(canvas, Key::Up, up, over, Align::Center);
+        let tall_down = tall(down, across.width);
         let under = Area { y: height - 5 - tall_down, height: tall_down, ..across };
-        self.label(canvas, Key::Down, down.as_str(), under, Align::Center);
+        self.label(canvas, Key::Down, down, under, Align::Center);
 
         match (self.horizontal, canvas.is_portrait()) {
             // There is no room beside the center, so the signs go beside the arrows and the name under all of it.

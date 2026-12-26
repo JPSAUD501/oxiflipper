@@ -578,6 +578,13 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
     }
 }
 
+/// Does this in a call of its own. The stack is small, and the compiler would give one function the room of all kinds of
+/// screens at once.
+#[inline(never)]
+fn apart<T>(work: impl FnOnce() -> T) -> T {
+    work()
+}
+
 /// Gives the screen that these bytes are to whoever draws it. All of them are looked at first, so when it is no screen
 /// nothing is given.
 ///
@@ -595,24 +602,24 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
     };
     let (action, back, more) = (from.take()?, from.take()?, from.take()?);
     let (right, left, held) = (from.take()?, from.take()?, from.take()?);
-    let mut show = |from: &Reader<'_>, content| {
+    let mut show = |from: &Reader<'_>, content: Content<'_>| {
         from.clone().finish()?;
         show(&View { title, tabs, status: None, content, action, back, more, right, left, held });
         Ok(())
     };
     match from.take::<u8>()? {
-        kind @ (0 | 1) => {
+        kind @ (0 | 1) => apart(|| {
             let listed = Listed::read(from)?;
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| listed.show(at, show);
             let empty = listed.empty.as_ref().map(Told::message);
             let list = List { count: listed.count, selected: listed.selected, row: &row, empty };
             show(from, if kind == 0 { Content::List(list) } else { Content::Menu(list) })
-        }
-        kind @ (2 | 3) => {
+        }),
+        kind @ (2 | 3) => apart(|| {
             let told = Told::read(from)?;
             let message = told.message();
             show(from, if kind == 2 { Content::Message(message) } else { Content::Invite(message) })
-        }
+        }),
         4 => {
             let journey = from.take()?;
             show(from, Content::Journey(journey))
@@ -621,42 +628,42 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
             let words = from.take()?;
             show(from, Content::Loading(words))
         }
-        6 => {
+        6 => apart(|| {
             let (icon, thing, words, by) = (from.take()?, Name(from.take()?), from.take()?, from.take()?);
             let (selected, mut answers) = (take_count(from)?, [Action::press(""); MOST_ACTIONS]);
             let answers = from.many(&mut answers)?;
             show(from, Content::Question(Question { icon, thing, words, by, answers, selected }))
-        }
-        7 => {
+        }),
+        7 => apart(|| {
             let (icon, thing) = (from.take()?, Name(from.take()?));
             let (selected, mut actions) = (take_count(from)?, [Action::press(""); MOST_ACTIONS]);
             let actions = from.many(&mut actions)?;
             show(from, Content::Found(Found { icon, thing, actions, selected }))
-        }
+        }),
         8 => {
             let pad = from.take()?;
             show(from, Content::Pad(pad))
         }
-        9 => {
+        9 => apart(|| {
             let (number, state, sends, pressed) = (from.take()?, from.take()?, from.take()?, from.take()?);
             let mut facts = [Fact::new("", ""); MOST_FACTS];
             let facts = from.many(&mut facts)?;
             show(from, Content::Value(Value { number, facts, state, sends, pressed }))
-        }
-        10 => {
+        }),
+        10 => apart(|| {
             let (text, mut words) = (from.take()?, [""; MOST_WORDS]);
             let words = from.many(&mut words)?;
             let (selected, at) = (take_count(from)?, take_count(from)?);
             let dial = Dial::new(text).with_words(words, selected).on(at).ok_or(Bad)?;
             let (unit, note) = (from.take()?, from.take()?);
             show(from, Content::Dial(Dialing { dial: &dial, unit, note }))
-        }
-        11 => {
+        }),
+        11 => apart(|| {
             let mut facts = [Fact::new("", ""); MOST_FACTS];
             let facts = from.many(&mut facts)?;
             show(from, Content::Details(Details { facts, scroll }))
-        }
-        12 => {
+        }),
+        12 => apart(|| {
             let (notes, Size(before), Size(after)) = (from.take()?, from.take()?, from.take()?);
             let (mark, state) = (from.take::<Option<Size>>()?.map(|Size(mark)| mark), from.take()?);
             let (near, byte, name);
@@ -673,7 +680,7 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
                 _ => return Err(Bad),
             };
             show(from, Content::Page(Page { reading, scroll, notes, before, after, mark, state }))
-        }
+        }),
         13 => {
             let graph = from.take()?;
             show(from, Content::Graph(graph))
