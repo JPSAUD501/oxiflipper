@@ -14,7 +14,8 @@ const MIXED_UP: Error = Error::Corrupt;
 /// The files of the card, for one job.
 ///
 /// Dropping any call at any point leaves the card as if it was done or was never made. [`Error::InUse`] is that somebody
-/// else had the card for too long. Nothing was done then, and it can be asked again.
+/// else has the file for itself, as a computer that it is a disk for, or had the card for too long. Nothing was done
+/// then, and it can be asked again.
 pub struct Files<'p> {
     card: &'p dyn Card,
 }
@@ -131,6 +132,33 @@ impl<'p> Files<'p> {
     /// Takes away what the file has after this size.
     pub async fn shorten(&mut self, file: &mut File, size: u64) -> Result<(), Error> {
         self.ask(Ask::Shorten { file, size }).await.map(drop)
+    }
+
+    /// Makes a new file that is the image of a disk with nothing on it, for a [`Disk`](crate::Disk). The serial is any number
+    /// that another one is not likely to have. A size that is too small for a file system is [`Error::Unknown`].
+    ///
+    /// Only what a file system needs is written, so a large one is fast too, and the rest of the image has what was on the
+    /// card there before. An error leaves no file. When this is dropped there can be one that is not ready.
+    pub async fn create_image(&mut self, path: Path<'_>, size: u64, serial: u32) -> Result<(), Error> {
+        let mut file = self.create(path).await?;
+        let result = self.lay_image(&mut file, size, serial).await;
+        if result.is_err() {
+            // What went wrong first is what the person has to know.
+            _ = self.delete(path).await;
+        }
+        result
+    }
+
+    async fn lay_image(&mut self, file: &mut File, size: u64, serial: u32) -> Result<(), Error> {
+        self.ask(Ask::Lengthen { file, size }).await?;
+        let mut done = 0;
+        loop {
+            match self.ask(Ask::LayImage { file, serial, done }).await? {
+                Answer::Laid(Some(now)) => done = now,
+                Answer::Laid(None) => return Ok(()),
+                _ => return Err(MIXED_UP),
+            }
+        }
     }
 
     /// Makes a folder in one that is there. The folder of the area is made when it is missing.
