@@ -602,7 +602,7 @@ fn an_app_that_ends_by_itself_crosses_as_it_is() {
         log: Vec<(LogLevel, String)>,
         saved: Option<String>,
     }
-    fn ends<A: App>(key: Key) -> Ended {
+    fn ends<A: App + 'static>(key: Key) -> Ended {
         let slot = Slot::new(oxiflipper_kit::Card::In(&[("a.txt", "")]));
         let mut stage = Stage::<A>::new(slot, Language::English, Turn::Landscape);
         stage.press(key);
@@ -622,30 +622,47 @@ fn an_app_that_ends_by_itself_crosses_as_it_is() {
     }
 }
 
-#[test]
-fn every_screen_of_every_app_crosses_as_it_is() {
-    struct Compare(usize);
+/// Three tests, one for each way to hold the device, because they are long and run at the same time.
+fn every_screen_of_every_app_crosses_as_it_is(turn: Turn) {
+    struct Compare {
+        turn: Turn,
+        count: usize,
+    }
     impl oxiflipper_apps::Visit for Compare {
-        fn visit<A: App>(&mut self) {
+        fn visit<A: App + 'static>(&mut self) {
+            let turn = self.turn;
             for scene in A::SCENES {
                 for language in [Language::English, Language::Portuguese] {
-                    for turn in [Turn::Landscape, Turn::LeftHanded, Turn::Portrait] {
-                        let here = Stage::<A>::play(scene, language, turn);
-                        let crossed = Stage::<Crossed<A>>::play(scene, language, turn);
-                        let is_same = here.draw().strips().eq(crossed.draw().strips());
-                        assert!(is_same, "{}, {}, {language:?}, {turn:?}", A::ABOUT.id, scene.name);
-                        assert_eq!(here.app().wakes(), crossed.app().wakes());
-                        assert_eq!(here.app().keeps_light(), crossed.app().keeps_light());
-                        assert!(here.slot().names().eq(crossed.slot().names()));
-                        self.0 += 1;
-                    }
+                    let here = Stage::<A>::play(scene, language, turn);
+                    let crossed = Stage::<Crossed<A>>::play(scene, language, turn);
+                    let is_same = here.draw().strips().eq(crossed.draw().strips());
+                    assert!(is_same, "{}, {}, {language:?}, {turn:?}", A::ABOUT.id, scene.name);
+                    assert_eq!(here.app().wakes(), crossed.app().wakes());
+                    assert_eq!(here.app().keeps_light(), crossed.app().keeps_light());
+                    assert!(here.slot().names().eq(crossed.slot().names()));
+                    self.count += 1;
                 }
             }
         }
     }
-    let mut compare = Compare(0);
+    let mut compare = Compare { turn, count: 0 };
     oxiflipper_apps::each(&mut compare);
-    assert!(compare.0 > 0);
+    assert!(compare.count > 0);
+}
+
+#[test]
+fn every_screen_crosses_in_landscape() {
+    every_screen_of_every_app_crosses_as_it_is(Turn::Landscape);
+}
+
+#[test]
+fn every_screen_crosses_left_handed() {
+    every_screen_of_every_app_crosses_as_it_is(Turn::LeftHanded);
+}
+
+#[test]
+fn every_screen_crosses_in_portrait() {
+    every_screen_of_every_app_crosses_as_it_is(Turn::Portrait);
 }
 
 /// OK puts numbers in its room, locks them with a key of the chip and opens them again, and saves all of it. More of them
@@ -693,7 +710,7 @@ impl App for Vault {
 
 #[test]
 fn keys_and_the_room_of_an_app_cross_as_they_are() {
-    fn files<A: App>() -> [Vec<u8>; 2] {
+    fn files<A: App + 'static>() -> [Vec<u8>; 2] {
         let mut stage = Stage::<A>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
         stage.change_body(|body| body.slots.extend([(12, [9; 32])]));
         stage.press(Key::Ok);

@@ -10,7 +10,7 @@ use oxiflipper_kit::App;
 
 /// What is done with each app. An app is a type, so this is how its type gets there.
 pub trait Visit {
-    fn visit<A: App>(&mut self);
+    fn visit<A: App + 'static>(&mut self);
 }
 
 pub fn each(visit: &mut impl Visit) {

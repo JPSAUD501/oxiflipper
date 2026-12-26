@@ -212,7 +212,7 @@ impl App for Tries {
 
 #[test]
 fn what_an_app_does_with_a_radio_crosses_as_it_is() {
-    fn play<A: App>(is_there: bool) -> Stage<A> {
+    fn play<A: App + 'static>(is_there: bool) -> Stage<A> {
         let mut stage = Stage::<A>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
         stage.change_bench(|bench| {
             bench.has_radio = is_there;

@@ -151,7 +151,7 @@ fn join(all: &mut Vec<Act>, act: &Act) {
 }
 
 /// All that the app did, and what it wrote down.
-fn go<A: App>() -> (Vec<Act>, String) {
+fn go<A: App + 'static>() -> (Vec<Act>, String) {
     let mut stage = Stage::<A>::new(Slot::new(Card::In(&[])), Language::Portuguese, Turn::Portrait);
     let room = |room| move |bench: &mut Bench| bench.room = room;
     let tell = |stage: &mut Stage<A>, news: News<'_>| assert!(stage.news(news), "{news:?}");

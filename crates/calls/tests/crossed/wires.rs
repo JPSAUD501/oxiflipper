@@ -283,7 +283,7 @@ fn plug(bench: &mut Bench) {
 }
 
 /// What the app did, and the sum of all that it was told.
-fn play<A: App>() -> (Vec<Act>, Vec<Vec<u8>>) {
+fn play<A: App + 'static>() -> (Vec<Act>, Vec<Vec<u8>>) {
     let mut stage = Stage::<A>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
     stage.change_bench(plug);
     let mut pictures = Vec::new();
