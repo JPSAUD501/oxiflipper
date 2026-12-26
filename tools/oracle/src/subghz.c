@@ -73,7 +73,38 @@ static const char ALUTECH_TABLE[] =
 SubGhzEnvironment* environment;
 static SubGhzReceiver* receiver;
 
-static void start(void) {
+// The weather sensors that the firmware has the code of and leaves out of its own list (protocol_items.c), in the order that
+// they have there.
+static const SubGhzProtocol* const WEATHER[] = {
+    &ws_protocol_infactory,
+    &ws_protocol_thermopro_tx4,
+    &ws_protocol_nexus_th,
+    &ws_protocol_gt_wt_02,
+    &ws_protocol_gt_wt_03,
+    &ws_protocol_acurite_606tx,
+    &ws_protocol_acurite_609txc,
+    &ws_protocol_acurite_986,
+    &ws_protocol_bresser_3ch,
+    &ws_protocol_lacrosse_tx,
+    &ws_protocol_lacrosse_tx141thbv2,
+    &ws_protocol_oregon2,
+    &ws_protocol_oregon3,
+    &ws_protocol_acurite_592txr,
+    &ws_protocol_ambient_weather,
+    &ws_protocol_solight_te44,
+    &ws_protocol_auriol_th,
+    &ws_protocol_oregon_v1,
+    &ws_protocol_tx_8300,
+    &ws_protocol_wendox_w6726,
+    &ws_protocol_auriol_ahfl,
+    &ws_protocol_kedsum_th,
+    &ws_protocol_emose601x,
+    &ws_protocol_acurite_5n1,
+    &ws_protocol_vauno_en8822c,
+};
+static const SubGhzProtocolRegistry weather_registry = {.items = WEATHER, .size = COUNT_OF(WEATHER)};
+
+static void start(const SubGhzProtocolRegistry* registry) {
     card_put(KEYS_PATH, KEYS, strlen(KEYS));
     card_put(NICE_PATH, NICE_TABLE, strlen(NICE_TABLE));
     card_put(ALUTECH_PATH, ALUTECH_TABLE, strlen(ALUTECH_TABLE));
@@ -82,7 +113,7 @@ static void start(void) {
     furi_check(subghz_environment_load_keystore(environment, KEYS_PATH));
     subghz_environment_set_nice_flor_s_rainbow_table_file_name(environment, NICE_PATH);
     subghz_environment_set_alutech_at_4n_rainbow_table_file_name(environment, ALUTECH_PATH);
-    subghz_environment_set_protocol_registry(environment, &subghz_protocol_registry);
+    subghz_environment_set_protocol_registry(environment, registry);
     receiver = subghz_receiver_alloc_init(environment);
     subghz_receiver_set_filter(receiver, SubGhzProtocolFlag_Decodable);
 }
@@ -424,8 +455,10 @@ static void protocols(void) {
 }
 
 void answer_subghz(Words* words) {
-    start();
     const char* question = next_name(words);
+    bool is_weather = strcmp(question, "weather") == 0;
+    start(is_weather ? &weather_registry : &subghz_protocol_registry);
+    if(is_weather) question = next_name(words);
     if(strcmp(question, "decode") == 0) {
         decode(words);
     } else if(strcmp(question, "encode") == 0) {

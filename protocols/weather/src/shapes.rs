@@ -7,7 +7,7 @@
 
 use crate::check::{crc4, crc8, digest, digest_backwards, is_even, sum, sum_of_digits};
 use crate::pairs::{Cells, End, Frame, Shape, Start, Window, Windows};
-use crate::reading::{bl999_temperature, turned_bl999};
+use crate::reading::{turned_bl999, twos_complement};
 use crate::{Sensor, Temperature};
 
 pub struct Listener {
@@ -276,8 +276,20 @@ fn thermopro(frame: Frame) -> Option<u64> {
     whole(frame, |data| matches!(data >> 33, 6 | 9))
 }
 
+/// There is no sum, so this asks for values that make sense, as upstream's firmware does.
 fn nexus(frame: Frame) -> Option<u64> {
-    whole(frame, |data| data >> 8 & 0xF == 0xF && data >> 4 != 0xFFFF_FFFF)
+    whole(frame, |data| {
+        let range = Temperature::from_celsius(-500)..=Temperature::from_celsius(1000);
+        let makes_sense = data & 0xFF <= 100 && range.contains(&twos_complement(data >> 12));
+        // A Rubicson looks the same, and has a sum in place of the humidity.
+        data >> 8 & 0xF == 0xF && makes_sense && !has_rubicson_sum(data)
+    })
+}
+
+/// Solight and Rubicson sell the same sensor.
+fn has_rubicson_sum(data: u64) -> bool {
+    let [first, second, third, last] = bytes(data, [28, 20, 12, 0]);
+    crc8(&[first, second, third, 0xF0, last], 0x31, 0x6C) == 0
 }
 
 fn gt_wt02(frame: Frame) -> Option<u64> {
@@ -314,7 +326,10 @@ fn acurite_986(frame: Frame) -> Option<u64> {
 fn lacrosse(frame: Frame) -> Option<u64> {
     whole(frame, |data| {
         let is_known = matches!(data >> 32 & 0xF, 0x0 | 0xE);
-        data >> 36 & 0xF == 0xA && is_known && u64::from(sum_of_digits(data >> 4, 9) & 0xF) == data & 0xF
+        // Two digits come again, and upstream does not look at that. A bit that makes the others even is there too, but
+        // rtl_433 is not sure what it covers in all of them.
+        let is_repeated = data >> 16 & 0xFF == data >> 4 & 0xFF;
+        data >> 36 & 0xF == 0xA && is_known && is_repeated && u64::from(sum_of_digits(data >> 4, 9) & 0xF) == data & 0xF
     })
 }
 
@@ -341,10 +356,7 @@ fn acurite_5n1(frame: Frame) -> Option<u64> {
 }
 
 fn solight(frame: Frame) -> Option<u64> {
-    whole(frame, |data| {
-        let [first, second, third, last] = bytes(data, [28, 20, 12, 0]);
-        data >> 8 & 0xF == 0xF && crc8(&[first, second, third, 0xF0, last], 0x31, 0x6C) == 0
-    })
+    whole(frame, |data| data >> 8 & 0xF == 0xF && has_rubicson_sum(data))
 }
 
 fn auriol_hg06061(frame: Frame) -> Option<u64> {
@@ -410,6 +422,6 @@ fn bl999(frame: Frame) -> Option<u64> {
         let turned = turned_bl999(data);
         // What it can measure. A sum of one digit is little to go by.
         let range = Temperature::from_celsius(-400)..=Temperature::from_celsius(500);
-        u64::from(sum_of_digits(turned, 8) & 0xF) == turned >> 32 && range.contains(&bl999_temperature(turned))
+        u64::from(sum_of_digits(turned, 8) & 0xF) == turned >> 32 && range.contains(&twos_complement(turned >> 12))
     })
 }
