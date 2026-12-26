@@ -3,7 +3,7 @@
 //! One job after another, by somebody who does not know what the chip was doing.
 
 use oxiflipper_cc1101::{
-    Airtime, Direct, Frequency, LONGEST_PACKET, Packets, Payload, Place, Preset, Range, Refusal, Rules, Station,
+    Airtime, Direct, Frequency, LONGEST_PACKET, Payload, Place, Preset, Range, Refusal, Rules, Station,
     Trouble, Tuner,
 };
 
@@ -83,10 +83,15 @@ fn a_module_that_was_away_starts_over() {
 }
 
 #[test]
-fn packets_go_both_ways() {
+fn packets_go_both_ways_after_a_signal() {
     let (bench, airtime) = (Bench::new(None), Airtime::new(|| 0));
-    let mut tuner: Tuner<'_, _, Packets> = Tuner::new(bench.radio("inside"));
+    let mut signals: Tuner<'_, _, Direct> = Tuner::new(bench.radio("inside"));
+    signals.send(&station(Preset::AM650, 433_920_000), &RULES, &airtime).expect("it sends");
+    let mut tuner = Tuner::empty();
     let here = station(Preset::GFSK, 433_920_000);
+    assert!(tuner.listen(&here).is_err(), "it has no chip yet");
+    signals.lend(&mut tuner);
+    bench.chip().assert_rest();
     let mut buffer = [0; LONGEST_PACKET];
     for _ in 0..2 {
         tuner.listen(&here).expect("it listens");
@@ -96,7 +101,7 @@ fn packets_go_both_ways() {
         assert_eq!(&buffer[..received.length], b"Question");
 
         tuner.send(&here, &RULES, &airtime, Payload::new(b"Answer").expect("it fits")).expect("it leaves");
-        assert_eq!(tuner.look(&mut buffer), Ok(None), "it sends");
+        assert_eq!(tuner.look(&mut buffer), Err(Trouble::Stuck), "it does not listen while it sends");
         bench.chip().wait(1_000);
         assert_eq!(tuner.is_gone(), Ok(false));
         bench.chip().wait(20_000);

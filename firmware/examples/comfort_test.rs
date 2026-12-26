@@ -322,7 +322,7 @@ async fn hear_radio(speaker: &Turns<Speaker>) {
     let mut turn = speaker.take().await;
     let parts = &mut *turn;
     let mut pin = parts.pin.lend();
-    let mut hears =
+    let hears =
         Hears::new(Parts { timer: parts.timer.reborrow(), pin: pin.pin(), dma: parts.dma.reborrow() }, &memory);
     let start = Instant::now();
     let mut over = 0;

@@ -17,8 +17,10 @@ pub struct Station<M> {
 ///
 /// When a step fails, or the chip does not do any more what it was told, it goes to rest, and the next call starts from
 /// nothing. So a module that was pulled out and put back needs nobody who knows about it.
+///
+/// Signals and packets each have a tuner of their own, and [`Tuner::lend`] moves the chip between the two.
 pub struct Tuner<'a, B: Board, M> {
-    /// It is only `None` in the middle of a step.
+    /// `None` while another tuner has the chip, and in the middle of a step.
     doing: Option<Doing<'a, B, M>>,
     /// What the chip has while it does not rest.
     preset: Option<Preset<M>>,
@@ -32,13 +34,13 @@ enum Doing<'a, B: Board, M> {
 }
 
 impl<B: Board, M> Doing<'_, B, M> {
-    /// Awake, or the chip as it is at rest.
-    fn silent(self) -> Result<Tuned<B, M>, Radio<B>> {
+    /// Any but a chip that rests, which it says as it is.
+    fn silent(self) -> Result<Tuned<B, M>, Failed<B>> {
         match self {
-            Self::Resting(radio) => Err(radio),
+            Self::Resting(radio) => Err(Failed { trouble: Trouble::Stuck, radio }),
             Self::Silent(tuned) => Ok(tuned),
-            Self::Listening(receiving) => receiving.stop().map_err(|failed| failed.radio),
-            Self::Sending(sending) => sending.stop().map_err(|failed| failed.radio),
+            Self::Listening(receiving) => receiving.stop(),
+            Self::Sending(sending) => sending.stop(),
         }
     }
 
@@ -57,6 +59,18 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         Self { doing: Some(Doing::Resting(radio)), preset: None }
     }
 
+    /// One that has no chip yet.
+    pub const fn empty() -> Self {
+        Self { doing: None, preset: None }
+    }
+
+    /// Stops whatever the chip does, and gives it to the other one, if this one has it.
+    pub fn lend<N>(&mut self, other: &mut Tuner<'a, B, N>) {
+        if let Some(doing) = self.doing.take() {
+            other.doing = Some(Doing::Resting(doing.off()));
+        }
+    }
+
     /// Goes there and is silent. The chip is asked whether it got there, also when it was there already.
     pub fn tune(&mut self, to: &Station<M>) -> Result<(), Trouble> {
         let has_preset = self.preset.replace(to.preset) == Some(to.preset);
@@ -68,7 +82,7 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
                     Err(failed) => failed.radio,
                 },
                 Ok(tuned) => tuned.off(),
-                Err(radio) => radio,
+                Err(failed) => failed.radio,
             };
             radio.tune(&to.preset, to.frequency).map(Doing::Silent)
         })
@@ -85,6 +99,16 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         self.start(to, |tuned| tuned.receive().map(Doing::Listening))
     }
 
+    /// Back to silence where it is. A chip that rests goes on with that.
+    pub fn stop(&mut self) -> Result<(), Trouble> {
+        self.step(|doing| {
+            Ok(match doing {
+                Doing::Resting(_) => doing,
+                _ => Doing::Silent(doing.silent()?),
+            })
+        })
+    }
+
     /// Stops whatever it does, and puts the chip to sleep.
     pub fn rest(&mut self) {
         self.doing = self.doing.take().map(|doing| Doing::Resting(doing.off()));
@@ -99,10 +123,7 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         if !is_there || self.preset != Some(to.preset) {
             self.tune(to)?;
         }
-        self.step(|doing| match doing.silent() {
-            Ok(tuned) => start(tuned),
-            Err(radio) => Err(Failed { trouble: Trouble::Stuck, radio }),
-        })
+        self.step(|doing| start(doing.silent()?))
     }
 
     fn step(
@@ -151,9 +172,9 @@ impl<'a, B: Board> Tuner<'a, B, Direct> {
 }
 
 impl<'a, B: Board> Tuner<'a, B, Packets> {
-    /// As [`Receiving::look`]. While it does not listen, no packet comes.
+    /// As [`Receiving::look`], and only while it listens.
     pub fn look(&mut self, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Option<Received>, Trouble> {
-        let Some(Doing::Listening(receiving)) = &mut self.doing else { return Ok(None) };
+        let Some(Doing::Listening(receiving)) = &mut self.doing else { return Err(Trouble::Stuck) };
         let received = receiving.look(buffer);
         self.or_rest(received)
     }

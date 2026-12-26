@@ -6,3 +6,4 @@ pub mod backlight;
 pub mod ear;
 pub mod emitter;
 pub mod person;
+pub mod radio;
