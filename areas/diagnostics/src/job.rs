@@ -13,7 +13,7 @@ use oxiflipper_design::{Text, Touch};
 use oxiflipper_infrared::{Decoder, SILENCE};
 use oxiflipper_ports::{
     Card, Clock, Ear, Emitter, Files, Folder, Heard as Hears, Listening, Sender, Stop, Unsent,
-    bench::{Air, Bluetooth, Body, Cable, Coil, Inside, Look, Reader, Refused, Rgb, Wave},
+    bench::{Air, Bluetooth, Body, Cable, Coil, Inside, Look, Reader, Refused, Rgb, Subghz, Wave},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
@@ -307,7 +307,7 @@ async fn look(
         What::Signals => hear(ports.ear, inside, held, tell).await,
         What::Listen(wave) => {
             let mut air = Until { port: ports.air, rest: Air::rest };
-            tuned(air.listen(wave), tell).await?;
+            tuned(wave, air.listen(wave), tell).await?;
             while time.goes_on(SOON).await {
                 tell.fact(Found::Sample(air.sample())).await;
             }
@@ -366,7 +366,7 @@ async fn write_down(
 const PIECE: usize = 64;
 
 /// A radio says what it is tuned to, or why it does not do it, which the screen may have words for.
-async fn tuned(done: Result<u32, Refused>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+async fn tuned(wave: &Wave, done: Result<u32, Refused>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
     match done {
         Ok(kilohertz) => {
             tell.fact(Found::Tuned(kilohertz)).await;
@@ -374,7 +374,9 @@ async fn tuned(done: Result<u32, Refused>, tell: &Tell<'_, Found>) -> Result<(),
         }
         Err(refused) => {
             tell.fact(Found::Refused(refused)).await;
-            Err(code(refused))
+            // One on the pins that does not answer is not there.
+            let is_outside = matches!(wave, Wave::Subghz { radio: Subghz::Outside, .. });
+            Err(if is_outside && refused == Refused::Failed { ProblemCode::NotFound } else { code(refused) })
         }
     }
 }
@@ -387,7 +389,7 @@ async fn send(
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
     let mut air = Until { port: air, rest: Air::rest };
-    tuned(air.send(wave, given), tell).await?;
+    tuned(wave, air.send(wave, given), tell).await?;
     while time.goes_on(250).await {
         let sample = air.sample();
         tell.fact(Found::Sample(sample)).await;
@@ -409,7 +411,8 @@ async fn hop(
 ) -> Result<(), ProblemCode> {
     let mut air = Until { port: air, rest: Air::rest };
     for channel in (0..40).cycle().skip(channel.into()) {
-        tuned(air.send(&Wave::Bluetooth { channel, says: Bluetooth::Carrier { power } }, given), tell).await?;
+        let wave = Wave::Bluetooth { channel, says: Bluetooth::Carrier { power } };
+        tuned(&wave, air.send(&wave, given), tell).await?;
         for _ in 0..8 {
             if !time.goes_on(250).await {
                 return Ok(());

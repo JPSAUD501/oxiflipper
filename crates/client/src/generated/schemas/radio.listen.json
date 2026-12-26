@@ -15,7 +15,7 @@
           "SUBGHZ_OUTSIDE",
           "BLUETOOTH"
         ],
-        "description": "SUBGHZ_OUTSIDE: A Sub-GHz radio on the pins."
+        "description": "SUBGHZ_OUTSIDE: A Sub-GHz radio on the pins. Without one it is NOT_FOUND."
       },
       "kilohertz": {
         "type": "integer",

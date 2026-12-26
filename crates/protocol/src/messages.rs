@@ -3371,7 +3371,7 @@ pub mod oxi {
     pub enum RadioUsed {
         #[default]
         Subghz = 0,
-        /// A Sub-GHz radio on the pins.
+        /// A Sub-GHz radio on the pins. Without one it is NOT_FOUND.
         SubghzOutside = 1,
         Bluetooth = 2,
     }

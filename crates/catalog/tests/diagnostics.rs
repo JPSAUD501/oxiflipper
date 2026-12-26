@@ -327,6 +327,8 @@ struct World {
     count: u32,
     /// What each work gave a program that asked for it, as it is right at its end.
     gave: Vec<String>,
+    /// How each of them ended.
+    ended: Vec<Ending>,
 }
 
 impl World {
@@ -347,7 +349,7 @@ impl World {
         tasks.add(async move { Slot::new(&parts.desks[1]).mount().await.expect("a card") });
         tasks.add(work(jobs.clone(), bench.clone(), result.clone()));
         tasks.settle();
-        Self { bench, jobs, tasks, result, going: None, count: 0, gave: Vec::new() }
+        Self { bench, jobs, tasks, result, going: None, count: 0, gave: Vec::new(), ended: Vec::new() }
     }
 
     fn start(&mut self, number: u32, work: diagnostics::Work, permit: Option<Permit>) {
@@ -392,6 +394,9 @@ impl World {
                 let Some(told) = self.news() else { return };
                 if let Some(told) = told.of(|found| Some(Found::Diagnostics(found))) {
                     let is_over = matches!(told, Told::Over(_));
+                    if let Told::Over(ending) = told {
+                        self.ended.push(ending);
+                    }
                     device.shell.tell(number, told);
                     if is_over {
                         self.gave.push(format!("{:?}", device.shell.found()));
@@ -543,11 +548,18 @@ fn a_carrier_that_hops_goes_to_the_next_channel_every_two_seconds() {
 
 #[test]
 fn what_the_radio_may_not_send_says_why() {
-    for (why, words) in [(Refused::Region, "Only listening here"), (Refused::NoRegion, "Your region is not set")] {
+    let outside = [Key::Up, Key::Right, Key::Down, Key::Down, Key::Ok];
+    let ways: [(_, &[Key], _, _, _); 3] = [
+        (Refused::Region, &[Key::Down, Key::Ok], "region", "Only listening here", ProblemCode::Region),
+        (Refused::NoRegion, &[Key::Down, Key::Ok], "region", "Your region is not set", ProblemCode::Region),
+        (Refused::Failed, &outside, "radio", "No radio on the pins", ProblemCode::NotFound),
+    ];
+    for (why, keys, screen, words, code) in ways {
         let mut desktop = Desktop::at("diagnostics.subghz");
         desktop.world.bench.0.refuses.set(Some(why));
-        desktop.press(&[Key::Down, Key::Ok]);
-        assert_eq!(desktop.device.screen(), "diagnostics.subghz.region");
+        desktop.press(keys);
+        assert_eq!(desktop.device.screen(), format!("diagnostics.subghz.{screen}"));
+        assert_eq!(desktop.world.ended, [Ending::Failed(code)]);
         let said = desktop.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
         assert!(said.contains(words), "{said}");
         desktop.press(&[Key::Ok]);

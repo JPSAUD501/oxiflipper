@@ -223,7 +223,7 @@ message DisplayTestResult {
 // What a test of a radio is about.
 enum RadioUsed {
   SUBGHZ = 0;
-  // A Sub-GHz radio on the pins.
+  // A Sub-GHz radio on the pins. Without one it is NOT_FOUND.
   SUBGHZ_OUTSIDE = 1;
   BLUETOOTH = 2;
 }
