@@ -205,8 +205,12 @@ async fn console(shared: &'static Shared) {
                 }
             }
         };
-        // A module may have the port meanwhile.
-        Timer::after_secs(away).await;
+        // A module or the log may have the port meanwhile, and the log waits for this line.
+        if let Some(rest) = away.checked_sub(1) {
+            Timer::after_secs(1).await;
+            log::say!(oxiflipper_services::log::Level::Info, "test", "a line while nobody talks");
+            Timer::after_secs(rest).await;
+        }
     }
 }
 

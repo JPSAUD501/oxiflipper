@@ -482,7 +482,8 @@ unsafe extern "C" fn leave() {
     )
 }
 
-/// Every kind of fault ends up here, because the others are off. One of the app only takes the app out.
+/// Every kind of fault ends up here, because the others are off. One of the app only takes the app out. Any other is ours,
+/// and goes on to `crash.rs`.
 #[unsafe(naked)]
 #[unsafe(export_name = "HardFault")]
 unsafe extern "C" fn broke() {
