@@ -81,13 +81,17 @@ impl ports::Radio for Radio {
         (&mut self.ear, &mut self.loudness)
     }
 
+    fn has_module(&mut self) -> bool {
+        false
+    }
+
     fn emitter(&mut self) -> &mut dyn ports::Emitter {
         &mut self.emitter
     }
 }
 
 impl ports::Meter for Loudness {
-    fn strength(&mut self) -> i16 {
-        self.0.get()
+    fn strength(&mut self) -> Option<i16> {
+        Some(self.0.get())
     }
 }

@@ -52,7 +52,7 @@ pub async fn run(wires: Wires) {
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     // One that was for an alarm is not for the shell when it comes up either.
     let mut taken = None::<Key>;
-    // Whether the battery was low, and empty. The person hears of both, and they have no screen here yet.
+    // Whether the battery was low, and empty. The person hears of both, and nobody lets their screens come yet.
     let mut had = (false, false);
     let mut now = Instant::now();
     shell.start_up(millis(now));
@@ -121,7 +121,7 @@ pub async fn run(wires: Wires) {
         if let Some(order) = shell.order(|_| Some(0)) {
             shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
-        shell.condition = Some(condition::now());
+        shell.condition = Some(condition::now(&shell.settings.clock));
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);
         if has.0 && !had.0 || has.1 && !had.1 {

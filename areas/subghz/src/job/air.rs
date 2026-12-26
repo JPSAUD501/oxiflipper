@@ -70,7 +70,9 @@ impl<'r> There<'r> {
     }
 
     fn strength(&mut self) -> Strength {
-        Strength(self.meter.strength())
+        /// A module that is gone. Nothing is quieter.
+        const NOTHING: i16 = -1280;
+        Strength(self.meter.strength().unwrap_or(NOTHING))
     }
 }
 

@@ -44,7 +44,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use oxiflipper_design::{
     Action, Canvas, Content, Details, Fact, Frame, Key, Line, Moment, Page, Scroll, Signal as Says, Touch, Turn, View,
 };
-use oxiflipper_edges::Heard;
+use oxiflipper_edges::{Heard, Hold};
 use oxiflipper_files::Writer;
 use oxiflipper_header::State as FiveVolts;
 use oxiflipper_ibutton::{self as touch, Dallas, Host, Job, LARGEST, Memory, Model, Rom, Slave, Slot};
@@ -775,8 +775,8 @@ impl Answering for Emulated<'_> {
         oxiflipper_edges::Key::answer(&self.0)
     }
 
-    fn rose(&mut self, low: u32) -> Option<(u32, u32)> {
-        oxiflipper_edges::Key::rose(&mut self.0, low).map(|hold| (hold.after, hold.low))
+    fn rose(&mut self, low: u32) -> Option<Hold> {
+        oxiflipper_edges::Key::rose(&mut self.0, low)
     }
 
     fn is_fast(&self) -> bool {

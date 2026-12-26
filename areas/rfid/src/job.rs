@@ -132,6 +132,8 @@ pub(crate) enum Trouble {
     Late,
     /// The SD card could not keep up with a recording.
     Slow,
+    /// The device has no random numbers right now.
+    NoRandom,
 }
 
 impl From<Error> for Trouble {
@@ -161,6 +163,7 @@ impl Trouble {
             Self::Damaged => ProblemCode::Damaged,
             Self::Late => ProblemCode::Failed,
             Self::Slow => ProblemCode::TooLong,
+            Self::NoRandom => ProblemCode::Busy,
         }
     }
 }

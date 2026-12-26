@@ -130,7 +130,7 @@ impl<K: Answering> Key for Asked<'_, K> {
     }
 
     fn rose(&mut self, low: u32) -> Option<Hold> {
-        self.0.rose(low).map(|(after, low)| Hold { after, low })
+        self.0.rose(low)
     }
 
     fn is_fast(&self) -> bool {

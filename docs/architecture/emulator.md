@@ -8,12 +8,12 @@ Our firmware runs whole, as the ELF that `cargo firmware` makes, on a computer t
 scripts/emulator/setup.sh       # fetches, patches and builds it, once
 cargo firmware --locked
 scripts/emulator/boot.py target/thumbv7em-none-eabihf/release/oxiflipper \
-  press:right shot:/tmp/remotes.png show
+  press:ok wait:1 press:right wait:1 shot:/tmp/remotes.png show
 ```
 
 [`boot.py`](../../scripts/emulator/boot.py) lists its steps and what each exit code means at its top. The three things to know:
 
-- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery and the clock of the first screen, give the screen as text, with a `?` for those dots. Expect the home before the first key: the display comes on before the firmware listens to a long press.
+- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery and the clock of the first screen, give the screen as text, with a `?` for those dots. The first key only ends the picture of the start.
 - **An emulator without our patches is refused,** by this and by every trial of our firmware. It would run, and a firmware that needs a patch would look broken: without the sixth, ours waits forever for its first byte on a serial port. So run `setup.sh` again when a patch is new or changed. It writes down which ones it built with.
 - **A crash is an answer.** It ends with 1, and nothing else does: a wrong call, an emulator that stopped and a mistake in the script have codes of their own. It names the function and the line where the chip stopped. Our own firmware starts again after a crash, and its record of it stays in memory, which is how `boot.py` knows. What went wrong is in the log, and reading that takes an ELF and `defmt-print` in the `PATH` (`cargo install --locked defmt-print`).
 

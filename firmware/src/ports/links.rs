@@ -23,6 +23,9 @@ pub trait Programs {
     /// A computer that was allowed until its cable comes out.
     fn at_the_cable(&self) -> Option<Peer>;
 
+    /// How often any of this changed. It wakes the one who asked when it does again.
+    fn changes(&self, cx: &mut Context<'_>) -> u32;
+
     fn ask_again(&self);
 
     fn poll_deed(&self, cx: &mut Context<'_>, of: Option<&str>, at: usize, show: &mut dyn FnMut(Deed)) -> Poll<usize>;
@@ -70,6 +73,12 @@ impl Links for Everybody<'_> {
         let cable = self.programs.at_the_cable();
         let of_program = |peer: Peer| Peer { id: id_of_program(peer.id), ..peer };
         programs.map(of_program).chain(paired).chain(cable.map(of_program)).nth(at)
+    }
+
+    fn poll_changed(&self, cx: &mut Context<'_>, seen: u32) -> Poll<u32> {
+        // Each of the two only grows, so the sum of them is another one after a change of either.
+        let changes = self.roles.changes(cx).wrapping_add(self.programs.changes(cx)).max(1);
+        if changes == seen { Poll::Pending } else { Poll::Ready(changes) }
     }
 
     fn ask_again(&self) {

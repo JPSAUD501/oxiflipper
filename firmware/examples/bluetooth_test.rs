@@ -213,6 +213,10 @@ impl Programs for Nobody {
     fn poll_free(&self, _: &mut Context<'_>, _: &str) -> Poll<Result<(), LinkTrouble>> {
         Poll::Ready(Err(LinkTrouble::NotFound))
     }
+
+    fn changes(&self, _: &mut Context<'_>) -> u32 {
+        0
+    }
 }
 
 /// The person pressed Back for it.
