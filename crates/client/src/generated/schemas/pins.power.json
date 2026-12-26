@@ -1,0 +1,39 @@
+{
+  "name": "pins.power",
+  "description": "Turns the 5 V of pin 1 on or off. It stays so after this, also while the Flipper is locked.",
+  "effect": "SENDS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "is_on": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "is_on": {
+        "type": "boolean"
+      },
+      "fault": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "TOO_MUCH_CURRENT",
+          "BATTERY_LOW",
+          "CHARGING"
+        ],
+        "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+      }
+    },
+    "required": [
+      "is_on",
+      "fault"
+    ]
+  }
+}

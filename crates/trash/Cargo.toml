@@ -1,0 +1,20 @@
+[package]
+name = "oxiflipper-trash"
+description = "What was deleted and can come back, and whole folders without a heap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-storage.workspace = true
+
+[dev-dependencies]
+oxiflipper-pretend = { path = "../pretend" }
+
+[lints]
+workspace = true

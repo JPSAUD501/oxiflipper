@@ -1,0 +1,60 @@
+{
+  "name": "chips.read",
+  "description": "Reads bytes of a chip on I2C. It changes nothing in most chips, but a few forget what was read.",
+  "effect": "LISTENS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "address": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of 7 bits, from 8 to 119."
+      },
+      "register": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Where to begin."
+      },
+      "register_bytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many bytes the chip takes for the number of a register: 1 or 2. With 0 it reads from where the chip is."
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "From 1 to 256. 0 is one."
+      }
+    },
+    "required": [
+      "address"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "data": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 344
+      },
+      "maybe": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The models that often have this address. It is a guess."
+      }
+    },
+    "required": [
+      "data",
+      "maybe"
+    ]
+  }
+}
