@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, drawing};
+use oxiflipper_design::{Align, Area, Canvas, Ink, Key, LINE, Line, Weight};
 
 use crate::{
     album::{Album, Bitmap, Dot, Size},
@@ -8,9 +8,6 @@ use crate::{
     shape,
     words::Words,
 };
-
-const TO_LEFT: Drawing = drawing!("..#" ".##" "###" ".##" "..#");
-const TO_RIGHT: Drawing = drawing!("#.." "##." "###" "##." "#..");
 
 /// What is beside the picture where it is drawn, in each way to hold the device.
 const BESIDE: i32 = 43;
@@ -171,12 +168,12 @@ fn draw_cursor(window: &Window, pen: &Pen, picture: Bitmap<'_>, canvas: &mut Can
     let cell = window.cell(pen.at);
     if window.scale < APART {
         // It hides the dots beside it, so that it is seen on anything.
-        ring(cell.inset(-1, -1), Ink::Clear, canvas);
-        ring(cell.inset(-2, -2), Ink::Dark, canvas);
+        canvas.frame(cell.inset(-1, -1), Ink::Clear);
+        canvas.frame(cell.inset(-2, -2), Ink::Dark);
         return;
     }
     // It is in the gaps around the dot. One that is dark has light in it again, or it would be lost among others.
-    ring(Area::new(cell.x - 1, cell.y - 1, cell.width + 1, cell.height + 1), Ink::Dark, canvas);
+    canvas.frame(Area::new(cell.x - 1, cell.y - 1, cell.width + 1, cell.height + 1), Ink::Dark);
     let mut is_dark = picture.is_dark(pen.at);
     if let Some(from) = pen.from {
         pen.tool.draw(from, pen.at, &mut |dot| {
@@ -186,19 +183,7 @@ fn draw_cursor(window: &Window, pen: &Pen, picture: Bitmap<'_>, canvas: &mut Can
         });
     }
     if is_dark {
-        ring(Area::new(cell.x, cell.y, cell.width - 1, cell.height - 1), Ink::Clear, canvas);
-    }
-}
-
-fn ring(area: Area, ink: Ink, canvas: &mut Canvas<'_>) {
-    let Area { x, y, width, height } = area;
-    for side in [
-        Area::new(x, y, width, 1),
-        Area::new(x, area.bottom() - 1, width, 1),
-        Area::new(x, y + 1, 1, height - 2),
-        Area::new(area.right() - 1, y + 1, 1, height - 2),
-    ] {
-        canvas.fill(side, ink);
+        canvas.frame(Area::new(cell.x, cell.y, cell.width - 1, cell.height - 1), Ink::Clear);
     }
 }
 
@@ -310,9 +295,9 @@ pub fn draw_choice(
         part.write(all.as_str(), middle, 2, Align::Center, Weight::Regular);
         2
     };
-    for (arrow, x, is_open) in [(&TO_LEFT, 1, ways[0]), (&TO_RIGHT, right, ways[1])] {
+    for (key, x, is_open) in [(Key::Left, 1, ways[0]), (Key::Right, right, ways[1])] {
         if is_open {
-            part.draw(arrow, x, y + 1);
+            part.draw(key.mark(), x, y + 1);
         }
     }
 }
