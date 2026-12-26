@@ -1,0 +1,74 @@
+{
+  "name": "serial.read",
+  "description": "Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so listen for as long as you need.",
+  "effect": "LISTENS",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "port": {
+        "type": "string",
+        "enum": [
+          "PINS_13_14",
+          "PINS_15_16"
+        ],
+        "description": "PINS_13_14: 13 sends and 14 hears. PINS_15_16: 15 sends and 16 hears."
+      },
+      "speed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor."
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "COMPUTER",
+          "F_8N1",
+          "F_8E1",
+          "F_8O1",
+          "F_7E1",
+          "F_7O1",
+          "F_8N2"
+        ],
+        "description": "COMPUTER is the one that the person has in the serial monitor. COMPUTER: The one that the program on the computer asks for."
+      },
+      "for_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How long it listens. 0 is until 512 bytes came or the job is stopped."
+      },
+      "quiet_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "It ends earlier once something came and then nothing for this long. 0 is never."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "data": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 684,
+        "description": "Up to 512 bytes. It ends when there is no more room."
+      },
+      "broken": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How often something was wrong on the line. The speed or the format may be another one."
+      }
+    },
+    "required": [
+      "data",
+      "broken"
+    ]
+  }
+}

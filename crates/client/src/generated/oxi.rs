@@ -3682,7 +3682,8 @@ pub struct LookUseResult {
     #[prost(string, tag = "2")]
     pub before: ::prost::alloc::string::String,
 }
-/// Says what each of the 18 holes of the header does, and whether it gives 5 V.
+/// Says what each of the 18 holes of the header does, what it can do, and whether it gives power. In debug mode the speaker
+/// and the infrared light come after them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PinsLook {}
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -3691,15 +3692,31 @@ pub struct PinsLookResult {
     pub holes: ::prost::alloc::vec::Vec<pins_look_result::Hole>,
     #[prost(enumeration = "pins_power_result::Fault", tag = "2")]
     pub last_fault: i32,
+    /// Who has those that are in use, where it gave a name.
+    #[prost(string, tag = "3")]
+    pub used_by: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `PinsLookResult`.
 pub mod pins_look_result {
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Hole {
         #[prost(uint32, tag = "1")]
         pub number: u32,
         #[prost(enumeration = "Does", tag = "2")]
         pub does: i32,
+        /// As on the case, such as "A7".
+        #[prost(string, tag = "3")]
+        pub printed: ::prost::alloc::string::String,
+        /// The pin of the chip, such as "PA7". Power and ground have none.
+        #[prost(string, tag = "4")]
+        pub chip: ::prost::alloc::string::String,
+        /// "pins.set" and "pins.watch" take it now.
+        #[prost(bool, tag = "5")]
+        pub can_control: bool,
+        #[prost(bool, tag = "6")]
+        pub can_measure: bool,
+        #[prost(bool, tag = "7")]
+        pub can_make_a_wave: bool,
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
@@ -3780,11 +3797,46 @@ pub struct PinsSetResult {
     #[prost(uint32, tag = "1")]
     pub shorted: u32,
 }
-/// Turns the 5 V of pin 1 on or off. It stays so after this, also while the Flipper is locked.
+/// Turns the 5 V of pin 1 on or off, or the 3.3 V of pin 9. 5 V stays on after this, until you turn it off, the person
+/// presses Back or the Flipper locks.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PinsPower {
     #[prost(bool, tag = "1")]
     pub is_on: bool,
+    #[prost(enumeration = "pins_power::Rail", tag = "2")]
+    pub rail: i32,
+}
+/// Nested message and enum types in `PinsPower`.
+pub mod pins_power {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Rail {
+        /// Pin 1.
+        FiveVolts = 0,
+        /// Pin 9. It is always on, and the SD card has no other power: turning it off lets go of the card, until you turn it on
+        /// again. INVALID until the person turns on debug mode.
+        ThreeVolts = 1,
+    }
+    impl Rail {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::FiveVolts => "FIVE_VOLTS",
+                Self::ThreeVolts => "THREE_VOLTS",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "FIVE_VOLTS" => Some(Self::FiveVolts),
+                "THREE_VOLTS" => Some(Self::ThreeVolts),
+                _ => None,
+            }
+        }
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PinsPowerResult {
@@ -3792,6 +3844,9 @@ pub struct PinsPowerResult {
     pub is_on: bool,
     #[prost(enumeration = "pins_power_result::Fault", tag = "2")]
     pub fault: i32,
+    /// What is on pin 1, once 5 V is on. 0 when it cannot be measured.
+    #[prost(uint32, tag = "3")]
+    pub millivolts: u32,
 }
 /// Nested message and enum types in `PinsPowerResult`.
 pub mod pins_power_result {
@@ -3830,10 +3885,11 @@ pub mod pins_power_result {
         }
     }
 }
-/// Reads the level of one pin, and its voltage where that can be measured.
+/// Reads the level of one pin, and its voltage where that can be measured. While it goes on it also says when the level
+/// changed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PinsWatch {
-    /// 2, 3, 4, 5, 6, 7, 15 or 16.
+    /// 2, 3, 4, 5, 6, 7, 15 or 16, and more in debug mode.
     #[prost(uint32, tag = "1")]
     pub pin: u32,
     #[prost(enumeration = "pins_watch::Pull", tag = "2")]
@@ -3874,7 +3930,7 @@ pub mod pins_watch {
         }
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PinsWatchResult {
     #[prost(bool, tag = "1")]
     pub is_high: bool,
@@ -3883,6 +3939,19 @@ pub struct PinsWatchResult {
     /// 0 also when this pin cannot be measured.
     #[prost(uint32, tag = "3")]
     pub millivolts: u32,
+    /// Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There
+    /// are fewer than `changes` when some came too fast, or when there were more.
+    #[prost(message, repeated, tag = "4")]
+    pub stays: ::prost::alloc::vec::Vec<pins_watch_result::Stay>,
+}
+/// Nested message and enum types in `PinsWatchResult`.
+pub mod pins_watch_result {
+    /// How long the pin stayed at one level, until a change.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Stay {
+        #[prost(uint32, tag = "1")]
+        pub us: u32,
+    }
 }
 /// Makes the Flipper an adapter from the serial pins of the header to USB, for as long as this job runs. A program on the
 /// computer then opens the serial port of the Flipper. Over the same cable this can end your connection.
@@ -4021,6 +4090,67 @@ pub struct SerialOpenResult {
     #[prost(bool, tag = "4")]
     pub is_open: bool,
 }
+/// Sends bytes out of a serial pin of the header, and gives what comes back on the other one. Ask for an answer in the same
+/// call, because what comes after it ended is lost.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialWrite {
+    #[prost(bytes = "vec", tag = "1")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+    #[prost(enumeration = "serial_open::Port", tag = "2")]
+    pub port: i32,
+    /// In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor.
+    #[prost(uint32, tag = "3")]
+    pub speed: u32,
+    /// COMPUTER is the one that the person has in the serial monitor.
+    #[prost(enumeration = "serial_open::Format", tag = "4")]
+    pub format: i32,
+    /// How long it waits for an answer. With 0 it only sends.
+    #[prost(uint32, tag = "5")]
+    pub for_ms: u32,
+    /// It ends earlier once something came and then nothing for this long. 0 is never.
+    #[prost(uint32, tag = "6")]
+    pub quiet_ms: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialWriteResult {
+    /// How many bytes went out.
+    #[prost(uint32, tag = "1")]
+    pub written: u32,
+    /// What came back, up to 512 bytes. It ends when there is no more room.
+    #[prost(bytes = "vec", tag = "2")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+    /// How often something was wrong on the line. The speed or the format may be another one.
+    #[prost(uint32, tag = "3")]
+    pub broken: u32,
+}
+/// Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so
+/// listen for as long as you need.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialRead {
+    #[prost(enumeration = "serial_open::Port", tag = "1")]
+    pub port: i32,
+    /// In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor.
+    #[prost(uint32, tag = "2")]
+    pub speed: u32,
+    /// COMPUTER is the one that the person has in the serial monitor.
+    #[prost(enumeration = "serial_open::Format", tag = "3")]
+    pub format: i32,
+    /// How long it listens. 0 is until 512 bytes came or the job is stopped.
+    #[prost(uint32, tag = "4")]
+    pub for_ms: u32,
+    /// It ends earlier once something came and then nothing for this long. 0 is never.
+    #[prost(uint32, tag = "5")]
+    pub quiet_ms: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialReadResult {
+    /// Up to 512 bytes. It ends when there is no more room.
+    #[prost(bytes = "vec", tag = "1")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+    /// How often something was wrong on the line. The speed or the format may be another one.
+    #[prost(uint32, tag = "2")]
+    pub broken: u32,
+}
 /// Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ChipsFind {}
@@ -4060,7 +4190,8 @@ pub struct ChipsReadResult {
     #[prost(string, tag = "2")]
     pub maybe: ::prost::alloc::string::String,
 }
-/// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for.
+/// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for. Most memories take no more
+/// than one page at a time, often 8 to 64 bytes from a whole number of pages on, and what is more goes to its start again.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ChipsWrite {
     /// Of 7 bits, from 8 to 119.
@@ -4104,14 +4235,22 @@ pub struct SfpReadResult {
     /// Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there.
     #[prost(bytes = "vec", tag = "8")]
     pub raw: ::prost::alloc::vec::Vec<u8>,
+    /// All that it says about itself, a fact on each line, such as "Wavelength: 1310 nm".
+    #[prost(string, tag = "9")]
+    pub facts: ::prost::alloc::string::String,
 }
-/// Waits until someone shows a card to a reader of doors that is wired to the header, and says what the reader gives: 5 V on
-/// pin 1, D0 on pin 4, D1 on pin 2, or a contact on pin 17. It turns no power on: "pins.power" does, before it.
+/// Waits until someone shows one or more cards to a reader of doors that is wired to the header, and says what the reader
+/// gives: 5 V on pin 1, D0 on pin 4, D1 on pin 2, or a contact on pin 17. It turns no power on: "pins.power" does, before
+/// it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DoorRead {}
+pub struct DoorRead {
+    /// It ends with this many, from 1 to 16. 0 is one.
+    #[prost(uint32, tag = "1")]
+    pub count: u32,
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DoorReadResult {
-    /// In hexadecimal.
+    /// The last one, in hexadecimal.
     #[prost(string, tag = "1")]
     pub code: ::prost::alloc::string::String,
     #[prost(uint32, tag = "2")]
@@ -4125,6 +4264,9 @@ pub struct DoorReadResult {
     pub facility: u32,
     #[prost(uint32, tag = "6")]
     pub card: u32,
+    /// The last 16, the oldest first, each with how many bits it has, such as "216611E/26 4B/8".
+    #[prost(string, tag = "7")]
+    pub all: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `DoorReadResult`.
 pub mod door_read_result {
@@ -4195,6 +4337,14 @@ pub struct ModulesLookResult {
     pub is_connected: bool,
     #[prost(enumeration = "modules_look_result::Listens", tag = "2")]
     pub listens: i32,
+    /// In baud, as the module asked for. 0 while there is none.
+    #[prost(uint32, tag = "3")]
+    pub speed: u32,
+    #[prost(uint32, tag = "4")]
+    pub connected_for_s: u32,
+    /// Why the last one before is not here any more.
+    #[prost(enumeration = "modules_look_result::End", tag = "5")]
+    pub last_end: i32,
 }
 /// Nested message and enum types in `ModulesLookResult`.
 pub mod modules_look_result {
@@ -4223,6 +4373,42 @@ pub mod modules_look_result {
                 "OFF" => Some(Self::Off),
                 "PINS_13_14" => Some(Self::Pins1314),
                 "PINS_15_16" => Some(Self::Pins1516),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum End {
+        /// None was here since the Flipper started.
+        None = 0,
+        /// It said nothing for too long, as when somebody pulls it out.
+        Quiet = 1,
+        /// What it said made no sense.
+        Garbled = 2,
+        /// The person or a tool took its pins.
+        LetGo = 3,
+    }
+    impl End {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Quiet => "QUIET",
+                Self::Garbled => "GARBLED",
+                Self::LetGo => "LET_GO",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "QUIET" => Some(Self::Quiet),
+                "GARBLED" => Some(Self::Garbled),
+                "LET_GO" => Some(Self::LetGo),
                 _ => None,
             }
         }
@@ -5980,7 +6166,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -6124,6 +6310,10 @@ pub mod request {
         DoorRead(super::DoorRead),
         #[prost(message, tag = "250")]
         ModulesLook(super::ModulesLook),
+        #[prost(message, tag = "251")]
+        SerialWrite(super::SerialWrite),
+        #[prost(message, tag = "252")]
+        SerialRead(super::SerialRead),
         #[prost(message, tag = "260")]
         SettingsList(super::SettingsList),
         #[prost(message, tag = "261")]
@@ -6783,7 +6973,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -6887,6 +7077,10 @@ pub mod job {
             DoorRead(super::super::DoorReadResult),
             #[prost(message, tag = "250")]
             ModulesLook(super::super::ModulesLookResult),
+            #[prost(message, tag = "251")]
+            SerialWrite(super::super::SerialWriteResult),
+            #[prost(message, tag = "252")]
+            SerialRead(super::super::SerialReadResult),
             #[prost(message, tag = "268")]
             BatteryRead(super::super::BatteryReadResult),
             #[prost(message, tag = "269")]
