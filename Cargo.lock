@@ -2818,6 +2818,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-known-cards"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "oxiflipper-st25tb",
+ "oxiflipper-ultralight",
+]
+
+[[package]]
 name = "oxiflipper-link"
 version = "0.1.0"
 dependencies = [

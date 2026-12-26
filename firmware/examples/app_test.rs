@@ -210,15 +210,16 @@ async fn compare<A: App>(
     let text = if A::ABOUT.id == QrCode::ABOUT.id { LINK } else { BOOK };
     let mut guest = open(arena, seat, A::ABOUT.id, Memory { text }, screen).await;
     let (mut random, mut files, mut sound, mut device) = (Random::new(RANDOM), Memory { text }, Mute, Mute);
+    let mut hardware = NoHardware;
     let mut now = u32::MAX - 3_000;
-    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut NoHardware));
+    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware));
     let mut opened = guest.tell(Event::Open { file: None, random: RANDOM }, at(now), |_| ()).await;
     let mut same = 0;
     for number in 0..steps {
         same += u32::from(opened.is_ok() && picture(screen) == picture_of(&here) && is_as(&here, screen));
         now = now.wrapping_add(170);
         let event = step(number);
-        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut NoHardware);
+        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware);
         match event {
             Event::Touch { touch, is_ok } => drop(here.touch(touch, is_ok, with)),
             Event::Wake => drop(here.wake(with)),
