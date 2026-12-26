@@ -3,7 +3,7 @@
 use oxiflipper_design::{Action, Content, Icon, List, Row, View};
 use oxiflipper_ui::{Both, Card, Language, Shown, Stays, words::common};
 
-const TOOLS: Both = Both("Card tools", "Mais usos");
+const TOOLS: Both = Both("Card tools", "Mais para cartões");
 const NEW: Both = Both("New", "Novo");
 const UNLOCK: Both = Both("Unlock", "Destravar");
 const CHOOSE: Both = Both("Choose", "Escolher");

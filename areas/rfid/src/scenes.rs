@@ -9,7 +9,7 @@ use oxiflipper_rfid::{Card, Protocol};
 use oxiflipper_tags::{Broken, Chip, Copied, Copying, Doors, Flaw, Hearing, Naming, Reader, Ready, There, Wrong};
 
 use crate::{
-    Done, Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work, Written,
+    Done, Half, Hand, Home, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work, Written,
     card::{with_number, wrong},
     screen::{Part, Purpose, Recordings, Screen, Then},
 };
@@ -38,9 +38,9 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     let of = |card: InHand, screen| Rfid::new(Hand::Card(card), screen);
     let details = || Screen::Details { scroll: Scroll::default(), is_asking: false };
 
-    give("", nothing(Screen::At(Place::Home(0))));
-    // A card that was read and not saved waits as the last row.
-    give("waits", read(Screen::At(Place::Home(3))));
+    give("", nothing(Screen::At(Place::Home(Home::Read))));
+    // A card that was read and not saved waits as the first row.
+    give("waits", read(Screen::At(Place::Home(Home::Waiting))));
     for (words, hearing) in [("", Hearing::Nothing), ("something", Hearing::Something), ("begins", Hearing::Begins)] {
         give(words, nothing(Screen::Read { hearing }));
     }

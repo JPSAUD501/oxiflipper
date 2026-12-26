@@ -16,8 +16,10 @@ use crate::{
 
 const READ_CARD: Both = Both("Read a card", "Ler cartão");
 const SAVED_ONES: Both = Both("Saved ones", "Os salvos");
-const TOOLS: Both = Both("Card tools", "Mais usos");
-const LAST_CARD: Both = Both("Card not saved", "Cartão não salvo");
+const UNSAVED: Both = Both("Unsaved", "Não salvo");
+const NEW: Both = Both("New", "Novo");
+const UNLOCK: Both = Both("Unlock", "Destravar");
+const RECORDINGS: Both = Both("Recordings", "Gravações");
 
 const ANYTHING: Both = Both("125 kHz", "125 kHz");
 const MOST_125: Both = Both("Most cards", "A maioria");
@@ -111,25 +113,25 @@ fn show_place(area: &Rfid, place: Place, name: &str, to: &mut Shown<'_>, sight: 
     match place {
         Place::Home(selected) => {
             let open = Action::press(sight.say(common::OPEN));
-            let waiting = area.hand.card().filter(|hand| hand.path.is_none());
-            let waiting_name = waiting.map(|hand| hand.name());
+            let kind = area.hand.card().map(Tag::kind).unwrap_or_default();
+            let rows = Home::rows(area.waits());
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                let (words, icon) = match Home::ALL.get(at) {
-                    Some(Home::Read) => (READ_CARD, Icon::Read),
-                    Some(Home::Saved) => (SAVED_ONES, Icon::Folder),
-                    Some(Home::Tools) => (TOOLS, Icon::Tools),
-                    // The card that waits, not saved, opens again from here.
-                    None => {
-                        if let Some(name) = &waiting_name {
-                            let detail = Detail::Text(sight.say(LAST_CARD).into());
-                            show(Row::new(Name(name.as_str()), open).icon(Icon::Card).detail(detail));
-                        }
-                        return;
-                    }
+                let Some(row) = rows.get(at) else { return };
+                let (words, icon) = match row {
+                    Home::Waiting => (UNSAVED, Icon::Card),
+                    Home::Read => (READ_CARD, Icon::Read),
+                    Home::Saved => (SAVED_ONES, Icon::Folder),
+                    Home::New => (NEW, Icon::Plus),
+                    Home::Unlock => (UNLOCK, Icon::Lock),
+                    Home::Recordings => (RECORDINGS, Icon::File),
                 };
-                show(Row::new(sight.say(words), open).icon(icon));
+                let detail = match row {
+                    Home::Waiting => Detail::Text(Name(kind.as_str()).into()),
+                    _ => Detail::None,
+                };
+                show(Row::new(sight.say(words), open).icon(icon).detail(detail));
             };
-            let content = list(area.home_rows(), selected, &row);
+            let content = list(rows.len(), selected.at(area.waits()), &row);
             to.view("home", &View::new(sight.say(Rfid::CARD.title), content));
         }
         Place::Found(selected) => {

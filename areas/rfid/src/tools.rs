@@ -44,7 +44,7 @@ impl Does for Tools {
             "tools" => Place::Doors(Doors::Tools, row),
             "new" => Place::Doors(Doors::New, row),
             "unlock.list" => Place::Doors(Doors::Unlock, row),
-            "add.type" => types(around.options.kind),
+            "add.type" => Place::types(around.options.kind),
             "recordings" => Place::Recordings(row),
             _ => return None,
         });
@@ -131,7 +131,7 @@ impl Rfid {
                     Some(("rfid.new", _)) => self.go(Place::Doors(Doors::New, 0)),
                     Some(("rfid.unlock.list", _)) => self.go(Place::Doors(Doors::Unlock, 0)),
                     Some(("rfid.recordings", _)) => self.go(Place::Recordings(0)),
-                    Some(("rfid.add.type", _)) => self.go(types(around.options.kind)),
+                    Some(("rfid.add.type", _)) => self.go(Place::types(around.options.kind)),
                     Some(("rfid.unlock.ready", _)) => {
                         self.old = None;
                         self.go(Place::UnlockReady)
@@ -349,11 +349,6 @@ impl Rfid {
             _ => Change::Stay.into(),
         }
     }
-}
-
-/// The list of types, on this one.
-fn types(kind: Kind) -> Place {
-    Place::Types(Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0))
 }
 
 /// The digits of a number, one by one.
