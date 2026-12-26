@@ -16,11 +16,13 @@
 #![forbid(unsafe_code)]
 
 mod backlight;
+mod beacon;
 mod card;
 mod cipher;
 mod clock;
 mod ear;
 mod emitter;
+mod links;
 pub mod log;
 mod near;
 mod person;
@@ -30,11 +32,13 @@ mod stop;
 mod waker;
 
 pub use backlight::Backlight;
+pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, refuse_late, serve};
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
 pub use person::{Battery, Charge, Person};
