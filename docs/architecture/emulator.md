@@ -72,6 +72,8 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 - **An emulated key loses a bit now and then** when the computer is busy, also when each slot of the firmware is right to the third of a microsecond.
 - **Nobody draws too much from the 5 V,** and no wire has noise that nobody asked for.
 
+[`run.py`](../../scripts/door-test/run.py) holds a key on the contact while [another example](../../firmware/examples/door_test.rs) hears cards on two wires, with every task kept waiting. The reader of cards is the example's own: it moves the wires with the pulls of the pins, so it says nothing about what a real one does to them.
+
 ## Somebody else's code
 
 It is pinned to a revision that we read before the first build, looking for what reaches the network or files that are not its own. A change of the revision means reading what changed. At this one, `setup.sh` downloads QEMU and checks it against a hash in the repository, and QEMU's build clones `dtc` at a fixed revision. Running a firmware the way `boot.py` does opens sockets in the emulator's own folder and pseudo-terminals, and nothing on the network. It is young, and mostly the work of one person, so expect it to be wrong at times.

@@ -16,6 +16,9 @@ pub trait Plan {
     /// By how many entries the timer takes the time of one before its pin.
     fn ahead(&self) -> u32;
 
+    /// How many beats of the clock one step of the time of an entry is.
+    fn step(&self) -> u32;
+
     /// Takes one pulse more. Two of the same level in a row are one longer pulse. Whatever the last one made has to be
     /// taken out first.
     fn feed(&mut self, pulse: Pulse);
@@ -42,6 +45,10 @@ pub(crate) struct Steps {
 impl Steps {
     pub const fn new(step: u32) -> Self {
         Self { step, left: 0 }
+    }
+
+    pub const fn step(&self) -> u32 {
+        self.step
     }
 
     pub fn of(&mut self, micros: u32) -> u64 {

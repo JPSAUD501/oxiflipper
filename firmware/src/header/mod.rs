@@ -31,6 +31,7 @@ use crate::{
 
 pub mod clock_out;
 pub mod converter;
+pub mod door;
 pub mod edges;
 pub mod five_volts;
 pub mod modules;

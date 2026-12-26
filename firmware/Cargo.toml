@@ -38,6 +38,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-kept.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true

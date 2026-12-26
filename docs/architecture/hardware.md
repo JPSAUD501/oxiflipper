@@ -175,7 +175,7 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **In: TIM2 runs on without a stop, and DMA takes down when the pin rose and when it fell,** each in a ring of its own. A length is the difference of two times, so it is right whatever the core did meanwhile. Upstream has an interrupt for every edge, and the shortest pulse that it can hear depends on what else runs.
 - **Out: each time that the timer goes around, DMA gives it the next time and the next level,** in two rings. Behind the last entry there is always one with the pin at rest. So a source that is late leaves a silence and hears that it was late, and nothing old is sent again.
 - **Whoever listens too late hears `Lost`,** once, and then what follows. No pulse is ever made up of two.
-- **All of them share two rings of 512 entries, 4 KB,** because only one of them has the bench. A card that turns the phase needs an entry every 16 µs. Half a ring is then 4 ms, and the display keeps the others waiting for up to 3 ms with a picture.
+- **The two rings are as large as the job says,** and it brings the memory for them: 512 entries for infrared, which are 4 KB, and 1,024 for a card that turns the phase, which needs an entry every 16 µs. What a job can count on, and what the capture with DMA rests on, is in [Pulses in and out](signals.md).
 - **A carrier is switched in whole waves,** so an edge can be off by half of one, 13 µs at 38 kHz. That does not add up over a signal. Upstream rounds in the same way.
 - **The antenna is compared with 0.6 V.** Upstream's name for it in ST's library is `1_2VREFINT`, which is one half of the reference and not 1.2 V (**Read** in RM0434, on `INMSEL`).
 - **What comes from the Sub-GHz chip goes through a filter of 16 µs in the timer,** as upstream has it, and then pulses under 30 µs are joined to the one before. Both ends of a pulse are late by the same, so its length is right.
@@ -212,6 +212,7 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 - **Pulses are as fast as the timers go:** 32 MHz, one tick high and one low. The fewer ticks a period has, the fewer steps its duty has, and at 32 MHz only half is left.
 - **A clock on TX** stops in the deep sleep, and so do the pulses and the serial ports with the clocks that they have here (**Read** in RM0434). So the chip may not sleep that deep while a job has one.
 - **A debug probe for another device** needs two pins of ours that it can read and write within a microsecond, and nothing else. `Loose` gives that, on any two pins.
+- **A reader of doors has no pull from us** on D0 and D1, as in upstream. Many readers hold their wires at 5 V, and a pin with its pull on may not see more than its supply (**Read** in DS11929). That A4 and A7 bear 5 V without one is **Assumed**. A reader that only pulls its wires low needs a resistor on each. [`door.rs`](../../firmware/src/header/door.rs) goes by the time of each fall, which the interrupt takes. So bits that were lost, or two readers at once, are told from a code by their times. Two readers half a beat apart are not, unless no code has as many bits.
 
 ### Who has a serial port
 
@@ -236,6 +237,7 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 - **A key that we pretend to be,** with a real reader. The answer to a bit has to start within a few microseconds, and at overdrive speed within one or two. The emulator does not measure that.
 - **5 V with too much on them,** and a cable that goes in and out meanwhile. The emulator's charger knows no fault.
 - **The converter,** against a meter. Its noise with the converter of the core voltage running is unknown, as is whether the trim of the reference is read from the right place.
+- **A reader of doors,** of each kind: whether its bits keep their time as closely as we expect (a gap that is 1.75 times the shortest one is a lost bit, when the others are all within a quarter of it), and whether 3.3 V or 5 V are on its wires.
 
 ## On the internal I2C
 
