@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Cards in bad air, that leave, that are not alone, and that say anything at all.
+
+mod common;
+
+use common::{NUMBER, Read, Script, case, chip, read, save_again};
+use oxiflipper_emv::Reading;
+use oxiflipper_nfc::air::Harm;
+use oxiflipper_nfc::blocks::{Application, Message, Work};
+use oxiflipper_nfc::{Frame, a};
+use proptest::prelude::*;
+
+const NAMES: [&str; 4] = [
+    "one application with payments",
+    "two applications, the first one first",
+    "an answer without tags",
+    "a number with 15 digits",
+];
+
+fn harm() -> impl Strategy<Value = Harm> {
+    prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..2100_usize).prop_map(Harm::Flip)]
+}
+
+fn harms() -> impl Strategy<Value = Vec<Harm>> {
+    prop::collection::vec(prop_oneof![5 => Just(Harm::None), 1 => harm()], 0..200)
+}
+
+fn one_by_one(harms: Vec<Harm>) -> impl FnMut(&Frame) -> Harm {
+    let mut harms = harms.into_iter();
+    move |_| harms.next().unwrap_or(Harm::None)
+}
+
+/// Whether each thing of a reading is either what the card has or not there, and nothing is missing without a word.
+fn check(name: &str, reading: &Read) -> Result<(), TestCaseError> {
+    let mut card = chip(NUMBER, Script::of(&case(name)));
+    let whole = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
+    let (some, all) = (&reading.card, &whole.card);
+    if let Some(file) = &reading.file {
+        prop_assert_eq!(save_again(file), Ok(file.clone()));
+    }
+    prop_assert_eq!(
+        some.is_whole(),
+        reading.result == Some(Ok(())) && !reading.file.as_ref().is_some_and(|file| is_cut(file))
+    );
+    if some.is_whole() {
+        // The ATQA is the one thing that a card says without a checksum.
+        let own =
+            |file: &Option<String>| file.as_ref().map(|file| file.split_once("SAK: ").map(|(_, own)| own.to_owned()));
+        prop_assert_eq!(own(&reading.file), own(&whole.file));
+        return Ok(());
+    }
+    // An application that did not open leaves its place to the next one, and that is another card.
+    if some.application().map(|now| &now.id) != all.application().map(|now| &now.id) {
+        return Ok(());
+    }
+    prop_assert!(some.number().is_none_or(|number| Some(number) == all.number()));
+    prop_assert!(some.holder().is_empty() || some.holder() == all.holder());
+    prop_assert!(some.expires().is_none_or(|date| Some(date) == all.expires()));
+    prop_assert!(some.pin_tries().is_none_or(|tries| Some(tries) == all.pin_tries()));
+    prop_assert!(some.counter().is_none_or(|counter| Some(counter) == all.counter()));
+    prop_assert!(some.payments().iter().all(|payment| all.payments().contains(payment)));
+    Ok(())
+}
+
+fn is_cut(file: &str) -> bool {
+    file.ends_with("Read to the end: false\n")
+}
+
+struct Anything(Vec<Vec<u8>>, usize);
+
+impl Application for Anything {
+    fn chosen(&mut self) {}
+
+    fn command(&mut self, _: &[u8], answer: &mut Message) -> Work {
+        answer.extend(&self.0[self.1 % self.0.len()]);
+        self.1 += 1;
+        Work::Done
+    }
+
+    fn resume(&mut self, _: &mut Message) -> Work {
+        Work::Silence
+    }
+}
+
+/// Tags that mean something here.
+const TAGS: [&[u8]; 16] = [
+    &[0x50],
+    &[0x57],
+    &[0x5A],
+    &[0x80],
+    &[0x82],
+    &[0x87],
+    &[0x94],
+    &[0x4F],
+    &[0x9F, 0x36],
+    &[0x9F, 0x38],
+    &[0x9F, 0x4D],
+    &[0x9F, 0x4F],
+    &[0x9F, 0x17],
+    &[0x5F, 0x20],
+    &[0x5F, 0x24],
+    &[0x5F, 0x28],
+];
+/// Those that have others inside.
+const NESTS: [&[u8]; 4] = [&[0x61], &[0x70], &[0x77], &[0xBF, 0x0C]];
+
+/// These, with values that were made up, one in another.
+fn tags() -> impl Strategy<Value = Vec<u8>> {
+    let tag = prop::sample::select(&TAGS);
+    let one = (tag, prop::collection::vec(any::<u8>(), 0..40))
+        .prop_map(|(tag, value)| [tag, &[value.len() as u8], &value].concat());
+    one.prop_recursive(3, 12, 4, |inner| {
+        (prop::sample::select(&NESTS), prop::collection::vec(inner, 0..4)).prop_map(|(tag, inner)| {
+            let inner = inner.concat();
+            [tag, &[0x81, inner.len().min(255) as u8], &inner].concat()
+        })
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1000))]
+
+    #[test]
+    fn bad_air_makes_nothing_up(name in prop::sample::select(&NAMES), harms in harms()) {
+        let mut card = chip(NUMBER, Script::of(&case(name)));
+        check(name, &read(Reading::new(), &mut [&mut card], 20_000, one_by_one(harms)))?;
+    }
+
+    #[test]
+    fn a_card_can_leave_at_any_moment(name in prop::sample::select(&NAMES), stay in 0..100_usize, harms in harms()) {
+        let mut card = chip(NUMBER, Script::of(&case(name)));
+        check(name, &read(Reading::new(), &mut [&mut card], stay, one_by_one(harms)))?;
+    }
+
+    /// The parts of two cards never become one.
+    #[test]
+    fn two_cards_stay_two(last: u8, harms in harms()) {
+        let other = a::Identity { uid: a::Uid::Seven([4, 0x11, 0x22, 0x33, 0x44, 0x55, last]), ..NUMBER };
+        prop_assume!(other != NUMBER);
+        let mut first = chip(NUMBER, Script::of(&case(NAMES[0])));
+        let mut second = chip(other, Script::of(&case(NAMES[3])));
+        let read = read(Reading::new(), &mut [&mut first, &mut second], 20_000, one_by_one(harms));
+        let theirs = format!("\nUID: 04 11 22 33 44 55 {last:02X}\n");
+        let is_second = read.file.as_ref().is_some_and(|file| file.contains(&theirs));
+        check(NAMES[if is_second { 3 } else { 0 }], &read)?;
+    }
+
+    #[test]
+    fn whatever_a_card_says_ends(
+        answers in prop::collection::vec((prop::collection::vec(tags(), 0..4), prop::bool::weighted(0.8)), 1..40),
+    ) {
+        // The list has one, so that it goes on.
+        let list = vec![0x61, 9, 0x4F, 7, 0xA0, 0, 0, 0, 3, 0x10, 0x10, 0x90, 0];
+        let answers = answers.into_iter().map(|(tags, is_good)| {
+            let status = if is_good { [0x90, 0x00] } else { [0x6A, 0x83] };
+            [tags.concat(), status.to_vec()].concat()
+        });
+        let mut card = chip(NUMBER, Anything([list].into_iter().chain(answers).collect(), 0));
+        let read = read(Reading::new(), &mut [&mut card], 100_000, |_| Harm::None);
+        prop_assert!(read.result.is_some());
+        let file = read.file.expect("it was found");
+        prop_assert_eq!(save_again(&file), Ok(file));
+    }
+}

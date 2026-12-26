@@ -450,16 +450,26 @@ impl Area for Home {
     fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
         let To::Screen(At { entry, row, .. }) = to else { return None };
         let from = Under::Tabs;
-        let mut home = match entry {
-            "" => Self::default(),
-            "dolphin" => Self::on(Screen::Dolphin),
-            "clock" => Self::on(Screen::Clock { from }),
-            "passport" => Self::on(Screen::Passport { from, shows_all: false }),
-            "record" => Self::on(Screen::Record { is_read: false, scroll: Scroll::default() }),
-            "start" => Self::on(Screen::Start(Start::go_on(around))),
-            "start.language" => Self::on(Screen::Start(Start::again(around))),
-            tab => Self::at(Tab::ALL.into_iter().find(|one| one.name() == tab)?, row.unwrap_or(0)),
+        let mut tab = Tab::Favorites;
+        let screen = match entry {
+            "" => Screen::First,
+            "dolphin" => Screen::Dolphin,
+            "clock" => Screen::Clock { from },
+            "passport" => Screen::Passport { from, shows_all: false },
+            "record" => Screen::Record { is_read: false, scroll: Scroll::default() },
+            "start" => Screen::Start(Start::go_on(around)),
+            "start.language" => Screen::Start(Start::again(around)),
+            name => {
+                tab = Tab::ALL.into_iter().find(|one| one.name() == name)?;
+                Screen::Tabs
+            }
         };
+        // Made in one place, because each one more would take its several kilobytes of the stack.
+        let mut home = Self::on(screen);
+        home.tab = tab;
+        if matches!(home.screen, Screen::Tabs) {
+            home.selected[tab as usize] = row.unwrap_or(0);
+        }
         home.begin(around);
         Some(home)
     }

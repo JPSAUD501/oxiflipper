@@ -1,0 +1,12 @@
+{
+    "balls": [{"position": [60, 100], "velocity": [1.0, 0.0]}],
+    "rails": [
+        {"start": [0, 300], "end": [160, 300]},
+        {"start": [160, 300], "end": [160, 500], "double_sided": true},
+        {"start": [160, 500], "end": [320, 500]},
+        {"start": [320, 500], "end": [320, 700], "double_sided": true},
+        {"start": [320, 700], "end": [480, 700]},
+        {"start": [480, 700], "end": [480, 900], "double_sided": true},
+        {"start": [480, 900], "end": [640, 900]}
+    ]
+}

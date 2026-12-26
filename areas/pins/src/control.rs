@@ -83,7 +83,7 @@ enum Page {
     Level { selected: usize, pull: Pull, reading: Option<Reading>, cleared: u32 },
     Voltage(Voltage),
     Wave { selected: usize },
-    Frequency(Dial),
+    Frequency(Dial<'static>),
 }
 
 struct Voltage {

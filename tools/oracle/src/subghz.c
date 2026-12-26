@@ -316,7 +316,7 @@ void subghz_txrx_set_preset(
 
 // Every line of "Add manually" that makes a whole key by itself. The others only choose numbers for `create`.
 static void by_hand(Words* words) {
-    rand_answer = next_number_between(words, 0, INT32_MAX);
+    rand_gives = next_number_between(words, 0, INT32_MAX);
     open_list("made");
     for(SetType type = 0; type < SetTypeMAX; type++) {
         GenInfo info;

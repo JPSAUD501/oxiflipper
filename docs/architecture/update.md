@@ -22,7 +22,7 @@ How a firmware takes the place of another one, and what the device does when tha
 | The driver and a reader of its own, for FAT12, FAT16, FAT32 and exFAT | 15 KB |
 | The same, with what finds and checks the updater | 18 KB |
 
-So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 22.2 KB with the journal, the keys and the light. The updater runs from RAM and has the real crate, because it writes.
+So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 22.9 KB with the journal, the keys and the light. The updater runs from RAM and has the real crate, because it writes.
 
 **It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not.
 

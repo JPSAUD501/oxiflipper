@@ -1,0 +1,15 @@
+[package]
+name = "oxiflipper-ndef"
+description = "NDEF messages: finding them in the memory of a card, what they say, and writing them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

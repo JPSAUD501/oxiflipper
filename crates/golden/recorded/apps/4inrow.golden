@@ -1,0 +1,1185 @@
+# Games of 4 in a Row, from the first key to the last.
+# Made by tools/codes/puzzles.py, from Momentum-Apps 85b0cdb. tools/codes/puzzles.c says how to read them.
+
+[line 1-1 1-2 1-3 1-4]
+keys: <<<ooo>>o<<o>o<o>>>>>>o<<<<<<o
+says: Player_X_win!@30
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 1-1 2-1 3-1 4-1]
+keys: <o>>>>o<<<<<o>>>>o<<<<oo>>>>>o<<<o<<<o>>>o<<o>>>>>o<<<o<<<o>>oo<<o>>>o<<<o>o>>o<<<o>>>>o<<<<o>>>>>o<<<<o>o>>o<<o>o>>>o<<<<o
+says: Player_O_win!@123
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 1-1 2-2 3-3 4-4]
+keys: <<<o>>>>>o<<<oo<<o>>>>>o>o<<o<<<<oo>>o<o>o<o>>o<o>o<<oo<oo>>o<o>>>o<o
+says: Player_X_win!@69
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 1-2 1-3 1-4 1-5]
+keys: <<<oo>>>>>o<<<<<o>>>o<<<o>o<o
+says: Player_O_win!@29
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 1-2 2-2 3-2 4-2]
+keys: <o>o<<ooo>>>>o<<<<o>>>>o<<o<<o>>>>o<<<o>o<<<oo>>o<<oo>>o<<o>>>>>o<<<<<o>>>>>oo>o<<<<o>oo
+says: Player_O_win!@88
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 1-2 2-3 3-4 4-5]
+keys: o<<<o>>>>>o<<o<<<o>>>>>o<<<o<<o>o>>>>o<<<<o>o<o>o<<o>o>>o<<<o
+says: Player_O_win!@61
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 1-3 1-4 1-5 1-6]
+keys: <<<o>>>>o<<<<o>>>>>o<<<<<o>>>>>>o<<<<<<o
+says: Player_X_win!@40
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 1-3 2-3 3-3 4-3]
+keys: <<<o>o>o<o<oo>>o<<o>>>o<o>>>>o<<<o<<o>o>>o<<<o>>oo
+says: Player_O_win!@50
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 1-3 2-4 3-5 4-6]
+keys: <<<o>o>>>>>o<<<<<<o>>o>oo<o<oo<oo
+says: Player_O_win!@33
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 1-4 2-3 3-2 4-1]
+keys: oo<<<o>o>o>o>>>o<<<<o>o<o>>o<<<<o>>>o<<<o>o>>>>>o<<o>o<<<<o>>o>o<<<o>oo
+says: Player_O_win!@71
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 1-4 2-4 3-4 4-4]
+keys: o<o>o<<o<o>>o<<o>>>o>>>o<<<<o<oo>>>>>o<<<<<<o
+says: Player_O_win!@45
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 1-5 2-4 3-3 4-2]
+keys: o<o<o>>oo<<o>>o<o>>>o<<<<<o>>>o<o<o>>>>o<<<<<o>>>o<o
+says: Player_X_win!@52
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 1-5 2-5 3-5 4-5]
+keys: <<<o>>oo<o<o>>>oo>>>o<<<<<o
+says: Player_X_win!@27
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 1-6 2-5 3-4 4-3]
+keys: o<<<o>>>oo>>o<<o<<<o>>o<oo>oo
+says: Player_O_win!@29
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 1-6 2-6 3-6 4-6]
+keys: <<o>>>>o<<<o<o>>o<<o<o
+says: Player_X_win!@22
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 2-1 2-2 2-3 2-4]
+keys: <<o>>>o<<<<o>oo>>o<<o>>o<<o>o<o
+says: Player_X_win!@31
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 2-1 3-1 4-1 5-1]
+keys: >o<<oo>>>>o<o<<<<<o>>>>oo<o>o>o<<o>>>oo<<o<<<ooo>>>>>o<<<<o<o>>>o<o<o<<o>o>oo>>>>o<<<oo<<o>>>>>o<<<o
+says: Player_O_win!@100
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 2-1 3-2 4-3 5-4]
+keys: <<<o>ooo>o<oo>o<<o>o>o>>>o<<o>o<oo>>o<<o>>>o<<<<o>>oo>o<<<o
+says: Player_O_win!@59
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 2-2 2-3 2-4 2-5]
+keys: <<oo>>>>>o<<<<<o>>o<<o<o>o
+says: Player_O_win!@26
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 2-2 3-2 4-2 5-2]
+keys: o>o<<<o>>>o<<<o>>>>>o<<<<<<o>>o>oo<o>ooo>o<<<<o>>>>o>>o<<o<<<o>>>>o<<<<<o>>o<oo>oo
+says: Player_X_win!@82
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 2-2 3-3 4-4 5-5]
+keys: <<o>>o<<o>o<<o>>>o<o<o>o>o>o<<o<o>>>o>o<<<<o
+says: Player_O_win!@44
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 2-3 2-4 2-5 2-6]
+keys: <<o>>>>>o<<<<<o>>>o<<<o>>>>>o<<<<<o
+says: Player_X_win!@35
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 2-3 3-3 4-3 5-3]
+keys: <o>>o>>o<<o<<<o>o>o<<o>>>o<<<o>o>>o<o<<o>>o<o<o>>o
+says: Player_O_win!@50
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 2-3 3-4 4-5 5-6]
+keys: <o<o>o<o>o>oo<<oo>o>>o
+says: Player_X_win!@22
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 2-4 3-3 4-2 5-1]
+keys: <o>o<<oo>>>o<oo>>>o<<<ooo<o>>o<<<o>oo>>o<<<<o>>o>>o>o<<<<o>>>oo
+says: Player_O_win!@63
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 2-4 3-4 4-4 5-4]
+keys: <<o>>o>oo<<<o>>o<<o>o>o<oo<o>>>o
+says: Player_X_win!@32
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 2-5 3-4 4-3 5-2]
+keys: <<o>o>o>o<oo<o<o>>>>>o<<oo<o>ooo<<o
+says: Player_O_win!@35
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 2-5 3-5 4-5 5-5]
+keys: o<<o>>>oo<<o>oo<<o>>>>>o<<<<o
+says: Player_O_win!@29
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 2-6 3-5 4-4 5-3]
+keys: >o<<o>>o<o<<o>>>o<<o<o>>>o<oo
+says: Player_X_win!@29
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 2-6 3-6 4-6 5-6]
+keys: >o>o<<<o>>>>o<<<o<o<o
+says: Player_X_win!@21
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 3-1 3-2 3-3 3-4]
+keys: <ooo>>>>o<<<<o>>>o<<<o<o>>o<<o>o
+says: Player_X_win!@32
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 3-1 4-1 5-1 6-1]
+keys: >oo>o<<o<o>o<o>>>oo<<o<o>>oo<<oo<<o>>>o>o<<<<o>>>>o>o<<<o>>>o>oo<<<<<<o>o>>>>o>o<<<o<<o>>o
+says: Player_O_win!@90
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 3-1 4-2 5-3 6-4]
+keys: <o>>o<<<o>>oo<o>>o>o<oo<<o<oo>>oo<<<o>>o>o<oo>>>>o<o<<<<<o>>>>>o
+says: Player_O_win!@64
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 3-2 3-3 3-4 3-5]
+keys: <oo>>>>o<<<<o<o>o>>o<<o
+says: Player_O_win!@23
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 3-2 4-2 5-2 6-2]
+keys: >o>o<<<o>>>>o<<<<o>>oo<<<o>>o<<o>>o<ooo<<o>>>>>oo<<o>oo<<o>>o<o>>o<<<<<o>>>o>>>o<<<<<<o>o>>>>o
+says: Player_O_win!@94
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 3-2 4-3 5-4 6-5]
+keys: >o<o<o>>o>o<<o>>o<<oo<ooo>oo>o<<<<o>>o
+says: Player_X_win!@38
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 3-3 3-4 3-5 3-6]
+keys: <o>o<o<o>o<<o>>o
+says: Player_X_win!@16
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 3-3 4-3 5-3 6-3]
+keys: <<o>>>>oo<o<o<o>>>o<<o<<<o>>o>>>o<<<<o>>>o<<oo>>oo<<o>>>>o<<<oo
+says: Player_X_win!@63
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 3-3 4-4 5-5 6-6]
+keys: <o>o>>o<<<oo>o<o<<o>>>o>oo
+says: Player_X_win!@26
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 3-4 4-3 5-2 6-1]
+keys: o>>o<oo<<oo>oo>>>o<<o<<o>>>>o<<<<<<oo>>>>o>ooo<<o>>o<o>>oo<<<<<o>>>>o
+says: Player_X_win!@69
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 3-4 4-4 5-4 6-4]
+keys: >>>o<<o<<o>o>o<o<oo>>>o<<o<<<o>>>>>o<<o>>o<<<<<o>>>>o
+says: Player_O_win!@53
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 3-5 4-4 5-3 6-2]
+keys: >>oo<<<o>>>>o<o<o<o>>o<<<o>o>>>o<<o<o>o>o<<<<o>>>o
+says: Player_X_win!@50
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 3-5 4-5 5-5 6-5]
+keys: o>>o<<o>oo<<oo>o>>o
+says: Player_X_win!@19
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 3-6 4-5 5-4 6-3]
+keys: >>oo<o>o<oo<ooo>>o<<<<<o>>o
+says: Player_O_win!@27
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 3-6 4-6 5-6 6-6]
+keys: <o<o>>>o<<<<o>>>>>oo<<o
+says: Player_X_win!@23
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 4-1 4-2 4-3 4-4]
+keys: >>>o<<<ooo<<<o>>>o<<<o>>>o<<<o>>>o
+says: Player_O_win!@34
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 4-1 5-1 6-1 7-1]
+keys: <<<oo>>>>>o<<o>>>o<<o<<<o>>>>oooo>o<o>oo<<o<<<o<o>>>>>>o<<o>>o<<<<<<o>>>ooooo<o>>oo<<<o>o>>o
+says: Player_X_win!@92
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 4-1 5-2 6-3 7-4]
+keys: >o<oo>>>oo<o<<<o>o>o<<<<o>>>o>>o>o<<o<o>oo>oo>o<o<<<<o>>o
+says: Player_X_win!@57
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 4-2 4-3 4-4 4-5]
+keys: oo<<<o>>>o<<o>>o>>o<<o
+says: Player_O_win!@22
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 4-2 5-2 6-2 7-2]
+keys: o>>o<o<<<<o>>>>>o<<<<<o>>>o>>>o<<<<<<o>>>>>>o<<<<<o>>>o<oo>>>o<o<<o>o>o>o<o<<<<o>>>o<<o>>o>o>o
+says: Player_X_win!@94
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 4-2 5-3 6-4 7-5]
+keys: >>o<o<ooo>o>>o<o<<<<o>>>oo<<<<o>>>>>o<<ooo>>>o
+says: Player_X_win!@46
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 4-3 4-4 4-5 4-6]
+keys: o>o<o<o>o<o>o
+says: Player_X_win!@13
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 4-3 5-3 6-3 7-3]
+keys: >o<oo<o>>>o<<o<<o>>>o>>oo<o<o>>o<<<o<o>>>>o<oo<<<<<o>>>>o
+says: Player_O_win!@57
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 4-3 5-4 6-5 7-6]
+keys: >>o<o<o>>>o<<oo>>o<o<<oo<<o>>o
+says: Player_O_win!@30
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 4-4 5-3 6-2 7-1]
+keys: >>oo>o<o<oo>>ooo<<<<o<<o>>>>>>o<o<<o<o>>>>o<<ooo>o<<<oo>oo
+says: Player_O_win!@58
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 4-4 5-4 6-4 7-4]
+keys: o>>ooo>oo<<<ooo>>>o<<o>>o<<oo
+says: Player_O_win!@29
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 4-5 5-4 6-3 7-2]
+keys: >>oo<<o>o<oo>>>o<oo>o<<o>o>ooo<<<<<o>>>o
+says: Player_X_win!@40
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 4-5 5-5 6-5 7-5]
+keys: >>o<o>o>oo<<<o>o>>o<<<o
+says: Player_X_win!@23
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 4-6 5-5 6-4 7-3]
+keys: >>>oo<o<oo>oo>o<<<o>o>>o
+says: Player_X_win!@24
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 4-6 5-6 6-6 7-6]
+keys: >>>o<<<<o>>oo<o>>>o<o
+says: Player_X_win!@21
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 5-1 5-2 5-3 5-4]
+keys: >ooo<<o>>o<<<o>>o<<<o>>>>o>o>o<o<o
+says: Player_X_win!@34
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 5-2 5-3 5-4 5-5]
+keys: >oo<<o>>o<<<<o>>>>o<o>o
+says: Player_O_win!@23
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 5-3 5-4 5-5 5-6]
+keys: >o>>o<<o<o>o>o<o
+says: Player_X_win!@16
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 6-1 6-2 6-3 6-4]
+keys: >>>o<ooo<<<o>>>o>o<o<<<<<o>>>>>o
+says: Player_O_win!@32
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 6-2 6-3 6-4 6-5]
+keys: >o>oo<<<<<o>>>>>o<o>o<<o>>o
+says: Player_X_win!@27
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 6-3 6-4 6-5 6-6]
+keys: >>o<<o>>o<<o>>o<<<<o>>>>o
+says: Player_X_win!@25
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[line 7-1 7-2 7-3 7-4]
+keys: <<o>>>>>ooo<<<<<<o>>>>>>o<ooo>o<o>o
+says: Player_O_win!@35
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 7-2 7-3 7-4 7-5]
+keys: >>>oo<o>o<<<<<o>>>>>o<o>o
+says: Player_O_win!@25
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[line 7-3 7-4 7-5 7-6]
+keys: >>>o<o>o<<<o>>>o<<<<<<o>>>>>>o
+says: Player_X_win!@30
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[draw 0]
+keys: <<<o>>>>>>o<<<o<<<o>>>>>oo<<<<oo>>>>>o<<<<o>o<<<o>>>>>o>o<<<<<o>o>>>o<<<<o>>>>oo<o<o<<<o>>>>o<o>o<<o>o<<o>>o<<o>>>>>oo<<<<<<o>>o>>oo>>o<<o<<<<o>>oo
+says: Draw!_O_o@147
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-0
+
+[draw 1]
+keys: >>>o<<<<o>>o>o<<<<o>>o>>o>oo<<<<<o<o>>>>>oo<<<<<o>>>>o>oo<<<<oo>>ooo>>>o<<<<<<o>>>oo<<oo>o>>>>o<<oo<<o<<o>>>>o<<o<<o>>>>o>>o<<<<oo<<o
+says: Draw!_O_o@133
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-0
+
+[draw 2]
+keys: >>>oo<<o<o>>o<<<o<<o>>>o<o>>>>o<<<<<<o>>>>>o<<<<<o>o>>>o<oo>>o<<o>>o>oo<<<o<<<o>>>>>>o<<<<<o>o<o>>>oo<<<<oo>>>>>o<<<o<o>o<o>o<o>>>oo>o
+says: Draw!_O_o@134
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-0
+
+[draw 3]
+keys: <<ooo>>>>o<<<<o<oo>o<o>>>>>>oo<<<<<o>>>o<<o>>o>oooo<<<<<o>>>>>o<<oooo>o<<<<o>>>>>>o<<<<<<o>>o>>>>ooo<<<<oooo>oo>ooo
+says: Draw!_O_o@115
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-0
+
+[won with the last one 0]
+keys: >o<<oo>>oo<<<<oo>>>>>>o<<<<<o>>>>>o<<<<<<o>>>o<<o>>>o>>o<<<<o>>>>o<<o<<o>>o<<o<o>o>>>>o<<<<<<oo>>>>>o<<<<<o>>>>>>o<<<o>>oo<<oo>>oo<<<<oo>>oo<<o>>>>o
+says: Player_O_win!@148
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[won with the last one 1]
+keys: o<<o>o<<oo>o>oo>>>>o<o<oo<<o>>o<<<o>>>>o<<<<<o>>>o>>>o<<<<<<o>>o<o<oo>>>>o<<o<o>>o>o>>o<o<<<<o>>>o>o>o<o>oo<<<oo>>o<<o
+says: Player_O_win!@118
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[won with the last one 2]
+keys: <<oo>o<<oo>>>>>>o<<o<o>o<<<<o>>o>o>o<<o>>>>o<<<o>>o<<<o>>>o<<<o>>>>o<o<<<o<<o>ooo>>>>o<<<<<o>>>>o<o<<<o>>>>>oo<o>>o<<<<<o>>>>>oo<<o<oo
+says: Player_O_win!@134
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[won with the last one 3]
+keys: >>>o<<<<o>o<<o>>>>>oo<oo<<o<<<o>>o>>oo<<<<oo>>>>>>o<o<<<oo<o>>>o<o>o<<oo<<o>o>>>>>oo<o<<<<<o>>>>o<<<<o>>>>o>o<<<<oo>>>>o<<oo<<o>>o
+says: Player_O_win!@130
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 0-1
+
+[nothing pressed]
+keys: b
+
+[up and down do nothing]
+keys: ^v^vo^v
+board: ......./......./......./......./......./...X...
+at: 4
+turn: O
+score: 0-0
+
+[the marker stops at the left]
+keys: <<<<<<o
+board: ......./......./......./......./......./X......
+at: 1
+turn: O
+score: 0-0
+
+[the marker stops at the right]
+keys: >>>>>>o
+board: ......./......./......./......./......./......X
+at: 7
+turn: O
+score: 0-0
+
+[a held arrow moves once]
+keys: >+o<+<+o
+board: ......./......./......./......./......./..O.X..
+at: 3
+turn: X
+score: 0-0
+
+[a held OK drops one]
+keys: o+o+
+board: ......./......./......./......./...O.../...X...
+at: 4
+turn: X
+score: 0-0
+
+[a held OK that wins]
+keys: <<<o>o<o>o<o>o<o+
+says: Player_X_win!@17
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[a full column takes no more, and the turn stays]
+keys: oooooooo>o
+board: ...O.../...X.../...O.../...X.../...O.../...XX..
+at: 5
+turn: O
+score: 0-0
+
+[Back in the middle of a game]
+keys: o>ob
+board: ......./......./......./......./......./...XO..
+at: 5
+turn: X
+score: 0-0
+
+[any keys 0]
+keys: o<v>>>>>^o>>o<>oo<o>>o><<>ooo>>>>o^^<o>oo<o><o>>><>>>ooo^o<<>>o>>o<>o^^<v<<><<>><o<o>o><><
+board: .....XX/.....OX/.....OX/...O.XO/...O.OX/..XX.OO
+at: 4
+turn: X
+score: 0-0
+
+[any keys 1]
+keys: v<>^>v^<>>v<>>oo>ov<<o<<<o>o>>ooooo><v<<<<o<>oo<^v<^><>><>>o<<oo<o<>^oo><<><oo<><<<>o>v>>>
+board: .X..X../.X..O../XO..X../OO..O.X/OX..X.O/OXOXO.X
+at: 6
+turn: O
+score: 0-0
+
+[any keys 2]
+keys: o<<<<o<^^>o>voo>o<ooo<>oooo<o>o><><><<<oovo>ooo<>o>>o>oo<<<<>oo<>ooov<o<>>><>v<vvvo<<>><o<
+says: Player_X_win!@53
+buzz: 1@0
+beeps: 3
+board: .O...../.X...../.O...../.X...../.O..O../OXX.X..
+at: 1
+turn: X
+score: 1-0
+
+[any keys 3]
+keys: ><<<>o<<>o<<>>oo<>>><oo^o<<<<>>>^>>ooo>>o<o<o>ov>o>>o<>>><o<>v<o^<<o^o<<vooo><>^>o<>>>o<<>
+board: ..O..X./..O..O./..X..O./X.OXXOO/O.XOOXX/XOXXXOX
+at: 4
+turn: O
+score: 0-0
+
+[any keys 4]
+keys: ^oo<vvo<<><<>ooo>>oo>oo>oo><oooooov<oo>>><o>o><o><>v>o<ov<oo>>>>>o><v<o>^<<o<<oo<o>o<<<>o>
+says: Player_X_win!@25
+buzz: 1@0
+beeps: 3
+board: ...O.../...X.../.O.OX../.X.XXX./.XOOOXO/OOXXXOO
+at: 3
+turn: X
+score: 1-0
+
+[any keys 5]
+keys: >ov<ooo<o<ooov<o^<o<vv>ooo>^^^<o><>o><><>oo>><oo><<o^>>^ooooo>^o^ov><<v<o>oo<o<><>o<v<<<<<
+board: .X.X.../.O.OOO./.X.XXX./.O.OOO./OXOXXXO/XOXOXOX
+at: 1
+turn: X
+score: 0-0
+
+[any keys 6]
+keys: v<>o<o^><o<><>o>^o>ooo<>^>oooo>o><>oo>^oo>o<o><v<<>^<>o^><o<<oo>o>o<o>>oo><^>vo^>o<o<ooooo
+says: Player_O_win!@69
+buzz: 1@0
+beeps: 3
+board: ......./....O../....X../....OX./....XOO/....OXX
+at: 5
+turn: X
+score: 0-1
+
+[any keys 7]
+keys: ^^o>><o<v<o<<>>o>o>o>><<o^>oo<<><<^o><o<<>>^<oo<>>>o>o>^<><>>>vovovvvo><<ooo>>><<^<o<><<oo
+says: Player_X_win!@90
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./.......
+at: 4
+turn: X
+score: 1-0
+
+[any keys 8]
+keys: <o>>^>v><o><><<><>^ooovoo>><>o^>o>><^>vooo<<o>o<o<<<oo^o><<>>ooo>>><oooovoo<>o>oo><o^<<<<>
+board: ....OX./....XOO/..O.OXX/.XX.XOO/.OO.OXX/.XX.XOO
+at: 3
+turn: X
+score: 0-0
+
+[any keys 9]
+keys: ><<ov>>o><>o<>ov<><><<<<o><<>>>>o^vvoo<><o><o>ooo><>>>o<>>ooooooo^^<o>voo<>ooooo<oo<o>><<o
+says: Player_O_win!@59
+buzz: 1@0
+beeps: 3
+board: ...O.../...X.../...O.../..XX.../.XOO.../.OXX...
+at: 2
+turn: O
+score: 0-1
+
+[any keys 10]
+keys: >ov><voo<o>>o><><o<<oo^oo>o<>v<>o>o<<>><oo>ooo<>o<oo><<>o<<v<<o>>>oo>><oo><o><>o>ooo>^>o>o
+says: Player_X_win!@88
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./....X..
+at: 5
+turn: O
+score: 1-0
+
+[any keys 11]
+keys: o>>>o><>>>voovvo<o<o<o<<>>>o<o<o>v>o<>oo^>o>>oo>>^<>voo^<>>o<<^o>oo>oo>o>>><><<^<>v<><>^<<
+says: Player_X_win!@66
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./....X../...XOO.
+at: 3
+turn: X
+score: 1-0
+
+[many games 0]
+keys: <<o>>>>>ooo<<<<<<o>>>>>>o<ooo>o<o>o>>o<o<ooo>o>>o<o<<<<o>>>oo<<<<o>>>>>o<<ooo>>>o>>>o<ooo<<<o>>>o>o<o<<<<<o>>>>>o>>o<o<o>>>o<<oo>>o<o<<oo<<o>>o<<<o>>>>o<<<<o>>>>>o<<<<<o>>>>>>o<<<<<<o<<o>>>>oo<o<o<o>>>o<<o<<<o>>o>>>o<<<<o>>>o<<oo>>oo<<o>>>>o<<<oooo<<<o>o>o>o>>>o<<<<o>o<o>>o<<<<o>>>o<<<o>o>>>>>o<<o>o<<<<o>>o>o<<<o>oo<<<o>>>>>>oo<<<<<<o>>>o<<oo>>>o<<o>o>o>>o<<<o<o<o>>>oo<<<<o>>>>>>o<<<o>>>o<<<<<o>o>>>>o<<<<<<o>>o>>>o<o<<<o>>oo>o<<<o<o>>>>>oo<<<<<o>>>>>ooo<<<oo<<<o>o>o<o<oo>>o<<o>>>o<o>>>>o<<<o<<o>o>>o<<<o>>oo>>>oo<o<oo>oo>o<<<o>o>>o<o<o>>>o<<<<o>>>>>oo<<o<<o>>o>oo<<<o>>o<<o>o>o<oo<o>>>o>>>o<o>o<<<o>>>o<<<<<<o>>>>>>oo>>o<<o>oo<<oo>o>>o<<o>>>o<<<<o>oo>>o<<o>>o<<o>o<o<<o>>>>>o<<<<<o>>>o<<<o>>>>>o<<<<<o>>oo<<o>o<oo>>>o<oo>o<<o>o>ooo<<<<<o>>>o>>oo>o<o<oo>>ooo<<<<o<<o>>>>>>o<o<<o<o>>>>o<<ooo>o<<<oo>oo<o>>o<<<o>>oo<o>>o>o<oo<<o<oo>>oo<<<o>>o>o<oo>>>>o<o<<<<<o>>>>>oo>>o<o<<<<o>>>>>o<<<<<o>>>o>>>o<<<<<<o>>>>>>o<<<<<o>>>o<oo>>>o<o<<o>o>o>o<o<<<<o>>>o<<o>>o>o>oo<o<o>>oo<<o>>o<o>>>o<<<<<o>>>o<o<o>>>>o<<<<<o>>>o<o>>>o<<<<o>>oo<o>>>o<o>>>o<<o<<o>o>o<o<oo>>>o<<o<<<o>>>>>o<<o>>o<<<<<o>>>>o>o>>o<<o<o>o>o<o>o<<o>>o<o<<o>>>o<<o<o>>>o<ooo>o
+says: Player_O_win!@35
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@81
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@113
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@143
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@183
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@246
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@317
+buzz: 1@0
+beeps: 3
+says: Draw!_O_o@462
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@512
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@536
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@559
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@591
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@621
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@640
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@671
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@706
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@746
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@804
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@868
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@962
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@1014
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@1035
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@1088
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@1104
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@1133
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./...XO..
+at: 5
+turn: X
+score: 16-8
+
+[many games 1]
+keys: o>>ooo>oo<<<ooo>>>o<<o>>o<<oo<o>o<<ooo>>>>o<<<<o>>>>o<<o<<o>>>>o<<<o>o<<<oo>>o<<oo>>o<<o>>>>>o<<<<<o>>>>>oo>o<<<<o>oo<oo>>>>o<<<<o<o>o>>o<<o<o>>o<<<o>>oo<o>>o>o<oo<<o<oo>>oo<<<o>>o>o<oo>>>>o<o<<<<<o>>>>>o<o<o>o<o>o>oo<<oo>o>>oo>o<o<o>o<o>o>>>o<<<<o>>oo<o>>>o<o>>>o<<<ooo<<<o>>>o<<<o>>>o<<<o>>>o>o<<oo>>>>o<o<<<<<o>>>>oo<o>o>o<<o>>>oo<<o<<<ooo>>>>>o<<<<o<o>>>o<o<o<<o>o>oo>>>>o<<<oo<<o>>>>>o<<<o<<<oo>>>>>o<<o>>>o<<o<<<o>>>>oooo>o<o>oo<<o<<<o<o>>>>>>o<<o>>o<<<<<<o>>>ooooo<o>>oo<<<o>o>>o<<o>>o>oo<<<o>>o<<o>o>o<oo<o>>>o>>>o<o<o<o>>>o<<<<<<o>>>o>oo>oo<<<<o>>o<<o>o>>>>o<<<<o>>>o<<ooo>o>o<<<<<o>>>>>o<<<o<<oo>o<o>>oo>>>>o<<<<<oo<o>o>>>o<<o>>>>oo<<o<<o>>>o<<<<o>oo>>o<<o>>o<<o>o<o<<o>o>o>o<oo<o<o>>>>>o<<oo<o>ooo<<o>o>o<<<o>>>>o<<<<o>>oo<<<o>>o<<o>>o<ooo<<o>>>>>oo<<o>oo<<o>>o<o>>o<<<<<o>>>o>>>o<<<<<<o>o>>>>oo>>o<<o>oo<<oo>o>>o>>>o<<o<<o>o>o<o<oo>>>o<<o<<<o>>>>>o<<o>>o<<<<<o>>>>o<o<o>>>o<<<<o>>>>>oo<<o<ooo>>>>o<<<<o>>>o<<<o<o>>o<<o>o<<oo>>>>>o<<<<<o>>o<<o<o>o<<o>>>>o<<<o<o>>o<<o<o>>o<<o>>o<<o>>o<<<<o>>>>o<<<o>o>o<o<oo>>o<<o>>>o<o>>>>o<<<o<<o>o>>o<<<o>>oo>o>oo<<<<<o>>>>>o<o>o<<o>>oo<<<o>>>>>o<<o<<<o>>>>>o<<<o<<o>o>>>>o<<<<o>o<o>o<<o>o>>o<<<oo>o
+says: Player_O_win!@29
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@117
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@140
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@204
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@226
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@239
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@260
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@294
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@394
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@486
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@518
+buzz: 1@0
+beeps: 3
+says: Draw!_O_o@645
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@676
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@711
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@805
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@824
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@877
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@900
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@932
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@958
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@980
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@1005
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@1055
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@1082
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@1143
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./...XO..
+at: 5
+turn: X
+score: 12-12
+
+[many games 2]
+keys: >>o<<<o>>o>>o<<o>>o<<oo<o<o>>>>o<<o<<<<o>>>>>o>o<<<<<<o>>>oo>o>o<<<oo<o>>>>>o<<<o>>>o<<<<oo>o<<o>>>>o<<<<o<oo>>>>>o<<<<<o>>>o>>o<<<<<o>ooo<ooo>>>>o<<<<o>>>o<<<o<o>>o<<o>o>>o<o<ooo>o>>o<o<<<<o>>>oo<<<<o>>>>>o<<ooo>>>oo>>ooo>oo<<<ooo>>>o<<o>>o<<oo>>>oo<o<oo>oo>o<<<o>o>>oo>o<o<o>o<o>ooo<<<o>o>o>o>>>o<<<<o>o<o>>o<<<<o>>>o<<<o>o>>>>>o<<o>o<<<<o>>o>o<<<o>oo<<<oo>>>>>o<<o>>>o<<o<<<o>>>>oooo>o<o>oo<<o<<<o<o>>>>>>o<<o>>o<<<<<<o>>>ooooo<o>>oo<<<o>o>>o<<o>>>>>ooo<<<<<<o>>>>>>o<ooo>o<o>oo<<o>>>oo<<o>oo<<o>>>>>o<<<<o<<<o>o>>>>>o<<<<<<o>>o>oo<o<oo<oo<<<o>>oo<o<o>>>oo>>>o<<<<<o>>>o<o>o<<<o>>>o<<<<<<o>>>>>>o<<o>>>>oo<o<o<o>>>o<<o<<<o>>o>>>o<<<<o>>>o<<oo>>oo<<o>>>>o<<<oo<o>o<<oo>>>o<oo>>>o<<<ooo<o>>o<<<o>oo>>o<<<<o>>o>>o>o<<<<o>>>oo>>>o<ooo<<<o>>>o>o<o<<<<<o>>>>>oo<<<o>>>oo>>o<<o<<<o>>o<oo>oo>o<oo<o>>>o<<o<<o>>>o>>oo<o<o>>o<<<o<o>>>>o<oo<<<<<o>>>>o<<oo>>>>>o<<<<<o>>o<<o<o>ooo<<<o>>>o<<o>>o>>o<<o>>oo>o<o<oo>>ooo<<<<o<<o>>>>>>o<o<<o<o>>>>o<<ooo>o<<<oo>oo<<o>o>o>o<oo<o<o>>>>>o<<oo<o>ooo<<o<o>>>>o<<<<<o>>>>o<<<<oo>>>>>o<<<o<<<o>>>o<<o>>>>>o<<<o<<<o>>oo<<o>>>o<<<o>o>>o<<<o>>>>o<<<<o>>>>>o<<<<o>o>>o<<o>o>>>o<<<<o>o<o<o>>o>o<<o>>o<<oo<ooo>oo>o<<<<o>>o<o<o>>>o<<<<o>>>>>oo<<oo>o
+says: Draw!_O_o@138
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@170
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@216
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@245
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@269
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@282
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@353
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@445
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@480
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@509
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@542
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@569
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@599
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@662
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@725
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@757
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@786
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@843
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@869
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@891
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@949
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@984
+buzz: 1@0
+beeps: 3
+says: Player_O_win!@1107
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@1145
+buzz: 1@0
+beeps: 3
+says: Player_X_win!@1168
+buzz: 1@0
+beeps: 3
+board: ......./......./......./......./......./...XO..
+at: 5
+turn: X
+score: 10-14
