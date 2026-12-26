@@ -27,7 +27,7 @@ pub struct Field {
     pub place: i32,
     /// Where a flight begins.
     start: i32,
-    /// No gap begins higher than this, because the points are there.
+    /// No gap begins higher than this.
     top: i32,
     /// How much higher or lower than the last one the next gap can be.
     reach: i32,
@@ -35,9 +35,9 @@ pub struct Field {
 
 /// Momentum's, where a gap can be anywhere.
 pub const WIDE: Field = Field { width: 128, height: 64, place: 15, start: 32, top: 1, reach: 64 };
-/// Twice as high, over a strip of ground. A bird climbs one dot in each step, so a gap at the other end of it would be
-/// out of reach.
-pub const TALL: Field = Field { width: 64, height: 120, place: 10, start: 52, top: 20, reach: 32 };
+/// Nearly twice as high, over a strip of ground with the points. A bird climbs one dot in each step, so a gap at the
+/// other end of it would be out of reach.
+pub const TALL: Field = Field { width: 64, height: 110, place: 10, start: 48, top: 4, reach: 32 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Bird {

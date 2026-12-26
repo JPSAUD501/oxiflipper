@@ -100,8 +100,7 @@ impl Game for Flight {
         let points = points.as_str();
         self.draw_pipes(canvas);
         if canvas.is_portrait() {
-            write_points(points, canvas);
-            self.draw_ground(canvas);
+            self.draw_ground(points, canvas);
         } else {
             // On a clear place of its own, because the pipes go by under it.
             let width = Weight::Bold.width(points);
@@ -121,9 +120,10 @@ impl Flight {
         }
     }
 
-    /// It goes by with the pipes, so the bird flies also where there are none.
-    fn draw_ground(&self, canvas: &mut Canvas<'_>) {
-        let top = self.field.height;
+    /// It goes by with the pipes, so the bird flies also where there are none. The points are in it, large, where no pipe
+    /// goes by under them.
+    fn draw_ground(&self, points: &str, canvas: &mut Canvas<'_>) {
+        let (top, middle) = (self.field.height, canvas.width() / 2);
         canvas.fill(Area::new(0, top, canvas.width(), 1), Ink::Dark);
         let gone = (self.flown % 6) as i32;
         for y in top + 2..canvas.height() {
@@ -131,6 +131,10 @@ impl Flight {
                 canvas.dot(x, y, Ink::Dark);
             }
         }
+        let width = numerals_width(points);
+        let place = Area::new(middle - width / 2, top + 3, width, NUMERAL_HEIGHT);
+        canvas.fill(place.inset(-3, -2), Ink::Clear);
+        canvas.write_numerals(points, place.x, place.y);
     }
 
     fn draw_bird(&self, canvas: &mut Canvas<'_>) {
@@ -142,20 +146,6 @@ impl Flight {
         };
         canvas.draw(drawing, self.field.place + look.right, self.height + look.under);
     }
-}
-
-/// Large, with a clear line around each digit, because the pipes go by under them.
-fn write_points(points: &str, canvas: &mut Canvas<'_>) {
-    let width = numerals_width(points);
-    let (x, y) = ((canvas.width() - width) / 2, 3);
-    let around = Area::new(x, y, width, NUMERAL_HEIGHT).inset(-1, -1);
-    // What is written dark between the two is clear after them.
-    canvas.fill(around, Ink::Flip);
-    for (right, down) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
-        canvas.write_numerals(points, x + right, y + down);
-    }
-    canvas.fill(around, Ink::Flip);
-    canvas.write_numerals(points, x, y);
 }
 
 /// With a light side, and with a rim of four dots at the gap. A short one is only its rim.
