@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::{
-    ContactKey, NfcCard, OnBus, Part, Pin, Refusal, Request, SerialSettings,
+    ContactKey, Flaw, NfcCard, OnBus, Part, Pin, Refusal, Request, SerialSettings,
     hid::Lamps,
     infrared::Signal,
     rfid,
@@ -53,7 +53,7 @@ pub enum News<'a> {
     /// what its channels are.
     Bytes(Part, u8, &'a [u8]),
     /// Some bytes, or pulses, were lost here, or came damaged, on this channel. For a pin that is its number, and for a
-    /// radio 0.
+    /// radio 0. What came damaged on a serial port is a [`News::Flawed`].
     Broken(Part, u8),
     /// After the last bytes nothing came for as long as two of them take, so what came is whole. Only
     /// [`Part::Serial`] says it.
@@ -88,6 +88,12 @@ pub enum News<'a> {
     OnBus(&'a [OnBus]),
     /// What a person typed in the terminal after the name.
     Command(&'a str),
+    /// The last bit of all that the app wrote on this channel is out, and there is room again. Only [`Part::Serial`] says
+    /// it.
+    Sent(Part, u8),
+    /// A byte came damaged on this channel of [`Part::Serial`], and is not among the others. One that was lost is a
+    /// [`News::Broken`].
+    Flawed(u8, Flaw),
 }
 
 /// Why something is over.

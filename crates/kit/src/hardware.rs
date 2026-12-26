@@ -15,7 +15,10 @@ mod terminal;
 mod usb;
 
 pub use bluetooth::{AppIdentity, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService};
-pub use buses::{I2c, OnBus, OneWire, Parity, Power, Serial, SerialPort, SerialSettings, Spi, SpiMode, SpiSettings};
+pub use buses::{
+    DataBits, Flaw, I2C_STEPS, I2c, I2cAddress, I2cStep, ON_BUS, OnBus, OneWire, Parity, Power, Serial, SerialPort,
+    SerialSettings, Spi, SpiMode, SpiSettings, Stops,
+};
 pub use contact_key::{ContactKey, ContactKeys, KeyRole};
 pub use infrared::Infrared;
 pub use news::{Ending, News};

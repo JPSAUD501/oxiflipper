@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_signal::Level;
+
 use crate::{Pin, Refusal};
 
 /// Chips on the pins [`C1`](Pin::C1), for data, and [`C0`](Pin::C0), for the clock.
@@ -12,13 +14,49 @@ pub trait I2c {
     /// Writes to the chip with this address, and then reads from it, in one go. Either may be nothing: with both, it only
     /// finds out whether the chip is there. The address has 7 bits. No answer is
     /// [`Missing::Chip`](crate::Missing::Chip), and a bus that something holds low is
-    /// [`Refusal::Damaged`](crate::Refusal::Damaged).
+    /// [`Refusal::Damaged`](crate::Refusal::Damaged). At most [`ON_BUS`] bytes go each way.
     fn exchange(&mut self, address: u8, write: &[u8], read: &mut [u8]) -> Result<(), Refusal>;
+
+    /// The same for a chip whose address has 10 bits, or that wants more than one write and one read: from 1 to
+    /// [`I2C_STEPS`] steps, and at most [`ON_BUS`] bytes each way in all of them. There is one start before the first and
+    /// one stop after the last. Between a write and a read there is only a new start, and two in the same direction are one
+    /// longer one.
+    fn steps(&mut self, address: I2cAddress, steps: &mut [I2cStep<'_>]) -> Result<(), Refusal>;
 
     /// Only hears what others say on these pins, as [`News::OnBus`](crate::News::OnBus), and says nothing. It
     /// [`Listens`](crate::Nature::Listens), and takes the place of [`open`](Self::open). What came too fast is a
     /// [`News::Broken`](crate::News::Broken).
     fn overhear(&mut self) -> Result<(), Refusal>;
+}
+
+/// The most bytes that one call writes on [`I2c`] or [`OneWire`], and the most that it reads.
+pub const ON_BUS: usize = 512;
+/// The most steps of one [`I2c::steps`].
+pub const I2C_STEPS: usize = 8;
+
+/// How a chip on I2C is called.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum I2cAddress {
+    /// 7 bits, as nearly all of them.
+    Short(u8),
+    /// 10 bits.
+    Long(u16),
+}
+
+impl I2cAddress {
+    /// Whether it has no more bits than it says.
+    pub const fn is_possible(self) -> bool {
+        match self {
+            Self::Short(address) => address < 1 << 7,
+            Self::Long(address) => address < 1 << 10,
+        }
+    }
+}
+
+#[derive(PartialEq, Eq, Debug)]
+pub enum I2cStep<'a> {
+    Write(&'a [u8]),
+    Read(&'a mut [u8]),
 }
 
 /// What is heard on a bus of I2C.
@@ -101,7 +139,11 @@ pub trait Serial {
     /// Hears and talks. It [`Serves`](crate::Nature::Serves).
     fn open(&mut self, port: SerialPort, settings: SerialSettings) -> Result<(), Refusal>;
 
-    /// Says how much of it there was room for. The rest goes a little later.
+    /// Only talks, and the pin that it would hear with stays free. It [`Serves`](crate::Nature::Serves).
+    fn talk(&mut self, port: SerialPort, settings: SerialSettings) -> Result<(), Refusal>;
+
+    /// Says how much of it there was room for. When the last bit of all that was written is out it is a
+    /// [`News::Sent`](crate::News::Sent), and then there is room for the rest.
     fn write(&mut self, port: SerialPort, bytes: &[u8]) -> Result<usize, Refusal>;
 
     /// Closes one of the two.
@@ -137,18 +179,52 @@ impl SerialPort {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SerialSettings {
-    /// Any rate up to 4,000,000.
+    /// Any rate from 100 to 4,000,000.
     pub baud: u32,
+    pub data: DataBits,
     pub parity: Parity,
-    pub has_two_stops: bool,
+    pub stops: Stops,
     /// Whether the two pins change places, for wires that are the wrong way round.
     pub is_swapped: bool,
+    /// A pin that is at this level while the port talks, and at the other one while it hears, for the chip of a line where
+    /// only one talks at a time (RS-485). The device changes it with the first and the last bit, as no app could.
+    pub turns: Option<(Pin, Level)>,
 }
 
 impl SerialSettings {
     /// Eight bits, no parity and one stop, as nearly everything talks.
     pub const fn new(baud: u32) -> Self {
-        Self { baud, parity: Parity::None, has_two_stops: false, is_swapped: false }
+        Self { baud, data: DataBits::Eight, parity: Parity::None, stops: Stops::One, is_swapped: false, turns: None }
+    }
+
+    /// Whether this port can talk like this. The bits and the one of the parity are 7 to 9 together, and only
+    /// [`SerialPort::Main`] has halves of a stop.
+    pub const fn is_possible(&self, port: SerialPort) -> bool {
+        let bits = self.data.count() + !matches!(self.parity, Parity::None) as u8;
+        let has_half = matches!(self.stops, Stops::Half | Stops::OneAndHalf);
+        let is_rate = 100 <= self.baud && self.baud <= 4_000_000;
+        is_rate && 7 <= bits && bits <= 9 && (matches!(port, SerialPort::Main) || !has_half)
+    }
+}
+
+/// How many bits a byte has on the line. The upper ones of a byte that are not there are zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DataBits {
+    Six,
+    Seven,
+    Eight,
+    /// The ninth goes out as zero and is not heard.
+    Nine,
+}
+
+impl DataBits {
+    pub const fn count(self) -> u8 {
+        match self {
+            Self::Six => 6,
+            Self::Seven => 7,
+            Self::Eight => 8,
+            Self::Nine => 9,
+        }
     }
 }
 
@@ -159,13 +235,33 @@ pub enum Parity {
     Odd,
 }
 
+/// How long the line rests after each byte, in bits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stops {
+    Half,
+    One,
+    OneAndHalf,
+    Two,
+}
+
+/// What is wrong with a byte that came on a serial port. Most often the two sides do not talk alike.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Flaw {
+    /// Its bits do not go with the one of the parity.
+    Parity,
+    /// It did not end where it should. The rate or the number of bits is another one, or the line was held low.
+    Frame,
+    /// The line changed within a bit.
+    Noise,
+}
+
 /// Chips on one wire, on any pin.
 pub trait OneWire {
     /// The device only pulls the wire low, and it is high by itself, so it [`Listens`](crate::Nature::Listens).
     fn open(&mut self, pin: Pin) -> Result<(), Refusal>;
 
     /// Resets the wire, writes, and then reads. When no chip says that it is there it is
-    /// [`Missing::Chip`](crate::Missing::Chip).
+    /// [`Missing::Chip`](crate::Missing::Chip). At most [`ON_BUS`] bytes go each way.
     fn exchange(&mut self, write: &[u8], read: &mut [u8]) -> Result<(), Refusal>;
 
     /// The number of the chip that comes after this one, or of the first one. None is that there are no more.

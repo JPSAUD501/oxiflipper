@@ -8,10 +8,13 @@ mod bluetooth;
 mod device;
 #[path = "crossed/files.rs"]
 mod files;
+#[path = "crossed/wires.rs"]
+mod wires;
 
 use oxiflipper_calls::{
     Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, NO_MORE, REQUEST, Reader, Request,
-    Said, Tune, Wish, Writer, answer_hardware, put_entry, put_reply, read_samples, read_strokes, show,
+    Rest, Said, Tune, Wish, Writer, answer_bluetooth, put_answer, put_entry, put_news, put_reply, read_samples,
+    read_strokes, show,
 };
 use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
@@ -27,6 +30,7 @@ struct Crossed<A> {
     length: usize,
     scroll: Scroll,
     has_left: bool,
+    begun: wires::Begun,
 }
 
 /// The firmware does what it is asked with the files and the speaker that a test has.
@@ -36,12 +40,34 @@ struct Outside<'a> {
     sound: &'a mut dyn Sound,
     device: &'a mut dyn Device,
     hardware: &'a mut dyn Hardware,
+    begun: &'a mut wires::Begun,
     saving: Option<(String, Over, Vec<u8>)>,
 }
 
 impl Outside<'_> {
     fn save(&mut self, to: &mut Writer<'_>, saves: impl FnOnce(&mut Self) -> Result<(), Trouble>) {
         put_reply(to, saves(self));
+    }
+
+    /// None is that it is not for the hardware.
+    fn act(&mut self, request: Request<'_>, to: &mut Writer<'_>) -> Option<()> {
+        let mut room = [0; REQUEST];
+        let mut more = Writer::new(&mut room);
+        let done = match request {
+            Request::Stop(part) => {
+                self.hardware.stop(part);
+                Ok(())
+            }
+            Request::Wired(ask) => wires::act(ask.open().ok()?, self.begun, self.hardware, &mut more),
+            Request::Bluetooth(ask) => answer_bluetooth(self.hardware.bluetooth(), ask.open().ok()?, &mut more),
+            _ => return None,
+        };
+        put_answer(to, done);
+        let length = more.length();
+        if done.is_ok() {
+            to.raw(&room[..length]);
+        }
+        Some(())
     }
 }
 
@@ -138,8 +164,8 @@ impl Firmware for Outside<'_> {
             }
             Request::BatteryDetails => put_found(to, Ok(self.device.battery_details())),
             Request::Modules => put_found(to, Ok(self.device.modules())),
-            request @ (Request::Stop(_) | Request::Bluetooth(_)) => {
-                assert!(answer_hardware(self.hardware, request, to));
+            request @ (Request::Stop(_) | Request::Wired(_) | Request::Bluetooth(_)) => {
+                self.act(request, to).expect("the app follows the rules");
             }
         }
         let length = to.length();
@@ -169,7 +195,7 @@ fn put_found<T: for<'a> Crosses<'a>>(to: &mut Writer<'_>, found: Result<T, Troub
 
 impl<A: App> Crossed<A> {
     /// Gives what the app hears on this desk, and says how long its answer is there.
-    fn send(&mut self, event: Event<'_>, with: &mut With<'_>, desk: &mut [u8; DESK]) -> usize {
+    fn send(&mut self, event: Event<'_>, news: Option<&News<'_>>, with: &mut With<'_>, desk: &mut [u8; DESK]) -> usize {
         let called = Called {
             now: with.now,
             language: with.language,
@@ -184,16 +210,22 @@ impl<A: App> Crossed<A> {
         };
         let mut to = Writer::new(desk);
         to.put(called);
+        assert!(news.is_none_or(|news| put_news(news, &mut to)), "news that cross");
         let length = to.finish().expect("an event is short");
         let With { files, sound, device, hardware, .. } = with;
+        let begun = &mut self.begun;
         let mut outside =
-            Outside { desk, files: *files, sound: *sound, device: *device, hardware: *hardware, saving: None };
+            Outside { desk, files: *files, sound: *sound, device: *device, hardware: *hardware, begun, saving: None };
         self.inside.answer(length, &mut outside).expect("it crosses")
     }
 
     fn call(&mut self, event: Event<'_>, with: &mut With<'_>) -> Option<Change> {
+        self.tell(event, None, with)
+    }
+
+    fn tell(&mut self, event: Event<'_>, news: Option<&News<'_>>, with: &mut With<'_>) -> Option<Change> {
         let mut desk = [0; DESK];
-        self.length = self.send(event, with, &mut desk);
+        self.length = self.send(event, news, with, &mut desk);
         self.desk = desk;
         let said = Said::read(&self.desk[..self.length]).expect("it was just written");
         self.scroll = Scroll::default();
@@ -270,8 +302,14 @@ impl<A: App> App for Crossed<A> {
     const SCENES: &'static [Scene] = A::SCENES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app =
-            Self { inside: Inside::new(), desk: [0; DESK], length: 0, scroll: Scroll::default(), has_left: false };
+        let mut app = Self {
+            inside: Inside::new(),
+            desk: [0; DESK],
+            length: 0,
+            scroll: Scroll::default(),
+            has_left: false,
+            begun: wires::Begun::default(),
+        };
         // Where the stage starts its numbers too.
         app.call(Event::Open { file, random: 2026 }, with);
         app
@@ -309,6 +347,10 @@ impl<A: App> App for Crossed<A> {
         self.call(Event::Answered(answer), with).expect("only Back closes it")
     }
 
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
+        self.tell(Event::News(Rest::FOLLOWS), Some(&news), with).expect("only Back closes it")
+    }
+
     fn wakes(&self) -> Option<u32> {
         self.said().wakes
     }
@@ -320,7 +362,7 @@ impl<A: App> App for Crossed<A> {
     fn samples(&mut self, into: &mut [i16], with: &mut With<'_>) -> usize {
         // What the app said last stays.
         let mut desk = [0; DESK];
-        let length = self.send(Event::Samples, with, &mut desk);
+        let length = self.send(Event::Samples, None, with, &mut desk);
         let mut samples = [0; SAMPLES];
         let count = read_samples(&desk[..length], &mut samples).expect("samples");
         into[..count].copy_from_slice(&samples[..count]);
@@ -329,16 +371,12 @@ impl<A: App> App for Crossed<A> {
 
     fn strokes(&mut self, from: u32, into: &mut [Stroke], with: &mut With<'_>) -> usize {
         let mut desk = [0; DESK];
-        let length = self.send(Event::Strokes { from, most: into.len() as u8 }, with, &mut desk);
+        let length = self.send(Event::Strokes { from, most: into.len() as u8 }, None, with, &mut desk);
         read_strokes(&desk[..length], into).expect("strokes").len()
     }
 
     fn clock_set(&mut self, with: &mut With<'_>) -> Change {
         self.call(Event::ClockSet, with).expect("only Back closes it")
-    }
-
-    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
-        self.call(Event::News(news), with).expect("only Back closes it")
     }
 
     fn card_changed(&mut self, with: &mut With<'_>) -> Change {

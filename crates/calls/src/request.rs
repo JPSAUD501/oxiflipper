@@ -4,7 +4,7 @@ use oxiflipper_kit::{Deed, Entry, Fact, Glow, Over, Part, Rgb, Space, Trouble};
 
 use crate::{
     device::Beats,
-    hardware::OnBluetooth,
+    hardware::Rest,
     sound::Tune,
     wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole},
 };
@@ -91,16 +91,6 @@ pub enum Request<'a> {
         name: &'a str,
         size: u32,
     },
-    /// The answer has a text, or none.
-    Fact(Fact),
-    /// The answer has the [`BatteryDetails`](oxiflipper_kit::BatteryDetails), or none.
-    BatteryDetails,
-    /// The answer has the [`Modules`](oxiflipper_kit::Modules).
-    Modules,
-    /// The answer to this one and to all that ask the hardware starts with a [`Refusal`](oxiflipper_kit::Refusal) or none,
-    /// and not with a [`Reply`].
-    Stop(Part),
-    Bluetooth(OnBluetooth<'a>),
     /// Fine for one that is there.
     MakeFolder {
         name: &'a str,
@@ -119,9 +109,22 @@ pub enum Request<'a> {
     },
     /// The answer has a [`Space`].
     Space,
+    /// The answer has a text, or none.
+    Fact(Fact),
+    /// The answer has the [`BatteryDetails`](oxiflipper_kit::BatteryDetails), or none.
+    BatteryDetails,
+    /// The answer has the [`Modules`](oxiflipper_kit::Modules).
+    Modules,
+    /// Ends all that the app does with this part of the hardware. This one and those after it are answered with
+    /// [`put_answer`](crate::put_answer).
+    Stop(Part),
+    /// It has an [`OnBluetooth`](crate::OnBluetooth).
+    Bluetooth(Rest<'a>),
+    /// It has a [`Wired`](crate::Wired).
+    Wired(Rest<'a>),
 }
 
-/// How the answer to each of them starts.
+/// How the answer to each of them starts, but for those of the hardware.
 pub type Reply = Result<(), Trouble>;
 
 crosses_as!(Request<'a> {
@@ -147,15 +150,16 @@ crosses_as!(Request<'a> {
     19 => RandomBytes { most },
     20 => Tell(deed),
     21 => Make { name, size },
-    22 => Fact(fact),
-    23 => BatteryDetails,
-    24 => Modules,
-    25 => Stop(part),
-    26 => Bluetooth(ask),
-    27 => MakeFolder { name },
-    28 => Shorten { name, size },
-    29 => AddFrom { name, from, at, most },
-    30 => Space,
+    22 => MakeFolder { name },
+    23 => Shorten { name, size },
+    24 => AddFrom { name, from, at, most },
+    25 => Space,
+    26 => Fact(fact),
+    27 => BatteryDetails,
+    28 => Modules,
+    29 => Stop(part),
+    30 => Bluetooth(ask),
+    31 => Wired(ask),
 });
 
 crosses_whole!(Space { total, free });

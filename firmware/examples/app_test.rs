@@ -22,6 +22,8 @@ use core::{
     ptr::{addr_of_mut, read_volatile},
 };
 
+use arena::Arena;
+use cage::{Cage, Seat};
 use cortex_m::{asm, peripheral::MPU};
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
@@ -47,6 +49,7 @@ use oxiflipper_qrcode::QrCode;
 use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, load};
 use oxiflipper_services::record::{self, Cause, Last};
 use oxiflipper_tetris::Tetris;
+use report::Findings;
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -82,10 +85,6 @@ mod watch;
 mod calendar {
     pub fn slept() {}
 }
-
-use arena::Arena;
-use cage::{Cage, Seat};
-use report::Findings;
 
 mod made {
     include!(concat!(env!("OUT_DIR"), "/packages.rs"));

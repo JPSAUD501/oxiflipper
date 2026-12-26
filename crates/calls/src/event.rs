@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Reached, Touch, Turn};
-use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, NamedBy, Naming, News, Order, Typed, Units};
+use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, NamedBy, Naming, Order, Typed, Units};
 
-use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
+use crate::{
+    hardware::Rest,
+    wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole},
+};
 
 /// How long the name of a device can be. All of ours are shorter.
 pub const LONGEST_NAME: usize = 32;
@@ -59,8 +62,8 @@ pub enum Event<'a> {
     },
     /// The card is another one, or there is none.
     CardChanged,
-    /// Of the hardware that the app uses, with at most [`LONGEST_BYTES`](crate::LONGEST_BYTES).
-    News(News<'a>),
+    /// What came of the hardware, for [`App::news`](oxiflipper_kit::App::news). It has a [`Told`](crate::Told).
+    News(Rest<'a>),
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).

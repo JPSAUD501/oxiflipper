@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    Ban, BitShape, By, Drive, I2c, Lasts, Missing, Nature, News, OneWire, PULSES, Part, Pin, Pins, Power, Pull,
-    Refusal, Right, Serial, SerialPort, SerialSettings, Shift, Spi, SpiSettings,
+    Ban, BitShape, By, Drive, I2C_STEPS, I2c, I2cAddress, I2cStep, Lasts, Missing, Nature, News, ON_BUS, OneWire,
+    PULSES, Parity, Part, Pin, Pins, Power, Pull, Refusal, Right, Serial, SerialPort, SerialSettings, Shift, Spi,
+    SpiSettings,
     signal::{Level, Pulse},
 };
 
-use super::{Act, Does, Hears, PinDoes, PinUse, Tools, length};
+use super::{Act, Does, Hears, Open, PinDoes, PinUse, Tools, length};
 
 impl Tools<'_> {
     /// Whether this part can have the pin.
@@ -232,7 +233,49 @@ impl I2c for Tools<'_> {
     }
 
     fn exchange(&mut self, address: u8, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
-        self.ask_bus(Part::I2c, &[&[address], write].concat(), read)
+        I2c::steps(self, I2cAddress::Short(address), &mut [I2cStep::Write(write), I2cStep::Read(read)])
+    }
+
+    fn steps(&mut self, address: I2cAddress, steps: &mut [I2cStep<'_>]) -> Result<(), Refusal> {
+        let (mut written, mut read) = (0, 0);
+        for step in &*steps {
+            match step {
+                I2cStep::Write(bytes) => written += bytes.len(),
+                I2cStep::Read(into) => read += into.len(),
+            }
+        }
+        let is_short = written <= ON_BUS && read <= ON_BUS && (1..=I2C_STEPS).contains(&steps.len());
+        if !is_short || !address.is_possible() {
+            return Err(Refusal::NotPossible);
+        }
+        let called = match address {
+            I2cAddress::Short(address) => vec![address],
+            // As it goes over the wires.
+            I2cAddress::Long(address) => vec![0xF0 | (address >> 8 << 1) as u8, address as u8],
+        };
+        // What the chip hears between two answers.
+        let mut said = called.clone();
+        let mut rest = steps.iter_mut().peekable();
+        while let Some(step) = rest.next() {
+            let mut into = match step {
+                I2cStep::Write(bytes) => {
+                    said.extend(*bytes);
+                    if rest.peek().is_none() {
+                        self.ask_bus(Part::I2c, &said, &mut [])?;
+                    }
+                    continue;
+                }
+                I2cStep::Read(into) => vec![into],
+            };
+            while let Some(I2cStep::Read(more)) = rest.next_if(|step| matches!(step, I2cStep::Read(_))) {
+                into.push(more);
+            }
+            let mut answer = vec![0; into.iter().map(|into| into.len()).sum()];
+            self.ask_bus(Part::I2c, &said, &mut answer)?;
+            into.into_iter().flat_map(|into| into.iter_mut()).zip(answer).for_each(|(into, byte)| *into = byte);
+            said.clone_from(&called);
+        }
+        Ok(())
     }
 
     fn overhear(&mut self) -> Result<(), Refusal> {
@@ -282,40 +325,72 @@ impl Tools<'_> {
         self.open_bus(Part::Spi, &pins, Some(does))
     }
 
-    fn open_port(&mut self, port: SerialPort, settings: SerialSettings, talks: bool) -> Result<(), Refusal> {
-        if !(1..=4_000_000).contains(&settings.baud) {
+    fn open_port(&mut self, port: SerialPort, open: Open) -> Result<(), Refusal> {
+        if !open.settings.is_possible(port) {
             return Err(Refusal::NotPossible);
         }
-        let mut pins = port.pins();
-        if settings.is_swapped {
-            pins.reverse();
+        let pins = pins_of(port, open);
+        self.open_bus(Part::Serial, &pins, open.talks.then_some(Does::Drives))?;
+        if let Some(before) = self.bench.ports.insert(port, open) {
+            let before = pins_of(port, before);
+            self.bench.pins.retain(|pin, with| with.by != Part::Serial || pins.contains(pin) || !before.contains(pin));
         }
-        self.open_bus(Part::Serial, if talks { &pins } else { &pins[1..] }, talks.then_some(Does::Drives))?;
-        self.bench.ports.insert(port, talks);
         Ok(())
     }
 }
 
+fn pins_of(port: SerialPort, open: Open) -> Vec<Pin> {
+    let mut pins = port.pins();
+    if open.settings.is_swapped {
+        pins.reverse();
+    }
+    let [talks, hears] = pins;
+    let turns = open.settings.turns.map(|(pin, _)| pin);
+    [open.talks.then_some(talks), open.hears.then_some(hears), turns].into_iter().flatten().collect()
+}
+
 impl Serial for Tools<'_> {
     fn listen(&mut self, port: SerialPort, settings: SerialSettings) -> Result<(), Refusal> {
-        self.open_port(port, settings, false)
+        // Nobody else drives the chip of the line, and the app does not here.
+        let settings = SerialSettings { turns: None, ..settings };
+        self.open_port(port, Open { hears: true, talks: false, settings })
     }
 
     fn open(&mut self, port: SerialPort, settings: SerialSettings) -> Result<(), Refusal> {
-        self.open_port(port, settings, true)
+        self.open_port(port, Open { hears: true, talks: true, settings })
+    }
+
+    fn talk(&mut self, port: SerialPort, settings: SerialSettings) -> Result<(), Refusal> {
+        self.open_port(port, Open { hears: false, talks: true, settings })
     }
 
     fn write(&mut self, port: SerialPort, bytes: &[u8]) -> Result<usize, Refusal> {
-        if self.bench.ports.get(&port) != Some(&true) {
+        let Some(Open { settings, .. }) = self.bench.ports.get(&port).copied().filter(|open| open.talks) else {
             return Err(Refusal::NotAllowed(Ban::Key));
+        };
+        if bytes.is_empty() {
+            return Ok(0);
         }
+        let sent = News::Sent(Part::Serial, port.channel());
+        // It goes after what is still on its way.
+        let last = self.bench.later.iter().position(|(_, news)| *news == sent).map(|at| self.bench.later.remove(at).0);
+        let begins = last.unwrap_or(self.now);
+        // The start, and at least one stop.
+        let bits = 2 + u64::from(settings.data.count()) + u64::from(settings.parity != Parity::None);
+        let time = (bytes.len() as u64 * bits * 1000).div_ceil(settings.baud.into());
+        self.bench.later.push((begins + time as u32, sent));
         self.bench.log(self.now, Act::Sends(Part::Serial, port.channel(), bytes.to_vec()));
         Ok(bytes.len())
     }
 
     fn close(&mut self, port: SerialPort) {
-        self.bench.ports.remove(&port);
-        self.bench.pins.retain(|pin, with| with.by != Part::Serial || !port.pins().contains(pin));
+        let Some(open) = self.bench.ports.remove(&port) else { return };
+        let pins = pins_of(port, open);
+        self.bench.pins.retain(|pin, with| with.by != Part::Serial || !pins.contains(pin));
+        self.bench.forget_sent();
+        if !self.bench.ports.values().any(|open| open.talks) {
+            self.bench.end(Part::Serial, self.now);
+        }
         if self.bench.ports.is_empty() {
             self.bench.drop(Part::Serial, self.now);
         }
@@ -328,6 +403,9 @@ impl OneWire for Tools<'_> {
     }
 
     fn exchange(&mut self, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
+        if write.len().max(read.len()) > ON_BUS {
+            return Err(Refusal::NotPossible);
+        }
         self.ask_bus(Part::OneWire, write, read)
     }
 

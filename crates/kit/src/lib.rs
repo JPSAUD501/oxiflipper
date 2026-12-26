@@ -42,6 +42,7 @@ pub use hardware::{
     Part, Pin, Pins, Power, Pull, Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift,
     Spi, SpiMode, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
 };
+pub use hardware::{DataBits, Flaw, I2C_STEPS, I2cAddress, I2cStep, ON_BUS, Stops};
 pub use known::{BatteryDetails, Fact, Modules};
 pub use naming::{NamedBy, Naming};
 /// Names, pairings and characteristics, for [`Bluetooth`].

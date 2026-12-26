@@ -124,7 +124,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** Of a package only what it does by Bluetooth gets through the [sandbox](sandbox.md#what-an-app-may-do), and every other use is refused as not possible, until the calls for it cross as well. No driver answers any of them yet. `stage` has a pretend one of each.
+**None of it works on a device yet.** Bluetooth, the pins, the buses on them and the 5 V [cross the wall](sandbox.md#what-an-app-may-do) from a package and wait for their drivers. The others do not cross yet, so in a package they are refused as not possible. `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -146,6 +146,15 @@ A key that sends is one whose `Action` `sends` on the picture, as for typing, so
 **A board with many screens is why Back does not end what serves.** Its 5 V and its serial port would go away with each step back. What only pulls a line low, I2C and 1-Wire, begins without a key, so a sensor has its value as the app opens. The firmware cannot tell a write that chooses a register from one that erases a memory. So whoever writes an app for a memory chip puts what erases or writes on a key that says so.
 
 **A right lets an app listen, and never lets it send.** `App::RIGHTS` names the rights of all that it uses: `Radio` for infrared and Sub-GHz, `Card` for the three kinds of cards and keys, `Pins` for pins, buses and the 5 V, `Keyboard` for what types, `Accessory` for whatever else the device is to a computer or a phone, and `Terminal`. To send with a radio or to be a card, it is enough that the app names the right, and the key is what counts. A device for people (HID) could type, so it takes `Keyboard`, whatever it says that it is.
+
+**What the device settles by itself is not a call.** These things of Momentum have none, because an app is better off without them:
+
+- **How a voltage is measured.** `millivolts` is the mean of many long looks, in millivolts, whatever the converter has to be told for that. With one way for all apps, two of them never show different numbers for the same pin.
+- **How fast the edge of a pin is.** It follows from the use: a wave of many MHz needs what a relay does not.
+- **Which port the board for the pins is on.** That is a setting of the person, and no app changes it. An app hears that a board has its pin with `By::Module`.
+- **Whether something goes on in the background.** The answer of a long transfer makes only the app wait, and never the keys, the light or a radio.
+
+A row of short signals is `Pins::bits`, with the two shapes of a bit in nanoseconds, or `Pins::pulses`, and an app puts it together as any other row. Looking at a pin at an even rate has no call, because no app that we know of needs it: `Pins::listen` gives how long each level lasted, and what is on one wire is read from that.
 
 **What is refused has its sentence,** as a trouble with a file has: `Refusal::message` says in both languages what is in use, what is missing, what is not allowed. The region of the device counts for every radio. `SubGhz::may_send` says it before the person tries.
 
@@ -221,11 +230,16 @@ hardware.pins().shift(Pin::A7, 1_000_000, &steps, &mut word)?; // a chip with a 
 // Buses: the call has the answer. A serial port: News::Bytes. What others say on I2C: News::OnBus
 hardware.i2c().open(400_000)?;
 hardware.i2c().exchange(0x23, &[0x10], &mut light)?;
+let steps = &mut [I2cStep::Write(&[0x00, 0x20]), I2cStep::Read(&mut page)];
+hardware.i2c().steps(I2cAddress::Long(0x2A5), steps)?; // 10 bits, or more than one of each in one go
 hardware.spi().open(SpiSettings::new(8_000_000, SpiMode::Mode0))?;
 hardware.spi().exchange(&[0x9F], &mut kind)?;
 hardware.one_wire().open(Pin::W1)?;
 hardware.one_wire().exchange(&[0xCC, 0xBE], &mut warmth)?;
+// And News::Sent when the last bit is out, News::Flawed for each byte that came wrong
 hardware.serial().open(SerialPort::Main, SerialSettings::new(115_200))?;
+let turns = Some((Pin::A4, Level::High)); // RS-485: high while the device talks
+hardware.serial().open(SerialPort::Main, SerialSettings { turns, ..SerialSettings::new(9_600) })?;
 // The 5 V: News::Ended when too much hangs on them
 hardware.power().turn_on()?;
 // The terminal: News::Command

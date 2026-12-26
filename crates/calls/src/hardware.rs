@@ -1,40 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The radios, the readers, the cable and the pins, as far as they cross. Both halves are here: [`Parts`] is what an app
-//! has in its hands, and [`answer_hardware`] gives what it asks to the [`Hardware`] of the firmware. A request is answered
-//! with a [`Refusal`] or none, and then with what there is to say.
+//! What all the hardware has in common when it crosses: who has what, why something is refused, and many of the same.
 
-mod bluetooth;
-mod parts;
-mod report;
+use core::fmt;
 
-pub use bluetooth::{LONGEST_ROLE, OnBluetooth, RoleBytes};
-use oxiflipper_kit::{Ban, By, Ending, Hardware, Missing, News, Part, Refusal, Right};
-pub(crate) use parts::Parts;
-
-use crate::{
-    Request,
-    wire::{Bad, Crosses, Reader, Writer, crosses_as},
+use oxiflipper_kit::{
+    Ban, By, Ending, Lasts, Missing, Part, Refusal, Right,
+    signal::{Level, Pulse},
 };
 
-/// The most bytes in one [`News`], and in one request to send some. Bluetooth has no longer value, and what comes by a
-/// cable or a wire can be told in several.
-pub const LONGEST_BYTES: usize = 512;
-
-/// Does what an app asked of the hardware, and writes the answer. False is that it was something else.
-///
-/// Whether the app may do it is for `hardware` to say, which knows its rights and the last key.
-pub fn answer_hardware(hardware: &mut dyn Hardware, request: Request<'_>, to: &mut Writer<'_>) -> bool {
-    match request {
-        Request::Stop(part) => {
-            hardware.stop(part);
-            to.put(None::<Refusal>);
-        }
-        Request::Bluetooth(ask) => bluetooth::answer(hardware.bluetooth(), ask, to),
-        _ => return false,
-    }
-    true
-}
+use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as};
 
 crosses_as!(Part {
     0 => Infrared,
@@ -84,53 +59,155 @@ crosses_as!(Right {
 
 crosses_as!(Ending { 0 => Whole, 1 => Stopped, 2 => Refused(refusal) });
 
-/// Not all of them cross: what no request can begin has no news either.
-impl<'a> Crosses<'a> for News<'a> {
+crosses_as!(Lasts { 0 => Once, 1 => Times(times), 2 => WhileHeld, 3 => UntilStopped });
+
+crosses_as!(Level { 0 => Low, 1 => High });
+
+impl Crosses<'_> for Pulse {
     fn write(&self, to: &mut Writer<'_>) {
-        match *self {
-            Self::Ended(part, ending) => {
-                to.put(0_u8);
-                to.put(part);
-                to.put(ending);
-            }
-            Self::Lost(part, refusal) => {
-                to.put(1_u8);
-                to.put(part);
-                to.put(refusal);
-            }
-            Self::Connected(part, is_there) => {
-                to.put(2_u8);
-                to.put(part);
-                to.put(is_there);
-            }
-            Self::Lamps(lamps) => {
-                to.put(3_u8);
-                to.put(lamps);
-            }
-            Self::Bytes(part, channel, bytes) if bytes.len() <= LONGEST_BYTES => {
-                to.put(4_u8);
-                to.put(part);
-                to.put(channel);
-                to.put(bytes);
-            }
-            Self::Broken(part, channel) => {
-                to.put(5_u8);
-                to.put(part);
-                to.put(channel);
-            }
-            _ => to.refuse(),
-        }
+        to.put(self.length() << 1 | u32::from(self.level() == Level::High));
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
+        let both = from.take::<u32>()?;
+        Ok(Self::new(if both & 1 == 0 { Level::Low } else { Level::High }, both >> 1))
+    }
+}
+
+/// How the answer to all that is asked of the hardware starts. What it has besides is behind an `Ok`.
+pub fn put_answer(to: &mut Writer<'_>, answer: Result<(), Refusal>) {
+    to.put(answer.err());
+}
+
+pub fn read_answer(from: &mut Reader<'_>) -> Result<Result<(), Refusal>, Bad> {
+    Ok(from.take::<Option<Refusal>>()?.map_or(Ok(()), Err))
+}
+
+/// The end of a message, as it came. It is only read by whoever wants to know, so what can be in there takes no room in an
+/// app that never uses it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Rest<'a>(&'a [u8]);
+
+impl<'a> Rest<'a> {
+    /// Whoever writes the message puts it right after this.
+    pub const FOLLOWS: Self = Self(&[]);
+
+    pub fn open<T: Crosses<'a>>(self) -> Result<T, Bad> {
+        let mut from = Reader::new(self.0);
+        let value = from.take()?;
+        from.finish()?;
+        Ok(value)
+    }
+}
+
+impl<'a> Crosses<'a> for Rest<'a> {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.raw(self.0);
     }
 
     fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
-        Ok(match from.take::<u8>()? {
-            0 => Self::Ended(from.take()?, from.take()?),
-            1 => Self::Lost(from.take()?, from.take()?),
-            2 => Self::Connected(from.take()?, from.take()?),
-            3 => Self::Lamps(from.take()?),
-            4 => Self::Bytes(from.take()?, from.take()?, from.take()?),
-            5 => Self::Broken(from.take()?, from.take()?),
-            _ => return Err(Bad),
-        })
+        from.raw(from.rest().len()).map(Self)
     }
+}
+
+/// How many bytes of a row cross at once. What is longer goes in pieces.
+pub const ROW: usize = 512;
+
+/// Something that always takes the same number of bytes, so that many of them can be counted without looking at each.
+pub trait Item: Copy + for<'a> Crosses<'a> {
+    const SIZE: usize;
+    /// How many of them are in one row at most.
+    const MOST: usize = ROW / Self::SIZE;
+}
+
+impl Item for u16 {
+    const SIZE: usize = 2;
+}
+
+impl Item for Pulse {
+    const SIZE: usize = 4;
+}
+
+/// Many of the same, up to [`Item::MOST`]. Who writes it has them as they are, and who reads it takes them out of the bytes
+/// one by one.
+#[derive(Clone, Copy)]
+pub struct Row<'a, T>(Values<'a, T>);
+
+#[derive(Clone, Copy)]
+enum Values<'a, T> {
+    Here(&'a [T]),
+    /// Each of them was looked at.
+    Crossed(&'a [u8]),
+}
+
+impl<'a, T: Item> Row<'a, T> {
+    /// None is that there are more than one row has.
+    pub fn new(values: &'a [T]) -> Option<Self> {
+        (values.len() <= T::MOST).then_some(Self(Values::Here(values)))
+    }
+
+    pub fn len(&self) -> usize {
+        match self.0 {
+            Values::Here(values) => values.len(),
+            Values::Crossed(bytes) => bytes.len() / T::SIZE,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn values(self) -> impl Iterator<Item = T> {
+        let value = move |at: usize| match self.0 {
+            Values::Here(values) => values.get(at).copied(),
+            Values::Crossed(bytes) => Reader::new(bytes.get(at * T::SIZE..)?).take().ok(),
+        };
+        (0..self.len()).map_while(value)
+    }
+
+    /// Gives as many as there is room for.
+    pub fn copy_to(self, into: &mut [T]) -> &[T] {
+        let count = into.iter_mut().zip(self.values()).map(|(place, value)| *place = value).count();
+        &into[..count]
+    }
+}
+
+impl<'a, T: Item> Crosses<'a> for Row<'a, T> {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.put(self.len() as u16);
+        self.values().for_each(|value| value.write(to));
+    }
+
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        let count = usize::from(from.take::<u16>()?);
+        if count > T::MOST {
+            return Err(Bad);
+        }
+        let bytes = from.raw(count * T::SIZE)?;
+        let row = Self(Values::Crossed(bytes));
+        if row.values().count() == count { Ok(row) } else { Err(Bad) }
+    }
+}
+
+impl<T: Item + PartialEq> PartialEq for Row<'_, T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.values().eq(other.values())
+    }
+}
+
+impl<T: Item + Eq> Eq for Row<'_, T> {}
+
+impl<T: Item + fmt::Debug> fmt::Debug for Row<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.values()).finish()
+    }
+}
+
+/// Goes through something long a piece at a time, and says with each whether more come. Nothing at all is one empty piece.
+pub(crate) fn pieces<T>(all: &[T], most: usize) -> impl Iterator<Item = (&[T], bool)> {
+    let count = all.len().div_ceil(most).max(1);
+    (0..count).map(move |at| {
+        let rest = &all[at * most..];
+        (&rest[..rest.len().min(most)], at + 1 < count)
+    })
 }

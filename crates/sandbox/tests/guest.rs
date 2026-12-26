@@ -2,6 +2,9 @@
 
 //! What an app may say and ask, with a made-up app that says anything, and files on a card in memory.
 
+#[path = "guest/wires.rs"]
+mod wires;
+
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -11,9 +14,9 @@ use std::{
 
 use embassy_futures::select::select;
 use oxiflipper_calls::{
-    Call, DESK, Did, Event, NO_MORE, OnBluetooth, REQUEST, Reader, Request, Tune, Writer, entries, read_reply,
+    Call, DESK, Did, Event, NO_MORE, OnBluetooth, REQUEST, Reader, Request, Rest, Tune, Writer, entries, read_reply,
 };
-use oxiflipper_design::{Line, Signal, Turn};
+use oxiflipper_design::{Action, Key, Line, Signal, Touch, Turn};
 use oxiflipper_kit::{
     self as kit, Battery, BatteryDetails, Clock, DateTime, Deed, Fact, Glow, Hours, Language, Modules, NamedBy, Naming,
     NoRandom, Note, Order, Over, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, SerialPort, Sound, Space, Stroke,
@@ -21,7 +24,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, Now, Screen};
+use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, NoDrivers, Now, Screen};
 use oxiflipper_storage::Storage;
 
 /// One thing that the app does when it gets its turn. It sees the answer to the one before on the desk.
@@ -102,6 +105,30 @@ fn says(did: Did<'static>, wakes: Option<u32>) -> Step {
         left(Call::Next, length)
     })
 }
+
+/// A screen on which OK does this.
+fn offers(action: Action<'static>) -> Step {
+    Box::new(move |desk, _| {
+        let length = write(desk, |to| {
+            to.put(Did::Moved);
+            to.put(false);
+            to.put(false);
+            to.put(None::<u32>);
+            to.put(None::<u8>);
+            to.put(true);
+            to.put("Board");
+            to.put(false);
+            to.put(Some(action));
+            [None::<u8>; 5].into_iter().for_each(|part| to.put(part));
+            to.put(5_u8);
+            to.put("Word");
+        });
+        left(Call::Next, length)
+    })
+}
+
+/// The person presses what OK does.
+const OK: Event<'static> = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
 
 /// A page with a word, and nothing else that a screen can have.
 fn screen() -> Vec<u8> {
@@ -571,8 +598,8 @@ fn an_app_reads_what_the_device_says_of_itself() {
         expects(b"\0\x01\x03\x001.0", asks(Request::Fact(Fact::Chip))),
         expects(b"\0\0", asks(Request::BatteryDetails)),
         expects(b"\0\x01\x01\0\xFF\xFF\x03\0\x04\0\x05\0\x06", asks(Request::Modules)),
-        // The second port, the first one, and the pin that is the third of them.
-        expects(b"\0\x01\0\x02", says(Did::Stay, None)),
+        // The second port, the first one, and the number of the pin.
+        expects(b"\0\x01\0\x04", says(Did::Stay, None)),
     ];
     let (room, screen) = (Room::new(), Screen::new());
     let mut guest = Guest::new(script(steps), room.home(), Mute, Known, &screen);
@@ -759,13 +786,30 @@ fn the_hardware_answers_and_the_app_goes_on() {
             then(desk, length)
         })
     };
-    let forget = || asks(Request::Bluetooth(OnBluetooth::Forget));
-    let steps = vec![
-        forget(),
-        refused(asks(Request::Bluetooth(OnBluetooth::Send { channel: 0, bytes: b"value" }))),
-        refused(says(Did::Stay, None)),
-    ];
-    assert_eq!(room.play(steps), Ok(()));
-    let bad = Box::new(|desk: &mut [u8], _| left(Call::Ask, write(desk, |to| to.raw(&[30, 0, 1, 0, 9]))));
-    assert_eq!(room.play(vec![forget(), refused(bad)]), Err(End::Nonsense));
+    let ask = |ask: OnBluetooth<'static>| -> Step {
+        Box::new(move |desk, _| {
+            let length = write(desk, |to| {
+                to.put(Request::Bluetooth(Rest::FOLLOWS));
+                to.put(ask);
+            });
+            left(Call::Ask, length)
+        })
+    };
+    let all = Rights::NONE.with(Right::Accessory);
+    let play = |steps| {
+        let screen = Screen::new();
+        let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
+        room.run(guest.with_drivers(NoDrivers, all, all).tell(Event::Wake, NOW, |_| ()))
+    };
+    let steps = vec![ask(OnBluetooth::Forget), refused(ask(OnBluetooth::Forget)), refused(says(Did::Stay, None))];
+    assert_eq!(play(steps), Ok(()));
+    let bad = Box::new(|desk: &mut [u8], _| {
+        let length = write(desk, |to| {
+            to.put(Request::Bluetooth(Rest::FOLLOWS));
+            // A role, and a number that none has.
+            to.raw(&[0, 1, 0, 9]);
+        });
+        left(Call::Ask, length)
+    });
+    assert_eq!(play(vec![ask(OnBluetooth::Forget), refused(bad)]), Err(End::Nonsense));
 }

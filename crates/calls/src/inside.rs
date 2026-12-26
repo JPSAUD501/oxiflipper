@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod bluetooth;
+mod hardware;
+mod wires;
+
 use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
@@ -10,9 +14,8 @@ use oxiflipper_kit::{
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, NO_MORE, REQUEST, Request, Tune, Wish, entries,
-    hardware::{LONGEST_BYTES, Parts},
-    read_reply,
+    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request, Told, Tune, Wish,
+    entries, read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -75,7 +78,7 @@ impl<A: App> Inside<A> {
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
         let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
-        let hardware = &mut Parts::<A>::new(firmware);
+        let hardware = &mut hardware::Outer::<A>::new(firmware);
         let name = name.as_str();
         let with = &mut With {
             now,
@@ -100,8 +103,10 @@ impl<A: App> Inside<A> {
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
             (Kept::News, Some(app)) => {
-                let change = news(app, length, with, firmware)?;
-                (&*app, Some(change))
+                // An app without rights hears none, and then these take no room in it.
+                let has_none = const { A::RIGHTS.bits() == 0 };
+                let did = if has_none { Change::Stay } else { news(app, length, with, firmware)? };
+                (&*app, Some(did))
             }
             (event, Some(app)) => {
                 let did = act(app, event, &word, with);
@@ -188,7 +193,7 @@ impl Event<'_> {
 /// None when the app is over.
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
     Some(match event {
-        // It is open, the samples and the strokes were given before, and the news were told.
+        // It is open, and the samples, the strokes and the news were given before.
         Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::News => Change::Stay,
         Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
         Kept::Back => match app.back(with) {
@@ -243,17 +248,21 @@ fn strokes<A: App>(app: &mut A, from: u32, most: u8, with: &mut With<'_>, firmwa
     to.length()
 }
 
-/// The most bytes in what comes with some news: when it is, and what the device is called.
-const AROUND: usize = 128;
+/// How long a message with news is at most. In front of them is what every event has.
+const LONGEST_NEWS: usize = ROW + 128;
 
-/// Takes a copy of the news off the desk, because the app may ask for something while it hears of them.
 #[inline(never)]
 fn news<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shared<'_>) -> Result<Change, TooMuch> {
-    let mut copy = [0; LONGEST_BYTES + AROUND];
-    let copy = copy.get_mut(..length).ok_or(TooMuch)?;
-    copy.copy_from_slice(&firmware.borrow_mut().desk()[..length]);
-    let called: Called<'_> = Reader::new(copy).take().map_err(|Bad| TooMuch)?;
-    Ok(if let Event::News(news) = called.event { app.news(news, with) } else { Change::Stay })
+    let mut bytes = [0; LONGEST_NEWS];
+    let bytes = bytes.get_mut(..length).ok_or(TooMuch)?;
+    // Out of the desk, because the app may ask for something while it is at it.
+    bytes.copy_from_slice(&firmware.borrow_mut().desk()[..length]);
+    let Ok(Called { event: Event::News(told), .. }) = Reader::new(bytes).take::<Called<'_>>() else {
+        return Err(TooMuch);
+    };
+    let told: Told<'_> = told.open().map_err(|Bad| TooMuch)?;
+    let did = told.tell::<A, _>(|news| app.news(news, with)).map_err(|Bad| TooMuch)?;
+    Ok(did.unwrap_or(Change::Stay))
 }
 
 /// Writes a [`Said`](crate::Said).

@@ -4,18 +4,21 @@ use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
     Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, NO_MORE, REQUEST, Reader,
-    Request, Said, Tune, Writer, answer_hardware, put_entry, put_reply, read_samples, read_strokes, show,
+    Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply, read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Line, Scroll, Signal, Turn, View};
+use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Scroll, Signal, Touch, Turn, View};
 use oxiflipper_kit::{
-    Battery, Clock, Device, Entry, Hardware, Language, NOTES, Naming, NoHardware, Note, SAMPLES, STROKES, Sound,
+    Battery, Clock, Device, Entry, Language, Leaves, NOTES, Naming, News, Note, Rights, SAMPLES, STROKES, Sound,
     Stroke, Trouble, Units, bluetooth::Name,
 };
 
 use crate::{
     cage::{Cage, Left},
+    drivers::{Drivers, NoDrivers},
     fault::Fault,
     files::{Files, Piece, Pieces},
+    guard::{Guard, Press},
+    hardware::{self, Asks},
 };
 
 /// How long an app sleeps at least, in milliseconds. The display does not show more pictures than that.
@@ -141,19 +144,40 @@ impl Last {
         self.wakes = wakes.map(|then| if is_soon(then) { time.wrapping_add(LEAST_SLEEP) } else { then });
         Ok(has_closed)
     }
+
+    /// What this does on the picture that the person sees. It draws it once more, so it is only asked for when something
+    /// hangs on it, and apart from the rest, because that takes a kilobyte of the stack.
+    #[inline(never)]
+    fn press(&self, event: Event<'_>, turn: Turn) -> Press {
+        let Event::Touch { touch, is_ok } = event else { return Press::default() };
+        let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
+        let Ok(said) = self.said() else { return Press::default() };
+        // The shell already waited for a long name to go by.
+        let moment = Moment { age: 1_000_000, ..Moment::default() };
+        let mut frame = Frame::new();
+        let canvas = &mut Canvas::new(&mut frame, turn, moment);
+        if show(said.view, &self.scroll.clone(), &mut |view| view.draw(canvas)).is_err() {
+            return Press::default();
+        }
+        // Where a held OK does nothing of its own, a slow press is still a press.
+        let held = frame.held().filter(|_| touch == Touch::Hold(Key::Ok));
+        let meaning = held.or_else(|| frame.meaning(key)).filter(|_| is_ok || key != Key::Ok);
+        meaning.map_or(Press::default(), |meaning| Press { sends: meaning.sends })
+    }
 }
 
 /// An app in its cage. The firmware tells it what happened, and it says what is on the screen from then on.
 ///
 /// Nothing that it says is believed. It is copied first, since the app may change its own memory at any time, and then
 /// looked at whole.
-pub struct Guest<'s, C, F, S, D, H = NoHardware> {
+pub struct Guest<'s, C, F, S, D, H = NoDrivers> {
     cage: C,
     files: F,
     sound: S,
     device: D,
     screen: &'s Screen,
-    hardware: H,
+    drivers: H,
+    guard: Guard,
 }
 
 impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
@@ -164,21 +188,32 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     pub fn new(cage: C, files: F, sound: S, device: D, screen: &'s Screen) -> Self {
         let mut last = screen.0.borrow_mut();
         (last.length, last.wakes, last.is_at_work, last.end) = (0, None, false, None);
-        Self { cage, files, sound, device, screen, hardware: NoHardware }
+        let guard = Guard::new(Rights::NONE, Rights::NONE);
+        Self { cage, files, sound, device, screen, drivers: NoDrivers, guard }
     }
 
-    /// Gives it the radios, the readers, the cable and the pins, before it hears of anything. It is up to `hardware` to
-    /// know the rights of the app, the last key and the lock, as [`Nature`](oxiflipper_kit::Nature) says.
-    pub fn with_hardware<H: Hardware>(self, hardware: H) -> Guest<'s, C, F, S, D, H> {
-        let Self { cage, files, sound, device, screen, hardware: NoHardware } = self;
-        Guest { cage, files, sound, device, screen, hardware }
+    /// The same with the radios, the readers, the cable and the pins. `named` are the rights that the package names, and
+    /// `given` those that the person gave.
+    pub fn with_drivers<H: Drivers>(self, drivers: H, named: Rights, given: Rights) -> Guest<'s, C, F, S, D, H> {
+        let Self { cage, files, sound, device, screen, .. } = self;
+        Guest { cage, files, sound, device, screen, drivers, guard: Guard::new(named, given) }
     }
 }
 
-impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, H> {
-    /// To say which key was pressed, or what the person did, before the app hears of it.
-    pub const fn hardware(&mut self) -> &mut H {
-        &mut self.hardware
+impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H> {
+    pub const fn drivers(&mut self) -> &mut H {
+        &mut self.drivers
+    }
+
+    /// Under the lock the app gets nothing of the hardware, and what a key began is over but for the 5 V. Whoever has the
+    /// drivers ends it there, and the app hears of it with [`news`](Self::news).
+    pub fn lock(&mut self, is_locked: bool) {
+        self.guard.lock(is_locked);
+    }
+
+    /// The same for what else a person does that ends what they have to watch.
+    pub fn leaves(&mut self, how: Leaves) {
+        self.guard.leaves(how);
     }
 
     /// To say what the person chose, before the app hears of it.
@@ -189,7 +224,27 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, 
     /// Tells the app what happened, and `hear` what it did. Everything else goes on meanwhile. When this is dropped before
     /// it is over, so is the app.
     pub async fn tell<T>(&mut self, event: Event<'_>, now: Now, hear: impl FnOnce(Did<'_>) -> T) -> Result<T, End> {
-        let length = self.answer(event, now).await?;
+        let length = self.answer(event, None, now).await?;
+        self.hear(length, now, hear)
+    }
+
+    /// The same for what came of the hardware. Whoever has the drivers gives only what the app listens to, as the bench of
+    /// `stage` decides it. None is that it does not cross, and then the app heard nothing.
+    pub async fn news<T>(
+        &mut self,
+        news: &News<'_>,
+        now: Now,
+        hear: impl FnOnce(Did<'_>) -> T,
+    ) -> Result<Option<T>, End> {
+        self.guard.told(news);
+        if !put_news(news, &mut Writer::new(&mut [])) {
+            return Ok(None);
+        }
+        let length = self.answer(Event::News(Rest::FOLLOWS), Some(news), now).await?;
+        self.hear(length, now, hear).map(Some)
+    }
+
+    fn hear<T>(&mut self, length: usize, now: Now, hear: impl FnOnce(Did<'_>) -> T) -> Result<T, End> {
         let mut last = self.screen.0.borrow_mut();
         let taken = last.take(&mut self.cage, length, now.time);
         let has_closed = taken.inspect_err(|end| last.end = Some(*end))?;
@@ -202,7 +257,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, 
     /// Asks the app for the next samples of its stream, a while before they are heard, and says how many it gave. Fewer than
     /// there is room for is the end of the stream. Its screen stays as it is.
     pub async fn samples(&mut self, now: Now, into: &mut [i16; SAMPLES]) -> Result<usize, End> {
-        let length = self.answer(Event::Samples, now).await?;
+        let length = self.answer(Event::Samples, None, now).await?;
         let mut bytes = [0; LONGEST_SAMPLES];
         let given = copy(&mut self.cage, &mut bytes, length);
         let count = given.and_then(|bytes| read_samples(bytes, into).map_err(|Bad| End::Nonsense));
@@ -214,7 +269,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, 
     pub async fn strokes<'i>(&mut self, now: Now, from: u32, into: &'i mut [Stroke]) -> Result<&'i [Stroke], End> {
         // One more than it has room for is no answer.
         let most = into.len().min(STROKES) as u8;
-        let length = self.answer(Event::Strokes { from, most }, now).await?;
+        let length = self.answer(Event::Strokes { from, most }, None, now).await?;
         let mut bytes = [0; LONGEST_STROKES];
         let given = copy(&mut self.cage, &mut bytes, length);
         let strokes = given.and_then(|bytes| read_strokes(bytes, into).map_err(|Bad| End::Nonsense));
@@ -222,7 +277,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, 
     }
 
     /// How long its answer is, which is on the desk now.
-    async fn answer(&mut self, event: Event<'_>, now: Now) -> Result<usize, End> {
+    async fn answer(&mut self, event: Event<'_>, news: Option<&News<'_>>, now: Now) -> Result<usize, End> {
         {
             let mut last = self.screen.0.borrow_mut();
             let is_dropped = core::mem::replace(&mut last.is_at_work, true);
@@ -230,7 +285,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, 
                 return Err(end);
             }
         }
-        let answer = self.talk(event, now).await;
+        let answer = self.talk(event, news, now).await;
         let mut last = self.screen.0.borrow_mut();
         last.is_at_work = false;
         answer.map_err(|quit| {
@@ -247,7 +302,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, 
         })
     }
 
-    async fn talk(&mut self, event: Event<'_>, now: Now) -> Result<usize, Quit> {
+    async fn talk(&mut self, event: Event<'_>, news: Option<&News<'_>>, now: Now) -> Result<usize, Quit> {
         let Now { time, language, units, name, turn, clock, battery, naming } = now;
         let reached = {
             let last = self.screen.0.borrow();
@@ -267,6 +322,9 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, 
             reached,
             event,
         });
+        if let Some(news) = news {
+            put_news(news, &mut to);
+        }
         // Only a name that is longer than the card can have would not fit.
         let length = to.finish().ok_or(End::Nonsense)?;
         let mut left = self.cage.call(length).await;
@@ -276,9 +334,9 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, 
                 Wants::Next(length) => return Ok(length),
                 Wants::Answer(length) => {
                     let request = asked(copy(&mut self.cage, &mut request, length)?)?;
-                    let mut to = Writer::new(self.cage.desk());
-                    let length = if answer_hardware(&mut self.hardware, request, &mut to) {
-                        to.length()
+                    let length = if let Some(asks) = Asks::of(request)? {
+                        let press = || self.screen.0.borrow().press(event, turn);
+                        hardware::act(&mut self.cage, &mut self.drivers, &mut self.guard, press, asks).await
                     } else if let Some(heard) = hear(&mut self.sound, request) {
                         heard.answer(&mut self.cage)
                     } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
@@ -456,7 +514,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             }
             saved
         }
-        // Only `Asked` waits for the first two, and `answer_hardware`, `hear` and `serve` took the others.
+        // Only `Asked` waits for the first two, and `hardware`, `hear` and `serve` took the others.
         Request::Piece(_)
         | Request::Keep
         | Request::Play(_)
@@ -473,6 +531,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::BatteryDetails
         | Request::Modules
         | Request::Stop(_)
+        | Request::Wired(_)
         | Request::Bluetooth(_) => return Err(End::Nonsense.into()),
         Request::Size { name } => {
             let size = files.size(name).await;
@@ -514,7 +573,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
     Ok(answer(cage, reply))
 }
 
-fn give(cage: &mut impl Cage, answer: &[u8]) -> usize {
+pub(crate) fn give(cage: &mut impl Cage, answer: &[u8]) -> usize {
     cage.desk()[..answer.len()].copy_from_slice(answer);
     answer.len()
 }

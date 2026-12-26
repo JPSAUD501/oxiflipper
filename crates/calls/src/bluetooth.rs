@@ -20,7 +20,9 @@ const LONGEST_WHO: usize = 2 + 19 + 7 + 1 + 1;
 const LONGEST_UUID: usize = 1 + 16;
 const PART: usize = LONGEST_UUID + 1 + 1 + 3 + 3;
 
-/// The calls of [`Bluetooth`].
+/// What an app asks of Bluetooth: each is a call of [`Bluetooth`]. The answer has nothing more where nothing is said here.
+///
+/// It goes right after a [`Request::Bluetooth`](crate::Request::Bluetooth).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OnBluetooth<'a> {
     Be(RoleBytes<'a>),
@@ -42,31 +44,29 @@ crosses_as!(OnBluetooth<'a> {
     4 => Beacon(beacon),
 });
 
-pub(super) fn answer(bluetooth: &mut dyn Bluetooth, ask: OnBluetooth<'_>, to: &mut Writer<'_>) {
-    let done = match ask {
+/// Does it, and writes what the answer has besides, as whoever has the driver answers an app.
+pub fn answer_bluetooth(
+    bluetooth: &mut dyn Bluetooth,
+    ask: OnBluetooth<'_>,
+    to: &mut Writer<'_>,
+) -> Result<(), Refusal> {
+    match ask {
         OnBluetooth::Be(role) => be(bluetooth, role),
         OnBluetooth::Press(report) => bluetooth.press(report),
         OnBluetooth::Send { channel, bytes } => {
-            let sent = bluetooth.send(channel, bytes);
-            to.put(sent.err());
-            if let Ok(count) = sent {
-                // The whole request is shorter than that.
-                to.put(count as u16);
-            }
-            return;
+            // The whole request is shorter than that.
+            to.put(bluetooth.send(channel, bytes)? as u16);
+            Ok(())
         }
         OnBluetooth::Forget => bluetooth.forget(),
-        OnBluetooth::Beacon(beacon) if beacon.pace.is_possible() => bluetooth.beacon(&beacon),
-        OnBluetooth::Beacon(_) => Err(Refusal::NotPossible),
-    };
-    to.put(done.err());
+        OnBluetooth::Beacon(beacon) => bluetooth.beacon(&beacon),
+    }
 }
 
 /// Apart from the rest, because a profile takes a kilobyte of the stack.
 #[inline(never)]
 fn be(bluetooth: &mut dyn Bluetooth, role: RoleBytes<'_>) -> Result<(), Refusal> {
-    let refused = Err(Refusal::NotPossible);
-    role.read(|role| if role.is_possible() { bluetooth.be(role) } else { refused }).unwrap_or(refused)
+    role.read(|role| bluetooth.be(role)).unwrap_or(Err(Refusal::NotPossible))
 }
 
 /// A [`BluetoothRole`] as it crosses. It points to its services and they to their parts, so whoever reads it has them for
@@ -187,11 +187,11 @@ impl<const N: usize> Crosses<'_> for Name<N> {
 
 impl Crosses<'_> for Address {
     fn write(&self, to: &mut Writer<'_>) {
-        to.raw(&self.0);
+        to.put(self.0);
     }
 
     fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
-        from.raw(6)?.try_into().map(Self).map_err(|_| Bad)
+        from.take().map(Self)
     }
 }
 
@@ -204,7 +204,7 @@ impl Crosses<'_> for Uuid {
             }
             Self::Long(number) => {
                 to.put(1_u8);
-                to.raw(&number.to_le_bytes());
+                to.put(number.to_le_bytes());
             }
         }
     }
@@ -212,7 +212,7 @@ impl Crosses<'_> for Uuid {
     fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
         match from.take::<u8>()? {
             0 => from.take().map(Self::Short),
-            1 => from.raw(16)?.try_into().map(u128::from_le_bytes).map(Self::Long).map_err(|_| Bad),
+            1 => from.take().map(u128::from_le_bytes).map(Self::Long),
             _ => Err(Bad),
         }
     }
