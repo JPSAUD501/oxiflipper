@@ -2,11 +2,14 @@
 
 //! What whoever does the works and whoever loads the code take from the shell, and give back to it.
 
+use oxiflipper_design::Key;
 use oxiflipper_protocol::oxi::ProblemCode;
 
-use super::{Does, Shell};
+use super::{Does, Says, Shell};
 use crate::{
     app::{App, Change},
+    guards::SETTLE,
+    guests::Yes,
     loading::Loading,
     memory::Memory,
     seat::OnLine,
@@ -15,51 +18,216 @@ use crate::{
     work::{By, Order, Place},
 };
 
-/// How long what a key began to send still counts once its screen is there, in milliseconds. After that the person may
-/// have put the device down, so they press again.
+/// How long after the key went down what it was to do still counts, once the finger is gone, in milliseconds. After that
+/// the person may have put the device down, so they press again. A program has as long to ask again for what came.
 const COUNTS_FOR: u32 = 1000;
 
 /// A key opened something whose code is on its way.
 #[derive(Clone, Copy)]
 pub(super) struct Awaited {
     by: By,
+    /// Nothing of it is left once Back went down, or something covered the screen.
     does: Does,
+    key: Key,
+    /// When it went down.
     since: u32,
+    is_held: bool,
+}
+
+impl Awaited {
+    /// What a finger holds down counts for as long as it does.
+    fn counts(&self, now: u32) -> bool {
+        self.is_held || now.wrapping_sub(self.since) <= COUNTS_FOR
+    }
+}
+
+/// What a program asked for and has to wait for.
+pub(super) struct AskedFor {
+    /// The person said yes to it already.
+    yes: Option<Yes>,
+    how: Waited,
+}
+
+/// How it is with what a program asked for, when its code was not there: see [`Shell::waited`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Waited {
+    Still,
+    /// Now is the moment to ask for the same again. It is kept for a second.
+    There,
+    /// It does not come, or something else came first, such as Back.
+    Not(ProblemCode),
 }
 
 impl<A: App> Shell<A> {
-    /// What waits for code from the card: the state "opening". Whoever loads it says how that went with
-    /// [`Shell::arrived`].
+    /// What waits for code from the card, the state "opening", or what did not get it. Whoever loads it says how that went
+    /// with [`Shell::arrived`].
     pub fn loading(&self) -> Option<&Loading> {
         self.app.loading()
     }
 
+    pub(super) fn is_opening(&self) -> bool {
+        self.app.loading().is_some_and(Loading::waits)
+    }
+
+    /// Whether a program let something open that is not there yet.
+    pub(super) fn opens_for_program(&self) -> bool {
+        self.is_opening() && self.awaited.is_some_and(|awaited| awaited.by == By::Agent)
+    }
+
     /// The code that something waits for is there, or does not come and why. What was asked for goes on from there. A key
-    /// that sends still does when that took no longer than a second, and when nobody pressed Back meanwhile.
+    /// that sends still does while it is down. When it is up by then it does so once, as a short press does, but only
+    /// within a second, and when nobody pressed Back and nothing covered the screen meanwhile. After that the screen opens
+    /// and waits for a key.
     pub fn arrived(&mut self, how: Result<(), ProblemCode>) {
-        let before = self.before();
-        let key = self.awaited.take();
-        let change = self.with(|app, device| app.arrived(how, device));
-        if self.app.loading().is_some_and(|loading| loading.failed.is_none()) {
-            // It waits for another part now.
-            self.awaited = key;
+        if !self.is_opening() {
+            return;
         }
-        let by = key.map_or(By::Person, |key| key.by);
-        let is_in_time = |key: &Awaited| self.now.wrapping_sub(key.since) <= COUNTS_FOR;
-        let does = key.filter(is_in_time).map_or(Does::default(), |key| key.does);
+        if self.app.loading().is_some_and(Loading::is_asked)
+            && let Some(asked) = &mut self.asked_for
+        {
+            asked.how = how.map_or_else(Waited::Not, |()| Waited::There);
+        }
+        let before = self.before();
+        let awaited = self.awaited.take();
+        let counts = awaited.is_some_and(|awaited| awaited.counts(self.now));
+        let is_let = counts && awaited.is_some_and(|awaited| awaited.does.sends);
+        let change = self.with(|app, device| app.arrived(how, is_let, device));
+        self.is_stale = true;
+        if self.is_opening() {
+            // It waits for one more, or for the program.
+            self.awaited = awaited;
+        }
+        let by = awaited.map_or(By::Person, |awaited| awaited.by);
+        self.asked(by, &before, change);
         if self.is_covered() {
+            self.is_unseen |= change.is_new();
+            if self.app.nature().is_at_work() {
+                self.with(A::stop);
+            }
+            return;
+        }
+        if self.guests.is_on() {
             return self.go_on_behind(change);
         }
-        self.asked(by, &before, change);
+        let does = awaited.filter(|_| counts).map_or(Does::default(), |awaited| awaited.does);
         self.follow_touch(change, does.sends);
-        if does.sends {
-            self.begin(does, change == Change::Sent, false, by);
+        if does.sends || does.commits {
+            if let Some(awaited) = awaited {
+                self.sends_with_arrows = !matches!(awaited.key, Key::Ok | Key::Back);
+            }
+            let is_command = does.sends && (change == Change::Sent || self.nature().says == Says::SendingWhileHeld);
+            self.begin(does, is_command, change == Change::Returned, by);
+        }
+        self.end_what_nobody_may_begin();
+        if let Some(awaited) = awaited.filter(|_| by == By::Person && change.is_new() && !does.sends) {
+            self.keep_from_a_second_tap(awaited.key, SETTLE);
         }
     }
 
-    /// A touch may have asked for code that is not there yet.
-    pub(super) fn awaits(&mut self, by: By, does: Does) {
-        self.awaited = self.app.loading().map(|_| self.awaited.unwrap_or(Awaited { by, does, since: self.now }));
+    /// A touch may have asked for code that is not there yet. `was_opening` is whether something waited before it, which
+    /// it gives nothing.
+    pub(super) fn awaits(&mut self, by: By, does: Does, key: Key, was_opening: bool) {
+        if !self.is_opening() {
+            self.awaited = None;
+        } else if !was_opening || self.awaited.is_none() {
+            let since = self.fingers.down_since(key);
+            let is_held = by == By::Person && since.is_some();
+            let since = since.filter(|_| is_held).unwrap_or(self.now);
+            let does = if was_opening { Does::default() } else { does };
+            self.awaited = Some(Awaited { by, does, key, since, is_held });
+        }
+    }
+
+    /// A finger is gone. What it held counts a little longer.
+    pub(super) fn lets_go_of_what_opens(&mut self) {
+        if let Some(awaited) = &mut self.awaited {
+            awaited.is_held &= self.fingers.down_since(awaited.key).is_some();
+        }
+    }
+
+    /// Something covers the screen. What opens goes on behind it, and does nothing by itself any more.
+    pub(super) fn takes_leave_from_what_opens(&mut self) {
+        if let Some(awaited) = &mut self.awaited {
+            awaited.does = Does::default();
+        }
+    }
+
+    /// Back goes down. It says whether there was anything on its way, which is over.
+    pub(super) fn stop_opening(&mut self) -> bool {
+        let is_on = self.is_opening() && !self.is_covered() && !self.guests.is_on();
+        if is_on {
+            self.gives_up(ProblemCode::StoppedByPerson);
+        }
+        is_on
+    }
+
+    /// Ends what is on its way, as Back does. When a program asked for it, that hears why.
+    pub(super) fn gives_up(&mut self, why: ProblemCode) {
+        if let Some(asked) = self.asked_for.as_mut().filter(|asked| !matches!(asked.how, Waited::Not(_))) {
+            *asked = AskedFor { yes: None, how: Waited::Not(why) };
+        }
+        self.awaited = None;
+        let change = self.with(A::stop);
+        self.is_stale = true;
+        if self.is_covered() {
+            self.is_unseen |= change.is_new();
+        } else {
+            self.follow(change);
+        }
+    }
+
+    /// The person presses a key on the picture that is still there. That comes first, and the program asks again.
+    pub(super) fn comes_before_program(&mut self) {
+        let is_unseen = self.app.loading().is_some_and(|loading| loading.is_asked() && loading.is_silent(self.now));
+        if is_unseen && !self.is_covered() {
+            self.gives_up(ProblemCode::Busy);
+        }
+    }
+
+    /// Nobody asked again for what came.
+    pub(super) fn forget_what_came(&mut self) {
+        let is_late = |loading: &Loading| self.now.wrapping_sub(loading.since) >= COUNTS_FOR;
+        let is_there = self.asked_for.as_ref().is_some_and(|asked| asked.how == Waited::There);
+        if is_there && self.app.loading().is_some_and(|loading| loading.is_asked() && is_late(loading)) {
+            self.gives_up(ProblemCode::NotAnswered);
+        }
+    }
+
+    /// How it is with what a program asked for with [`Shell::ask`] or [`Shell::open`], when that was
+    /// [`ProblemCode::Busy`] because its code comes from the card first. Whoever has the request keeps it meanwhile, and
+    /// asks for the same again once this is [`Waited::There`]. The yes that went with it is kept here. Nothing means that
+    /// it did not wait for that, and was refused.
+    pub fn waited(&mut self) -> Option<Waited> {
+        let how = self.asked_for.as_ref()?.how;
+        if let Waited::Not(_) = how {
+            self.asked_for = None;
+        }
+        Some(how)
+    }
+
+    /// A program asked for something that may begin now. `opened` is what came of it.
+    pub(super) fn waits_for_program(&mut self, code: ProblemCode, yes: Option<Yes>) {
+        self.is_stale = true;
+        self.asked_for = None;
+        self.awaited = None;
+        if code == ProblemCode::Busy && self.app.loading().is_some_and(Loading::is_asked) {
+            self.asked_for = Some(AskedFor { yes, how: Waited::Still });
+            self.awaited =
+                Some(Awaited { by: By::Agent, does: Does::default(), key: Key::Ok, since: self.now, is_held: false });
+            self.acts();
+        }
+    }
+
+    /// The yes for what a program asks for, also when it gave that the time before.
+    pub(super) fn yes_of(&mut self, yes: Option<Yes>) -> Option<Yes> {
+        yes.or_else(|| self.asked_for.as_mut().and_then(|asked| asked.yes.take()))
+    }
+
+    /// It could not even begin, so the yes is for the next time.
+    pub(super) fn keep_yes(&mut self, yes: Option<Yes>) {
+        if let Some(asked) = &mut self.asked_for {
+            asked.yes = yes;
+        }
     }
 }
 
@@ -76,8 +244,11 @@ impl<R: Registry + OnLine<0>, M: Memory> Shell<System<R, M>> {
         self.app.lend(place)
     }
 
-    /// See [`System::give_back`].
+    /// See [`System::give_back`]. What opens may have waited for that: an area cannot make room before.
     pub fn give_back(&mut self, place: Place, held: <R::Here<M> as Seats<R, M>>::Held) {
         self.app.give_back(place, held);
+        if self.app.waits_for_held() {
+            self.arrived(Ok(()));
+        }
     }
 }

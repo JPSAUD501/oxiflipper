@@ -9,6 +9,7 @@ use super::{Call, Does, Scene, Shell};
 use crate::{
     app::{App, Change, Nature, Says},
     area::Spot,
+    guards::key_of,
     guests::{Arrival, Next, Rank, Reply},
     settings::ModsSend,
     shown::{Eye, Shown},
@@ -137,6 +138,7 @@ impl<A: App> Shell<A> {
             }
             (self.allowed, self.pending) = (None, None);
         }
+        self.takes_leave_from_what_opens();
         self.guests.open(number, self.now);
         self.lit = Some(self.now);
         self.follow(Change::Opened);
@@ -154,6 +156,7 @@ impl<A: App> Shell<A> {
             Next::Opens(spot) => match self.with(|app, device| app.go(&spot, device)) {
                 Ok(change) => {
                     self.guests.opened();
+                    self.awaits(by, does, key_of(touch), false);
                     self.asked(by, &before, change);
                     self.follow_touch(change, does.sends);
                     self.begin(does, false, false, by);
@@ -279,6 +282,7 @@ impl<A: App> Shell<A> {
                 // What came behind the panel is still there on the way back.
                 self.is_unseen = false;
                 self.uncover();
+                self.awaits(by, Does::default(), Key::Ok, false);
                 self.asked(by, &before, change);
                 self.follow(change);
             }

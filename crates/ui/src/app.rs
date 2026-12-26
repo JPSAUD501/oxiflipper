@@ -161,7 +161,8 @@ pub trait App {
     }
 
     /// Does what a program asks for by the name of the operation, on the screen that shows it. That screen wants the work
-    /// for it as soon as it is there. What does nothing yet, or not with this, is a problem, and then nothing changes.
+    /// for it as soon as it is there. What does nothing yet, or not with this, is a problem, and then nothing changes. While
+    /// its code is on its way it is [`ProblemCode::Busy`], and [`App::loading`] says so.
     fn ask(&mut self, _: &Request<'_>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
     }
@@ -176,13 +177,15 @@ pub trait App {
         Err(ProblemCode::Unsupported)
     }
 
-    /// What waits for code that is on its way from the card.
+    /// What waits for code that is on its way from the card, or stands in the place of what did not come. For as long as it
+    /// is there [`App::stop`] is Back.
     fn loading(&self) -> Option<&Loading> {
         None
     }
 
-    /// The code is there, or does not come.
-    fn arrived(&mut self, _: Result<(), ProblemCode>, _: &mut Device<'_>) -> Change {
+    /// The code is there, or does not come. `is_let` is whether what the key allowed still counts. Without that, what it was
+    /// to use only opens, and waits for a key.
+    fn arrived(&mut self, _: Result<(), ProblemCode>, _is_let: bool, _: &mut Device<'_>) -> Change {
         Change::Stay
     }
 
