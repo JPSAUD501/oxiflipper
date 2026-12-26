@@ -233,15 +233,15 @@ impl Dialog<a::Identity> for Reading<'_> {
     }
 
     fn told(&mut self, told: Told<'_>) {
-        let said = self.link.told(told, matches!(self.stage, Stage::Find(_)));
+        let can_be_silent =
+            matches!(self.stage, Stage::Find(_) | Stage::Signature | Stage::Counter(_) | Stage::Tearing(_));
+        let said = self.link.told(told, can_be_silent);
         if let Said::NotYet = said {
             return;
         }
         self.stage = match self.stage {
             // It is not a no. Silence can be one: some tags say nothing to what they do not know.
-            Stage::Find(_) | Stage::Signature | Stage::Counter(_) | Stage::Tearing(_)
-                if matches!(said, Said::Lost(Trouble::Damaged)) =>
-            {
+            _ if can_be_silent && matches!(said, Said::Lost(Trouble::Damaged)) => {
                 self.trouble = Some(Trouble::Damaged);
                 self.stage
             }

@@ -14,9 +14,9 @@ const NO_ANSWER: Cycles = Cycles::micros(1500);
 
 /// How often a question is asked in all, when nothing comes back that makes sense.
 const TRIES: u8 = 3;
-/// The same for what tells the models apart, where silence is an answer too. One that was only bad air would leave a card with
-/// the wrong model.
-const TRIES_TO_FIND: u8 = 5;
+/// The same for a question to which silence is an answer too. One that was only bad air would leave a card with the wrong model,
+/// or without what it has.
+const TRIES_OF_SILENCE: u8 = 5;
 
 /// What opens a tag.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -198,8 +198,8 @@ impl Link {
         Ask::Send(Question::new(ANSWER))
     }
 
-    pub fn told<'a>(&mut self, told: Told<'a>, is_finding: bool) -> Said<'a> {
-        let tries = if is_finding { TRIES_TO_FIND } else { TRIES };
+    pub fn told<'a>(&mut self, told: Told<'a>, can_be_silent: bool) -> Said<'a> {
+        let tries = if can_be_silent { TRIES_OF_SILENCE } else { TRIES };
         let doing = mem::replace(&mut self.doing, Doing::Question);
         let said = match told {
             Told::Checked(bytes) => Said::Bytes(bytes),

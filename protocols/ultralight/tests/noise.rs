@@ -244,6 +244,18 @@ fn noise_and_then_silence_is_no_answer() {
 }
 
 #[test]
+fn what_a_tag_has_is_asked_as_often_as_its_model() {
+    let mut original = tag(Model::Ultralight11, 1, None);
+    for command in [0x60, 0x3C, 0x39, 0x3E] {
+        let mut card = Card::new();
+        let ending = read(&mut card, &mut original, None, harming(command, &[Harm::Lose; 4]));
+        assert_eq!(ending.result, Ok(()));
+        let theirs = (original.signature, original.counters, original.tearing);
+        assert_eq!((card.signature, card.counters, card.tearing), theirs, "{command:02X}");
+    }
+}
+
+#[test]
 fn a_password_that_locks_the_tag_is_sent_once() {
     let mut original = tag(Model::Ntag216, 3, Some((4, true)));
     original.set(228, [0x83, 5, 0, 0]);
