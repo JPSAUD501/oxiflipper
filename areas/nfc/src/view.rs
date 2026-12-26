@@ -50,7 +50,10 @@ const HOLD_STILL: Both = Both("Hold it still", "Não tire");
 const CARD_MOVED: Both = Both("The card moved", "O cartão saiu");
 const TO_GO_ON: Both = Both("Put it back to go on", "Coloque de volta");
 const ANOTHER_CARD: Both = Both("Another card", "É outro cartão");
+const TAKE_OFF: Both = Both("Take this card off", "Tire este cartão");
 const FIRST_ONE: Both = Both("Put the first one back", "Coloque o primeiro");
+const NO_CARD_THERE: Both = Both("No card there", "Nenhum cartão");
+const HOLD_AGAIN: Both = Both("Hold it to the back and try again", "Encoste atrás e repita");
 const DOES_NOT_READ: Both = Both("It does not read", "Não está lendo");
 const TURN_IT: Both = Both("Turn it or move it a bit", "Vire ou mexa um pouco");
 const NOT_YET: Both = Both("It cannot be read yet", "Ainda não dá para ler");
@@ -93,6 +96,7 @@ const UNDO_CHANGES: Both = Both("Undo the changes?", "Desfazer mudanças?");
 const UNDONE: Both = Both("Undone", "Desfeito");
 const NOT_UNDONE: Both = Both("Not undone", "Não desfez");
 
+const NEW_CARD: Both = Both("Put the new card", "Coloque o cartão novo");
 const LOSES_ALL: Both = Both("It loses what it has", "Ele perde o que tem");
 const ANOTHER_KIND: Both = Both("Another kind", "É de outro tipo");
 const REST_FIRST: Both = Both("Get the rest first", "Falta ler o resto");
@@ -107,13 +111,13 @@ const PASSWORD: Both = Both("Password", "Senha");
 const LOCKED_FOR_GOOD: Both = Both("Locked for good", "Travado para sempre");
 const TRY_ANOTHER: Both = Both("Try another one", "Tente com outro");
 const NOT_TAKEN: Both = Both("It did not take it", "Ele não aceitou");
-const NO_TAG: Both = Both("No tag came", "Nenhuma tag veio");
 const HOLD_AND_TRY: Both = Both("Hold it still and try again", "Encoste bem e repita");
 const COPIED: Both = Both("Copied", "Copiado");
 const READ_BACK: Both = Both("Read back, and it is equal", "Conferido, está igual");
 const SAME: Both = Both("It is the same", "Já é igual");
 const NOTHING_CHANGED: Both = Both("Nothing was changed", "Nada mudou");
-const NOTHING_WRITTEN: Both = Both("Nothing was written", "Nada foi gravado");
+const NOTHING_COPIED: Both = Both("Nothing was copied", "Nada foi copiado");
+const ANOTHER_COPY: Both = Both("Copy again", "Outra cópia");
 const ANOTHER: Both = Both("Another", "Outro");
 
 const OTHER_NTAG: Both = Both("Other NTAG", "Outro NTAG");
@@ -154,7 +158,8 @@ const ANSWERED: Both = Both("It answered", "Ele respondeu");
 const STOPPED: Both = Both("It stopped answering", "Parou de responder");
 const BROKEN_ANSWER: Both = Both("The answer was broken", "Resposta com erro");
 const TOO_LONG: Both = Both("The answer is too long", "Resposta longa demais");
-const WRITTEN: Both = Both("Written", "Gravado");
+const WRITTEN: Both = Both("Written", "Escrito");
+const NOTHING_WRITTEN: Both = Both("Nothing was written", "Nada foi escrito");
 const NO_SUCH_PAGE: Both = Both("It has no such page", "Ele não tem essa");
 const IS_HIDDEN: Both = Both("It never shows this one", "Ele não mostra essa");
 const WOULD_LOCK: Both = Both("It would be for good", "Seria para sempre");
@@ -268,7 +273,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             let (heading, body) = match place {
                 Where::Here => (DO_NOT_TAKE, count.as_str()),
                 Where::Away => (CARD_MOVED, sight.say(TO_GO_ON)),
-                Where::Another => (ANOTHER_CARD, sight.say(FIRST_ONE)),
+                Where::Another => (TAKE_OFF, sight.say(FIRST_ONE)),
                 Where::Unclear => (DOES_NOT_READ, sight.say(TURN_IT)),
             };
             let message = Message {
@@ -347,14 +352,14 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             stoppable("copy", View::new(Name(name), Content::Message(message)), to, sight);
         }
         Screen::Copying { place, done, total, over: None, .. } => {
-            let (heading, body) = match place {
-                Where::Here | Where::Unclear => (COPYING, HOLD_STILL),
-                Where::Away => (PUT_BACK, GOES_ON),
-                Where::Another => (ANOTHER_CARD, FIRST_ONE),
+            let (picture, heading, body) = match place {
+                Where::Here | Where::Unclear => (Picture::Emitting(Icon::Card), COPYING, HOLD_STILL),
+                Where::Away => (Picture::Receiving(Icon::Card), PUT_BACK, GOES_ON),
+                Where::Another => (Picture::Receiving(Icon::Card), TAKE_OFF, FIRST_ONE),
             };
             let message = Message {
                 progress: Some(percent(*done, *total)),
-                ..message(Picture::Emitting(Icon::Card), sight.say(heading), sight.say(body))
+                ..message(picture, sight.say(heading), sight.say(body))
             };
             stoppable("copy", View::new(Name(name), Content::Message(message)), to, sight);
         }
@@ -432,7 +437,7 @@ fn show_talked(
 ) {
     let (icon, heading) = match talked {
         Talked::All => (Icon::Check, ANSWERED),
-        Talked::Nobody => (Icon::Card, NO_TAG),
+        Talked::Nobody => (Icon::Eye, NO_CARD_THERE),
         Talked::OtherKind => (Icon::Card, ANOTHER_KIND),
         Talked::Silence => (Icon::Warning, STOPPED),
         Talked::Damaged => (Icon::Warning, BROKEN_ANSWER),
@@ -479,7 +484,7 @@ fn show_page(
         Paged::Over(Outcome::ForGood) => (Icon::Warning, sight.say(WOULD_LOCK), nothing),
         Paged::Another => (Icon::Card, sight.say(ANOTHER_CARD), nothing),
         Paged::OtherKind => (Icon::Card, sight.say(ANOTHER_KIND), nothing),
-        Paged::Nobody => (Icon::Card, sight.say(NO_TAG), nothing),
+        Paged::Nobody => (Icon::Eye, sight.say(NO_CARD_THERE), nothing),
         Paged::Unclear => (Icon::Warning, sight.say(DOES_NOT_READ), sight.say(HOLD_AND_TRY)),
     };
     let content = Content::Message(message(Picture::Icon(icon), heading, body));
@@ -861,8 +866,8 @@ fn show_numbers(area: &Nfc, selected: usize, name: &str, to: &mut Shown<'_>, sig
     to.view("numbers", &View::new(Name(name), content));
 }
 
-/// "Put an NTAG215". A kind that is made in many sizes is asked for empty.
-fn put_a(kind: Kind, language: Language) -> Text<48> {
+/// "Another NTAG215". A kind that is made in many sizes is asked for empty.
+fn another(kind: Kind, language: Language) -> Text<48> {
     let name = kind.name(language);
     let is_common = matches!(
         kind,
@@ -876,12 +881,13 @@ fn put_a(kind: Kind, language: Language) -> Text<48> {
             ..
         }
     );
-    match (language, is_common) {
-        (Language::English, true) => Text::from_format(format_args!("Put an {}", name.as_str())),
-        (Language::English, false) => Text::from_format(format_args!("Put an empty {}", name.as_str())),
-        (Language::Portuguese, true) => Text::from_format(format_args!("Coloque um {}", name.as_str())),
-        (Language::Portuguese, false) => Text::from_format(format_args!("Coloque um {} vazio", name.as_str())),
-    }
+    let (before, after) = match (language, is_common) {
+        (Language::English, true) => ("Another ", ""),
+        (Language::English, false) => ("An empty ", ""),
+        (Language::Portuguese, true) => ("Outro ", ""),
+        (Language::Portuguese, false) => ("Um ", " vazio"),
+    };
+    Text::from_format(format_args!("{before}{}{after}", name.as_str()))
 }
 
 fn show_copy_ready(
@@ -896,15 +902,18 @@ fn show_copy_ready(
     let language = sight.language();
     let kind = hand.kind.name(language);
     let words: Text<48>;
+    // While it looks for a tag, it looks like that.
+    let listens = is_looking && hand.is_whole() && !there.is_some_and(|there| there.fits);
     let (heading, body, action) = match there {
         _ if !hand.is_whole() => {
             (sight.say(REST_FIRST), sight.say(NEEDS_ALL), Some(Action::press(sight.say(READ_THE_REST))))
         }
         // The reader itself does not work, and another screen says so.
-        _ if !is_looking => (sight.say(NOTHING_WRITTEN), "", None),
+        _ if !is_looking => (sight.say(NOTHING_COPIED), "", None),
+        // What the new one loses is said once it is there, before OK writes.
         None => {
-            words = put_a(hand.kind, language);
-            (words.as_str(), sight.say(LOSES_ALL), None)
+            words = another(hand.kind, language);
+            (sight.say(NEW_CARD), words.as_str(), None)
         }
         Some(There { uid, fits: true }) => {
             let uid = uid.short();
@@ -922,7 +931,8 @@ fn show_copy_ready(
             (sight.say(ANOTHER_KIND), words.as_str(), None)
         }
     };
-    let content = Content::Invite(message(Picture::Icon(Icon::Card), heading, body));
+    let picture = if listens { Picture::Receiving(Icon::Card) } else { Picture::Icon(Icon::Card) };
+    let content = Content::Invite(message(picture, heading, body));
     to.view("copy.ready", &View { action, ..View::new(Name(name), content) });
 }
 
@@ -941,11 +951,11 @@ fn show_copied(copied: Copied, name: &str, to: &mut Shown<'_>, sight: &Sight<'_,
         Copied::Password => (Icon::Lock, HAS_PASSWORD, sight.say(TYPE_TO_GO_ON)),
         Copied::Locked => (Icon::Lock, LOCKED_FOR_GOOD, sight.say(TRY_ANOTHER)),
         Copied::NotTaken => (Icon::Warning, NOT_TAKEN, sight.say(HOLD_AND_TRY)),
-        Copied::Another => (Icon::Card, ANOTHER_CARD, sight.say(NOTHING_WRITTEN)),
-        Copied::Nobody => (Icon::Card, NO_TAG, sight.say(NOTHING_WRITTEN)),
+        Copied::Another => (Icon::Card, ANOTHER_CARD, sight.say(NOTHING_COPIED)),
+        Copied::Nobody => (Icon::Eye, NO_CARD_THERE, sight.say(HOLD_AGAIN)),
     };
     let action = match copied {
-        Copied::Done | Copied::Partly(_) => Some(ANOTHER),
+        Copied::Done | Copied::Partly(_) => Some(ANOTHER_COPY),
         Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Another | Copied::Nobody => {
             Some(common::TRY_AGAIN)
         }
@@ -1030,7 +1040,7 @@ fn show_unlocked(unlocked: Unlocked, name: &str, to: &mut Shown<'_>, sight: &Sig
         Unlocked::Wrong => (Icon::Lock, WRONG_PASSWORD, sight.say(NOTHING_OPENED)),
         Unlocked::NoPassword => (Icon::Card, NO_PASSWORD, sight.say(NOT_THIS_KIND)),
         Unlocked::Another => (Icon::Card, ANOTHER_CARD, sight.say(NOTHING_OPENED)),
-        Unlocked::Nobody => (Icon::Card, NO_TAG, sight.say(NOTHING_OPENED)),
+        Unlocked::Nobody => (Icon::Eye, NO_CARD_THERE, sight.say(HOLD_AGAIN)),
         Unlocked::Risky => (Icon::Warning, COULD_LOCK, sight.say(NOTHING_OPENED)),
     };
     let is_open = matches!(unlocked, Unlocked::All { .. } | Unlocked::Some { .. } | Unlocked::Shown(_));

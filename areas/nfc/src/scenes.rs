@@ -282,6 +282,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let copy_ready = |there| Screen::CopyReady { there, is_looking: true };
     let there = |fits| Some(There { uid: Uid::new(&[0x04, 0xC2, 0x19, 0x7A, 0x33, 0x61, 0x3E]), fits });
     give("", of(&saved_tag, copy_ready(None)));
+    let empty = InHand { kind: Kind::Ultralight { model: Model::NtagI2cPlus1k, is_large: false }, ..saved_tag.clone() };
+    give("empty", of(&empty, copy_ready(None)));
     give("one", of(&saved_tag, copy_ready(there(true))));
     give("another", of(&saved_tag, copy_ready(there(false))));
     give("missing", of(&part, Screen::CopyReady { there: None, is_looking: false }));
