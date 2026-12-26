@@ -21,7 +21,7 @@ use oxiflipper_kit::{
 use crate::{
     Answer, BLOCKS, Beats, Called, DESK, Did, Ends, Event, LONGEST_FACTS, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request,
     Told, Tune, Wish,
-    computer::LED,
+    computer::LONG,
     entries,
     news::Letter,
     read_reply,
@@ -129,7 +129,9 @@ impl<A: App> Inside<A> {
                     None if has_none => {
                         letter(length, firmware).map_or(Change::Stay, |letter| app.news(News::Typed(letter), with))
                     }
-                    None if const { A::IS_LED } => news::<A, LONGEST_LED>(app, length, with, firmware)?,
+                    None if const { A::IS_LED || A::RIGHTS.has(Right::Terminal) } => {
+                        news::<A, LONGEST_OF_ALL>(app, length, with, firmware)?
+                    }
                     None => news::<A, LONGEST_NEWS>(app, length, with, firmware)?,
                 };
                 let did = close(app, Some(did.by_itself()), with);
@@ -305,8 +307,8 @@ fn strokes<A: App>(app: &mut A, from: u32, most: u8, with: &mut With<'_>, firmwa
 
 /// How long a message with news is at most. In front of them is what every event has.
 const LONGEST_NEWS: usize = ROW + 128;
-/// The same for an app that a program leads.
-const LONGEST_LED: usize = LED + 128;
+/// The same for an app that a program leads, or that answers in the terminal.
+const LONGEST_OF_ALL: usize = LONG + 128;
 
 #[inline(never)]
 fn news<A: App, const MOST: usize>(
