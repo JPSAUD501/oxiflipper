@@ -98,17 +98,20 @@ impl<A: App> Shell<A> {
             // Neither the light nor the lock is late for who has to get up first.
             (self.used, self.lit) = (self.now, Some(self.now));
         }
-        let Some((number, rank)) = self.guests.next() else { return };
+        let is_lent = self.is_lent_in_front();
+        let over_lent = self.guests.next_over_lent().filter(|_| is_lent);
+        let Some((number, rank)) = over_lent.or_else(|| self.guests.next()) else { return };
         let nature = self.app.nature();
-        let is_busy = nature.says == Says::Critical || nature.is_sending();
+        let is_busy = nature.says == Says::Critical || nature.is_sending() || is_lent;
         let may_come = self.scene.is_none()
             && match rank {
                 Rank::Alarm => nature.says != Says::Critical,
+                _ if over_lent.is_some() => true,
                 Rank::Notice | Rank::Question => {
                     !self.is_covered() && !is_down && !is_busy && nature.says != Says::Asking
                 }
             }
-            && (rank != Rank::Notice || !self.is_acting());
+            && (rank != Rank::Notice || !self.is_acting() || over_lent.is_some());
         if may_come {
             return self.let_in(number);
         }

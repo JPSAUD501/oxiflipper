@@ -176,7 +176,7 @@ impl<A: App> Shell<A> {
             return Err(ProblemCode::Locked);
         }
         let says = self.nature().says;
-        if self.scene.is_some() || self.fingers.is_any_down() || says == Says::Critical {
+        if self.scene.is_some() || self.lent.is_some() || self.fingers.is_any_down() || says == Says::Critical {
             return Err(ProblemCode::Busy);
         }
         if says == Says::Asking && !self.is_covered() || self.is_ringing() {

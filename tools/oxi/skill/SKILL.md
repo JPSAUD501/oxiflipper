@@ -30,6 +30,9 @@ description: Uses a Flipper Zero that runs Oxiflipper through the `oxi` program 
    is long, or that is not text, with `oxi files put <here> <there>` and `oxi files get <there> <here>`.
 4. Check, and say what you did. Never say that it worked when you did not see it.
 
+`oxi screen draw <file.png>` shows a picture of 128 by 64 dots and prints the keys that the person presses. It takes the
+whole display and goes on until you end it, so use it only when they want to see something there, and end it afterwards.
+
 Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`), `/ext/nfc` (`.nfc`), `/ext/lfrfid`
 (`.rfid`), `/ext/ibutton` (`.ibtn`), `/ext/badusb` (`.txt`).
 

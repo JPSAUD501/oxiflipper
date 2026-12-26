@@ -8,7 +8,9 @@ use oxiflipper_client::{
     pb::{CommandStatus as Status, Empty, Main, main::Content},
     pb_app, pb_desktop, pb_gui, pb_storage as storage, pb_system as system, result,
 };
-use oxiflipper_link::{Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket};
+use oxiflipper_link::{
+    Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, PICTURE, SessionId, Ticket,
+};
 use oxiflipper_protocol::{
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
@@ -257,7 +259,11 @@ fn display(command_id: u32) -> Main {
 }
 
 fn picture(command_id: u32) -> Main {
-    old(command_id, Content::GuiScreenFrame(pb_gui::ScreenFrame { data: vec![0; 1024], ..Default::default() }))
+    picture_of(command_id, PICTURE)
+}
+
+fn picture_of(command_id: u32, size: usize) -> Main {
+    old(command_id, Content::GuiScreenFrame(pb_gui::ScreenFrame { data: vec![0; size], ..Default::default() }))
 }
 
 fn start_app(command_id: u32) -> Main {
@@ -1542,18 +1548,69 @@ fn a_key_is_held_until_it_was_really_let_go() {
 }
 
 #[test]
-fn back_that_is_held_takes_the_display_from_a_program_with_no_name() {
+fn back_takes_the_display_from_a_program_with_no_name_while_a_picture_comes() {
     let mut device = Device::new();
     let id = device.link.open(ActorWay::Usb, Manners { asks: false, works_locked: false }).expect("a free place");
     device.does(id, display(1));
-    // Back is one of its keys, and there is no program to hold.
-    assert!(!device.back());
-    assert_eq!(device.link.key(InputKey::Back, InputType::Short), Ok(true));
+    assert_eq!(device.link.key(InputKey::Back, InputType::Press), Ok(false));
     // It hears nothing any more, and does not keep the display for that.
     while device.link.key(InputKey::Up, InputType::Short) == Ok(true) {}
-    assert_eq!(device.link.key(InputKey::Back, InputType::Long), Ok(true));
+    let bytes = picture(0).encode_length_delimited_to_vec();
+    assert_eq!(device.send_bytes(id, &bytes[..600]), []);
+    assert!(device.back());
     assert_eq!(device.settle(), [Did::EndDisplay]);
+    device.received(id);
+    assert_eq!(device.send_bytes(id, &bytes[600..]), []);
     assert_eq!(device.link.key(InputKey::Up, InputType::Short), Ok(false));
+    // It does not take it again at once.
+    assert_eq!(device.send(id, display(3)), []);
+    device.now += REFUSED_FOR;
+    device.does(id, display(4));
+}
+
+#[test]
+fn a_picture_of_another_size_is_not_drawn() {
+    let mut device = Device::new();
+    let id = device.paired();
+    device.received(id);
+    let first_frame = pb_gui::ScreenFrame { data: vec![0; PICTURE - 1], ..Default::default() };
+    let asked = pb_gui::StartVirtualDisplayRequest { first_frame: Some(first_frame), send_input: true };
+    assert_eq!(device.send(id, old(2, Content::GuiStartVirtualDisplayRequest(asked))), []);
+    assert_eq!(device.statuses(id), [(2, Status::ErrorInvalidParameters)]);
+    device.does(id, display(3));
+    assert_eq!(device.send(id, picture_of(0, PICTURE / 2)), []);
+    assert_eq!(device.send(id, picture(0)), [Did::Draw]);
+}
+
+#[test]
+fn a_program_that_works_locked_hears_no_key_but_the_end_of_its_own() {
+    let mut device = Device::new();
+    let id = device.paired_as("claude", TOKEN, Manners { asks: true, works_locked: true });
+    device.does(id, display(2));
+    assert_eq!(device.link.key(InputKey::Ok, InputType::Press), Ok(true));
+    device.link.set_locked(true);
+    for (key, r#type, is_heard) in [
+        (InputKey::Up, InputType::Press, false),
+        (InputKey::Up, InputType::Release, false),
+        (InputKey::Ok, InputType::Release, true),
+        (InputKey::Ok, InputType::Release, false),
+    ] {
+        assert_eq!(device.link.key(key, r#type), Ok(is_heard), "{key:?} {type:?}");
+    }
+}
+
+#[test]
+fn a_program_that_gets_nothing_of_a_locked_device_does_not_watch_it() {
+    let mut device = Device::new();
+    let id = device.paired();
+    device.send(id, old(2, Content::GuiStartScreenStreamRequest(pb_gui::StartScreenStreamRequest {})));
+    assert!(device.link.is_watched());
+    device.link.set_locked(true);
+    assert!(!device.link.is_watched());
+    device.link.set_locked(false);
+    assert!(device.link.is_watched());
+    device.link.close(id);
+    assert!(!device.link.is_watched() && !device.link.is_connected(ActorWay::Usb));
 }
 
 #[test]

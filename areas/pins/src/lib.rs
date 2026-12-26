@@ -34,6 +34,7 @@ mod over;
 mod serial;
 mod sfp;
 mod tool;
+mod tv;
 mod words;
 mod work;
 
@@ -54,6 +55,7 @@ use serial::Serial;
 use sfp::Sfp;
 pub use sfp::{Live, Module};
 use tool::{Place, Tool, Went, is_back, is_move};
+pub use tv::{ForTv, TvColors};
 pub use work::{
     Bridge, Broken, ChipPart, Computer, Does, Drive, Fault, Few, Found, Holder, Input, Keep, Look, NoModule, Passed,
     Pin, Pull, Reading, Register, SerialLine, Supply, Taken, Until, Use, Wave, Work,
