@@ -76,7 +76,7 @@ fn found(give: Give<'_>) {
     give("reading", read(Seen::Reading));
     give("something", read(Seen::Something));
     give("", Ibutton::new(Began::Read, Screen::Kinds { selected: 0 }));
-    give("", new(Key::Dallas(Dallas::of(broken())), Screen::Unsure { rom: broken() }));
+    give("", new(Key::Dallas(Dallas::of(broken())), Screen::Unsure));
 
     let search = |going| Ibutton::new(Began::Pins, Screen::Search { selected: 0, going });
     give("", search(Some(None)));

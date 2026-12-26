@@ -89,9 +89,8 @@ enum Screen {
     Kinds {
         selected: usize,
     },
-    Unsure {
-        rom: Rom,
-    },
+    /// The number that was read does not add up.
+    Unsure,
     Search {
         selected: usize,
         going: Option<Seconds>,
@@ -422,7 +421,7 @@ impl Ibutton {
         self.screen = match has_memory {
             true => Self::read(Which::This(rom)),
             false if rom.is_right() => Screen::Found { selected: 0 },
-            false => Screen::Unsure { rom },
+            false => Screen::Unsure,
         };
         Change::Opened.into()
     }
@@ -506,7 +505,7 @@ impl Ibutton {
                 self.devices = Devices::NONE;
                 Screen::Search { selected: 0, going: Some(None) }
             }
-            Screen::Unsure { .. } => {
+            Screen::Unsure => {
                 self.subject = None;
                 Self::read(Which::Any)
             }
@@ -568,7 +567,7 @@ impl Ibutton {
     fn open_more(&mut self) -> Step {
         self.screen = match &self.screen {
             Screen::Read { .. } => Screen::Kinds { selected: 0 },
-            Screen::Unsure { .. } => Screen::Found { selected: 0 },
+            Screen::Unsure => Screen::Found { selected: 0 },
             Screen::Ready => self.details(false),
             _ => return Change::Stay.into(),
         };
@@ -684,7 +683,7 @@ impl Ibutton {
             Screen::Search { .. } if self.began != Began::Pins => Screen::Kinds { selected: 1 },
             // The key that was there before is still good.
             Screen::Read { .. } if self.subject.is_some() => Screen::Found { selected: 0 },
-            Screen::Read { .. } | Screen::Unsure { .. } | Screen::Found { .. } if self.is_from_list => {
+            Screen::Read { .. } | Screen::Unsure | Screen::Found { .. } if self.is_from_list => {
                 Screen::Search { selected: self.devices.chosen(self.key()), going: None }
             }
             Screen::Found { .. } if self.began == Began::Add => match self.key() {
@@ -711,7 +710,7 @@ impl Ibutton {
             Screen::Broken { is_still_there: true, .. } => Screen::Menu { selected: 0 },
             Screen::Fault { error, .. } => Screen::Broken { why: Why::File(error.clone()), is_still_there: false },
             Screen::Read { .. }
-            | Screen::Unsure { .. }
+            | Screen::Unsure
             | Screen::Search { .. }
             | Screen::Types { .. }
             | Screen::Found { .. }
@@ -975,7 +974,7 @@ impl Area for Ibutton {
             Screen::Using { .. } => Says::Signal(Signal::Sending),
             Screen::Found { .. } if self.began == Began::Add => Says::Nothing,
             Screen::Found { .. } | Screen::Saved { .. } => Says::Signal(Signal::Done),
-            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } => Says::Signal(Signal::Failed),
+            Screen::Unsure | Screen::NotSaved { .. } | Screen::Broken { .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
         let end = match self.screen {
@@ -1002,7 +1001,7 @@ impl Area for Ibutton {
             (Screen::Naming { .. } | Screen::Bytes { .. }, _) => self.do_type(touch, is_ok, around),
             _ if is_back => self.back(around.settings().language),
             _ if is_ok => self.do_ok(around),
-            (Screen::Read { .. } | Screen::Unsure { .. } | Screen::Ready, Touch::Press(Button::Down)) => {
+            (Screen::Read { .. } | Screen::Unsure | Screen::Ready, Touch::Press(Button::Down)) => {
                 self.open_more()
             }
             // What came up with a key goes with it.
@@ -1083,7 +1082,7 @@ impl Area for Ibutton {
         self.screen = match (work, ending) {
             (Work::Save { .. } | Work::Edit { .. } | Work::Put { .. }, _) => return self.kept(ending, language),
             (Work::Read(_), Ending::Done) => match self.key() {
-                Some(Key::Dallas(key)) if !key.rom.is_right() => Screen::Unsure { rom: key.rom },
+                Some(Key::Dallas(key)) if !key.rom.is_right() => Screen::Unsure,
                 _ => Screen::Found { selected: 0 },
             },
             (Work::Open { .. }, Ending::Done) => match self.screen {

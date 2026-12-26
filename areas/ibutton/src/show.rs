@@ -109,10 +109,9 @@ impl Ibutton {
                 let list = List { count: 2, selected: *selected, row: &row, empty: None };
                 to.view("read.kind", &View::new(sight.say(w::READ_AS), Content::Menu(list)));
             }
-            Screen::Unsure { rom } => {
-                let body = w::check_is(*rom, language);
-                let content = Content::Message(warning(sight.say(w::READ_AGAIN), body.as_str()));
-                let action = Some(Action::press(sight.say(w::READ)));
+            Screen::Unsure => {
+                let content = Content::Message(warning(sight.say(w::MAY_BE_WRONG), sight.say(w::READ_AGAIN)));
+                let action = Some(Action::press(sight.say(w::AGAIN)));
                 let more = Some(sight.say(w::KEEP_IT));
                 to.view("unsure", &View { action, more, ..View::new(title, content) });
             }

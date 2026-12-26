@@ -23,9 +23,9 @@ pub(crate) const CONTACT_KEY: Both = Both("Contact key", "Chave");
 pub(crate) const ON_THE_PINS: Both = Both("On the pins", "Nos pinos");
 pub(crate) const CHOOSE: Both = Both("Choose", "Escolher");
 
+pub(crate) const MAY_BE_WRONG: Both = Both("It may be wrong", "Pode ter saído errado");
 pub(crate) const READ_AGAIN: Both = Both("Read it again", "Leia de novo");
-pub(crate) const READ: Both = Both("Read", "Ler");
-pub(crate) const KEEP_IT: Both = Both("Keep it", "Usar assim");
+pub(crate) const KEEP_IT: Both = Both("Keep it", "Aceitar");
 
 pub(crate) const KEY_READ: Both = Both("Key read", "Chave lida");
 pub(crate) const NEW_KEY: Both = Both("New key", "Chave nova");
