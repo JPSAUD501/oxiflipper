@@ -10,7 +10,7 @@ use std::{
 
 use oxiflipper_device::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Light, LogLevel, Memory, Moment,
-    Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units,
+    Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
 };
 use oxiflipper_protocol::gui::{InputKey, InputType};
 use oxiflipper_storage::{Storage, sd};
@@ -23,6 +23,7 @@ pub struct Files {
     storage: Rc<RefCell<Storage<Ram>>>,
     pub ram: Ram,
     pub changes: Rc<Cell<u32>>,
+    unpacked: Rc<RefCell<VecDeque<String>>>,
 }
 
 impl Files {
@@ -30,7 +31,7 @@ impl Files {
         let ram = Ram::new(image);
         let mut storage = Storage::new(ram.clone());
         run(storage.mount()).expect("a card");
-        Self { storage: Rc::new(RefCell::new(storage)), ram, changes: Rc::default() }
+        Self { storage: Rc::new(RefCell::new(storage)), ram, changes: Rc::default(), unpacked: Rc::default() }
     }
 
     pub fn get(&self) -> RefMut<'_, Storage<Ram>> {
@@ -86,6 +87,27 @@ impl Card for Files {
 
     fn serial(&mut self) -> u32 {
         0x1234_5678
+    }
+
+    /// An archive here is a text with what is in it. A folder ends with a stroke, and `!` is where it is broken.
+    async fn unpack(&mut self, archive: &str, _: &str) -> bool {
+        let Some(names) = self.read(&format!("/ext{archive}")) else { return false };
+        *self.unpacked.borrow_mut() = String::from_utf8(names).expect("names").lines().map(Into::into).collect();
+        true
+    }
+
+    async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked {
+        let Some(next) = self.unpacked.borrow_mut().pop_front() else { return Unpacked::Done };
+        if next == "!" {
+            return Unpacked::Failed;
+        }
+        let (length, is_folder) = next.strip_suffix('/').map_or((next.len(), false), |folder| (folder.len(), true));
+        name[..length].copy_from_slice(&next.as_bytes()[..length]);
+        if is_folder { Unpacked::Folder(length) } else { Unpacked::File(length) }
+    }
+
+    async fn stop_unpacking(&mut self) {
+        self.unpacked.borrow_mut().clear();
     }
 }
 

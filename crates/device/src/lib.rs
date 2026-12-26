@@ -39,6 +39,7 @@ pub mod bluetooth;
 pub mod buzzer;
 pub mod contacts;
 pub mod infrared;
+pub mod nfc;
 pub mod pins;
 pub mod rfid;
 pub mod scripts;
@@ -50,7 +51,7 @@ pub use about::AboutCommands;
 pub use commands::DeviceCommands;
 pub use door::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Light, LogLevel, Memory, Moment,
-    Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units,
+    Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
 };
 pub use failure::Failure;
 pub use files::FileCommands;

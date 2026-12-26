@@ -82,6 +82,14 @@ pub(crate) struct Console {
     pub within: Option<&'static str>,
 }
 
+/// How many letters a text shows, without what sets its colors.
+fn columns(text: &str) -> usize {
+    text.split('\x1b').enumerate().fold(0, |sum, (number, part)| {
+        let color = if number == 0 { 0 } else { part.find('m').map_or(0, |end| end + 1) };
+        sum + part.len() - color
+    })
+}
+
 impl Console {
     pub const fn new() -> Self {
         Self {
@@ -147,7 +155,7 @@ impl Console {
 
     /// The first column is 1.
     fn say_column(&mut self, at: usize) {
-        let before = self.within.map_or(0, str::len) + PROMPT.len();
+        let before = columns(self.within.unwrap_or_default()) + PROMPT.len();
         self.say_move(before + letters(&self.line[..at]) + 1, b'G');
     }
 

@@ -15,8 +15,8 @@ pub struct Command {
     pub is_alone: bool,
     /// The inner command line that has it.
     pub within: Option<&'static str>,
-    /// The inner command line that it opens. It does nothing else.
-    pub opens: Option<&'static str>,
+    /// The inner command line that it opens, and what is said first there. It does nothing else.
+    pub opens: Option<(&'static str, &'static str)>,
 }
 
 impl Command {
@@ -36,8 +36,9 @@ impl Command {
         Self { within: Some(shell), ..self }
     }
 
-    pub const fn opens(self, shell: &'static str) -> Self {
-        Self { opens: Some(shell), ..self }
+    /// The name of the inner command line is what stands before its prompt.
+    pub const fn opens(self, shell: &'static str, greeting: &'static str) -> Self {
+        Self { opens: Some((shell, greeting)), ..self }
     }
 }
 
@@ -103,6 +104,9 @@ pub enum Next {
     /// To go on when something was typed for it.
     Listen,
     Done,
+    /// It is done, and what it turned on stays on for the next command. The display shows that, and it ends with
+    /// [`Commands::release`].
+    Keeps,
 }
 
 /// What happens with what is typed while a command runs.
@@ -151,6 +155,10 @@ pub trait Commands {
     /// It was stopped, or nobody is there to read. What it turned on goes off here, and what it opened is closed. When this
     /// is dropped where it waits, it is called again.
     async fn stop(&mut self, _: &mut Self::Run) {}
+
+    /// What a command left on with [`Next::Keeps`] goes off: Back was pressed, the inner command line is left, or nobody
+    /// is there. The next command does the same by itself, unless it needs what is on.
+    async fn release(&mut self) {}
 }
 
 /// What runs, when two areas are joined.
@@ -198,5 +206,10 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
             Either::First(run) => self.0.stop(run).await,
             Either::Second(run) => self.1.stop(run).await,
         }
+    }
+
+    async fn release(&mut self) {
+        self.0.release().await;
+        self.1.release().await;
     }
 }
