@@ -29,7 +29,7 @@ ALIKE, ALIKE_WITHOUT_WORDS = 800, 100
 """So many of the 8192 dots may differ when a picture has the same words in the same places, or when it has none. The
 dolphin moves, a row has a tick or not, and it is the same screen."""
 
-SETTINGS, LANGUAGE, GRIP = r"settings|ajustes", r"language|idioma", r"grip|posicao"
+SETTINGS, LANGUAGE, TURN = r"settings|ajustes", r"language|idioma", r"turn|girar tela"
 LANGUAGES = {"en": "english", "pt-BR": "portugues"}
 
 
@@ -208,38 +208,35 @@ class Walk:
             self._again(fault)
 
     def _begin(self) -> None:
-        """To the language and the way to hold it, and then to the first screen."""
+        """To the language and the way to hold it, and then to where Back ends. That is the first screen of the walk, and
+        not always the one that the device starts with."""
         self.start = self.hands.start()
         self._judge("The start", self.start, ())
-        page = self.start.page
-        wanted = LANGUAGES[self.language]
         if self.language != "en":
-            self._to_settings()
+            self._shortcut(SETTINGS)
+            self._go(Press("ok"))
             self._row(LANGUAGE)
             self._go(Press("ok"))
-            self._row(wanted)
+            self._row(LANGUAGES[self.language])
             self._go(Press("ok"))
-            page = self._home()
-        if page.grip != self.grip:
-            self._to_settings()
-            self._row(GRIP)
+            self._home()
+        if self.hands.page.grip != self.grip:
+            self._shortcut(TURN)
             for _ in GRIPS:
                 if self._go(Press("ok")).grip == self.grip:
                     break
             else:
-                raise Failure(OTHER_SCREEN, f"OK on {GRIP} never holds it in {self.grip}")
-            self._home()
-        page = self.hands.page
+                raise Failure(OTHER_SCREEN, f"OK on {TURN} never holds it in {self.grip}")
+        page = self._home()
         self._add(Look(page, self.hands.moves, Wait(0, 0), None, self.machine.stack_left()), self.keys)
 
     def _go(self, press: Press) -> Page:
         self.keys = (*self.keys, press)
         return self.hands.press(press).page
 
-    def _to_settings(self) -> None:
+    def _shortcut(self, wanted: str) -> None:
         self._go(Press("back", True))
-        self._row(SETTINGS)
-        self._go(Press("ok"))
+        self._row(wanted)
 
     def _row(self, wanted: str) -> None:
         for _ in range(50):

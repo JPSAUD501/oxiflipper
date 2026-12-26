@@ -1,0 +1,56 @@
+{
+  "name": "field.set",
+  "description": "Turns the field of a coil on, with nothing said on it. It ends by itself after at most five minutes.",
+  "effect": "SENDS",
+  "longestMs": 300000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "is_nfc": {
+        "type": "boolean",
+        "description": "13.56 MHz, and not the one for RFID."
+      },
+      "period": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For RFID, from 63 to 4095: the field has 64 MHz divided by one more than this. 0 is for 511, 125 kHz."
+      },
+      "pulse": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For RFID, from 1 to the period. 0 is for half of it."
+      },
+      "longest_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Up to 300000. 0 is for all of it."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "hertz": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "duty": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How much of the time it is on, in tenths of a percent."
+      }
+    },
+    "required": [
+      "hertz",
+      "duty"
+    ]
+  }
+}

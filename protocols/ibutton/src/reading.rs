@@ -11,6 +11,8 @@ use crate::{Answer, Dallas, Exchange, Job, Memory, Rom, Search, Speed, Step};
 pub struct Reading<'a> {
     memory: &'a mut Memory,
     now: Now,
+    /// The one to read, when it is not whichever is there.
+    wanted: Option<Rom>,
     key: Option<Dallas>,
     /// More than one key is on the wire, so each command has to say which one it is for.
     is_crowded: bool,
@@ -55,6 +57,7 @@ impl<'a> Reading<'a> {
         Self {
             memory,
             now: Now::Searching(Search::new()),
+            wanted: None,
             key: None,
             is_crowded: false,
             is_something_there: false,
@@ -63,6 +66,12 @@ impl<'a> Reading<'a> {
             is_second: false,
             tries: 0,
         }
+    }
+
+    /// Reads this one of several keys, whose number a [`Search`] found. It has to be there before and after: when others
+    /// are on the wire and this one is not, nothing tells its silence from a memory full of ones.
+    pub const fn of(rom: Rom, memory: &'a mut Memory) -> Self {
+        Self { wanted: Some(rom), is_crowded: true, ..Self::new(memory) }
     }
 
     /// The key that is being read, as soon as its number is known.
@@ -187,6 +196,9 @@ impl Job for Reading<'_> {
             self.done = 0;
         }
         self.is_something_there = false;
+        if let Some(rom) = self.wanted {
+            return self.identified(rom);
+        }
         let mut search = Search::new();
         let step = search.begin();
         self.now = Now::Searching(search);

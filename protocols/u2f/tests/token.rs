@@ -6,7 +6,7 @@ mod support;
 
 use oxiflipper_u2f::{
     Certificate, CertificateFault, ChipFault, File, LONGEST, News, Opened, PATIENCE, Purpose, Question, Reply, Site,
-    Slot, Start, Token, Trouble,
+    Slot, Start, Token, Trouble, about,
 };
 use p256::ecdsa::signature::hazmat::PrehashVerifier;
 use p256::ecdsa::{Signature, VerifyingKey};
@@ -446,6 +446,8 @@ fn example_certificate() -> (Vec<u8>, String) {
 #[test]
 fn a_certificate_on_the_card_goes_with_each_new_key() {
     let (certificate, key_file) = example_certificate();
+    let about = about(&certificate).expect("it says who it is of");
+    assert_eq!((about.name, about.until), ("PilotGnubby-0.4.1-47901280001155957352", (2013, 8, 14)));
     let mut card =
         Files::default().with(File::Certificate, &certificate).with(File::CertificateKey, key_file.as_bytes());
     let mut chip = Software::default();

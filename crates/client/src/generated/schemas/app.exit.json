@@ -1,0 +1,24 @@
+{
+  "name": "app.exit",
+  "description": "Closes the app that is open.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "tool": "home_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "is_ended": {
+        "type": "boolean",
+        "description": "It did not answer in two seconds, so the firmware ended it."
+      }
+    },
+    "required": [
+      "is_ended"
+    ]
+  }
+}

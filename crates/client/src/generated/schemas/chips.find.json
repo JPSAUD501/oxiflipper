@@ -1,0 +1,38 @@
+{
+  "name": "chips.find",
+  "description": "Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.",
+  "effect": "LISTENS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many answered."
+      },
+      "addresses": {
+        "type": "string",
+        "maxLength": 192,
+        "description": "Their addresses in hexadecimal, of 7 bits, such as \"3C 68\". No more than the first 64 are here."
+      },
+      "lines_are_low": {
+        "type": "boolean",
+        "description": "Data or clock never goes up, so nobody can answer. Check the power and the ground."
+      }
+    },
+    "required": [
+      "count",
+      "addresses",
+      "lines_are_low"
+    ]
+  }
+}

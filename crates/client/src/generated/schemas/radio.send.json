@@ -1,0 +1,104 @@
+{
+  "name": "radio.send",
+  "description": "Sends a test with a radio. It ends by itself after at most a minute.",
+  "effect": "SENDS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "radio": {
+        "type": "string",
+        "enum": [
+          "SUBGHZ",
+          "SUBGHZ_OUTSIDE",
+          "BLUETOOTH"
+        ],
+        "description": "SUBGHZ_OUTSIDE: A Sub-GHz radio on the pins."
+      },
+      "kilohertz": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "antenna": {
+        "type": "string",
+        "enum": [
+          "AUTOMATIC",
+          "ISOLATED",
+          "MHZ_315",
+          "MHZ_433",
+          "MHZ_868"
+        ],
+        "description": "AUTOMATIC: The one that fits the frequency."
+      },
+      "channel": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "says": {
+        "type": "string",
+        "enum": [
+          "CARRIER",
+          "HOPPING",
+          "PACKETS",
+          "CODE"
+        ],
+        "description": "HOPPING: For Bluetooth: a carrier on another channel every two seconds. CODE: For Sub-GHz: the key of Princeton in `code`, again and again."
+      },
+      "code": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "power": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For Bluetooth: 0, 2, 4 or 6 decibels."
+      },
+      "pattern": {
+        "type": "string",
+        "enum": [
+          "PRBS9",
+          "HALVES",
+          "ALTERNATING",
+          "PRBS15",
+          "ONES",
+          "ZEROS"
+        ]
+      },
+      "is_fast": {
+        "type": "boolean"
+      },
+      "longest_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Up to 60000. 0 is for all of it."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "kilohertz": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "packets": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "kilohertz",
+      "packets"
+    ]
+  }
+}

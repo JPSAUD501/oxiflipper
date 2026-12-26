@@ -125,6 +125,6 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 | QR Code | 45,891 | 71,680 | 15,512 | 10,665 |
 | Barcode | 62,598 | 81,920 | 36,576 | 16,667 |
 
-**An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 136 KB, so one app fits at a time, with room for a module beside most of them.
+**An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 112 KB, so one app fits at a time, with room for a module beside most of them.
 
 **A hard screen keeps everything else waiting for up to 17 ms.** The firmware draws it in one go, in a task, and a text is laid out once for each picture. What each kind of screen takes, with ordinary texts and with the hardest that we found, is in [Interface](../design/interface.md#how-long-a-picture-takes). The trial has two of the hardest beside a task that wants its turn every 10 ms, and fails when that waits longer than 30 ms, with these 10 in it. This counts instructions too, and a real core waits for its flash as well.

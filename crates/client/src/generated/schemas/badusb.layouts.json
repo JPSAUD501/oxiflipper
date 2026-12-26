@@ -1,0 +1,32 @@
+{
+  "name": "badusb.layouts",
+  "description": "Lists the keyboards that a script can be typed for. In the firmware are en-US, en-UK, pt-BR, pt-PT, es-ES, es-LA, fr-FR, fr-FR-mac, fr-BE, fr-CA, fr-CH, de-CH, de-DE, de-DE-mac, it-IT, it-IT-mac, nl-NL, da-DA, nb-NO, sv-SE, fi-FI, cz_CS, sk-SK, si-SI, hr-HR, ba-BA, hu-HU, tr-TR, dvorak and colemak.",
+  "effect": "READS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "on_card": {
+        "type": "string",
+        "maxLength": 256,
+        "description": "The others, which are on the SD card, one to a line."
+      },
+      "damaged": {
+        "type": "string",
+        "maxLength": 96,
+        "description": "Files there that are no keyboard."
+      }
+    },
+    "required": [
+      "on_card",
+      "damaged"
+    ]
+  }
+}
