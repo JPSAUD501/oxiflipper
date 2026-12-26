@@ -112,7 +112,6 @@ impl Condition {
             is_charging: self.charging,
             is_limited: self.is_limited,
             gauge: line.battery,
-            ..Battery::default()
         };
         let ground = match (line.dark_band, line.frame) {
             (true, _) => Ground::Dark,
