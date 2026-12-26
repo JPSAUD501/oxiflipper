@@ -135,7 +135,8 @@ pub struct Question {
 /// What the device has to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order<'a> {
-    /// Do it and answer. What it carries is only here until the link is touched again, so take what you need.
+    /// Do it and answer. What it carries is only here until the link is touched again, so take what you need, or
+    /// [`Link::keep`] it.
     ///
     /// A file comes in parts. The same ticket comes back with each, and [`Link::go_on`] asks for the next one.
     /// Keys are pressed and let go in the order in which they come here, together with [`Order::Release`].
@@ -190,6 +191,8 @@ pub struct Link<'a, const SESSIONS: usize> {
     inboxes: [&'a mut Inbox; SESSIONS],
     /// The one whose message is in the hands of who asked for the last order.
     given: Option<usize>,
+    /// Those whose message stays where it is until it is done, and whether more parts of it come.
+    kept: [Option<(Ticket, bool)>; SESSIONS],
     state: State<'a, SESSIONS>,
 }
 
@@ -313,6 +316,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         Self {
             inboxes: fill(&mut room.inboxes, Inbox::new),
             given: None,
+            kept: [None; SESSIONS],
             state: State {
                 sessions: fill(&mut room.sessions, Session::new),
                 areas,
@@ -353,6 +357,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         let index = self.state.sessions.iter().position(|session| session.is_free())?;
         self.state.serial += 1;
         let opened = self.state.serial;
+        self.kept[index] = None;
         self.inboxes[index].clear();
         *self.state.sessions[index] = Session::open(opened, way, manners);
         Some(SessionId { index, opened })
@@ -415,9 +420,48 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         })
     }
 
+    /// Leaves the request of this [`Order::Do`] where it is, for whoever takes a while with it: a file that goes to the
+    /// card comes from there, and nobody holds the link meanwhile. [`Link::kept`] reads it, until [`Link::let_go`] or until
+    /// nobody waits for it any more. Nothing else of that program is heard before. It is for an old message.
+    pub fn keep(&mut self, ticket: Ticket, has_more: bool) {
+        if let Some(index) = self.given.take_if(|index| *index == ticket.session.index) {
+            self.kept[index] = Some((ticket, has_more));
+        }
+    }
+
+    /// What [`Link::keep`] kept of the program in this place, and whether another part of it comes.
+    pub fn kept(&self, place: usize) -> Option<(Ticket, HeardMainContent<'_>, bool)> {
+        let (ticket, has_more) = (*self.kept.get(place)?)?;
+        let Frame::Whole(message) = self.inboxes[place].frame() else { return None };
+        let mut main = HeardMain::default();
+        read(message, &mut main).ok()?;
+        self.waits_for(ticket).then_some((ticket, main.content, has_more))
+    }
+
+    /// What was kept of this request was used, and the next one of that program can come once this one is answered.
+    pub fn let_go(&mut self, ticket: Ticket) {
+        let place = ticket.session.index;
+        if self.kept[place].take_if(|(kept, _)| *kept == ticket).is_some() {
+            self.inboxes[place].clear();
+        }
+    }
+
+    /// Whether anybody still waits for the answer, or for the next part of the file.
+    pub fn waits_for(&self, ticket: Ticket) -> bool {
+        let session = &self.state.sessions[ticket.session.index];
+        session.is(ticket.session) && session.tickets().contains(&Some(ticket))
+    }
+
     fn release(&mut self) {
         if let Some(index) = self.given.take() {
             self.inboxes[index].clear();
+        }
+        for place in 0..SESSIONS {
+            if let Some((ticket, _)) = self.kept[place]
+                && !self.waits_for(ticket)
+            {
+                self.let_go(ticket);
+            }
         }
     }
 
@@ -429,7 +473,8 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
             let mut went_on = false;
             for offset in 0..SESSIONS {
                 let index = (self.state.turn + offset) % SESSIONS;
-                let heard = self.state.hear(index, self.inboxes[index].frame()).unwrap_or(Heard::Waits);
+                let frame = if self.kept[index].is_some() { Frame::Coming } else { self.inboxes[index].frame() };
+                let heard = self.state.hear(index, frame).unwrap_or(Heard::Waits);
                 match heard {
                     Heard::Waits => continue,
                     Heard::Done => self.inboxes[index].clear(),

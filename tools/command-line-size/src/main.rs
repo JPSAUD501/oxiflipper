@@ -37,9 +37,7 @@ use oxiflipper_device::{
 use oxiflipper_device::{DeviceCommands, FileCommands};
 use oxiflipper_link::{Area, Areas, Link, MOST_PAIRINGS, Manners, Order, Room};
 #[cfg(feature = "messages")]
-use oxiflipper_link::{Asked, Ticket};
-#[cfg(feature = "messages")]
-use oxiflipper_protocol::pb::HeardMainContent;
+use oxiflipper_link::Asked;
 use oxiflipper_protocol::{
     gui::{InputKey, InputType},
     oxi::ActorWay,
@@ -266,7 +264,7 @@ async fn work(files: Files<'_>) {
         .with(Area::Keys)
         .with(Area::Lock);
     let mut room = Room::<2>::new();
-    let mut link = Link::new(&mut room, areas, [None; MOST_PAIRINGS], some(1));
+    let shared = RefCell::new(Link::new(&mut room, areas, [None; MOST_PAIRINGS], some(1)));
     #[cfg(feature = "messages")]
     let mut messages = Messages::<2>::new();
     #[cfg(feature = "shell")]
@@ -291,6 +289,7 @@ async fn work(files: Files<'_>) {
             shell.session_ended();
             shell.close(&mut commands, some(1)).await;
         }
+        let mut link = shared.borrow_mut();
         let Some(id) = link.open(some(ActorWay::Usb), some(Manners { asks: false, works_locked: false })) else {
             return;
         };
@@ -299,17 +298,17 @@ async fn work(files: Files<'_>) {
             match order {
                 #[cfg(feature = "messages")]
                 Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
-                    some(messages.hear(ticket, &asked, has_more, &mut Chip, &mut { files }).await);
+                    some(Messages::<2>::takes(&asked));
+                    link.keep(ticket, has_more);
                 }
-                #[cfg(feature = "messages")]
-                Order::Abandon(ticket) => messages.abandon(ticket),
                 Order::Close(id) => link.close(id),
                 other => _ = black_box(other),
             }
         }
+        drop(link);
         #[cfg(feature = "messages")]
-        some(messages.work(&mut link, &mut Chip, &mut { files }).await);
-        link.take(id, black_box(&mut packet));
+        some(messages.work(&shared, &mut Chip, &mut { files }).await);
+        shared.borrow_mut().take(id, black_box(&mut packet));
     }
 }
 
@@ -333,13 +332,7 @@ static SHELL_WAIT_BYTES: usize =
     });
 #[cfg(feature = "messages")]
 #[unsafe(no_mangle)]
-static HEAR_WAIT_BYTES: usize =
-    size_of_result(&|(ticket, asked, to): (Ticket, &'static HeardMainContent<'static>, &'static mut Session)| {
-        to.messages.hear(ticket, asked, false, &mut to.device, &mut to.files)
-    });
-#[cfg(feature = "messages")]
-#[unsafe(no_mangle)]
-static WORK_WAIT_BYTES: usize = size_of_result(&|(link, to): (&'static mut Link<2>, &'static mut Session)| {
+static WORK_WAIT_BYTES: usize = size_of_result(&|(link, to): (&'static RefCell<Link<'static, 2>>, &'static mut Session)| {
     to.messages.work(link, &mut to.device, &mut to.files)
 });
 /// What the messages are called with.
@@ -366,7 +359,7 @@ extern "C" fn _start() -> ! {
     #[cfg(feature = "shell")]
     black_box((&SHELL_BYTES, &SHELL_WAIT_BYTES));
     #[cfg(feature = "messages")]
-    black_box((&MESSAGES_BYTES, &HEAR_WAIT_BYTES, &WORK_WAIT_BYTES));
+    black_box((&MESSAGES_BYTES, &WORK_WAIT_BYTES));
     let storage = RefCell::new(Storage::new(Chip));
     let mut work = pin!(work(Files(&storage)));
     while work.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {}
