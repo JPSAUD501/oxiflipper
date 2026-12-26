@@ -1,0 +1,20 @@
+[package]
+name = "oxiflipper-chat"
+description = "Texts between devices on one frequency under 1 GHz, as Momentum has them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-ports.workspace = true
+
+[dev-dependencies]
+oxiflipper-console.workspace = true
+oxiflipper-device = { path = "../device" }
+oxiflipper-pretend.workspace = true
+
+[lints]
+workspace = true

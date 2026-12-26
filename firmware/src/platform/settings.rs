@@ -13,34 +13,32 @@ use oxiflipper_ports::{Files, Store};
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::Error;
 
+use super::region::Country;
 use crate::{card::Keeper, log, ports::files::OwnDesk};
 
-/// Gets the file that says in which country the device is, or that there is none, each time that a card is read.
-pub type OnRegion = &'static dyn Fn(Option<&[u8]>);
-
-/// Reads each card from here on. Whoever has the shell gave it what the store has before that, with
-/// [`Choices::bring_back`], and then calls [`Choices::turn`] each time that the shell did something, and when
-/// [`Choices::waits`] says so.
+/// Reads each card from here on, and tells the country what file it has. Whoever has the shell gave it what the store has
+/// before that, with [`Choices::bring_back`], and then calls [`Choices::turn`] each time that the shell did something, and
+/// when [`Choices::waits`] says so.
 pub fn start(
     tasks: Spawner,
     keeper: &'static Keeper,
     desk: OwnDesk,
     store: &'static dyn Store,
-    on_region: OnRegion,
+    country: &'static Country,
 ) -> &'static Choices {
     let choices: &Choices = defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)));
-    tasks.spawn(defmt::unwrap!(run(choices, keeper, desk, on_region)));
+    tasks.spawn(defmt::unwrap!(run(choices, keeper, desk, country)));
     choices
 }
 
 #[embassy_executor::task]
-async fn run(choices: &'static Choices, keeper: &'static Keeper, mut desk: OwnDesk, on_region: OnRegion) {
+async fn run(choices: &'static Choices, keeper: &'static Keeper, mut desk: OwnDesk, country: &'static Country) {
     let mut listener = defmt::unwrap!(keeper.listen());
     let mut news = listener.next().await;
     loop {
         news = if matches!(news, Seen::Ready { .. }) {
             // A card that goes ends what was read of it, and the next one is read from the start.
-            match select(listener.next(), read(choices, &mut desk, on_region)).await {
+            match select(listener.next(), read(choices, &mut desk, country)).await {
                 Either::First(news) => news,
                 Either::Second(never) => never,
             }
@@ -51,10 +49,10 @@ async fn run(choices: &'static Choices, keeper: &'static Keeper, mut desk: OwnDe
 }
 
 /// For as long as this card is there.
-async fn read(choices: &Choices, desk: &mut OwnDesk, on_region: OnRegion) -> ! {
+async fn read(choices: &Choices, desk: &mut OwnDesk, country: &Country) -> ! {
     let mut why = Why::Card;
     loop {
-        match choices.read(&mut Files::new(desk.card()), why, &|said| say(said, on_region)).await {
+        match choices.read(&mut Files::new(desk.card()), why, &|said| say(said, country)).await {
             // Somebody saves something long, and nobody asks a second time for this.
             Err(Error::InUse) => {
                 Timer::after_secs(1).await;
@@ -67,9 +65,9 @@ async fn read(choices: &Choices, desk: &mut OwnDesk, on_region: OnRegion) -> ! {
     }
 }
 
-fn say(said: Said<'_>, on_region: OnRegion) {
+fn say(said: Said<'_>, country: &Country) {
     match said {
-        Said::Region(file) => on_region(file),
+        Said::Region(file) => country.take(file),
         Said::Line { path, name, fault } => {
             log::say!(Level::Warning, "settings", "{path}: {name} cannot be used: {fault:?}");
         }

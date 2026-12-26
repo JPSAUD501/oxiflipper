@@ -67,6 +67,7 @@ oxiflipper-whole.workspace = true
 [dev-dependencies]
 heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
+oxiflipper-chat.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }

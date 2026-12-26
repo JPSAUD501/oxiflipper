@@ -130,7 +130,7 @@ struct Room {
     choices: Choices,
     now: Cell<u32>,
     said: RefCell<Vec<String>>,
-    region: RefCell<Option<Vec<u8>>>,
+    region: RefCell<Option<Result<Option<Vec<u8>>, Error>>>,
 }
 
 impl Room {
@@ -201,8 +201,8 @@ impl Room {
     }
 
     fn hear(&self, said: Said<'_>) {
-        if let Said::Region(bytes) = said {
-            self.region.replace(bytes.map(<[u8]>::to_vec));
+        if let Said::Region(file) = said {
+            self.region.replace(Some(file.map(|file| file.map(<[u8]>::to_vec))));
         } else {
             self.said.borrow_mut().push(format!("{said:?}"));
         }
@@ -599,14 +599,12 @@ fn a_store_that_fails_says_so_once() {
 fn the_region_is_the_one_of_the_card_that_is_in() {
     let room = Room::new();
     room.read(Why::Card);
-    assert_eq!(*room.region.borrow(), None);
+    assert_eq!(*room.region.borrow(), Some(Ok(None)));
     room.put(".int/.region_data", b"\x0a\x02BR");
     room.read(Why::Card);
-    assert_eq!(room.region.borrow().as_deref(), Some(&b"\x0a\x02BR"[..]));
-    // Part of a file could be a country with fewer bands.
+    assert_eq!(*room.region.borrow(), Some(Ok(Some(b"\x0a\x02BR".to_vec()))));
+    // Part of a file could be a country with fewer bands, and none could be another country.
     room.put(".int/.region_data", &[1; 500]);
     room.read(Why::Card);
-    assert_eq!(*room.region.borrow(), None);
-    let failed = Said::Failed { path: ".int/.region_data", error: Error::TooLarge };
-    assert_eq!(room.said.borrow().as_slice(), [format!("{failed:?}")]);
+    assert_eq!(*room.region.borrow(), Some(Err(Error::TooLarge)));
 }

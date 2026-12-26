@@ -98,6 +98,21 @@ impl<'a> Arguments<'a> {
         u32::try_from(duration).ok()
     }
 
+    /// The next word, which is as many bytes as `into` has, each in two digits: `DEADBEEF`. When it is not, it is left.
+    pub fn bytes(&mut self, into: &mut [u8]) -> Option<()> {
+        let mut after = *self;
+        let digits = after.word()?.as_bytes();
+        if digits.len() != into.len() * 2 {
+            return None;
+        }
+        for (byte, pair) in into.iter_mut().zip(digits.as_chunks().0) {
+            let [high, low] = pair.map(|digit| char::from(digit).to_digit(16));
+            *byte = (high? << 4 | low?) as u8;
+        }
+        *self = after;
+        Some(())
+    }
+
     /// The one that the next word names.
     pub fn one_of<T: Copy>(&mut self, choices: &[(&str, T)]) -> Option<T> {
         let mut after = *self;
@@ -167,6 +182,18 @@ mod tests {
         let numbers = [read("255"), read("0xfF"), read("0b11"), read("017"), read("0"), read("+7x")];
         assert_eq!(numbers, [Some(255), Some(255), Some(3), Some(15), Some(0), Some(7)]);
         assert_eq!([read("-1"), read(""), read("x"), read("4294967296"), read("0x")], [None; 5]);
+    }
+
+    #[test]
+    fn bytes_have_two_digits_each() {
+        let read = |text| {
+            let (mut arguments, mut bytes) = (Arguments::new(text), [0; 2]);
+            (arguments.bytes(&mut bytes).map(|()| bytes), arguments.rest())
+        };
+        assert_eq!(read("bEEf more"), (Some([0xbe, 0xef]), "more"));
+        for wrong in ["", "BEE", "BEEF0", "BE EF", "BEEG"] {
+            assert_eq!(read(wrong), (None, wrong));
+        }
     }
 
     #[test]

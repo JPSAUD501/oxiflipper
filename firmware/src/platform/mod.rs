@@ -17,6 +17,8 @@ pub mod condition;
 pub mod ending;
 #[expect(dead_code, reason = "the area with their screens is not here yet")]
 pub mod notices;
+#[expect(dead_code, reason = "no job has a radio yet")]
+pub mod region;
 #[expect(dead_code, reason = "nobody gives them their work yet")]
 pub mod roles;
 #[expect(dead_code, reason = "the shell does not keep its settings yet")]

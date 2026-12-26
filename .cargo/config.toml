@@ -17,6 +17,7 @@ device-lint = [
     "--package=oxiflipper-catalog",
     "--package=oxiflipper-cc1101",
     "--package=oxiflipper-ccid",
+    "--package=oxiflipper-chat",
     "--package=oxiflipper-chips",
     "--package=oxiflipper-choices",
     "--package=oxiflipper-climate",

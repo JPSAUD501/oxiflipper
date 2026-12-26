@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The bus of the battery's two chips. Nothing is on it here, and what they say is in device.c.
+// The bus of the battery's two chips, which speak in device.c, and the one of the pins, which is in areas.c.
 #pragma once
 
 #include <stdbool.h>
@@ -19,9 +19,4 @@ static inline void furi_hal_i2c_release(const FuriHalI2cBusHandle* handle) {
     (void)handle;
 }
 
-static inline bool furi_hal_i2c_is_device_ready(const FuriHalI2cBusHandle* handle, uint8_t address, uint32_t timeout) {
-    (void)handle;
-    (void)address;
-    (void)timeout;
-    return false;
-}
+bool furi_hal_i2c_is_device_ready(const FuriHalI2cBusHandle* handle, uint8_t address, uint32_t timeout);

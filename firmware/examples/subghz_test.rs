@@ -19,10 +19,14 @@ use core::{
 use cortex_m::asm;
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
-use embassy_futures::select::{Either, select};
+use embassy_futures::{
+    join::join,
+    select::{Either, select},
+};
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::Key;
+use oxiflipper_chat::{self as chat, Around, Chat};
+use oxiflipper_design::{Key, Signal};
 use oxiflipper_parts::{identity, keys::Contacts};
 use oxiflipper_ports::{
     Antenna, Barred, Exchange, Heard, LONGEST_PACKET, Limits, Listening, Permit, Radio, Sender, Stop, Tuning, Unheard,
@@ -65,8 +69,13 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/platform"]
+mod platform {
+    pub mod region;
+}
 #[path = "../src/ports"]
 mod ports {
+    pub mod clock;
     pub mod radio;
 }
 #[path = "../src/power.rs"]
@@ -108,10 +117,11 @@ mod watch;
 
 use board::Board;
 use keys::Keys;
-use ports::radio::{Law, SubGhz, half::Half, wire::DataWire};
+use platform::region;
+use ports::radio::{SubGhz, half::Half, wire::DataWire};
 use radios::{
     spi::Wires,
-    subghz::{Data, airtime, inside, region},
+    subghz::{Data, inside},
 };
 use report::Findings;
 use shared::Shared;
@@ -126,11 +136,10 @@ const FILE: [u8; 22] = [
 ];
 /// More than that is, in microseconds.
 const TOO_LONG: u32 = 40_000_000;
-/// GFSK at 9.99 kBaud, as an app writes it.
-const PACKETS: [u8; 42] = [
-    0x02, 0x06, 0x03, 0x47, 0x04, 0x46, 0x05, 0x4C, 0x08, 0x05, 0x0B, 0x06, 0x10, 0xC8, 0x11, 0x93, 0x12, 0x12, 0x15,
-    0x34, 0x18, 0x18, 0x19, 0x16, 0x1B, 0x43, 0x1C, 0x40, 0x1D, 0x91, 0x20, 0xFB, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0,
-];
+/// What the chat says, in three packets, and what run.py answers in two.
+const SAID: &[u8] = b"\x1b[0;33mOxi\x1b[0m: a text that is longer than two of the packets that go out for it, so that \
+                      the other side has to put it together again\r\n";
+const ANSWER: &[u8] = b"\x1b[0;33mMomentum\x1b[0m: and one that came in two of them, with nothing before or after\r\n";
 /// In tenths of a dBm. What run.py puts on the air is louder.
 const LOUD: i16 = -600;
 
@@ -209,9 +218,8 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
     let rings = &mut Rings::new(defmt::unwrap!(memory));
     let samples: Option<&'static mut _> = cortex_m::singleton!(: [AtomicU16; 512] = [const { AtomicU16::new(0) }; 512]);
     let samples: &[AtomicU16; 512] = defmt::unwrap!(samples);
-    let airtime = airtime();
-    let region = region(factory, Some(&FILE));
-    let law = Law { region: region.as_ref(), airtime: &airtime };
+    let law = &region::law(factory);
+    found.is("the file of the phone is one", law.follow(Some(&FILE)).is_ok());
 
     {
         let bench = &mut *shared.bench.take().await;
@@ -280,7 +288,7 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
     {
         let mut bench = shared.bench.take().await;
         radio!(radio = bench, rings, law, None);
-        let mut exchange = defmt::unwrap!(Exchange::new(&mut radio, at(REMOTE, &PACKETS)).ok());
+        let mut exchange = defmt::unwrap!(Exchange::new(&mut radio, at(REMOTE, &chat::REGISTERS)).ok());
         let mut buffer = [0; LONGEST_PACKET];
         let heard = select(exchange.hear(&mut buffer), Timer::after_secs(5)).await;
         let Either::First(Ok(packet)) = heard else { return found.is("a packet comes", false) };
@@ -371,7 +379,7 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         let mut bench = shared.bench.take().await;
         radio!(radio = bench, rings, law, None);
         let stop = Stop::new();
-        let mut exchange = defmt::unwrap!(Exchange::new(&mut radio, at(REMOTE, &PACKETS)).ok());
+        let mut exchange = defmt::unwrap!(Exchange::new(&mut radio, at(REMOTE, &chat::REGISTERS)).ok());
         let sent = exchange.send(b"and back to it", Limits::Region, permit, &stop).await;
         found.is("a packet goes out", sent == Ok(()));
         let long = exchange.send(&[0; LONGEST_PACKET + 1], Limits::Region, permit, &stop).await;
@@ -383,6 +391,31 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         found.is("and it listens again for packets", matches!(nothing, Either::Second(())));
     }
     found.is("OK once it looked: the packets are out", true);
+    person.press(Key::Ok).await;
+    {
+        let mut bench = shared.bench.take().await;
+        radio!(radio = bench, rings, law, None);
+        let (chat, messages, stop) = (Chat::new(), Messages(Cell::new(0)), Stop::new());
+        let around = Around { clock: &ports::clock::Ticking, person: &messages, permit, stop: &stop };
+        let talk = async {
+            found.is("the chat starts", chat.starts().await);
+            found.is("it takes a text", chat.say(SAID));
+            found.is("it waits for an answer", true);
+            let (mut heard, mut length) = ([0; 200], 0);
+            while !heard[..length].ends_with(b"\n") {
+                Timer::after_millis(5).await;
+                length += chat.hear(&mut heard[length..]);
+            }
+            found.is("the answer is whole", &heard[..length] == ANSWER);
+            found.is("a new message is felt", messages.0.get() > 0);
+            chat.say(SAID);
+            chat.leave().await;
+            found.is("nothing went wrong", chat.trouble().is_none());
+        };
+        let (ran, ()) = join(chat.run(&mut radio, REMOTE, Antenna::Automatic, around), talk).await;
+        found.is("the chat is over", ran == Ok(()));
+    }
+    found.is("OK once it looked: all that was said is out", true);
     person.press(Key::Ok).await;
     {
         let mut bench = shared.bench.take().await;
@@ -400,7 +433,7 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         let _ = Radio::tune(&mut radio, &at(REMOTE, am650()));
         let sent = Sender::new(radio.emitter(), permit, &Stop::new()).play(carrier(REMOTE), &mut Ten::new()).await;
         found.is("and the next job is refused", sent == Err(Unsent::Late));
-        let mut exchange = defmt::unwrap!(Exchange::new(&mut radio, at(REMOTE, &PACKETS)).ok());
+        let mut exchange = defmt::unwrap!(Exchange::new(&mut radio, at(REMOTE, &chat::REGISTERS)).ok());
         let sent = exchange.send(b"Hi", Limits::Region, permit, &Stop::new()).await;
         found.is("a packet too", matches!(sent, Err(Unheard::Barred(Barred::TimeUp { .. }))));
     }
@@ -411,6 +444,17 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
 struct Pressed;
 
 impl Permit for Pressed {}
+
+/// How often something was said to the person.
+struct Messages(Cell<u32>);
+
+impl oxiflipper_ports::Person for Messages {
+    fn signal(&self, _: Signal) {
+        self.0.set(self.0.get() + 1);
+    }
+
+    fn quiet(&self) {}
+}
 
 /// Ten pulses, which are a code here.
 #[derive(Clone)]

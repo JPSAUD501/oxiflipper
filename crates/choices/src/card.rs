@@ -31,8 +31,9 @@ pub enum Why {
 /// What there is to say on the way.
 #[derive(Clone, Copy, Debug)]
 pub enum Said<'a> {
-    /// The file that says in which country the device is, as it is. Without one, what the factory wrote counts.
-    Region(Option<&'a [u8]>),
+    /// The file that says in which country the device is, as it is, or that there is none. An error is of a file that is
+    /// there.
+    Region(Result<Option<&'a [u8]>, Error>),
     /// A line could not be used, or not all of it.
     Line { path: &'static str, name: &'a str, fault: Fault },
     /// It is not what it should be. When it has no name of its own any more, it is where it was, for the firmware that can
@@ -309,13 +310,13 @@ async fn region(files: &mut Files<'_>, says: Says<'_>) -> Result<(), Error> {
         }
         length += piece.len();
     };
-    let is_there = usable(REGION, each_piece(files, REGION, &mut take).await, says)?;
-    // Less than all of it could be another country.
-    let whole = bytes.get(..length).filter(|_| is_there == Some(true));
-    if is_there == Some(true) && whole.is_none() {
-        says(Said::Failed { path: REGION, error: Error::TooLarge });
-    }
-    says(Said::Region(whole));
+    let file = match each_piece(files, REGION, &mut take).await {
+        Err(error) if is_of_card(error) => return Err(error),
+        // Less than all of it could be another country.
+        Ok(true) => bytes.get(..length).map(Some).ok_or(Error::TooLarge),
+        other => other.map(|_| None),
+    };
+    says(Said::Region(file));
     Ok(())
 }
 

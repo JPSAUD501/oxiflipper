@@ -25,7 +25,7 @@ use embassy_stm32::{
     },
 };
 use embassy_time::Timer;
-use oxiflipper_cc1101::{Identity, Trouble};
+use oxiflipper_cc1101::{Identity, Law, Trouble};
 use oxiflipper_design::Key;
 use oxiflipper_header::Why;
 use oxiflipper_parts::{identity, keys::Contacts};
@@ -72,6 +72,10 @@ mod log;
 mod ports {
     pub mod radio;
 }
+#[path = "../src/platform"]
+mod platform {
+    pub mod region;
+}
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -112,11 +116,12 @@ mod watch;
 use board::Board;
 use header::owner::Ask;
 use keys::Keys;
-use ports::radio::{Law, SubGhz, half::Half, wire::DataWire};
+use platform::region;
+use ports::radio::{SubGhz, half::Half, wire::DataWire};
 use radios::{
     outside::{Problem, Select, Socket, open},
     spi::Wires,
-    subghz::{airtime, inside, region},
+    subghz::inside,
 };
 use report::Findings;
 use shared::Shared;
@@ -164,7 +169,7 @@ struct Jobs<'a> {
     shared: &'static Shared,
     select: Select,
     rings: Rings<'static>,
-    law: Law<'a>,
+    law: &'a Law,
 }
 
 impl Jobs<'_> {
@@ -195,9 +200,9 @@ impl Jobs<'_> {
         let (wire, other_wire) =
             DataWire::both(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), outside, &lane, None);
         let mut inside =
-            Half::new("inside", inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, *law);
-        let mut outside = Half::new("outside", module, other_wire, *law);
-        job(&mut SubGhz::new(&mut inside, Some(&mut outside), *law), found).await
+            Half::new("inside", inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, law);
+        let mut outside = Half::new("outside", module, other_wire, law);
+        job(&mut SubGhz::new(&mut inside, Some(&mut outside), law), found).await
     }
 
     /// What there is to say about the module, and nothing else.
@@ -213,15 +218,14 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         : [[AtomicU32; 512]; 2] = [const { [const { AtomicU32::new(0) }; 512] }; 2]
     );
     let mut keys = Keys::new(wires);
-    let airtime = airtime();
-    let region = region(factory, Some(&FILE));
+    let law = &region::law(factory);
+    found.is("the file of the phone is one", law.follow(Some(&FILE)).is_ok());
 
     found.is("it waits with nothing on the pins", true);
     let way = match press(&mut keys, &[Key::Right, Key::Left]).await {
         Key::Left => Select::Pin7,
         _ => Select::Pin4 { has_amplifier: true },
     };
-    let law = Law { region: region.as_ref(), airtime: &airtime };
     let jobs = &mut Jobs { shared, select: way, rings: Rings::new(defmt::unwrap!(memory)), law };
     jobs.run(async |radio, problem| {
         found.is("nobody is there", problem == Err(Problem::Chip(Trouble::Absent)) && !radio.has_module());
