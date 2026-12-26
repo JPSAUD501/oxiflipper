@@ -169,11 +169,20 @@ impl Favorites {
     /// [`Favorites::add`] puts it back there.
     pub fn remove(&mut self, target: &Target) -> Result<Option<usize>, ProblemCode> {
         let Some(at) = self.row(target) else { return Ok(None) };
+        self.remove_row(at)?;
+        Ok(Some(at))
+    }
+
+    /// The same for whoever only knows the row.
+    pub fn remove_row(&mut self, at: usize) -> Result<(), ProblemCode> {
+        if at >= self.count {
+            return Err(ProblemCode::NotFound);
+        }
         self.can_change()?;
         self.ids[at..self.count].rotate_left(1);
         self.count -= 1;
         self.wait_for(Edit::Remove { at });
-        Ok(Some(at))
+        Ok(())
     }
 
     /// Carries a row to another place.

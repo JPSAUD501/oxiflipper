@@ -258,18 +258,21 @@ pub fn name_of(path: &str) -> &str {
     Kind::of(name).map_or(name, |kind| &name[..name.len() - kind.end.len()])
 }
 
-/// How a target is written in a row.
-pub fn label(target: &Target, language: Language) -> Label<'_> {
+/// What a target is called.
+pub fn words(target: &Target, language: Language) -> &str {
     match target {
-        Target::Thing(path) | Target::File(path) => Name(name_of(path.as_str())).into(),
-        Target::Folder(path) => Name(path.as_str().rsplit('/').next().unwrap_or_default()).into(),
-        Target::Mod(name) => Name(name.as_str()).into(),
-        // Ours, and yet as a name: the longest have no room beside an icon, and give way in the middle.
-        Target::Place(name) => Name(find(name.as_str()).map_or(name.as_str(), |place| place.words.of(language))).into(),
-        Target::Action(name) => {
-            Name(Action::find(name.as_str()).map_or(name.as_str(), |action| action.words().of(language))).into()
-        }
+        Target::Thing(path) | Target::File(path) => name_of(path.as_str()),
+        Target::Folder(path) => path.as_str().rsplit('/').next().unwrap_or_default(),
+        Target::Mod(name) => name.as_str(),
+        Target::Place(name) => find(name.as_str()).map_or(name.as_str(), |place| place.words.of(language)),
+        Target::Action(name) => Action::find(name.as_str()).map_or(name.as_str(), |action| action.words().of(language)),
     }
+}
+
+/// How it is written in a row. Ours is there as a name too: the longest have no room beside an icon, and give way in the
+/// middle.
+pub fn label(target: &Target, language: Language) -> Label<'_> {
+    Name(words(target, language)).into()
 }
 
 pub fn icon(target: &Target) -> Icon {
