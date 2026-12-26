@@ -70,7 +70,9 @@ pub struct Words {
     pub damaged: Told,
     pub too_large: Told,
     pub no_room: Told,
-    pub no_typing: Told,
+    pub typed: Told,
+    pub left_out: Told,
+    pub lost: Told,
     pub not_kept: &'static str,
     pub leave: &'static str,
 
@@ -154,7 +156,9 @@ pub const WORDS: Both<Words> = Both {
         damaged: ("This file does not open", "What is in it is not right"),
         too_large: ("Too large", "It does not fit in the memory"),
         no_room: ("No room", "There is no memory for one more frame"),
-        no_typing: ("Not yet", "This version does not type on computers. Save it, and copy the file"),
+        typed: ("Typed", "All of it went to the computer"),
+        left_out: ("Some letters are missing", "The keyboard of the computer does not have them"),
+        lost: ("It was cut off", "The computer went away, or there was none"),
         not_kept: "The changes will be lost",
         leave: "Leave",
 
@@ -179,8 +183,7 @@ pub const WORDS: Both<Words> = Both {
             ),
             (
                 "Computer",
-                "This version does not type yet. This is how it will be.\n\
-                 Type sends the picture through the cable, as a keyboard would.\n\
+                "Type sends the picture through the cable, as a keyboard would.\n\
                  C and XBM go into any editor.\n\
                  PNG and BMX need receive.py on the computer. It comes with Oxiflipper.\n\
                  The computer needs a keyboard set to English (US).",
@@ -247,7 +250,9 @@ pub const WORDS: Both<Words> = Both {
         damaged: ("Este arquivo não abre", "O conteúdo dele está errado"),
         too_large: ("Grande demais", "Não cabe na memória"),
         no_room: ("Sem espaço", "Não há memória para mais um quadro"),
-        no_typing: ("Ainda não", "Esta versão não digita em computadores. Salve e copie o arquivo"),
+        typed: ("Digitado", "Tudo foi para o computador"),
+        left_out: ("Faltam letras", "O teclado do computador não tem algumas delas"),
+        lost: ("Ficou pela metade", "O computador sumiu, ou não havia nenhum"),
         not_kept: "As mudanças vão se perder",
         leave: "Sair",
 
@@ -272,8 +277,7 @@ pub const WORDS: Both<Words> = Both {
             ),
             (
                 "Computador",
-                "Esta versão ainda não digita. Vai ser assim.\n\
-                 Digitar manda o desenho pelo cabo, como um teclado faria.\n\
+                "Digitar manda o desenho pelo cabo, como um teclado faria.\n\
                  C e XBM vão para qualquer editor.\n\
                  PNG e BMX precisam do receive.py no computador. Ele vem com o Oxiflipper.\n\
                  O computador precisa do teclado em inglês (EUA).",

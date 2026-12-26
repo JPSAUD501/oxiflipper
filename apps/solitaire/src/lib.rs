@@ -9,13 +9,16 @@
 mod board;
 mod falling;
 mod game;
+mod icon;
 mod saved;
 mod tunes;
 mod words;
 
 use oxiflipper_cards::{Card, Deck};
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, Turn, View, step};
-use oxiflipper_kit::{About, App, Both, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With};
+use oxiflipper_kit::{
+    About, App, Both, Change, Deed, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+};
 
 use board::{Board, Flight};
 use falling::{Falling, Fell};
@@ -151,6 +154,7 @@ impl Solitaire {
     fn solve(&mut self, with: &mut With<'_>) -> Change {
         self.stop_clock(with.now);
         self.keep(with);
+        with.device.did(Deed::Won);
         self.state = State::Falling { since: with.now };
         self.falling.begin(self.table.homes, with.turn == Turn::Portrait);
         self.moved = with.now;
@@ -183,7 +187,9 @@ impl Solitaire {
             }
             _ => return Change::Stay,
         };
-        self.is_begun = true;
+        if !core::mem::replace(&mut self.is_begun, true) {
+            with.device.did(Deed::Played);
+        }
         match did {
             Did::Finish => self.finish_next(with),
             Did::Done if self.table.is_solved() => self.solve(with),
@@ -261,6 +267,7 @@ impl App for Solitaire {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 

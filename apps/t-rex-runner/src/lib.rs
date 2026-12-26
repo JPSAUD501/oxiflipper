@@ -7,6 +7,7 @@
 
 mod art;
 mod game;
+mod icon;
 
 use oxiflipper_arcade::{Arcade, Best, Game, Went, number};
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, LINE, Line, Weight, numerals_width};
@@ -41,6 +42,7 @@ impl Game for Run {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "with a best", card: BEST, steps: &[] },

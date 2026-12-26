@@ -9,7 +9,7 @@ use oxiflipper_flipbip::{
     spell::{Choice, Spell},
     vault::{Lack, delete, load, save},
 };
-use oxiflipper_kit::{Card, Entry, Files, Language, Over, Trouble};
+use oxiflipper_kit::{Card, Entry, Files, Language, Over, Space, Trouble};
 use oxiflipper_stage::{Slot, Stage};
 
 const KNOWN: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -91,6 +91,18 @@ impl Files for Failing {
 
     fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         self.change(|slot| slot.delete(name))
+    }
+
+    fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.change(|slot| slot.shorten(name, size))
+    }
+
+    fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
+        self.change(|slot| slot.make_folder(name))
+    }
+
+    fn space(&mut self) -> Result<Space, Trouble> {
+        self.slot.space()
     }
 }
 
@@ -235,7 +247,7 @@ fn words_that_are_entered_replace_the_wallet_only_when_the_person_says_so() {
 #[test]
 fn a_wrong_last_word_is_corrected_after_the_words_were_almost_lost() {
     let mut stage = Stage::<FlipBip>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
-    press(&mut stage, &[Key::Down, Key::Ok, Key::Down, Key::Ok]);
+    press(&mut stage, &[Key::Down, Key::Down, Key::Ok, Key::Down, Key::Ok]);
     (0..12).for_each(|_| spell(&mut stage, "abandon"));
     // They do not belong together. Then the way out, and "Keep", which goes to the last word.
     press(&mut stage, &[Key::Ok, Key::Back, Key::Ok, Key::Ok]);
@@ -248,7 +260,7 @@ fn a_wrong_last_word_is_corrected_after_the_words_were_almost_lost() {
 fn a_wallet_from_a_die_is_the_hash_of_its_rolls() {
     let mut stage = Stage::<FlipBip>::new(Slot::new(Card::In(&[])), Language::Portuguese, Turn::Portrait);
     // To a new wallet of 12 words. The die begins at one, and goes 1, 2, 3, 4, 5, 6, 1 and on, for 50 rolls.
-    press(&mut stage, &[Key::Ok, Key::Down, Key::Ok, Key::Ok]);
+    press(&mut stage, &[Key::Down, Key::Ok, Key::Down, Key::Ok, Key::Ok]);
     // One by mistake, that is taken back.
     press(&mut stage, &[Key::Ok, Key::Left]);
     (0..49).for_each(|_| press(&mut stage, &[Key::Ok, Key::Up]));
@@ -262,9 +274,21 @@ fn a_wallet_from_a_die_is_the_hash_of_its_rolls() {
 }
 
 #[test]
+fn a_new_wallet_is_what_the_chip_gave_by_chance() {
+    let mut stage = Stage::<FlipBip>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
+    // The longest one is the first, and nothing is on the card until the person saves it.
+    press(&mut stage, &[Key::Ok, Key::Ok]);
+    assert_eq!(on_card(stage.slot()), Err(Lack::Nothing));
+    press(&mut stage, &[Key::Up, Key::Up, Key::Ok]);
+    let chance: Vec<u8> = (1..=32_u32).map(|at| (97 * at % 251) as u8).collect();
+    let expected = Phrase::of_entropy(&chance).expect("32 bytes").text().as_str().to_owned();
+    assert_eq!(on_card(stage.slot()), Ok(expected));
+}
+
+#[test]
 fn a_wallet_that_is_not_saved_leaves_nothing_and_does_not_go_by_mistake() {
     let mut stage = Stage::<FlipBip>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
-    press(&mut stage, &[Key::Down, Key::Ok, Key::Down, Key::Ok]);
+    press(&mut stage, &[Key::Down, Key::Down, Key::Ok, Key::Down, Key::Ok]);
     KNOWN.split(' ').for_each(|text| spell(&mut stage, text));
     // "Do not save", then its addresses, all that can be done with them, and the way out.
     press(&mut stage, &[Key::Down, Key::Ok, Key::Ok]);

@@ -8,6 +8,7 @@
 mod badusb;
 mod bluetooth;
 mod cc1101;
+mod ccid;
 mod chance;
 mod console;
 mod expansion;
@@ -19,6 +20,7 @@ mod infrared;
 mod lfrfid;
 mod lfrfid_blank;
 mod lfrfid_tools;
+mod library;
 mod nfc;
 mod nfc_base;
 mod nfc_cards;
@@ -37,6 +39,7 @@ mod subghz_raw;
 mod subghz_tires_and_pages;
 mod subghz_use;
 mod subghz_weather;
+mod toolbox;
 mod u2f;
 
 use std::path::{Path, PathBuf};
@@ -50,6 +53,7 @@ type Record = fn(&mut Oracle, &mut Book);
 const AREAS: &[(&str, &[Record])] = &[
     ("badusb", &[badusb::record]),
     ("bluetooth", &[bluetooth::record]),
+    ("ccid", &[ccid::record]),
     ("console", &[console::record]),
     ("expansion", &[expansion::record]),
     ("findmy", &[findmy::record]),
@@ -58,14 +62,15 @@ const AREAS: &[(&str, &[Record])] = &[
     ("infrared", &[infrared::record]),
     ("lfrfid", &[lfrfid::record, lfrfid_blank::record]),
     ("lfrfid_tools", &[lfrfid_tools::record]),
+    ("library", &[library::record]),
     (
         "subghz",
         &[
             subghz::record,
             subghz_raw::record,
             subghz_use::record,
-            subghz_tires_and_pages::record,
             subghz_weather::record,
+            subghz_tires_and_pages::record,
         ],
     ),
     ("subghz-engine", &[subghz_engine::record]),
@@ -81,6 +86,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("u2f", &[u2f::record]),
     ("packs", &[packs::record]),
     ("old-settings", &[old_settings::record]),
+    ("toolbox", &[toolbox::record]),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.

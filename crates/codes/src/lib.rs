@@ -23,7 +23,6 @@
 mod bin_raw;
 mod code;
 mod codes;
-mod debounce;
 mod fact;
 mod file;
 mod keys;
@@ -39,17 +38,18 @@ mod strength;
 
 pub use bin_raw::{BinRaw, BinRawFinder, BinRawSender};
 pub use code::{Code, Extra, Maker, Name, Pace};
-pub use codes::{Codes, Saying};
-pub use debounce::{Debounce, SILENCE};
+pub use codes::{Codes, SILENCE, Saying};
 pub use fact::{Action, Alert, Channel, Device, Event, Fact, Model, PinKey, Serial, State, Switch, Switches};
 pub use file::{Edit, Position, Radio, RadioReader, Saved, Signal, SubReader};
 pub use keys::{Cipher, Learning, MakerKey, SecretReader, Secrets};
 pub use last::{Feedback, Hidden, LastSettings, LastSettingsReader, Repeater};
 pub use owner::{Lock, Needs, Owner, Search, Secret};
+/// What the radio hears goes through it before [`Codes`].
+pub use oxiflipper_signal::Debounce;
 pub use preset::{Preset, Registers};
 pub use protocol::{Group, Protocol, Selection};
 pub use raw::{Player, RawReader, Recorder, Recording, Text};
 pub use remote::{Key, New, Press, Refused, Remote, Sending, Step};
 pub use seal::{Sealed, Sealer};
-pub use settings::{Settings, SettingsReader, is_frequency};
-pub use strength::{Gate, Hopper, Strength};
+pub use settings::{Settings, SettingsReader, is_frequency, real_frequency};
+pub use strength::{Gate, Hopper, Quality, Strength};

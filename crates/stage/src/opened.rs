@@ -3,7 +3,7 @@
 use std::any::Any;
 
 use oxiflipper_design::{Touch, View};
-use oxiflipper_kit::{Answer, App, Change, Language, News, Rights, Stroke, With};
+use oxiflipper_kit::{Answer, App, Change, Language, News, Part, Rights, Stroke, With, signal::Pulse};
 
 /// An app that is open, whichever it is. Without it the shell and the host would be built once more for each app, which
 /// was most of the work of every program that goes through all of them. What each of these is for is said at [`App`].
@@ -21,7 +21,9 @@ pub trait Opened: Any {
     fn samples(&mut self, into: &mut [i16], with: &mut With<'_>) -> usize;
     fn strokes(&mut self, from: u32, into: &mut [Stroke], with: &mut With<'_>) -> usize;
     fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change;
+    fn pulses(&mut self, part: Part, into: &mut [Pulse], with: &mut With<'_>) -> usize;
     fn clock_set(&mut self, with: &mut With<'_>) -> Change;
+    fn card_changed(&mut self, with: &mut With<'_>) -> Change;
     fn pause(&mut self, with: &mut With<'_>);
     fn leave(&mut self, with: &mut With<'_>);
     fn keeps_light(&self) -> bool;
@@ -76,8 +78,16 @@ impl<A: App + 'static> Opened for A {
         App::news(self, news, with)
     }
 
+    fn pulses(&mut self, part: Part, into: &mut [Pulse], with: &mut With<'_>) -> usize {
+        App::pulses(self, part, into, with)
+    }
+
     fn clock_set(&mut self, with: &mut With<'_>) -> Change {
         App::clock_set(self, with)
+    }
+
+    fn card_changed(&mut self, with: &mut With<'_>) -> Change {
+        App::card_changed(self, with)
     }
 
     fn pause(&mut self, with: &mut With<'_>) {

@@ -1,0 +1,39 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[durations, in milliseconds]
+duration: 100 "100ms"
+duration: 10000 "10s"
+duration: 180000 "3m"
+duration: 7200000 "2h"
+duration: 10 "10"
+duration: 1500 "1500ms"
+duration: 0 "0s"
+duration: 10000 "10S"
+duration: none "10x"
+duration: none ""
+duration: none "ms"
+duration: none "-1s"
+
+[a word of "\"/ext/my file\" rest of it"]
+text: "\"/ext/my file\" rest of it"
+word: "/ext/my file"
+rest: "rest of it"
+
+[a word of "/ext/file rest"]
+text: "/ext/file rest"
+word: "/ext/file"
+rest: "rest"
+
+[a word of "\"never closed"]
+text: "\"never closed"
+word: "never closed"
+rest: "\"never closed"
+
+[a word of "  spaces"]
+text: "  spaces"
+
+[a word of "\"\" empty"]
+text: "\"\" empty"
+word: ""
+rest: "empty"

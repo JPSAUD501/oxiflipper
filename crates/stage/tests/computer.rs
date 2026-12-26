@@ -8,9 +8,9 @@ mod plain;
 
 use oxiflipper_design::{HOLD, Key};
 use oxiflipper_kit::{
-    Ban, BluetoothProfile, BluetoothRole, BluetoothService, DiskIdentity, Ending, Endpoint, EndpointKind, Missing,
-    News, Part, Refusal, Request, Right, Rights, Trouble, UsbClass, UsbInterface, UsbRole, Way, With,
-    bluetooth::{Characteristic, Name, Pairing, Properties, Security, Size, Uuid},
+    AppIdentity, Ban, BluetoothProfile, BluetoothRole, BluetoothService, DiskIdentity, Ending, Endpoint, EndpointKind,
+    Missing, News, Part, Refusal, Request, Right, Rights, Trouble, UsbClass, UsbInterface, UsbRole, Way, With,
+    bluetooth::{Characteristic, Name, Properties, Security, Size, Uuid},
     hid::{self, Keyboard, Report, Slots, UsbIdentity},
 };
 use oxiflipper_stage::Act;
@@ -176,10 +176,9 @@ impl Does for Sensor {
         let parts = [part(0xFF01, Properties::READ.and(Properties::NOTIFY)), part(0xFF02, Properties::WRITE)];
         let services = [BluetoothService { uuid: Uuid::Short(0xFF00), parts: &parts }];
         let profile = BluetoothProfile {
-            name: Name::new("Sensor"),
+            who: AppIdentity { name: Name::new("Sensor"), ..AppIdentity::default() },
             service: Uuid::Short(0xFF00),
             appearance: 0x0540,
-            pairing: Pairing::CompareCodes,
             services: &services,
         };
         let bluetooth = with.hardware.bluetooth();
@@ -192,7 +191,7 @@ impl Does for Sensor {
             News::Bytes(Part::Bluetooth, 1, bytes) => self.told.extend(bytes),
             News::Command(line) => {
                 let terminal = with.hardware.terminal();
-                assert_eq!(terminal.print(if line == "read" { "21" } else { "?" }), Ok(()));
+                assert!(terminal.print(if line == "read" { "21" } else { "?" }).is_ok());
                 assert_eq!(terminal.done(), Ok(()));
             }
             _ => {}
@@ -220,5 +219,5 @@ fn what_could_type_takes_the_right_to_type() {
 fn a_command_in_the_terminal_is_answered() {
     let mut stage = stage::<Sensor>();
     assert!(stage.news(News::Command("read")));
-    assert_eq!(stage.done().last().map(|done| &done.act), Some(&Act::Prints("21".to_owned())));
+    assert_eq!(stage.printed(), "21");
 }

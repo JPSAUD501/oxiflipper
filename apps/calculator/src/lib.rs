@@ -9,6 +9,7 @@
 mod draw;
 pub mod formula;
 pub mod function;
+mod icon;
 mod words;
 pub mod work;
 
@@ -223,6 +224,7 @@ impl App for Calculator {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::Out, steps: &[] },

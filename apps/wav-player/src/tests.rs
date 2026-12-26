@@ -191,3 +191,20 @@ fn the_volume_and_the_place_stay() {
     assert!(stage.is_sounding());
     assert!(place(&stage) > before);
 }
+
+#[test]
+fn the_sounds_that_come_with_it_are_heard_to_their_end() {
+    for (number, sample) in crate::SAMPLES.iter().enumerate() {
+        let mut stage = Stage::<WavPlayer>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
+        // They are not to repeat.
+        [Key::Up, Key::Ok, Key::Up, Key::Ok].into_iter().for_each(|key| stage.press(key));
+        (0..number).for_each(|_| stage.press(Key::Down));
+        stage.press(Key::Ok);
+        stage.wait(2_000);
+        assert!(matches!(stage.app().screen, Screen::Over { .. }), "{}", sample.name);
+        assert_eq!(stage.samples().len(), sample.bytes.len() - 44, "{}", sample.name);
+        // Another one is right there.
+        [Key::Down, Key::Ok].into_iter().for_each(|key| stage.press(key));
+        assert!(matches!(stage.app().screen, Screen::Samples { selected } if selected == number));
+    }
+}

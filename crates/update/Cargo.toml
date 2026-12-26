@@ -9,8 +9,9 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-stays.workspace = true
-miniz_oxide = { version = "0.9.1", default-features = false }
+oxiflipper-archive.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-hash.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-storage.workspace = true
 

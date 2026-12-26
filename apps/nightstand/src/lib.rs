@@ -1,21 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A clock for the bedside, large enough to be read from the pillow, with a stopwatch. The display stays lit.
+//! A clock for the bedside, large enough to be read from the pillow, with a stopwatch. The display stays lit, as bright
+//! as Up and Down make it.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod brightness;
 mod draw;
+mod icon;
 mod words;
 
 use oxiflipper_design::{Action, Content, Key, Line, Touch, View};
-use oxiflipper_kit::{About, App, Both, Card, Change, Clock, Group, Language, Origin, Scene, Step, With};
+use oxiflipper_kit::{
+    About, App, Battery, Both, Card, Change, Clock, Glow, Group, Language, Origin, Rgb, Scene, Step, With,
+};
 use oxiflipper_timepiece::{Elapsed, Keys};
 
+use brightness::Brightness;
 use words::WORDS;
+
+/// How long the bar of the brightness is there after a change, in milliseconds.
+const BAR: u32 = 5_000;
+/// Enough to find the device by in the dark.
+const EMBER: Rgb = Rgb::new(15, 0, 0);
 
 pub struct Nightstand {
     clock: Clock,
+    battery: Battery,
+    brightness: Brightness,
+    /// As the card has it.
+    kept: Brightness,
+    /// Until when the bar shows it.
+    bar: Option<u32>,
+    /// The small red light, with the display dark.
+    has_ember: bool,
     /// When the clock has its next second.
     tick: u32,
     /// None is that it was put away.
@@ -24,11 +43,31 @@ pub struct Nightstand {
 
 impl Nightstand {
     fn read(&mut self, with: &With<'_>) {
-        self.clock = with.clock;
+        (self.clock, self.battery) = (with.clock, with.battery);
         self.tick = with.now.wrapping_add(with.clock.until_next(1));
+        self.bar = self.bar.filter(|until| until.wrapping_sub(with.now) as i32 > 0);
         if let Some(stopwatch) = &mut self.stopwatch {
             stopwatch.settle(with.now);
         }
+    }
+
+    /// The light of the device is dark, also when it would say that the battery charges, but for the ember.
+    fn shine(&self, with: &mut With<'_>) {
+        with.device.backlight(Some(self.brightness.percent()));
+        with.device.light(Some(Glow::new(if self.has_ember { EMBER } else { Rgb::BLACK })));
+    }
+
+    /// Once the display is dark, each further press of Down turns the ember on or off. Momentum lights it unasked.
+    fn change_brightness(&mut self, touch: Touch, is_more: bool, with: &mut With<'_>) -> Change {
+        if !self.brightness.is_dark() || is_more {
+            self.has_ember = false;
+        } else if let Touch::Press(_) = touch {
+            self.has_ember = !self.has_ember;
+        }
+        self.brightness = self.brightness.step(is_more);
+        self.bar = Some(with.now.wrapping_add(BAR));
+        self.shine(with);
+        Change::Moved
     }
 
     fn put_away(&mut self) -> Change {
@@ -50,6 +89,7 @@ impl App for Nightstand {
         old_folder: None,
         origin: Origin::Behavior { source: "https://github.com/nymda/FlipperNightStand", authors: "nymda" },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::Out, steps: &[] },
@@ -64,11 +104,23 @@ impl App for Nightstand {
             card: Card::Out,
             steps: &[Step::Press(Key::Ok), Step::Wait(6_061_000)],
         },
+        Scene { name: "a little darker", card: Card::Out, steps: &[Step::Hold(Key::Down)] },
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut new = Self { clock: with.clock, tick: with.now, stopwatch: None };
+        let brightness = Brightness::read(with.files);
+        let mut new = Self {
+            clock: with.clock,
+            battery: with.battery,
+            brightness,
+            kept: brightness,
+            bar: None,
+            has_ember: false,
+            tick: with.now,
+            stopwatch: None,
+        };
         new.read(with);
+        new.shine(with);
         new
     }
 
@@ -86,8 +138,13 @@ impl App for Nightstand {
             let place = keys.draw("", None, canvas);
             let canvas = &mut canvas.part(place);
             match &self.stopwatch {
-                None => draw::clock(canvas, &self.clock, words),
-                Some(stopwatch) => draw::stopwatch(canvas, &self.clock, stopwatch.gone() / 1000, words),
+                None => draw::clock(canvas, &self.clock, self.battery, words),
+                Some(stopwatch) => {
+                    draw::stopwatch(canvas, &self.clock, self.battery, stopwatch.gone() / 1000, words);
+                }
+            }
+            if self.bar.is_some() {
+                draw::bar(canvas, self.brightness.percent());
             }
         };
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
@@ -95,6 +152,9 @@ impl App for Nightstand {
 
     fn touch(&mut self, touch: Touch, _is_ok: bool, with: &mut With<'_>) -> Change {
         self.read(with);
+        if let Touch::Press(key @ (Key::Up | Key::Down)) | Touch::Repeat(key @ (Key::Up | Key::Down)) = touch {
+            return self.change_brightness(touch, key == Key::Up, with);
+        }
         let is_ok = matches!(touch, Touch::Press(Key::Ok) | Touch::Hold(Key::Ok));
         match &mut self.stopwatch {
             None if is_ok => {
@@ -142,6 +202,13 @@ impl App for Nightstand {
     fn clock_set(&mut self, with: &mut With<'_>) -> Change {
         self.read(with);
         Change::Stay
+    }
+
+    /// Without a card it is as at first the next time, and that is no reason to keep the person here.
+    fn leave(&mut self, with: &mut With<'_>) {
+        if self.brightness != self.kept && self.brightness.save(with.files).is_ok() {
+            self.kept = self.brightness;
+        }
     }
 
     fn keeps_light(&self) -> bool {

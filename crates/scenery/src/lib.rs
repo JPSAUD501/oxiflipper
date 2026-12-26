@@ -9,7 +9,8 @@
 mod amount;
 
 use oxiflipper_design::{
-    Action, Align, Area, Canvas, Content, Detail, Ink, Key, LINE, Line, List, Row, Touch, Turn, View, Weight, step,
+    Action, Align, Area, Canvas, Content, Detail, Drawing, Ink, Key, LINE, Line, List, Row, Touch, Turn, View, Weight,
+    step,
 };
 use oxiflipper_kit::{About, App, Both, Change, Files, Language, Random, Rights, Scene, Trouble, With};
 
@@ -19,6 +20,7 @@ pub use amount::{Amount, Turned};
 pub trait Scenery: Sized {
     const ABOUT: About;
     const RIGHTS: Rights = Rights::NONE;
+    const ICON: Drawing<'static>;
     /// Over its options. A name that is long is shorter there.
     const TITLE: Both<&'static str> = Self::ABOUT.name;
     const SCENES: &'static [Scene];
@@ -178,6 +180,7 @@ impl<S: Scenery> Watch<S> {
 impl<S: Scenery> App for Watch<S> {
     const ABOUT: About = S::ABOUT;
     const RIGHTS: Rights = S::RIGHTS;
+    const ICON: Option<Drawing<'static>> = Some(S::ICON);
     const SCENES: &'static [Scene] = S::SCENES;
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {

@@ -10,5 +10,8 @@ publish.workspace = true
 [dependencies]
 oxiflipper-stays.workspace = true
 
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
 [lints]
 workspace = true

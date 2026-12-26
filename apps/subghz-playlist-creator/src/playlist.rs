@@ -84,6 +84,21 @@ impl Playlist {
         is_room && self.push(KEY) && self.push(" ") && self.push(file) && self.push("\n")
     }
 
+    /// The first signal from `first` on that `is_it` is true for, or else the end.
+    pub fn place(&self, first: usize, is_it: impl Fn(&str) -> bool) -> usize {
+        let place = self.signals().skip(first).position(|(_, file)| is_it(file));
+        place.map_or_else(|| self.count(), |place| first + place)
+    }
+
+    /// Puts one before the signal that is there, or at the end. It says whether there was room for it.
+    pub fn insert(&mut self, at: usize, file: &str) -> bool {
+        let end = self.length;
+        let start = self.line(at).map_or(end, |line| line.start);
+        let is_in = self.add(file);
+        self.text[start..self.length].rotate_right(self.length - end);
+        is_in
+    }
+
     pub fn remove(&mut self, at: usize) {
         if let Some(line) = self.line(at) {
             self.text.copy_within(line.end..self.length, line.start);

@@ -54,6 +54,18 @@ pub(crate) const PAGERS: Registers = Registers::literal(&[
     0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ]);
 
+const MSK_99K: Registers = Registers::literal(&[
+    0x02, 0x06, 0x03, 0x07, 0x04, 0x46, 0x05, 0x4C, 0x09, 0x00, 0x06, 0x00, 0x0A, 0x00, 0x08, 0x05, 0x0C, 0x23, 0x0B,
+    0x06, 0x14, 0xF8, 0x13, 0x22, 0x12, 0x72, 0x11, 0xF8, 0x10, 0x5B, 0x15, 0x47, 0x18, 0x18, 0x19, 0x16, 0x1D, 0xB2,
+    0x1C, 0x00, 0x1B, 0xC7, 0x22, 0x10, 0x21, 0x56, 0x1A, 0x1C, 0x29, 0x59, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00,
+]);
+const GFSK_9K99: Registers = Registers::literal(&[
+    0x02, 0x06, 0x03, 0x47, 0x08, 0x05, 0x0B, 0x06, 0x04, 0x46, 0x05, 0x4C, 0x09, 0x00, 0x06, 0x00, 0x10, 0xC8, 0x11,
+    0x93, 0x12, 0x12, 0x15, 0x34, 0x18, 0x18, 0x19, 0x16, 0x1B, 0x43, 0x1C, 0x40, 0x1D, 0x91, 0x20, 0xFB, 0x00, 0x00,
+    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+]);
+
 /// Those that only differ in how far the two frequencies are apart, which is register 0x15.
 const fn fm(deviation: u8) -> Registers {
     Registers::literal(&[
@@ -67,6 +79,13 @@ const fn fm(deviation: u8) -> Registers {
 pub(crate) const CUSTOM: &str = "FuriHalSubGhzPresetCustom";
 
 impl Preset {
+    /// For packets, at 99.97 kBaud, with a phase that turns by a quarter for each bit. The registers of this one and the
+    /// next are those of Momentum (`lib/subghz/devices/cc1101_configs.c`), so the two firmwares hear each other.
+    pub const MSK_99K: Self = Self::Custom(MSK_99K);
+    /// For packets, at 9.99 kBaud, on two frequencies that are 19 kHz away from the middle. The chat of Momentum speaks
+    /// like this. It reaches farther than the other.
+    pub const GFSK_9K99: Self = Self::Custom(GFSK_9K99);
+
     /// The name in a file.
     pub const fn name(&self) -> &'static str {
         match self {
@@ -91,6 +110,14 @@ impl Preset {
             Self::Fm476 => &FM476,
             Self::Custom(registers) => registers,
         }
+    }
+
+    /// Whether the chip builds and checks packets with it. With all others the signal goes through as it is, high or low,
+    /// and what is for one of the two is nothing for the other.
+    pub fn is_for_packets(&self) -> bool {
+        // PKTCTRL0. Two of its bits say where the data comes from. After a reset it is packets.
+        let format = self.registers().pairs().filter(|(register, _)| *register == 0x08).last();
+        format.is_none_or(|(_, value)| value & 0x30 == 0)
     }
 }
 

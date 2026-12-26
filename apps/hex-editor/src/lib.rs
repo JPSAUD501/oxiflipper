@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod page;
 mod words;
 
@@ -147,6 +148,7 @@ impl Viewer for Editor {
         },
     };
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = SCENES;
     const INVITE: Both<&'static str> =
         Both { english: "Choose any file on the SD card", portuguese: "Escolha um no cartão SD" };

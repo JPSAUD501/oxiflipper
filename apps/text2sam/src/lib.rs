@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod face;
+mod icon;
 mod talk;
 mod text;
 mod words;
@@ -212,6 +213,7 @@ impl App for TextToSam {
             authors: "Round-Pi, Willy-JL",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

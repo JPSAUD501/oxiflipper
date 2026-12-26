@@ -7,13 +7,14 @@
 
 mod draw;
 mod game;
+mod icon;
 mod words;
 
 #[cfg(test)]
 mod tests;
 
 use oxiflipper_design::{Action, Canvas, Content, DELAY, Key, Line, List, Row, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
+use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Rgb, Scene, Step, With};
 
 use game::{Flew, Game, MOST_ANGLE, MOST_POWER, Side};
 use words::{WORDS, Words};
@@ -24,6 +25,8 @@ const PACE: u32 = 50;
 const MISS: u32 = 400;
 /// For how long a hit is seen before the round is over.
 const HIT: u32 = 900;
+/// For how long the light flashes with a shot.
+const FLASH: u16 = 100;
 
 pub struct ScorchedTanks {
     game: Game,
@@ -152,6 +155,7 @@ impl App for ScorchedTanks {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: NONE, steps: &[] },
@@ -194,6 +198,7 @@ impl App for ScorchedTanks {
                     _ if is_busy => Change::Stay,
                     Touch::Press(Key::Ok) => {
                         self.game.fire();
+                        with.device.blink(Rgb::WHITE, FLASH);
                         (self.flown, self.held, self.burst) = (with.now, None, None);
                         Change::Felt
                     }

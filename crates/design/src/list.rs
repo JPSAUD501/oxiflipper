@@ -134,7 +134,7 @@ impl<'a> Row<'a> {
         Self { icon: Some(icon), ..self }
     }
 
-    /// A picture that is not ours, from a mod, a script or a theme, in the place of the icon. One of another size is in
+    /// A picture that is not one of ours, from an app, a mod, a script or a theme, in the place of the icon. One of another size is in
     /// the middle of that place, and what goes past its edges is left out, so it never covers a word.
     pub const fn picture(self, picture: &'a Drawing<'a>) -> Self {
         Self { picture: Some(picture), animation: None, ..self }

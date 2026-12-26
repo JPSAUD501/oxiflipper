@@ -113,6 +113,11 @@ impl<'p> Files<'p> {
         self.ask(Ask::Shorten { file, size }).await.map(drop)
     }
 
+    /// As [`Slot::space`].
+    pub async fn space(&mut self) -> Result<Space, Error> {
+        Slot::new(self.card).space().await
+    }
+
     /// Makes a folder in one that is there. The folder of the area is made when it is missing.
     pub async fn make_folder(&mut self, path: Path<'_>) -> Result<(), Error> {
         let answer = self.ask(Ask::MakeFolder(path)).await;

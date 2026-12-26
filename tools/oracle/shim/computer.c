@@ -51,9 +51,9 @@ static bool usb_ep_config(uint8_t endpoint, uint8_t type, uint16_t size) {
     return true;
 }
 
-// This computer takes every report at once.
+// This computer takes every report at once. An empty one says nothing, but for a card reader it ends a message.
 static int32_t usb_ep_write(uint8_t endpoint, const void* bytes, uint16_t size) {
-    if(!size) return 0;
+    if(!size && state.usb != &usb_ccid) return 0;
     receive(bytes, size, 0);
     device.endpoint[endpoint & 7](&device, usbd_evt_eptx, endpoint);
     return size;
@@ -99,6 +99,18 @@ size_t computer_ask_descriptor(uint8_t kind, const void** bytes) {
     furi_check(device.control_callback(&device, &request, &callback) == usbd_ack);
     *bytes = device.status.data_ptr;
     return device.status.data_count;
+}
+
+bool computer_ask_class(uint8_t request, const void** bytes, size_t* size) {
+    usbd_ctlreq asked = {
+        .bmRequestType = USB_REQ_DEVTOHOST | USB_REQ_CLASS | USB_REQ_INTERFACE,
+        .bRequest = request,
+    };
+    usbd_rqc_callback callback = NULL;
+    if(device.control_callback(&device, &asked, &callback) != usbd_ack) return false;
+    *bytes = device.status.data_ptr;
+    *size = device.status.data_count;
+    return true;
 }
 
 void computer_put_string(const char* key, const struct usb_string_descriptor* string) {

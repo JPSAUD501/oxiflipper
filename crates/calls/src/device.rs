@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    BEATS, Battery, Deed, Glow, Kind, Rgb, STROKES, Stroke,
+    BEATS, Battery, BatteryDetails, Deed, Fact, Glow, Kind, Modules, Rgb, STROKES, Stroke,
     hid::{Key, Media, Modifiers},
 };
 
@@ -64,6 +64,12 @@ crosses_as!(Deed {
     15 => Played,
     16 => Won,
 });
+
+crosses_as!(Fact { 0 => Firmware, 1 => Version, 2 => Chip });
+
+crosses_whole!(BatteryDetails { millivolts, milliamperes, temperature, left, fits, health });
+
+crosses_whole!(Modules { wifi, gps, nrf24 });
 
 crosses_as!(Kind { 0 => SubGhz, 1 => Rfid, 2 => Nfc, 3 => Infrared, 4 => ContactKey });
 

@@ -11,7 +11,7 @@ use core::{arch::asm, hint::black_box};
 
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Message, Page, Picture, Scroll, Touch, View};
 use oxiflipper_firmware_apps::app;
-use oxiflipper_kit::{About, App, Both, Change, Files, Group, Language, Origin, Over, Scene, With};
+use oxiflipper_kit::{About, App, Both, Change, Files, Group, Language, Origin, Over, Scene, Shipped, With};
 
 app!(Hostile, stack: 8192);
 
@@ -64,6 +64,8 @@ impl App for Hostile {
         origin: Origin::Behavior { source: "", authors: "" },
     };
     const SCENES: &'static [Scene] = &[];
+    /// Nobody reads them. They are for the trial of a package with files.
+    const FILES: &'static [Shipped] = &[Shipped::new("two/b.txt", b"second"), Shipped::new("a.txt", b"first")];
 
     fn open(file: Option<&str>, _: &mut With<'_>) -> Self {
         let deed = match file {

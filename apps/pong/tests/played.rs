@@ -1,9 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_kit::{App, Card, Language};
+use oxiflipper_kit::{App, Card, Language, Rgb};
 use oxiflipper_pong::Pong;
 use oxiflipper_stage::{Slot, Stage};
+
+#[test]
+fn the_light_says_whose_ball_it_is_for_as_long_as_there_is_one() {
+    let mut stage = Stage::<Pong>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
+    assert_eq!(stage.light(), None);
+    stage.press(Key::Ok);
+    let mut seen = Vec::new();
+    for _ in 0..600 {
+        stage.wait(20);
+        seen.push(stage.light().expect("a ball"));
+    }
+    seen.dedup();
+    assert!(seen.len() > 2 && seen.iter().all(|color| [Rgb::BLUE, Rgb::RED].contains(color)), "{seen:?}");
+    stage.press(Key::Back);
+    assert_eq!(stage.light(), None);
+}
 
 /// Nobody moves the paddle, so the Flipper wins at the points that the person chose, or never.
 #[test]

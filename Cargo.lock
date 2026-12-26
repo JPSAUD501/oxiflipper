@@ -9,6 +9,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "aead"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"
+dependencies = [
+ "crypto-common",
+ "inout",
+]
+
+[[package]]
 name = "aes"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17,6 +27,21 @@ dependencies = [
  "cipher",
  "cpubits",
  "cpufeatures",
+ "zeroize",
+]
+
+[[package]]
+name = "aes-gcm"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f2b8006a0c83f52b62ba44a97b58bf76fe2f70a329e588f67f89691d93d498f"
+dependencies = [
+ "aead",
+ "aes",
+ "cipher",
+ "ctr",
+ "ctutils",
+ "ghash",
 ]
 
 [[package]]
@@ -285,6 +310,7 @@ dependencies = [
  "block-buffer",
  "crypto-common",
  "inout",
+ "zeroize",
 ]
 
 [[package]]
@@ -482,6 +508,15 @@ checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "hybrid-array",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "ctr"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "baaca1c4b237092596f64d571e9db6ce4109c4ef9742e27590f1709594461f21"
+dependencies = [
+ "cipher",
 ]
 
 [[package]]
@@ -1159,6 +1194,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ghash"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
+dependencies = [
+ "polyval",
+]
+
+[[package]]
 name = "gimli"
 version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1574,12 +1618,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "md5"
-version = "0.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
-
-[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1789,11 +1827,13 @@ dependencies = [
  "oxiflipper-bpm-tapper",
  "oxiflipper-caesar-cipher",
  "oxiflipper-calculator",
+ "oxiflipper-can-tools",
  "oxiflipper-chess",
  "oxiflipper-cntdown-tim",
  "oxiflipper-color-guess",
  "oxiflipper-combo-cracker",
  "oxiflipper-counter",
+ "oxiflipper-design",
  "oxiflipper-doom",
  "oxiflipper-dtmf-dolphin",
  "oxiflipper-em4100-generator",
@@ -1844,6 +1884,7 @@ dependencies = [
  "oxiflipper-slotmachine",
  "oxiflipper-snake20",
  "oxiflipper-solitaire",
+ "oxiflipper-stage",
  "oxiflipper-sub-analyzer",
  "oxiflipper-subghz-playlist-creator",
  "oxiflipper-t-rex-runner",
@@ -1874,6 +1915,16 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-archive"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
+ "proptest",
 ]
 
 [[package]]
@@ -2277,6 +2328,7 @@ version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "object",
+ "oxiflipper-archive",
  "oxiflipper-rescue",
  "oxiflipper-update",
 ]
@@ -2313,6 +2365,25 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-can"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-can-tools"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-can",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2409,6 +2480,7 @@ dependencies = [
 name = "oxiflipper-ccid"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-golden",
  "proptest",
 ]
 
@@ -2503,6 +2575,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "oxiflipper-protocol",
+ "oxiflipper-terminal",
 ]
 
 [[package]]
@@ -2529,6 +2602,7 @@ dependencies = [
 name = "oxiflipper-design"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-golden",
  "oxiflipper-stays",
 ]
 
@@ -2539,6 +2613,7 @@ dependencies = [
  "oxiflipper-client",
  "oxiflipper-console",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-link",
  "oxiflipper-protocol",
  "oxiflipper-storage",
@@ -2815,10 +2890,12 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-kit",
+ "oxiflipper-ndef",
  "oxiflipper-qr",
  "oxiflipper-stage",
  "rc4",
  "sha1",
+ "zeroize",
 ]
 
 [[package]]
@@ -2972,7 +3049,7 @@ dependencies = [
 name = "oxiflipper-hash"
 version = "0.1.0"
 dependencies = [
- "md5",
+ "oxiflipper-golden",
  "proptest",
  "sha2",
 ]
@@ -3060,8 +3137,10 @@ dependencies = [
 name = "oxiflipper-iconedit"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-kit",
  "oxiflipper-stage",
  "png",
@@ -3071,6 +3150,7 @@ dependencies = [
 name = "oxiflipper-image-viewer"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-kit",
@@ -3146,13 +3226,24 @@ name = "oxiflipper-kit"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-ccid",
  "oxiflipper-design",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
+ "oxiflipper-protocol",
  "oxiflipper-rfid",
+ "oxiflipper-rfid-words",
  "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
+ "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-terminal",
 ]
 
 [[package]]
@@ -3316,9 +3407,11 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-golden",
+ "oxiflipper-iso15693",
  "oxiflipper-kit",
  "oxiflipper-ndef",
  "oxiflipper-nfc",
+ "oxiflipper-slix",
  "oxiflipper-stage",
  "oxiflipper-type4",
  "oxiflipper-ultralight",
@@ -3329,6 +3422,7 @@ name = "oxiflipper-nightstand"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-timepiece",
@@ -3424,6 +3518,7 @@ dependencies = [
 name = "oxiflipper-packs"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
@@ -3615,6 +3710,7 @@ dependencies = [
 name = "oxiflipper-recorder"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bundle",
  "oxiflipper-client",
  "oxiflipper-golden",
  "oxiflipper-oracle",
@@ -3628,6 +3724,7 @@ name = "oxiflipper-rescue"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
+ "oxiflipper-hash",
  "oxiflipper-pretend",
  "oxiflipper-storage",
  "proptest",
@@ -3789,6 +3886,7 @@ dependencies = [
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-golden",
  "oxiflipper-stays",
  "proptest",
 ]
@@ -3911,9 +4009,17 @@ dependencies = [
 name = "oxiflipper-stage"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "aes-gcm",
+ "oxiflipper-archive",
  "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-kit",
+ "oxiflipper-pocsag",
+ "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-weather",
 ]
 
 [[package]]
@@ -4030,6 +4136,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-terminal"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-tetris"
 version = "0.1.0"
 dependencies = [
@@ -4096,6 +4209,7 @@ name = "oxiflipper-tones"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-golden",
  "oxiflipper-kit",
 ]
 
@@ -4230,9 +4344,10 @@ dependencies = [
 name = "oxiflipper-update"
 version = "0.1.0"
 dependencies = [
- "miniz_oxide 0.9.1",
+ "oxiflipper-archive",
  "oxiflipper-bundle",
  "oxiflipper-files",
+ "oxiflipper-hash",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-stays",
@@ -4451,6 +4566,17 @@ dependencies = [
  "fdeflate",
  "flate2",
  "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "polyval"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0fa31d631f2b2cb2a544d0aa321ce847a94764d701ca2becc411138b93d49cd"
+dependencies = [
+ "cpubits",
+ "cpufeatures",
+ "universal-hash",
 ]
 
 [[package]]
@@ -5437,6 +5563,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "universal-hash"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
+dependencies = [
+ "crypto-common",
+ "ctutils",
 ]
 
 [[package]]

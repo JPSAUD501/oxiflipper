@@ -2,9 +2,10 @@
 
 //! Reads a PNG of any kind into dots.
 
+use oxiflipper_archive::{Zlib, ZlibFault};
+
 use crate::{
     album::{LONGEST_SIDE, Size},
-    inflate::{Stop, inflate},
     read::Fault,
 };
 
@@ -190,18 +191,40 @@ pub fn read(bytes: &mut dyn Iterator<Item = u8>, free: &mut [u8], rule: Rule) ->
     before.fill(0);
     let mut rows = Rows { header, clear, palette, dots, now, before, filter: None, at: 0, pass: 0, y: 0, rule };
     rows.settle();
-    let mut is_known = true;
-    let result = inflate(&mut Body { bytes, left, has_ended: false }, window, &mut |byte| {
-        let goes_on = !rows.is_full();
-        is_known &= !goes_on || rows.give(byte);
-        goes_on && is_known
-    });
-    let is_whole = match result {
-        Ok(()) | Err(Stop::Cut | Stop::Enough) => rows.is_full() && is_known,
-        Err(Stop::Wrong) => false,
-        Err(Stop::NoRoom) => return Err(Fault::NoRoom),
-    };
-    Ok((size, is_whole))
+    Ok((size, unpack(&mut Body { bytes, left, has_ended: false }, window, &mut rows)?))
+}
+
+/// Says whether all rows were there.
+fn unpack(body: &mut Body<'_>, window: &mut [u8], rows: &mut Rows<'_>) -> Result<bool, Fault> {
+    let (mut stream, mut piece) = (Zlib::new(), [0; 64]);
+    loop {
+        let mut count = 0;
+        for (place, byte) in piece.iter_mut().zip(&mut *body) {
+            *place = byte;
+            count += 1;
+        }
+        if count == 0 || stream.is_over() {
+            return Ok(rows.is_full());
+        }
+        let mut packed = &piece[..count];
+        loop {
+            match stream.next(&mut packed, window) {
+                Ok([]) => break,
+                Ok(new) => {
+                    for byte in new {
+                        if rows.is_full() {
+                            return Ok(true);
+                        }
+                        if !rows.give(*byte) {
+                            return Ok(false);
+                        }
+                    }
+                }
+                Err(ZlibFault::Damaged) => return Ok(false),
+                Err(ZlibFault::NoRoom) => return Err(Fault::NoRoom),
+            }
+        }
+    }
 }
 
 /// Takes the filters off, and draws each row as it is there.

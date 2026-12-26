@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Which keys give a code on a computer, and when each one goes down.
+//! Which keys give a code on a computer.
 
 use oxiflipper_hid::{Key, Modifiers};
+use oxiflipper_kit::Stroke;
 
 use crate::codes::Code;
-use crate::device::Stroke;
 
 /// What the computer takes the keys for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,16 +25,6 @@ pub struct Ends {
     pub enter: bool,
     pub tab: bool,
     pub is_slow: bool,
-}
-
-/// A code on its way to a computer.
-pub struct Typing {
-    code: Code,
-    layout: Layout,
-    ends: Ends,
-    /// Which key is next.
-    at: usize,
-    is_down: bool,
 }
 
 /// By their place on an American keyboard, from A to Z.
@@ -84,7 +74,7 @@ impl Layout {
             _ => return None,
         };
         let modifiers = if shift { Modifiers::LEFT_SHIFT } else { Modifiers::default() };
-        Key::new(usage).map(|key| Stroke { key, modifiers })
+        Key::new(usage).map(|key| Stroke::Key(modifiers, key))
     }
 }
 
@@ -98,38 +88,16 @@ impl Ends {
     }
 }
 
-impl Typing {
-    pub fn new(code: Code, layout: Layout, ends: Ends) -> Self {
-        Self { code, layout, ends, at: 0, is_down: false }
-    }
-
-    fn stroke(&self, at: usize) -> Option<Stroke> {
-        let code = self.code.as_str().as_bytes();
-        if let Some(letter) = code.get(at) {
-            return self.layout.stroke(*letter);
-        }
-        let ends = [(self.ends.enter, Key::ENTER), (self.ends.tab, Key::TAB)];
-        let mut ends = ends.into_iter().filter(|(is_wanted, _)| *is_wanted);
-        ends.nth(at - code.len()).map(|(_, key)| Stroke { key, modifiers: Modifiers::default() })
-    }
-}
-
-/// The key to press now, or none to let go, and how many milliseconds later the next one is. The waits are those of
-/// Momentum.
-impl Iterator for Typing {
-    type Item = (Option<Stroke>, u32);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let (down, up) = if self.ends.is_slow { (60, 100) } else { (30, 30) };
-        if !self.is_down {
-            let stroke = self.stroke(self.at)?;
-            self.is_down = true;
-            return Some((Some(stroke), down));
-        }
-        self.is_down = false;
-        self.at += 1;
-        // Before Enter there are two of them.
-        let waits = if self.at == self.code.as_str().len() { 2 } else { 1 };
-        Some((None, waits * up))
-    }
+/// The code and what comes after it. `delay` is before the first key, in milliseconds. The keyboard has a pace of its own,
+/// and the rests are what Momentum has beside that.
+pub fn strokes(code: Code, layout: Layout, ends: Ends, delay: u16) -> impl Iterator<Item = Stroke> {
+    let rest = ends.is_slow.then_some(Stroke::Rest(100));
+    let letters = (0..code.as_str().len()).filter_map(move |at| layout.stroke(code.as_str().as_bytes()[at]));
+    let after = [(ends.enter, Key::ENTER), (ends.tab, Key::TAB)].into_iter().filter(|(is_wanted, _)| *is_wanted);
+    let after = after.map(|(_, key)| Stroke::Key(Modifiers::default(), key));
+    // Whoever takes the code looks at it before Enter comes.
+    let look = (ends.enter || ends.tab).then_some(Stroke::Rest(if ends.is_slow { 100 } else { 30 }));
+    let slowly = move |stroke| [Some(stroke), rest].into_iter().flatten();
+    let code = letters.flat_map(slowly).chain(look).chain(after.flat_map(slowly));
+    (delay > 0).then_some(Stroke::Rest(delay)).into_iter().chain(code)
 }

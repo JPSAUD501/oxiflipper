@@ -9,6 +9,7 @@
 mod draw;
 mod field;
 mod file;
+mod icon;
 mod solver;
 mod tiles;
 mod words;
@@ -476,6 +477,7 @@ impl App for MineSweeper {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

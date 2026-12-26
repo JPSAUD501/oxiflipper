@@ -11,14 +11,23 @@
 
 mod cage;
 mod cover;
+mod drivers;
 mod fault;
 mod files;
+mod guard;
 mod guest;
+mod hardware;
 mod package;
+mod rules;
+mod secrets;
+mod shipped;
 
 pub use cage::{Access, Cage, Left, Placed};
 pub use cover::{REGIONS, Region, cover, grain};
+pub use drivers::{Drivers, NoDrivers};
 pub use fault::Fault;
 pub use files::{Files, Home, Piece, Pieces};
 pub use guest::{End, Guest, Now, Screen};
 pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};
+pub use secrets::{Slots, own_key};
+pub use shipped::{List, Listed, Shelf};

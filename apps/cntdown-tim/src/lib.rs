@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod last;
 
 use oxiflipper_design::{Action, Key, Line, Signal, Touch, View};
@@ -156,6 +157,7 @@ impl App for Countdown {
         old_folder: None,
         origin: Origin::Behavior { source: "https://github.com/0w0mewo/fpz_cntdown_timer", authors: "0w0mewo" },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

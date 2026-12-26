@@ -29,7 +29,6 @@ mod facts;
 mod failure;
 mod files;
 mod kept;
-mod md5;
 mod messages;
 mod part;
 mod path;
