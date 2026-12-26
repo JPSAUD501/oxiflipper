@@ -3,7 +3,7 @@
 //! What each tool of the area is, and what several of them show in the same way.
 
 use oxiflipper_design::{Action, Content, Icon, Key, Line, Message, Name, Picture, Text, Touch, View};
-use oxiflipper_ui::{Around, Change, Nature, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Around, CardTrouble, Change, Nature, Shown, Sight, Told, words::common};
 
 use crate::{
     options::Options,
@@ -46,8 +46,11 @@ pub(crate) enum Went {
     /// Back from its first screen.
     Back,
     Open(Place),
-    /// 5 V did not start, or it went away.
+    /// The 5 V that this tool wants did not start, or it went away.
     NoPower(Fault),
+    /// To the screen of another area.
+    Go(&'static str),
+    Card(CardTrouble),
     /// The person wants to save this, and it could have this name.
     Save(Keep, Line),
 }

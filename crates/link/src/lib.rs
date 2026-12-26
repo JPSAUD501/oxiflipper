@@ -1364,8 +1364,10 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ChipsRead(_)
             | Request::ChipsWrite(_)
             | Request::SfpRead
-            | Request::DoorRead
+            | Request::DoorRead(_)
             | Request::ModulesLook
+            | Request::SerialWrite(_)
+            | Request::SerialRead(_)
             | Request::BadusbCheck(_)
             | Request::BadusbType(_)
             | Request::BadusbLayouts
