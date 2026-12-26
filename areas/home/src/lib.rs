@@ -299,7 +299,7 @@ impl Home {
             }
             Touch::Press(key) => (key, false),
             Touch::Hold(key) => (key, true),
-            Touch::Repeat(_) | Touch::Release(_) => return Change::Stay.into(),
+            _ => return Change::Stay.into(),
         };
         if (key, is_held) == (Key::Right, false) && around.home().dolphin.is_ready() {
             return self.goes(Screen::Passport { from: Under::Dolphin, shows_all: false });

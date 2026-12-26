@@ -614,7 +614,7 @@ impl Settings {
     }
 
     fn touch_screen(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_>) -> Step {
-        let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
+        let key = touch.key();
         let is_step = matches!(touch, Touch::Press(_) | Touch::Repeat(_));
         let stay = Change::Stay.into();
         match &mut self.screen {

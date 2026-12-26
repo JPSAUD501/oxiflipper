@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use oxiflipper_area_settings as settings;
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Fit, HOLD, Key, Turn};
+use oxiflipper_design::{Fit, HOLD, Key, Turn, Typed};
 use oxiflipper_ports::{
     Clock as _, Stop,
     machine::{CardIs, Deed, Erase, Start, Trouble},
@@ -468,6 +468,27 @@ fn a_program_saves_and_deletes_an_alarm() {
         assert!(port.answer(&save(0, 6, "")).is_ok());
     }
     assert_eq!(port.answer(&save(0, 6, "")), Err(ProblemCode::Full));
+}
+
+#[test]
+fn what_a_computer_types_is_kept_by_enter_and_goes_nowhere_else() {
+    let mut port = Port::new();
+    port.open("settings.name");
+    let types = |port: &mut Port, codes: &[u8]| {
+        let is_taken = |code: &u8| {
+            let typed = Typed::from_code(*code).expect("a keyboard has it");
+            port.device.shell.types(typed, port.device.now)
+        };
+        codes.iter().map(is_taken).all(|is_taken| is_taken)
+    };
+    // There is a list, where a letter is nothing.
+    assert!(!types(&mut port, b"T"));
+    port.go_to("Type it");
+    port.press(&[Key::Ok]);
+    // All that was there goes. Then: Left twice, a letter, Backspace, another letter, and one that a name cannot have.
+    assert!(types(&mut port, b"\x01Tuano\x14\x14x\x08\x08ac-\r"));
+    assert_eq!(port.device.shell.settings.identity.name.get(), Some("Tuacno"));
+    assert_eq!(port.device.screen(), "settings.name");
 }
 
 #[test]

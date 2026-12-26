@@ -84,6 +84,44 @@ pub enum Typing {
     Left,
 }
 
+/// What a computer types into it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Typed {
+    Letter(char),
+    /// The cursor in the text, by a letter or as far as it goes.
+    Left,
+    Right,
+    Start,
+    End,
+    /// The letter before the cursor.
+    Erase,
+    /// All of them, at once.
+    Clear,
+    /// As OK on Save.
+    Save,
+}
+
+impl Typed {
+    /// From the codes that a terminal and a program with the old messages send for a key: ASCII, and four of its codes
+    /// for the arrows. None is for a key that no keyboard here has, such as Escape.
+    ///
+    /// Ctrl+A clears. Elsewhere it marks everything, so that the next letter takes the place of it all, and that is what
+    /// comes of it here too.
+    pub const fn from_code(code: u8) -> Option<Self> {
+        Some(match code {
+            0x01 => Self::Clear,
+            0x08 | 0x7f => Self::Erase,
+            b'\r' | b'\n' => Self::Save,
+            0x11 => Self::Start,
+            0x12 => Self::End,
+            0x13 => Self::Right,
+            0x14 => Self::Left,
+            b' '..=b'~' => Self::Letter(code as char),
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, Stays)]
 pub struct Keyboard {
     text: Line,
@@ -218,7 +256,8 @@ impl Keyboard {
         self.lengths == 0 || (letters < 128 && self.lengths >> letters & 1 == 1)
     }
 
-    fn can_save(&self) -> bool {
+    /// Whether there is a text that may be kept.
+    pub fn can_save(&self) -> bool {
         !self.text().trim().is_empty() && self.may_have(self.text.count())
     }
 
@@ -342,16 +381,17 @@ impl Keyboard {
         if !matches!(touch, Touch::Release(_)) {
             (self.new_letter, self.is_offered) = (None, false);
         }
+        if let Touch::Type(typed) = touch {
+            self.accents = None;
+            return self.take(typed, now);
+        }
         if let Some((letter, selected)) = self.accents {
             self.choose_accent(letter, selected, touch, now);
             return Typing::Going;
         }
         match (touch, self.place) {
             (Touch::Press(Key::Back), _) => return Typing::Left,
-            (Touch::Hold(Key::Ok), _) if is_ok && self.is_on(Command::Erase) => {
-                (self.text, self.cursor) = (Line::default(), 0);
-                self.begin_again();
-            }
+            (Touch::Hold(Key::Ok), _) if is_ok && self.is_on(Command::Erase) => self.clear(),
             (Touch::Press(Key::Ok) | Touch::Hold(Key::Ok), Place::Command(at))
                 if is_ok || !self.is_on(Command::Save) =>
             {
@@ -377,6 +417,42 @@ impl Keyboard {
             _ => {}
         }
         Typing::Going
+    }
+
+    /// What a computer typed. The place that the keys have here stays: who looks at the computer does not look for it.
+    fn take(&mut self, typed: Typed, now: u32) -> Typing {
+        match typed {
+            Typed::Letter(letter) => _ = self.type_letter(letter, now),
+            Typed::Left => self.cursor = self.cursor.saturating_sub(1),
+            Typed::Right => self.cursor = (self.cursor + 1).min(self.text.count()),
+            Typed::Start => self.cursor = 0,
+            Typed::End => self.cursor = self.text.count(),
+            Typed::Erase => self.erase(),
+            Typed::Clear => self.clear(),
+            Typed::Save if self.can_save() => return self.save(),
+            Typed::Save => {}
+        }
+        Typing::Going
+    }
+
+    fn save(&mut self) -> Typing {
+        if self.alphabet.is_of_names() {
+            *self = self.tidied();
+        }
+        Typing::Saved
+    }
+
+    fn erase(&mut self) {
+        if let Some(before) = self.cursor.checked_sub(1) {
+            self.text.remove(before);
+            self.cursor = before;
+            self.begin_again();
+        }
+    }
+
+    fn clear(&mut self) {
+        (self.text, self.cursor) = (Line::default(), 0);
+        self.begin_again();
     }
 
     fn choose_accent(&mut self, of: char, selected: usize, touch: Touch, now: u32) {
@@ -409,20 +485,9 @@ impl Keyboard {
 
     fn run(&mut self, at: usize, now: u32) -> Typing {
         match self.commands().get(at) {
-            Some(Command::Save) => {
-                if self.alphabet.is_of_names() {
-                    *self = self.tidied();
-                }
-                return Typing::Saved;
-            }
+            Some(Command::Save) => return self.save(),
             Some(Command::Space) => self.put(' ', now),
-            Some(Command::Erase) => {
-                if let Some(before) = self.cursor.checked_sub(1) {
-                    self.text.remove(before);
-                    self.cursor = before;
-                    self.begin_again();
-                }
-            }
+            Some(Command::Erase) => self.erase(),
             Some(Command::Case) => {
                 self.page = match self.page {
                     Page::Lower => Page::Capital,

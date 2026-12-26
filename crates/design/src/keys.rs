@@ -3,8 +3,11 @@
 //! From contacts opening and closing to what the person meant. Time comes in as milliseconds, from any clock that does
 //! not go back.
 
-/// How long OK or Back stays down to count as held.
 use oxiflipper_stays::Stays;
+
+use crate::keyboard::Typed;
+
+/// How long OK or Back stays down to count as held.
 pub const HOLD: u32 = 500;
 /// How long a direction stays down before it repeats, and how often it does.
 pub const DELAY: u32 = 300;
@@ -78,6 +81,19 @@ pub enum Touch {
     Hold(Key),
     /// The end of a hold.
     Release(Key),
+    /// Not a key of the device: a computer typed it. Only a screen with a [`Keyboard`](crate::Keyboard) on it gets
+    /// one, and gives it to that.
+    Type(Typed),
+}
+
+impl Touch {
+    /// The key that it is of. What is typed does what OK does on the same thing in a keyboard.
+    pub const fn key(self) -> Key {
+        match self {
+            Self::Press(key) | Self::Repeat(key) | Self::Hold(key) | Self::Release(key) => key,
+            Self::Type(_) => Key::Ok,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

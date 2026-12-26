@@ -9,7 +9,6 @@ use super::{Call, Does, Scene, Shell};
 use crate::{
     app::{App, Change, Nature, Says},
     area::Spot,
-    guards::key_of,
     guests::{Arrival, Next, Rank, Reply},
     settings::ModsSend,
     shown::{Eye, Shown},
@@ -156,7 +155,7 @@ impl<A: App> Shell<A> {
             Next::Opens(spot) => match self.with(|app, device| app.go(&spot, device)) {
                 Ok(change) => {
                     self.guests.opened();
-                    self.awaits(by, does, key_of(touch), false);
+                    self.awaits(by, does, touch.key(), false);
                     self.asked(by, &before, change);
                     self.follow_touch(change, does.sends);
                     self.begin(does, false, false, by);

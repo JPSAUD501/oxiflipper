@@ -595,7 +595,7 @@ impl Area for Subghz {
                     Change::Moved.into()
                 }
             }
-            Touch::Hold(_) => Change::Stay.into(),
+            Touch::Hold(_) | Touch::Type(_) => Change::Stay.into(),
         };
         // A program may have asked for others.
         if !matches!(self.screen(), Screen::Asked(_)) {
