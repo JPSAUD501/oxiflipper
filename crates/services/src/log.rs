@@ -127,6 +127,11 @@ impl<const SIZE: usize> Log<SIZE> {
         self.next = Reader { offset: at, number: self.next.number.wrapping_add(1) };
     }
 
+    /// Whether [`read`](Self::read) has something for this reader.
+    pub const fn has_more(&self, reader: &Reader) -> bool {
+        reader.number != self.next.number
+    }
+
     /// The next line for this reader, or nothing while there is no new one.
     pub fn read<'l>(&self, reader: &mut Reader, room: &'l mut [u8; LONGEST]) -> Option<Read<'l>> {
         // Pushed out, it is behind the oldest one.
