@@ -78,7 +78,9 @@ pub async fn work(
         Work::Layouts => stop.race(|| list(files, tell)).await,
         Work::Shuffle => {
             let mut bytes = [0; 6];
-            random.fill(&mut bytes);
+            if random.fill(&mut bytes).is_err() {
+                return Err(ProblemCode::Failed);
+            }
             tell.fact(Found::Random(bytes)).await;
             Ok(Ok(()))
         }

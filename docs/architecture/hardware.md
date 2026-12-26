@@ -245,7 +245,7 @@ The Flipper is one thing at a time to a computer: one or two serial ports, a key
 
 ## The NFC chip
 
-The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](../../crates/st25r3916/src/lib.rs). It asks the board for the SPI, the interrupt line with the moment of its rise, and both lines as plain wires. **Read** in its data sheet, DS12484 revision 8, unless it says otherwise:
+The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](../../crates/st25r3916/src/lib.rs). It asks the board for the SPI, the interrupt line with the moment of its rise, and both lines as plain wires. [`radios/nfc.rs`](../../firmware/src/radios/nfc.rs) gives it the first two, so the device can read a card and not be one yet. **Read** in its data sheet, DS12484 revision 8, unless it says otherwise:
 
 - **It can be a card of ISO14443 type A and of FeliCa.** It is one of ISO15693 only as an antenna on two wires, with the coding on us. It cannot be one of type B.
 - **As a card, it keeps the parity to itself.** It only says that one was not the odd one. A MIFARE Classic reader encrypts the parity, so the card cannot check it, and Momentum does not either.

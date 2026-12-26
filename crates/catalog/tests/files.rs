@@ -90,11 +90,13 @@ impl Desks {
     }
 
     async fn serve_card(&self, card: &Card, clock: &Clock) -> Infallible {
-        serve(&mut Storage::new(card.clone()), &[&self.card, &self.of_image], clock).await
+        let storage = RefCell::new(Storage::new(card.clone()));
+        serve(async || storage.borrow_mut(), &[&self.card, &self.of_image], clock).await
     }
 
     async fn serve_image(&self, clock: &Clock) -> Infallible {
-        serve(&mut Storage::new(self.images.blocks(&self.of_image)), &[self.images.desk()], clock).await
+        let storage = RefCell::new(Storage::new(self.images.blocks(&self.of_image)));
+        serve(async || storage.borrow_mut(), &[self.images.desk()], clock).await
     }
 }
 

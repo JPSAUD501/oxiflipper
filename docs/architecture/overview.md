@@ -53,6 +53,7 @@ flowchart LR
   protocols --> signal
   protocols --> files
   fw --> card
+  fw --> ports
   card --> storage
   app --> ports
   pretend --> ports
