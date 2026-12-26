@@ -44,7 +44,7 @@ The model is one person's reading of the same documents and of the same upstream
 
 ## What our patches assume
 
-They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The second, the sixth and the seventh assume how the chip behaves. `setup.sh --unassumed` builds a second emulator without the second, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
+They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The second, the sixth and the seventh assume how the chip behaves, and the fortieth how a card does. `setup.sh --unassumed` builds a second emulator without the second, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
 
 1. **Build only this board,** and ask no key server on the way. It changes how it is built, and not what the chip does.
 2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. ST's errata says that the flag comes one clock late, and draws it there (**Read** in ES0394 Rev 18, 2.11.3 and its figure 2). Nobody has looked at a chip. Embassy's driver counts a whole period as soon as it sees the flag, so without this patch its time jumps 2 s ahead for one tick, every 2 s. **If the patch is wrong, a firmware that keeps time that way has a wrong clock on every device.** To know, read the flag on one while the counter is at `0xFFFF`. Our clock only reads the counter, and does not need the answer.
@@ -56,6 +56,10 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 8. **The timers can say what they do.** With `OXIFLIPPER_TIMER_TRACE` they write each round to a file, with the registers as DMA left them. The pin follows from that and from the manual, which `run.py` puts together, so our reading of the manual is in it. **If that reading is wrong, a signal that we call exact is not,** and an oscilloscope on the pin says so.
 9. **A reader of iButton can go by the clock.** The one of the model waits until the firmware looks at the pin, which one that answers in an interrupt never does. This one pulls the wire when it is told to and notes when the firmware did. It says nothing about the chip.
 10. **Where instructions are counted, the time of this computer does not count.** The emulator leaves out of the cycle counter what the host kept it waiting, and its iButton key measured a reader by the same. With `-icount`, as our trials run, that made both wrong on a busy computer, and right numbers of keys came out as wrong ones. The key now also lets go after 30 µs, looked at or not, which is stricter. It says nothing about the chip.
+
+Patch 40 is about cards:
+
+- **The antenna of RFID has both blanks.** The T5577 of the model took only what upstream writes. Now it also says the block that it is asked for, refuses what the data sheet says that it refuses, and waits for a password. The EM4305 is new. Both are **Read** in the data sheets that [Hardware](hardware.md#proving-a-125-khz-card-without-changing-it) names. **Assumed** is that a chip forgets what it was asked after about 1 ms without a field. If a real one takes longer, a card that was just unlocked can be read as an empty one.
 
 ## The header
 

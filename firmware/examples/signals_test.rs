@@ -7,8 +7,8 @@
 //! Right goes to the next trial. The ones that send do it when OK is pressed, and never by themselves.
 //!
 //! It is also the first test on a device: it begins with the infrared receiver, which sends nothing, and shows what came of
-//! a remote. The last one is the first test of RFID, and does what a person does with a card. What both have to show is in
-//! docs/architecture/signals.md.
+//! a remote. The one that copies a card is the first test of RFID, and does what a person does with a card. What both have
+//! to show is in docs/architecture/signals.md. After it, the last two do the same with the jobs and screens of the area.
 
 #![no_std]
 #![no_main]
