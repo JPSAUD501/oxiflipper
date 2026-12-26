@@ -11,6 +11,7 @@ publish.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
+oxiflipper-shortcuts.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true
 

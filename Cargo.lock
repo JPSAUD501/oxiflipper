@@ -1875,6 +1875,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
  "oxiflipper-storage",
  "oxiflipper-ui",
 ]
@@ -2432,6 +2433,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-protocol",
  "oxiflipper-storage",
  "oxiflipper-ui",
 ]

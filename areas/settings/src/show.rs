@@ -83,7 +83,7 @@ pub(crate) fn all_of_it(kilobytes: u64, language: Language) -> Short {
 }
 
 /// The body of a message that says what is there and what to do.
-struct Notice {
+pub(crate) struct Notice {
     name: &'static str,
     title: Both,
     heading: Both,
@@ -94,15 +94,15 @@ struct Notice {
 }
 
 impl Notice {
-    const fn new(name: &'static str, title: Both, heading: Both, body: Both) -> Self {
+    pub const fn new(name: &'static str, title: Both, heading: Both, body: Both) -> Self {
         Self { name, title, heading, body, ok: None, back: None }
     }
 
-    const fn ok(self, words: Both, commits: bool) -> Self {
+    pub const fn ok(self, words: Both, commits: bool) -> Self {
         Self { ok: Some((words, commits)), ..self }
     }
 
-    fn show(&self, icon: Icon, progress: Option<Progress>, to: &mut Shown<'_>, language: Language) {
+    pub fn show(&self, icon: Icon, progress: Option<Progress>, to: &mut Shown<'_>, language: Language) {
         let (heading, body) = (self.heading.of(language), self.body.of(language));
         let message = Message { picture: Picture::Icon(icon), heading, body, progress };
         let action = self.ok.map(|(words, commits)| {
@@ -531,6 +531,7 @@ impl Settings {
                 to.view("lock.passcode.about", &View { action, ..View::new(say(PASSCODE), page) });
             }
             Screen::Code(asking) => asking.show(to, sight),
+            Screen::Hand(hand) => hand.show(self.note, to, sight),
             Screen::Saved => {
                 let heading = Both("Passcode saved", "Código salvo");
                 let body = Both("Remember it, or write it down", "Decore ou anote");

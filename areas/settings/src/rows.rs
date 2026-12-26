@@ -14,6 +14,7 @@ use oxiflipper_ui::{
 
 use crate::{
     Known,
+    hand::Of,
     say::{self, NOTHING, Short, short},
 };
 
@@ -123,6 +124,8 @@ pub(crate) enum Item {
     Level,
     Points,
     Anger,
+    /// What is at hand at home.
+    Hand(Of),
 }
 
 /// Names of settings that more than one place here asks for.
@@ -295,7 +298,9 @@ impl Page {
                 Item::Steps(9),
                 Item::Steps(10),
             ],
-            Self::Home => &[Item::Set("home.opens_on")],
+            Self::Home => {
+                &[Item::Set("home.opens_on"), Item::Hand(Of::Favorites), Item::Hand(Of::Menu), Item::Hand(Of::Arrows)]
+            }
             Self::Card => &[
                 Item::NoCard,
                 Item::ReadingCard,
@@ -596,6 +601,7 @@ impl Rows<'_> {
             // Held upright its whole name has no room.
             Item::Open(Page::Line) => open(Both("Status line", "Status")).detail(Detail::More),
             Item::Open(page) => open(page.title()).detail(Detail::More),
+            Item::Hand(of) => open(of.title()).detail(Detail::More),
             Item::About => open(ABOUT).detail(Detail::More),
             Item::Area(_, words) => open(words).detail(Detail::More),
             Item::Set(name) | Item::Person(name) => {
