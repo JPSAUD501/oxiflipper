@@ -279,7 +279,9 @@ async fn save(card: &mut OnCard<'_, '_>, to: Option<&Place>, ports: Ports<'_>) -
 
 /// What is never in a copy: the passcode, the keys, the pairings, and the rights of others.
 fn is_private(name: &str) -> bool {
-    ["passcode", "lock", "keys", "pairing", "rights"].iter().any(|word| name.contains(word))
+    const WORDS: [&str; 5] = ["passcode", "lock", "keys", "pairing", "rights"];
+    // Whole words, because a clock has a lock in it.
+    name.split(['.', '_', '-']).any(|part| WORDS.iter().any(|word| part.starts_with(word)))
 }
 
 const fn code_of(reason: Reason) -> ProblemCode {

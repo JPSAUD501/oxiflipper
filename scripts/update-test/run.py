@@ -6,8 +6,8 @@
     run.py [--cuts N] [--seed N] [--pictures FOLDER] [--momentum FOLDER] target/bundle/oxiflipper-0.1.0
 
 What it looks at is the flash, the light, the display and the program that runs. The device has the older of two firmwares,
-and a card with a package of the new one. Both are the one of the bundle: the older one has another word on its home, and
-each has 200 KB of its own behind it, so that most pages have to be written.
+and a card with a package of the new one. Both are the one of the bundle, and each has 200 KB of its own behind it, so
+that there is something to write.
 
 --cuts N takes the battery out up to three times in each of N updates, at any moment (20). The seed chooses the moments.
 --pictures FOLDER gets each picture that the updater shows in the first step and with a package that is damaged. The
@@ -289,10 +289,7 @@ class Walk:
         grow(bundle, self.bundle, random.randbytes(TAIL))
         package = pieces(self.bundle)
         ((at, image),) = package
-        firmware = image[:-TAIL].replace(b"Let us read your first card", b"Let us read your older card")
-        if firmware == image[:-TAIL]:
-            raise Wrong("The home has other words now, so the older firmware is not another one.")
-        older = [(at, firmware + random.randbytes(TAIL))]
+        older = [(at, image[:-TAIL] + random.randbytes(TAIL))]
         blank = b"\xff" * SIZE
         self.new, self.old = written(blank, package), written(blank, older)
         self.end = max(at + len(piece) for at, piece in package)

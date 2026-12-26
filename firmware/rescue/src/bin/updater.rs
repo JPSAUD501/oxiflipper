@@ -86,7 +86,7 @@ fn main() -> ! {
                     jump::restart(Mode::Normal);
                 }
                 face.say(Color::Red, Shows::Waits(&problem));
-                wait_for_another_try(&mut face);
+                wait_for_another_try();
             }
         }
     }
@@ -185,22 +185,19 @@ fn wait_until_read() {
     }
 }
 
-/// There is no firmware now, so this stays, and goes on when the card comes back or when the person presses OK.
-fn wait_for_another_try(face: &mut Face) {
-    /// Nobody reads the display for longer than this, and its light takes the most from the battery.
-    const READS: u32 = 10 * 60 * 1000 / TICK;
+/// There is no firmware now, so this stays, and goes on when the card comes back or when the person presses OK. Nobody
+/// came for ten minutes: then it goes on when the device is on again.
+fn wait_for_another_try() {
+    const PATIENCE: u32 = 10 * 60 * 1000 / TICK;
     let mut had_card = has_card();
-    for tick in 0.. {
+    for turn in 1.. {
         wait(TICK * 1000);
         let (keys, has_card) = (Keys::read(), has_card());
         if keys.ok || has_card && !had_card {
             return;
         }
-        if keys.back {
+        if keys.back || turn % PATIENCE == 0 {
             light::turn_off();
-        }
-        if tick == READS {
-            face.light.show_display(0);
         }
         had_card = has_card;
     }
