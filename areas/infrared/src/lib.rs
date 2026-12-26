@@ -479,7 +479,7 @@ impl Infrared {
     fn pick(title: Both, last: Option<&Line>) -> Step {
         let files = Kinds::new(Self::CARD.files).unwrap_or_default();
         let folder = last.cloned().unwrap_or_else(|| Line::of(FOLDER));
-        let pick = Pick { title: Title::Ours(title), files, takes_folder: false, folder };
+        let pick = Pick { title: Title::Ours(title), files, takes_folder: false, folder, without: "" };
         Step::Go(Route::Errand(Errand::Pick(pick)))
     }
 

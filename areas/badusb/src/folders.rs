@@ -40,6 +40,11 @@ pub fn place_of(path: &str) -> Option<&str> {
 pub async fn look(mut files: Files<'_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
     let has_scripts = has_scripts(&mut files, SCRIPTS).await.map_err(card_code)?;
     let has_old = self::has_scripts(&mut files, OLD).await.map_err(card_code)?;
+    if !has_scripts {
+        // It is there for whoever brings the first script with a computer. A card that takes no folder shows its scripts
+        // all the same.
+        let _ = files.make_folder(SCRIPTS.itself()).await;
+    }
     tell.fact(Found::Folders(Folders { has_scripts, has_old })).await;
     Ok(())
 }

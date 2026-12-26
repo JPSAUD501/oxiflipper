@@ -165,6 +165,8 @@ pub struct Pick {
     /// Where to begin: a folder, which Back leaves, or one of these files. That one is selected in its folder, and Back
     /// goes up to the folder of its area, such as `/ext/infrared`.
     pub folder: Line,
+    /// A folder or a file that is not among them, by its path. Empty for most.
+    pub without: &'static str,
 }
 
 /// What a screen is called.

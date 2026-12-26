@@ -46,6 +46,10 @@ pub const FOLDER: &str = "/ext/badusb";
 /// Where the scripts of BadKB were, an app of firmwares before Momentum. A person may still have some there.
 pub const OLD_FOLDER: &str = "/ext/badkb";
 
+/// The keyboards are in it, and no script.
+const ASSETS: &str = "/ext/badusb/assets";
+const OLD_ASSETS: &str = "/ext/badkb/assets";
+
 /// Puts back what is missing of the files that come with the firmware, the examples among them.
 const REPAIR: &str = "update.repair";
 
@@ -451,9 +455,9 @@ impl Badusb {
         }
     }
 
-    fn pick(folder: &str) -> Step {
+    fn pick(folder: &str, without: &'static str) -> Step {
         let files = Kinds::new(Self::CARD.files).unwrap_or_default();
-        let pick = Pick { title: Title::Ours(WHICH), files, takes_folder: false, folder: Line::of(folder) };
+        let pick = Pick { title: Title::Ours(WHICH), files, takes_folder: false, folder: Line::of(folder), without };
         Step::Go(Route::Errand(Errand::Pick(pick)))
     }
 
@@ -471,7 +475,7 @@ impl Badusb {
             First::Scripts if !self.folders.has_scripts => Screen::NoneYet,
             First::Scripts | First::Old => {
                 self.is_looked = false;
-                return Self::pick(if row == First::Old { OLD_FOLDER } else { FOLDER });
+                return if row == First::Old { Self::pick(OLD_FOLDER, OLD_ASSETS) } else { Self::pick(FOLDER, ASSETS) };
             }
         };
         Change::Opened.into()

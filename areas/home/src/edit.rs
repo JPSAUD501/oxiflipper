@@ -591,7 +591,7 @@ impl Home {
     /// Goes on to the things of this kind.
     fn offers(&mut self, offer: Offer, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let pick = |title, files, takes_folder| {
-            Errand::Pick(Pick { title: Title::Ours(title), files, takes_folder, folder: Line::of(CARD) })
+            Errand::Pick(Pick { title: Title::Ours(title), files, takes_folder, folder: Line::of(CARD), without: "" })
         };
         let errand = match offer {
             Offer::Nothing => return self.takes(None, around),

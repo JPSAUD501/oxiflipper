@@ -334,6 +334,7 @@ impl Files {
             _ => Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
         };
         let without = match kind {
+            Kind::Pick if let Why::Pick(pick) = &self.why => Line::of(pick.without),
             Kind::Place(_) if self.is_folder || is_image(self.path.as_str()) => self.path.clone(),
             _ => Line::default(),
         };
