@@ -384,7 +384,11 @@ impl Driver {
                 Either::First(Heard::Radio(packet)) => {
                     if let Some(news) = host.heard(packet, now()) {
                         if news == News::CodeWanted {
-                            let code = self.random.code().await;
+                            let Ok(code) = self.random.code().await else {
+                                // A code that somebody could guess proves nothing, so nobody pairs.
+                                host.disconnect();
+                                continue;
+                            };
                             host.show(code);
                             if let Some(device) = bluetooth.device() {
                                 bluetooth.say(State::ShowsCode(device, code));
