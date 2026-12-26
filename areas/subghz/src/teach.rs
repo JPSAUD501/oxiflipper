@@ -18,7 +18,7 @@ use crate::{
     Screen, Sending, Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
     finder::NOTHING_YET,
     lessons::{Course, Does, Ear, Lesson, TRY, Task, Whose},
-    make::{CHOOSE, KEYS_ARE_THERE, NO_KEYS, NOT_ON_CARD},
+    make::{CHOOSE, KEYS_ARE_THERE},
     name_of, pictures, words,
 };
 
@@ -42,7 +42,6 @@ const COPY: Both = Both("Copy", "Copiar");
 const DID_IT_WORK: Both = Both("Did it work?", "Funcionou?");
 const YES: Both = Both("Yes", "Sim");
 const TAUGHT: Both = Both("It is taught", "Cadastrado");
-const TRY_AGAIN: Both = Both("Try again", "Tente de novo");
 const BE_QUICK: Both = Both("There are only seconds between the steps", "São poucos segundos entre os passos");
 const FROM_THE_START: Both = Both("From the start", "Do começo");
 
@@ -439,7 +438,7 @@ impl Subghz {
             }
             (_, None) => return STAY,
             (Work::Others { .. }, Some(code)) => Problem::file(words::DOES_NOT_OPEN, code),
-            (_, Some(ProblemCode::Unsupported)) if self.why.is_none() => Problem::new(NO_KEYS, NOT_ON_CARD),
+            (_, Some(ProblemCode::Unsupported)) if self.why.is_none() => Problem::NO_KEY,
             (_, Some(_)) => Problem::radio(self.why.as_ref()),
         };
         self.stop_stage(stage);
@@ -502,7 +501,7 @@ impl Subghz {
             Screen::Taught => to.view("teach.taught", &View::new(name, message(Icon::Check, TAUGHT, words::NOTHING))),
             Screen::DidNotWork(_) => {
                 let action = Some(Action::press(sight.say(FROM_THE_START)));
-                let view = View::new(name, message(Icon::Info, TRY_AGAIN, BE_QUICK));
+                let view = View::new(name, message(Icon::Info, words::TRY_AGAIN, BE_QUICK));
                 to.view("teach.again", &View { action, ..view });
             }
             _ => {}

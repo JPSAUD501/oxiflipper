@@ -438,7 +438,7 @@ impl Subghz {
             | Screen::Lists
             | Screen::Own(_)
             | Screen::RemovedFrequency(..) => self.press_page(around),
-            Screen::Refused | Screen::Broken | Screen::Problem => self.press_trouble(),
+            Screen::Refused | Screen::Broken | Screen::Problem => self.press_trouble(around.options),
             Screen::Saving(_)
             | Screen::Saved
             | Screen::Taught
@@ -625,7 +625,7 @@ impl Subghz {
                 // Somebody took the card out, or the file away.
                 self.fail_instead(match failure {
                     Some(code) => Problem::file(words::DOES_NOT_OPEN, code),
-                    None => Problem::new(words::NONE_YET, words::NOTHING),
+                    None => Problem::nothing_heard(),
                 })
             }
             Work::LookBack => {

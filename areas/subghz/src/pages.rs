@@ -385,7 +385,7 @@ impl Subghz {
             if let Some(step) = self.card_trouble(code) {
                 return step;
             }
-            return self.fail_instead(Problem::file(words::NOTHING_CHANGED, code).again(screen));
+            return self.fail_instead(Problem::file(words::NOT_SAVED, code).again(screen));
         }
         if let ListEdit::Remove(list, hertz) = edit {
             self.way.replace(Screen::RemovedFrequency(list, hertz));

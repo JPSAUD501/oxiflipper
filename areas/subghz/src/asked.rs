@@ -395,11 +395,11 @@ impl Subghz {
                 Problem::file(words::NOT_SAVED, code)
             }
             Asked::Create { .. } => Problem::making(words::NOT_SAVED, why, code),
-            Asked::Edit => Problem::making(words::NOTHING_CHANGED, why, code),
-            Asked::Frequencies(_) => Problem::file(words::NOTHING_CHANGED, code),
+            Asked::Edit => Problem::making(words::NOT_SAVED, why, code),
+            Asked::Frequencies(_) => Problem::file(words::NOT_SAVED, code),
             Asked::Kinds(_) | Asked::Region => Problem::file(words::DOES_NOT_OPEN, code),
         };
-        self.fail_instead(problem)
+        self.fail_instead(problem.told())
     }
 
     /// Puts what the screen does not have in one piece together, as the program gets it.

@@ -307,7 +307,7 @@ fn each_new(give: &mut dyn FnMut(&'static str, Subghz)) {
     }
     give("", known(blank(Screen::Made(atomo)), About::File, None));
     let mut no_keys = making(Screen::Problem, slh, 0x0A5_C3F1);
-    no_keys.problem = Problem::new(words::NOT_SAVED, words::NO_KEYS).again(Screen::Saving(About::New));
+    no_keys.problem = Problem::NO_KEY.again(Screen::Saving(About::New));
     give("new-no-keys", no_keys);
 }
 
@@ -668,9 +668,10 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     let mut wrong_numbers = asked(Asked::Edit);
     wrong_numbers.was_done(Asked::Edit, Some(ProblemCode::Invalid));
     give("wrong-numbers", wrong_numbers);
-    give("not-changed", problem(Problem::file(words::NOTHING_CHANGED, ProblemCode::Failed)));
+    let again = Screen::Changing(Counter::Is(0x01F4));
+    give("not-changed", problem(Problem::file(words::NOT_SAVED, ProblemCode::Failed).again(again)));
     give("not-here", problem(Problem::other(ProblemCode::NotFound)));
     let mut none = over(Screen::Signals, Screen::Problem);
-    none.problem = Problem::new(words::NONE_YET, words::NOTHING);
+    none.problem = Problem::nothing_heard();
     give("none-heard", none);
 }

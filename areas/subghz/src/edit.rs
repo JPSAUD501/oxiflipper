@@ -221,7 +221,7 @@ impl Subghz {
                         Ok(()) => Change::Moved.into(),
                         Err(code) => self
                             .card_trouble(code)
-                            .unwrap_or_else(|| self.fail(Problem::file(words::NOTHING_CHANGED, code))),
+                            .unwrap_or_else(|| self.fail(Problem::file(words::NOT_SAVED, code))),
                     }
                 }
                 Some(Edit::Remove) => {
@@ -268,7 +268,7 @@ impl Subghz {
             if let Some(step) = self.card_trouble(code) {
                 return step;
             }
-            return self.fail_instead(Problem::file(words::NOTHING_CHANGED, code).again(Screen::Changing(to)));
+            return self.fail_instead(Problem::file(words::NOT_SAVED, code).again(Screen::Changing(to)));
         }
         self.way.pop_to(|screen| screen == Screen::Counter);
         Change::Returned.into()
