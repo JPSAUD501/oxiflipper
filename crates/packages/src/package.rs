@@ -39,11 +39,16 @@ impl Package {
 
     /// Which version of ours it is. None for another firmware.
     pub fn version(&self) -> Option<Version> {
-        version(self.name.as_str().strip_prefix(OURS)?.trim_start())
+        version_of(self.name.as_str())
     }
 }
 
 const OURS: &str = "Oxiflipper";
+
+/// The version of ours in the name of a package. None for another firmware.
+pub fn version_of(name: &str) -> Option<Version> {
+    version(name.strip_prefix(OURS)?.trim_start())
+}
 
 /// The first three numbers of "1.3.0-beta".
 pub fn version(text: &str) -> Option<Version> {

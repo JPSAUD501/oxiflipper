@@ -1470,6 +1470,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::SettingsSave(_)
             | Request::SettingsRestore(_)
             | Request::DeviceRecovery
+            | Request::PartsList
+            | Request::PartsRepair(_)
             | Request::FindRead
             | Request::FindStart
             | Request::FindStop

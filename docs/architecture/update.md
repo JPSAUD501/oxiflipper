@@ -67,17 +67,31 @@ The settings are saved to `backup.tar` beside the package, in the shape that Mom
 
 It writes the path of the package to `.fupdate` in the root of the card, puts the mode for an update into the words beside the clock, and restarts. The file, the place and the numbers are Momentum's (**Read** in `lib/update_util/update_operation.c` and `targets/f7/furi_hal/furi_hal_rtc.h`), so each firmware can start what the other one left. [`Mode`](../../crates/rescue/src/boot.rs) has them. The check has to come first, and the person's yes.
 
-[`areas/update`](../../areas/update/src/doing.rs) does that, and holds to more than the updater asks for:
+Two areas do that: `areas/update`, and `areas/parts` for [what is missing on the card](#the-parts-on-the-card). What they share is in [`crates/packages`](../../crates/packages/src/lib.rs): it finds the packages, leaves the word for the updater, restarts, and reads afterwards how it went. `areas/update` holds to more than the updater asks for:
 
 - **It reads the whole package before it restarts,** so what is wrong is said on a screen, while the version of before is in use.
 - **It does not begin below 30 percent without a cable.** A cut does no harm, but a device that is empty in the middle cannot go on.
 - **It asks before every package whether the person trusts it,** because none has a signature yet. A program has to say `may_be_unsigned`.
-- **It writes `update/.asked`:** which package, from which version, when, and whether a person or a program wanted it. The updater does not know these and `update/.last` does not have them, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
+- **It writes `update/.asked`:** which package, from which version, when, whether a person or a program wanted it, and for a repair which screen the person was on their way to (`For`). The updater does not know these and `update/.last` does not have them, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
 - **It takes `.fupdate` away** when the device is still there five seconds after it was told to restart, so that no update begins later that nobody expects.
 
 What is new in a version is in `news.en.txt` and `news.pt.txt` beside the description. They are plain text, and a package without them has no such screen. `cargo bundle` does not write them yet.
 
 **Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once. What is different asks first, because it may be the person's, and then theirs goes to `.trash`.
+
+## The parts on the card
+
+Most areas are [modules](modules.md) on the SD card, and a card that is new, was formatted or comes from another version does not have them. [`areas/parts`](../../areas/parts/src/lib.rs) is what the person gets then instead of NFC, and it has to work with nothing on the card, so it always lies in the flash. It is written against a [port](../../crates/ports/src/parts.rs). Nothing on the device fills that yet, and no entry leads there.
+
+- **It installs the package of the version in use once more.** The updater puts files on the card already, and it goes on after a cut. A second way to unpack them here would cost flash that an area in the flash does not have.
+- **It does not read the whole package first,** as `areas/update` does. The updater checks it before it changes anything, and the code for the check would have to be in the flash as well. So a package that is damaged is only found after the restart, and the screen says it then.
+- **The package of this version goes before any other.** With only another version on the card it offers that one, and says that the Flipper changes to it.
+- **After the restart** it looks at the parts again, and trusts that more than what the updater wrote. When all are there, one key opens the screen that the person wanted. It does not open by itself, because nothing opens over what the person sees without a key.
+- **It never says "part".** The title is the area that the person wanted, and the sentence is about the SD card.
+- **No code to scan for where the package is.** It is copied to the card with a computer, which does not read a code from this display, and what draws one costs flash. The steps say the address, and stay to be read while the card is out.
+- **A paired agent** has the same with `parts.list` and `parts.repair`. A repair needs what an installation needs.
+
+`update/.asked` tells the first start after a restart which of the two areas to open: `screen_after` in `crates/packages` gives its name.
 
 ## The recovery
 

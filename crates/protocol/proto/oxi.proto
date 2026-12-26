@@ -99,6 +99,8 @@ message Request {
     SettingsSave settings_save = 125;
     SettingsRestore settings_restore = 126;
     DeviceRecovery device_recovery = 127;
+    PartsList parts_list = 130;
+    PartsRepair parts_repair = 131;
     FindRead find_read = 140;
     FindStart find_start = 141;
     FindStop find_stop = 142;
@@ -479,6 +481,8 @@ message Job {
       SettingsSaveResult settings_save = 125;
       SettingsRestoreResult settings_restore = 126;
       DeviceRecoveryResult device_recovery = 127;
+      PartsListResult parts_list = 130;
+      PartsRepairResult parts_repair = 131;
       BadusbCheckResult badusb_check = 180;
       BadusbTypeResult badusb_type = 181;
       BadusbLayoutsResult badusb_layouts = 182;

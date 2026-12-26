@@ -5854,6 +5854,57 @@ pub struct SettingsRestoreResult {
 pub struct DeviceRecovery {}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeviceRecoveryResult {}
+/// Looks at the parts of this version that are on the SD card. Most areas, such as "nfc", are parts: without them the
+/// device has only its first screen, its settings, the connection and the page that puts them back.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsList {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsListResult {
+    /// The version in use, such as "1.3.0". The parts have to be of the same one.
+    #[prost(string, tag = "1")]
+    pub version: ::prost::alloc::string::String,
+    /// How many there are to be, and how many of them can be used.
+    #[prost(uint32, tag = "2")]
+    pub parts: u32,
+    #[prost(uint32, tag = "3")]
+    pub here: u32,
+    /// Those that cannot, one area in each line: its name, a tab, and "missing", "older", "newer", "other" or "damaged".
+    /// "other" is one of another firmware that does not say its version, or that has the same number.
+    #[prost(string, tag = "4")]
+    pub not_here: ::prost::alloc::string::String,
+    /// The version that is on the SD card in their place, such as "1.2.0". Empty when there is none, or it is not known.
+    #[prost(string, tag = "5")]
+    pub card_version: ::prost::alloc::string::String,
+    /// The description of the package that "parts.repair" would use, such as "/ext/update/oxiflipper-1.3.0/update.fuf".
+    /// Empty when there is none: copy that of `version` to a folder of its own under "/ext/update".
+    #[prost(string, tag = "6")]
+    pub package: ::prost::alloc::string::String,
+    /// What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty.
+    #[prost(message, optional, tag = "7")]
+    pub problem: ::core::option::Option<UpdateProblem>,
+}
+/// Puts the parts of this version back from its package on the SD card. When all of them are there it does nothing, and
+/// says so. If not, the device restarts and installs the package, and is gone for about a minute. "parts.list" and
+/// "update.last" say after that how it went. Without a package of this version it is NOT_FOUND. One of another version
+/// goes in with "update.install".
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsRepair {
+    /// Also when nobody that the device knows signed the package. Without this it is REFUSED then.
+    #[prost(bool, tag = "1")]
+    pub may_be_unsigned: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsRepairResult {
+    /// All of them were there already.
+    #[prost(bool, tag = "1")]
+    pub is_all_here: bool,
+    /// It has less than 30% and no cable.
+    #[prost(bool, tag = "2")]
+    pub is_battery_low: bool,
+    /// Nothing was put back because of this. Its `code` is empty.
+    #[prost(message, optional, tag = "3")]
+    pub problem: ::core::option::Option<UpdateProblem>,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Message {
     #[prost(oneof = "message::Body", tags = "1, 2, 3")]
@@ -5878,7 +5929,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5970,6 +6021,10 @@ pub mod request {
         SettingsRestore(super::SettingsRestore),
         #[prost(message, tag = "127")]
         DeviceRecovery(super::DeviceRecovery),
+        #[prost(message, tag = "130")]
+        PartsList(super::PartsList),
+        #[prost(message, tag = "131")]
+        PartsRepair(super::PartsRepair),
         #[prost(message, tag = "140")]
         FindRead(super::FindRead),
         #[prost(message, tag = "141")]
@@ -6675,7 +6730,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -6739,6 +6794,10 @@ pub mod job {
             SettingsRestore(super::super::SettingsRestoreResult),
             #[prost(message, tag = "127")]
             DeviceRecovery(super::super::DeviceRecoveryResult),
+            #[prost(message, tag = "130")]
+            PartsList(super::super::PartsListResult),
+            #[prost(message, tag = "131")]
+            PartsRepair(super::super::PartsRepairResult),
             #[prost(message, tag = "180")]
             BadusbCheck(super::super::BadusbCheckResult),
             #[prost(message, tag = "181")]

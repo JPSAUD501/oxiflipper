@@ -3,13 +3,13 @@
 //! What the screens say.
 
 use oxiflipper_design::{Line, Text};
+pub use oxiflipper_packages::words::*;
 use oxiflipper_ui::{Both, Language, words::card};
 use oxiflipper_update::{Problem, Reason, Step};
 
 pub const UPDATE: Both = Both("Update", "Atualização");
 pub const LOOKING: Both = Both("Looking for a new version", "Procurando uma versão nova");
 pub const CHECKING: Both = Both("Checking the package", "Conferindo o pacote");
-pub const INSTALL: Both = Both("Install", "Instalar");
 pub const MORE: Both = Both("More", "Mais");
 pub const CLOSE: Both = Both("Close", "Fechar");
 
@@ -23,20 +23,10 @@ pub const UP_TO_DATE: Both = Both("Up to date", "Tudo em dia");
 pub const NOTHING_NEW: Both = Both("No new version here", "Nenhuma versão nova");
 pub const COME_ON_IT: Both = Both("Updates come on it", "As atualizações vêm nele");
 
-pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
-pub const UNSIGNED: Both = Both("Nobody we know signed it", "Ninguém conhecido o assinou");
-
-pub const BATTERY: Both = Both("Battery too low", "Pouca bateria");
-pub const PLUG_IT: Both = Both("Plug it in to install", "Ligue na tomada para instalar");
-
 pub const BLUETOOTH: Both = Both("Bluetooth stays", "O Bluetooth fica");
 pub const OTHER_BLUETOOTH: Both =
     Both("This brings another one. Changing it is not ready yet", "Este traz outro. Trocar ainda não está pronto");
 
-pub const NOT_WHOLE: Both = Both("Package not whole", "Pacote incompleto");
-pub const COPY_ALL: Both = Both("Copy all of it to the SD card again", "Copie tudo de novo para o cartão SD");
-pub const DAMAGED: Both = Both("Package damaged", "Pacote com defeito");
-pub const COPY_AGAIN: Both = Both("Copy it to the SD card again", "Copie de novo para o cartão SD");
 pub const OTHER_FLIPPER: Both = Both("Not for this Flipper", "Não serve neste Flipper");
 pub const OTHER_MODEL: Both = Both("It was made for another model", "Foi feito para outro modelo");
 pub const TOO_OLD: Both = Both("Too old to install", "Antigo demais");
@@ -46,12 +36,10 @@ pub const MAKE_ROOM: Both = Both("Delete something from it", "Apague algo dele")
 pub const COPYING: Both = Both("Copying", "Copiando");
 pub const CAN_STOP: Both = Both("It can still be stopped", "Ainda dá para parar");
 pub const COPY_STOPPED: Both = Both("Copy stopped", "Cópia parada");
-pub const NOTHING_CHANGED: Both = Both("Nothing has changed", "Nada mudou");
 pub const COPY_FAILED: Both = Both("The copy failed", "A cópia falhou");
 pub const SEE_CARD: Both = Both("Check the SD card. Nothing has changed", "Veja o cartão SD. Nada mudou");
 
 pub const INSTALLING: Both = Both("Installing", "Instalando");
-pub const NOT_OFF: Both = Both("Do not turn it off", "Não desligue");
 pub const NOT_INSTALLED: Both = Both("Not installed", "Não instalou");
 pub const STILL_HERE: Both = Both("The version of before is still here", "A versão de antes continua aqui");
 
@@ -99,7 +87,6 @@ pub const COPY_IT: Both =
 pub const NOT_REPAIRED: Both = Both("Not repaired", "Não reparou");
 pub const PUT_OURS: Both = Both("Put ours back?", "Repor os nossos?");
 pub const SEE_WHICH: Both = Both("See which", "Ver quais");
-pub const PUT_BACK: Both = Both("Put back", "Repor");
 pub const CHANGED: Both = Both("Changed", "Mudados");
 
 pub const NO_UPDATE: Both = Both("No update yet", "Nenhuma ainda");
@@ -107,7 +94,6 @@ pub const NO_UPDATE: Both = Both("No update yet", "Nenhuma ainda");
 pub const FROM_COMPUTER: Both = Both("From a PC", "Por um PC");
 pub const CONNECT: Both = Both("Connect the cable", "Ligue o cabo");
 pub const TO_LEAVE: Both = Both("To leave, hold Left and Back", "Para sair, segure Esquerda e Voltar");
-pub const DID_NOT_START: Both = Both("It did not start again", "Não reiniciou");
 
 pub const STEP: Both = Both("Step", "Etapa");
 pub const REASON: Both = Both("Reason", "Motivo");
