@@ -3258,6 +3258,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-rfid-words"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-rfid",
+]
+
+[[package]]
 name = "oxiflipper-roots-of-life"
 version = "0.1.0"
 dependencies = [
