@@ -25,7 +25,6 @@ use oxiflipper_services::{
     Text,
     alarm::{Alarm, COUNT, Days},
     calendar::{Stamp, at, seconds},
-    kept::Boot,
 };
 
 #[path = "../src/arena.rs"]
@@ -195,8 +194,8 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     match start {
         // run.py resets the chip then, as Left and Back do.
-        0 => restart::restart(Boot::Bootloader),
-        1 => restart::restart(Boot::Firmware),
+        0 => restart::restart(Mode::Rom),
+        1 => restart::restart(Mode::Normal),
         2 => _ = [1, 2, 3][black_box(7)],
         3 => _ = dig(&[start; 64]),
         4 => tasks.spawn(defmt::unwrap!(hang())),

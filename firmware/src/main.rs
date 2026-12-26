@@ -142,7 +142,9 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    tasks.spawn(defmt::unwrap!(card::run(card_keeper(card, shared))));
+    let keeper = card_keeper(card, shared);
+    tasks.spawn(defmt::unwrap!(card::run(keeper)));
+    tasks.spawn(defmt::unwrap!(platform::ending::run(store, keeper, shared)));
     for port in Which::ALL {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }

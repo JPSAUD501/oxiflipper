@@ -346,7 +346,7 @@ What the emulator cannot say about the services, with what goes wrong if we are 
 These come from upstream's `documentation/KeyCombo.md`:
 
 - **Reset:** hold Left and Back for a couple of seconds.
-- **ST's bootloader:** `restart(Boot::Bootloader)` goes there once. Or hold OK while the device resets. It is in ROM, so it works with any firmware, or with none, as long as the option bytes are intact. From there a computer can install a firmware over USB.
+- **ST's bootloader:** `restart(Mode::Rom)` goes there once. Or hold OK while the device resets. It is in ROM, so it works with any firmware, or with none, as long as the option bytes are intact. From there a computer can install a firmware over USB.
 - **Left at boot** opens a friendlier way, which is part of the firmware. In upstream's it is ST's bootloader with a picture. In ours it is [the recovery](update.md#the-recovery), which also installs from the card, and Left again is ST's bootloader. It is only there when `cargo bundle` made what was installed.
 
 This is why the option bytes are never written. They are what makes the OK key work.

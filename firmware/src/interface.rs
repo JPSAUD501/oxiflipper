@@ -16,7 +16,8 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_services::{battery::Notice, kept::Boot};
+use oxiflipper_rescue::Mode;
+use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{Settings, Shell};
 
 use crate::{
@@ -25,16 +26,13 @@ use crate::{
     feedback,
     keys::{self, Keys},
     light::{self, Wish},
-    platform::condition,
+    platform::{condition, ending},
     power,
     restart::restart,
     shared::DisplayAndCard,
-    trial,
+    trial::Trial,
     turns::Turns,
 };
-
-/// How long a new firmware has to show screens and hear keys before it counts as one that works.
-const TRIAL: Duration = Duration::from_secs(5);
 
 #[embassy_executor::task]
 pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
@@ -48,7 +46,7 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
     let mut had = (false, false);
     let mut now = Instant::now();
     shell.start_up(millis(now));
-    let mut trial = Some(now + TRIAL);
+    let mut trial = Trial::default();
     let mut turn = pin!(bus.take());
     loop {
         let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
@@ -74,14 +72,12 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         {
             if let Some(picture) = shell.picture() {
                 defmt::unwrap!(display.show(mine, picture));
+                trial.shows(Instant::now());
             }
             turn.set(bus.take());
         }
         now = Instant::now();
-        if trial.is_some_and(|end| now > end) {
-            trial = None;
-            trial::passed();
-        }
+        trial.goes_on(now);
 
         let mut touch = contacts.read(keys.closed());
         match touch {
@@ -115,13 +111,13 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         if shell.is_off() {
             power::turn_off();
         }
-        if power::is_ending() {
-            // Only a cable keeps the device going after that. Then a key turns it on again.
+        if ending::is_over() {
+            // Only a cable keeps the device going now. Then a key turns it on again.
             while keys.closed() != 0 {
                 Timer::after_millis(20).await;
             }
             keys.close().await;
-            restart(Boot::Firmware);
+            restart(Mode::Normal);
         }
     }
 }
