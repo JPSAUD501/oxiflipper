@@ -27,3 +27,5 @@ pub use needs::Needs;
 pub use news::{End, News, Progress, Tell};
 pub use runner::{Changes, InUse, Job, Loan, Runner, Running, Why};
 pub use runners::Runners;
+
+impl oxiflipper_stays::Stays for Needs {}

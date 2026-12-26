@@ -12,8 +12,7 @@
 use oxiflipper_design::{Icon, Signal, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, Ending, Entry, Errand, Nature, Says, Shown, Sight, Spot, Step, To, Told,
-    Work as _,
+    Area, Around, At, Card, Change, Ending, Entry, Nature, Says, Shown, Sight, Spot, Stays, Step, To, Told, Work as _,
 };
 
 mod agent;
@@ -59,6 +58,7 @@ pub use work::{
     Pin, Pull, Reading, Register, SerialLine, Supply, Taken, Until, Use, Wave, Work,
 };
 
+#[derive(Stays)]
 pub struct Pins {
     tool: Current,
     /// It hears of everything while it is there.
@@ -75,6 +75,7 @@ pub struct Pins {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the text of the monitor in")]
+#[derive(Stays)]
 enum Current {
     Home(Home),
     Control(Control),
@@ -146,6 +147,12 @@ impl Current {
     }
 }
 
+impl Default for Pins {
+    fn default() -> Self {
+        Self::new(Current::Home(Home::new(0)))
+    }
+}
+
 impl Pins {
     const fn new(tool: Current) -> Self {
         Self { tool, over: None, is_direct: false, takes_over: false, taken: None, until: Until::Stopped, asked: None }
@@ -205,14 +212,11 @@ impl Pins {
             Some(Over::NoPower(_)) if is_ok => self.again(),
             Some(Over::NoPower(_)) if is_back(touch) => self.uncover(),
             Some(Over::InUse(question)) if is_ok || is_back(touch) => {
-                match (question.is_errand, question.is_yes && is_ok) {
-                    (true, true) => Step::Give(Answer::Yes),
-                    (true, false) => Step::Leave,
-                    (false, true) => {
-                        self.takes_over = true;
-                        self.again()
-                    }
-                    (false, false) => self.uncover(),
+                if question.is_yes && is_ok {
+                    self.takes_over = true;
+                    self.again()
+                } else {
+                    self.uncover()
                 }
             }
             Some(Over::InUse(question)) if is_move(touch) => {
@@ -247,7 +251,7 @@ impl Pins {
                 // It never began, and the screen under the question says so.
                 self.tool.tool_mut().stop();
                 let sends = work.effect() == Effect::Sends;
-                self.cover(Over::InUse(InUse { taken, sends, is_errand: false, is_yes: false }))
+                self.cover(Over::InUse(InUse { taken, sends, is_yes: false }))
             }
             told => {
                 let went = self.tool.tool_mut().heard(&work.does, told, around);
@@ -282,21 +286,11 @@ impl Area for Pins {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let options = &*around.options;
-        let At { entry, about: "", row } = (match to {
-            To::Screen(at) => at,
-            To::Errand(Errand::TakeOver(by)) => {
-                let taken = Taken { by: Holder::of(by.as_str()), is_cable: false };
-                let question = InUse { taken, sends: false, is_errand: true, is_yes: false };
-                return Some(Self { over: Some(Over::InUse(question)), ..Self::new(Current::Home(Home::new(0))) });
-            }
-            To::File(_) | To::Use(_) | To::Errand(_) => return None,
-        }) else {
-            return None;
-        };
-        let tool = match entry {
-            "" => return Some(Self::new(Current::Home(Home::new(row.unwrap_or(0))))),
+        let To::Screen(At { entry, about: "", row }) = to else { return None };
+        self.tool = match entry {
+            "" => Current::Home(Home::new(row.unwrap_or(0))),
             // Only a key that says so makes it begin.
             "serial" => Current::Serial(Serial::new(options)),
             "pin" => Current::open(Place::Control, options),
@@ -308,7 +302,8 @@ impl Area for Pins {
             "modules" => Current::open(Place::Modules, options),
             _ => return None,
         };
-        Some(Self { is_direct: true, ..Self::new(tool) })
+        self.is_direct = !entry.is_empty();
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -419,10 +414,10 @@ impl Area for Pins {
             }
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let (tool, until) = agent::open(request, around.options)?;
-        let asked = request.operation().map(Asked::new);
-        Ok(Self { is_direct: true, until, asked, ..Self::new(tool) })
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        (self.tool, self.until) = agent::open(request, around.options)?;
+        (self.is_direct, self.asked) = (true, request.operation().map(Asked::new));
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -448,7 +443,7 @@ impl Area for Pins {
         over("charging", Over::NoPower(Fault::Charging));
         let taken = |by, is_cable| {
             let taken = Taken { by: Holder::of(by), is_cable };
-            Over::InUse(InUse { taken, sends: true, is_errand: false, is_yes: false })
+            Over::InUse(InUse { taken, sends: true, is_yes: false })
         };
         over("", taken("", false));
         over("cable", taken("qFlipper", true));
@@ -457,7 +452,7 @@ impl Area for Pins {
 }
 
 /// What was read and is too much to give twice: whoever does the work puts it here, whole, and saves it from here.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Stays)]
 pub struct Held {
     pub(crate) registers: [u8; 256],
     /// Which registers they are. There is none until all of them are there.

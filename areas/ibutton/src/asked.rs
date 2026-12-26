@@ -6,18 +6,19 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_ibutton::{Key, Protocol, Rom};
 use oxiflipper_protocol::oxi::{
     IbuttonKindsResult, IbuttonKindsResultKind, IbuttonSearchResult, JobFound, Operation, ProblemCode, Request,
-    TagContentsResult, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology,
-    TagUseResult,
+    TagContentsResult, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
 };
 use oxiflipper_ui::Area as _;
+use oxiflipper_ui::Stays;
 
 use crate::{
-    Began, By, Edit, End, Filling, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW, Which,
-    subject::{kind_of, make, rom_of},
-    words::{blank_name, digits, memory_of},
+    Began, By, Edit, End, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW,
+    subject::{kind_of, make},
+    words::{digits, memory_of},
 };
 
 /// The keys that were on the pins at once, in the order in which they were found.
+#[derive(Stays)]
 pub(crate) struct Devices {
     roms: [[u8; 8]; Self::MOST],
     count: usize,
@@ -68,7 +69,7 @@ impl Devices {
 }
 
 /// What became of the key that is written, or was last.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 pub(crate) struct Copied {
     /// The one that was named. Any other stays as it is.
     pub(crate) over: Option<Rom>,
@@ -125,7 +126,7 @@ fn path(path: &str) -> Result<Line, ProblemCode> {
 }
 
 /// A saved key by its path, or one that is nowhere by what it is.
-fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, ProblemCode> {
+pub(crate) fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, ProblemCode> {
     match at {
         // Whoever sends it or writes it somewhere has what they said.
         "" => said(kind, number, true).map(|key| Subject::New(New::Bare(key))),
@@ -134,20 +135,17 @@ fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, ProblemCode> 
 }
 
 impl Ibutton {
-    pub(crate) fn asked(request: &Request<'_>) -> Result<Self, ProblemCode> {
-        let of = |subject, screen| Self { subject: Some(subject), ..Self::new(Began::File, screen) };
-        let area = match request {
-            Request::TagRead(request) if request.technology == TagReadTechnology::Ibutton => {
-                Self::new(Began::Read, Self::read(Which::Any))
-            }
+    pub(crate) fn begin_asked(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+        match request {
+            Request::TagRead(request) if request.technology == TagReadTechnology::Ibutton => {}
             Request::TagFacts(request) => {
-                of(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details })
+                self.begin_with(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details });
             }
             Request::TagSave(request) => {
                 let new = New::Bare(said(request.kind, request.uid, request.as_typed)?);
                 let by = By::Program { is_numbered: request.is_numbered };
                 let keep = Keep::New { path: path(request.path)?, by };
-                of(Subject::New(new), Self::keeping(keep))
+                self.begin_with(Subject::New(new), Self::keeping(keep));
             }
             Request::TagEdit(request) => {
                 let edit = match (request.uid, request.contents) {
@@ -162,41 +160,25 @@ impl Ibutton {
                     _ => return Err(ProblemCode::Invalid),
                 };
                 let subject = Subject::Saved { path: path(request.path)?, key: None, revision: request.revision };
-                of(subject, Self::keeping(Keep::Edit { edit, line: None }))
+                self.begin_with(subject, Self::keeping(Keep::Edit { edit, line: None }));
             }
             Request::TagContents(request) => {
                 let line = request.from as usize / LINE * LINE;
                 let screen = Screen::Data { line, window: None, from: Some(request.from) };
-                of(Subject::saved(path(request.path)?), screen)
+                self.begin_with(Subject::saved(path(request.path)?), screen);
             }
             Request::TagUse(request) => {
                 let screen = Screen::Using { seconds: request.seconds, is_all: true };
-                of(subject(request.path, request.kind, request.uid)?, screen)
+                self.begin_with(subject(request.path, request.kind, request.uid)?, screen);
             }
-            Request::TagCopy(request) => {
-                let over = match request.over {
-                    [] => None,
-                    over => Some(rom_of(over).ok_or(ProblemCode::Invalid)?),
-                };
-                let subject = subject(request.path, request.kind, request.uid)?;
-                let screen = match (request.part, subject.key()) {
-                    (TagCopyPart::Number, Some(Key::Cyfral(_) | Key::Metakom(_))) => {
-                        return Err(ProblemCode::Unsupported);
-                    }
-                    (TagCopyPart::Number, _) => Screen::Copying,
-                    // Nobody said what is in it.
-                    (TagCopyPart::Memory, Some(_)) => return Err(ProblemCode::Invalid),
-                    (TagCopyPart::Memory, None) => Screen::Filling { done: 0, total: 0, is: Filling::Going },
-                };
-                Self { copied: Copied::over(over), ..of(subject, screen) }
-            }
-            Request::IbuttonKinds => Self::new(Began::Add, Screen::Types { selected: 0, is_asked: true }),
+            Request::IbuttonKinds => self.begin(Began::Add, Screen::Types { selected: 0, is_asked: true }),
             Request::IbuttonSearch(request) => {
-                Self::new(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) })
+                self.begin(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) });
             }
             _ => return Err(ProblemCode::Unsupported),
-        };
-        Ok(Self { asked: request.operation(), ..area })
+        }
+        self.asked = request.operation();
+        Ok(())
     }
 
     pub(crate) fn gives(&self) -> JobFound<'_> {
@@ -227,21 +209,6 @@ impl Ibutton {
                 })
             }
             Some(Operation::TagUse) => JobFound::TagUse(TagUseResult { asked: self.served }),
-            Some(Operation::TagCopy) => {
-                let Copied { had, end, written, total, .. } = &self.copied;
-                let blank = if let Some(End::Copied(blank)) = end { blank_name(*blank) } else { "" };
-                let had = had.as_ref().map_or(&[][..], |rom| &rom.0);
-                let end = match end {
-                    None => TagCopyResultEnd::None,
-                    Some(End::Copied(_) | End::MemoryCopied) => TagCopyResultEnd::Copied,
-                    Some(End::Same) => TagCopyResultEnd::Same,
-                    Some(End::NoKey) => TagCopyResultEnd::NoCardThere,
-                    Some(End::Other) => TagCopyResultEnd::OtherCard,
-                    Some(End::OtherKind) => TagCopyResultEnd::OtherKind,
-                    Some(End::NoChange) => TagCopyResultEnd::NoChange,
-                };
-                JobFound::TagCopy(TagCopyResult { end, had, blank, written: *written, total: *total })
-            }
             Some(Operation::IbuttonKinds) => JobFound::IbuttonKinds(IbuttonKindsResult { kinds: &KINDS }),
             Some(Operation::IbuttonSearch) => {
                 let numbers = self.devices.roms[..self.devices.count].as_flattened();

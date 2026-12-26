@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_bluetooth::{Address, Name, Pairing, Profile};
+use oxiflipper_stays::Stays;
 
 use crate::{bluetooth, usb};
 
 /// Who the device says it is at a cable. A name that is empty is not told.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct UsbIdentity {
     pub vendor: u16,
     pub product: u16,

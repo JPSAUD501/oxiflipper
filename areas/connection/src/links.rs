@@ -8,7 +8,8 @@ use oxiflipper_design::{
 use oxiflipper_ports::{LinkWay, PEER_NAME, PeerKind, Stack, Which};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Both, Change, Choice, Ending, Language, Nature, Says, Settings, Shown, Spot, settings::ByCable, words::common,
+    Both, Change, Choice, Ending, Language, Nature, Says, Settings, Shown, Spot, Stays, settings::ByCable,
+    words::common,
 };
 
 use crate::{
@@ -34,6 +35,7 @@ const IT_DID: Both = Both("What it did", "O que fez");
 /// Eight programs, as many phones as the second core keeps, and what is on the cable.
 const MOST: usize = 41;
 
+#[derive(Stays)]
 pub(crate) struct Links {
     things: [Option<Thing>; MOST],
     stack: Option<Stack>,
@@ -42,6 +44,7 @@ pub(crate) struct Links {
     is_alone: bool,
 }
 
+#[derive(Stays)]
 enum Page {
     /// Whoever is let in is on the way here.
     Opening(Goal),
@@ -65,7 +68,7 @@ enum Page {
 }
 
 /// Where to be once the things are here.
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub(crate) enum Goal {
     Row(usize),
     ByCable,
@@ -77,6 +80,7 @@ pub(crate) enum Goal {
 }
 
 /// Where another screen of this area goes back to.
+#[derive(Stays)]
 pub(crate) struct Origin {
     pub goal: Goal,
     pub is_alone: bool,

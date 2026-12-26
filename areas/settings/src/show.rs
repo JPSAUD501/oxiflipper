@@ -180,7 +180,7 @@ fn wiped(is_all: bool) -> Notice {
 }
 
 /// A clock on the display, with what can be typed in it.
-pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial<'static> {
+pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial {
     match settings.clock.hours {
         Hours::H24 => Dial::new(short!("{hour:02}:{minute:02}").as_str()),
         Hours::H12 => {
@@ -311,7 +311,7 @@ fn show_card(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'
         Fact::new(say(NAME), card.name.as_str()),
         Fact::new(say(Both("Free", "Livre")), free.as_str()),
         Fact::new(say(Both("Size", "Tamanho")), all.as_str()),
-        Fact::new(say(Both("Format", "Formato")), card.format),
+        Fact::new(say(Both("Format", "Formato")), card.format.as_str()),
         Fact::new(say(Both("Maker", "Fabricante")), card.maker.as_str()),
         Fact::new(say(Both("Product", "Produto")), card.product.as_str()),
         Fact::new(say(Both("Revision", "Revisão")), revision.as_str()),
@@ -441,7 +441,7 @@ impl Settings {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     if let Some(item) = seen.rows(*page).nth(at) {
                         let is_selected = at == selected;
-                        rows(self.note.filter(|_| is_selected), is_selected).show(item, show);
+                        rows(self.note.as_ref().filter(|_| is_selected), is_selected).show(item, show);
                     }
                 };
                 let empty = Message {

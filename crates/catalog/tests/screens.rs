@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 
-use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
@@ -16,7 +15,7 @@ use oxiflipper_ui::{
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 /// The same, when it has been there for a moment and nothing on it moves.
 fn each_scene(mut give: impl FnMut(&str, Device)) {
@@ -229,13 +228,13 @@ fn the_back_that_stops_a_program_does_not_leave_the_screen_too() {
 fn a_work_that_is_over_leaves_no_screen_that_says_it_goes_on() {
     let mut works = HashSet::new();
     each_of_an_area(|name, mut device| {
-        let Some(order) = device.shell.order(|_| Some(1)) else { return };
-        let work = order.work.name();
-        works.insert(work);
+        let Some(order) = device.next(|_| Some(1)) else { return };
+        let work = order.work.name().to_owned();
+        works.insert(work.clone());
         device.shell.tell(order.number, Told::Over(Ending::Stopped));
         assert_eq!(device.shell.look(0).lend(|screen| screen.says), ScreenSays::Nothing, "{name}");
         // Where it leads back to may have work of its own.
-        assert!(device.shell.order(|_| Some(2)).is_none_or(|next| next.work.name() != work), "{name}");
+        assert!(device.next(|_| Some(2)).is_none_or(|next| next.work.name() != work), "{name}");
     });
     assert!(works.contains("infrared.learn") && works.contains("files.list"), "{works:?}");
 }

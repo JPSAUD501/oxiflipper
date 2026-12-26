@@ -21,7 +21,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};
 use oxiflipper_ui::{
     Area, Around, Arrow, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Entry, Language, Mood, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Target, Title, To, Told, Wish,
+    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Target, Title, To, Told, Wish,
     settings::OpensOn,
     words::{card, common},
 };
@@ -74,6 +74,7 @@ const PASSCODE_PAGE: &str = "settings.lock.passcode";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
+#[derive(Stays)]
 pub struct Home {
     screen: Screen,
     tab: Tab,
@@ -93,13 +94,14 @@ impl Default for Home {
 }
 
 /// Where a screen was opened, and where Back goes.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Under {
     Tabs,
     Dolphin,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is one of it, and no heap to put the path in")]
+#[derive(Stays)]
 enum Screen {
     /// The one that the person chose, which is known once the settings are back.
     First,
@@ -144,7 +146,7 @@ enum Screen {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Why {
     TooMany,
     NotHere,
@@ -204,6 +206,14 @@ impl Home {
     }
 
     /// The first screen, once it is known which one that is.
+    /// As if the device had just started, on this screen.
+    fn begin_on(&mut self, screen: Screen) {
+        (self.screen, self.tab, self.selected) = (screen, Tab::Favorites, [0; Tab::ALL.len()]);
+        self.rows = Rows::default();
+        self.record = Record::default();
+        self.led = None;
+    }
+
     fn begin(&mut self, around: &Around<'_, '_, NoOptions>) {
         if matches!(self.screen, Screen::First) {
             match around.settings().home.opens_on {
@@ -441,10 +451,10 @@ impl Area for Home {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let To::Screen(At { entry, row, .. }) = to else { return None };
         let from = Under::Tabs;
-        let mut tab = Tab::Favorites;
+        let (mut tab, mut selected) = (Tab::Favorites, 0);
         let screen = match entry {
             "" => Screen::First,
             "dolphin" => Screen::Dolphin,
@@ -455,17 +465,15 @@ impl Area for Home {
             "start.language" => Screen::Start(Start::again(around)),
             name => {
                 tab = Tab::ALL.into_iter().find(|one| one.name() == name)?;
+                selected = row.unwrap_or(0);
                 Screen::Tabs
             }
         };
-        // Made in one place, because each one more would take its several kilobytes of the stack.
-        let mut home = Self::on(screen);
-        home.tab = tab;
-        if matches!(home.screen, Screen::Tabs) {
-            home.selected[tab as usize] = row.unwrap_or(0);
-        }
-        home.begin(around);
-        Some(home)
+        self.begin_on(screen);
+        self.tab = tab;
+        self.selected[tab as usize] = selected;
+        self.begin(around);
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -579,7 +587,7 @@ impl Area for Home {
                 start::Next::Stays(change) => change.into(),
                 start::Next::Goes(screen) => Step::Go(Route::to(screen)),
                 start::Next::IsOver => {
-                    *self = Self::default();
+                    self.begin_on(Screen::First);
                     self.begin(around);
                     Change::Opened.into()
                 }

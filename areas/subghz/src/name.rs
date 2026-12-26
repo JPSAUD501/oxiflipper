@@ -8,7 +8,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step};
+use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Stays, Step};
 
 use crate::{About, Counter, Kind, Options, Problem, Screen, Subghz, Typing, words};
 
@@ -31,7 +31,7 @@ pub(crate) const PROPOSED: [(Both, Icon); 3] = [
     (Both("Lamp", "Lâmpada"), Icon::Light),
 ];
 
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub(crate) struct Naming {
     /// One bit for each of [`PROPOSED`]. None until somebody looked.
     pub taken: Option<u8>,

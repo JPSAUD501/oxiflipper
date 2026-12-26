@@ -11,9 +11,9 @@ use oxiflipper_storage::Error;
 
 use crate::{
     app::{Change, Nature, Says},
-    area::{Card, Errand, Route, Spot, Thing, Title},
+    area::{Card, Errand, Kinds, Route, Spot, Thing, Title},
     shown::Shown,
-    words::{Both, Language, card, common},
+    words::{Both, Language, Words, card, common},
 };
 
 /// How the card is, as whoever has it says with [`Shell::sd_card`](crate::Shell::sd_card).
@@ -76,7 +76,7 @@ pub const fn card_code(error: Error) -> ProblemCode {
 pub struct CardTrouble {
     pub(crate) problem: CardProblem,
     title: Option<Title>,
-    put_one_in: Option<Both>,
+    put_one_in: Option<Words>,
     folder: Line,
 }
 
@@ -112,7 +112,7 @@ impl CardTrouble {
 
     /// Why to put a card in, when the area knows better than "to save things".
     pub fn saying(self, put_one_in: Both) -> Self {
-        Self { put_one_in: Some(put_one_in), ..self }
+        Self { put_one_in: Some(put_one_in.into()), ..self }
     }
 
     /// The folder that is full, or where to make room.
@@ -180,7 +180,7 @@ pub(crate) struct Stand {
     /// What failed is open, for the person who wants to know.
     details: Option<BadCard>,
     /// Where the last key was to lead did not open.
-    refused: Option<Both>,
+    refused: Option<ProblemCode>,
 }
 
 impl Stand {
@@ -203,7 +203,7 @@ impl Stand {
     }
 
     pub fn refuse(&mut self, code: ProblemCode) {
-        self.refused = Some(if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { common::FAILED });
+        self.refused = Some(code);
     }
 
     fn looks(&self, card: Option<SdCard>) -> Looks {
@@ -268,9 +268,11 @@ impl Stand {
         }
         let title = self.trouble.title.as_ref().map_or(say(area.title).into(), |title| title.label(language));
         let needed;
+        let put_one_in = self.trouble.put_one_in.as_ref();
+        let put_one_in = put_one_in.map_or(say(card::PUT_ONE_IN), |words| words.of(language));
         let (name, heading, body) = match self.looks(card) {
             Looks::Reading => return to.view("reading", &View::new(title, Content::Loading(say(READING)))),
-            Looks::Missing => ("missing", card::MISSING, say(self.trouble.put_one_in.unwrap_or(card::PUT_ONE_IN))),
+            Looks::Missing => ("missing", card::MISSING, put_one_in),
             Looks::Gone => ("gone", card::GONE, say(card::PUT_BACK)),
             Looks::Bad(_) => ("bad", card::NOT_READ, say(card::TRY_ANOTHER)),
             Looks::Full(None) => ("full", card::FULL, say(card::DELETE_FIRST)),
@@ -282,7 +284,11 @@ impl Stand {
             Looks::Locked => ("locked", card::LOCKED, say(card::ONLY_OPENS)),
             Looks::Blocked => ("blocked", BLOCKED, say(DELETE_IT)),
         };
-        let body = self.refused.map_or(body, say);
+        let body = match self.refused {
+            Some(ProblemCode::TooManyOpen) => say(common::TOO_MANY),
+            Some(_) => say(common::FAILED),
+            None => body,
+        };
         let message = Message { picture: Picture::Icon(Icon::SdCard), heading: say(heading), body, progress: None };
         let [ok, down] = self.leads(card, cards);
         let words = |lead: Lead| match lead {
@@ -329,7 +335,7 @@ impl Stand {
             Lead::Again => Next::Again,
             Lead::Delete => {
                 let path = Line::from_format(format_args!("/ext/{IN_THE_WAY}"));
-                let thing = Thing { path, name: Line::of(IN_THE_WAY), parts: &[] };
+                let thing = Thing { path, name: Line::of(IN_THE_WAY), parts: Kinds::none() };
                 Next::Goes(Route::Errand(Errand::Delete(thing)))
             }
             Lead::Details(step) => {

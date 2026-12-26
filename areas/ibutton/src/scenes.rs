@@ -2,15 +2,14 @@
 
 //! Every screen, with what it can have in it, for the pictures.
 
-use oxiflipper_design::{Alphabet, Keyboard, LONGEST, Scroll};
-use oxiflipper_files::{Error, Fault};
+use oxiflipper_design::{Alphabet, Keyboard, LONGEST, Scroll, Text};
 use oxiflipper_ibutton::{Blank, Cyfral, Dallas, Key, Metakom, Rom};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 
 use crate::{
-    Began, By, Edit, End, Filling, Ibutton, Keep, Kind, New, Part, Piece, Screen, Seen, Subject, Then, Typed, WINDOW,
-    Which, Why, Window, asked::Copied, subject::path_of,
+    Began, By, Edit, End, Filling, Flaw, Ibutton, Keep, Kind, New, Part, Piece, Screen, Seen, Subject, Then, Typed,
+    WINDOW, Which, Why, Window, Wrong, asked::Copied, subject::path_of,
 };
 
 const GATE: &str = "Portão";
@@ -105,15 +104,15 @@ fn found(give: Give<'_>) {
     give("long", saved(LONG, ds1990(), Screen::Ready));
     // The one that is a key for a reader is not here, because it only shows with a permit.
     let broken_file = |why| saved(GATE, ds1990(), Screen::Broken { why, is_still_there: false });
-    let error = |line, fault| Error { line, fault };
-    give("", broken_file(Why::File(error(4, Fault::NotHex))));
-    give("other-kind", broken_file(Why::File(error(1, Fault::OtherKind))));
-    give("newer", broken_file(Why::File(error(2, Fault::OtherVersion(3)))));
-    give("unknown", broken_file(Why::File(error(3, Fault::Unknown))));
+    let error = |line, flaw| Wrong { line, flaw };
+    give("", broken_file(Why::File(error(4, Flaw::NotHex))));
+    give("other-kind", broken_file(Why::File(error(1, Flaw::OtherKind))));
+    give("newer", broken_file(Why::File(error(2, Flaw::OtherVersion(3)))));
+    give("unknown", broken_file(Why::File(error(3, Flaw::Unknown))));
     give("gone", broken_file(Why::Code(ProblemCode::NotFound)));
     let fault = |error| saved(GATE, ds1990(), Screen::Fault { error, scroll: Scroll::default() });
-    give("", fault(error(4, Fault::NotHex)));
-    give("missing", fault(error(3, Fault::Missing("Rom Data"))));
+    give("", fault(error(4, Flaw::NotHex)));
+    give("missing", fault(error(3, Flaw::Missing(Text::of("Rom Data")))));
 }
 
 /// What is known of a key, and to save it.

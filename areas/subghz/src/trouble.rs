@@ -5,7 +5,7 @@
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Name, Page, Picture, View};
 use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Step, Title, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Stays, Step, Title, Words, words::common};
 
 use crate::{About, Fault, Lists, Options, Place, Screen, Subghz, What, Wrong, words};
 
@@ -24,7 +24,7 @@ const LINE: Both = Both("Line", "Linha");
 const NOT_YET: Both = Both("Not in this version yet", "Ainda não nesta versão");
 
 /// Why a work failed, when the code alone does not say it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Why {
     Barred(Barred),
     NoModule,
@@ -33,22 +33,24 @@ pub(crate) enum Why {
 }
 
 /// Something that did not work, in words.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, Stays)]
 pub(crate) struct Problem {
-    heading: Both,
-    why: Both,
+    heading: Words,
+    why: Words,
     /// The screen whose work OK does again.
     again: Option<Screen>,
 }
 
 impl Problem {
-    pub const NOTHING: Self = Self::new(words::NOTHING, words::NOTHING);
-
-    pub const fn new(heading: Both, why: Both) -> Self {
-        Self { heading, why, again: None }
+    pub fn nothing() -> Self {
+        Self::new(words::NOTHING, words::NOTHING)
     }
 
-    pub const fn again(self, screen: Screen) -> Self {
+    pub fn new(heading: Both, why: Both) -> Self {
+        Self { heading: heading.into(), why: why.into(), again: None }
+    }
+
+    pub fn again(self, screen: Screen) -> Self {
         Self { again: Some(screen), ..self }
     }
 
@@ -128,7 +130,8 @@ impl Subghz {
                 Wrong::Missing => words::DAMAGED,
                 Wrong::Unknown => words::UNKNOWN_TYPE,
                 Wrong::Value => words::NUMBERS_WRONG,
-            };
+            }
+            .into();
         }
         self.way.replace(Screen::Broken);
         Change::Opened.into()
@@ -199,6 +202,7 @@ impl Subghz {
             let page = Page::new(text.as_str(), &self.scroll);
             return to.view("fault", &View::new(Name(title.as_str()), Content::Page(page)));
         }
+        let language = sight.language();
         let minutes;
         let (name, icon, heading, why, action) = match screen {
             Screen::Refused => {
@@ -214,19 +218,19 @@ impl Subghz {
                     _ => (ONLY_LISTENING, sight.say(NOT_IN_REGION)),
                 };
                 let region = self.can_change_region().then(|| Action::press(sight.say(words::REGION)));
-                ("refused", Icon::Info, heading, why, region)
+                ("refused", Icon::Info, sight.say(heading), why, region)
             }
             Screen::Broken => {
                 let has_place = matches!(self.why, Some(Why::Fault(_)));
                 let details = has_place.then(|| Action::press(sight.say(common::DETAILS)));
-                ("broken", Icon::Warning, self.problem.heading, sight.say(self.problem.why), details)
+                ("broken", Icon::Warning, self.problem.heading.of(language), self.problem.why.of(language), details)
             }
             _ => {
                 let again = self.problem.again.map(|_| Action::press(sight.say(common::TRY_AGAIN)).commits());
-                ("problem", Icon::Warning, self.problem.heading, sight.say(self.problem.why), again)
+                ("problem", Icon::Warning, self.problem.heading.of(language), self.problem.why.of(language), again)
             }
         };
-        let message = Message { picture: Picture::Icon(icon), heading: sight.say(heading), body: why, progress: None };
+        let message = Message { picture: Picture::Icon(icon), heading, body: why, progress: None };
         let view = match &title {
             Some(title) => View::new(Name(title.as_str()), Content::Message(message)),
             None => View::new(sight.say(words::SIGNALS), Content::Message(message)),

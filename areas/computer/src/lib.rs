@@ -23,8 +23,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, Entry, Nature, Returned, Route, Says, Shown,
-    Sight, Spot, Step, Target, Title, To, Told, words::common,
+    Area, Around, At, Both, Card, CardTrouble, Change, Choice, Entry, Nature, Returned, Route, Says, Shown, Sight,
+    Spot, Stays, Step, Target, Title, To, Told, Words, words::common,
 };
 
 use crate::{acting::Acting, on::On, settings::turned};
@@ -68,7 +68,7 @@ const ENTRIES: [Entry; 12] = [
     Entry { name: "options", words: OPTIONS },
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Remote {
     Slides,
     Music,
@@ -138,6 +138,7 @@ impl Setting {
     ];
 }
 
+#[derive(Stays)]
 pub struct Computer {
     screen: Screen,
     known: Option<Known>,
@@ -146,6 +147,7 @@ pub struct Computer {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
+#[derive(Stays)]
 enum Screen {
     List { selected: usize },
     On(On),
@@ -153,21 +155,23 @@ enum Screen {
     Options { selected: usize },
     Naming { keyboard: Keyboard, is_too_long: bool },
     Favorites { selected: usize },
-    Problem { heading: Both, why: Both, before: Before },
+    Problem { heading: Words, why: Words, before: Before },
 }
 
 /// Where Back leads from a problem.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Before {
     Options(usize),
     Favorites(usize),
 }
 
-impl Computer {
-    const fn new(screen: Screen) -> Self {
-        Self { screen, known: None, is_from_list: true }
+impl Default for Computer {
+    fn default() -> Self {
+        Self { screen: Screen::List { selected: 0 }, known: None, is_from_list: true }
     }
+}
 
+impl Computer {
     fn naming(&self, options: &Options) -> Keyboard {
         let mut keyboard = Keyboard::new(Alphabet::Name, 19);
         let usual = self.known.map(|known| known.usual);
@@ -246,21 +250,19 @@ impl Area for Computer {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let To::Screen(At { entry, about, row }) = to else { return None };
         let remote = |name: &str| Remote::ALL.iter().copied().find(|remote| remote.key() == name);
-        Some(match entry {
-            "" => match remote(about) {
-                Some(remote) => Self::new(Screen::On(On::new(remote, around.options))),
-                None if about == "options" => Self::new(Screen::Options { selected: row.unwrap_or(0) }),
-                None => Self::new(Screen::List { selected: row.unwrap_or(around.options.last as usize) }),
+        self.is_from_list = entry.is_empty();
+        self.screen = match (entry, about) {
+            ("", "options") | ("options", _) => Screen::Options { selected: row.unwrap_or(0) },
+            ("", about) => match remote(about) {
+                Some(remote) => Screen::On(On::new(remote, around.options)),
+                None => Screen::List { selected: row.unwrap_or(around.options.last as usize) },
             },
-            "options" => {
-                let screen = Screen::Options { selected: row.unwrap_or(0) };
-                Self { is_from_list: false, ..Self::new(screen) }
-            }
-            name => Self { is_from_list: false, ..Self::new(Screen::On(On::new(remote(name)?, around.options))) },
-        })
+            (name, _) => Screen::On(On::new(remote(name)?, around.options)),
+        };
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -334,7 +336,7 @@ impl Area for Computer {
                 let list = List { count: Remote::ALL.len(), selected: *selected, row: &row, empty: None };
                 to.view("favorites", &View::new(sight.say(FAVORITES), Content::List(list)));
             }
-            Screen::Problem { heading, why, .. } => show_problem(to, sight, *heading, *why),
+            Screen::Problem { heading, why, .. } => show_problem(to, sight, heading, why),
         }
     }
 
@@ -409,13 +411,14 @@ impl Area for Computer {
                 match done {
                     Ok(()) => Change::Moved.into(),
                     Err(ProblemCode::Full) => self.opens(Screen::Problem {
-                        heading: IS_FULL,
-                        why: TAKE_ONE_OUT,
+                        heading: IS_FULL.into(),
+                        why: TAKE_ONE_OUT.into(),
                         before: Before::Favorites(at),
                     }),
                     // Without a card in its way, the one before is still being written, and the switch stays as it is.
-                    Err(code) => CardTrouble::of(code)
-                        .map_or(Change::Stay.into(), |trouble| Step::Card(trouble.titled(Title::Ours(FAVORITES)))),
+                    Err(code) => CardTrouble::of(code).map_or(Change::Stay.into(), |trouble| {
+                        Step::Card(trouble.titled(Title::Ours(FAVORITES.into())))
+                    }),
                 }
             }
             Screen::Problem { before, .. } if is_back => {
@@ -478,16 +481,10 @@ impl Area for Computer {
     }
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
-        let did = match with {
-            Returned::Answer(Answer::Yes) => Ok(true),
-            Returned::Left | Returned::Answer(_) => Ok(false),
-            Returned::NotOpened(code) => Err(code),
-        };
-        match (&mut self.screen, did) {
-            (Screen::On(on), did) => on.returned(did).into(),
-            (Screen::Options { selected }, Err(code)) => {
+        match (&self.screen, with) {
+            (Screen::Options { selected }, Returned::NotOpened(code)) => {
                 let before = Before::Options(*selected);
-                self.opens(Screen::Problem { heading: DOES_NOT_OPEN, why: why(code), before })
+                self.opens(Screen::Problem { heading: DOES_NOT_OPEN.into(), why: why(code).into(), before })
             }
             _ => Change::Returned.into(),
         }
@@ -509,9 +506,10 @@ impl Area for Computer {
         matches!(self.screen, Screen::Naming { .. })
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let acting = Acting::new(request, around.options)?;
-        Ok(Self { is_from_list: false, ..Self::new(Screen::Acting(acting)) })
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        self.screen = Screen::Acting(Acting::new(request, around.options)?);
+        self.is_from_list = false;
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -525,7 +523,7 @@ impl Area for Computer {
         let options = Options::default();
         let name = oxiflipper_hid::Name::new("Control Abcde");
         let known = Some(Known { name, usual: name, signs: 0 });
-        let mut give = |words, screen| give(words, Self { known, ..Self::new(screen) });
+        let mut give = |words, screen| give(words, Self { screen, known, ..Self::default() });
         give("", Screen::List { selected: 0 });
         on::scenes(&options, &mut |words, on| give(words, Screen::On(on)));
         give("", Screen::Options { selected: 0 });
@@ -542,7 +540,7 @@ impl Area for Computer {
             ("too-many", DOES_NOT_OPEN, common::TOO_MANY),
             ("full", IS_FULL, TAKE_ONE_OUT),
         ] {
-            give(words, Screen::Problem { heading, why, before: Before::Options(0) });
+            give(words, Screen::Problem { heading: heading.into(), why: why.into(), before: Before::Options(0) });
         }
     }
 }
@@ -555,11 +553,11 @@ fn why(code: ProblemCode) -> Both {
     if code == ProblemCode::Busy { common::TOO_MANY } else { NOTHING }
 }
 
-fn show_problem(to: &mut Shown<'_>, sight: &Sight<'_, Options>, heading: Both, why: Both) {
+fn show_problem(to: &mut Shown<'_>, sight: &Sight<'_, Options>, heading: &Words, why: &Words) {
     let message = Message {
         picture: Picture::Icon(Icon::Warning),
-        heading: sight.say(heading),
-        body: sight.say(why),
+        heading: heading.of(sight.language()),
+        body: why.of(sight.language()),
         progress: None,
     };
     to.view("problem", &View::new(sight.say(PC_OR_PHONE), Content::Message(message)));

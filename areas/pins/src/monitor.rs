@@ -7,7 +7,7 @@ use oxiflipper_design::{
     leap,
 };
 use oxiflipper_ports::Uart;
-use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     baud::{self, Typing},
@@ -35,6 +35,7 @@ const LOST_BYTES: Both = Both("[lost bytes]", "[bytes perdidos]");
 const WRONG_PARITY: Both = Both("[wrong parity]", "[paridade errada]");
 const QUIET: Both = Both("[pause]", "[pausa]");
 
+#[derive(Stays)]
 pub(crate) struct Monitor {
     log: Log,
     scroll: Scroll,
@@ -47,6 +48,7 @@ pub(crate) struct Monitor {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
+#[derive(Stays)]
 enum At {
     Text,
     Options { selected: usize },

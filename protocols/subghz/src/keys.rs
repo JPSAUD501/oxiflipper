@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::str;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_files::{Error, Fault, Field, Header, Kind, Part};
 
@@ -17,7 +18,7 @@ pub struct MakerKey {
 }
 
 /// How a remote gets a key of its own from the one of its maker. The numbers are those in the files.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 #[repr(u8)]
 pub enum Learning {
     /// Somebody found the key, and not how it is used.

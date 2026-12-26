@@ -6,7 +6,7 @@
 use oxiflipper_design::{Action, Detail, Name, Row, Text};
 use oxiflipper_ports::machine::CardIs;
 use oxiflipper_ui::{
-    Both, By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Target,
+    Both, By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Stays, Target, Words,
     options::{Kind, LONGEST, NoOptions, Setting},
     settings::{Alarms, DateOrder, Hours, NamesBy},
     words::{LANGUAGE, card, common},
@@ -41,7 +41,7 @@ const NONE: Both = Both("None", "Nenhum");
 const REPEATS: Both = Both("Repeats", "Repete");
 const NEW_PASSCODE: Both = Both("New passcode", "Novo código");
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Page {
     Index,
     Lock,
@@ -70,16 +70,114 @@ pub(crate) enum Page {
     Language,
 }
 
+/// What a page keeps of a name, because the name itself goes with the code of the page.
+macro_rules! names {
+    ($(#[$note:meta])* $Names:ident $($Name:ident $name:literal)+) => {
+        $(#[$note])*
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+        pub(crate) enum $Names {
+            $($Name,)+
+        }
+
+        impl $Names {
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$Name => $name,)+
+                }
+            }
+        }
+    };
+}
+
+names! {
+    /// A setting of the device that a row changes.
+    Named
+    LockAfter "lock.after"
+    LockAsks "lock.asks"
+    LockWaitsForLink "lock.waits_for_link"
+    LockAtStart "lock.at_start"
+    LockTurnsOff "lock.turns_off"
+    LockUsb "lock.usb"
+    LockBluetooth "lock.bluetooth"
+    LockEraseAfterTen "lock.erase_after_ten"
+    LockShowsTime "lock_shows.time"
+    LockShowsSeconds "lock_shows.seconds"
+    LockShowsDate "lock_shows.date"
+    LockShowsLine "lock_shows.line"
+    LockShowsHint "lock_shows.hint"
+    LockShowsDolphin "lock_shows.dolphin"
+    LockShowsMotion "lock_shows.motion"
+    HomeOpensOn "home.opens_on"
+    ClockHours "clock.hours"
+    ClockMidnight "clock.midnight"
+    ClockDate "clock.date"
+    DisplayStaysLit "display.stays_lit"
+    DeviceGrip "device.grip"
+    DisplayDark "display.dark"
+    DisplayLight "display.light"
+    DisplayContrast "display.contrast"
+    DisplayStatusLight "display.status_light"
+    PowerOffAfter "power.off_after"
+    PowerChargeUpTo "power.charge_up_to"
+    LineBattery "line.battery"
+    LineClock "line.clock"
+    LineMarks "line.marks"
+    LineFrame "line.frame"
+    LineDarkBand "line.dark_band"
+    DolphinAngrierAfter "dolphin.angrier_after"
+    DolphinAlwaysHappy "dolphin.always_happy"
+    DeviceSound "device.sound"
+    VibrationKeys "vibration.keys"
+    VibrationWhen "vibration.when"
+    VibrationOn "vibration.on"
+    SpeakerVolume "speaker.volume"
+    ModsSend "mods.send"
+    AdvancedUnits "advanced.units"
+    AdvancedLongNames "advanced.long_names"
+    AdvancedCaseColor "advanced.case_color"
+    IdentityAddress "identity.address"
+}
+
+names! {
+    /// A screen of another area that a row leads to.
+    Beyond
+    Connection "connection"
+    Find "find"
+    Look "look"
+    InfraredOptions "infrared.options"
+    SubghzRadio "subghz.radio"
+    PinsModules "pins.modules"
+    Update "update"
+    Diagnostics "diagnostics"
+    FilesOptions "files.options"
+}
+
+impl Beyond {
+    const fn words(self) -> Both {
+        match self {
+            Self::Connection => Both("Connection", "Conexão"),
+            Self::Find => Both("Find Flipper", "Achar"),
+            Self::Look => Both("Look", "Visual"),
+            Self::InfraredOptions => Both("Remotes", "Controles"),
+            Self::SubghzRadio => Both("Sub-GHz", "Sub-GHz"),
+            Self::PinsModules => Both("Pins", "Pinos"),
+            Self::Update => Both("Update", "Atualização"),
+            Self::Diagnostics => Both("Developer", "Técnico"),
+            Self::FilesOptions => Both("File list", "Lista"),
+        }
+    }
+}
+
 /// One row, whatever it says right now.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Item {
     Open(Page),
     /// A screen of another area, which this device may not have.
-    Area(&'static str, Both),
+    Area(Beyond),
     /// A setting of the device, by its name. OK, Left and Right change it.
-    Set(&'static str),
+    Set(Named),
     /// The same, and no program may change it.
-    Person(&'static str),
+    Person(Named),
     Favorite,
     Language(Language),
     Time,
@@ -126,9 +224,6 @@ pub(crate) enum Item {
 }
 
 /// Names of settings that more than one place here asks for.
-pub(crate) const LOCK_USB: &str = "lock.usb";
-pub(crate) const LOCK_BLUETOOTH: &str = "lock.bluetooth";
-pub(crate) const ERASE_AFTER_TEN: &str = "lock.erase_after_ten";
 const CONTRAST: &str = "display.contrast";
 const KEYS_VIBRATE: &str = "vibration.keys";
 const ANGRIER_AFTER: &str = "dolphin.angrier_after";
@@ -241,8 +336,8 @@ impl Page {
     pub const fn items(self, order: DateOrder) -> &'static [Item] {
         match self {
             Self::Index => &[
-                Item::Area("connection", Both("Connection", "Conexão")),
-                Item::Area("find", Both("Find Flipper", "Achar")),
+                Item::Area(Beyond::Connection),
+                Item::Area(Beyond::Find),
                 Item::Open(Self::Lock),
                 Item::Open(Self::Home),
                 Item::Open(Self::Card),
@@ -251,39 +346,39 @@ impl Page {
                 Item::Open(Self::Battery),
                 Item::Open(Self::Line),
                 Item::Open(Self::Dolphin),
-                Item::Area("look", Both("Look", "Visual")),
-                Item::Area("infrared.options", Both("Remotes", "Controles")),
-                Item::Area("subghz.radio", Both("Sub-GHz", "Sub-GHz")),
-                Item::Area("pins.modules", Both("Pins", "Pinos")),
+                Item::Area(Beyond::Look),
+                Item::Area(Beyond::InfraredOptions),
+                Item::Area(Beyond::SubghzRadio),
+                Item::Area(Beyond::PinsModules),
                 Item::Open(Self::Sound),
                 Item::Open(Self::Advanced),
                 Item::Open(Self::Language),
-                Item::Area("update", Both("Update", "Atualização")),
-                Item::Area("diagnostics", Both("Developer", "Técnico")),
+                Item::Area(Beyond::Update),
+                Item::Area(Beyond::Diagnostics),
                 Item::About,
             ],
             Self::Lock => &[
                 Item::Passcode,
-                Item::Set("lock.after"),
-                Item::Set("lock.asks"),
-                Item::Set("lock.waits_for_link"),
-                Item::Person("lock.at_start"),
-                Item::Set("lock.turns_off"),
+                Item::Set(Named::LockAfter),
+                Item::Set(Named::LockAsks),
+                Item::Set(Named::LockWaitsForLink),
+                Item::Person(Named::LockAtStart),
+                Item::Set(Named::LockTurnsOff),
                 Item::Open(Self::LockShows),
-                Item::Person(LOCK_USB),
-                Item::Person(LOCK_BLUETOOTH),
-                Item::Person(ERASE_AFTER_TEN),
+                Item::Person(Named::LockUsb),
+                Item::Person(Named::LockBluetooth),
+                Item::Person(Named::LockEraseAfterTen),
                 Item::LockKeys,
                 Item::LockAndTurnOff,
             ],
             Self::LockShows => &[
-                Item::Set("lock_shows.time"),
-                Item::Set(LOCK_SECONDS),
-                Item::Set("lock_shows.date"),
-                Item::Set("lock_shows.line"),
-                Item::Set("lock_shows.hint"),
-                Item::Set("lock_shows.dolphin"),
-                Item::Set("lock_shows.motion"),
+                Item::Set(Named::LockShowsTime),
+                Item::Set(Named::LockShowsSeconds),
+                Item::Set(Named::LockShowsDate),
+                Item::Set(Named::LockShowsLine),
+                Item::Set(Named::LockShowsHint),
+                Item::Set(Named::LockShowsDolphin),
+                Item::Set(Named::LockShowsMotion),
             ],
             Self::Passcode => &[Item::NewPasscode, Item::RemovePasscode],
             Self::Length => &[
@@ -295,7 +390,7 @@ impl Page {
                 Item::Steps(9),
                 Item::Steps(10),
             ],
-            Self::Home => &[Item::Set("home.opens_on")],
+            Self::Home => &[Item::Set(Named::HomeOpensOn)],
             Self::Card => &[
                 Item::NoCard,
                 Item::ReadingCard,
@@ -305,7 +400,7 @@ impl Page {
                 Item::TakeOut,
                 Item::Speed,
                 Item::NewNames,
-                Item::Area("files.options", Both("File list", "Lista")),
+                Item::Area(Beyond::FilesOptions),
                 Item::Format,
                 Item::Favorite,
             ],
@@ -313,9 +408,9 @@ impl Page {
                 Item::Time,
                 Item::Date,
                 Item::Open(Self::Alarms),
-                Item::Set("clock.hours"),
-                Item::Set("clock.midnight"),
-                Item::Set(DATE_ORDER),
+                Item::Set(Named::ClockHours),
+                Item::Set(Named::ClockMidnight),
+                Item::Set(Named::ClockDate),
                 Item::Favorite,
             ],
             Self::FirstClock => &[Item::Time, Item::Date, Item::Save],
@@ -338,52 +433,56 @@ impl Page {
             Self::Alarm => &[Item::AlarmTime, Item::AlarmOn, Item::Repeats, Item::DeleteAlarm],
             Self::Days => &[Item::On(0), Item::On(1), Item::On(2), Item::On(3), Item::On(4), Item::On(5), Item::On(6)],
             Self::Display => &[
-                Item::Set("display.stays_lit"),
-                Item::Set("device.grip"),
-                Item::Set("display.dark"),
-                Item::Set("display.light"),
-                Item::Set(CONTRAST),
-                Item::Set("display.status_light"),
+                Item::Set(Named::DisplayStaysLit),
+                Item::Set(Named::DeviceGrip),
+                Item::Set(Named::DisplayDark),
+                Item::Set(Named::DisplayLight),
+                Item::Set(Named::DisplayContrast),
+                Item::Set(Named::DisplayStatusLight),
                 Item::Favorite,
             ],
             Self::Battery | Self::Off => &[
                 Item::Charge,
-                Item::Set("power.off_after"),
-                Item::Set("power.charge_up_to"),
+                Item::Set(Named::PowerOffAfter),
+                Item::Set(Named::PowerChargeUpTo),
                 Item::Restart,
                 Item::TurnOff,
                 Item::Favorite,
             ],
             Self::Line => &[
-                Item::Set("line.battery"),
-                Item::Set("line.clock"),
-                Item::Set("line.marks"),
-                Item::Set("line.frame"),
-                Item::Set("line.dark_band"),
+                Item::Set(Named::LineBattery),
+                Item::Set(Named::LineClock),
+                Item::Set(Named::LineMarks),
+                Item::Set(Named::LineFrame),
+                Item::Set(Named::LineDarkBand),
             ],
-            Self::Dolphin => {
-                &[Item::Level, Item::Points, Item::Anger, Item::Set(ANGRIER_AFTER), Item::Set("dolphin.always_happy")]
-            }
+            Self::Dolphin => &[
+                Item::Level,
+                Item::Points,
+                Item::Anger,
+                Item::Set(Named::DolphinAngrierAfter),
+                Item::Set(Named::DolphinAlwaysHappy),
+            ],
             Self::Sound => &[
-                Item::Set("device.sound"),
-                Item::Set(KEYS_VIBRATE),
-                Item::Set("vibration.when"),
-                Item::Set("vibration.on"),
-                Item::Set("speaker.volume"),
+                Item::Set(Named::DeviceSound),
+                Item::Set(Named::VibrationKeys),
+                Item::Set(Named::VibrationWhen),
+                Item::Set(Named::VibrationOn),
+                Item::Set(Named::SpeakerVolume),
                 Item::Favorite,
             ],
             Self::Advanced => &[
                 Item::Open(Self::Name),
-                Item::Person("mods.send"),
-                Item::Set("advanced.units"),
-                Item::Set("advanced.long_names"),
-                Item::Set("advanced.case_color"),
+                Item::Person(Named::ModsSend),
+                Item::Set(Named::AdvancedUnits),
+                Item::Set(Named::AdvancedLongNames),
+                Item::Set(Named::AdvancedCaseColor),
                 Item::Recovery,
                 Item::Reset,
                 Item::Wipe,
                 Item::Favorite,
             ],
-            Self::Name => &[Item::RealName, Item::TypeName, Item::Set("identity.address")],
+            Self::Name => &[Item::RealName, Item::TypeName, Item::Set(Named::IdentityAddress)],
             Self::Language => &[Item::Language(Language::English), Item::Language(Language::Portuguese)],
         }
     }
@@ -431,13 +530,14 @@ impl Seen<'_> {
         let has_code = settings.code.is_some();
         let card = self.known.card.as_ref();
         match item {
-            Item::Area(screen, _) => (self.has)(screen),
-            Item::Set("device.sound") => settings.sound.is_some(),
-            Item::Set("vibration.when") => settings.vibration.keys.get() > 0,
-            Item::Set("clock.midnight") => settings.clock.hours == Hours::H12,
-            Item::Set("identity.address") => settings.identity.name.get().is_some(),
-            Item::Set("lock.asks")
-            | Item::Person("lock.at_start" | ERASE_AFTER_TEN)
+            Item::Area(area) => (self.has)(area.name()),
+            Item::Set(Named::DeviceSound) => settings.sound.is_some(),
+            Item::Set(Named::VibrationWhen) => settings.vibration.keys.get() > 0,
+            Item::Set(Named::ClockMidnight) => settings.clock.hours == Hours::H12,
+            Item::Set(Named::IdentityAddress) => settings.identity.name.get().is_some(),
+            Item::Set(Named::LockAsks)
+            | Item::Person(Named::LockAtStart)
+            | Item::Person(Named::LockEraseAfterTen)
             | Item::LockKeys
             | Item::LockAndTurnOff => has_code,
             Item::Alarm(at) => at < self.alarms.count(),
@@ -523,28 +623,28 @@ pub(crate) fn change_new_names(settings: &mut Device, steps: i32) {
 /// name. Each of these is whole and has the word that tells it from the rows beside it.
 fn short_name(item: Item) -> Option<Both> {
     Some(match item {
-        Item::Set("lock.asks") => Both("Ask for it", "Pedir"),
-        Item::Set("lock.waits_for_link") => Both("Stay open", "Aberto"),
-        Item::Person("lock.at_start") => Both("At start", "Ao ligar"),
-        Item::Set("lock.turns_off") => Both("Turn off", "Desligar"),
+        Item::Set(Named::LockAsks) => Both("Ask for it", "Pedir"),
+        Item::Set(Named::LockWaitsForLink) => Both("Stay open", "Aberto"),
+        Item::Person(Named::LockAtStart) => Both("At start", "Ao ligar"),
+        Item::Set(Named::LockTurnsOff) => Both("Turn off", "Desligar"),
         Item::Open(Page::LockShows) => Both("Shows", "Mostra"),
-        Item::Person(LOCK_USB) => Both("USB", "USB"),
-        Item::Person(LOCK_BLUETOOTH) => Both("Bluetooth", "Bluetooth"),
-        Item::Person(ERASE_AFTER_TEN) => Both("10 wrong", "10 erros"),
+        Item::Person(Named::LockUsb) => Both("USB", "USB"),
+        Item::Person(Named::LockBluetooth) => Both("Bluetooth", "Bluetooth"),
+        Item::Person(Named::LockEraseAfterTen) => Both("10 wrong", "10 erros"),
         Item::LockKeys => Both("Keys only", "Só as teclas"),
         Item::LockAndTurnOff => Both("And turn off", "E desligar"),
-        Item::Set("lock_shows.line") => Both("Status", "Status"),
-        Item::Set("lock_shows.hint") => Both("Hint", "Dica"),
-        Item::Set("lock_shows.dolphin") => Both("Dolphin", "Golfinho"),
-        Item::Set("line.dark_band") => Both("Band", "Faixa"),
-        Item::Set(ANGRIER_AFTER) => Both("Angrier", "Mais bravo"),
-        Item::Set("dolphin.always_happy") => Both("Happy", "Feliz"),
+        Item::Set(Named::LockShowsLine) => Both("Status", "Status"),
+        Item::Set(Named::LockShowsHint) => Both("Hint", "Dica"),
+        Item::Set(Named::LockShowsDolphin) => Both("Dolphin", "Golfinho"),
+        Item::Set(Named::LineDarkBand) => Both("Band", "Faixa"),
+        Item::Set(Named::DolphinAngrierAfter) => Both("Angrier", "Mais bravo"),
+        Item::Set(Named::DolphinAlwaysHappy) => Both("Happy", "Feliz"),
         _ => return None,
     })
 }
 
 /// Why something of a page did not work, in the place of what its row says.
-pub(crate) type Note = Option<Both>;
+pub(crate) type Note<'a> = Option<&'a Words>;
 
 /// All that a row can say.
 pub(crate) struct Rows<'a> {
@@ -555,7 +655,7 @@ pub(crate) struct Rows<'a> {
     /// The one that is open.
     pub alarm: usize,
     /// For the row that is selected.
-    pub note: Note,
+    pub note: Note<'a>,
     /// See [`short_name`].
     pub is_short: bool,
 }
@@ -596,9 +696,9 @@ impl Rows<'_> {
             Item::Open(Page::Line) => open(Both("Status line", "Status")).detail(Detail::More),
             Item::Open(page) => open(page.title()).detail(Detail::More),
             Item::About => open(ABOUT).detail(Detail::More),
-            Item::Area(_, words) => open(words).detail(Detail::More),
+            Item::Area(area) => open(area.words()).detail(Detail::More),
             Item::Set(name) | Item::Person(name) => {
-                return self.show_setting(name, &mut |row| self.finish(item, row, show));
+                return self.show_setting(name.name(), &mut |row| self.finish(item, row, show));
             }
             Item::Favorite => change(Both("Favorite", "Favorito")).detail(Detail::Switch(self.is_favorite())),
             Item::Language(one) => Row::new(one.name(), press(common::USE)).detail(Detail::Chosen(one == language)),
@@ -744,7 +844,7 @@ impl Rows<'_> {
             row.name = self.sight.say(short).into();
         }
         match self.note {
-            Some(note) => show(row.detail(Detail::Text(self.sight.say(note).into()))),
+            Some(note) => show(row.detail(Detail::Text(note.of(self.sight.language()).into()))),
             None => show(row),
         }
     }

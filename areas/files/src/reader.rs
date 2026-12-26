@@ -4,6 +4,7 @@
 
 use oxiflipper_design::{Line, Scroll};
 use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ui::Stays;
 
 use crate::work::Work;
 
@@ -13,6 +14,7 @@ const BEHIND: usize = 512;
 /// What is read begins at one of these, so it is not read again for each line.
 const STEP: usize = 256;
 
+#[derive(Stays)]
 pub struct Reader {
     bytes: [u8; SIZE],
     /// Where in the file the first of them is.

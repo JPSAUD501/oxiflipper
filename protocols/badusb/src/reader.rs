@@ -2,12 +2,13 @@
 
 use crate::Layout;
 use crate::command::{Command, Fault, Parsed, Text, is_space};
+use oxiflipper_stays::Stays;
 
 const LONGEST_COMMAND: usize = 128;
 const MARK: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
 /// A line of the script: its number, from 1, and where it starts in the file.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Place {
     pub line: u32,
     pub offset: u32,
@@ -17,6 +18,7 @@ pub struct Place {
 ///
 /// A command has to fit in here, and is read when its line ends. What follows it in the line does not. A text can have
 /// any length, so each of its bytes goes out as it comes.
+#[derive(Stays)]
 pub(crate) struct Reader {
     state: State,
     command: [u8; LONGEST_COMMAND],
@@ -28,7 +30,7 @@ pub(crate) struct Reader {
     letter: Letter,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum State {
     Command,
     /// A command whose line is longer than what is kept of it.
@@ -38,7 +40,7 @@ enum State {
 }
 
 /// A letter that is not ASCII, as far as its bytes came.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Stays)]
 struct Letter {
     bytes: [u8; 4],
     length: usize,

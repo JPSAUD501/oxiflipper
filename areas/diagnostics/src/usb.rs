@@ -9,7 +9,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::bench::{Holder, Look, Plug, Role};
 use oxiflipper_protocol::oxi::{CardFollowResult, JobFound, ProblemCode, UsbLookResult, UsbRole, UsbSet, UsbSetResult};
-use oxiflipper_ui::{Around, Both, Change, Nature, Route, Shown, Sight, words::common};
+use oxiflipper_ui::{Around, Both, Change, Nature, Route, Shown, Sight, Stays, words::common};
 
 use crate::{
     Give, Options, Place, Screen, What,
@@ -31,7 +31,7 @@ const ROLES: [(Both, Role); 5] = [
     (Both("Login key", "Login"), Role::LoginKey),
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum UsbRow {
     Now,
     Connected,
@@ -41,6 +41,7 @@ enum UsbRow {
     Mouse,
 }
 
+#[derive(Stays)]
 pub(crate) struct Usb {
     selected: usize,
     look: Option<Look>,
@@ -243,6 +244,7 @@ impl Page for Usb {
 }
 
 /// A card in its reader, and what the computer asked of it.
+#[derive(Stays)]
 pub(crate) struct SmartCard {
     is_in: bool,
     has_cable: bool,

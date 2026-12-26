@@ -69,7 +69,7 @@ enum Way {
     /// The words say why it holds another name than the one that was typed.
     Keyboard(Box<Keyboard>, Refused),
     Files(Folder),
-    Dial(Dial<'static>),
+    Dial(Dial),
     Typing(Work),
 }
 
@@ -759,7 +759,7 @@ fn bytes_of(text: &str) -> Bytes {
 }
 
 /// The digits of the largest numbers can also be of one that is too large.
-fn number_of(dial: &Dial<'_>) -> i64 {
+fn number_of(dial: &Dial) -> i64 {
     dial.text().parse().unwrap_or(i64::MAX)
 }
 

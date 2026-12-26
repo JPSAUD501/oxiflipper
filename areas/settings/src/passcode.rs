@@ -3,7 +3,7 @@
 //! The passcode, as it is chosen, given twice, and given once more to change it.
 
 use oxiflipper_design::{Key, Touch, Turn, system::Passcode};
-use oxiflipper_ui::{Both, Code, Settings as Device, Shown, Sight, options::NoOptions};
+use oxiflipper_ui::{Both, Code, Settings as Device, Shown, Sight, Stays, options::NoOptions};
 
 use crate::say::short;
 
@@ -17,17 +17,25 @@ const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
 const DIFFERENT: Both = Both("Different. Start again", "Diferente. Comece de novo");
 
 /// One time that the steps are given.
+#[derive(Stays)]
 pub(crate) struct Asking {
     stage: Stage,
     steps: [Key; Code::LONGEST],
     given: usize,
     /// What was wrong with those from before.
-    wrong: Option<Both>,
+    wrong: Option<Wrong>,
     /// For how long none are taken, in milliseconds.
     wait: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
+enum Wrong {
+    NotTheOne,
+    /// From the first time.
+    Different,
+}
+
+#[derive(Clone, Copy, Stays)]
 enum Stage {
     /// The one that there is, and what it is for.
     Current(After),
@@ -38,7 +46,7 @@ enum Stage {
     Again(Code),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub(crate) enum After {
     New,
     Remove,
@@ -111,18 +119,18 @@ impl Asking {
                 if settings.code.is_some_and(|code| settings.tries.give(&code, given, now)) {
                     return Given::Right(*after);
                 }
-                self.wrong = Some(WRONG);
+                self.wrong = Some(Wrong::NotTheOne);
                 self.wait = settings.tries.wait(now);
             }
             Stage::New { .. } => match Code::new(given) {
                 Some(first) => *self = Self::new(Stage::Again(first)),
-                None => self.wrong = Some(DIFFERENT),
+                None => self.wrong = Some(Wrong::Different),
             },
             Stage::Again(first) if first.is(given) => {
                 settings.code = Some(*first);
                 return Given::Saved;
             }
-            Stage::Again(_) => *self = Self { wrong: Some(DIFFERENT), ..Self::chosen(length) },
+            Stage::Again(_) => *self = Self { wrong: Some(Wrong::Different), ..Self::chosen(length) },
         }
         self.given = 0;
         Given::Going
@@ -142,7 +150,8 @@ impl Asking {
         let waiting = short!("{} {} s", sight.say(WRONG_WAIT), self.wait.div_ceil(1_000));
         let hint = match self.wrong.filter(|_| self.given == 0) {
             _ if self.wait > 0 => waiting.as_str(),
-            Some(wrong) => sight.say(wrong),
+            Some(Wrong::NotTheOne) => sight.say(WRONG),
+            Some(Wrong::Different) => sight.say(DIFFERENT),
             None => sight.say(ARROWS_AND_OK),
         };
         let (length, given) = (self.length(sight.settings), self.given);

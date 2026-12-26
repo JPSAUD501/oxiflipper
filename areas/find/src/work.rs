@@ -6,12 +6,13 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_findmy::{KeyFault, KeyFileFault, Network, PublicKey, Signal, SignalFault, Tag, TagFault};
 use oxiflipper_ports::Silent;
 use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_ui::{Needs, Stays};
 
 /// The longest name of a program, in bytes.
 pub const PROGRAM: usize = 32;
 
 /// All of it is done by the [`Keeper`](crate::Keeper).
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Work {
     /// Says how the beacon is, now and whenever it is another way, for as long as the screen is on: see
@@ -37,6 +38,12 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Watch | Self::Read { .. } | Self::Save(_) | Self::TurnOn | Self::TurnOff => Needs::NOTHING,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Watch => "find.watch",
@@ -49,7 +56,7 @@ impl oxiflipper_ui::Work for Work {
 }
 
 /// A finder tag that can be saved as it is.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum New {
     Tag(Tag),
@@ -71,7 +78,7 @@ impl New {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Found {
     Standing(Standing),
@@ -83,7 +90,7 @@ pub enum Found {
 }
 
 /// How it is.
-#[derive(Clone, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Standing {
     /// The one that is sent, or would be.
     pub tag: Option<Tag>,
@@ -95,7 +102,7 @@ pub struct Standing {
     pub silent: Option<Silent>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Owner {
     /// It is on until somebody turns it off.
     Person,
@@ -104,7 +111,7 @@ pub enum Owner {
 }
 
 /// Why there is no finder tag in a file, or in what was typed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Wrong {
     DoesNotOpen,
     Format,

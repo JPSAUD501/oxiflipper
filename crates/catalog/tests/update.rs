@@ -10,11 +10,11 @@ use std::{
 };
 
 use common::{Flipper, made_up, ours, package};
-use device::Device;
+use device::{Device, System};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_update::{self as update, Asker, Ports};
 use oxiflipper_bundle::Parts;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{self as ports, Charge, Desk, Slot, machine::Deed, serve};
 use oxiflipper_pretend::{Device as Pretend, Tasks};
@@ -24,7 +24,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_rescue::PAGE;
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{By, Ending, Language, Order, Told, Work as _};
+use oxiflipper_ui::{By, Ending, Language, Order, Ticket, Told, Work as _};
 use oxiflipper_update::Workspace;
 
 #[path = "../../update/tests/common/mod.rs"]
@@ -100,13 +100,13 @@ impl<'r> Stage<'r> {
             if room.jobs.front().is_some_and(|number| !device.shell.wants(number)) {
                 room.jobs.stop(*number, Why::Person);
             }
-            let begin = |_: &Work| {
+            let begin = |_: &Ticket| {
                 room.jobs.front().is_none().then(|| {
                     *number += 1;
                     *number
                 })
             };
-            if let Some(order) = device.shell.order(begin) {
+            if let Some(order) = device.next(begin) {
                 start(room, order);
             }
             tasks.settle();
@@ -160,7 +160,7 @@ impl<'r> Stage<'r> {
     /// Does what a program asks for, and gives how it ended. What it found is with the shell then.
     fn ask(&mut self, request: &Request<'_>) -> Ending {
         self.number += 1;
-        let order = self.device.shell.ask(self.number, request, None).expect("it is taken");
+        let order = self.device.ask(self.number, request, None).expect("it is taken");
         start(self.room, order);
         self.ended = None;
         // Longer than it waits for the device to start again.

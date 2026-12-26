@@ -8,17 +8,17 @@ use std::future::Future;
 use oxiflipper_area_files as files;
 use oxiflipper_area_find::{Keeper, Parts, Watching};
 use oxiflipper_bluetooth::Address;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Line, Turn};
 use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{FindSave, FindStateOwner, ProblemCode, Reply, Request, ScreenContent};
 use oxiflipper_storage::{Fault, Stamp, Storage};
-use oxiflipper_ui::{Ending, Language, Order, SdCard, Told};
+use oxiflipper_ui::{Ending, Language, Order, SdCard, Ticket, Told};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 const STATE: &str = "apps_data/findmy/findmy_state.txt";
 /// Made by upstream's generate_keys.py, for nobody.
@@ -98,7 +98,7 @@ impl World<'_> {
             let (order, mut watching) = match self.going.take() {
                 Some(going) => going,
                 None => {
-                    let begin = |_: &Work| {
+                    let begin = |_: &Ticket| {
                         self.jobs += 1;
                         Some(self.jobs)
                     };

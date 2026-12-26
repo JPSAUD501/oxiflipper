@@ -6,13 +6,14 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Header, Place, Reader};
 use oxiflipper_infrared::{File, KINDS, name};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::Heard;
 
 /// The longest name of a button that a program can ask for, in bytes.
 pub(crate) const NAME: usize = 32;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
     /// Finds the keys of a remote, and gives each one as [`Found::Key`]. See [`Opening`].
     Open { path: Line },
@@ -23,7 +24,7 @@ pub enum Work {
 }
 
 /// A signal, and where it is.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum What {
     Saved {
         path: Line,
@@ -38,7 +39,7 @@ pub enum What {
     Learned(Heard),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum How {
     /// For as long as the key is down, and at least once.
     Held,
@@ -54,6 +55,13 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Learn | Self::Send { .. } => Needs::INFRARED,
+            Self::Open { .. } => Needs::NOTHING,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Open { .. } => "infrared.open",
@@ -63,7 +71,7 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the name in")]
 pub enum Found {
     Key {

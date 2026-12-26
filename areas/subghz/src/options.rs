@@ -4,7 +4,7 @@ use oxiflipper_design::Text;
 use oxiflipper_ports::Limits;
 use oxiflipper_subghz::{Group, Hidden, Preset, Selection, Settings, Step, Strength, is_frequency};
 use oxiflipper_ui::{
-    Both, Choice, options,
+    Both, Choice, Stays, options,
     options::{Kind, Value},
 };
 
@@ -104,7 +104,7 @@ impl Options {
 }
 
 /// A frequency that the radio can be tuned to.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Hertz(u32);
 
 impl Hertz {
@@ -131,7 +131,7 @@ impl Value for Hertz {
 
 /// How loud something has to be. The first choice takes whatever there is, and `LEFT_OUT` of the quietest ones are not
 /// there.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Loud<const LEFT_OUT: usize>(u8);
 
 const LOUD: [(&str, &str); 11] = [
@@ -186,7 +186,7 @@ impl<const LEFT_OUT: usize> Choice for Loud<LEFT_OUT> {
 macro_rules! choice {
     ($(#[$note:meta])* $name:ident { $($each:ident = $key:literal => $words:expr),* $(,)? }) => {
         $(#[$note])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub enum $name { $($each),* }
 
         impl Choice for $name {

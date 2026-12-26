@@ -4,6 +4,7 @@
 //! same definition: what a setting is called, what can be said for it, when it counts, and who may change it.
 
 use oxiflipper_design::Text;
+use oxiflipper_stays::Stays;
 
 use crate::{words::Both, work::By};
 
@@ -105,7 +106,7 @@ impl Value for bool {
 }
 
 /// A number from `LEAST` to `MOST`, in steps.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Number<const LEAST: i32, const MOST: i32, const STEP: i32 = 1>(i32);
 
 impl<const LEAST: i32, const MOST: i32, const STEP: i32> Number<LEAST, MOST, STEP> {
@@ -161,7 +162,7 @@ impl<const MOST: usize> Value for Text<MOST> {
 }
 
 /// A color: red, green and blue.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Rgb(pub [u8; 3]);
 
 impl Value for Rgb {
@@ -235,7 +236,7 @@ macro_rules! groups {
 }
 
 /// For an area without settings.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct NoOptions;
 
 impl Options for NoOptions {
@@ -301,6 +302,8 @@ macro_rules! options {
         $($(#[$about:meta])* $seen:vis $field:ident: $kind:ty = $first:expr => $(@$mark:ident)* $words:expr),* $(,)?
     }) => {
         $(#[$note])*
+        #[derive($crate::Stays)]
+        #[stays($crate::Stays)]
         $sight struct $name {
             $($(#[$about])* $seen $field: $kind,)*
         }

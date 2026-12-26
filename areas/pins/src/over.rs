@@ -3,7 +3,7 @@
 //! What comes over any tool: something else has the pins, or 5 V does not start.
 
 use oxiflipper_design::{Action, Content, Icon, Name, Picture, Question, View};
-use oxiflipper_ui::{Both, Shown, Sight, words::common};
+use oxiflipper_ui::{Both, Shown, Sight, Stays, words::common};
 
 use crate::{
     naming::Naming,
@@ -23,6 +23,7 @@ const BATTERY_LOW: Both = Both("The battery is too low", "A bateria está fraca"
 const CHARGING: Both = Both("USB is charging. Unplug the cable", "O USB está carregando. Tire o cabo");
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
+#[derive(Stays)]
 pub(crate) enum Over {
     InUse(InUse),
     NoPower(Fault),
@@ -30,12 +31,11 @@ pub(crate) enum Over {
 }
 
 /// Something else has what the person wants to use.
+#[derive(Stays)]
 pub(crate) struct InUse {
     pub taken: Taken,
     /// The tool sends as soon as it has it.
     pub sends: bool,
-    /// Another area asked, and hears the answer.
-    pub is_errand: bool,
     pub is_yes: bool,
 }
 

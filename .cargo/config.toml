@@ -66,6 +66,7 @@ device-lint = [
     "--package=oxiflipper-slix",
     "--package=oxiflipper-st25r3916",
     "--package=oxiflipper-st25tb",
+    "--package=oxiflipper-stays",
     "--package=oxiflipper-storage",
     "--package=oxiflipper-subghz",
     "--package=oxiflipper-swd",

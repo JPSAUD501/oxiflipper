@@ -4,6 +4,7 @@ use oxiflipper_design::{
     Action, Content, Detail, Icon, Journey, Key, Line, List, Row, Status, Touch, View, step,
     system::{Lock, Passcode},
 };
+use oxiflipper_stays::Stays;
 
 use crate::{
     beside::Goes,
@@ -27,11 +28,11 @@ const LAST: u32 = 10;
 const PATIENCE: u32 = 10_000;
 
 /// The keys that open the device, in order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 pub struct Code(Steps);
 
 /// The steps given so far. The places after them are `None`, so two are equal only when every step is.
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Stays)]
 struct Steps([Option<Key>; LONGEST]);
 
 impl Steps {

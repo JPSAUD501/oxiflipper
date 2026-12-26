@@ -350,11 +350,13 @@ impl Files {
                 let body = Both("A computer may be able to repair the card", "Talvez um computador conserte o cartão");
                 ("not-read", of_folder.into(), message(picture(Icon::Folder), heading, sight.say(body)), None)
             }
-            Note::DoesNotOpen(why) => {
+            Note::DoesNotOpen { is_full } => {
+                let why = if is_full { common::TOO_MANY } else { Both("", "") };
                 let heading = sight.say(Both("It does not open", "Não abre"));
                 ("problem", title, message(picture(Icon::Warning), heading, sight.say(why)), None)
             }
-            Note::NoMod(name) => {
+            Note::NoMod => {
+                let name = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod).unwrap_or_default();
                 let heading = sight.say(Both("Its mod is missing", "Falta o mod dele"));
                 of_mod = match sight.language() {
                     Language::English => Line::from_format(format_args!("{name} opens it. Put its files back")),

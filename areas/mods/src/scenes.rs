@@ -157,9 +157,9 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
         ("favorites", NOT_DONE, TOO_MANY_FAVORITES),
         ("planned", NOT_DONE, NOT_HERE),
     ] {
-        give(words, at(snake(), Screen::NotDone { under, heading, why }));
+        give(words, at(snake(), Screen::NotDone { under, heading: heading.into(), why: why.into() }));
     }
-    give("card", Mods::new(Screen::NotDone { under, heading: card::NOT_READ, why: nothing }));
+    give("card", Mods::new(Screen::NotDone { under, heading: card::NOT_READ.into(), why: nothing.into() }));
 
     give("", Mods { screen: Screen::Manage, row: 2, ..games() });
     give("", at(snake(), Screen::Item { selected: 0 }));

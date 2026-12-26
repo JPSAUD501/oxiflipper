@@ -2,9 +2,9 @@
 
 //! What can be done with a file, a folder, or something in the trash.
 
-use oxiflipper_ui::{Both, words::common};
+use oxiflipper_ui::{Both, Stays, words::common};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Do {
     Open,
     View,

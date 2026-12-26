@@ -9,7 +9,7 @@ use cortex_m::peripheral::SCB;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
 
-#[expect(dead_code, reason = "no module and no app is opened yet")]
+#[allow(dead_code, reason = "the loader uses the rest of it")]
 mod arena;
 mod bench;
 #[expect(dead_code, reason = "no screen and no setting for it yet")]
@@ -43,6 +43,7 @@ mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;
+mod rooms;
 #[expect(dead_code, reason = "nobody writes the flash or keeps the pairings yet")]
 mod second_core;
 #[expect(dead_code, reason = "nobody opens a file with these keys yet")]

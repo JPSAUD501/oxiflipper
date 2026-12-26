@@ -6,7 +6,7 @@
 use core::cmp::Ordering;
 
 use oxiflipper_design::Line;
-use oxiflipper_ui::settings::Order;
+use oxiflipper_ui::{Stays, settings::Order};
 
 use crate::names::before;
 
@@ -23,7 +23,7 @@ pub struct Row<'a> {
     pub id: u32,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Stays)]
 struct Place {
     start: u16,
     length: u16,
@@ -32,6 +32,7 @@ struct Place {
 }
 
 /// Rows that follow each other in a list.
+#[derive(Stays)]
 pub struct Rows {
     names: [u8; NAMES],
     used: usize,
@@ -94,7 +95,7 @@ impl Rows {
 }
 
 /// Where in a list to look.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
 pub enum From {
     Start,
@@ -108,7 +109,7 @@ pub enum From {
 }
 
 /// Finds the rows around a place, while it sees all of the folder once in any order.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct Window {
     pub rows: Rows,
     /// Nothing from these on is in the rows, so that they follow each other without a gap.

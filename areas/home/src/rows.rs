@@ -4,7 +4,7 @@
 
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::List;
-use oxiflipper_ui::Target;
+use oxiflipper_ui::{Stays, Target};
 
 use crate::work::{Edge, Shelf, Work};
 
@@ -13,6 +13,7 @@ pub const WINDOW: usize = 12;
 /// The most that a list shows at once, held upright.
 const SEEN: usize = 8;
 
+#[derive(Stays)]
 pub struct Entry {
     pub index: usize,
     pub target: Target,
@@ -27,6 +28,7 @@ pub enum Source {
     Shelf(Shelf),
 }
 
+#[derive(Stays)]
 pub struct Rows {
     /// Each one is where the rest of its index by [`WINDOW`] says, so a row stays there while others come.
     entries: [Option<Entry>; WINDOW],

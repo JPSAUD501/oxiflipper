@@ -12,7 +12,7 @@ use oxiflipper_protocol::oxi::{
     ComputerType, ComputerTypeResult, JobFound, MeetingPress, MeetingPressSystem, MeetingPressWhat, ProblemCode,
     Request,
 };
-use oxiflipper_ui::{Both, Change, Choice, End, Ending, Nature, Says, Shown, Sight, Step, Told, words::common};
+use oxiflipper_ui::{Both, Change, Choice, End, Ending, Nature, Says, Shown, Sight, Stays, Step, Told, words::common};
 
 use crate::{
     PC_OR_PHONE,
@@ -33,7 +33,7 @@ const FARTHEST: u32 = 10_000;
 /// In milliseconds. The computer stays connected for so long after the last thing that was done with it.
 const STAYS: u32 = 60_000;
 
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub struct Acting {
     role: Role,
     does: Does,

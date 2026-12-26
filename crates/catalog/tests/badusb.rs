@@ -9,7 +9,7 @@ use std::task::{Context, Poll, Waker};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_badusb::{self as badusb, Options, Ports};
 use oxiflipper_badusb::{Layout, Settings as InFile};
-use oxiflipper_catalog::{Found, Held, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hid::{Key as Pressed, Modifiers, Report};
 use oxiflipper_ports::{Desk, Files, Me, Slot, serve};
@@ -18,19 +18,21 @@ use oxiflipper_protocol::oxi::{
     BadusbCheck, BadusbType, BadusbTypeBy, BadusbTypeResult, JobFound, ProblemCode, Request,
 };
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, Place, Ticket, Told, Work as _};
 
 mod device;
 
-use device::Device;
+use device::{Device, Held, System};
 
 const DEMO: &str = "/ext/badusb/demo.txt";
 
 /// What lives in a `static` of the firmware.
 struct Room {
     device: pretend::Device,
-    jobs: Runner<Order<Work>, badusb::Found, 2>,
+    jobs: Runner<(Order<Work>, Held), badusb::Found, 2>,
     desks: [Desk; 2],
+    /// What the last job had of its area, on the way back.
+    held: Cell<Option<(Place, Held)>>,
     /// Of the last job that came to its end.
     result: Cell<Option<Result<(), ProblemCode>>>,
 }
@@ -39,23 +41,23 @@ impl Room {
     fn with(files: &[(&str, &[u8])]) -> Self {
         let device = pretend::Device::new();
         files.iter().for_each(|(path, bytes)| device.card.put(path, bytes));
-        Self { device, jobs: Runner::new(), desks: [Desk::new(), Desk::new()], result: Cell::new(None) }
+        let desks = [Desk::new(), Desk::new()];
+        Self { device, jobs: Runner::new(), desks, held: Cell::new(None), result: Cell::new(None) }
     }
 }
 
 /// The task that has the drivers.
 async fn works(room: &Room) {
-    let mut rooms = Rooms::<Held, OPEN>::default();
     loop {
-        let (running, Order { work, permit, place, .. }) = room.jobs.next().await;
-        let Work::Badusb(work) = work else { panic!("nothing else has any work") };
+        let (running, (Order { work, permit, place, .. }, held)) = room.jobs.next().await;
+        let (Work::Badusb(work), Held::Badusb(mut held)) = (work, held) else { panic!("nothing else has any work") };
         let (stop, tell, permit) = (running.stop(), running.tell(), permit);
         let pretend::Device { clock, random, keyboard, .. } = &room.device;
         let mut keyboard = keyboard.clone();
         let ports = Ports { files: Files::new(&room.desks[0]), keyboard: &mut keyboard, clock, random };
-        let held = rooms.of(place).badusb();
-        let ended = running.run(clock, || badusb::work(&work, permit.as_ref(), ports, held, stop, &tell)).await;
+        let ended = running.run(clock, || badusb::work(&work, permit.as_ref(), ports, &mut held, stop, &tell)).await;
         room.result.set(ended);
+        room.held.set(Some((place, Held::Badusb(held))));
     }
 }
 
@@ -89,16 +91,11 @@ impl<'r> Stage<'r> {
         stage
     }
 
-    fn start(&self, order: Order<Work>) {
-        let (number, effect) = (order.number, order.work.effect());
-        self.room.jobs.start(Job { number, effect, needs: Needs::NOTHING, work: order }).expect("nothing else runs");
-    }
-
     /// The link takes what a program asks for.
     fn ask(&mut self, request: &Request<'_>) {
         self.jobs += 1;
-        let order = self.device.shell.ask(self.jobs, request, None).expect("it can be done");
-        self.start(order);
+        let order = self.device.ask(self.jobs, request, None).expect("it can be done");
+        start(self.room, &mut self.device, order);
     }
 
     fn wait(&mut self, milliseconds: u32) {
@@ -126,19 +123,25 @@ impl<'r> Stage<'r> {
     }
 }
 
+fn start(room: &Room, device: &mut Device, order: Order<Work>) {
+    let (number, effect) = (order.number, order.work.effect());
+    let held = device.shell.lend(order.place).expect("nobody else has it");
+    let job = Job { number, effect, needs: Needs::NOTHING, work: (order, held) };
+    room.jobs.start(job).expect("nothing else runs");
+}
+
 /// Ten milliseconds of the device: the shell says what it wants, and hears what came of it.
 fn turn(room: &Room, tasks: &mut Tasks<'_>, device: &mut Device, jobs: &mut u32) {
     if let Some(number) = room.jobs.front().filter(|number| !device.shell.wants(*number)) {
         room.jobs.stop(number, Why::Person);
     }
     if room.jobs.front().is_none() {
-        let begin = |_: &Work| {
+        let begin = |_: &Ticket| {
             *jobs += 1;
             Some(*jobs)
         };
-        if let Some(order) = device.shell.order(begin) {
-            let (number, effect) = (order.number, order.work.effect());
-            room.jobs.start(Job { number, effect, needs: Needs::NOTHING, work: order }).expect("nothing else runs");
+        if let Some(order) = device.next(begin) {
+            start(room, device, order);
         }
     }
     for _ in 0..10 {
@@ -154,6 +157,9 @@ fn turn(room: &Room, tasks: &mut Tasks<'_>, device: &mut Device, jobs: &mut u32)
                     (Some(_), _) => Ending::Stopped,
                 }),
             };
+            if let Some((place, held)) = room.held.take() {
+                device.shell.give_back(place, held);
+            }
             device.shell.tell(number, told);
             tasks.settle();
         }

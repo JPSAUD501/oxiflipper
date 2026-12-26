@@ -5,6 +5,7 @@ use crate::hands::Pose;
 use crate::reader::{Piece, Reader};
 use crate::run::Delays;
 use crate::{Doubt, Identity, Layout, Place, Problem, Trouble};
+use oxiflipper_stays::Stays;
 
 /// Reads a script from its start to its end without running it.
 pub struct Check<'a> {
@@ -25,7 +26,7 @@ pub struct Check<'a> {
 
 /// How long a script takes: all that it waits, and how many keys go down and up. How long one of those takes is for who
 /// has the computer to know. A script that asks the person for a key waits for that too, and this does not have it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Length {
     pub waits_ms: u64,
     pub strokes: u64,

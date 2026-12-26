@@ -58,9 +58,7 @@ impl<A: App> Shell<A> {
             }
             let Some(Wanted { work, place, by: Some(by) }) = self.wanted_beside(beside) else { continue };
             if let Some(number) = begin(beside, &work) {
-                if !beside.lasts() {
-                    self.app.begins_beside(&work, place);
-                }
+                self.app.begins_beside(beside, place, true);
                 return Some(self.give_beside(beside, number, work, place, by));
             }
         }
@@ -125,6 +123,7 @@ impl<A: App> Shell<A> {
         let Wanted { work, place, .. } = self.wanted_beside(beside)?;
         let runs = self.sides[beside as usize].runs.as_mut().filter(|runs| runs.work != work)?;
         runs.work = work.clone();
+        self.app.begins_beside(beside, place, false);
         let permit = needs_permit(&work).then(|| Permit::new(runs.by, work.effect()));
         Some(Order { number, work, by: runs.by, permit, place, beside: Some(beside) })
     }
@@ -139,6 +138,7 @@ impl<A: App> Shell<A> {
                 self.gave = Some((number, found));
             } else if is_over {
                 (side.runs, self.is_stale) = (None, true);
+                self.app.is_done();
             }
             return Some(is_wanted);
         }
@@ -157,7 +157,7 @@ impl<A: App> Shell<A> {
             }
         }
         if is_wanted {
-            self.go_on_with(|app, device| app.heard_beside(&work, place, told, device));
+            self.go_on_with(|app, device| app.heard_beside(beside, &work, place, told, device));
         }
         Some(is_wanted)
     }
@@ -167,6 +167,9 @@ impl<A: App> Shell<A> {
     pub fn gave_way(&mut self, number: u32) {
         if let Some(beside) = self.side_of(number) {
             (self.sides[beside as usize].runs, self.is_stale) = (None, true);
+            if beside == Beside::Asked {
+                self.app.is_done();
+            }
         }
     }
 
@@ -249,25 +252,33 @@ impl<A: App> Shell<A> {
     ) -> Option<Result<Order<A::Work>, ProblemCode>> {
         let work = self.with(|app, device| app.does(request, device))?;
         Some(work.and_then(|work| {
-            if self.refused.is_some() {
-                return Err(ProblemCode::StoppedByPerson);
+            let order = self.begin_beside(number, work, most);
+            if order.is_err() {
+                self.app.is_done();
             }
-            if self.is_locked() {
-                return Err(ProblemCode::Locked);
-            }
-            let is_critical = self.nature().says == Says::Critical;
-            if self.scene.is_some() || is_critical || self.sides[Beside::Asked as usize].runs.is_some() {
-                return Err(ProblemCode::Busy);
-            }
-            let is_quiet = !matches!(work.effect(), Effect::Sends | Effect::Critical);
-            debug_assert!(is_quiet && work.effect() <= most, "{} needs a screen that says so", work.name());
-            if !is_quiet || work.effect() > most {
-                return Err(ProblemCode::Failed);
-            }
-            self.gave = None;
-            self.acts();
-            Ok(self.give_beside(Beside::Asked, number, work, Place::default(), By::Agent))
+            order
         }))
+    }
+
+    fn begin_beside(&mut self, number: u32, work: A::Work, most: Effect) -> Result<Order<A::Work>, ProblemCode> {
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        if self.is_locked() {
+            return Err(ProblemCode::Locked);
+        }
+        let is_critical = self.nature().says == Says::Critical;
+        if self.scene.is_some() || is_critical || self.sides[Beside::Asked as usize].runs.is_some() {
+            return Err(ProblemCode::Busy);
+        }
+        let is_quiet = !matches!(work.effect(), Effect::Sends | Effect::Critical);
+        debug_assert!(is_quiet && work.effect() <= most, "{} needs a screen that says so", work.name());
+        if !is_quiet || work.effect() > most {
+            return Err(ProblemCode::Failed);
+        }
+        self.gave = None;
+        self.acts();
+        Ok(self.give_beside(Beside::Asked, number, work, Place::default(), By::Agent))
     }
 
     /// What this job without a screen found. It is there until the next one begins.

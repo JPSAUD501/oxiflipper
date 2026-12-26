@@ -4,16 +4,17 @@
 
 use oxiflipper_design::{Line, Text};
 pub use oxiflipper_ports::{
-    Bridge, Broken, Computer, Fault, Holder, Passed, Pin, Pull, SerialLine, Supply, Taken, Use,
+    Bridge, Broken, Computer, Fault, Holder, Passed, Pin, Pull, SerialLine, Supply, Taken, Uart, Use,
 };
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::options::{Rgb, Value};
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::{door::Code, options::TvColor, sfp::Module};
 
 /// One thing to do, and whether what has the pins or the cable makes room for it. Only the person says that, on a
 /// question that names it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Work {
     pub does: Does,
     pub takes_over: bool,
@@ -21,7 +22,7 @@ pub struct Work {
 }
 
 /// When something that would go on is over.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Until {
     /// When nobody wants it any more.
     #[default]
@@ -32,7 +33,7 @@ pub enum Until {
     After(u32),
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Does {
     /// What each pin does, and 5 V.
     Look,
@@ -79,7 +80,7 @@ pub enum Does {
 }
 
 /// What every pin that is not free does. It holds for as long as the work goes on, and then each is free again.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Drive {
     /// Sets of [`Pin::bit`].
     pub high: u8,
@@ -88,7 +89,7 @@ pub struct Drive {
     pub reads: Option<Input>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Wave {
     pub pin: Pin,
     pub hertz: u32,
@@ -97,7 +98,7 @@ pub struct Wave {
 }
 
 /// A pin that is only read.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Input {
     pub pin: Pin,
     pub pull: Pull,
@@ -110,7 +111,7 @@ impl Drive {
 }
 
 /// Some registers of a chip.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct ChipPart {
     pub address: u8,
     pub from: Register,
@@ -125,7 +126,7 @@ impl ChipPart {
 }
 
 /// The number of a register, as its chip takes it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Register {
     /// The chip has none, or goes on from where it is.
     None,
@@ -154,7 +155,7 @@ impl Register {
 }
 
 /// What a person saves.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Keep {
     /// The registers that are in [`Held`](crate::Held).
     Chip {
@@ -178,6 +179,36 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match &self.does {
+            Does::Drive(drive) => {
+                let is_used = |pin: &Pin| (drive.high | drive.low) & pin.bit() != 0;
+                let waves = drive.wave.map(|wave| match wave.pin {
+                    Pin::A7 => Needs::PULSES_A7,
+                    Pin::A4 => Needs::PULSES_A4,
+                    pin => of(pin),
+                });
+                all(Pin::ALL
+                    .into_iter()
+                    .filter(is_used)
+                    .map(of)
+                    .chain(waves)
+                    .chain(drive.reads.map(|input| of(input.pin))))
+            }
+            Does::Bridge(bridge) => {
+                let selects = bridge.sends_high.map(|_| Pin::A4);
+                let pins = bridge.lines.into_iter().flatten().chain(selects);
+                all([port(bridge.uart)].into_iter().chain(pins.map(of)))
+            }
+            Does::Hear { line, .. } => port(line.uart),
+            Does::FindChips | Does::ReadChip(_) | Does::WriteChip { .. } | Does::FindSfp => Needs::I2C,
+            // One of its wires is the contact of the iButton.
+            Does::HearDoor { .. } => all([Needs::IBUTTON, Needs::PIN_A7, Needs::PIN_A4]),
+            Does::LookForModules => Needs::SERIAL,
+            Does::Look | Does::Power { .. } | Does::FreeName { .. } | Does::Save { .. } => Needs::NOTHING,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match &self.does {
             Does::Look => "pins.look",
@@ -197,7 +228,32 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+const fn of(pin: Pin) -> Needs {
+    match pin {
+        Pin::A7 => Needs::PIN_A7,
+        Pin::A6 => Needs::PIN_A6,
+        Pin::A4 => Needs::PIN_A4,
+        Pin::B3 => Needs::PIN_B3,
+        Pin::B2 => Needs::PIN_B2,
+        Pin::C3 => Needs::PIN_C3,
+        Pin::C1 => Needs::PIN_C1,
+        Pin::C0 => Needs::PIN_C0,
+    }
+}
+
+const fn port(uart: Uart) -> Needs {
+    match uart {
+        Uart::First => Needs::SERIAL,
+        Uart::Second => Needs::SERIAL_C,
+    }
+}
+
+/// What two of them share is in the first one.
+fn all(needs: impl IntoIterator<Item = Needs>) -> Needs {
+    needs.into_iter().fold(Needs::NOTHING, |all, one| all.and(one).unwrap_or(all))
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the names in")]
 pub enum Found {
     Header(Look),
@@ -232,14 +288,14 @@ pub enum Found {
     FreeName(Line),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Look {
     pub supply: Supply,
     /// From hole 1 to 18.
     pub uses: [Use; 18],
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Reading {
     pub is_high: bool,
     /// Since the work began.
@@ -249,7 +305,7 @@ pub struct Reading {
 }
 
 /// A few bytes, in their order.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Few {
     bytes: [u8; 32],
     count: u8,
@@ -271,7 +327,7 @@ impl Few {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum NoModule {
     Nothing,
     /// Something answers, and it is no SFP module.

@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Key, Text};
 use oxiflipper_ui::{
-    Both, Choice, Target,
+    Both, Choice, Stays, Target,
     options::{Number, Rgb},
     settings,
     settings::Rainbow,
@@ -16,7 +16,7 @@ use crate::words::{
 };
 
 /// A screen with settings.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub(crate) enum Page {
     First,
     Animations,
@@ -177,7 +177,7 @@ fn near<const LEAST: i32, const MOST: i32, const STEP: i32>(
 }
 
 /// Which of the three lights a color is for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub(crate) enum Which {
     All,
     One(usize),

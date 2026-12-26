@@ -98,9 +98,26 @@ fn revision(key: &Key, memory: &[u8]) -> u32 {
     all.fold(0x811C_9DC5u32, |sum, byte| (sum ^ u32::from(*byte)).wrapping_mul(0x0100_0193)).max(1)
 }
 
+/// The permit when it is for this work, or the end of the work when it needs one.
+fn permit_for<'p>(work: &Work, permit: Option<&'p Permit>) -> Result<Option<&'p Permit>, Ending> {
+    let permit = permit.filter(|permit| permit.effect() == work.effect());
+    if work.effect() > Effect::Listens && permit.is_none() {
+        return Err(Ending::Failed(ProblemCode::Refused));
+    }
+    Ok(permit)
+}
+
+fn ended(done: Done) -> Ending {
+    match done {
+        Ok(()) => Ending::Done,
+        Err(Fail::Stopped) => Ending::Stopped,
+        Err(Fail::Code(code)) => Ending::Failed(code),
+    }
+}
+
 impl<C: Contact> Bench<'_, C> {
-    /// Does one work, and says how it ended. `opening` is which time that an area opened the work is for. What writes to
-    /// a key stops where it leaves nothing by halves, and all else stops at once.
+    /// Does one work of the first part, and says how it ended. `opening` is which time that an area opened the work is
+    /// for. It stops at once.
     pub async fn run(
         &mut self,
         work: &Work,
@@ -109,25 +126,40 @@ impl<C: Contact> Bench<'_, C> {
         stop: &Stop,
         tell: Tell<'_>,
     ) -> Ending {
-        let permit = permit.filter(|permit| permit.effect() == work.effect());
-        if work.effect() > Effect::Listens && permit.is_none() {
-            return Ending::Failed(ProblemCode::Refused);
-        }
-        let done = match (work, permit) {
+        let permit = match permit_for(work, permit) {
+            Ok(permit) => permit,
+            Err(ending) => return ending,
+        };
+        ended(match stop.race(|| self.begin(work, opening, permit, tell)).await {
+            Ok(done) => done,
+            Err(Stopped) => Err(Fail::Stopped),
+        })
+    }
+
+    /// The same for the part that copies. What writes to a key stops where it leaves nothing by halves.
+    pub async fn run_copying(
+        &mut self,
+        work: &Work,
+        opening: u32,
+        permit: Option<&Permit>,
+        stop: &Stop,
+        tell: Tell<'_>,
+    ) -> Ending {
+        let permit = match permit_for(work, permit) {
+            Ok(permit) => permit,
+            Err(ending) => return ending,
+        };
+        ended(match (work, permit) {
             (Work::Copy { what, over }, Some(permit)) => self.copy(what, *over, opening, permit, stop, tell).await,
             (Work::CopyMemory { what, over }, Some(permit)) => {
                 self.copy_memory(what, *over, opening, permit, stop, tell).await
             }
-            _ => match stop.race(|| self.begin(work, opening, permit, tell)).await {
-                Ok(done) => done,
+            (Work::Look, _) => match stop.race(|| pins::look(self.contact, self.clock, tell)).await {
+                Ok(()) => Ok(()),
                 Err(Stopped) => Err(Fail::Stopped),
             },
-        };
-        match done {
-            Ok(()) => Ending::Done,
-            Err(Fail::Stopped) => Ending::Stopped,
-            Err(Fail::Code(code)) => Ending::Failed(code),
-        }
+            _ => Err(ProblemCode::Unsupported.into()),
+        })
     }
 
     async fn begin(&mut self, work: &Work, opening: u32, permit: Option<&Permit>, tell: Tell<'_>) -> Done {
@@ -136,7 +168,6 @@ impl<C: Contact> Bench<'_, C> {
                 let key = pins::read(self.contact, self.clock, self.shelf, *which, tell).await;
                 self.shelf.of = key.map(|key| (opening, key));
             }
-            Work::Look => pins::look(self.contact, self.clock, tell).await,
             Work::Search { seconds } => pins::search(self.contact, self.clock, *seconds, tell).await,
             Work::Open { path } => {
                 self.open(path, tell).await?;
@@ -198,8 +229,8 @@ impl<C: Contact> Bench<'_, C> {
                 let key = self.load(what, opening, tell).await?;
                 pins::be(self.contact, self.clock, self.shelf, key, *seconds, permit, tell).await?;
             }
-            // These two do not stop at once, so they are not here.
-            Work::Copy { .. } | Work::CopyMemory { .. } => return Err(ProblemCode::Unsupported.into()),
+            // They are in the other part.
+            Work::Look | Work::Copy { .. } | Work::CopyMemory { .. } => return Err(ProblemCode::Unsupported.into()),
             Work::Kinds => {}
         }
         Ok(())
@@ -267,7 +298,7 @@ impl<C: Contact> Bench<'_, C> {
             },
         };
         let error = error.ok_or(ProblemCode::Damaged)?;
-        tell(Told::Found(Found::Broken(error)));
+        tell(Told::Found(Found::Broken(error.into())));
         Err(match error.fault {
             Fault::Unknown | Fault::OtherVersion(_) => ProblemCode::Unsupported,
             _ => ProblemCode::Damaged,

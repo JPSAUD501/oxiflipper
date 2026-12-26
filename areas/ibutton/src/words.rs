@@ -3,11 +3,11 @@
 use core::fmt::Write as _;
 
 use oxiflipper_design::{Line, Text};
-use oxiflipper_files::{Error, Fault};
 use oxiflipper_ibutton::{Blank, Key, Model, Protocol, Rom};
 use oxiflipper_ui::{Both, Language};
 
 use crate::work::NAMES;
+use crate::{Flaw, Wrong};
 
 pub(crate) const KEYS: Both = Both("Keys", "Chaves");
 pub(crate) const READ_A_KEY: Both = Both("Read a contact key", "Ler chave de contato");
@@ -284,40 +284,37 @@ pub(crate) fn line_at(at: usize, language: Language) -> Line {
 }
 
 /// Why a file does not open, in a few words.
-pub(crate) const fn why_broken(error: Error) -> Both {
-    match error.fault {
-        Fault::OtherKind => NO_CARD_FILE,
+pub(crate) const fn why_broken(wrong: &Wrong) -> Both {
+    match wrong.flaw {
+        Flaw::OtherKind => NO_CARD_FILE,
         // There are two versions, and what the first one cannot have is a defect.
-        Fault::OtherVersion(3..) => NEWER,
-        Fault::Unknown => UNKNOWN_TYPE,
+        Flaw::OtherVersion(3..) => NEWER,
+        Flaw::Unknown => UNKNOWN_TYPE,
         _ => DAMAGED,
     }
 }
 
 /// The same with where it is, for whoever wants to mend the file.
-pub(crate) fn fault(error: Error, language: Language) -> Line {
-    let words = match error.fault {
-        Fault::OtherKind => Both("This is a file of another kind", "É um arquivo de outro tipo"),
-        Fault::OtherVersion(_) => Both("This version is not known here", "Esta versão não é conhecida aqui"),
-        Fault::Missing(key) => {
+pub(crate) fn fault(Wrong { line, flaw }: &Wrong, language: Language) -> Line {
+    let words = match flaw {
+        Flaw::OtherKind => Both("This is a file of another kind", "É um arquivo de outro tipo"),
+        Flaw::OtherVersion(_) => Both("This version is not known here", "Esta versão não é conhecida aqui"),
+        Flaw::Missing(key) => {
+            let key = key.as_str();
             return match language {
-                Language::English => Line::from_format(format_args!("\"{key}\" should come after line {}", error.line)),
-                Language::Portuguese => {
-                    Line::from_format(format_args!("\"{key}\" devia vir depois da linha {}", error.line))
-                }
+                Language::English => Line::from_format(format_args!("\"{key}\" should come after line {line}")),
+                Language::Portuguese => Line::from_format(format_args!("\"{key}\" devia vir depois da linha {line}")),
             };
         }
-        Fault::Unknown => Both("This type is not known here", "Este tipo não é conhecido aqui"),
-        Fault::NotText => Both("This is not text", "Isto não é texto"),
-        Fault::NotHex => Both("A byte is two digits from 0 to F", "Um byte são dois dígitos de 0 a F"),
-        Fault::NotNumber | Fault::NotSwitch | Fault::OutOfRange => {
-            Both("This value makes no sense", "Este valor não faz sentido")
-        }
-        Fault::TooLong | Fault::TooMany => Both("There is too much here", "Tem coisa demais aqui"),
-        Fault::TooFew => Both("Some bytes are missing", "Faltam bytes"),
+        Flaw::Unknown => Both("This type is not known here", "Este tipo não é conhecido aqui"),
+        Flaw::NotText => Both("This is not text", "Isto não é texto"),
+        Flaw::NotHex => Both("A byte is two digits from 0 to F", "Um byte são dois dígitos de 0 a F"),
+        Flaw::NoSense => Both("This value makes no sense", "Este valor não faz sentido"),
+        Flaw::TooMuch => Both("There is too much here", "Tem coisa demais aqui"),
+        Flaw::TooFew => Both("Some bytes are missing", "Faltam bytes"),
     };
     match language {
-        Language::English => Line::from_format(format_args!("Line {}. {}", error.line, words.of(language))),
-        Language::Portuguese => Line::from_format(format_args!("Linha {}. {}", error.line, words.of(language))),
+        Language::English => Line::from_format(format_args!("Line {line}. {}", words.of(language))),
+        Language::Portuguese => Line::from_format(format_args!("Linha {line}. {}", words.of(language))),
     }
 }

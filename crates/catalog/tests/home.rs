@@ -10,18 +10,18 @@ use std::{
 };
 
 use oxiflipper_area_home as home;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{HOLD, Key, Turn};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::ScreenContent;
 use oxiflipper_shortcuts::{List, each, edit};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, Order, Told};
+use oxiflipper_ui::{Ending, Language, Order, Ticket, Told};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 struct Card {
     chip: Chip,
@@ -63,11 +63,11 @@ impl Card {
             self.run(edit(&mut self.files(), List::Favorites, &change)).expect("room");
             device.shell.favorites.is_done();
         }
-        let begin = |_: &Work| {
+        let begin = |_: &Ticket| {
             self.jobs += 1;
             Some(self.jobs)
         };
-        let Some(Order { number, work, .. }) = device.shell.order(begin) else { return };
+        let Some(Order { number, work, .. }) = device.next(begin) else { return };
         let Work::Home(work) = work else { return };
         let mut all = Vec::new();
         let done = self.run(home::run(&mut self.files(), &work, &System::has_screen, &mut |found| all.push(found)));

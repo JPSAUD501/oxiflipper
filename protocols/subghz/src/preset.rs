@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::fmt;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_files::Fault;
 
 /// How the radio listens and sends: the modulation, how wide it hears and how loud it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Preset {
     /// On and off, heard 270 kHz wide.
     Am270,
@@ -23,7 +24,7 @@ pub enum Preset {
 ///
 /// It is kept as upstream has it in files: a register and its value, one pair after the other, then two zeros, then the
 /// eight bytes of the power table.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub struct Registers {
     bytes: [u8; Registers::LONGEST],
     length: u8,

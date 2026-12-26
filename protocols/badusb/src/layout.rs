@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_hid::{Key, Modifiers};
+use oxiflipper_stays::Stays;
 
 /// Which keys make each letter on the computer, as a `.kl` file has it: for each character of ASCII the key, and above
 /// it the modifiers.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Layout([u16; 128]);
 
 /// The file ends before the last letter, so it is not a layout.

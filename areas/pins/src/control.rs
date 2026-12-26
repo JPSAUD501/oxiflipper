@@ -7,7 +7,7 @@ use oxiflipper_design::{
     Action, Axis, Content, Detail, Dial, Dialing, Graph, Icon, Key, List, Name, Pad, Picture, Row, Side, Signal, Text,
     Touch, View, step,
 };
-use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     header::{label, letters},
@@ -44,6 +44,7 @@ const MEASURES: usize = 24;
 const END: u16 = 325;
 pub(crate) const HERTZ: core::ops::RangeInclusive<u32> = 1..=200_000;
 
+#[derive(Stays)]
 pub(crate) struct Control {
     at: At,
     page: Page,
@@ -61,13 +62,14 @@ pub(crate) struct Control {
 }
 
 /// The pins that the keys act on.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum At {
     One(Pin),
     All,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
+#[derive(Stays)]
 enum Page {
     Pad,
     Shorted(Pin),
@@ -75,9 +77,10 @@ enum Page {
     Level { selected: usize, pull: Pull, reading: Option<Reading>, cleared: u32 },
     Voltage(Voltage),
     Wave { selected: usize },
-    Frequency(Dial<'static>),
+    Frequency(Dial),
 }
 
+#[derive(Stays)]
 struct Voltage {
     pull: Pull,
     now: Option<u16>,

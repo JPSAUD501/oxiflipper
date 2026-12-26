@@ -3,7 +3,7 @@
 //! The first list: what a person does with the header, in the order of how many do it.
 
 use oxiflipper_design::{Action, Content, Detail, List, Name, Row, Signal, Touch, View, step};
-use oxiflipper_ui::{Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Change, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     options::Options,
@@ -27,6 +27,7 @@ const PLACES: [(oxiflipper_ui::Both, Option<Place>); 9] = [
     (words::MODULES, Some(Place::Modules)),
 ];
 
+#[derive(Stays)]
 pub(crate) struct Home {
     pub selected: usize,
     /// Nobody looked yet when there is none.

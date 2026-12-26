@@ -9,18 +9,18 @@ use std::{
 };
 
 use oxiflipper_area_connection::{self as connection, Coming};
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_ports::{
-    Clock, Deed, DeedState, LinkTrouble, LinkWay, Links, Peer, PeerKind, Permit, Stack, StackVersion, Which,
+    Clock, Deed, DeedState, LinkTrouble, LinkWay, Links, Peer, PeerKind, Permit, Stack, StackKind, StackVersion, Which,
 };
 use oxiflipper_protocol::oxi::{ConnectionForget, JobFound, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Ending, Language, Order, Reply, Told};
+use oxiflipper_ui::{Ending, Language, Order, Reply, Ticket, Told};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 const NOW: Stamp = Stamp { year: 2027, month: 1, day: 1, hour: 14, minute: 32, second: 0 };
 
@@ -39,7 +39,11 @@ struct Pretend {
 impl Links for Pretend {
     fn stack(&self) -> Stack {
         let version = |kind| StackVersion { major: 1, minor: 20, patch: 0, kind };
-        Stack { found: self.has_stack.then_some(version("light")), needed: version("light"), is_fit: self.has_stack }
+        Stack {
+            found: self.has_stack.then_some(version(StackKind::Light)),
+            needed: version(StackKind::Light),
+            is_fit: self.has_stack,
+        }
     }
 
     fn peer(&self, at: usize) -> Option<Peer> {
@@ -114,7 +118,7 @@ impl World {
             if let Some(order) = self.going.take_if(|order| !device.shell.wants(order.number)) {
                 device.shell.tell(order.number, Told::Over(Ending::Stopped));
             }
-            let begin = |_: &Work| {
+            let begin = |_: &Ticket| {
                 self.jobs += 1;
                 Some(self.jobs)
             };
@@ -233,13 +237,13 @@ fn a_program_forgets_only_with_the_yes_of_the_person() {
     let asked = port.ask(&request);
     port.press(&[Key::Back]);
     assert_eq!(port.device.shell.reply(|number| number == asked), Some((asked, Reply::No)));
-    assert_eq!(port.device.shell.ask(1, &Request::ConnectionForget(request), None).err(), Some(ProblemCode::Refused));
+    assert_eq!(port.device.ask(1, &Request::ConnectionForget(request), None).err(), Some(ProblemCode::Refused));
 
     let asked = port.ask(&request);
     port.press(&[Key::Down, Key::Ok]);
     let Some((_, Reply::Yes(yes))) = port.device.shell.reply(|number| number == asked) else { panic!("it was a yes") };
     let number = port.world.jobs + 1;
-    let order = port.device.shell.ask(number, &Request::ConnectionForget(request), Some(yes)).expect("it may");
+    let order = port.device.ask(number, &Request::ConnectionForget(request), Some(yes)).expect("it may");
     (port.world.jobs, port.world.going) = (number, Some(order));
     port.wait(100);
     assert_eq!(port.names(), ["claude", ""]);
@@ -254,22 +258,6 @@ fn a_program_forgets_only_with_the_yes_of_the_person() {
     let other = ConnectionForget { thing: 8, name: "Pixel", all: false };
     let answer = connection::question(&other, "claude", &port.world.links).map(|_| ());
     assert_eq!(answer, Err(ProblemCode::NotFound));
-}
-
-#[test]
-fn what_uses_it_is_stopped_only_by_the_second_answer() {
-    let mut scene = None;
-    System::scenes(&mut |words, system| {
-        let mut port = Port::on(system);
-        if port.device.screen() == "connection.in-use" && words.is_empty() {
-            scene = Some(port);
-        }
-    });
-    let mut port = scene.expect("it is there");
-    port.wait(1000);
-    assert!(port.world.links.freed.borrow().is_empty());
-    port.press(&[Key::Down, Key::Ok]);
-    assert_eq!(*port.world.links.freed.borrow(), ["claude-pc"]);
 }
 
 #[test]

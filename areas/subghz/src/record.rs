@@ -8,7 +8,8 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_subghz::Strength;
 use oxiflipper_ui::{
-    Around, Both, CardTrouble, Change, Choice, Errand, Language, Route, Shown, Sight, Step, Thing, words::common,
+    Around, Both, CardTrouble, Change, Choice, Errand, Kinds, Language, Route, Shown, Sight, Stays, Step, Thing,
+    words::common,
 };
 
 use crate::{
@@ -43,6 +44,7 @@ impl More {
 }
 
 /// How loud it was, the newest last, and how much of it is recorded.
+#[derive(Stays)]
 pub(crate) struct Samples {
     levels: [u8; Samples::MOST],
     count: usize,
@@ -178,7 +180,7 @@ impl Subghz {
                 (More::Again, _) => self.go_record(),
                 (More::Delete, _) => {
                     let name = Line::of(words::RECORDING.of(around.settings().language));
-                    let thing = Thing { path: Line::of(DRAFT), name, parts: &[] };
+                    let thing = Thing { path: Line::of(DRAFT), name, parts: Kinds::none() };
                     Step::Go(Route::Errand(Errand::Delete(thing)))
                 }
             },

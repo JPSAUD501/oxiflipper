@@ -5,12 +5,13 @@
 use oxiflipper_files::{
     Change, Data, Decimal, Error, Fault, Field, Header, Kind, Line, Part, Place, Update, Value, header,
 };
+use oxiflipper_stays::Stays;
 
 use crate::protocols::princeton::{GUARD, checked_guard};
 use crate::{BinRaw, Code, Extra, Maker, Name, Pace, Preset, Protocol, Registers, preset};
 
 /// How the radio was set when the signal was heard, and so how it has to be sent.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Radio {
     /// In hertz.
     pub frequency: u32,
@@ -20,7 +21,7 @@ pub struct Radio {
 }
 
 /// In degrees.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Position {
     pub latitude: Decimal,
     pub longitude: Decimal,

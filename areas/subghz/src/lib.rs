@@ -20,8 +20,8 @@ use oxiflipper_ports::{Antenna, Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_subghz::Step as CounterMoves;
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step, To,
-    Told,
+    Answer, Area, Around, At, Card, Change, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Stays,
+    Step, To, Told,
 };
 
 mod asked;
@@ -65,6 +65,7 @@ const ENDING: &str = ".sub";
 /// The recording that has no name yet. It is still there after the device was off.
 const DRAFT: &str = "/ext/subghz/.draft.sub";
 
+#[derive(Stays)]
 pub struct Subghz {
     way: Way,
     /// How the radio is set, from the options of the last touch.
@@ -102,12 +103,13 @@ pub struct Subghz {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
+#[derive(Stays)]
 enum Typing {
     Letters(Keyboard),
-    Digits(Dial<'static>),
+    Digits(Dial),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Radio {
     listening: Listening,
     recording: Recording,
@@ -127,6 +129,12 @@ impl Radio {
             moves: options.counter_step.step(),
             names_kind: options.name_by_kind,
         }
+    }
+}
+
+impl Default for Subghz {
+    fn default() -> Self {
+        Self::new(Place::new(Screen::Signals), &Options::default())
     }
 }
 
@@ -153,15 +161,11 @@ impl Subghz {
             is_quiet: false,
             is_outside: false,
             why: None,
-            problem: Problem::NOTHING,
+            problem: Problem::nothing(),
             sent: 0,
             key: [0; 8],
             which: Which::Key(oxiflipper_subghz::Key::Ok),
         }
-    }
-
-    fn file(path: &str, options: &Options) -> Option<Self> {
-        Some(Self { path: Line::whole(path)?, ..Self::new(Place::new(Screen::Gate), options) })
     }
 
     fn screen(&self) -> Screen {
@@ -472,29 +476,30 @@ impl Area for Subghz {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         if let (To::Screen(At { entry: "listen", .. }), Some(first)) = (&to, around.options.first()) {
             around.options.frequency = first;
         }
-        let options = &*around.options;
-        let new = |screen| Some(Self::new(Place::new(screen), options));
-        match to {
+        self.radio = Radio::of(around.options);
+        self.way = Way::new(match to {
             To::Screen(At { entry: "", about: "", row }) => {
-                let row = row.unwrap_or(0).min(listen::Signals::ALL.len() - 1);
-                Some(Self::new(Place::new(Screen::Signals).on_row(row), options))
+                Place::new(Screen::Signals).on_row(row.unwrap_or(0).min(listen::Signals::ALL.len() - 1))
             }
-            To::Screen(At { entry: "listen", .. }) => new(Screen::Listen { is_on: true }),
-            To::Screen(At { entry: "record", .. }) => new(Screen::Record),
-            To::Screen(At { entry: "saved", .. }) => new(Screen::Folder),
-            To::Screen(At { entry: "radio", .. }) => new(Screen::Radio),
-            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => Self::file(path, options),
+            To::Screen(At { entry: "listen", .. }) => Place::new(Screen::Listen { is_on: true }),
+            To::Screen(At { entry: "record", .. }) => Place::new(Screen::Record),
+            To::Screen(At { entry: "saved", .. }) => Place::new(Screen::Folder),
+            To::Screen(At { entry: "radio", .. }) => Place::new(Screen::Radio),
+            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => {
+                self.path = Line::whole(path)?;
+                Place::new(Screen::Gate)
+            }
             To::Use(path) => {
-                let mut area = Self::file(path, options)?;
-                area.way = Way::new(Place::new(Screen::Gate).sending());
-                Some(area)
+                self.path = Line::whole(path)?;
+                Place::new(Screen::Gate).sending()
             }
-            To::Screen(_) | To::Errand(_) => None,
-        }
+            To::Screen(_) | To::Errand(_) => return None,
+        });
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -827,8 +832,8 @@ impl Area for Subghz {
         is_typing || has_draft || !is_asked && self.rows.iter(Of::Air).any(Row::can_be_saved)
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        Self::begin_asked(request, around.options)
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        self.begin_asked(request, around.options)
     }
 
     fn found(&self) -> JobFound<'_> {

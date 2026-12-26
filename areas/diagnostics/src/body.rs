@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, KeysFollowResult, KeysFollowResultKey, KeysFollowResultPressed, SoundPlayResult,
 };
 use oxiflipper_ui::{
-    Answer, Around, Both, Change, Errand, Kinds, Nature, Pick, Returned, Route, Settings, Shown, Sight, Title,
+    Answer, Around, Both, Change, Errand, Kinds, Nature, Pick, Returned, Route, Settings, Shown, Sight, Stays, Title,
     words::common,
 };
 
@@ -49,6 +49,7 @@ pub(crate) fn is_silent(settings: &Settings) -> bool {
 }
 
 /// Counts each key.
+#[derive(Stays)]
 pub(crate) struct Keys {
     counts: [u32; 5],
     pressed: [KeysFollowResultPressed; Self::KEPT],
@@ -187,7 +188,7 @@ const LAMPS: [(Both, Lamp); 10] = [
     (Both("Blink blue", "Pisca azul"), blinks(0, 0, 255)),
 ];
 
-const TURNS: [Lamp; LAMPS.len() + 1] = {
+pub(crate) const TURNS: [Lamp; LAMPS.len() + 1] = {
     let mut turns = [Lamp::Off; LAMPS.len() + 1];
     let mut at = 0;
     while at < LAMPS.len() {
@@ -198,6 +199,7 @@ const TURNS: [Lamp; LAMPS.len() + 1] = {
 };
 
 /// Its light is the test itself, so nothing of the shell may be in it: the screen says nothing, and takes Back itself.
+#[derive(Stays)]
 pub(crate) struct Light {
     selected: usize,
     on: Option<usize>,
@@ -219,7 +221,7 @@ impl Light {
 
     fn lamp(row: usize) -> Lamp {
         match row.checked_sub(1) {
-            None => Lamp::Turns(&TURNS),
+            None => Lamp::Turns,
             Some(at) => LAMPS.get(at).map_or(Lamp::Off, |(_, lamp)| *lamp),
         }
     }
@@ -274,6 +276,7 @@ impl Page for Light {
     }
 }
 
+#[derive(Stays)]
 pub(crate) struct Vibration {
     pub is_on: bool,
 }
@@ -330,6 +333,7 @@ const TONES: [u16; 21] = [
     10_000,
 ];
 
+#[derive(Stays)]
 pub(crate) struct Sound {
     selected: usize,
     tone: usize,
@@ -425,7 +429,7 @@ impl Page for Sound {
             (2, _) if is_ok => {
                 // It plays as soon as the person is back with it.
                 (self.playing, self.volume) = (None, Self::how_loud(around.settings()));
-                let title = Title::Ours(Both("Which tune", "Qual música"));
+                let title = Title::Ours(Both("Which tune", "Qual música").into());
                 let files = Kinds::new(&[".txt", ".rtttl"]).unwrap_or_default();
                 let pick = Pick { title, files, takes_folder: false, folder: Line::of("/ext") };
                 return Then::Go(Route::Errand(Errand::Pick(pick)));
@@ -489,6 +493,7 @@ impl Page for Sound {
 }
 
 /// How the battery is, as a phrase.
+#[derive(Stays)]
 pub(crate) struct Battery {
     power: Option<Power>,
 }

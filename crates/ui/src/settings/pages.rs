@@ -4,6 +4,7 @@
 //! up here, and knows no page.
 
 use oxiflipper_design::{Gauge, Text};
+use oxiflipper_stays::Stays;
 
 use super::same;
 use crate::{
@@ -122,7 +123,7 @@ options! {
 }
 
 /// The name that the person gave the device: at most 8 letters and digits, because phones and USB take nothing else.
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default, Stays)]
 pub struct OwnName(Text<8>);
 
 impl OwnName {

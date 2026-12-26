@@ -20,7 +20,9 @@ use oxiflipper_storage::File;
 use oxiflipper_ui::{Permit, Work as _, card_code};
 
 use crate::{
-    Held, What, Work, card,
+    Held, What, Work,
+    body::TURNS,
+    card,
     infrared::Hearing,
     tune::{self, Tune},
     work::{Bytes, Exchange, Found, Heard, Lamp, Melody},
@@ -404,12 +406,12 @@ async fn shine(body: &mut dyn Body, lamp: Lamp, time: &Time<'_>) {
                 body.light(light);
                 body.display(display);
             }
-            Lamp::Off | Lamp::Turns(_) => body.light(Rgb::default()),
+            Lamp::Off | Lamp::Turns => body.light(Rgb::default()),
         }
     }
-    if let Lamp::Turns(turns) = lamp {
-        for lamp in turns {
-            set(body, *lamp);
+    if lamp == Lamp::Turns {
+        for lamp in TURNS {
+            set(body, lamp);
             if !time.goes_on(1000).await {
                 return;
             }

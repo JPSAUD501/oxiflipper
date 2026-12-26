@@ -6,6 +6,7 @@ use oxiflipper_badusb::{Doubt, Fault, Identity, Length, Problem, Trouble};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_hid::Name;
 use oxiflipper_protocol::oxi::{BadusbTrouble, BadusbTroubleKind as Kind, Effect};
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::{
     keyboards::LayoutName,
@@ -18,7 +19,7 @@ pub const TROUBLES: usize = 16;
 /// How much of a script comes at once.
 pub const PIECE: usize = 128;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the order in")]
 pub enum Work {
     /// Gives the first part of a script, what is wrong in it, and at last [`Found::Checked`].
@@ -39,7 +40,7 @@ pub enum Work {
 }
 
 /// Where a script is.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum What {
     /// The path, in [`FOLDER`](crate::FOLDER).
     File(Line),
@@ -54,14 +55,14 @@ impl Default for What {
 }
 
 /// Which keyboard the computer has. The first one that is said counts: by hand, by the script, and the usual one.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Keys {
     pub by_hand: LayoutName,
     pub usual: LayoutName,
 }
 
 /// To type a script.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Order {
     pub what: What,
     pub keys: Keys,
@@ -77,7 +78,7 @@ pub struct Order {
     pub turn: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Begins {
     Start,
     /// Where it was paused.
@@ -94,6 +95,12 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Open { .. } | Self::Read { .. } | Self::Layouts | Self::Shuffle | Self::Type(_) => Needs::NOTHING,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Open { .. } => "badusb.open",
@@ -105,7 +112,7 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the names in")]
 pub enum Found {
     /// A piece of the script. The bytes after its length are nothing.
@@ -130,7 +137,7 @@ pub enum Found {
 }
 
 /// What there is to know about a script before it runs.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Checked {
     /// In bytes.
     pub size: u32,
@@ -161,14 +168,14 @@ impl Checked {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Without {
     NotThere,
     Damaged,
 }
 
 /// Some letters, each once, and in how many lines they are.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Letters {
     pub all: Text<16>,
     pub lines: u32,
@@ -198,7 +205,7 @@ pub fn duration(length: Length, way: Way) -> u64 {
 }
 
 /// Where a script is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct State {
     pub line: u32,
     /// For how long it types, without the pauses.
@@ -206,7 +213,7 @@ pub struct State {
     pub doing: Doing,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Doing {
     /// There is no computer.
     AwaitsComputer,
@@ -219,7 +226,7 @@ pub enum Doing {
     AwaitsKey,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum End {
     Done,
     /// This line stopped it.

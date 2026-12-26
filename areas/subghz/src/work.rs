@@ -7,13 +7,14 @@ use oxiflipper_ports::{Antenna, Barred, Limits, Region};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::{Modulation, Module, Options, Repeats, WhenFull};
 
 /// The name of a folder in the one that the area has.
 pub type Inside = Text<64>;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put a path in")]
 pub enum Work {
     /// Keeps what it hears in [`Held`](crate::Held), and gives each one as [`Found::Heard`].
@@ -67,7 +68,7 @@ pub enum Work {
 }
 
 /// How the radio is set.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Setting {
     pub frequency: u32,
     pub modulation: Modulation,
@@ -75,7 +76,7 @@ pub struct Setting {
     pub has_sound: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Listening {
     pub setting: Setting,
     /// Goes from one frequency to the next until something is louder than this.
@@ -89,13 +90,13 @@ pub struct Listening {
     pub ends_with_first: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Recording {
     pub setting: Setting,
     pub above: Option<Strength>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put a path in")]
 pub enum What {
     /// [`Held`](crate::Held) has it here.
@@ -105,7 +106,7 @@ pub enum What {
     Draft,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Sending {
     pub what: What,
     pub which: Which,
@@ -117,7 +118,7 @@ pub struct Sending {
 }
 
 /// Which button of the remote.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Which {
     /// The one that this key of the device stands for.
     Key(Key),
@@ -139,27 +140,27 @@ impl Which {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum How {
     /// For as long as the key is down, and at least one whole signal.
     Held,
     Times(u32),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Counter {
     Is(u32),
     Moves(u32),
 }
 
 /// The two lists of frequencies that a person has in `setting_user`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum List {
     Mine,
     Hopping,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum ListEdit {
     Add(List, u32),
     /// One of them, and not all that are the same.
@@ -184,6 +185,24 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Listen(Listening { setting, .. })
+            | Self::Record(Recording { setting, .. })
+            | Self::RecordTo { how: Recording { setting, .. }, .. } => {
+                let radio = radio(setting.antenna);
+                if setting.has_sound { radio.and(Needs::SPEAKER).unwrap_or(radio) } else { radio }
+            }
+            Self::Send(Sending { antenna, .. }) => radio(*antenna),
+            Self::Decode { .. } | Self::Open { .. } | Self::LookForNames | Self::Save { .. } | Self::Make { .. } => {
+                Needs::NOTHING
+            }
+            Self::Change { .. } | Self::List { .. } | Self::ReadRegion | Self::ReadLists | Self::ChangeLists(_) => {
+                Needs::NOTHING
+            }
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Listen(_) => "subghz.listen",
@@ -201,7 +220,16 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// The one that looks outside first uses the one inside when nothing is there. Whatever is in the way of that one is in
+/// the way of the other one too.
+const fn radio(antenna: Antenna) -> Needs {
+    match antenna {
+        Antenna::Inside => Needs::SUBGHZ,
+        Antenna::Outside | Antenna::Automatic => Needs::SUBGHZ_OUTSIDE,
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put a file in")]
 pub enum Found {
     Heard(Heard),
@@ -241,7 +269,7 @@ pub enum Found {
 }
 
 /// Where a file stops making sense.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Fault {
     /// Counted from 1. When something is missing, it is the last one.
     pub line: u32,
@@ -250,7 +278,7 @@ pub struct Fault {
     pub wrong: Wrong,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Wrong {
     /// It is a file of something else.
     OtherFile,
@@ -262,7 +290,7 @@ pub enum Wrong {
 }
 
 /// One signal, as a list needs it. The rest of it stays in [`Held`](crate::Held).
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Heard {
     pub at: u8,
     /// None for bits that no protocol knows.
@@ -277,7 +305,7 @@ pub struct Heard {
 }
 
 /// All that a screen says about a signal.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Opened {
     pub radio: Radio,
     pub kind: Kind,
@@ -285,7 +313,7 @@ pub struct Opened {
     pub when: Stamp,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put a code in")]
 pub enum Kind {
     Code {
@@ -306,7 +334,7 @@ pub enum Kind {
 }
 
 /// What a person has in `setting_user`, as a program gets it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Lists {
     mine: [SubghzFrequency; Lists::MOST],
     hopping: [SubghzFrequency; Lists::MOST],

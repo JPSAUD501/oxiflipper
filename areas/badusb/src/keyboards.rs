@@ -7,7 +7,7 @@ use core::cmp::Ordering;
 
 use oxiflipper_badusb::BuiltIn;
 use oxiflipper_design::Text;
-use oxiflipper_ui::{Both, Language};
+use oxiflipper_ui::{Both, Language, Stays};
 
 /// The name of a layout is the name of its file, without the end: "pt-BR".
 pub type LayoutName = Text<48>;
@@ -84,7 +84,7 @@ fn plain(letter: char) -> char {
 }
 
 /// Those that are on the card, one to a line, as many as there is room for.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Stays)]
 pub struct OnCard {
     whole: Text<256>,
     damaged: Text<96>,

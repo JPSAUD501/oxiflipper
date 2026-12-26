@@ -3,7 +3,7 @@
 //! All 18 holes, in the order of the case, and what each does right now.
 
 use oxiflipper_design::{Action, Content, Detail, Details, Fact, List, Row, Scroll, Touch, View, leap};
-use oxiflipper_ui::{Both, Change, Ending, Nature, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Ending, Nature, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     header::{HOLES, label, words_of},
@@ -16,6 +16,7 @@ use crate::{
 const WHAT_IT_IS: Both = Both("What it is", "O que é");
 const ON_THE_CHIP: Both = Both("On the chip", "No chip");
 
+#[derive(Stays)]
 pub(crate) struct Header {
     /// From 0.
     selected: usize,

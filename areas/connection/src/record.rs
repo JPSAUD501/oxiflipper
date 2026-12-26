@@ -7,7 +7,7 @@ use oxiflipper_design::{
     leap, within,
 };
 use oxiflipper_ports::{DeedState, PEER_NAME};
-use oxiflipper_ui::{Both, Change, Language, Shown, Window, words::common};
+use oxiflipper_ui::{Both, Change, Language, Shown, Stays, Window, words::common};
 
 use crate::{
     Did, Found, Next, Work,
@@ -27,6 +27,7 @@ const GOES_ON: Both = Both("Going on", "Em curso");
 /// Those that are at hand.
 pub(crate) type Rows = Window<Did, 24>;
 
+#[derive(Stays)]
 pub(crate) struct Record {
     /// Only of this program, or of all when it is empty.
     of: Text<PEER_NAME>,

@@ -14,7 +14,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_protocol::oxi::{BadusbTrouble, ProblemCode};
 use oxiflipper_storage::{Error, File, Place, Stamp};
-use oxiflipper_ui::card_code;
+use oxiflipper_ui::{Stays, card_code};
 
 use crate::{
     FOLDER,
@@ -47,9 +47,10 @@ pub struct Ports<'a> {
 }
 
 /// A script that is paused, for the work that goes on with it.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct Held(Option<Kept>);
 
+#[derive(Stays)]
 struct Kept {
     run: Run,
     me: Me,

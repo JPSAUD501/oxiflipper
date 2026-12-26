@@ -7,7 +7,7 @@ use oxiflipper_design::{
     Row, Scroll, Signal, Text, Touch, View, leap,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Change, Ending, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Ending, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     options::Options,
@@ -101,6 +101,7 @@ pub(crate) fn known(address: u8) -> Option<(Both, &'static str)> {
     known.map(|(_, kind, models)| (*kind, *models))
 }
 
+#[derive(Stays)]
 pub(crate) struct Chips {
     /// Every address that answered since this opened.
     seen: u128,
@@ -114,6 +115,7 @@ pub(crate) struct Chips {
     chip: Option<Chip>,
 }
 
+#[derive(Stays)]
 pub(crate) struct Chip {
     part: ChipPart,
     registers: [u8; 256],
@@ -123,7 +125,7 @@ pub(crate) struct Chip {
     scroll: Scroll,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum State {
     Still,
     Reading,

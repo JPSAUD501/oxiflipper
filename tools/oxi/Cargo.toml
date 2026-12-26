@@ -22,6 +22,7 @@ oxiflipper-client.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-findmy = { path = "../../protocols/findmy" }
 oxiflipper-link.workspace = true
+oxiflipper-pretend = { path = "../../crates/pretend" }
 oxiflipper-protocol.workspace = true
 oxiflipper-ui.workspace = true
 p224 = { version = "0.13.2", default-features = false, features = ["arithmetic"] }

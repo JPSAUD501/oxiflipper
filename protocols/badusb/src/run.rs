@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_hid::{Key, Lamps, Report};
+use oxiflipper_stays::Stays;
 
 use crate::command::{Chord, Code, Command, Fault, Press, Text, Way, is_space};
 use crate::hands::{Hands, Pose};
@@ -18,6 +19,7 @@ const PART: usize = 128;
 /// Carries out a script.
 ///
 /// Call [`Run::next`] again and again, and do what it says. All times are milliseconds of one clock that never goes back.
+#[derive(Stays)]
 pub struct Run {
     layout: Layout,
     file: File,
@@ -61,7 +63,7 @@ pub enum Step {
     Over(End),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum End {
     Done,
     /// By the person.
@@ -98,6 +100,7 @@ pub enum Doing {
 }
 
 /// The part of the script that is in memory.
+#[derive(Stays)]
 struct File {
     part: [u8; PART],
     /// Where the part starts in the file.
@@ -107,14 +110,14 @@ struct File {
     has_ended: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Computer {
     Away,
     Settling { until: u64 },
     Ready,
 }
 
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub(crate) struct Delays {
     pub command: u32,
     pub text: u32,
@@ -122,7 +125,7 @@ pub(crate) struct Delays {
 }
 
 /// What `REPEAT` repeats.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Last {
     command: Command,
     /// What comes after the command, which is where a text starts.
@@ -131,7 +134,7 @@ struct Last {
 
 /// The spaces at the end of a text are not typed. So at a space the text is read on without typing, and when more than
 /// spaces follows, it is read again from there.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Stays)]
 struct Gap {
     /// Where the spaces started that wait for what follows.
     from: Option<Place>,
@@ -139,7 +142,7 @@ struct Gap {
     to: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Task {
     Read,
     Do(Command),
@@ -150,7 +153,7 @@ enum Task {
     AwaitButton,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Typed {
     Chord(Chord),
     Code(Code),

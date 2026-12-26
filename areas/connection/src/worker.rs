@@ -45,8 +45,7 @@ pub async fn work(
             Ok(())
         }
         (Work::Forget(which), Some(permit)) => poll_fn(|cx| links.poll_forget(cx, *which, permit)).await,
-        (Work::Free { who }, Some(permit)) => poll_fn(|cx| links.poll_free(cx, who.as_str(), permit)).await,
-        (Work::Forget(_) | Work::Free { .. }, None) => return Ending::Failed(ProblemCode::Refused),
+        (Work::Forget(_), None) => return Ending::Failed(ProblemCode::Refused),
     };
     match done {
         Ok(()) => Ending::Done,

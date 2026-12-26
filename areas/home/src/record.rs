@@ -3,10 +3,10 @@
 //! What is kept of a problem that made the device start again.
 
 use oxiflipper_design::{Fact as Line, Text};
-use oxiflipper_ui::{Both, Language};
+use oxiflipper_ui::{Both, Language, Stays};
 
 /// Each is a line of the file, by its key.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Fact {
     Doing,
     Reason,
@@ -70,7 +70,7 @@ impl Fact {
 }
 
 /// What was read of it so far. A line that is missing is not shown.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct Record([Text<{ Fact::LONGEST }>; Fact::ALL.len()]);
 
 impl Record {

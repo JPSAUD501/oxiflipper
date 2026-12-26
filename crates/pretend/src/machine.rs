@@ -59,7 +59,7 @@ impl Machine {
     pub fn card() -> CardFacts {
         CardFacts {
             name: Text::of("CARTAO"),
-            format: "FAT32",
+            format: Text::of("FAT32"),
             kilobytes: 31_900_000,
             free_kilobytes: 12_400_000,
             maker: Text::of("SanDisk"),

@@ -7,12 +7,16 @@ use oxiflipper_design::{
     Action, Axis, Content, HOLD, Icon, Key, Line, List, Message, Name, Pad, Picture, Question, Row, Side, Signal, Text,
     Touch, View, step,
 };
-use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request, SignalSendResult};
-use oxiflipper_ui::{
-    Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, End, Ending, Errand, Guest, Language,
-    Nature, NoOptions, NoWork, Rank, Returned, Route, Says, Settings, Shell, Shown, Sight, Spot, Step, Target, Thing,
-    To, Told, Wish, options, words::common,
+use oxiflipper_protocol::oxi::{
+    Effect, JobFound, Operation, ProblemCode, Request, SignalSendResult, TagReadTechnology,
 };
+use oxiflipper_ui::{
+    Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Door, End, Ending, Errand, ErrandKind,
+    Guest, Kinds, Language, Lead, Nature, Needs, NoOptions, NoWork, Order, Rank, Returned, Route, Says, Settings,
+    Shell, Shown, Sight, Spot, Stays, Step, Target, Thing, To, Told, Wish, options, words::common,
+};
+
+use super::platform::Platform;
 
 oxiflipper_ui::areas! {
     first front: Front = super::stand_in::front::Front;
@@ -24,6 +28,7 @@ oxiflipper_ui::areas! {
     dolphin: Dolphin = super::stand_in::dolphin::Dolphin;
     pointer: Pointer = super::stand_in::pointer::Pointer;
     radio: Radio = super::stand_in::radio::Radio;
+    tape: Tape = super::stand_in::tape::Tape;
 }
 
 const fn card(name: &'static str) -> Card {
@@ -47,7 +52,7 @@ fn message(body: &str) -> Content<'_> {
 pub mod front {
     use super::*;
 
-    #[derive(Default)]
+    #[derive(Default, Stays)]
     pub struct Front {
         tab: usize,
         row: usize,
@@ -63,8 +68,8 @@ pub mod front {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Screen(_)).then(Self::default)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Screen(_)).then(|| *self = Self::default())
         }
 
         /// What is on the right is for the person alone.
@@ -120,6 +125,7 @@ pub mod things {
         }
     }
 
+    #[derive(Stays)]
     pub struct Things {
         folder: Line,
         row: usize,
@@ -130,16 +136,18 @@ pub mod things {
         heard: Line,
     }
 
-    pub const ACTIONS: [&str; 8] = ["Delete", "Rename", "Move", "Details", "Use", "Draft", "Favorite", "Lock"];
+    pub const ACTIONS: [&str; 7] = ["Delete", "Rename", "Move", "Details", "Draft", "Favorite", "Lock"];
+
+    impl Default for Things {
+        fn default() -> Self {
+            Self { folder: Line::default(), row: 0, name: Line::of("Casa"), does: None, heard: Line::default() }
+        }
+    }
 
     impl Things {
-        fn new(folder: &str, row: usize) -> Self {
-            Self { folder: Line::of(folder), row, name: Line::of("Casa"), does: None, heard: Line::default() }
-        }
-
         fn thing(&self) -> Thing {
             let path = Line::from_format(format_args!("{}/{}.nfc", self.folder.as_str(), self.name.as_str()));
-            Thing { path, name: self.name.clone(), parts: &[".nfc", ".shd"] }
+            Thing { path, name: self.name.clone(), parts: Kinds::of(&[".nfc", ".shd"]) }
         }
     }
 
@@ -150,12 +158,13 @@ pub mod things {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
-            match to {
-                To::Screen(At { entry: "", about, row }) => Some(Self::new(about, row.unwrap_or(0).min(2))),
-                To::File(path) => Some(Self::new(path, 0)),
-                _ => None,
-            }
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
+            (self.folder, self.row) = match to {
+                To::Screen(At { entry: "", about, row }) => (Line::of(about), row.unwrap_or(0).min(2)),
+                To::File(path) => (Line::of(path), 0),
+                _ => return None,
+            };
+            Some(())
         }
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, Options>) {
@@ -178,7 +187,7 @@ pub mod things {
 
         fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
             match self.does {
-                Some(6) if is_ok => {
+                Some(5) if is_ok => {
                     let target = Target::Thing(self.thing().path);
                     let favorites = around.favorites();
                     let done = match favorites.row(&target) {
@@ -188,7 +197,7 @@ pub mod things {
                     self.heard = Line::of(done.unwrap_or("no card"));
                     Change::Moved.into()
                 }
-                Some(7) if is_ok => {
+                Some(6) if is_ok => {
                     around.asks(Wish::Lock);
                     Change::Stay.into()
                 }
@@ -197,7 +206,6 @@ pub mod things {
                     1 => Route::Errand(Errand::Name(self.thing())),
                     2 => Route::Errand(Errand::Place(self.thing())),
                     3 => Route::Errand(Errand::Details(self.thing())),
-                    4 => Route::Errand(Errand::TakeOver(Line::of("USB"))),
                     _ => Route::to("draft"),
                 }),
                 None if is_ok => {
@@ -245,7 +253,7 @@ pub mod things {
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-            give("", Self::new("/ext/nfc", 0));
+            give("", Self { folder: Line::of("/ext/nfc"), ..Self::default() });
         }
     }
 }
@@ -254,10 +262,17 @@ pub mod things {
 pub mod keeper {
     use super::*;
 
+    #[derive(Stays)]
     pub struct Keeper {
         errand: Errand,
         selected: usize,
         answer: Option<Answer>,
+    }
+
+    impl Default for Keeper {
+        fn default() -> Self {
+            Self { errand: Errand::PickMod, selected: 0, answer: None }
+        }
     }
 
     impl Keeper {
@@ -266,7 +281,6 @@ pub mod keeper {
                 Errand::Delete(thing) | Errand::Name(thing) | Errand::Place(thing) | Errand::Details(thing) => {
                     thing.name.as_str()
                 }
-                Errand::TakeOver(what) => what.as_str(),
                 Errand::Pick(_) | Errand::PickMod => "",
             }
         }
@@ -274,15 +288,21 @@ pub mod keeper {
 
     impl Area for Keeper {
         const CARD: Card = Card { is_in_menu: false, ..card("keeper") };
+        const LEADS: &'static [(Lead, u8)] = &[
+            (Lead::Errand(ErrandKind::Delete), 0),
+            (Lead::Errand(ErrandKind::Name), 0),
+            (Lead::Errand(ErrandKind::Place), 0),
+            (Lead::Errand(ErrandKind::Details), 0),
+        ];
         type Options = NoOptions;
         type Work = NoWork;
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
             let To::Errand(errand) = to else { return None };
             let is_mine = !matches!(errand, Errand::Pick(_) | Errand::PickMod);
-            is_mine.then(|| Self { errand: errand.clone(), selected: 0, answer: None })
+            is_mine.then(|| self.errand = errand.clone())
         }
 
         fn nature(&self) -> Nature {
@@ -333,7 +353,7 @@ pub mod keeper {
                 Errand::Delete(_) => Answer::Trashed(7),
                 Errand::Name(_) => other("/ext/nfc/Porta.nfc"),
                 Errand::Place(_) => other("/ext/nfc/Trabalho/Casa.nfc"),
-                Errand::TakeOver(_) | Errand::Pick(_) | Errand::PickMod | Errand::Details(_) => Answer::Yes,
+                Errand::Pick(_) | Errand::PickMod | Errand::Details(_) => Answer::Yes,
             });
             Change::Opened.into()
         }
@@ -362,16 +382,20 @@ pub mod keeper {
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-            give("", Self { errand: Errand::TakeOver(Line::of("USB")), selected: 0, answer: None });
+            let parts = Kinds::of(&[".nfc"]);
+            let thing = Thing { path: Line::of("/ext/nfc/Casa.nfc"), name: Line::of("Casa"), parts };
+            give("", Self { errand: Errand::Delete(thing), selected: 0, answer: None });
         }
     }
 }
 
-/// It has something that is nowhere else, so nothing may close it. OK opens one more.
+/// What is written in it with Up is nowhere else. OK opens one more.
 pub mod draft {
     use super::*;
 
+    #[derive(Default, Stays)]
     pub struct Draft {
+        written: u32,
         is_refused: bool,
     }
 
@@ -382,20 +406,26 @@ pub mod draft {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Screen(_)).then_some(Self { is_refused: false })
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Screen(_)).then_some(())
         }
 
         fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
             let body = if self.is_refused { sight.say(common::TOO_MANY) } else { "Not saved" };
             let action = Some(Action::press("One more"));
-            to.view(if self.is_refused { "full" } else { "" }, &View { action, ..View::new("Draft", message(body)) });
+            let written = Line::from_format(format_args!("{}", self.written));
+            let view = View { action, ..View::new(Name(written.as_str()), message(body)) };
+            to.view(if self.is_refused { "full" } else { "" }, &view);
         }
 
         fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
             match touch {
                 _ if is_ok => Step::Go(Route::to("draft")),
                 Touch::Press(Key::Back) => Step::Leave,
+                Touch::Press(Key::Up) => {
+                    self.written += 1;
+                    Change::Moved.into()
+                }
                 _ => Change::Stay.into(),
             }
         }
@@ -410,7 +440,7 @@ pub mod draft {
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-            give("", Self { is_refused: false });
+            give("", Self::default());
         }
     }
 }
@@ -420,13 +450,17 @@ pub mod script {
     use super::*;
 
     /// What the one that runs says of itself.
+    #[derive(Default, Stays)]
     pub enum Script {
+        #[default]
         Runs,
-        Asks { selected: usize },
+        Asks {
+            selected: usize,
+        },
         Sends,
     }
 
-    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
     pub struct Run;
 
     impl oxiflipper_ui::Work for Run {
@@ -434,8 +468,12 @@ pub mod script {
             Effect::Changes
         }
 
-        fn name(&self) -> &'static str {
+        fn name(&self) -> &str {
             "script.run"
+        }
+
+        fn needs(&self) -> Needs {
+            Needs::NOTHING
         }
     }
 
@@ -450,8 +488,8 @@ pub mod script {
         type Found = Script;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            (to == To::Screen(At::START)).then_some(Self::Runs)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            (to == To::Screen(At::START)).then_some(())
         }
 
         fn nature(&self) -> Nature {
@@ -508,8 +546,8 @@ pub mod script {
             Change::Opened.into()
         }
 
-        fn ask(_: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
-            Ok(Self::Runs)
+        fn ask(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
+            Ok(())
         }
 
         fn is_unsaved(&self) -> bool {
@@ -526,9 +564,10 @@ pub mod script {
 pub mod gate {
     use super::*;
 
+    #[derive(Default, Stays)]
     pub struct Gate;
 
-    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
     pub struct Send;
 
     impl oxiflipper_ui::Work for Send {
@@ -536,8 +575,12 @@ pub mod gate {
             Effect::Sends
         }
 
-        fn name(&self) -> &'static str {
+        fn name(&self) -> &str {
             "gate.send"
+        }
+
+        fn needs(&self) -> Needs {
+            Needs::SUBGHZ
         }
     }
 
@@ -548,8 +591,8 @@ pub mod gate {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Use(_)).then_some(Self)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Use(_)).then_some(())
         }
 
         fn nature(&self) -> Nature {
@@ -586,9 +629,12 @@ pub mod gate {
 pub mod dolphin {
     use super::*;
 
-    #[derive(Default)]
-    pub struct Dolphin {
-        pub done: Vec<Touch>,
+    #[derive(Default, Stays)]
+    pub enum Dolphin {
+        #[default]
+        Rests,
+        Pressed,
+        Held,
     }
 
     impl Area for Dolphin {
@@ -598,19 +644,25 @@ pub mod dolphin {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Screen(_)).then(Self::default)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Screen(_)).then_some(())
         }
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
-            to.view("", &View::new(LAST[self.last()], Content::Drawing(&|canvas| canvas.hold_arrows())));
+            let last = match self {
+                Self::Rests => "Nothing",
+                Self::Pressed => "Pressed",
+                Self::Held => "Held",
+            };
+            to.view("", &View::new(last, Content::Drawing(&|canvas| canvas.hold_arrows())));
         }
 
         fn touch(&mut self, touch: Touch, _: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
             match touch {
                 Touch::Press(Key::Back) => return Step::Leave,
                 Touch::Hold(Key::Left) => around.asks(Wish::Lock),
-                Touch::Press(_) | Touch::Hold(_) => self.done.push(touch),
+                Touch::Press(_) => *self = Self::Pressed,
+                Touch::Hold(_) => *self = Self::Held,
                 Touch::Repeat(_) | Touch::Release(_) => {}
             }
             Change::Moved.into()
@@ -624,26 +676,13 @@ pub mod dolphin {
             give("", Self::default());
         }
     }
-
-    /// What the last touch did, for the title.
-    const LAST: [&str; 3] = ["Nothing", "Pressed", "Held"];
-
-    impl Dolphin {
-        fn last(&self) -> usize {
-            match self.done.last() {
-                None => 0,
-                Some(Touch::Hold(_)) => 2,
-                Some(_) => 1,
-            }
-        }
-    }
 }
 
 /// Of a computer. It goes for as long as an arrow is down, and aslant with two.
 pub mod pointer {
     use super::*;
 
-    #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
     pub struct Goes {
         pub right: i8,
         pub down: i8,
@@ -668,12 +707,16 @@ pub mod pointer {
             Effect::Sends
         }
 
-        fn name(&self) -> &'static str {
+        fn name(&self) -> &str {
             "pointer.goes"
+        }
+
+        fn needs(&self) -> Needs {
+            Needs::NOTHING
         }
     }
 
-    #[derive(Default)]
+    #[derive(Default, Stays)]
     pub struct Pointer(Goes);
 
     impl Area for Pointer {
@@ -683,8 +726,8 @@ pub mod pointer {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Screen(_)).then(Self::default)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Screen(_)).then_some(())
         }
 
         fn nature(&self) -> Nature {
@@ -757,7 +800,7 @@ pub mod radio {
         }
     }
 
-    #[derive(Clone, PartialEq, Eq, Debug)]
+    #[derive(Clone, PartialEq, Eq, Debug, Stays)]
     pub enum Work {
         Power,
         Beacon {
@@ -784,7 +827,14 @@ pub mod radio {
             }
         }
 
-        fn name(&self) -> &'static str {
+        fn needs(&self) -> Needs {
+            match self {
+                Self::Beacon { .. } | Self::Gps | Self::Save => Needs::NOTHING,
+                Self::Power | Self::Look | Self::Listen | Self::Sweep { .. } | Self::Send => Needs::SUBGHZ,
+            }
+        }
+
+        fn name(&self) -> &str {
             match self {
                 Self::Power => "radio.power",
                 Self::Beacon { .. } => "radio.beacon",
@@ -802,7 +852,7 @@ pub mod radio {
         }
     }
 
-    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
     pub enum Page {
         Rows(usize),
         Options,
@@ -813,6 +863,7 @@ pub mod radio {
         Sent { count: u32 },
     }
 
+    #[derive(Stays)]
     pub struct Radio {
         page: Page,
         /// How many signals it heard, on whatever page.
@@ -821,11 +872,13 @@ pub mod radio {
 
     pub const ROWS: [&str; 6] = ["5 V", "Beacon", "Options", "Sweep", "Save", "Send"];
 
-    impl Radio {
-        const fn new(page: Page) -> Self {
-            Self { page, heard: 0 }
+    impl Default for Radio {
+        fn default() -> Self {
+            Self { page: Page::Rows(0), heard: 0 }
         }
+    }
 
+    impl Radio {
         fn rows(&mut self) -> Step {
             self.page = Page::Rows(0);
             Change::Returned.into()
@@ -834,14 +887,15 @@ pub mod radio {
 
     impl Area for Radio {
         const CARD: Card = Card { operations: &[Operation::TagRead], ..card("radio") };
+        const LEADS: &'static [(Lead, u8)] = &[(Lead::Tag(TagReadTechnology::Nfc), 0)];
         type Options = Options;
         type Work = Work;
         /// How many.
         type Found = u32;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
-            (to == To::Screen(At::START)).then_some(Self::new(Page::Rows(0)))
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
+            (to == To::Screen(At::START)).then_some(())
         }
 
         fn nature(&self) -> Nature {
@@ -976,7 +1030,141 @@ pub mod radio {
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-            give("", Self::new(Page::Rows(0)));
+            give("", Self::default());
+        }
+    }
+}
+
+/// Its code is in two parts: one records, and the other plays what is on it, over and over.
+pub mod tape {
+    use super::*;
+
+    #[derive(Default, Stays)]
+    pub struct Tape {
+        is_playing: bool,
+        length: u32,
+    }
+
+    #[derive(Clone, PartialEq, Eq, Debug, Stays)]
+    pub struct Play {
+        pub length: u32,
+    }
+
+    impl oxiflipper_ui::Work for Play {
+        fn effect(&self) -> Effect {
+            Effect::Sends
+        }
+
+        fn name(&self) -> &str {
+            "tape.play"
+        }
+
+        fn needs(&self) -> Needs {
+            Needs::SPEAKER
+        }
+    }
+
+    impl Area for Tape {
+        const CARD: Card = card("tape");
+        const PARTS: u8 = 2;
+        type Options = NoOptions;
+        type Work = Play;
+        type Found = NoWork;
+        type Held = ();
+
+        fn part(&self) -> u8 {
+            u8::from(self.is_playing)
+        }
+
+        fn code(part: u8) -> &'static dyn Door<Self> {
+            if part == 0 { &Records } else { &Plays }
+        }
+
+        fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            Self::code(0).open(self, to, around)
+        }
+
+        fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+            Self::code(self.part()).show(self, to, sight);
+        }
+
+        fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
+            Self::code(self.part()).touch(self, touch, is_ok, around)
+        }
+
+        fn is_unsaved(&self) -> bool {
+            self.length > 0
+        }
+
+        fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+            [false, true].into_iter().for_each(|is_playing| give("", Self { is_playing, length: 1 }));
+        }
+    }
+
+    struct Records;
+
+    impl Door<Tape> for Records {
+        fn open(&self, _: &mut Tape, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            (to == To::Screen(At::START)).then_some(())
+        }
+
+        fn show(&self, tape: &Tape, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
+            let length = Line::from_format(format_args!("{}", tape.length));
+            let action = Some(Action::press("Play").sends());
+            to.view("", &View { action, ..View::new(Name(length.as_str()), message("Records")) });
+        }
+
+        fn touch(&self, tape: &mut Tape, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
+            match touch {
+                _ if is_ok => {
+                    tape.is_playing = true;
+                    Change::Opened.into()
+                }
+                Touch::Press(Key::Back) => Step::Leave,
+                Touch::Press(Key::Up) => {
+                    tape.length += 1;
+                    Change::Moved.into()
+                }
+                _ => Change::Stay.into(),
+            }
+        }
+
+        fn is_unsaved(&self, tape: &Tape) -> bool {
+            tape.length > 0
+        }
+    }
+
+    struct Plays;
+
+    impl Door<Tape> for Plays {
+        fn open(&self, _: &mut Tape, _: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            None
+        }
+
+        fn nature(&self, _: &Tape) -> Nature {
+            Nature { says: Says::Signal(Signal::Sending), ..Nature::STILL }
+        }
+
+        fn show(&self, tape: &Tape, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
+            let length = Line::from_format(format_args!("{}", tape.length));
+            to.view("plays", &View::new(Name(length.as_str()), message("Plays")));
+        }
+
+        fn touch(&self, _: &mut Tape, _: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
+            Change::Stay.into()
+        }
+
+        fn stop(&self, tape: &mut Tape, _: &mut Around<'_, '_, NoOptions>) -> Step {
+            tape.is_playing = false;
+            Change::Returned.into()
+        }
+
+        fn work(&self, tape: &Tape) -> Option<Play> {
+            Some(Play { length: tape.length })
+        }
+
+        fn is_unsaved(&self, tape: &Tape) -> bool {
+            tape.length > 0
         }
     }
 }
@@ -1036,13 +1224,16 @@ impl Guest for Comes {
 }
 
 pub struct Device {
-    pub shell: Shell<System>,
+    pub shell: Shell<System<Platform>>,
+    pub platform: Platform,
     pub now: u32,
 }
 
 impl Device {
     pub fn new() -> Self {
-        let mut device = Self { shell: Shell::new(System::default(), Settings::default()), now: 0 };
+        let platform = Platform::default();
+        let shell = Shell::new(System::new(platform.clone()), Settings::default());
+        let mut device = Self { shell, platform, now: 0 };
         device.wait(1000);
         device
     }
@@ -1091,6 +1282,12 @@ impl Device {
         let row = things::ACTIONS.iter().position(|other| *other == action).expect("it is one of them");
         (0..row).for_each(|_| self.press(Key::Down));
         self.press(Key::Ok);
+    }
+
+    /// What there is to do now, under this number.
+    pub fn order(&mut self, number: u32) -> Option<Order<Work>> {
+        let order = self.shell.order(|_| Some(number))?;
+        self.shell.whole(order)
     }
 
     /// The name of the screen, and its title.

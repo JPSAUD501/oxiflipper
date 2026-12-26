@@ -6,7 +6,7 @@
 use oxiflipper_area_files as files;
 use oxiflipper_area_home as home;
 use oxiflipper_area_infrared::{self as infrared, How, Opening, What};
-use oxiflipper_catalog::{Found, Held, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{HOLD, Key, Line, Text, Turn};
 use oxiflipper_files::{Place, parts};
 use oxiflipper_infrared::{Decoder, Message, Protocol, Raw, SILENCE, Signal, SignalReader, name};
@@ -14,11 +14,11 @@ use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, ScreenSays, SignalSend, SignalSendResult,
 };
 use oxiflipper_signal::{Decoder as _, Level, Pulse, Repeat};
-use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, SdCard, Target, Told, Work as _};
+use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, SdCard, Target, Ticket, Told, Work as _};
 
 mod device;
 
-use device::Device;
+use device::{Device, Held, System};
 
 const TV: &str = "/ext/infrared/TV.ir";
 /// Written as Momentum does it: a pad has a place for the first five of its keys.
@@ -80,7 +80,6 @@ struct World {
     going: Option<Going>,
     /// How many there were.
     jobs: u32,
-    rooms: Rooms<Held, OPEN>,
     has_card: bool,
     /// What the next work ends with, before it does anything.
     ends_with: Option<Ending>,
@@ -157,7 +156,6 @@ impl World {
         Self {
             going: None,
             jobs: 0,
-            rooms: Rooms::default(),
             has_card: true,
             ends_with: None,
             hangs_after: None,
@@ -177,11 +175,11 @@ impl World {
             let (mut going, is_new) = match self.going.take() {
                 Some(going) => (going, false),
                 None => {
-                    let begin = |_: &Work| {
+                    let begin = |_: &Ticket| {
                         self.jobs += 1;
                         Some(self.jobs)
                     };
-                    let Some(order) = device.shell.order(begin) else { return };
+                    let Some(order) = device.next(begin) else { return };
                     (Going::new(order), true)
                 }
             };
@@ -204,7 +202,6 @@ impl World {
         let (most, is_whole) = (hangs_after.unwrap_or(usize::MAX), hangs_after.is_none());
         let ended = |result: Result<(), ProblemCode>| Some(result.map_or_else(Ending::Failed, |()| Ending::Done));
         let shell = &mut device.shell;
-        let held = self.rooms.of(order.place);
         let work = match &order.work {
             Work::Infrared(work) => work,
             // Where a person who uses remotes begins.
@@ -236,9 +233,10 @@ impl World {
             }
             _ => panic!("nothing else has any work"),
         };
-        let held = held.infrared();
+        let mut lent = shell.lend(order.place).expect("nobody else has it");
+        let Held::Infrared(held) = &mut lent else { panic!("it is of another area") };
         let mut tell = |found| shell.tell(order.number, Told::Found(Found::Infrared(found)));
-        match work {
+        let ending = match work {
             infrared::Work::Open { .. } if !self.has_card => ended(Err(ProblemCode::NoCard)),
             infrared::Work::Open { path } if path.as_str() == TV => {
                 let (mut opening, mut keys) = (Opening::default(), Vec::new());
@@ -280,7 +278,9 @@ impl World {
                     (Err(code), _) => ended(Err(code)),
                 }
             }
-        }
+        };
+        shell.give_back(order.place, lent);
+        ending
     }
 }
 
@@ -319,7 +319,7 @@ impl Port {
     /// The link takes what a program asks for.
     fn ask(&mut self, path: &str, button: &str) -> Result<u32, ProblemCode> {
         let number = self.world.jobs + 1;
-        let order = self.device.shell.ask(number, &Request::SignalSend(SignalSend { path, button, times: 2 }), None)?;
+        let order = self.device.ask(number, &Request::SignalSend(SignalSend { path, button, times: 2 }), None)?;
         assert_eq!(order.number, number);
         (self.world.jobs, self.world.going) = (number, Some(Going::new(order)));
         Ok(number)
@@ -670,11 +670,11 @@ fn no_command_of_a_program_begins_after_back_went_down() {
         for ends_after in (0..1_000).step_by(20) {
             let mut port = Port::new();
             open(&mut port);
-            let order = |port: &mut Port, number| port.device.shell.order(|_| number);
+            let order = |port: &mut Port, number| port.device.next(|_| number);
             // The key of the pad that is louder: one command each time.
             assert_eq!(port.device.shell.press_key(0, Key::Up, false), Ok(()));
             let first = order(&mut port, Some(100)).expect("it is a command");
-            port.device.wait_and(100, &mut |device| assert!(device.shell.order(|_| None).is_none()));
+            port.device.wait_and(100, &mut |device| assert!(device.next(|_| None).is_none()));
             assert_eq!(port.device.shell.press_key(0, Key::Up, false), Ok(()));
             assert!(order(&mut port, None).is_none());
             let mut time = 0;
@@ -683,7 +683,7 @@ fn no_command_of_a_program_begins_after_back_went_down() {
                 if time >= ends_after {
                     device.shell.tell(first.number, Told::Over(Ending::Done));
                 }
-                let next = device.shell.order(|_| (time >= ends_after).then_some(101));
+                let next = device.next(|_| (time >= ends_after).then_some(101));
                 assert!(next.is_none(), "Back for {length}, and it ends after {ends_after}");
             });
         }

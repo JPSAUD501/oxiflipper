@@ -4,7 +4,8 @@
 //! works without seeing color, and without looking. The screen always says it too.
 
 /// What happened. A screen or a mod gives one of these, never a color or a tone.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+use oxiflipper_stays::Stays;
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Signal {
     Done,
     Failed,

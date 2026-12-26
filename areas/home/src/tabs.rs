@@ -9,7 +9,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, MENU, TABS, icon, label};
 use oxiflipper_ui::{
-    Around, Both, Change, NoOptions, Route, SdCard, Shown, Sight, Step, Target, Wish,
+    Around, Both, Change, NoOptions, Route, SdCard, Shown, Sight, Stays, Step, Target, Wish,
     words::{card, common},
 };
 
@@ -31,7 +31,7 @@ const READ_CARD: Both = Both("Read a card to keep it", "Leia um cartão para gua
 const EMPTY: Both = Both("Empty", "Vazio");
 const FILL_IT: Both = Both("Fill it in Settings, Home", "Encha em Ajustes, Início");
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Tab {
     Read,
     Favorites,

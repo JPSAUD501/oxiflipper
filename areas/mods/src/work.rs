@@ -10,14 +10,14 @@ use oxiflipper_ports::{
     mods::{About, Delete, Installed, Key, Listed, Mods, Refusal, Right, Trouble, Trust, Which},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_ui::{Ending, Told};
+use oxiflipper_ui::{Ending, Needs, Stays, Told};
 
 use crate::{
     Rows,
     groups::{Among, Folder},
 };
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
     /// Which groups have a mod: [`Found::Folder`], and [`Found::Count`] at the end.
     Groups,
@@ -52,7 +52,7 @@ pub enum Work {
     },
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum What {
     Key(Key),
@@ -60,7 +60,7 @@ pub enum What {
     Path(Line),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum How {
     /// It asks when something is in the way.
     Asking,
@@ -70,7 +70,7 @@ pub enum How {
     EndsScript,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
 pub enum Found {
     Folder(Folder),
@@ -88,7 +88,7 @@ pub enum Found {
 }
 
 /// What only the person can answer before a mod opens.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Asks {
     /// Nobody we know signed it.
     ToTrust,
@@ -103,6 +103,18 @@ impl oxiflipper_ui::Work for Work {
             Self::Open { how: How::Asking, .. } => Effect::Reads,
             Self::Open { .. } | Self::Allow { .. } | Self::Install { .. } => Effect::Changes,
             Self::Delete { .. } => Effect::Replaces,
+        }
+    }
+
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Groups
+            | Self::List { .. }
+            | Self::About(_)
+            | Self::Open { .. }
+            | Self::Allow { .. }
+            | Self::Install { .. }
+            | Self::Delete { .. } => Needs::NOTHING,
         }
     }
 

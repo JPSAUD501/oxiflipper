@@ -24,6 +24,7 @@ use crate::{
     fingers::{Fingers, Later},
     guards::{ASKED, SETTLE, key_of},
     guests::Guests,
+    loading::Loading,
     lock::{self, Did, Locked, Tries},
     look::Digest,
     opening::{self, Opening, Problem, Said},
@@ -36,6 +37,7 @@ use crate::{
 };
 
 mod agent;
+mod doer;
 mod kept;
 mod over;
 mod side;
@@ -179,6 +181,8 @@ pub struct Shell<A: App> {
     /// It goes on for as long as an arrow is down, and not OK.
     sends_with_arrows: bool,
     pending: Option<Pending<A::Work>>,
+    /// What a key did whose screen is not there yet.
+    awaited: Option<doer::Awaited>,
     given: Option<Given<A::Work>>,
     askers: Askers,
     /// When a program last did something.
@@ -265,7 +269,7 @@ impl<A: App> Shell<A> {
     }
 
     /// The same where there is little room on the stack. The app is made here, so that nobody has it there but this.
-    pub fn new_in(place: &mut MaybeUninit<Self>, app: fn() -> A, settings: Settings) -> &mut Self {
+    pub fn new_in(place: &mut MaybeUninit<Self>, app: impl FnOnce() -> A, settings: Settings) -> &mut Self {
         let shell = Self::put_in(place, app, settings);
         shell.first_look();
         shell
@@ -273,7 +277,7 @@ impl<A: App> Shell<A> {
 
     /// What this takes on the stack is free again before the shell does anything.
     #[inline(never)]
-    fn put_in(place: &mut MaybeUninit<Self>, app: fn() -> A, settings: Settings) -> &mut Self {
+    fn put_in(place: &mut MaybeUninit<Self>, app: impl FnOnce() -> A, settings: Settings) -> &mut Self {
         place.write(Self::closed(app(), settings, 0))
     }
 
@@ -309,6 +313,7 @@ impl<A: App> Shell<A> {
             allowed: None,
             sends_with_arrows: false,
             pending: None,
+            awaited: None,
             given: None,
             askers: Askers::NONE,
             acted: None,
@@ -909,6 +914,7 @@ impl<A: App> Shell<A> {
         let work = self.app.work()?;
         let given = self.given.as_mut().filter(|given| !given.is_command && given.work != work)?;
         given.work = work.clone();
+        self.app.changes(&work);
         let permit = needs_permit(&work).then(|| Permit::new(given.by, work.effect()));
         Some(Order { number, work, by: given.by, permit, place: given.place, beside: None })
     }
@@ -986,7 +992,7 @@ impl<A: App> Shell<A> {
             |shell: &Self| shell.app.place() == place && shell.app.work().is_some_and(|now| is_same(&work, &now));
         if is_over && !is_mark && !is_another && is_here(self) && self.is_wanted(&work) {
             self.go_on_with(A::stop);
-            debug_assert!(!is_here(self), "its `stop` leaves the work there");
+            debug_assert!(!is_here(self), "its `stop` leaves {} there", work.name());
         }
         is_heard
     }
@@ -1040,6 +1046,7 @@ impl<A: App> Shell<A> {
             work.name()
         );
         if is_allowed && (is_command || !self.is_going(&work)) {
+            self.app.keeps();
             self.pending = Some(Pending { work, by, is_command, is_asked_for: false });
         }
     }
@@ -1475,6 +1482,7 @@ impl<A: App> Shell<A> {
             if let Some(is_yes) = self.said_to_work.take() {
                 self.answer_work(is_yes, does, by);
             }
+            self.awaits(by, does);
             self.asked(by, &before, change);
             self.follow_touch(change, sends);
             self.tapped = (is_tap && change == Change::Stay).then_some(self.now);
@@ -1721,6 +1729,11 @@ impl<A: App> Shell<A> {
 
     /// Whether OK, or the key that is down for what cannot be taken back, does something else on the new picture.
     fn refresh(&mut self) -> bool {
+        // The screen that is on has nothing to show until its code is there, so what was there last stays.
+        let is_blank = self.app.loading().is_some_and(Loading::is_blank) && !self.is_covered() && !self.guests.is_on();
+        if is_blank && self.shown.is_some() {
+            return false;
+        }
         let mut frame = self.draw();
         // A name that something brought goes by from its beginning, however long the screen has been there.
         if self.shown.as_ref().is_none_or(|shown| shown.names() != frame.names()) {

@@ -6,7 +6,7 @@ use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Keyboard, List, Row, Text, Touch, Typing, View, step,
 };
 use oxiflipper_ui::{
-    Both, Change, Choice as _, Ending, Nature, Shown, Sight, Told,
+    Both, Change, Choice as _, Ending, Nature, Shown, Sight, Stays, Told,
     options::{Rgb, Value as _},
     words::common,
 };
@@ -35,6 +35,7 @@ const SPACE: Both = Both("Space", "Espaço");
 const ERASE: Both = Both("Delete", "Apagar");
 const ERASE_ALL: Both = Both("All", "Tudo");
 
+#[derive(Stays)]
 pub(crate) struct Modules {
     page: Page,
     pub is_connected: Option<bool>,
@@ -42,6 +43,7 @@ pub(crate) struct Modules {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
+#[derive(Stays)]
 enum Page {
     List { selected: usize },
     Tv { selected: usize },
@@ -49,7 +51,7 @@ enum Page {
 }
 
 /// What of a drawing the color is for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Part {
     Drawing,
     Background,

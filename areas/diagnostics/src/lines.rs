@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 /// The last lines of something that goes on, in at most so many bytes. When there is no room, the first ones go.
+use oxiflipper_ui::Stays;
+#[derive(Stays)]
 pub(crate) struct Lines<const BYTES: usize> {
     bytes: [u8; BYTES],
     length: usize,

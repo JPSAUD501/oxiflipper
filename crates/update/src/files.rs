@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::ops::ControlFlow;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_rescue::Path;
 use oxiflipper_storage::{Error, File, Info, Place};
@@ -93,7 +94,7 @@ pub async fn put_files<F: Files>(
 }
 
 /// What [`repair_files`] did.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Repaired {
     /// How many files were put back.
     pub back: u32,

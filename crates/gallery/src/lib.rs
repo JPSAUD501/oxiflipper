@@ -13,7 +13,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{
-    App, Change, Code, Condition, Date, Device, End, Favorites, Guest as _, Has, Language, Nature, NoWork, Says,
+    App, Change, Code, Condition, Date, Device, End, Favorites, Guest as _, Has, Language, Nature, Needs, NoWork, Says,
     Settings, Shell, Shown, Spot, Work, settings::LockAfter,
 };
 
@@ -327,7 +327,7 @@ pub struct Flows {
     keyboard: Keyboard,
     /// A name that was left before it was saved, and what it was to change.
     drafts: Vec<(About, Keyboard)>,
-    dial: Dial<'static>,
+    dial: Dial,
     /// From 0 to 100.
     battery: u8,
     is_charging: bool,
@@ -568,7 +568,7 @@ fn line(text: &str) -> Line {
 }
 
 /// The bands this radio works in.
-fn can_use(dial: &Dial<'_>) -> bool {
+fn can_use(dial: &Dial) -> bool {
     let megahertz = dial.text().split('.').next().and_then(|whole| whole.parse::<u32>().ok()).unwrap_or(0);
     matches!(megahertz, 300..=347 | 387..=463 | 779..=927)
 }
@@ -640,6 +640,10 @@ impl Work for Sending {
 
     fn name(&self) -> &'static str {
         "gallery.send"
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::NOTHING
     }
 }
 

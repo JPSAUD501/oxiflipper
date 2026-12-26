@@ -3,7 +3,7 @@
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Buttons, Name};
 use oxiflipper_ports::computer::{Identity, Role, Way};
-use oxiflipper_ui::{Both, Choice, options, options::Number};
+use oxiflipper_ui::{Both, Choice, Stays, options, options::Number};
 
 use crate::{
     Remote,
@@ -68,7 +68,7 @@ impl Options {
 macro_rules! choice {
     ($(#[$note:meta])* $name:ident { $($(#[$about:meta])* $value:ident $key:literal $words:expr,)+ }) => {
         $(#[$note])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub enum $name {
             $($(#[$about])* $value,)+
         }

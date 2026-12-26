@@ -4,6 +4,7 @@
 
 use core::future::poll_fn;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_hid::{Buttons, Key, Keyboard, Lamps, Media, Modifiers, Mouse, Name, Report, Slots};
 
@@ -44,7 +45,7 @@ pub const LETS_GO_AFTER: u32 = 50;
 pub const LEAVES_AFTER: u32 = 5000;
 
 /// What the device is to the computer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Role {
     /// None is the cable when a computer is on it that no program talks to, and Bluetooth if not.
     pub way: Option<Way>,
@@ -54,7 +55,7 @@ pub struct Role {
 }
 
 /// Who the computer sees on the cable.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Identity {
     /// A keyboard like many others.
     Common,
@@ -62,20 +63,20 @@ pub enum Identity {
     BadUsb,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Way {
     Cable,
     Bluetooth,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct State {
     pub link: Link,
     /// All off while nobody is there. By Bluetooth many computers never say it.
     pub lamps: Lamps,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Link {
     /// Nobody is there yet, and this is how they can come.
     Waits(Way),
@@ -91,7 +92,7 @@ pub enum Link {
 pub struct Gone;
 
 /// All that is down at the same time.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Down {
     pub keyboard: Keyboard,
     pub media: Slots<Media, 2>,

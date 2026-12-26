@@ -5,7 +5,7 @@
 
 use oxiflipper_design::{Action, Axis, Content, Key, Name, Pad as Picture, Side, Touch, View};
 use oxiflipper_hid::{Buttons, Key as Usage, Media, Modifiers};
-use oxiflipper_ui::{Both, Change, Choice, Shown, Sight};
+use oxiflipper_ui::{Both, Change, Choice, Shown, Sight, Stays};
 
 use crate::{
     Remote,
@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// One pad while it is on.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Stays)]
 pub struct Pad {
     remote: Remote,
     layer: Layer,
@@ -28,7 +28,7 @@ pub struct Pad {
     is_centered: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 enum Layer {
     First,
     /// The other buttons and the wheel of the mouse, or what else there is for a meeting.
@@ -38,7 +38,7 @@ enum Layer {
 }
 
 /// What the computer is told right now.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 enum Going {
     Nothing,
     Once(Sends),
@@ -54,7 +54,7 @@ enum Going {
 }
 
 /// What is sent once with a key.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 enum Sends {
     Press(Press),
     Meeting(Keys),

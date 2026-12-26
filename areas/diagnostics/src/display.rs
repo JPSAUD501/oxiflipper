@@ -7,7 +7,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::bench::Panel;
 use oxiflipper_protocol::oxi::{DisplayTest, DisplayTestPattern, DisplayTestResult, JobFound};
-use oxiflipper_ui::{Around, Both, Change, Choice as _, End, Nature, Shown, Sight, words::common};
+use oxiflipper_ui::{Around, Both, Change, Choice as _, End, Nature, Shown, Sight, Stays, words::common};
 
 use crate::{
     Bias, Give, Options, Place, Screen, What,
@@ -18,7 +18,7 @@ use crate::{
 pub(crate) const DISPLAY: Both = Both("Display", "Tela");
 pub(crate) const SPEED: Both = Both("Draw speed", "Vel. da tela");
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub(crate) enum Pattern {
     Full,
     Across,
@@ -31,7 +31,7 @@ impl Pattern {
     const ALL: [Self; 5] = [Self::Full, Self::Across, Self::Down, Self::Board, Self::Block];
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Stage {
     /// What the keys do.
     Keys,
@@ -44,6 +44,7 @@ enum Stage {
 /// What the display has while this screen is open.
 type Values = (oxiflipper_ui::options::Number<0, 63>, oxiflipper_ui::options::Number<30, 65, 5>, Bias);
 
+#[derive(Stays)]
 pub(crate) struct Display {
     stage: Stage,
     pattern: Pattern,
@@ -251,6 +252,7 @@ impl Page for Display {
 }
 
 /// As many pictures as it can.
+#[derive(Stays)]
 pub(crate) struct Speed {
     pictures: u32,
 }

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::ops::RangeInclusive;
+use oxiflipper_stays::Stays;
 
 use crate::{Address, Name, Pace};
 
 /// How a new device proves that it is the one that the person holds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Pairing {
     /// It does not have to.
     Open,

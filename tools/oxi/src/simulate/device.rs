@@ -5,12 +5,12 @@
 
 use std::collections::VecDeque;
 
-use oxiflipper_catalog::System;
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
     Ticket,
 };
+use oxiflipper_pretend::Heap;
 use oxiflipper_protocol::{
     oxi::{
         ActorWay, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
@@ -24,6 +24,8 @@ use oxiflipper_ui::{Condition, Settings, Shell, settings::LockAfter};
 
 use super::card::{Card, Entry};
 use crate::picture::Picture;
+
+type System = oxiflipper_catalog::System<Heap>;
 
 /// Programs that can be connected at once.
 const SESSIONS: usize = 2;

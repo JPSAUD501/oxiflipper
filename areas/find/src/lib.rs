@@ -19,7 +19,7 @@ use oxiflipper_ports::Silent;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Nature, Pick, Returned,
-    Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, options::Number, words::common,
+    Route, Says, Shown, Sight, Spot, Stays, Step, Title, To, Told, options, options::Number, words::common,
 };
 
 mod keeper;
@@ -97,6 +97,7 @@ options! {
     }
 }
 
+#[derive(Stays)]
 pub struct Find {
     screen: Screen,
     /// There is none until the [`Keeper`] said how it is.
@@ -113,12 +114,14 @@ pub struct Find {
     is_typed: bool,
 }
 
+#[derive(Stays)]
 struct Typed {
     address: Keyboard,
     data: Keyboard,
 }
 
 #[allow(clippy::large_enum_variant, reason = "an area is one value, and there is no heap to put the path in")]
+#[derive(Stays)]
 enum Screen {
     Rows {
         selected: Item,
@@ -149,7 +152,7 @@ enum Screen {
     Help(Scroll),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Turns {
     On,
     Off,
@@ -165,7 +168,7 @@ enum Switch<'a> {
     Borrowed(&'a str),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Item {
     Add,
     Active,
@@ -177,7 +180,7 @@ enum Item {
     Help,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Trouble {
     Wrong(Wrong),
     NotRead,
@@ -187,7 +190,7 @@ enum Trouble {
 }
 
 /// Where Back goes from there.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Before {
     Rows,
     Source,
@@ -319,6 +322,12 @@ impl Typed {
     }
 }
 
+impl Default for Find {
+    fn default() -> Self {
+        Self::new(Screen::Rows { selected: Item::Active, turns: None })
+    }
+}
+
 impl Find {
     fn new(screen: Screen) -> Self {
         Self { screen, standing: None, is_told: true, row: None, typed: None, file: Line::default(), is_typed: false }
@@ -346,7 +355,7 @@ impl Find {
         let file = self.thing().map(Line::of);
         Step::Card(match file {
             Some(file) => trouble.titled(Title::Theirs(file)),
-            None => trouble.titled(Title::Ours(TAG)),
+            None => trouble.titled(Title::Ours(TAG.into())),
         })
     }
 
@@ -360,7 +369,7 @@ impl Find {
         self.is_typed = false;
         self.screen = Screen::Source { is_typing: false };
         Step::Go(Route::Errand(Errand::Pick(Pick {
-            title: Title::Ours(FROM_FILE),
+            title: Title::Ours(FROM_FILE.into()),
             files,
             takes_folder: false,
             folder,
@@ -586,10 +595,10 @@ impl Area for Find {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
         let To::Screen(At { entry: "", row, .. }) = to else { return None };
-        let row = Some(row.unwrap_or(0));
-        Some(Self { row, ..Self::new(Screen::Rows { selected: Item::Active, turns: None }) })
+        self.row = Some(row.unwrap_or(0));
+        Some(())
     }
 
     fn nature(&self) -> Nature {

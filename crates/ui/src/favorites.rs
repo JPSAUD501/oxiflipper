@@ -8,11 +8,12 @@
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_stays::Stays;
 
 use crate::look::Digest;
 
 /// What a favorite, a row of the menu or an arrow can lead to.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Target {
     /// What an area opens: a card, a remote, a signal.
     Thing(Line),

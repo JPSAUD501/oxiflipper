@@ -10,7 +10,7 @@ use oxiflipper_ports::{Files, Folder, Listed};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_shortcuts::{KINDS, List, Reading, find};
 use oxiflipper_storage::{Error, Place};
-use oxiflipper_ui::{Target, card_code};
+use oxiflipper_ui::{Needs, Stays, Target, card_code};
 
 use crate::{record::Fact, rows::WINDOW};
 
@@ -21,7 +21,7 @@ const LONGEST: usize = 256;
 /// Where whoever starts the device leaves the record of what made it start again.
 const RECORDS: Folder = Folder::new("oxiflipper/crashes");
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Work {
     /// The rows of a list of the person from this one on, and how many there are.
@@ -35,14 +35,14 @@ pub enum Work {
 }
 
 /// Things of the person that have a tab.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Shelf {
     Remotes,
     Cards,
 }
 
 /// Where a part of a long list begins. A name says it, because the files are in no order on the card.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum Edge {
     First,
@@ -52,7 +52,7 @@ pub enum Edge {
     Last,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Found {
     Row {
@@ -70,6 +70,12 @@ pub enum Found {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         Effect::Reads
+    }
+
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Rows { .. } | Self::Files { .. } | Self::Things | Self::Record => Needs::NOTHING,
+        }
     }
 
     fn name(&self) -> &'static str {

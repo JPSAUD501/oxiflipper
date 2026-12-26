@@ -72,7 +72,9 @@ impl Mods {
                 });
             }
             Screen::NotDone { heading, why, .. } => {
-                let content = message(Icon::Warning, *heading, *why, sight);
+                let (heading, body) = (heading.of(sight.language()), why.of(sight.language()));
+                let content =
+                    Content::Message(Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None });
                 to.view("not-done", &View::new(self.title(sight), content));
             }
             Screen::Item { selected } => self.show_item(*selected, to, sight),

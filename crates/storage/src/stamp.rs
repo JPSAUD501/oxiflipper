@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 /// A moment, in local time, as both file systems keep it: from 1980 to 2107, in steps of two seconds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use oxiflipper_stays::Stays;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]
 pub struct Stamp {
     pub year: u16,
     pub month: u8,

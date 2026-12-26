@@ -12,7 +12,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_area_computer::{self as computer, Program, Tools};
 use oxiflipper_badusb::Layout;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Fit, HOLD, Key, Text, Turn};
 use oxiflipper_hid::{Buttons, Key as Usage, Lamps, Media, Modifiers, Mouse, Report};
 use oxiflipper_ports::{
@@ -25,11 +25,11 @@ use oxiflipper_protocol::oxi::{
     ComputerPointButton, ComputerPointThen, ComputerPress, ComputerType, JobFound, MeetingPress, MeetingPressSystem,
     MeetingPressWhat, ProblemCode, Request, ScreenContent,
 };
-use oxiflipper_ui::{Arrow, By, Choice as _, Ending, Groups as _, Language, Permit, Target, Told};
+use oxiflipper_ui::{Arrow, By, Choice as _, Ending, Groups as _, Language, Permit, Target, Ticket, Told};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 /// Whoever runs the work: it asks after every key and every tick, and has one work at a time.
 struct Port {
@@ -78,7 +78,7 @@ impl World {
         self.parts.clock.set_time(device.now.into());
         loop {
             let Some(going) = &mut self.going else {
-                let begin = |_: &Work| {
+                let begin = |_: &Ticket| {
                     self.jobs += 1;
                     Some(self.jobs)
                 };
@@ -178,7 +178,7 @@ impl Port {
     /// The link takes what a program asks for, once the work before is over.
     fn ask(&mut self, request: &Request<'_>) -> Result<u32, ProblemCode> {
         let number = self.world.jobs + 1;
-        let order = self.device.shell.ask(number, request, None)?;
+        let order = self.device.ask(number, request, None)?;
         self.world.jobs = number;
         if let Some(before) = &mut self.world.going {
             before.stop.let_go();

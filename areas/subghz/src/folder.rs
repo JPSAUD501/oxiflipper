@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::cmp::Ordering;
+use oxiflipper_ui::Stays;
 
 /// What is in one folder: the folders first, then the files by their names.
+#[derive(Stays)]
 pub(crate) struct Folder {
     names: [u8; Folder::BYTES],
     used: usize,
@@ -14,7 +16,7 @@ pub(crate) struct Folder {
     pub is_read: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Place {
     start: u16,
     length: u8,

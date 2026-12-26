@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{Code, Extra, Fact, Maker, Protocol, Secret, Sender, protocols};
+use oxiflipper_stays::Stays;
 
 /// What a code says, as numbers that can be changed to make another one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -14,7 +15,7 @@ pub struct Remote {
 }
 
 /// A key of the Flipper, while the picture of a remote is on the screen.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Key {
     /// The button that was saved.
     Ok,
@@ -35,7 +36,7 @@ pub struct Press {
 }
 
 /// How far the counter moves each time, for all remotes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Step {
     By(i32),
     /// The last two numbers before the counter is over, and the first two after it. Some receivers follow a remote

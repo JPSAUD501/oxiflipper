@@ -24,6 +24,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
+    arena::Arena,
     calendar,
     display::{self, Display},
     feedback,
@@ -32,6 +33,7 @@ use crate::{
     platform::condition,
     power,
     restart::restart,
+    rooms::Rooms,
     shared::DisplayAndCard,
     trial,
     turns::Turns,
@@ -144,7 +146,7 @@ pub async fn run(wires: Wires) {
 
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
-fn shell() -> &'static mut Shell<System> {
+fn shell() -> &'static mut Shell<System<Rooms>> {
     let kept = calendar::system();
     let hours = if kept.has_twelve_hours() { Hours::H12 } else { Hours::H24 };
     let settings = Settings {
@@ -153,8 +155,9 @@ fn shell() -> &'static mut Shell<System> {
         clock: Clock { hours, ..Clock::default() },
         ..Settings::default()
     };
-    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, System::default, settings);
+    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
+    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let shell = Shell::new_in(place, || System::new(Rooms(arena)), settings);
     shell.has.turn_off = true;
     // No area gets the card yet.
     shell.sd_card(SdCard::Missing);

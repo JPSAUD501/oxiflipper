@@ -7,7 +7,7 @@ use core::fmt::Write as _;
 use oxiflipper_design::{Fact, Line, Text};
 use oxiflipper_ports::mods::{About, Key, Refusal, Right, Trust};
 use oxiflipper_protocol::oxi::{AppGetResult, AppGetResultRight, AppGetResultRightName, AppGetResultTrust, AppRefusal};
-use oxiflipper_ui::{Language, Target};
+use oxiflipper_ui::{Language, Stays, Target};
 
 use crate::words::*;
 
@@ -18,6 +18,7 @@ const DATA: &str = "/ext/apps_data";
 /// The most that a screen says about one.
 const FACTS: usize = 9;
 
+#[derive(Stays)]
 pub(crate) struct Known {
     pub about: About,
     /// The answers as a program gets them.

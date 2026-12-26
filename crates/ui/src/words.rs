@@ -3,9 +3,10 @@
 //! What a person reads. A sentence is there in every language or it does not compile, and one that nothing shows is a
 //! warning, because each is a constant of its own.
 
-use oxiflipper_design::Turn;
+use oxiflipper_design::{Text, Turn};
+use oxiflipper_stays::Stays;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Language {
     English,
     Portuguese,
@@ -33,6 +34,28 @@ impl Both {
         match language {
             Language::English => self.0,
             Language::Portuguese => self.1,
+        }
+    }
+}
+
+/// [`Both`], with the letters themselves, for what is kept: the words of an area are gone with its code. Where an area
+/// knows of only a few causes, it keeps which one it is, which is smaller.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub struct Words([Text<80>; 2]);
+
+impl From<Both> for Words {
+    fn from(Both(english, portuguese): Both) -> Self {
+        let words = Self([Text::of(english), Text::of(portuguese)]);
+        debug_assert!(words.0[0].as_str() == english && words.0[1].as_str() == portuguese, "it is too long to keep");
+        words
+    }
+}
+
+impl Words {
+    pub fn of(&self, language: Language) -> &str {
+        match language {
+            Language::English => self.0[0].as_str(),
+            Language::Portuguese => self.0[1].as_str(),
         }
     }
 }

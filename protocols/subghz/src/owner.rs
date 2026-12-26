@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{Code, Learning, MakerKey, Name, protocols};
+use oxiflipper_stays::Stays;
 
 /// What a protocol needs from the card to read or make its codes. [`Protocol::needs`](crate::Protocol::needs) says which.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub enum Secret {
     /// It needs nothing, or the card does not have it.
     #[default]
@@ -24,13 +25,13 @@ pub enum Needs {
 }
 
 /// Who made a remote, once it is known, and how its codes are read. It fits all remotes of that maker.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Owner {
     name: Name,
     lock: Lock,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Lock {
     /// Some makers encrypt nothing.
     Open,

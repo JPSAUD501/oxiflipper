@@ -5,7 +5,7 @@
 use oxiflipper_design::Line;
 use oxiflipper_files::hex_byte;
 use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
-use oxiflipper_ui::{Both, Choice};
+use oxiflipper_ui::{Both, Choice, Stays};
 
 use crate::{
     What,
@@ -18,6 +18,7 @@ pub(crate) const FOLDER: &str = "/ext/ibutton";
 pub(crate) const END: &str = ".ibtn";
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
+#[derive(Stays)]
 pub(crate) enum Subject {
     Saved {
         path: Line,
@@ -134,7 +135,7 @@ pub(crate) fn bytes_of(digits: &str) -> Option<Piece> {
 }
 
 /// What the person has in their hand when they type its number, the common ones first.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Kind {
     Ds1990,
     Cyfral,

@@ -23,10 +23,10 @@ use oxiflipper_protocol::oxi::{
     LoginResult, LoginResultCertificate, LoginResultState as State, LoginResultTrouble, LoginResultWants, Operation,
     ProblemCode, Reply, Request,
 };
-use oxiflipper_u2f::{Purpose, Question, Site};
+use oxiflipper_u2f::{Known, Purpose, Question, Site};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Nature, NoOptions, Says, Shown, Sight,
-    Spot, Step, Title, To, Told, words::common,
+    Spot, Stays, Step, Title, To, Told, words::common,
 };
 
 use words::*;
@@ -37,6 +37,7 @@ const KEY_FILE: &str = "/ext/u2f/key.u2f";
 /// How long "Allowed" stays. The person looks at the computer by then.
 const ALLOWED_FOR: u32 = 1000;
 
+#[derive(Stays)]
 pub struct Login {
     screen: Screen,
     /// The person took the cable from whoever used it.
@@ -50,6 +51,7 @@ pub struct Login {
     card: Option<ProblemCode>,
 }
 
+#[derive(Stays)]
 enum Screen {
     /// Nobody knows yet whether there is a key, a card and a free cable.
     Opening,
@@ -79,11 +81,17 @@ enum Screen {
 }
 
 /// Something that happened while nobody asked, until the person saw it.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Note {
     Nothing,
     Called,
     SignedAlone(Site),
+}
+
+impl Default for Login {
+    fn default() -> Self {
+        Self::new(Screen::Opening)
+    }
 }
 
 impl Login {
@@ -173,7 +181,7 @@ impl Login {
         }
         self.card = Some(code);
         let trouble = CardTrouble::of(code).unwrap_or(CardProblem::Unusable.into());
-        Step::Card(trouble.titled(Title::Ours(LOGIN_KEY)).saying(KEY_IS_ON_IT))
+        Step::Card(trouble.titled(Title::Ours(LOGIN_KEY.into())).saying(KEY_IS_ON_IT))
     }
 
     /// OK, where the picture has something for it.
@@ -249,7 +257,7 @@ fn show_waits(note: Note, is_here: bool, to: &mut Shown<'_>, sight: &Sight<'_, N
         Note::SignedAlone(site) => {
             let unknown;
             let heading = match &site {
-                Site::Web(address) => address,
+                Site::Web(site) => site.domain(),
                 Site::Ssh => sight.say(BY_SSH),
                 Site::Unknown(hash) => {
                     // The same word in both languages. In portrait there is no room to say that nobody knows it.
@@ -267,7 +275,7 @@ fn show_question(question: &Question, to: &mut Shown<'_>, sight: &Sight<'_, NoOp
     let who = match &question.site {
         // It has no site to name.
         _ if question.purpose == Purpose::OnlyTouch => Who::Cable(sight.say(COMPUTER)),
-        Site::Web(address) => Who::Site(address),
+        Site::Web(site) => Who::Site(site.domain()),
         Site::Ssh => Who::Cable(sight.say(BY_SSH)),
         Site::Unknown(hash) => {
             known = number(hash);
@@ -299,13 +307,13 @@ impl Area for Login {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let is_here = match to {
             To::Screen(At { entry, .. }) => entry.is_empty(),
             To::File(path) => path.eq_ignore_ascii_case(KEY_FILE),
             To::Use(_) | To::Errand(_) => false,
         };
-        is_here.then(|| Self::new(Screen::Opening))
+        is_here.then_some(())
     }
 
     fn nature(&self) -> Nature {
@@ -502,9 +510,9 @@ impl Area for Login {
     }
 
     /// It opens as for the person. Whatever is wrong is on its screen, and in what `login.read` says.
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         match request {
-            Request::LoginOpen => Ok(Self::new(Screen::Opening)),
+            Request::LoginOpen => Ok(()),
             _ => Err(ProblemCode::Unsupported),
         }
     }
@@ -553,7 +561,7 @@ impl Area for Login {
                             _ => LoginResultWants::ToLogIn,
                         };
                         let site = match site {
-                            Site::Web(address) => address,
+                            Site::Web(site) => site.domain(),
                             Site::Ssh => "ssh",
                             Site::Unknown(_) => known.as_str(),
                         };
@@ -573,21 +581,21 @@ impl Area for Login {
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        const SITE: Site = Site::Web("github.com");
         const OTHER: Site = Site::Unknown([
             0x4F, 0x2A, 0x91, 0xC0, 0x4F, 0x2A, 0x91, 0xC0, 0x4F, 0x2A, 0x91, 0xC0, 0x4F, 0x2A, 0x91, 0xC0, 0x4F, 0x2A,
             0x91, 0xC0, 0x4F, 0x2A, 0x91, 0xC0, 0x4F, 0x2A, 0x91, 0xC0, 0x4F, 0x2A, 0x91, 0xC0,
         ]);
+        let site = Known::new("github.com").map_or(Site::Ssh, Site::Web);
         let ready = |screen| Self { is_here: true, logins: 128, ..Self::new(screen) };
         let asks = |purpose, site| ready(Screen::Asks(Question { purpose, site }));
         let about = |certificate, at| Self { certificate, ..ready(Screen::About(Scroll::down(at))) };
 
         give("", Self::new(Screen::Waits(Note::Nothing)));
         give("ready", ready(Screen::Waits(Note::Nothing)));
-        give("", asks(Purpose::SignIn, SITE));
+        give("", asks(Purpose::SignIn, site));
         give("unknown", asks(Purpose::SignIn, OTHER));
         give("ssh", asks(Purpose::SignIn, Site::Ssh));
-        give("", asks(Purpose::Register, SITE));
+        give("", asks(Purpose::Register, site));
         give("unknown", asks(Purpose::Register, OTHER));
         give("ssh", asks(Purpose::Register, Site::Ssh));
         give("", asks(Purpose::OnlyTouch, OTHER));
@@ -597,7 +605,7 @@ impl Area for Login {
         give("", ready(Screen::Expired { is_lost: false }));
         give("", Self::new(Screen::Expired { is_lost: true }));
         give("", ready(Screen::Waits(Note::Called)));
-        give("", ready(Screen::Waits(Note::SignedAlone(SITE))));
+        give("", ready(Screen::Waits(Note::SignedAlone(site))));
         give("unknown", ready(Screen::Waits(Note::SignedAlone(OTHER))));
         give("ssh", ready(Screen::Waits(Note::SignedAlone(Site::Ssh))));
 

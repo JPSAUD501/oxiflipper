@@ -5,10 +5,12 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
     BinRaw, Code, Debounce, Extra, Maker, Name, Pace, Protocol, Radio, Receiver, Secret, Selection, Strength,
 };
+use oxiflipper_ui::Stays;
 
 use crate::{Found, Heard, Modulation, Repeats, WhenFull, heard::Rows};
 
 /// What was heard, whole, for the work that says, saves or sends it. The screen has the place of each.
+#[derive(Stays)]
 pub struct Held {
     items: [Option<Item>; Rows::MOST],
     makers: [Option<Name>; Held::MAKERS],
@@ -20,7 +22,7 @@ pub struct Held {
 }
 
 /// A [`Code`] with short numbers in the place of what many of them have.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Item {
     /// None for the bits of an unknown one.
     protocol: Option<Protocol>,
@@ -34,7 +36,7 @@ struct Item {
 }
 
 /// An [`Extra`] whose maker is a number.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Slim {
     None,
     Pace(Pace),
@@ -75,15 +77,15 @@ impl Item {
     }
 }
 
+/// As a call of its own it is written where it goes. Within [`Held::default`] it would be on the stack once more.
+#[inline(never)]
+fn nothing<T: Copy, const COUNT: usize>() -> [Option<T>; COUNT] {
+    [None; COUNT]
+}
+
 impl Default for Held {
     fn default() -> Self {
-        Self {
-            items: [None; Rows::MOST],
-            makers: [None; Self::MAKERS],
-            tunings: [None; Self::TUNINGS],
-            bits: BinRaw::EMPTY,
-            last: 0,
-        }
+        Self { items: nothing(), makers: nothing(), tunings: nothing(), bits: BinRaw::EMPTY, last: 0 }
     }
 }
 

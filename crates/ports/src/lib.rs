@@ -57,7 +57,9 @@ pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
 pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};
 pub use key_cable::{KeyCable, NoComputer, Plugged, User};
 pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
-pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
+pub use links::{
+    Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackKind, StackVersion, Which,
+};
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
 pub use person::{Battery, Charge, Person};

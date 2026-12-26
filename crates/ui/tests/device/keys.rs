@@ -57,7 +57,7 @@ fn a_pointer_goes_for_as_long_as_an_arrow_is_down() {
     let mut jobs = 0;
     let mut goes = |device: &mut Device| {
         jobs += 1;
-        device.shell.order(|_| Some(jobs)).map(|order| match order.work {
+        device.order(jobs).map(|order| match order.work {
             Work::Pointer(goes) => (goes.right, goes.down),
             _ => panic!("it is another work"),
         })
