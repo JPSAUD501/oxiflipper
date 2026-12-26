@@ -3,8 +3,8 @@
 use oxiflipper_design::{Drawing, Fact, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Family, Files, Hardware, Language, Naming, News, Next, Part, Random, Rights, Scene,
-    Shipped, Sound, Stroke, Through, Typed, Units, signal::Pulse,
+    About, Battery, Clock, Command, Device, Family, Files, Hardware, Language, Naming, News, Next, Part, Random,
+    Rights, Scene, Shipped, Sound, Stroke, Through, Typed, Units, signal::Pulse,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
@@ -18,10 +18,21 @@ pub trait App: Sized {
     const ICON: Option<Drawing<'static>> = None;
     /// A file of Momentum's app from before it had a folder.
     const OLD_FILE: Option<OldFile> = None;
+    /// How many bytes it has in [`With::room`], for what is too large to be a part of its state, such as an archive that is
+    /// unpacked. They count as its memory, so an app that is too large for what is free does not open.
+    const ROOM: usize = 0;
     /// Every screen it has, and each one again when it is empty, too full or went wrong.
     const SCENES: &'static [Scene];
     /// The files that come with it, which are not in memory while it runs.
     const FILES: &'static [Shipped] = &[];
+    /// What a person can type in the terminal for it, with [`Right::Terminal`](crate::Right::Terminal). The line comes as a
+    /// [`News::Command`](crate::News::Command), without the word. When the app is not open, the device opens it for that one
+    /// line, with no screen, and closes it when it is [`done`](crate::Terminal::done) or the person pressed Ctrl+C. There
+    /// nobody presses a key, so nothing begins that takes one.
+    const COMMAND: Option<Command> = None;
+    /// Whether a program that the person paired can open it and lead it: see [`Leader`](crate::Leader). The device refuses
+    /// that for every other app.
+    const IS_LED: bool = false;
 
     /// `file` is one that the person chose elsewhere, to open with this app. Its name starts with `/`.
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self;
@@ -165,6 +176,8 @@ pub struct With<'a> {
     pub sound: &'a mut dyn Sound,
     pub device: &'a mut dyn Device,
     pub hardware: &'a mut dyn Hardware,
+    /// [`App::ROOM`] bytes that are the app's alone. They are zeros when it opens, and keep what it puts there.
+    pub room: &'a mut [u8],
 }
 
 /// One file that an older version of Momentum's app kept somewhere else on the card. When it is there and the app does

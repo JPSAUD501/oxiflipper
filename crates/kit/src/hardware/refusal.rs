@@ -16,10 +16,10 @@ pub enum Refusal {
     Damaged,
     /// Too much hangs on the 5 V, so the device turned them off.
     Overloaded,
-    /// A card of 13.56 MHz is there, or was, and this is what it did wrong.
-    Card(Trouble),
     /// A part of the device itself does not answer, or not as it should.
     Broken,
+    /// A card of 13.56 MHz is there, or was, and this is what it did wrong.
+    Card(Trouble),
     /// The file that this part was to write or to read has this.
     File(files::Trouble),
 }

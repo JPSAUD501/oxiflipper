@@ -24,7 +24,7 @@ pub(crate) struct Guard {
 }
 
 /// One more than the last [`Part`].
-const PARTS: usize = Part::Beacon as usize + 1;
+const PARTS: usize = Part::Session as usize + 1;
 
 /// What an app needs for something.
 #[derive(Clone, Copy)]

@@ -1,0 +1,33 @@
+{
+  "name": "connection.forget",
+  "description": "Asks the person to forget one of the things of \"connection.list\", or all of them. What is forgotten cannot come back without a new pairing. To give back only its own pairing, a program uses \"connection.leave\".",
+  "effect": "REPLACES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "needsYes": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "thing": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The number of the one that is meant."
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Its name, as the list gave it. When the number is of another one by now, nothing is forgotten."
+      },
+      "all": {
+        "type": "boolean",
+        "description": "All of them. Then the other two are left out."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

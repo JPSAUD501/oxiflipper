@@ -3,14 +3,14 @@
 use core::{cell::RefMut, marker::PhantomData};
 
 use oxiflipper_kit::{
-    App, Bluetooth, By, ContactKeys, Hardware, I2c, Infrared, Nfc, NoHardware, OneWire, Part, Pins, Power, Refusal,
-    Rfid, Right, Rights, Serial, Spi, SubGhz, Terminal, Usb,
+    App, Bluetooth, By, ContactKeys, Hardware, I2c, Infrared, Leader, Nfc, NoHardware, OneWire, Part, Pins, Power,
+    Refusal, Rfid, Right, Rights, Serial, Session, Spi, SubGhz, Terminal, Usb,
 };
 
 use super::{Firmware, Shared};
 use crate::{
     REQUEST, Request,
-    hardware::read_answer,
+    hardware::{ROW, pieces, read_answer},
     wire::{Bad, Crosses, Reader, Writer},
 };
 
@@ -69,7 +69,7 @@ impl<A: App> Hardware for Outer<'_, '_, A> {
     }
 
     fn usb(&mut self) -> &mut dyn Usb {
-        &mut self.none
+        if const { has::<A>(Part::Usb) } { &mut self.far } else { &mut self.none }
     }
 
     fn bluetooth(&mut self) -> &mut dyn Bluetooth {
@@ -101,7 +101,15 @@ impl<A: App> Hardware for Outer<'_, '_, A> {
     }
 
     fn terminal(&mut self) -> &mut dyn Terminal {
-        &mut self.none
+        if const { has::<A>(Part::Terminal) } { &mut self.far } else { &mut self.none }
+    }
+
+    fn session(&mut self) -> &mut dyn Session {
+        if const { has::<A>(Part::Session) } { &mut self.far } else { &mut self.none }
+    }
+
+    fn leader(&mut self) -> &mut dyn Leader {
+        if const { A::IS_LED } { &mut self.far } else { &mut self.none }
     }
 }
 
@@ -151,5 +159,29 @@ impl<'a, 'f> Far<'a, 'f> {
             to.put(message);
         })?;
         hear(&mut answer.read()?).map_err(odd)
+    }
+
+    /// Gives all of these bytes, one piece after the other, until one does not fit, and says how many there was room for.
+    /// What went before a refusal went.
+    pub fn give<'b, 'm, M: Crosses<'m>>(
+        &mut self,
+        group: Request<'_>,
+        bytes: &'b [u8],
+        message: impl Fn(&'b [u8]) -> M,
+    ) -> Result<usize, Refusal> {
+        let mut done = 0;
+        for (piece, _) in pieces(bytes, ROW) {
+            match self.ask(group, message(piece), |answer| answer.take::<u16>()) {
+                Ok(count) => {
+                    done += piece.len().min(count.into());
+                    if usize::from(count) < piece.len() {
+                        break;
+                    }
+                }
+                Err(refusal) if done == 0 => return Err(refusal),
+                Err(_) => break,
+            }
+        }
+        Ok(done)
     }
 }

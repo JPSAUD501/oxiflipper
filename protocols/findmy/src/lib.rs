@@ -17,6 +17,7 @@
 //! - What another app wrote down says itself whose tag it is. There, the person has to know it first.
 //! - Data whose parts do not add up is refused. There, it is sent as it is.
 //! - Base64 that is not a key of 28 bytes says why. There, the size that is looked at was never set.
+//! - A tag can have several keys, one after another, so that nobody can follow the one who carries it by a single one.
 //! - The private key can stay out of the file, since the device does not need it.
 //!
 //! [`Beacon`]: oxiflipper_bluetooth::Beacon
@@ -32,5 +33,5 @@ mod tag;
 
 pub use key::{Contents, KeyFault, KeyFileFault, LONGEST_KEY_NAME, Pair, PrivateKey, PublicKey};
 pub use signal::{Signal, SignalFault};
-pub use state::{Choice, FOLDER, PATH, Seconds, State, Strength};
+pub use state::{Choice, FOLDER, LONGEST_PATH, Lines, PATH, Seconds, State, Strength};
 pub use tag::{Battery, Network, Tag, TagFault};

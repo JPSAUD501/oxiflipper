@@ -1,0 +1,51 @@
+{
+  "name": "computer.click",
+  "description": "Clicks again and again. It needs either `times` or `for_ms`.",
+  "effect": "SENDS",
+  "longestMs": 3600000,
+  "isPlanned": true,
+  "tool": "computer",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "button": {
+        "type": "string",
+        "enum": [
+          "LEFT",
+          "RIGHT",
+          "MIDDLE"
+        ]
+      },
+      "rate": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many a second, up to 100. 0 is 1."
+      },
+      "times": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "for_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "clicked": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "clicked"
+    ]
+  }
+}

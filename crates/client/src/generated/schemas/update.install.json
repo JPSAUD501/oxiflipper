@@ -1,0 +1,74 @@
+{
+  "name": "update.install",
+  "description": "Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute. \"update.last\" says after that how it went. A radio stack in the package is left out.",
+  "effect": "CRITICAL",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "install",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 100
+      },
+      "may_be_unsigned": {
+        "type": "boolean",
+        "description": "Install it also when nobody that the device knows signed it. Without this it is REFUSED then."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "problem": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"check\"."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"damaged\"."
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Which file it was about, or empty."
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 8,
+            "description": "The number of the step and the percentage, as Momentum shows them for the same."
+          }
+        },
+        "required": [
+          "step",
+          "reason",
+          "file",
+          "code"
+        ],
+        "description": "Nothing was installed because of this."
+      },
+      "is_battery_low": {
+        "type": "boolean",
+        "description": "It has less than 30% and no cable."
+      },
+      "keeps_radio": {
+        "type": "boolean",
+        "description": "The package has another radio stack, and the one that is there stays."
+      }
+    },
+    "required": [
+      "is_battery_low",
+      "keeps_radio"
+    ]
+  }
+}

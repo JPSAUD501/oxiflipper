@@ -3,11 +3,12 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::{
-    ContactKey, Flaw, NfcCard, OnBus, Part, Pin, Refusal, Request, SerialSettings,
+    ContactKey, Flaw, Led, NfcCard, OnBus, Part, Pin, Refusal, Request, SerialSettings, ccid,
     hid::Lamps,
     infrared::Signal,
     nfc, rfid,
     subghz::{Code, Quality, Strength},
+    terminal::Pressed,
 };
 
 /// What came of the hardware that the app uses, for [`App::news`](crate::App::news). An app takes what it asked for, and
@@ -111,6 +112,31 @@ pub enum News<'a> {
     /// A master gave this command to the chip of [`OneWire::be`](crate::OneWire::be), with the bytes that came after it.
     /// They are fewer than the command takes when the master stopped before.
     Told(u8, &'a [u8]),
+    /// The answer to the last [`News::Command`] is over before the app was done: the person pressed Ctrl+C, the computer is
+    /// gone, or the device was locked. The app stops what it did for it.
+    Interrupted,
+    /// A key in the terminal, after [`Terminal::take_keys`](crate::Terminal::take_keys).
+    Key(Pressed),
+    /// A letter that a person typed on a computer that controls the device. While a keyboard of the firmware is on the
+    /// screen the letter goes there. Enter, Escape and the arrows are never here: they are the keys of the device. It
+    /// takes no right, and comes only while the app is on the screen.
+    Typed(char),
+    /// Whether the computer at the other end sleeps, from [`Part::Usb`] or [`Part::Bluetooth`]. It is still connected. A
+    /// keyboard that presses something wakes it, when the computer lets it.
+    Asleep(Part, bool),
+    /// There is room again on this channel, after a call that did not take all: [`Part::Usb`], [`Part::Bluetooth`],
+    /// [`Part::Serial`], [`Part::Terminal`] or [`Part::Session`]. The last two have only channel 0.
+    Room(Part, u8),
+    /// The computer turned on the card of [`UsbRole::SmartCard`](crate::UsbRole::SmartCard), or started it over. What was
+    /// open or allowed on it is not any more.
+    CardOn,
+    /// What the computer asks that card, whole. [`Usb::answer_card`](crate::Usb::answer_card) is the answer. The computer
+    /// waits, and asks nothing else until then.
+    CardAsked(ccid::Command<'a>),
+    /// What the program wants that leads the app. [`Leader::answer`](crate::Leader::answer) says how it went.
+    Led(Led<'a>),
+    /// Something for the program is there to [`take`](crate::Session::take).
+    Waiting,
 }
 
 /// What came of one try to write to a blank.

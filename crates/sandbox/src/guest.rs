@@ -3,14 +3,14 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_MADE, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES,
-    NO_MORE, REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply, read_facts,
-    read_pulses, read_samples, read_strokes, show,
+    BLOCKS, Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_MADE, LONGEST_NAME, LONGEST_SAMPLES,
+    LONGEST_STROKES, NO_MORE, REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply,
+    read_facts, read_pulses, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Canvas, Fact, Frame, Key, Line, Moment, Scroll, Signal, Text, Touch, Turn, View};
 use oxiflipper_kit::{
-    Battery, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, LogLevel, MADE, NOTES, Naming, News, Note, Part,
-    Rights, SAMPLES, STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name, signal::Pulse,
+    Battery, Block, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, Led, LogLevel, MADE, NOTES, Naming, News,
+    NoKey, Note, Part, Rights, SAMPLES, SLOTS, STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name, signal::Pulse,
 };
 
 use crate::{
@@ -20,6 +20,7 @@ use crate::{
     files::{Files, Piece, Pieces},
     guard::{Guard, Press},
     hardware::{self, Asks},
+    secrets::Slots,
 };
 
 /// How long an app sleeps at least, in milliseconds. The display does not show more pictures than that.
@@ -181,7 +182,7 @@ pub struct Guest<'s, C, F, S, D, H = NoDrivers> {
     guard: Guard,
 }
 
-impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
+impl<'s, C: Cage, F: Files, S: Sound, D: Device + Slots> Guest<'s, C, F, S, D> {
     /// The first thing to tell it is [`Event::Open`]. The screen is for this app from here on.
     ///
     /// Whoever has the speaker knows what is on the display, so `sound` takes nothing while something else is. The same is
@@ -201,7 +202,7 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     }
 }
 
-impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H> {
+impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F, S, D, H> {
     pub const fn drivers(&mut self) -> &mut H {
         &mut self.drivers
     }
@@ -369,12 +370,17 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
                     let request = asked(copy(&mut self.cage, &mut request, length)?)?;
                     let length = if let Some(asks) = Asks::of(request)? {
                         let screen = self.screen;
-                        let press = || screen.0.borrow().press(event, turn);
+                        // What the program presses that leads the app is a key that the person let it press.
+                        let is_led = matches!(news, Some(News::Led(Led::Press(_) | Led::Tap(_))));
+                        let led = || Press { sends: true, commits: false };
+                        let press = || if is_led { led() } else { screen.0.borrow().press(event, turn) };
                         let Self { cage, files, drivers, guard, .. } = self;
                         hardware::act(cage, files, drivers, guard, press, asks).await
                     } else if let Some(heard) = hear(&mut self.sound, request) {
                         heard.answer(&mut self.cage)
                     } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
+                        length
+                    } else if let Some(length) = crypt(&mut self.cage, &mut self.device, request).await? {
                         length
                     } else {
                         act(&mut self.cage, &mut self.files, request).await?
@@ -535,9 +541,32 @@ fn serve(cage: &mut impl Cage, device: &mut impl Device, request: Request<'_>) -
             let time = device.micros();
             return Some(with_reply(cage, |to| to.put(time)));
         }
+        Request::OwnKey => {
+            let key = device.own_key();
+            return Some(with_reply(cage, |to| {
+                to.put(key.err());
+                to.put(key.unwrap_or_default());
+            }));
+        }
         _ => return None,
     }
     Some(answer(cage, Ok(())))
+}
+
+/// The same for the keys inside the chip, which take a while.
+async fn crypt(cage: &mut impl Cage, slots: &mut impl Slots, request: Request<'_>) -> Result<Option<usize>, End> {
+    let Request::UseSlot { slot, crypt, start, blocks } = request else { return Ok(None) };
+    let mut room = [Block::default(); BLOCKS];
+    let (whole, rest) = blocks.as_chunks();
+    let room = room.get_mut(..whole.len()).filter(|_| rest.is_empty()).ok_or(End::Nonsense)?;
+    room.copy_from_slice(whole);
+    let done = if SLOTS.contains(&slot) { slots.work(slot, crypt, &start, room).await } else { Err(NoKey::Empty) };
+    Ok(Some(with_reply(cage, |to| {
+        to.put(done.err());
+        if done.is_ok() {
+            to.raw(room.as_flattened());
+        }
+    })))
 }
 
 /// Does what the app asked for, and says how long the answer is that is on the desk now.
@@ -584,7 +613,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             }
             saved
         }
-        // Only `Asked` waits for the first two, and `hardware`, `hear` and `serve` took the others.
+        // Only `Asked` waits for the first two, and `hardware`, `hear`, `serve` and `crypt` took the others.
         Request::Piece(_)
         | Request::Keep
         | Request::Play(_)
@@ -611,7 +640,10 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::ContactKey(_)
         | Request::OneWire(_)
         | Request::Wired(_)
-        | Request::Bluetooth(_) => return Err(End::Nonsense.into()),
+        | Request::Computer(_)
+        | Request::Bluetooth(_)
+        | Request::OwnKey
+        | Request::UseSlot { .. } => return Err(End::Nonsense.into()),
         Request::Size { name } => {
             let size = files.size(name).await;
             if let Ok(size) = size {

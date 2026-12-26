@@ -4,6 +4,7 @@ mod bluetooth;
 mod buses;
 mod contact_key;
 mod infrared;
+mod leader;
 mod making;
 mod news;
 mod nfc;
@@ -11,6 +12,7 @@ mod none;
 mod pins;
 mod refusal;
 mod rfid;
+mod session;
 mod subghz;
 mod terminal;
 mod usb;
@@ -23,6 +25,7 @@ pub use buses::{
 };
 pub use contact_key::{ContactKey, ContactKeys, KeyRole};
 pub use infrared::Infrared;
+pub use leader::{Button, Leader, Led, MESSAGE, Mistake};
 pub use making::{MADE, Making};
 pub use news::{Ending, News, Try};
 pub use nfc::{Came, CardId, Family, LONGEST_COMMAND, Layer, Nfc, NfcCard, Role, Technology};
@@ -30,9 +33,12 @@ pub use none::NoHardware;
 pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
 pub use refusal::{Ban, By, Missing, Refusal};
 pub use rfid::Rfid;
+pub use session::Session;
 pub use subghz::{Band, Buttons, Frequency, Radio, Region, Sent, SubGhz, Tuning};
 pub use terminal::Terminal;
-pub use usb::{DiskIdentity, Endpoint, EndpointKind, Request, Usb, UsbClass, UsbInterface, UsbRole, Way};
+pub use usb::{
+    CARD_ANSWER, DiskIdentity, Endpoint, EndpointKind, Request, SmartCard, Usb, UsbClass, UsbInterface, UsbRole, Way,
+};
 pub use wire_talk::{Which, WireChip, WireTalk};
 
 use crate::{Right, Rights};
@@ -70,6 +76,8 @@ pub trait Hardware {
     fn one_wire(&mut self) -> &mut dyn OneWire;
     fn power(&mut self) -> &mut dyn Power;
     fn terminal(&mut self) -> &mut dyn Terminal;
+    fn session(&mut self) -> &mut dyn Session;
+    fn leader(&mut self) -> &mut dyn Leader;
 }
 
 /// What an app can use. There is one of each, so an app has it or something else does.
@@ -94,6 +102,8 @@ pub enum Part {
     Terminal,
     /// The signal of [`Bluetooth::beacon`], which goes on beside [`Part::Bluetooth`].
     Beacon,
+    /// The remote control of the device, which the app carries.
+    Session,
 }
 
 impl Part {
@@ -109,6 +119,7 @@ impl Part {
             }
             Self::Terminal => Rights::NONE.with(Right::Terminal),
             Self::Beacon => Rights::NONE.with(Right::Accessory),
+            Self::Session => Rights::NONE.with(Right::Remote),
         }
     }
 }

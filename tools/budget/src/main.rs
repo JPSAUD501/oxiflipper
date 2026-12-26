@@ -97,10 +97,9 @@ fn too_large(now: &Measure) -> Vec<(Gate, String)> {
     let image = &now.image;
     let firmware = [("flash", image.flash, FLASH), ("stack", image.stack.all().bytes, image.room)]
         .map(|(what, takes, most)| (FIRMWARE, format!("The {what} of the firmware"), takes, most));
-    let parts = now
-        .parts
-        .iter()
-        .map(|(name, part)| (Gate::Fails, format!("The part `{name}`"), part.memory, parts::kind_of(name).most()));
+    let parts = now.parts.iter().map(|(name, part)| {
+        (Gate::Fails, format!("The part `{name}`"), part.memory, parts::kind_of(name).most(image.arena))
+    });
     let too_large = firmware.into_iter().chain(parts).filter(|(_, _, takes, most)| takes > most);
     too_large
         .map(|(gate, what, takes, most)| {

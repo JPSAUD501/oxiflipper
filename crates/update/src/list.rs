@@ -3,9 +3,9 @@
 use core::str;
 
 use oxiflipper_files::hex_byte;
-use oxiflipper_storage::{Blocks, File, Storage};
+use oxiflipper_storage::File;
 
-use crate::{Damaged, Reason};
+use crate::{Damaged, Files, Reason};
 
 /// Where the list of the files that came with a firmware is, on the card and in the archive.
 pub const LIST: &str = "Manifest";
@@ -74,11 +74,11 @@ pub struct Lines {
 }
 
 impl Lines {
-    pub async fn open<B: Blocks>(files: &mut Storage<B>, path: &str) -> Result<Self, Reason> {
+    pub async fn open<F: Files>(files: &mut F, path: &str) -> Result<Self, Reason> {
         Ok(Self { file: files.open(path).await.map_err(Reason::reading)?, at: 0, text: [0; 512] })
     }
 
-    pub async fn next<B: Blocks>(&mut self, files: &mut Storage<B>) -> Result<Option<Line<'_>>, Reason> {
+    pub async fn next<F: Files>(&mut self, files: &mut F) -> Result<Option<Line<'_>>, Reason> {
         // A line is copied out before the next one is read, and the borrow of it ends the loop.
         let length = loop {
             let count = files.read(&mut self.file, self.at, &mut self.text).await.map_err(Reason::reading)?;

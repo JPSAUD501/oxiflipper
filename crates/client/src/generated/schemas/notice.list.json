@@ -1,0 +1,43 @@
+{
+  "name": "notice.list",
+  "description": "Lists the notices that wait for the person. Only a key of the device answers them.",
+  "effect": "READS",
+  "isPlanned": true,
+  "tool": "home_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "notices": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "The name of its screen, such as \"notice.crash\"."
+            },
+            "since_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "name",
+            "since_ms"
+          ]
+        }
+      }
+    },
+    "required": [
+      "notices"
+    ]
+  }
+}

@@ -27,6 +27,7 @@ crosses_as!(Part {
     12 => Power,
     13 => Terminal,
     14 => Beacon,
+    15 => Session,
 });
 
 crosses_as!(Refusal {
@@ -36,8 +37,8 @@ crosses_as!(Refusal {
     3 => NotPossible,
     4 => Damaged,
     5 => Overloaded,
-    6 => Card(trouble),
-    7 => Broken,
+    6 => Broken,
+    7 => Card(trouble),
     8 => File(trouble),
 });
 
@@ -58,6 +59,7 @@ crosses_as!(Right {
     7 => Accessory,
     8 => Terminal,
     9 => Identity,
+    10 => Remote,
 });
 
 crosses_as!(Ending { 0 => Whole, 1 => Stopped, 2 => Refused(refusal) });

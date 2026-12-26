@@ -2,7 +2,7 @@
 
 use core::future::Future;
 
-use oxiflipper_calls::{KeyUse, NfcRequest, OnAir, OnBluetooth, RfidUse, WireUse, Wired, Writer};
+use oxiflipper_calls::{Computer, KeyUse, NfcRequest, OnAir, OnBluetooth, RfidUse, WireUse, Wired, Writer};
 use oxiflipper_kit::{
     Came, Layer, Part, Refusal,
     nfc::{Frame, Step},
@@ -77,6 +77,12 @@ pub trait Drivers {
 
     /// The chips on one wire, and the one that the device is.
     fn one_wire(&mut self, _ask: WireUse<'_>, _to: &mut Writer<'_>) -> impl Future<Output = Result<(), Refusal>> {
+        async { Err(Refusal::NotPossible) }
+    }
+
+    /// The cable, the terminal, the remote control and the program that leads the app. See
+    /// [`answer_computer`](oxiflipper_calls::answer_computer).
+    fn computer(&mut self, _ask: Computer<'_>, _to: &mut Writer<'_>) -> impl Future<Output = Result<(), Refusal>> {
         async { Err(Refusal::NotPossible) }
     }
 

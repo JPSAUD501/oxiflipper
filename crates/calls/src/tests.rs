@@ -10,9 +10,9 @@ use oxiflipper_design::{
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
     About, App, AppIdentity, Ban, Battery, BluetoothProfile, BluetoothRole, BluetoothService, Both, By, Change, Clock,
-    DateTime, Deed, End, Ending, Fact as KitFact, Family, Glow, Group, Hours, Kind, Language, License, LogLevel,
-    Missing, NOTES, NamedBy, Naming, News, Note, OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb, Right,
-    Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed, Units, With,
+    Command, Crypt, DateTime, Deed, End, Ending, Fact as KitFact, Family, Glow, Group, Hours, Kind, Language, License,
+    LogLevel, Missing, NOTES, NamedBy, Naming, News, Note, OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb,
+    Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed, Units, With, Word,
     bluetooth::{
         self, Address, AddressKind, Beacon, Characteristic, Pace, Power, Properties, ReportReference, Security, Size,
         Uuid,
@@ -22,8 +22,8 @@ use oxiflipper_kit::{
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Bad, Beats, Called, Card, DESK, Did, Ends, Event, KeyUse, NfcRequest, OnAir, OnBluetooth, Reader, Request,
-    Rest, RfidUse, RoleBytes, Said, Told, Tune, WireUse, Wired, Wish, Writer, Written, put_news, read_samples,
+    Answer, Bad, Beats, Called, Card, Computer, DESK, Did, Ends, Event, KeyUse, NfcRequest, OnAir, OnBluetooth, Reader,
+    Request, Rest, RfidUse, RoleBytes, Said, Told, Tune, WireUse, Wired, Wish, Writer, Written, put_news, read_samples,
     read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
@@ -31,6 +31,7 @@ use crate::{
 
 mod air;
 mod cards;
+mod computer;
 mod nfc;
 
 const TURNS: [Turn; 3] = [Turn::Landscape, Turn::LeftHanded, Turn::Portrait];
@@ -220,7 +221,10 @@ impl App for Sample {
             notice: "",
         },
     };
-    const RIGHTS: Rights = Rights::NONE.with(Right::Radio).with(Right::Card).with(Right::Pins);
+    const RIGHTS: Rights = Rights::NONE.with(Right::Radio).with(Right::Card).with(Right::Pins).with(Right::Terminal);
+    const COMMAND: Option<Command> =
+        Some(Command::new("sample", "<what>", "Shows a card").with_parts(&[Word::new("list", "", "All of them")]));
+    const IS_LED: bool = true;
     const ICON: Option<Drawing<'static>> = Some(DOTS);
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/sample.save", to: "best.txt" });
     const SCENES: &'static [Scene] = &[];
@@ -331,6 +335,7 @@ fn each_news() -> Vec<Vec<u8>> {
         .chain(air::each_news())
         .chain(nfc::each_news())
         .chain(cards::each_news())
+        .chain(computer::each_news())
         .chain(crate::wires::tests::each_news())
         .collect()
 }
@@ -405,6 +410,9 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Log { level: LogLevel::Warning, text: "três" },
         Request::LogLevel,
         Request::Micros,
+        Request::OwnKey,
+        Request::UseSlot { slot: 12, crypt: Crypt::Encrypt, start: [1; 16], blocks: &[2; 16] },
+        Request::UseSlot { slot: 100, crypt: Crypt::Decrypt, start: [1; 16], blocks: &[2; 32] },
     ];
     let bluetooth = [
         OnBluetooth::Be(RoleBytes::new(&role, room).expect("it is small")),
@@ -434,6 +442,7 @@ fn each_request() -> Vec<Vec<u8>> {
         .chain(air::each_request())
         .chain(nfc::each_request())
         .chain(cards::each_request())
+        .chain(computer::each_request())
         .chain(crate::wires::tests::each_request())
         .collect()
 }
@@ -503,7 +512,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["8096e950", "a4d91dc5", "fa303e98", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
+        ["7c8b9fbe", "a0194ae1", "f5df5317", "79fba384", "ba388f5a", "0d881fa3", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }
@@ -580,6 +589,9 @@ fn a_card_says_what_the_app_says() {
     assert_eq!((card.version, card.maker), ("2.1", "Someone else"));
     assert_eq!((card.after, card.source), (Some("Someone"), Some("https://example.com")));
     assert_eq!((card.license, card.rights), (Some(License::Mit), Sample::RIGHTS));
+    let told = card.command.map(|told| (told.word, told.parts().collect::<Vec<_>>()));
+    assert_eq!(told, Sample::COMMAND.map(|command| (command.word, command.parts.to_vec())));
+    assert!(card.is_led);
     assert_eq!(card.explains.iter().collect::<Vec<_>>(), Sample::EXPLAINS);
     assert_eq!(card.icon.map(|icon| icon.bits().to_vec()), Some(DOTS.bits().to_vec()));
 }
@@ -600,6 +612,8 @@ fn a_card_with_a_name_that_lies_is_none() {
         assert!(Card::read(&with(old, new)).is_err(), "{new:?}");
     }
     assert!(Card::read(&with("Sample", "Simple")).is_ok());
+    // A line of the help that would tell the terminal to do something.
+    assert!(Card::read(&with("All of", "\x1B[2J  ")).is_err());
 }
 
 /// Looks at all that goes after a request, as the firmware does.
@@ -612,6 +626,7 @@ fn open(request: Request<'_>) -> Result<String, Bad> {
         Request::OneWire(ask) => format!("{:?}", ask.open::<WireUse<'_>>()?),
         Request::Wired(ask) => format!("{:?}", ask.open::<Wired<'_>>()?),
         Request::Bluetooth(ask) => format!("{:?}", ask.open::<OnBluetooth<'_>>()?),
+        Request::Computer(ask) => format!("{:?}", ask.open::<Computer<'_>>()?),
         request => format!("{request:?}"),
     })
 }

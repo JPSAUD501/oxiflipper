@@ -2,14 +2,14 @@
 
 //! An app that asks for hardware, and a driver that does all that gets to it.
 
-use oxiflipper_calls::{Crosses, KeyUse, NfcRequest, OnAir, Request, RfidUse, WireUse, read_answer};
+use oxiflipper_calls::{Computer, Crosses, KeyUse, NfcRequest, OnAir, Request, RfidUse, WireUse, read_answer};
 use oxiflipper_kit::{Part, Refusal, Rights};
 use oxiflipper_sandbox::Drivers;
 
 use super::*;
 
 /// Does all of it, and writes down what that was.
-struct Driver<'d>(&'d RefCell<Vec<String>>);
+pub struct Driver<'d>(pub &'d RefCell<Vec<String>>);
 
 impl Driver<'_> {
     fn note(&self, ask: impl std::fmt::Debug) -> Result<(), Refusal> {
@@ -28,6 +28,10 @@ impl Drivers for Driver<'_> {
             // More than an answer has room for.
             to.raw(&[0; REQUEST]);
         }
+        self.note(ask)
+    }
+
+    async fn computer(&mut self, ask: Computer<'_>, _: &mut Writer<'_>) -> Result<(), Refusal> {
         self.note(ask)
     }
 
@@ -93,7 +97,7 @@ pub fn play(
     done.take()
 }
 
-fn expects(answer: Option<Result<(), Refusal>>, mut then: Step) -> Step {
+pub fn expects(answer: Option<Result<(), Refusal>>, mut then: Step) -> Step {
     Box::new(move |desk, length| {
         if let Some(answer) = answer {
             assert_eq!(read_answer(&mut Reader::new(&desk[..length])), Ok(answer));

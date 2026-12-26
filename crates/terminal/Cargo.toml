@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-terminal"
-description = "What a terminal sends when a key is pressed, and what colors it and moves its cursor"
+description = "What a terminal sends when a key is pressed, what is typed after a command, and what colors it and moves its cursor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

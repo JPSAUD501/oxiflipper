@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 mod archive;
+mod card;
 mod check;
 mod dfu;
 mod files;
@@ -30,9 +31,10 @@ pub use oxiflipper_archive::{Damaged, Event, Unpacker, header};
 pub use oxiflipper_hash::Md5;
 
 pub use archive::{Sink, read_archive};
+pub use card::Files;
 pub use check::{Checked, Device, check};
 pub use dfu::Image;
-pub use files::{STAGING, TRASH, put_files};
+pub use files::{Repaired, STAGING, TRASH, put_files, repair_files};
 pub use install::{Act, Install, Way, write};
 pub use list::{LIST, Line, Lines};
 pub use problem::{Part, Problem, Reason, Step};

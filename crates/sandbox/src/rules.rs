@@ -5,6 +5,7 @@
 mod air;
 mod bluetooth;
 mod cards;
+mod computer;
 mod keep_sending;
 mod nfc;
 mod one_wire;
