@@ -4,11 +4,12 @@
 //! with who wants it on it.
 
 use oxiflipper_protocol::oxi::Operation;
-use oxiflipper_ui::{Arrival, Both, Guest, Language, Rank, Shown, words::card};
+use oxiflipper_ui::{Arrival, Guest, Language, Rank, Shown};
 
 use crate::{
     say::Short,
-    show::{Asked, all_of_it},
+    show::{FORMATS, Over, RESETS, WIPES, all_of_it},
+    words::*,
 };
 
 pub(crate) enum Erases {
@@ -39,25 +40,16 @@ impl Guest for Erases {
         // Whoever lets it come may not know what it is called.
         let or =
             |without: &'static str| if arrival.thing.as_str().is_empty() { without } else { arrival.thing.as_str() };
-        let by = arrival.who.as_str();
-        match self {
-            Self::Card => {
-                let words = match arrival.number {
-                    0 => Short::default(),
-                    kilobytes => all_of_it(kilobytes.into(), language),
-                };
-                let question = Asked::format(or(card::TITLE.of(language)), words.as_str(), by);
-                question.show("card.format.asked", selected, to, language);
-            }
-            Self::Settings => {
-                let words = Both("The SD card stays", "O cartão fica").of(language);
-                Asked::reset(or("Flipper"), words, by).show("reset.asked", selected, to, language);
-            }
-            Self::Everything => {
-                let words = Both("The SD card goes too", "O cartão também").of(language);
-                Asked::wipe(or("Flipper"), words, by).show("wipe.asked", selected, to, language);
-            }
-        }
+        let size = match arrival.number {
+            0 => Short::default(),
+            kilobytes => all_of_it(kilobytes.into(), language),
+        };
+        let (question, screen, thing, words) = match self {
+            Self::Card => (&FORMATS, "card.format.asked", or(CARD.of(language)), size.as_str()),
+            Self::Settings => (&RESETS, "reset.asked", or("Flipper"), THE_SD_CARD_STAYS.of(language)),
+            Self::Everything => (&WIPES, "wipe.asked", or("Flipper"), THE_SD_CARD_GOES_TOO.of(language)),
+        };
+        question.show(screen, &Over { thing, words, by: arrival.who.as_str() }, selected, to, language);
     }
 
     fn operation(&self) -> Option<Operation> {

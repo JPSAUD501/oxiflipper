@@ -13,10 +13,9 @@ use oxiflipper_ports::machine::{CardIs, Facts, Power, Speeds, Start, Trouble};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Area, At, Both, Card, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route, Says,
+    Area, At, Card, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route, Says,
     Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Wish, Words,
     settings::{Alarm, Alarms, DateOrder, Days, OwnName},
-    words::{LANGUAGE, card, common},
 };
 
 mod agent;
@@ -25,13 +24,15 @@ mod passcode;
 mod rows;
 mod say;
 mod show;
+mod words;
 mod work;
 
 use agent::Wanted;
 pub use agent::answer;
 use passcode::{After, Asking, Given};
-use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Named, Page, RESET, SPEED, Seen, TURN_OFF};
+use rows::{Item, Named, Page, Seen};
 use say::short;
+use words::*;
 pub use work::{Found, Topic, Work, run};
 
 type Around<'a, 'b> = oxiflipper_ui::Around<'a, 'b, NoOptions>;
@@ -247,7 +248,7 @@ impl Settings {
                 Page::Index => return None,
                 Page::Date => (clock, Item::Date),
                 Page::Alarms => (Page::Clock, Item::Open(Page::Alarms)),
-                Page::Alarm => (Page::Alarms, Item::Alarm(self.alarm)),
+                Page::Alarm => (Page::Alarms, Item::Alarm(self.alarm as u8)),
                 Page::Days => (Page::Alarm, Item::Repeats),
                 Page::LockShows => (Page::Lock, Item::Open(Page::LockShows)),
                 Page::Passcode => lock,
@@ -281,7 +282,7 @@ impl Settings {
             Screen::Code(asking) => match asking.after() {
                 Some(After::New) => (Page::Passcode, Item::NewPasscode),
                 Some(After::Remove) => (Page::Passcode, Item::RemovePasscode),
-                None => (Page::Length, Item::Steps(asking.length(settings))),
+                None => (Page::Length, Item::Steps(asking.length(settings) as u8)),
             },
             // No key gets here.
             Screen::Goes(..) => (Page::Index, Item::Open(Page::Advanced)),
@@ -351,9 +352,9 @@ impl Settings {
             None => favorites.add(target, None).map(|_| ()),
         };
         self.note = done.err().map(|code| match code {
-            ProblemCode::NoCard => card::MISSING.into(),
-            ProblemCode::Full => Both("No room", "Sem lugar").into(),
-            _ => common::FAILED.into(),
+            ProblemCode::NoCard => const { CARD_MISSING.both() }.into(),
+            ProblemCode::Full => const { NO_ROOM.both() }.into(),
+            _ => const { FAILED.both() }.into(),
         });
         Change::Moved.into()
     }
@@ -428,7 +429,7 @@ impl Settings {
                     Change::Moved.into()
                 }
                 Item::AlarmOn => self.change_alarm(settings, |alarm| alarm.is_on = !alarm.is_on),
-                Item::On(day) => self.change_alarm(settings, |alarm| alarm.days = alarm.days.turned(day)),
+                Item::On(day) => self.change_alarm(settings, |alarm| alarm.days = alarm.days.turned(day.into())),
                 Item::Repeats => {
                     const ALL: [Days; 4] = [Days::NONE, Days::EVERY, Days::WEEK, Days::WEEKEND];
                     self.change_alarm(settings, |alarm| {
@@ -467,7 +468,7 @@ impl Settings {
                 return self.open_page(Page::Date, around.settings());
             }
             Item::Alarm(at) => {
-                self.alarm = at;
+                self.alarm = at.into();
                 return self.open_page(Page::Alarm, around.settings());
             }
             Item::NewAlarm | Item::AlarmTime => {
@@ -511,7 +512,7 @@ impl Settings {
             Item::RemovePasscode => {
                 return self.show_next(Screen::Code(Asking::current(After::Remove, around.settings(), around.now)));
             }
-            Item::Steps(length) => return self.show_next(Screen::Code(Asking::chosen(length))),
+            Item::Steps(length) => return self.show_next(Screen::Code(Asking::chosen(length.into()))),
             Item::Points => {
                 let dial = Dial::new(short!("{:04}", around.home().dolphin.points()).as_str());
                 return self.show_next(Screen::Points(dial));
@@ -543,7 +544,7 @@ impl Settings {
                 self.alarms.remove(self.alarm);
                 // The one that took its place, or the last one.
                 let at = self.alarm.min(self.alarms.count().saturating_sub(1));
-                self.go(Screen::List(Page::Alarms, Item::Alarm(at)));
+                self.go(Screen::List(Page::Alarms, Item::Alarm(at as u8)));
                 Change::Returned.into()
             }
             Asks::Format => {
@@ -605,7 +606,7 @@ impl Settings {
                 let old = place.and_then(|place| self.alarms.get(place)).unwrap_or(Alarm::FIRST);
                 let place = self.keep_alarm(place, old.moved_to(at), settings);
                 if let (What::Alarm(None), Some(new)) = (what, place) {
-                    self.go(Screen::List(Page::Alarms, Item::Alarm(new)));
+                    self.go(Screen::List(Page::Alarms, Item::Alarm(new as u8)));
                     return Change::Returned.into();
                 }
                 self.back(settings)
@@ -788,7 +789,7 @@ impl Settings {
                     self.show_next(Screen::Out)
                 }
                 _ => {
-                    self.note = Some(common::FAILED.into());
+                    self.note = Some(const { FAILED.both() }.into());
                     Change::Moved.into()
                 }
             },
@@ -816,34 +817,34 @@ impl Settings {
 impl Area for Settings {
     const CARD: Card = Card {
         name: "settings",
-        title: rows::SETTINGS,
+        title: SETTINGS.both(),
         icon: Icon::Settings,
         is_in_menu: true,
         entries: &[
-            Entry { name: "lock", words: Page::Lock.title() },
-            Entry { name: "lock.shows", words: Page::LockShows.title() },
-            Entry { name: "home", words: Page::Home.title() },
-            Entry { name: "card", words: card::TITLE },
-            Entry { name: "card.details", words: Both("Free space", "Espaço livre") },
-            Entry { name: "card.speed", words: SPEED },
-            Entry { name: "card.format", words: FORMAT },
-            Entry { name: "clock", words: Page::Clock.title() },
-            Entry { name: "clock.first", words: Page::FirstClock.title() },
-            Entry { name: "alarms", words: Page::Alarms.title() },
-            Entry { name: "display", words: Page::Display.title() },
-            Entry { name: "battery", words: BATTERY },
-            Entry { name: "battery.details", words: rows::CHARGE },
-            Entry { name: "battery.off", words: TURN_OFF },
-            Entry { name: "line", words: Page::Line.title() },
-            Entry { name: "dolphin", words: Page::Dolphin.title() },
-            Entry { name: "sound", words: Page::Sound.title() },
-            Entry { name: "advanced", words: Page::Advanced.title() },
-            Entry { name: "name", words: NAME },
-            Entry { name: "reset", words: RESET },
-            Entry { name: "wipe", words: DELETE_ALL },
-            Entry { name: "wiped", words: DELETE_ALL },
-            Entry { name: "language", words: LANGUAGE },
-            Entry { name: "about", words: ABOUT },
+            Entry { name: "lock", words: Page::Lock.title().both() },
+            Entry { name: "lock.shows", words: Page::LockShows.title().both() },
+            Entry { name: "home", words: Page::Home.title().both() },
+            Entry { name: "card", words: CARD.both() },
+            Entry { name: "card.details", words: FREE_SPACE.both() },
+            Entry { name: "card.speed", words: SPEED.both() },
+            Entry { name: "card.format", words: FORMAT.both() },
+            Entry { name: "clock", words: Page::Clock.title().both() },
+            Entry { name: "clock.first", words: Page::FirstClock.title().both() },
+            Entry { name: "alarms", words: Page::Alarms.title().both() },
+            Entry { name: "display", words: Page::Display.title().both() },
+            Entry { name: "battery", words: BATTERY.both() },
+            Entry { name: "battery.details", words: CHARGE.both() },
+            Entry { name: "battery.off", words: TURN_OFF.both() },
+            Entry { name: "line", words: Page::Line.title().both() },
+            Entry { name: "dolphin", words: Page::Dolphin.title().both() },
+            Entry { name: "sound", words: Page::Sound.title().both() },
+            Entry { name: "advanced", words: Page::Advanced.title().both() },
+            Entry { name: "name", words: NAME.both() },
+            Entry { name: "reset", words: RESET.both() },
+            Entry { name: "wipe", words: DELETE_ALL.both() },
+            Entry { name: "wiped", words: DELETE_ALL.both() },
+            Entry { name: "language", words: LANGUAGE.both() },
+            Entry { name: "about", words: ABOUT.both() },
         ],
         files: &[],
         operations: &[
@@ -1000,8 +1001,8 @@ impl Area for Settings {
         }
         (self.rests, self.alarms) = (false, around.settings().alarms);
         self.note = match with {
-            Returned::NotOpened(ProblemCode::TooManyOpen) => Some(common::TOO_MANY.into()),
-            Returned::NotOpened(_) => Some(common::FAILED.into()),
+            Returned::NotOpened(ProblemCode::TooManyOpen) => Some(const { TOO_MANY.both() }.into()),
+            Returned::NotOpened(_) => Some(const { FAILED.both() }.into()),
             Returned::Left | Returned::Answer(_) => None,
         };
         Change::Returned.into()
@@ -1153,7 +1154,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("seconds", on(Page::LockShows, Item::Set(Named::LockShowsSeconds)));
     give("", Settings::new(Screen::Guide(top())));
     give("", list(Page::Length));
-    give("weak", on(Page::Length, Item::Steps(Code::SHORTEST)));
+    give("weak", on(Page::Length, Item::Steps(Code::SHORTEST as u8)));
     give("", list(Page::Passcode));
     give("", Settings::new(Screen::Code(Asking::current(After::New, &Device::default(), 0))));
     give("", Settings::new(Screen::Code(Asking::chosen(6))));
