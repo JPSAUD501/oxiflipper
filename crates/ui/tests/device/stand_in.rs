@@ -224,7 +224,7 @@ pub mod things {
             self.heard = match with {
                 Returned::Left => Line::of("left"),
                 Returned::Answer(Answer::Yes) => Line::of("free"),
-                Returned::Answer(Answer::Path(path)) => path.clone(),
+                Returned::Answer(Answer::Path(path) | Answer::Folder(path)) => path.clone(),
                 Returned::Answer(Answer::Picked(_)) => Line::of("picked"),
                 Returned::Answer(Answer::Trashed(number)) => Line::from_format(format_args!("trash {number}")),
                 Returned::Answer(Answer::Deleted) => Line::of("deleted"),

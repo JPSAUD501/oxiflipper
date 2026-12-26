@@ -56,7 +56,7 @@ impl Weight {
             return Some(letter);
         }
         Some(match character {
-            ' ' => &SPACE,
+            ' ' | JOINED => &SPACE,
             '°' => &DEGREE,
             '·' => &MIDDLE_DOT,
             '•' => &BULLET,
@@ -133,7 +133,7 @@ impl Weight {
 }
 
 const fn is_only_ours(character: char) -> bool {
-    matches!(character, '•' | '…' | '−' | '␣' | '¬')
+    matches!(character, JOINED | '•' | '…' | '−' | '␣' | '¬')
 }
 
 /// What a person, a file or a radio calls a thing. It can be of any length and in any alphabet. When there is no room
@@ -205,6 +205,11 @@ impl<'a> Label<'a> {
             .fold((0, 0), |(count, _), piece| (count + 1, weight.width(piece.line)))
     }
 
+    /// Whether a line this wide ends in the middle of a word of it.
+    pub(crate) fn is_split(self, room: i32) -> bool {
+        splits_word(self.text, room, Weight::Regular)
+    }
+
     /// Bold, unless that is what keeps a name from fitting in this many lines.
     pub(crate) fn weight(self, room: i32, lines: i32) -> Weight {
         let is_long = self.rule != Rule::Ours && self.lines(room, Weight::Bold) > lines;
@@ -212,6 +217,9 @@ impl<'a> Label<'a> {
     }
 }
 
+/// The space between a number and its unit: "0.5 A" is read as one thing, so a line ends there only when both together are
+/// wider than all of it. For words that are ours: where every letter of a name counts it is a sign like any other.
+const JOINED: char = '\u{a0}';
 /// Where a line may end. A file often has a name without spaces.
 const BREAKS: [char; 4] = [' ', '_', '-', '/'];
 /// How long each line of a name that goes by stays, in milliseconds.
@@ -422,7 +430,7 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
         let sign = if at == Break::Words { "" } else { sign_at(rest, end) };
         let (line, after) = rest.split_at(end);
         rest = after.trim_ascii_start();
-        Some(Piece { from, line: line.trim_ascii_end(), sign })
+        Some(Piece { from, line: line.trim_ascii_end().trim_end_matches(JOINED), sign })
     })
 }
 
@@ -442,10 +450,10 @@ fn sign_at(text: &str, end: usize) -> &'static str {
 
 /// Where the first line of a text ends when it is this wide.
 fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
-    let (mut width, mut after_word, mut after_dot, mut last) = (-1, None, None, ' ');
+    let (mut width, mut after_word, mut after_joined, mut after_dot, mut last) = (-1, None, None, None, ' ');
     let past = text.char_indices().find_map(|(at, letter)| {
         // An address also breaks after a dot, and a number does not.
-        if last == '.' && letter.is_ascii_alphabetic() {
+        if last == '.' && at > 1 && letter.is_ascii_alphabetic() {
             after_dot = Some(at);
         }
         last = letter;
@@ -453,14 +461,17 @@ fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
         if width > room || letter == '\n' {
             return Some(at);
         }
-        if BREAKS.contains(&letter) {
+        // A sign alone on a line would belong to nothing.
+        if at > 0 && BREAKS.contains(&letter) {
             after_word = Some(at + 1);
+        } else if at > 0 && letter == JOINED {
+            after_joined = Some(at + JOINED.len_utf8());
         }
         None
     });
     let mut end = past.unwrap_or(text.len());
     if at != Break::Letters && past.is_some() && !matches!(last, ' ' | '\n') {
-        end = after_word.or(after_dot).unwrap_or(end);
+        end = after_word.or(after_joined).or(after_dot).unwrap_or(end);
     }
     if at != Break::Words {
         let sign = sign_at(text, end);
@@ -488,8 +499,10 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
 }
 
 /// Whether a line this wide ends in the middle of a word.
-fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
-    text.lines().flat_map(|line| line.split_inclusive(BREAKS)).any(|word| weight.width(word.trim_ascii_end()) > room)
+pub(crate) fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
+    let mut words =
+        text.lines().flat_map(|line| line.split_inclusive(BREAKS)).flat_map(|word| word.split_inclusive(JOINED));
+    words.any(|word| weight.width(word.trim_end()) > room)
 }
 
 /// The longest end of a text that fits in this many lines.
@@ -1199,6 +1212,15 @@ mod tests {
         "Basement_Entrance_Access_B.sub",
         "Basement_Entrance_Access_B_and_then_the_long_way round to the parking lot-on the.other side_1.sub",
     ];
+
+    #[test]
+    fn a_number_stays_with_its_unit() {
+        let lines = |text, room| wrap(text, room, Weight::Bold).collect::<Vec<_>>();
+        let (whole, unit) = (Weight::Bold.width("4.9\u{a0}V, 0.5"), Weight::Bold.width("0.5\u{a0}A"));
+        assert_eq!(lines("4.9\u{a0}V, 0.5\u{a0}A", whole), ["4.9\u{a0}V,", "0.5\u{a0}A"]);
+        // Only where both together have no room.
+        assert_eq!(lines("0.5\u{a0}A", unit - 1), ["0.5", "A"]);
+    }
 
     fn question(canvas: &mut Canvas<'_>, name: &str) {
         let answers = [Action::press("Keep"), Action::press("Rename"), Action::press("Delete")];

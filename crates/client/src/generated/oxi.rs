@@ -77,6 +77,12 @@ pub mod app_get_result {
             /// Reads cards.
             Card = 6,
             Internet = 7,
+            /// Is a disk, a serial port or an accessory of its own for a computer or a phone.
+            Accessory = 8,
+            /// Answers commands in the terminal while it is open.
+            Terminal = 9,
+            /// Knows which device this is, out of all that there are.
+            Identity = 10,
         }
         impl Name {
             /// String value of the enum field names used in the ProtoBuf definition.
@@ -93,6 +99,9 @@ pub mod app_get_result {
                     Self::Radio => "RADIO",
                     Self::Card => "CARD",
                     Self::Internet => "INTERNET",
+                    Self::Accessory => "ACCESSORY",
+                    Self::Terminal => "TERMINAL",
+                    Self::Identity => "IDENTITY",
                 }
             }
             /// Creates an enum from field names used in the ProtoBuf definition.
@@ -106,6 +115,9 @@ pub mod app_get_result {
                     "RADIO" => Some(Self::Radio),
                     "CARD" => Some(Self::Card),
                     "INTERNET" => Some(Self::Internet),
+                    "ACCESSORY" => Some(Self::Accessory),
+                    "TERMINAL" => Some(Self::Terminal),
+                    "IDENTITY" => Some(Self::Identity),
                     _ => None,
                 }
             }

@@ -75,8 +75,12 @@ async fn begin(
             if is_too_low(ports.battery.charge()) {
                 tell.fact(Found::BatteryIsLow).await;
             } else if look_at(card, place, ports, space, tell).await? {
-                let word =
-                    Word { date: ports.clock.date(), by_program: asker.program.is_some(), wants: None, reader: *reader };
+                let word = Word {
+                    date: ports.clock.date(),
+                    by_program: asker.program.is_some(),
+                    wants: None,
+                    reader: *reader,
+                };
                 if leave_word(card, place, word).await.is_err() {
                     tell.fact(Found::Refused(Step::Package.problem(Reason::CardWrite))).await;
                     return Ok(Next::Nothing);

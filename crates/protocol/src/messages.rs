@@ -1708,6 +1708,12 @@ pub mod oxi {
         /// Reads cards.
         Card = 6,
         Internet = 7,
+        /// Is a disk, a serial port or an accessory of its own for a computer or a phone.
+        Accessory = 8,
+        /// Answers commands in the terminal while it is open.
+        Terminal = 9,
+        /// Knows which device this is, out of all that there are.
+        Identity = 10,
     }
 
     impl TryFrom<Value<'_>> for AppGetResultRightName {
@@ -1723,6 +1729,9 @@ pub mod oxi {
                 5 => Self::Radio,
                 6 => Self::Card,
                 7 => Self::Internet,
+                8 => Self::Accessory,
+                9 => Self::Terminal,
+                10 => Self::Identity,
                 _ => return Err(Broken::Value),
             })
         }

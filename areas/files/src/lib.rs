@@ -695,7 +695,7 @@ impl Files {
             };
         }
         match kind {
-            Kind::Pick => return Step::Give(Answer::Path(self.folder.clone())),
+            Kind::Pick => return Step::Give(Answer::Folder(self.folder.clone())),
             Kind::Place(act) if is_last => self.type_name(Naming::NewFolder(Some(act)), ""),
             Kind::Place(act) => {
                 let name = split(self.path.as_str()).1;

@@ -69,6 +69,7 @@ oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-trash = { path = "../trash" }
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-update.workspace = true
+oxiflipper-whole.workspace = true
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [lints]

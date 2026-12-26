@@ -2004,6 +2004,7 @@ dependencies = [
  "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-services",
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
@@ -2087,6 +2088,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
+ "oxiflipper-whole",
 ]
 
 [[package]]
@@ -2333,6 +2335,7 @@ dependencies = [
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-whole",
  "p256",
 ]
 
@@ -3907,6 +3910,15 @@ dependencies = [
  "oxiflipper-keypad",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-whole"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
 ]
 
 [[package]]

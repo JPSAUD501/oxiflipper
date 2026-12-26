@@ -36,8 +36,7 @@ const DROP: Both = Both("Drop", "Soltar");
 const NOTHING: Both = Both("Nothing", "Nada");
 /// What is there already is not put there twice.
 const SHOW: Both = Both("Show", "Mostrar");
-const WHICH_FILE: Both = Both("Which file", "Qual arquivo");
-const WHICH_FOLDER: Both = Both("Which folder", "Qual pasta");
+const WHICH_ONE: Both = Both("Which one", "Qual");
 const SETTINGS_PAGES: Both = Both("Settings pages", "Páginas de Ajustes");
 const CARD: &str = "/ext";
 
@@ -97,8 +96,8 @@ enum Offer {
     Place,
     Action,
     Mod,
-    File,
-    Folder,
+    /// A file or a folder.
+    Card,
 }
 
 impl What {
@@ -188,7 +187,7 @@ const fn arrow_picture(arrow: Arrow) -> Drawing<'static> {
 }
 
 impl Offer {
-    const ALL: [Self; 6] = [Self::Nothing, Self::Place, Self::Action, Self::Mod, Self::File, Self::Folder];
+    const ALL: [Self; 5] = [Self::Nothing, Self::Place, Self::Action, Self::Mod, Self::Card];
 
     const fn words(self) -> Both {
         match self {
@@ -196,8 +195,7 @@ impl Offer {
             Self::Place => Both("Place", "Lugar"),
             Self::Action => Both("Action", "Ação"),
             Self::Mod => Both("Mod", "Mod"),
-            Self::File => Both("File", "Arquivo"),
-            Self::Folder => Both("Folder", "Pasta"),
+            Self::Card => Both("File or folder", "Arquivo ou pasta"),
         }
     }
 
@@ -207,8 +205,7 @@ impl Offer {
             Self::Place => Icon::House,
             Self::Action => Icon::Tools,
             Self::Mod => Icon::Mod,
-            Self::File => Icon::File,
-            Self::Folder => Icon::Folder,
+            Self::Card => Icon::Folder,
         }
     }
 
@@ -218,8 +215,7 @@ impl Offer {
             Some(Target::Place(_)) => Self::Place,
             Some(Target::Action(_)) => Self::Action,
             Some(Target::Mod(_)) => Self::Mod,
-            Some(Target::Thing(_) | Target::File(_)) => Self::File,
-            Some(Target::Folder(_)) => Self::Folder,
+            Some(Target::Thing(_) | Target::File(_) | Target::Folder(_)) => Self::Card,
         }
     }
 
@@ -228,7 +224,7 @@ impl Offer {
             Self::Nothing => is_arrow,
             Self::Place | Self::Action => true,
             Self::Mod => has("mods"),
-            Self::File | Self::Folder => has("files"),
+            Self::Card => has("files"),
         })
     }
 }
@@ -601,16 +597,17 @@ impl Home {
 
     /// Goes on to the things of this kind.
     fn offers(&mut self, offer: Offer, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        let pick = |title, files, takes_folder| {
-            Errand::Pick(Pick { title: Title::Ours(title), files, takes_folder, folder: Line::of(CARD) })
-        };
         let errand = match offer {
             Offer::Nothing => return self.takes(None, around),
             Offer::Place => return self.chooses(Choices::Places, around),
             Offer::Action => return self.chooses(Choices::Actions, around),
             Offer::Mod => Errand::PickMod,
-            Offer::File => pick(WHICH_FILE, Kinds::new(&[Kinds::ANY]).unwrap_or_default(), false),
-            Offer::Folder => pick(WHICH_FOLDER, Kinds::none(), true),
+            Offer::Card => Errand::Pick(Pick {
+                title: Title::Ours(WHICH_ONE),
+                files: Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
+                takes_folder: true,
+                folder: Line::of(CARD),
+            }),
         };
         if around.card() == Some(SdCard::Missing) {
             return Step::Card(CardProblem::Unusable.into());
@@ -631,12 +628,10 @@ impl Home {
 
     /// What the person picked in the lists of files or of mods.
     pub(crate) fn picked(&mut self, answer: &Answer, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        let Screen::Edit(Page::Kinds(selected)) = self.screen else { return Change::Returned.into() };
-        let is_arrow = self.editor.what == What::Arrows;
-        let offer = Offer::all(is_arrow, &|screen| around.has(screen)).nth(selected);
+        let Screen::Edit(Page::Kinds(_)) = self.screen else { return Change::Returned.into() };
         let target = match answer {
             Answer::Picked(target) => target.clone(),
-            Answer::Path(path) if offer == Some(Offer::Folder) => Target::Folder(path.clone()),
+            Answer::Folder(path) => Target::Folder(path.clone()),
             Answer::Path(path) if Kind::of(path.as_str()).is_some() => Target::Thing(path.clone()),
             Answer::Path(path) => Target::File(path.clone()),
             _ => return Change::Returned.into(),

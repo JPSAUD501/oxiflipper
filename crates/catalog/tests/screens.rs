@@ -32,11 +32,18 @@ fn each_new_scene(mut give: impl FnMut(&str, Device)) {
     for turn in Turn::ALL {
         for language in Language::ALL {
             for guest in System::guests() {
-                let mut device = Device::new(System::default(), turn, language);
-                assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
-                device.wait_and(100, &mut |_| {});
-                let name = format!("{}, {turn:?}, {language:?}", device.screen());
-                give(&name, device);
+                let mut show = |keys: &[Key]| {
+                    let mut device = Device::new(System::default(), turn, language);
+                    assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
+                    device.wait_and(if keys.is_empty() { 100 } else { 1000 }, &mut |_| {});
+                    keys.iter().for_each(|key| press(&mut device, *key));
+                    let name = format!("{}, {turn:?}, {language:?}", device.screen());
+                    give(&name, device);
+                };
+                show(&[]);
+                if let Some(details) = guest.details() {
+                    show(&[vec![Key::Down; details], vec![Key::Ok]].concat());
+                }
             }
         }
     }

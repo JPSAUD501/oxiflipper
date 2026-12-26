@@ -203,10 +203,10 @@ impl Tries {
         let left = self.wait().div_ceil(1000);
         match (self.stands, self.wrong) {
             (Stands::Waits { is_kept: true, .. }, _) => {
-                Line::from_format(format_args!("{} {left} s", say(words::WRONG_WAIT)))
+                Line::from_format(format_args!("{} {left}\u{a0}s", say(words::WRONG_WAIT)))
             }
             (Stands::Waits { is_kept: false, .. }, _) => {
-                Line::from_format(format_args!("{} {left} s", say(words::NOT_COUNTED)))
+                Line::from_format(format_args!("{} {left}\u{a0}s", say(words::NOT_COUNTED)))
             }
             (Stands::Checks, _) | (Stands::Takes, 0) => Line::of(say(words::ARROWS_AND_OK)),
             (_, wrong) if erases && wrong >= LAST - 1 => Line::of(say(words::LAST_TRY)),
