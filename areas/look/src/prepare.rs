@@ -23,7 +23,7 @@ use crate::{
     theme::{Block, Header, Kind, PREPARED, Summary, Why},
 };
 
-const THEMES: Folder = Folder::new("asset_packs");
+pub(crate) const THEMES: Folder = Folder::new("asset_packs");
 const OLD_THEMES: Folder = Folder::new("dolphin_custom");
 
 /// How tall letters may be, in dots: a line of a screen has 10, and the large digits stand alone (Assumed, until a screen
@@ -61,7 +61,7 @@ struct Icons {
 }
 
 #[derive(Clone, Copy)]
-struct Kept {
+pub(crate) struct Kept {
     /// As Momentum calls it.
     name: &'static str,
     width: u8,
@@ -71,7 +71,7 @@ struct Kept {
 
 impl Kept {
     /// How much of a picture is kept, in dots each way. What is around that is cut, since our icons have 9.
-    const SIDE: u8 = 16;
+    pub(crate) const SIDE: u8 = 16;
     const BYTES: usize = Self::SIDE as usize * Self::SIDE as usize / 8;
     const NOTHING: Self = Self { name: "", width: 0, height: 0, rows: [0; Self::BYTES] };
 
@@ -264,6 +264,23 @@ async fn prepared(files: &mut Files<'_>, theme: &ThemeName) -> Result<Option<Hea
     }
 }
 
+/// Whether the blocks of a prepared file end where the file does. It is written whole or not at all, so only somebody else
+/// can have left it otherwise.
+async fn is_whole(files: &mut Files<'_>, theme: &ThemeName) -> Result<bool, Error> {
+    let path = Text::<{ Path::LONGEST }>::from_format(format_args!("{}/{PREPARED}", theme.as_str()));
+    let path = THEMES.path(path.as_str())?;
+    let size = files.stat(path).await?.size;
+    let mut file = files.open(path).await?;
+    let mut at = Header::BYTES as u64;
+    while at < size {
+        let mut start = [0; Block::BYTES];
+        let count = files.read(&mut file, at, &mut start).await?;
+        let Some(block) = Block::read(&start[..count]) else { return Ok(false) };
+        at += Block::BYTES as u64 + u64::from(block.name) + u64::from(block.bytes);
+    }
+    Ok(at == size)
+}
+
 /// Looks at every file of a theme. It gives what is wrong as [`Found::LeftOut`], and at its end [`Found::Ready`].
 pub async fn check(
     files: &mut Files<'_>,
@@ -294,6 +311,7 @@ pub async fn prepare(
     let (total, digest) = Tour::new(theme).survey(files).await.map_err(card_code)?;
     if let Some(header) = prepared(files, theme).await.map_err(card_code)?
         && header.digest == digest
+        && is_whole(files, theme).await.map_err(card_code)?
     {
         tell.fact(Found::Ready(header.summary)).await;
         return Ok(());
