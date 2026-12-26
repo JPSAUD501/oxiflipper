@@ -10,6 +10,10 @@
 //! The larger half of the engine is most of the memory. If each were loaded where there is room, there would be two gaps
 //! after the first one went, and none large enough for the other. So the place for a half is taken once and stays, and so
 //! is the block, which gets smaller when it is known what else the script needs.
+//!
+//! There are two readers. The one for files with types is larger, so how large the place is depends on the first file. A
+//! script without types can still load a file that has some: the place always has room for that reader too, which then has
+//! less to work in.
 
 use core::alloc::Layout;
 
@@ -18,15 +22,24 @@ use oxiflipper_firmware_modules::{
     script::{self, Opened},
 };
 use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal};
-use oxiflipper_script::{Classes, Fault, FileDoor, Object, ScriptDoor, shrink};
+use oxiflipper_script::{Classes, Fault, FileDoor, Language, Object, ScriptDoor, shrink};
 
 use crate::arena::{Arena, Block};
 
-const READER: &str = "script_reader";
 const RUNNER: &str = "script_runner";
 
-/// What the reader has to work in at least: enough for a file of 98 KB with 1,000 names.
+/// What a reader has to work in, for files in the language of the script: enough for one of 98 KB with 1,000 names.
 const SCRATCH: usize = 16 * 1024;
+/// The least that the other one has, which is enough for most files.
+const LEAST_SCRATCH: usize = 4 * 1024;
+
+/// The module that reads files in a language.
+pub const fn reader_for(language: Language) -> &'static str {
+    match language {
+        Language::JavaScript => "script_reader_js",
+        Language::TypeScript => "script_reader_ts",
+    }
+}
 
 /// The memory of one script, and the place for the half of the engine that has its turn.
 pub struct Engine<'a> {
@@ -49,10 +62,15 @@ pub struct Runner<'e> {
 }
 
 impl<'a> Engine<'a> {
-    /// Takes the widest gap, whole. None when the two halves leave nothing of it for a script, or are not there.
-    pub fn take(arena: &'a Arena, manifest: &'static Manifest) -> Option<Self> {
-        let [reader, runner] = [READER, RUNNER].map(|name| manifest.find(name).map(|listed| listed.room()));
-        let place = (reader? + SCRATCH).max(runner?).next_multiple_of(ALIGN);
+    /// Takes the widest gap, whole, for a script whose first file is in this language. None when the halves leave nothing of
+    /// it for a script, or are not there.
+    pub fn take(arena: &'a Arena, manifest: &'static Manifest, language: Language) -> Option<Self> {
+        let mut place = manifest.find(RUNNER)?.room();
+        for other in [Language::JavaScript, Language::TypeScript] {
+            let scratch = if other == language { SCRATCH } else { LEAST_SCRATCH };
+            place = place.max(manifest.find(reader_for(other))?.room() + scratch);
+        }
+        let place = place.next_multiple_of(ALIGN);
         let left = arena.widest().checked_sub(place).filter(|left| *left > 0)?;
         let take = |size| arena.block(Layout::from_size_align(size, ALIGN).ok()?);
         Some(Self { manifest, block: take(left / ALIGN * ALIGN)?, place: take(place)? })
@@ -74,9 +92,14 @@ impl<'a> Engine<'a> {
         is_smaller
     }
 
-    /// Puts the half that reads in its place. If that fails, the script is as it was.
-    pub async fn reader<B: Bytes>(&mut self, file: &mut B) -> Result<Reader<'_>, Refusal<B::Error>> {
-        let (head, scratch) = self.place.load(self.manifest, READER, file).await?;
+    /// Puts the half that reads files in this language in its place, from [its module](reader_for). If that fails, the
+    /// script is as it was.
+    pub async fn reader<B: Bytes>(
+        &mut self,
+        language: Language,
+        file: &mut B,
+    ) -> Result<Reader<'_>, Refusal<B::Error>> {
+        let (head, scratch) = self.place.load(self.manifest, reader_for(language), file).await?;
         let Brings::Reader(half) = head.brings else { return Err(Refusal::Unknown) };
         Ok(Reader { half, block: self.block.bytes(), scratch })
     }

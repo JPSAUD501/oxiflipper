@@ -2,7 +2,7 @@
 
 A module is a part of our own firmware that lies on the SD card and is put in memory while someone uses it, because not all of our code fits in flash ([why](overview.md#decisions)). This page is about how it gets there and what may cross between it and the firmware.
 
-It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads nothing yet: the driver of the card is not there. The four modules that exist, infrared, BadUSB and the two halves of the script engine, are for trials.
+It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads nothing yet: the driver of the card is not there. The modules that exist, infrared, BadUSB and those of the script engine, are for trials.
 
 ## How to use it
 
@@ -51,7 +51,9 @@ With the same three, the arena can start at any multiple of 2 KB from `0x2000C00
 
 ### The script engine takes turns
 
-One half of [`crates/script`](../../crates/script/src/lib.rs) reads files, and the other runs what was read. Together they take 100 KB, so only one is in memory at a time. What stays is the block of the script, which is plain words without an address.
+One half of [`crates/script`](../../crates/script/src/lib.rs) reads files, and the other runs what was read. Together they take more than 100 KB, so only one is in memory at a time. What stays is the block of the script, which is plain words without an address.
+
+The half that reads is there twice, made from one source: for files in JavaScript, and for those in TypeScript, where it also has to know types to skip them. The one without types is 11.8 KB smaller, and a script gets that memory. Which one reads a file is in the end of its name, `.ts`, `.mts` or `.cts`. The language is a type parameter of the reader and not a feature of its crate, for the reason [above](#only-from-the-same-build). The place for the halves is as large as the first file of a script needs it, and a script in JavaScript can still load a file with types, which then has less memory to be read in.
 
 If each half were loaded where there is room, the first one would leave two gaps when it goes, and none large enough for the other. So [`engine.rs`](../../firmware/src/engine.rs) takes one place for both and keeps it, and a module can be loaded into a place that is held already:
 
@@ -101,4 +103,4 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 - **In time:** 2.5 million instructions for infrared, so at least 40 ms on the chip, and then the card, which nobody has measured.
 - **In RAM:** infrared takes 25 KB for itself and 10 KB for what it holds while it is open. BadUSB takes 16 KB and less than 1.
 - **To open it again** it is loaded again, because the first time changed its data.
-- **The script engine:** the reader takes 55.1 KB and at least 16 to work in, and the runner 44.6. For one file that a running script loads, both are loaded, which is 8.3 million instructions, so at least 133 ms, and then the card. The first method of a list takes at least 314 ms, because that file has to be read too. It stays in the block of the script, with 4.7 KB, and the one for texts with 2.5. What holds their place takes 1.5 KB of flash.
+- **The script engine:** the reader takes 56.6 KB for JavaScript and 68.4 for TypeScript, with 16 more to work in, and the runner 44.5. So a script has 60.3 KB for its files while they are read, or 48.6 if it is in TypeScript. For one file that a running script loads, both are loaded, which is 8.3 million instructions, so at least 133 ms, and then the card. The first method of a list takes at least 317 ms, because that file has to be read too. It stays in the block of the script, with 4.7 KB, and the one for texts with 2.5. What holds their place takes 1.5 KB of flash.

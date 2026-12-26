@@ -57,7 +57,7 @@ fn kind_of(pattern: Context) -> Kind {
     KINDS.get((pattern.small & KIND) as usize).copied().unwrap_or(Kind::Use)
 }
 
-impl Parser<'_> {
+impl<G: Grammar> Parser<'_, G> {
     /// Starts a pattern if there is one.
     pub(super) fn starts_pattern(
         &mut self,
@@ -319,7 +319,7 @@ impl Parser<'_> {
             return Ok(Next::Done);
         }
         match whose {
-            Whose::Parameter if self.is_typed && token == Token::Mark(Mark::Question) => return Ok(Next::Done),
+            Whose::Parameter if G::HAS_TYPES && token == Token::Mark(Mark::Question) => return Ok(Next::Done),
             Whose::Nested if has_value => return self.start_pattern_default(memory, 2),
             Whose::Nested => self.end_nested(memory)?,
             Whose::Let | Whose::Assign | Whose::Parameter if has_value => {

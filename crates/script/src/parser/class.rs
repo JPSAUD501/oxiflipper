@@ -102,7 +102,7 @@ impl Class {
     }
 }
 
-impl Parser<'_> {
+impl<G: Grammar> Parser<'_, G> {
     fn class(&self) -> Class {
         let at = self.class as usize;
         Class::from_words([6, 5, 4, 3, 2, 1, 0].map(|index| self.tables.at(at.saturating_sub(index))))
@@ -165,7 +165,7 @@ impl Parser<'_> {
                 return Ok(if self.has_name { Next::Done } else { Next::Again });
             }
             State::ClassHead { is_statement } => {
-                if self.is_typed && token == Token::Keyword(Keyword::Implements) {
+                if G::HAS_TYPES && token == Token::Keyword(Keyword::Implements) {
                     return self.start_types(memory, self.state);
                 } else if !self.starts_args(memory, token)? {
                     return self.start_class(memory, token, is_statement);
@@ -299,7 +299,7 @@ impl Parser<'_> {
                     Token::Name(Soft::Readonly | Soft::Override | Soft::Abstract | Soft::Declare)
                         | Token::Keyword(Keyword::Access)
                 );
-                self.member.is_plain = is_modifier && self.is_typed && is_first && is_class;
+                self.member.is_plain = is_modifier && G::HAS_TYPES && is_first && is_class;
                 self.member.next = match token {
                     _ if self.member.is_plain => flags,
                     Token::Name(Soft::Get) if is_first => flags | Member::GET,
@@ -361,7 +361,7 @@ impl Parser<'_> {
         const HAS_WORD: u8 = Member::GET | Member::SET | Member::ASYNC | Member::GENERATOR;
         let member @ Member { name, .. } = self.member;
         let is_class = self.top().open == Open::Class;
-        let is_mark = is_class && self.is_typed && matches!(token, Token::Mark(Mark::Question | Mark::Not));
+        let is_mark = is_class && G::HAS_TYPES && matches!(token, Token::Mark(Mark::Question | Mark::Not));
         if is_mark || self.starts_args(memory, token)? || is_class && self.starts_type(memory, token)? {
             return Ok(Next::Done);
         } else if token == Token::Mark(Mark::OpenGroup) {
@@ -653,7 +653,7 @@ impl Parser<'_> {
     /// `this` is there, and the fields get the values of the parameters.
     pub(super) fn start_properties(&mut self, memory: &Memory, is_call: bool) -> Result<(), Raised> {
         let [at, _] = self.class().chains[PARAMETERS];
-        if !self.writer.is_on || at == NOWHERE {
+        if !G::HAS_TYPES || !self.writer.is_on || at == NOWHERE {
             return Ok(());
         } else if is_call && self.frame.kind & Function::DERIVED == 0 {
             // In an arrow nobody knows where the parameters are.

@@ -4,11 +4,14 @@
 
 use alloc::vec;
 
-use oxiflipper_script::{CallId, Class, ClassId, Classes, Event, Fault, File, PAGE, Part, Reading, Script};
+use oxiflipper_script::{
+    CallId, Class, ClassId, Classes, Event, Fault, File, FileDoor, Grammar, JavaScript, Language, Object, PAGE, Part,
+    Reading, Script, TypeScript,
+};
 
 /// Who gives the turns. A test only does it, and `tools/script-count` counts what each one takes.
 pub trait Pace {
-    fn read(&mut self, file: &mut File) -> Reading;
+    fn read(&mut self, file: &mut dyn FileDoor) -> Reading;
     fn run(&mut self, script: &mut Script) -> Event;
 }
 
@@ -16,7 +19,7 @@ pub trait Pace {
 pub struct Steps(pub u32);
 
 impl Pace for Steps {
-    fn read(&mut self, file: &mut File) -> Reading {
+    fn read(&mut self, file: &mut dyn FileDoor) -> Reading {
         file.read(self.0)
     }
 
@@ -80,15 +83,28 @@ fn read_in<'m>(mut script: Script<'m>, classes: &'m Classes, source: &Source, pa
         Names::Global => None,
         Names::Argument(index) => script.values().and_then(|values| values.argument(index).ok()),
     };
+    let block = match Language::of(source.name.as_bytes()) {
+        Language::JavaScript => read_as::<JavaScript>(script.pause(), source, names, pace),
+        Language::TypeScript => read_as::<TypeScript>(script.pause(), source, names, pace),
+    };
+    Script::resume(block, classes).expect("the script was put down")
+}
+
+fn read_as<'m, G: Grammar>(
+    block: &'m mut [u8],
+    source: &Source,
+    names: Option<Object>,
+    pace: &mut dyn Pace,
+) -> &'m mut [u8] {
     let mut scratch = vec![0; source.scratch];
-    let file = File::open(script.pause(), source.name.as_bytes(), &mut scratch, names);
+    let file = File::<G>::open(block, source.name.as_bytes(), &mut scratch, names);
     let mut file = file.expect("the script was put down");
     while read(&mut file, source, pace) != Reading::Done {}
-    Script::resume(file.close(), classes).expect("the script was put down")
+    file.close()
 }
 
 /// One turn of a reader, which gets some bytes of the file if it wants them.
-pub fn read(file: &mut File, source: &Source, pace: &mut dyn Pace) -> Reading {
+pub fn read(file: &mut dyn FileDoor, source: &Source, pace: &mut dyn Pace) -> Reading {
     let reading = pace.read(file);
     if let Reading::Page(at) = reading {
         let rest = &source.bytes[at as usize..];

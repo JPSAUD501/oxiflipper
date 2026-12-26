@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The two halves of the script engine, each a module of its own: one reads files, and the other runs what was read. They
-//! take turns in one place of the memory, and what stays between them is the block of the script.
+//! The two halves of the script engine: one reads files, and the other runs what was read. They take turns in one place of
+//! the memory, and what stays between them is the block of the script. The one that reads is there twice, for a file with
+//! types and for one without, so there are three modules.
 //!
 //! So each half has one thing open at a time, and brings the place for it along, as memory that starts as zeros. Then the
 //! list of the modules says how much a half needs, and nobody has to load it to find out.
@@ -13,7 +14,9 @@ use core::marker::PhantomData;
 use core::mem::{MaybeUninit, transmute};
 use core::ptr::NonNull;
 
-use oxiflipper_script::{Classes, Fault, File, FileDoor, Object, Script, ScriptDoor, prepare};
+use oxiflipper_script::{
+    Classes, Fault, File, FileDoor, Grammar, JavaScript, Object, Script, ScriptDoor, TypeScript, prepare,
+};
 
 type OpenFile = unsafe fn(&'static mut [u8], &[u8], &'static mut [u8], Option<Object>) -> Option<NonNull<dyn FileDoor>>;
 type OpenScript = unsafe fn(&'static mut [u8], &'static Classes) -> Option<NonNull<dyn ScriptDoor>>;
@@ -41,8 +44,10 @@ pub struct Opened<'a, D: ?Sized> {
 }
 
 impl Reader {
-    /// What the module says that this code is in.
-    pub const HERE: Self = Self { prepare, open: open_file, close: close_file };
+    /// What the module says that this code is in, for the files in this language.
+    pub const fn of<G: Held>() -> Self {
+        Self { prepare, open: open_file::<G>, close: close_file::<G> }
+    }
 
     /// Makes a new script in a block, for its first file.
     ///
@@ -110,7 +115,8 @@ impl<D: ?Sized> Drop for Opened<'_, D> {
 }
 
 /// Where a module has what it opened.
-struct Place<T>(UnsafeCell<MaybeUninit<T>>);
+#[doc(hidden)]
+pub struct Place<T>(UnsafeCell<MaybeUninit<T>>);
 
 // SAFETY: all our tasks run in one interrupt, and a module is only used from there.
 unsafe impl<T> Sync for Place<T> {}
@@ -135,24 +141,43 @@ impl<T> Place<T> {
     }
 }
 
-static FILE: Place<File<'static, 'static>> = Place::new();
+/// A language whose file has a place in a module.
+pub trait Held: Grammar + Sized + 'static {
+    #[doc(hidden)]
+    const FILE: &'static Place<File<'static, 'static, Self>>;
+}
+
+impl Held for JavaScript {
+    const FILE: &'static Place<File<'static, 'static, Self>> = {
+        static FILE: Place<File<'static, 'static, JavaScript>> = Place::new();
+        &FILE
+    };
+}
+
+impl Held for TypeScript {
+    const FILE: &'static Place<File<'static, 'static, Self>> = {
+        static FILE: Place<File<'static, 'static, TypeScript>> = Place::new();
+        &FILE
+    };
+}
+
 static SCRIPT: Place<Script<'static>> = Place::new();
 
-unsafe fn open_file(
+unsafe fn open_file<G: Held>(
     block: &'static mut [u8],
     name: &[u8],
     scratch: &'static mut [u8],
     names: Option<Object>,
 ) -> Option<NonNull<dyn FileDoor>> {
-    let file = File::open(block, name, scratch, names)?;
+    let file = File::<G>::open(block, name, scratch, names)?;
     // SAFETY: nothing else is open.
-    let door: NonNull<dyn FileDoor> = unsafe { FILE.put(file) };
+    let door: NonNull<dyn FileDoor> = unsafe { G::FILE.put(file) };
     Some(door)
 }
 
-unsafe fn close_file() {
+unsafe fn close_file<G: Held>() {
     // SAFETY: a file is open, and whoever had it is done.
-    unsafe { FILE.take() }.close();
+    unsafe { G::FILE.take() }.close();
 }
 
 unsafe fn open_script(block: &'static mut [u8], classes: &'static Classes) -> Option<NonNull<dyn ScriptDoor>> {

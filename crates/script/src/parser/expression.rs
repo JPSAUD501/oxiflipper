@@ -112,7 +112,7 @@ impl Place {
     }
 }
 
-impl Parser<'_> {
+impl<G: Grammar> Parser<'_, G> {
     /// Whether an arrow or an assignment can start here, which no operation can hold.
     fn is_at_start(&self) -> bool {
         self.top().open <= Open::Yield
@@ -498,7 +498,7 @@ impl Parser<'_> {
                 }
                 Step::Await
             }
-            Token::Mark(Mark::Binary(Step::Less)) if self.is_typed => {
+            Token::Mark(Mark::Binary(Step::Less)) if G::HAS_TYPES => {
                 self.next_hint = self.hint;
                 return self.start_args(memory, State::Operand);
             }
@@ -625,7 +625,7 @@ impl Parser<'_> {
         let is_async = core::mem::take(&mut self.is_async);
         self.state = State::Operand;
         let top = self.top();
-        let is_more = self.is_typed
+        let is_more = G::HAS_TYPES
             && matches!(token, Token::Mark(Mark::Not | Mark::Binary(Step::Less)) | Token::Keyword(Keyword::Implements));
         if top.open == Open::Extends
             && !is_more
@@ -671,7 +671,7 @@ impl Parser<'_> {
                 _ => {}
             }
         }
-        if self.is_typed
+        if G::HAS_TYPES
             && let Some(turn) = self.read_typed(memory, token, is_async)?
         {
             return Ok(turn);
@@ -1034,7 +1034,7 @@ impl Parser<'_> {
                 self.end_declaration(context.at);
                 return self.end_let(memory, token, Kind::from_byte(context.small));
             }
-            (Open::EnumValue, Token::Mark(Mark::Comma | Mark::CloseBrace)) => {
+            (Open::EnumValue, Token::Mark(Mark::Comma | Mark::CloseBrace)) if G::HAS_TYPES => {
                 self.close();
                 self.end_enum_value(memory, context.at, false)?;
                 return Ok(Next::Again);

@@ -17,7 +17,10 @@
 //! Between the scopes are notes: what the second read has to know of a place before it has read on, such as that a bracket
 //! is a pattern.
 
+use core::marker::PhantomData;
+
 use crate::fault::Fault;
+use crate::language::Grammar;
 
 /// What a name is known by.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -340,7 +343,7 @@ struct Closing {
     next: usize,
 }
 
-pub(crate) struct Tables<'r> {
+pub(crate) struct Tables<'r, G> {
     words: &'r mut [[u8; 4]],
     /// How many records are done.
     records: usize,
@@ -353,15 +356,24 @@ pub(crate) struct Tables<'r> {
     /// In the second read: the scope that opens next, if the file did not change.
     next: usize,
     closing: Option<Closing>,
-    /// What is imported and not used is a type.
-    pub is_typed: bool,
     /// The records that were looked at, for whoever measures the time.
     pub work: usize,
+    _grammar: PhantomData<G>,
 }
 
-impl<'r> Tables<'r> {
+impl<'r, G: Grammar> Tables<'r, G> {
     pub fn new(words: &'r mut [[u8; 4]]) -> Self {
-        Self { words, records: 0, open: 0, depth: 0, scope: NONE, next: 0, closing: None, is_typed: false, work: 0 }
+        Self {
+            words,
+            records: 0,
+            open: 0,
+            depth: 0,
+            scope: NONE,
+            next: 0,
+            closing: None,
+            work: 0,
+            _grammar: PhantomData,
+        }
     }
 
     // The stack of the parser.
@@ -769,7 +781,8 @@ impl<'r> Tables<'r> {
             if is_exported {
                 name.flags |= Name::EXPORTED;
             }
-            let is_type = self.is_typed && matches!(name.kind, Kind::Import | Kind::Alias) && !name.is(Name::NAMED);
+            // What is imported and not used is a type.
+            let is_type = G::HAS_TYPES && matches!(name.kind, Kind::Import | Kind::Alias) && !name.is(Name::NAMED);
             let goes_up = is_type || name.kind == Kind::Use || name.kind == Kind::Var && !scope.region.has_vars();
             if !goes_up {
                 self.finish_record(Some(at), name.to_record());
@@ -903,7 +916,8 @@ impl<'r> Tables<'r> {
             if let Some(index) = self.find_in(scope, hash) {
                 return Some(Found { index, up, is_inside, is_shared: false });
             }
-            if scope.region == Region::Space
+            if G::HAS_TYPES
+                && scope.region == Region::Space
                 && let Some(index) = self.find_exported(index, hash)
             {
                 return Some(Found { index, up, is_inside, is_shared: true });

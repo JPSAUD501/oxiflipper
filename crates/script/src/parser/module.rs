@@ -44,7 +44,7 @@ impl Exports {
     }
 }
 
-impl Parser<'_> {
+impl<G: Grammar> Parser<'_, G> {
     /// Where the links of the file start, if it has any.
     pub(super) fn start_module(&mut self, memory: &mut Memory) -> Result<(), Raised> {
         if self.is_module {
@@ -91,7 +91,7 @@ impl Parser<'_> {
                     self.writer.set(memory, at + 1, &[Link::ExportFrom as u8]);
                 }
             } else if memory.code_half((at + SLOT) as usize) == NOWHERE {
-                if !self.is_typed {
+                if !G::HAS_TYPES {
                     return wrong(memory);
                 }
                 at = memory.code_half((at + NEXT) as usize);
@@ -137,7 +137,7 @@ impl Parser<'_> {
 
     /// The name that was read last means something of another file here.
     fn import(&mut self, memory: &mut Memory, link: Link, name: u16) -> Result<(), Raised> {
-        if self.is_typed && self.writer.is_on && self.tables.find(self.word).is_none() {
+        if G::HAS_TYPES && self.writer.is_on && self.tables.find(self.word).is_none() {
             // Nobody uses it but types.
             return Ok(());
         }
@@ -193,7 +193,7 @@ impl Parser<'_> {
                 return Ok(Next::Again);
             }
             State::ImportNext => {
-                if self.is_typed && token == Token::Mark(Mark::Assign(None)) {
+                if G::HAS_TYPES && token == Token::Mark(Mark::Assign(None)) {
                     return self.start_alias(memory);
                 } else if self.top().open != Open::File || self.exports != Exports::No {
                     return wrong(memory);
@@ -260,7 +260,7 @@ impl Parser<'_> {
             },
             State::Export => return self.start_export(memory, token),
             State::ExportDefault => match token {
-                Token::Keyword(Keyword::Interface) if self.is_typed => self.start_interface(memory)?,
+                Token::Keyword(Keyword::Interface) if G::HAS_TYPES => self.start_interface(memory)?,
                 Token::Keyword(Keyword::Function) if self.can_try() => {
                     self.start_signature(memory, State::ExportDefault)?;
                 }
@@ -331,7 +331,7 @@ impl Parser<'_> {
                 if token != Token::Name(Soft::From) {
                     return wrong(memory);
                 }
-                if !self.is_typed {
+                if !G::HAS_TYPES {
                     self.need_link(memory)?;
                 }
                 self.state = State::ModuleFile;
@@ -394,16 +394,14 @@ impl Parser<'_> {
             | Token::Name(Soft::Async)
             | Token::Mark(Mark::At) => true,
             Token::Keyword(Keyword::Enum | Keyword::Import | Keyword::Interface)
-            | Token::Name(Soft::Abstract | Soft::Declare | Soft::Module | Soft::Namespace | Soft::Type) => {
-                self.is_typed
-            }
+            | Token::Name(Soft::Abstract | Soft::Declare | Soft::Module | Soft::Namespace | Soft::Type) => G::HAS_TYPES,
             _ => false,
         };
         if !is_file {
             self.exports = Exports::Fields;
             self.state = State::Statement;
             return if declares { Ok(Next::Again) } else { wrong(memory) };
-        } else if self.is_typed && token == Token::Mark(Mark::Assign(None)) {
+        } else if G::HAS_TYPES && token == Token::Mark(Mark::Assign(None)) {
             return self.start_whole(memory);
         }
         self.is_module = true;

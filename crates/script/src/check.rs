@@ -11,6 +11,7 @@ use std::{format, fs, string::String, vec};
 use proptest::prelude::*;
 
 use crate::code::{Count, FILE_NAME, Step, TEXT_HEAD};
+use crate::language::{Grammar, JavaScript, Language, TypeScript};
 use crate::memory::Memory;
 use crate::reader::{File, PAGE, Reader, Reading};
 use crate::{Classes, Event, Fault, Script};
@@ -204,12 +205,19 @@ fn read(name: &[u8], source: &[u8]) -> Result<(u32, Result<(), String>), String>
 }
 
 fn read_code(name: &[u8], source: &[u8]) -> Result<(u32, Vec<u8>), String> {
+    match Language::of(name) {
+        Language::JavaScript => read_code_as::<JavaScript>(name, source),
+        Language::TypeScript => read_code_as::<TypeScript>(name, source),
+    }
+}
+
+fn read_code_as<G: Grammar>(name: &[u8], source: &[u8]) -> Result<(u32, Vec<u8>), String> {
     let mut bytes = vec![0; 128 * 1024];
     let mut memory = Memory::new(&mut bytes).map_err(|_| "no room")?;
     memory.begin_whole();
     let unit = memory.add_unit(64).map_err(|_| "no room")?;
     let mut scratch = vec![0; 64 * 1024];
-    let mut reader = Reader::new(&mut memory, unit, &mut scratch, name, false).map_err(|_| "no room")?;
+    let mut reader = Reader::<G>::new(&mut memory, unit, &mut scratch, name, false).map_err(|_| "no room")?;
     memory.task.end();
     let mut longest = 0;
     let mut turns = 0;
@@ -438,7 +446,7 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
         script.run(1);
     }
     let mut scratch = vec![0; 16 * 1024];
-    let mut file = File::open(script.pause(), b"a.js", &mut scratch, None).expect("there is a script");
+    let mut file = File::<JavaScript>::open(script.pause(), b"a.js", &mut scratch, None).expect("there is a script");
     loop {
         match file.read(1000) {
             Reading::Paused => {}

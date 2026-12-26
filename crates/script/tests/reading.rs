@@ -7,7 +7,7 @@ extern crate alloc;
 #[allow(dead_code, reason = "the other tests need the rest")]
 mod shell;
 
-use oxiflipper_script::{Classes, Event, Fault, File, PAGE, Reading, Script};
+use oxiflipper_script::{Classes, Event, Fault, File, JavaScript, PAGE, Reading, Script};
 use shell::{Outcome, Pieces, SCRATCH, cases};
 
 fn run(source: &str, memory: usize) -> Outcome {
@@ -71,7 +71,8 @@ fn a_file_that_changes_between_the_reads_is_not_run() {
             script.run(97);
         }
         let mut scratch = [0; 4096];
-        let mut reader = File::open(script.pause(), b"a.js", &mut scratch, None).expect("there is a script");
+        let mut reader =
+            File::<JavaScript>::open(script.pause(), b"a.js", &mut scratch, None).expect("there is a script");
         let mut file = None;
         while let reading @ (Reading::Paused | Reading::Page(_)) = reader.read(97) {
             if let Reading::Page(at) = reading {

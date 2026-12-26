@@ -12,6 +12,7 @@
 use crate::code::FILE_NAME;
 use crate::door::Object;
 use crate::fault::{Fault, Raised};
+use crate::language::Grammar;
 use crate::lexer::{Lexed, Lexer, Token};
 use crate::machine::STEP;
 use crate::memory::{Memory, Root, UNIT_HEAD, UnitWord};
@@ -91,13 +92,13 @@ impl Wrong {
 ///
 /// The reader works in a scratch, which has room for a page and for what is to be known about the names of the file: 4 KB
 /// are enough for most, and a file of 98 KB with 1,000 names takes 16. It is free again when the file is closed.
-pub struct File<'m, 'r> {
+pub struct File<'m, 'r, G> {
     memory: Memory<'m>,
     /// Or why there is none.
-    reader: Result<Reader<'r>, Fault>,
+    reader: Result<Reader<'r, G>, Fault>,
 }
 
-impl<'m, 'r> File<'m, 'r> {
+impl<'m, 'r, G: Grammar> File<'m, 'r, G> {
     /// Starts to read a file, whose name is for errors. The script has to be [ready](crate::Script::ready_to_read) for it.
     /// There is nothing if the block has no script that was put down, or one in the middle of a step.
     ///
@@ -119,7 +120,7 @@ impl<'m, 'r> File<'m, 'r> {
         name: &[u8],
         scratch: &'r mut [u8],
         names: Option<Object>,
-    ) -> Result<Reader<'r>, Raised> {
+    ) -> Result<Reader<'r, G>, Raised> {
         if names.is_some_and(|names| names.0.as_block().is_none()) {
             return Err(memory.raise(Fault::NotWritable));
         }
@@ -173,7 +174,7 @@ enum End {
 const BYTE: u32 = 3;
 
 /// It works in the memory that it is given.
-pub(crate) struct Reader<'r> {
+pub(crate) struct Reader<'r, G> {
     page: &'r mut [[u8; 4]],
     /// Where the page starts in the file, and how long it is.
     start: u32,
@@ -184,7 +185,7 @@ pub(crate) struct Reader<'r> {
     /// The length of the file, when it was read once.
     whole: Option<u32>,
     lexer: Lexer,
-    parser: Parser<'r>,
+    parser: Parser<'r, G>,
     /// A token that the parser is not done with, and where it started.
     token: Option<Token>,
     started: u32,
@@ -194,7 +195,7 @@ pub(crate) struct Reader<'r> {
     unit: u8,
 }
 
-impl<'r> Reader<'r> {
+impl<'r, G: Grammar> Reader<'r, G> {
     /// Starts a file in the unit that the memory has in use.
     pub(crate) fn new(
         memory: &mut Memory,

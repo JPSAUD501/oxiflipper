@@ -29,7 +29,7 @@ use core::fmt::Write;
 use core::hint::black_box;
 
 use emulator::{Terminal, timer};
-use oxiflipper_script::{Event, File, Reading, Script};
+use oxiflipper_script::{Event, FileDoor, Reading, Script};
 use shell::turns::Pace;
 use shell::world::{self, Session};
 
@@ -65,7 +65,7 @@ struct Count {
 }
 
 impl Pace for Count {
-    fn read(&mut self, file: &mut File) -> Reading {
+    fn read(&mut self, file: &mut dyn FileDoor) -> Reading {
         let steps = self.steps;
         self.read.of(|| file.read(steps))
     }

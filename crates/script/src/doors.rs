@@ -6,6 +6,7 @@
 
 use crate::door::{Function, Values};
 use crate::fault::Fault;
+use crate::language::Grammar;
 use crate::library::Part;
 use crate::reader::{File, Reading};
 use crate::script::{CallId, Event, Place, Script};
@@ -40,7 +41,7 @@ pub trait ScriptDoor {
     fn subject(&self) -> &[u8];
 }
 
-impl FileDoor for File<'_, '_> {
+impl<G: Grammar> FileDoor for File<'_, '_, G> {
     fn read(&mut self, steps: u32) -> Reading {
         self.read(steps)
     }

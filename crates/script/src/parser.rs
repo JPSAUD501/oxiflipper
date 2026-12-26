@@ -22,6 +22,7 @@ mod types;
 
 use crate::code::{Count, IS_CONSTANT, IS_HIDDEN, NAME, NOWHERE, Step, UNDEFINED_NAME, Writer};
 use crate::fault::{Fault, Raised};
+use crate::language::Grammar;
 use crate::lexer::{Keyword, Mark, Soft, Token, Want};
 use crate::memory::Memory;
 use crate::names::{Found, Hash, Kind, Name, Region, Tables};
@@ -565,8 +566,8 @@ pub(crate) struct Start {
     pub is_new_line: bool,
 }
 
-pub(crate) struct Parser<'r> {
-    pub tables: Tables<'r>,
+pub(crate) struct Parser<'r, G> {
+    pub tables: Tables<'r, G>,
     pub writer: Writer,
     /// Where the reader has to go on, if that is not behind the last token.
     pub back: Option<Start>,
@@ -609,8 +610,6 @@ pub(crate) struct Parser<'r> {
     word: Hash,
     size: usize,
     text: u16,
-    /// Whether the file can have types.
-    is_typed: bool,
     /// Where it goes on after a type, what was known of that, how many `<` are open, and where the last `>` was.
     after: State,
     typed: u8,
@@ -638,9 +637,8 @@ fn expect(memory: &Memory, token: Token, mark: Mark) -> Result<(), Raised> {
     if token == Token::Mark(mark) { Ok(()) } else { wrong(memory) }
 }
 
-impl<'r> Parser<'r> {
-    pub fn new(memory: &mut Memory, tables: Tables<'r>, file: &[u8], is_apart: bool) -> Result<Self, Raised> {
-        let is_typed = [".ts", ".mts", ".cts"].iter().any(|end| file.ends_with(end.as_bytes()));
+impl<'r, G: Grammar> Parser<'r, G> {
+    pub fn new(memory: &mut Memory, tables: Tables<'r, G>, file: &[u8], is_apart: bool) -> Result<Self, Raised> {
         let mut parser = Self {
             tables,
             writer: Writer::new(memory, file)?,
@@ -672,7 +670,6 @@ impl<'r> Parser<'r> {
             word: Hash::EMPTY,
             size: 0,
             text: NOT_ASKED,
-            is_typed,
             after: State::End,
             typed: 0,
             args: 0,
@@ -680,7 +677,6 @@ impl<'r> Parser<'r> {
             attempt: None,
             answer: NO_ANSWER,
         };
-        parser.tables.is_typed = is_typed;
         told(memory, parser.tables.open_scope(Region::File, 0))?;
         parser.open(memory, Open::File, 0, 0)?;
         Ok(parser)
@@ -741,10 +737,11 @@ impl<'r> Parser<'r> {
             State::OnlyParam => self.read_only_param(memory),
             State::EndFunction { is_concise } => self.end_function(memory, is_concise),
             State::Leaving(exit) => self.leave_some(memory, exit),
-            State::Property { at, is_call } => self.set_property(memory, at, is_call),
-            State::StartSpace => self.end_space_head(memory),
-            State::EndSpace => self.end_space(memory),
-            State::AfterSpace => self.after_space(memory),
+            // Only a file with types comes to these.
+            State::Property { at, is_call } if G::HAS_TYPES => self.set_property(memory, at, is_call),
+            State::StartSpace if G::HAS_TYPES => self.end_space_head(memory),
+            State::EndSpace if G::HAS_TYPES => self.end_space(memory),
+            State::AfterSpace if G::HAS_TYPES => self.after_space(memory),
             _ => self.end_statement(memory),
         }
     }
@@ -759,7 +756,7 @@ impl<'r> Parser<'r> {
     pub fn want(&self) -> Want {
         match self.state {
             State::Operator | State::AfterGroup => Want::Operator,
-            State::Type(typing) => Self::want_of(typing),
+            State::Type(typing) if G::HAS_TYPES => Self::want_of(typing),
             State::Template => Want::Template { is_raw: self.top().open == Open::Tagged },
             _ => Want::Value,
         }
@@ -1037,7 +1034,7 @@ impl<'r> Parser<'r> {
     /// Where a name gets its first value.
     fn first(&self, index: usize, up: u8) -> Named {
         let name = self.tables.name(index);
-        let home = if name.kind == Kind::Member {
+        let home = if G::HAS_TYPES && name.kind == Kind::Member {
             Home::Member(up)
         } else if self.is_top(index) {
             if self.is_apart { Home::Global } else { Home::First }
@@ -1328,8 +1325,10 @@ impl<'r> Parser<'r> {
             | State::AttributeColon
             | State::AttributeValue
             | State::AttributeComma => self.read_module(memory, token),
-            State::Type(typing) => self.read_type(memory, token, typing),
-            State::SpaceName { .. } | State::SpaceNext | State::EnumKey | State::EnumNext | State::EnumComma => {
+            State::Type(typing) if G::HAS_TYPES => self.read_type(memory, token, typing),
+            State::SpaceName { .. } | State::SpaceNext | State::EnumKey | State::EnumNext | State::EnumComma
+                if G::HAS_TYPES =>
+            {
                 self.read_space(memory, token)
             }
             State::OnlyParam
@@ -1340,6 +1339,12 @@ impl<'r> Parser<'r> {
             | State::StartSpace
             | State::EndSpace
             | State::AfterSpace
+            | State::Type(_)
+            | State::SpaceName { .. }
+            | State::SpaceNext
+            | State::EnumKey
+            | State::EnumNext
+            | State::EnumComma
             | State::End => wrong(memory),
         }
     }

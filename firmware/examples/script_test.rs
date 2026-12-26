@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Puts the script engine on trial as it is on the device: its two halves are files, and take turns in one place.
+//! Puts the script engine on trial as it is on the device: its halves are files, and take turns in one place.
 //! `cargo modules --example script_test` builds it, and scripts/script-test/run.py runs it in the emulator.
 //!
 //! The modules of scripts are not there yet. So a made-up `event_loop` and `gui` answer from here, and blocks that nobody
@@ -24,7 +24,7 @@ use embassy_stm32::{
 };
 use embassy_time::{Duration, Instant};
 use oxiflipper_modules::{Bytes, Refusal};
-use oxiflipper_script::{CallId, Classes, Object, PAGE, Part, Reading};
+use oxiflipper_script::{CallId, Classes, Language, Object, PAGE, Part, Reading};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -46,7 +46,7 @@ mod semaphore;
 mod time;
 
 use arena::{Arena, Block};
-use engine::Engine;
+use engine::{Engine, reader_for};
 use host::{Host, Stop};
 use report::Findings;
 
@@ -69,6 +69,9 @@ pub const SCRIPTS: &[(&str, &str)] = &[
     ("loads.js", include_str!("script_test/loads.js")),
     ("part.js", include_str!("script_test/part.js")),
     ("library.js", include_str!("script_test/library.js")),
+    ("typed.ts", include_str!("script_test/typed.ts")),
+    ("mixed.js", include_str!("script_test/mixed.js")),
+    ("part.ts", include_str!("script_test/part.ts")),
     ("lists.js", include_str!("../../crates/script/library/lists.js")),
     ("texts.js", include_str!("../../crates/script/library/texts.js")),
 ];
@@ -105,6 +108,7 @@ async fn run() {
     gui(&arena, &mut found).await;
     loads(&arena, &mut found).await;
     library(&arena, &mut found).await;
+    types(&arena, &mut found).await;
     drop(area);
     found.check("bytes free after all of it", arena.free() as u32, all as u32);
     found.end();
@@ -113,7 +117,7 @@ async fn run() {
 /// `gui.js` goes through all its screens in the least memory that it may get, beside everything that it needs.
 async fn gui(arena: &Arena, found: &mut Findings) {
     let free = arena.free();
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST));
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
     note(found, "bytes of the block while files are read", engine.size());
     let mut times = Times::default();
     let start = Instant::now();
@@ -137,7 +141,7 @@ async fn gui(arena: &Arena, found: &mut Findings) {
 
 /// A function that the event loop calls loads another file each time. For that the reader comes, and the runner after it.
 async fn loads(arena: &Arena, found: &mut Findings) {
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST));
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
     let mut times = Times::default();
     times.read(&mut engine, Read { name: "loads.js", names: None, is_first: true }).await;
     found.is("a script is not cut", !engine.shrink(1_000));
@@ -148,8 +152,9 @@ async fn loads(arena: &Arena, found: &mut Findings) {
     found.check("files that it loaded", times.loads, 100);
     found.is("nothing was lost", host.text() == b"5050 25 three");
     note(found, "ms from load() to the script going on, the longest", times.swap.as_millis() as usize);
-    let mut cut = Stored { file: &Stored::new("script_reader").file[..5_000], at: 0 };
-    found.is("a half that is cut is refused", matches!(engine.reader(&mut cut).await, Err(Refusal::Cut)));
+    let mut cut = Stored { file: &Stored::reader(Language::JavaScript).file[..5_000], at: 0 };
+    let refused = matches!(engine.reader(Language::JavaScript, &mut cut).await, Err(Refusal::Cut));
+    found.is("a half that is cut is refused", refused);
     let mut runner = defmt::unwrap!(engine.runner(&mut Stored::new("script_runner")).await.ok());
     let classes = Classes::new(host::CLASSES);
     found.is("the script is still there after that", runner.resume(&classes).is_some());
@@ -157,7 +162,7 @@ async fn loads(arena: &Arena, found: &mut Findings) {
 
 /// A script uses methods that are in files of our own, which come when it needs them.
 async fn library(arena: &Arena, found: &mut Findings) {
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST));
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
     let mut times = Times::default();
     times.read(&mut engine, Read { name: "library.js", names: None, is_first: true }).await;
     found.is("the block gets smaller", engine.shrink(LEAST));
@@ -166,6 +171,26 @@ async fn library(arena: &Arena, found: &mut Findings) {
     found.is("library.js comes to its end", is_over);
     found.is("the methods do what they say", host.text() == b"1,4,9 007");
     note(found, "ms for a part of the library, the longest", times.part.as_millis() as usize);
+}
+
+/// Each language has a reader of its own. A script of one can load a file of the other, whichever it is.
+async fn types(arena: &Arena, found: &mut Findings) {
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::TypeScript));
+    note(found, "bytes of the block with types", engine.size());
+    let mut times = Times::default();
+    times.read(&mut engine, Read { name: "typed.ts", names: None, is_first: true }).await;
+    let mut host = Host::new(&[]);
+    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
+    found.is("typed.ts comes to its end", is_over);
+    found.is("types change nothing", host.text() == b"a2,b4");
+    drop(engine);
+
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
+    times.read(&mut engine, Read { name: "mixed.js", names: None, is_first: true }).await;
+    let mut host = Host::new(&[]);
+    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
+    found.is("mixed.js comes to its end", is_over);
+    found.is("it uses a file with types", host.text() == b"42 8");
 }
 
 /// A file that a script wants.
@@ -193,7 +218,8 @@ enum Next {
 
 impl Times {
     async fn read(&mut self, engine: &mut Engine<'_>, wanted: Read<'_>) {
-        let mut reader = defmt::unwrap!(engine.reader(&mut Stored::new("script_reader")).await.ok());
+        let language = Language::of(wanted.name.as_bytes());
+        let mut reader = defmt::unwrap!(engine.reader(language, &mut Stored::reader(language)).await.ok());
         if wanted.is_first {
             defmt::unwrap!(reader.prepare().ok());
         }
@@ -292,6 +318,10 @@ struct Stored {
 impl Stored {
     fn new(name: &str) -> Self {
         Self { file: made::FILES.iter().find(|(other, _)| *other == name).map_or(&[], |(_, file)| file), at: 0 }
+    }
+
+    fn reader(language: Language) -> Self {
+        Self::new(reader_for(language))
     }
 }
 

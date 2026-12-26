@@ -19,7 +19,12 @@ test = false
 bench = false
 
 [[bin]]
-name = "script_reader"
+name = "script_reader_js"
+test = false
+bench = false
+
+[[bin]]
+name = "script_reader_ts"
 test = false
 bench = false
 

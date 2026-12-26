@@ -8,13 +8,13 @@
 use core::hint::black_box;
 use core::panic::PanicInfo;
 
-use oxiflipper_script::{Classes, File, Reading, Script};
+use oxiflipper_script::{Classes, File, JavaScript, Reading, Script};
 
 #[inline(never)]
 fn read(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
     let classes = Classes::new(&[]);
     let script = Script::new(memory, &classes).ok()?;
-    let mut file = File::open(script.pause(), b"main.js", scratch, black_box(None))?;
+    let mut file = File::<JavaScript>::open(script.pause(), b"main.js", scratch, black_box(None))?;
     loop {
         match black_box(file.read(black_box(1000))) {
             Reading::Paused => {}

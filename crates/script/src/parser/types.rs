@@ -107,12 +107,12 @@ pub(super) struct Attempt {
     is_async: bool,
 }
 
-impl Parser<'_> {
+impl<G: Grammar> Parser<'_, G> {
     // Attempts.
 
     /// Whether the token can still be the start of a type.
     pub(super) fn can_try(&self) -> bool {
-        self.is_typed && self.answer.0 != self.spot.at
+        G::HAS_TYPES && self.answer.0 != self.spot.at
     }
 
     /// What follows is read as a type, and from the token on again if that does not work out.
@@ -122,6 +122,9 @@ impl Parser<'_> {
 
     /// Goes back to where the attempt started, if there is one.
     pub fn end_attempt(&mut self, is_right: bool) -> bool {
+        if !G::HAS_TYPES {
+            return false;
+        }
         let Some(Attempt { spot, state, depth, is_async }) = self.attempt.take() else { return false };
         (self.state, self.tables.depth, self.is_async) = (state, depth, is_async);
         (self.answer, self.back) = ((spot.at, is_right), Some(spot));
@@ -157,7 +160,7 @@ impl Parser<'_> {
 
     /// Whether `: T` can follow, and starts it then.
     pub(super) fn starts_type(&mut self, memory: &Memory, token: Token) -> Result<bool, Raised> {
-        let is_type = self.is_typed && token == Token::Mark(Mark::Colon);
+        let is_type = G::HAS_TYPES && token == Token::Mark(Mark::Colon);
         if is_type {
             self.start_type(memory, self.state)?;
         }
@@ -166,7 +169,7 @@ impl Parser<'_> {
 
     /// The same for `<T>`.
     pub(super) fn starts_args(&mut self, memory: &Memory, token: Token) -> Result<bool, Raised> {
-        let is_type = self.is_typed && token == Token::Mark(Mark::Binary(Step::Less));
+        let is_type = G::HAS_TYPES && token == Token::Mark(Mark::Binary(Step::Less));
         if is_type {
             self.start_args(memory, self.state)?;
         }
@@ -897,7 +900,7 @@ impl Parser<'_> {
     /// `:` after a bracket in the first read. Whether what an arrow gives follows, and nothing if that is not known.
     pub(super) fn starts_return(&mut self, memory: &mut Memory) -> Result<bool, Raised> {
         let small = self.top().small;
-        if !self.is_typed || self.writer.is_on || small & NO_NAMES != 0 || self.below(1).open > Open::Yield {
+        if !G::HAS_TYPES || self.writer.is_on || small & NO_NAMES != 0 || self.below(1).open > Open::Yield {
             return Ok(false);
         }
         let is_known = self.answer.0 == self.spot.at;

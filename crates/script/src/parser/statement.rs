@@ -140,7 +140,7 @@ pub(super) struct Exit {
     is_break: bool,
 }
 
-impl Parser<'_> {
+impl<G: Grammar> Parser<'_, G> {
     // What is around.
 
     fn flow(&self, at: u16) -> Flow {
@@ -455,7 +455,7 @@ impl Parser<'_> {
             {
                 self.state = State::Export;
             }
-            Token::Keyword(Keyword::Enum) if self.is_typed && can_declare => {
+            Token::Keyword(Keyword::Enum) if G::HAS_TYPES && can_declare => {
                 self.state = State::SpaceName { is_enum: true, is_inside: false };
             }
             Token::Keyword(Keyword::If) => {
@@ -637,7 +637,7 @@ impl Parser<'_> {
                 if self.starts_pattern(memory, token, Whose::Let, kind)? {
                     return Ok(Next::Done);
                 }
-                let is_enum = self.is_typed && kind == Kind::Const && token == Token::Keyword(Keyword::Enum);
+                let is_enum = G::HAS_TYPES && kind == Kind::Const && token == Token::Keyword(Keyword::Enum);
                 if is_enum && self.can_declare() {
                     self.state = State::SpaceName { is_enum, is_inside: false };
                     return Ok(Next::Done);
@@ -666,7 +666,7 @@ impl Parser<'_> {
 
     fn read_let(&mut self, memory: &mut Memory, token: Token, kind: Kind) -> Turn {
         // `let a!: number`
-        if self.starts_type(memory, token)? || self.is_typed && token == Token::Mark(Mark::Not) {
+        if self.starts_type(memory, token)? || G::HAS_TYPES && token == Token::Mark(Mark::Not) {
             return Ok(Next::Done);
         }
         if token == Token::Mark(Mark::Assign(None)) {

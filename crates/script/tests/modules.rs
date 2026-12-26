@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use oxiflipper_script::{
-    Bytes, CallId, Choice, Class, ClassId, Classes, Event, Fault, File, Function, Kept, Kind, List, Member, Object,
-    OneOf, PAGE, Reading, Script, Text, Value, Values,
+    Bytes, CallId, Choice, Class, ClassId, Classes, Event, Fault, File, Function, JavaScript, Kept, Kind, List, Member,
+    Object, OneOf, PAGE, Reading, Script, Text, Value, Values,
 };
 
 const fn class(name: &'static str, members: &'static [(&'static str, Member)]) -> Class {
@@ -569,7 +569,7 @@ fn read<'m>(mut script: Script<'m>, classes: &'m Classes, source: &[u8]) -> Scri
         script.run(50);
     }
     let mut scratch = [0; 4096];
-    let mut file = File::open(script.pause(), b"test.js", &mut scratch, None).expect("there is a script");
+    let mut file = File::<JavaScript>::open(script.pause(), b"test.js", &mut scratch, None).expect("there is a script");
     loop {
         match file.read(50) {
             Reading::Paused => {}

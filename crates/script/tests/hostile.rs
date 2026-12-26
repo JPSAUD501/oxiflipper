@@ -7,7 +7,9 @@ extern crate alloc;
 
 mod shell;
 
-use oxiflipper_script::{CallId, Classes, Event, Fault, File, Function, PAGE, Reading, Script, Text, Value, shrink};
+use oxiflipper_script::{
+    CallId, Classes, Event, Fault, FileDoor, Function, PAGE, Reading, Script, Text, Value, shrink,
+};
 use proptest::prelude::*;
 use shell::turns::{self, Names, Pace, Source, Steps};
 use shell::{Outcome, SCRATCH, cases};
@@ -143,7 +145,7 @@ struct Turns {
 }
 
 impl Pace for Turns {
-    fn read(&mut self, file: &mut File) -> Reading {
+    fn read(&mut self, file: &mut dyn FileDoor) -> Reading {
         self.reads += 1;
         file.read(97)
     }

@@ -18,7 +18,7 @@ use core::panic::PanicInfo;
 
 use oxiflipper_script::{
     Choice, Class, ClassId, Classes, Event, Fault, File, Function, List, Member, Object, OneOf, Reading, Script, Text,
-    Value, Values,
+    TypeScript, Value, Values,
 };
 
 #[derive(Clone, Copy)]
@@ -91,7 +91,7 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
     while !script.ready_to_read() {
         script.run(black_box(1000));
     }
-    let mut file = File::open(script.pause(), b"main.js", scratch, black_box(None))?;
+    let mut file = File::<TypeScript>::open(script.pause(), b"main.ts", scratch, black_box(None))?;
     loop {
         match file.read(black_box(1000)) {
             Reading::Paused => {}

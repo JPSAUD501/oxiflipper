@@ -88,14 +88,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     for name in &lent {
         writeln!(manifest, "lent {name}")?;
     }
-    println!("{:12} {:>7} {:>7} {:>7} {:>7} {:>7}", "", "code", "fixed", "data", "zeros", "file");
+    println!("{:16} {:>7} {:>7} {:>7} {:>7} {:>7}", "", "code", "fixed", "data", "zeros", "file");
     for (name, packed, _) in &modules {
         let file = [&header(id)[..], &packed.body()].concat();
         fs::write(folder.join(format!("{name}.mod")), &file)?;
         let (hash, image) = (hex(&sha256(&[&file])), packed.image.len());
         writeln!(manifest, "module {name} {hash} {image} {} {}", packed.zeros, packed.moves.len())?;
         let [code, fixed, data] = packed.sizes;
-        println!("{name:12} {code:7} {fixed:7} {data:7} {:7} {:7}", packed.zeros, file.len());
+        println!("{name:16} {code:7} {fixed:7} {data:7} {:7} {:7}", packed.zeros, file.len());
     }
     fs::write(folder.join("manifest"), manifest)?;
 

@@ -10,14 +10,11 @@ publish = false
 linked_list_allocator = "0.10.6"
 oxiflipper-script = { path = "../../crates/script" }
 
-# As the firmware is built.
+# As the modules of the engine are built.
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
-
-[profile.release.package.oxiflipper-script]
-opt-level = "z"
 
 # It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
 [workspace]

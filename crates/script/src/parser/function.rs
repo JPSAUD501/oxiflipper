@@ -10,7 +10,7 @@ use crate::code::Function;
 const IS_STATEMENT: u8 = 1;
 const IS_ARROW: u8 = 2;
 
-impl Parser<'_> {
+impl<G: Grammar> Parser<'_, G> {
     pub(super) fn read_function(&mut self, memory: &mut Memory, token: Token) -> Turn {
         match self.state {
             State::FunctionWord { is_statement, kind } => {
@@ -49,7 +49,7 @@ impl Parser<'_> {
                 }
                 Token::Mark(Mark::Spread) => self.state = State::RestParam,
                 // It only says what `this` is.
-                Token::Keyword(Keyword::This) if self.is_typed && self.frame.parameters == 0 => {
+                Token::Keyword(Keyword::This) if G::HAS_TYPES && self.frame.parameters == 0 => {
                     self.state = State::EndParam;
                 }
                 Token::Keyword(Keyword::Access) | Token::Name(Soft::Readonly | Soft::Override)
@@ -67,7 +67,7 @@ impl Parser<'_> {
                     self.declare_param(memory, false)?;
                 }
             },
-            State::ParamWord => {
+            State::ParamWord if G::HAS_TYPES => {
                 let Member { name, is_short, is_plain, .. } = self.member;
                 match token {
                     Token::Keyword(Keyword::Access) | Token::Name(Soft::Readonly | Soft::Override) => {
@@ -91,7 +91,7 @@ impl Parser<'_> {
                     self.open(memory, Open::Default, index, self.declared)?;
                     self.next_hint = (self.declared_place.text, self.declared);
                     self.state = State::Operand;
-                } else if token == Token::Mark(Mark::Question) && self.is_typed {
+                } else if token == Token::Mark(Mark::Question) && G::HAS_TYPES {
                     // It says nothing to who is called.
                 } else if !self.starts_type(memory, token)? {
                     self.end_param(memory, self.declared, index)?;
@@ -284,7 +284,7 @@ impl Parser<'_> {
     /// Whether the parameters can be fields. Only the second read knows which method is the constructor.
     fn can_have_properties(&self) -> bool {
         let kind = if self.writer.is_on { Function::CONSTRUCTOR } else { Function::METHOD | Function::CONSTRUCTOR };
-        self.is_typed && self.frame.kind & kind != 0
+        G::HAS_TYPES && self.frame.kind & kind != 0
     }
 
     /// A word that makes a parameter a field, if it is not the name of it.

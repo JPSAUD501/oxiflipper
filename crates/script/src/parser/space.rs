@@ -27,7 +27,7 @@ const IS_INSIDE: u8 = 4;
 /// There is more in it than types.
 pub(super) const HAS_CODE: u8 = 8;
 
-impl Parser<'_> {
+impl<G: Grammar> Parser<'_, G> {
     pub(super) fn read_space(&mut self, memory: &mut Memory, token: Token) -> Turn {
         match self.state {
             State::SpaceName { is_enum, is_inside } => {
@@ -225,7 +225,7 @@ impl Parser<'_> {
 
     /// Whether what is declared here belongs to a block that exports it.
     pub(super) fn are_fields(&self) -> bool {
-        self.exports == Exports::Fields && self.tables.get(self.tables.scope).region == Region::Space
+        G::HAS_TYPES && self.exports == Exports::Fields && self.tables.get(self.tables.scope).region == Region::Space
     }
 
     /// A function or a class of a block is there, and becomes a field too if it is exported.

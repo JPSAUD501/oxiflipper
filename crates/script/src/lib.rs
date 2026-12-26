@@ -47,6 +47,7 @@ mod door;
 mod doors;
 mod errors;
 mod fault;
+mod language;
 mod lexer;
 mod library;
 mod machine;
@@ -68,6 +69,7 @@ pub use door::{
 };
 pub use doors::{FileDoor, ScriptDoor};
 pub use fault::{Fault, Missing};
+pub use language::{Grammar, JavaScript, Language, TypeScript};
 pub use library::Part;
 pub use memory::shrink;
 pub use reader::{File, PAGE, Reading};
