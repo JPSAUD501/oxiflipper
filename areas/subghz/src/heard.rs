@@ -63,7 +63,8 @@ impl Row {
 impl Rows {
     pub const MOST: usize = 100;
     const LABELS: usize = 12;
-    const LABEL: usize = 20;
+    /// Room for `Princeton 25-12-2026 14.32`. Of a longer one the list has the beginning.
+    const LABEL: usize = 26;
 
     pub fn iter(&self, of: Of) -> impl DoubleEndedIterator<Item = &Row> {
         self.rows.iter().flatten().filter(move |row| row.of == of && !row.is_removed)

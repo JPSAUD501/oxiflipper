@@ -7,6 +7,16 @@ use oxiflipper_files::Error;
 use oxiflipper_protocol::oxi::{Effect, TagCopyResultEnd};
 use oxiflipper_rfid::{Card, Demodulation, t5577::Password};
 use oxiflipper_tags::{Copied, Free, Hearing, Wanted};
+use oxiflipper_ui::NewNames;
+
+/// What a new recording is called, before the endings of its halves.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
+pub enum Stem {
+    New(NewNames),
+    /// A program said so, with the folder.
+    Given(Line),
+}
 
 /// A short run of bytes with no heap, for a number that a program gives.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -193,8 +203,8 @@ pub enum Work {
     Unlock { there: Option<Card>, first: First, and_known: bool },
     /// Gives the recordings from this one on, as many as a screen has room for.
     Recordings { first: u16 },
-    /// Makes the halves of a new recording, each of `seconds`. A free "Record N" when the stem is none.
-    Record { stem: Option<Line>, seconds: u64, ways: Ways },
+    /// Makes the halves of a new recording, each of `seconds`.
+    Record { stem: Stem, seconds: u64, ways: Ways },
     /// Plays a file again and again, until `seconds` pass or it is stopped. 0 seconds is until it is stopped.
     Send { path: Line, seconds: u64 },
     /// Looks for a card in both halves of a recording.
@@ -279,8 +289,8 @@ pub enum Found {
     /// Another card came before anything was written.
     Another,
     Free(Free),
-    /// Something has the name already, and this number makes it free. Nothing was saved.
-    Taken(u8),
+    /// Something has the name already, and this one is free. Nothing was saved.
+    Taken(Line),
     /// Where the new file is.
     Saved(Line),
     Password(u32),

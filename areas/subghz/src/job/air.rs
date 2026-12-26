@@ -16,13 +16,14 @@ use oxiflipper_subghz::{
     BinRaw, BinRawFinder, Cipher, Code, Gate, Hopper, Key, Needs, Player, Preset, Press, Radio as Tuned, Recorder,
     Recording as Tape, SILENCE, Selection, Settings, SettingsReader, Signal, Strength,
 };
+use oxiflipper_ui::NewNames;
 
 use super::sky::Watcher;
 use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, teach, update};
 use crate::edit::can_count;
 use crate::{
     Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Origin, Recording, Repeats, Sending, Setting,
-    What, WhenFull, Where, Which, Work, heard::Rows,
+    What, WhenFull, Where, Which, Work, heard::Rows, words,
 };
 
 /// How often the radio is asked how loud it is, in milliseconds.
@@ -271,6 +272,7 @@ pub async fn keep(
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
 pub async fn listen(
     how: &Listening,
+    names: NewNames,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -338,7 +340,7 @@ pub async fn listen(
                 card::open(&What::Heard(at), files, cipher, held, tell).await?;
                 return Ok(Some(at));
             }
-            let name = if how.saves_all && !is_again { Some(autosave(at, files, held).await?) } else { None };
+            let name = if how.saves_all && !is_again { Some(autosave(at, names, files, clock, held).await?) } else { None };
             let name = name.as_ref().map(Line::as_str);
             // Without a card the list is still here, and only lost with the area.
             let _ = log::keep(files, held, at, Some(moment.strength), name).await;
@@ -389,10 +391,20 @@ pub async fn keep_bits(
     at
 }
 
-/// Saves what was heard under a name that says when, and gives that name.
-async fn autosave(at: u8, files: &mut Files<'_>, held: &mut Held) -> Result<Line, Trouble> {
+/// Saves what was heard, and gives the name that it got. Nobody looked at it, so the name says which protocol it is.
+async fn autosave(
+    at: u8,
+    names: NewNames,
+    files: &mut Files<'_>,
+    clock: &dyn Clock,
+    held: &mut Held,
+) -> Result<Line, Trouble> {
     let (kept, radio, when) = held.get(at).ok_or(Trouble::Gone)?;
-    let name = card::free(files, AUTOSAVE, card::moment(when).as_str()).await?;
+    let word = match &kept {
+        Kept::Code(code) => code.protocol().name(),
+        Kept::Bits(_) => "BinRAW",
+    };
+    let name = card::free(files, AUTOSAVE, names.name(word, when, clock.now()).as_str()).await?;
     let file = card::file_of(name.as_str());
     let saving = card::write(files, AUTOSAVE.path(file.as_str())?, &kept, &radio).await?;
     saving.finish().await?;
@@ -455,7 +467,14 @@ impl<'p> Draft<'p> {
         }))
     }
 
-    async fn begin(path: &'p str, seconds: Option<u32>, radio: &Tuned, files: &mut Files<'_>) -> Result<Self, Trouble> {
+    async fn begin(
+        path: &'p str,
+        seconds: Option<u32>,
+        radio: &Tuned,
+        names: NewNames,
+        files: &mut Files<'_>,
+        clock: &dyn Clock,
+    ) -> Result<Self, Trouble> {
         // One that nobody gave a name is not lost.
         if path == crate::DRAFT
             && let Ok(old) = files.stat(place(path)?).await
@@ -464,7 +483,8 @@ impl<'p> Draft<'p> {
                 Error::Exists => Ok(()),
                 error => Err(error),
             })?;
-            let name = card::free(files, AUTOSAVE, card::moment(old.modified).as_str()).await?;
+            let name = names.name(words::RECORDING.of(names.language()), old.modified, clock.now());
+            let name = card::free(files, AUTOSAVE, name.as_str()).await?;
             files.rename(place(path)?, AUTOSAVE.path(card::file_of(name.as_str()).as_str())?).await?;
         }
         let new = card::is_free(path, files).await?;
@@ -535,6 +555,7 @@ pub async fn record(
     how: &Recording,
     path: &str,
     seconds: Option<u32>,
+    names: NewNames,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -553,7 +574,7 @@ pub async fn record(
             return Ok(draft);
         }
         let radio = Tuned { frequency: how.setting.frequency, preset, position: None };
-        Draft::begin(path, seconds, &radio, files).await
+        Draft::begin(path, seconds, &radio, names, files, clock).await
     };
     let Ok(draft) = stop.race(begin).await else { return Ok(()) };
     let mut draft: Draft<'_> = draft?;
@@ -692,6 +713,7 @@ pub async fn go_through(
 pub async fn keep_to<'f>(
     path: &str,
     from: &Origin,
+    names: NewNames,
     files: &'f mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -703,7 +725,7 @@ pub async fn keep_to<'f>(
     // Nobody presses a key again because of a name.
     let to = card::is_free(path, files).await?;
     let at = match from {
-        Origin::Air(how) => listen(how, files, clock, radio, gps, cipher, held, tell).await?,
+        Origin::Air(how) => listen(how, names, files, clock, radio, gps, cipher, held, tell).await?,
         Origin::Recording { path, which } => {
             decode(&What::File(path.clone()), Some(*which), files, cipher, held, tell).await?
         }

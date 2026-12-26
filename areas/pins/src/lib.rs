@@ -12,8 +12,8 @@
 use oxiflipper_design::{Icon, Signal, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, JobFound, PinsPower, PinsPowerRail, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Beside, Card, Change, Ending, Entry, Errand, Nature, Returned, Route, Says, Shown, Sight,
-    Spot, Step, To, Told, Work as _,
+    Answer, Area, Around, At, Beside, Card, Change, Ending, Entry, Errand, Nature, NewNames, Returned, Route, Says,
+    Shown, Sight, Spot, Step, To, Told, Work as _,
 };
 
 mod agent;
@@ -172,7 +172,9 @@ impl Pins {
             }
             Went::Go(screen) => Step::Go(Route::to(screen)),
             Went::Card(trouble) => Step::Card(trouble),
-            Went::Save(keep, name) => self.cover(Over::Naming(Naming::new(keep, name.as_str()))),
+            Went::Save(keep, word) => {
+                self.cover(Over::Naming(Naming::new(keep, word, NewNames::of(around.settings()))))
+            }
         }
     }
 

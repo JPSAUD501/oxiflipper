@@ -12,10 +12,10 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_rfid::{Card as Badge, Demodulation, Protocol};
 use oxiflipper_tags::Hearing;
-use oxiflipper_ui::Area as _;
+use oxiflipper_ui::{Area as _, NewNames};
 
 use crate::{
-    Done, First, Hand, InHand, Listen, Raw, Recording, Rfid, Saved, Ways, What, Work, Written,
+    Done, First, Hand, InHand, Listen, Raw, Recording, Rfid, Saved, Stem, Ways, What, Work, Written,
     card::{kinds_page, wrong},
     job::revision,
     screen::{Screen, Then},
@@ -23,13 +23,13 @@ use crate::{
 
 impl Rfid {
     /// Builds the area in the state that shows the one operation, so [`work`](oxiflipper_ui::Area::work) begins it.
-    pub(crate) fn asked(request: &Request<'_>) -> Result<Self, ProblemCode> {
-        let mut area = Self::for_request(request)?;
-        area.asked = request.operation();
+    pub(crate) fn asked(request: &Request<'_>, names: NewNames) -> Result<Self, ProblemCode> {
+        let mut area = Self::for_request(request, names)?;
+        (area.asked, area.names) = (request.operation(), names);
         Ok(area)
     }
 
-    fn for_request(request: &Request<'_>) -> Result<Self, ProblemCode> {
+    fn for_request(request: &Request<'_>, names: NewNames) -> Result<Self, ProblemCode> {
         match request {
             // Another technology, or whichever is there, is for another area to answer.
             Request::TagRead(read) if read.technology == TagReadTechnology::Rfid => {
@@ -106,7 +106,7 @@ impl Rfid {
                 Ok(Self::running(work))
             }
             Request::RfidRecord(record) => {
-                let stem = recording_stem(record.path)?;
+                let stem = recording_stem(record.path)?.map_or(Stem::New(names), Stem::Given);
                 let ways = match record.way {
                     TagReadWay::AnyWay => Ways::Both,
                     TagReadWay::Most => Ways::One(crate::Half::First),
@@ -315,7 +315,7 @@ fn stem_of(path: &str) -> Result<Line, ProblemCode> {
     Ok(Line::of(stem))
 }
 
-/// The stem of a recording that a program names, with its folder, or none for a new "Record N". A file of another area
+/// The stem of a recording that a program names, with its folder, or none for a new one. A file of another area
 /// is UNSUPPORTED.
 fn recording_stem(path: &str) -> Result<Option<Line>, ProblemCode> {
     if path.is_empty() {

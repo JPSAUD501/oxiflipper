@@ -7,7 +7,7 @@ use oxiflipper_design::{
     step,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, CardTrouble, Change, End, Ending, Nature, Says, Shown, Sight, Title, Told, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, End, Ending, Nature, NewNames, Says, Shown, Sight, Title, Told, words::common};
 
 use crate::{
     modules::commands,
@@ -28,6 +28,8 @@ const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 pub(crate) struct Naming {
     keep: Keep,
     name: Line,
+    /// The name is only what the thing is until the work made one of it, in this way.
+    names: Option<NewNames>,
     state: State,
 }
 
@@ -63,19 +65,13 @@ impl From<Change> for Next {
 }
 
 impl Naming {
-    /// What a module says about itself may be no name for a file.
-    pub fn new(keep: Keep, wanted: &str) -> Self {
-        let mut name = Line::default();
-        for letter in wanted.chars().take(LONGEST) {
-            let is_bad = letter.is_control() || matches!(letter, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*');
-            name.push(if is_bad { '-' } else { letter });
-        }
-        Self { keep, name, state: State::Finding(None) }
+    /// `word` says what it is.
+    pub fn new(keep: Keep, word: Line, names: NewNames) -> Self {
+        Self { keep, name: word, names: Some(names), state: State::Finding(None) }
     }
 
     fn keyboard(&self) -> Keyboard {
-        let new = || Keyboard::new(Alphabet::File, LONGEST);
-        new().with_text(self.name.as_str()).unwrap_or_else(new)
+        Keyboard::new(Alphabet::File, LONGEST).with_suggestion(self.name.as_str())
     }
 
     pub fn nature(&self) -> Nature {
@@ -174,7 +170,7 @@ impl Naming {
 
     pub fn does(&self) -> Option<Does> {
         match &self.state {
-            State::Finding(_) => Some(Does::FreeName { wanted: self.name.clone() }),
+            State::Finding(_) => Some(Does::FreeName { wanted: self.name.clone(), names: self.names }),
             State::Saving(_) => Some(Does::Save { name: self.name.clone(), keep: self.keep }),
             _ => None,
         }
@@ -190,7 +186,7 @@ impl Naming {
                     }
                     None => State::Choosing { selected: 0 },
                 };
-                self.name = name;
+                (self.name, self.names) = (name, None);
                 Change::Corrected.into()
             }
             (Told::Over(Ending::Done), State::Saving(_)) => {
@@ -215,13 +211,11 @@ impl Naming {
 
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         let keep = Keep::Chip { address: 0x3C };
-        let new = |state| Self { state, ..Self::new(keep, "Chip 3C") };
+        let new = |state| Self { keep, name: Line::of("Chip 3C 25-12-2026 14.32"), names: None, state };
         give("", new(State::Choosing { selected: 0 }));
-        let mut taken = new(State::Saved);
-        let mut keyboard = taken.keyboard();
+        let mut keyboard = new(State::Saved).keyboard();
+        give("", new(State::Typing(keyboard.clone())));
         keyboard.offer("Chip 3C 2");
-        taken.name = Line::of("Chip 3C 2");
-        give("", new(State::Typing(taken.keyboard())));
         give("taken", new(State::Typing(keyboard)));
         give("", new(State::Saving(None)));
         give("", new(State::Saved));

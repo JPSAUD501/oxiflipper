@@ -411,7 +411,7 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
     assert_eq!(port.screen(), "ibutton.found");
 
     // There is a gate already, so this is the second one.
-    port.press(&[Ok, Down, Down, Down, Ok]);
+    port.press(&[Ok, Down, Down, Down, Down, Ok]);
     assert_eq!(port.screen(), "ibutton.saved");
     assert_eq!(port.file("ibutton/Gate 2.ibtn"), FILE);
     port.wait(1500);
@@ -453,7 +453,7 @@ fn a_key_that_nobody_saved_is_still_there_later() {
 
     port.open("", Some(DRAFT));
     assert_eq!(port.screen(), "ibutton.found");
-    port.press(&[Ok, Down, Down, Down, Ok]);
+    port.press(&[Ok, Down, Down, Down, Down, Ok]);
     assert_eq!((port.file(ON_CARD), is_there()), (large_file(&large), false));
 
     // One that is typed is no less work.
@@ -507,7 +507,7 @@ fn a_key_with_a_wrong_check_is_only_kept_when_the_person_wants_it() {
     port.wait(800);
     assert_eq!(port.screen(), "ibutton.unsure");
     port.press(&[Button::Down, Button::Ok, Button::Ok]);
-    assert_eq!(port.file("ibutton/Office.ibtn"), FILE.replace("22\n", "23\n"));
+    assert_eq!(port.file("ibutton/DS1990 25-12-2026 12.30.ibtn"), FILE.replace("22\n", "23\n"));
 }
 
 #[test]

@@ -11,6 +11,7 @@ use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{self as subghz, Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
+use oxiflipper_ui::Both;
 
 use crate::{Brand, Chosen, Given, Model, Modulation, Module, Numbers, Options, Repeats, WhenFull};
 
@@ -62,8 +63,13 @@ pub enum Work {
     /// Finds what the maker of a new remote needs on the card, and gives it numbers as [`Found::Rolled`]. It fails with
     /// [`Unsupported`](oxiflipper_protocol::oxi::ProblemCode::Unsupported) when the card does not have it.
     Roll(Model),
-    /// Which of the names that the device proposes are taken, as [`Found::Taken`].
-    LookForNames,
+    /// Makes a name for something new, and looks which of those that the device proposes are taken, as [`Found::Names`].
+    LookForNames {
+        /// What it is.
+        word: Both,
+        /// When it came. None is now.
+        when: Option<Stamp>,
+    },
     /// Never writes over anything: see [`Found::NameTaken`].
     Save {
         what: What,
@@ -386,7 +392,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::LookBack
             | Self::Watch(_)
             | Self::Roll(_)
-            | Self::LookForNames
+            | Self::LookForNames { .. }
             | Self::LookForKeys(_)
             | Self::List { .. }
             | Self::Others { .. }
@@ -419,7 +425,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Send(_) => "subghz.send",
             Self::Learn(_) => "subghz.teach",
             Self::Roll(_) => "subghz.new",
-            Self::LookForNames => "subghz.names",
+            Self::LookForNames { .. } => "subghz.names",
             Self::Save { .. } | Self::Make { .. } => "subghz.save",
             Self::Keep { .. } => "subghz.keep",
             Self::Create { .. } => "subghz.create",
@@ -486,8 +492,13 @@ pub enum Found {
     Rolled(Numbers),
     /// What the old remote said.
     Seed(NonZeroU32),
-    /// One bit for each of the names that the device proposes.
-    Taken(u8),
+    /// The names that the device proposes.
+    Names {
+        /// Made for it, and free.
+        made: Line,
+        /// One bit for each of the others that something has.
+        taken: u8,
+    },
     /// Nothing was saved. This name is free.
     NameTaken(Line),
     File {
@@ -591,6 +602,17 @@ pub enum Kind {
         milliseconds: u32,
         pulses: u32,
     },
+}
+
+impl Kind {
+    /// The same in both languages.
+    pub(crate) const fn name(&self) -> &'static str {
+        match self {
+            Self::Code { code, .. } => code.protocol().name(),
+            Self::Bits { .. } => "BinRAW",
+            Self::Recording { .. } => "RAW",
+        }
+    }
 }
 
 /// What a person has in `setting_user`, as a program gets it.

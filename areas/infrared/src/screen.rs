@@ -49,6 +49,8 @@ pub enum Screen {
     Names {
         source: Source,
         selected: usize,
+        /// The one that was made for it. It is empty until then.
+        made: Line,
         /// Which of the names that we offer have a remote already, a bit for each.
         taken: u8,
         is_ready: bool,

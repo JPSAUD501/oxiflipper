@@ -123,13 +123,17 @@ fn learning(give: Give<'_>, new: New<'_>, recorded: &dyn Fn() -> Learned, of_tv:
     let again = with_two(Learned::again(&names(of_tv, State::Known), 0));
     give("again", Infrared { path: Line::of(TV), ..new(done(0), again) });
 
-    let name = |taken, is_ready| Screen::Names { source: Source::Learned, selected: 0, taken, is_ready };
-    give("", new(name(0, true), learned(Kind::Tv, 12)));
-    give("taken", new(name(0b11, true), learned(Kind::Air, 6)));
-    give("wait", new(name(0, false), learned(Kind::Tv, 12)));
-    let mut taken = Infrared::keyboard("TV da sala");
+    let name = |made, taken, is_ready| {
+        let made = Line::of(made);
+        Screen::Names { source: Source::Learned, selected: 0, made, taken, is_ready }
+    };
+    give("", new(name("TV 25-12-2026 14.32", 0, true), learned(Kind::Tv, 12)));
+    give("taken", new(name("Air 25-12-2026 14.32", 0b11, true), learned(Kind::Air, 6)));
+    give("wait", new(name("", 0, false), learned(Kind::Tv, 12)));
     let what = Naming::Remote(Source::Learned);
-    give("", new(Screen::Typing { what, keyboard: taken.clone() }, learned(Kind::Tv, 12)));
+    let keyboard = Infrared::keyboard("").with_suggestion("TV 25-12-2026 14.32");
+    give("", new(Screen::Typing { what, keyboard }, learned(Kind::Tv, 12)));
+    let mut taken = Infrared::keyboard("TV da sala");
     taken.offer("TV da sala 2");
     give("taken", new(Screen::Typing { what, keyboard: taken }, learned(Kind::Tv, 12)));
     let writing = Screen::Writing(Write::New(Source::Learned), Line::of("TV da sala"));
@@ -286,7 +290,8 @@ fn universal(give: Give<'_>) {
     give("", tv(Screen::Tried { at: 0, number: 86, is_sending: false }));
     give("projector", library(Screen::Tried { at: 1, number: 7, is_sending: false }, "projectors.ir"));
     let source = Source::Library { at: 0, number: 86 };
-    give("library", tv(Screen::Names { source, selected: 1, taken: 0, is_ready: true }));
+    let made = Line::of("TV 25-12-2026 14.32");
+    give("library", tv(Screen::Names { source, selected: 1, made, taken: 0, is_ready: true }));
 }
 
 fn problems(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {

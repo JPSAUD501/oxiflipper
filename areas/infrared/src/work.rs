@@ -8,7 +8,7 @@ use oxiflipper_infrared::Message;
 use oxiflipper_ports::Fault;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Carrier;
-use oxiflipper_ui::{Both, Choice};
+use oxiflipper_ui::{Both, Choice, NewNames};
 
 use crate::{
     Heard,
@@ -60,8 +60,8 @@ pub enum Work {
     /// Sends each signal of a library with this name once, from this number on, and to the other one when there is one. The
     /// first one is 1.
     Try { path: Line, name: Line, number: u32, to: Option<u32>, from: Through },
-    /// Gives each remote that is saved as [`Found::Remote`].
-    Remotes,
+    /// Makes a name for a new remote, which is [`Found::Made`], and gives each one that is saved as [`Found::Remote`].
+    Names { word: Line, names: NewNames },
     /// Saves what was learned: a new remote with this name, or in the remote at this path.
     Save { to: To, learned: Learned },
     /// A new remote with the signal of a library that worked, and the others of the same device.
@@ -267,7 +267,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Look { .. }
             | Self::List { .. }
             | Self::Libraries { .. }
-            | Self::Remotes
+            | Self::Names { .. }
             | Self::Waits
             | Self::Module
             | Self::Name { .. }
@@ -285,7 +285,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Look { .. } => "infrared.look",
             Self::List { .. } => "infrared.facts",
             Self::Libraries { .. } => "infrared.libraries",
-            Self::Remotes => "infrared.remotes",
+            Self::Names { .. } => "infrared.remotes",
             Self::Waits => "infrared.waits",
             Self::Module => "infrared.module",
             Self::Name { .. } => "infrared.name",
@@ -324,6 +324,8 @@ pub enum Found {
         name: Line,
         position: u32,
     },
+    /// The name for a new remote, which no other one has.
+    Made(Line),
     /// The name of a remote that is saved, without its folder and its type.
     Remote(Line),
     /// The name that was wanted has another remote. This one is free.

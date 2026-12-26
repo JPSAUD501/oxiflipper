@@ -16,7 +16,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Touch, leap};
+use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap};
 use oxiflipper_ports::{Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_subghz::{Name, Step as CounterMoves, Strength};
@@ -61,6 +61,7 @@ use heard::{Row, Rows};
 pub use held::{Hearing, Held, Kept, Moment};
 pub use job::{Tools, work};
 use lessons::Does;
+use name::Offered;
 pub use options::{
     Chosen, CounterStep, Each, FindAbove, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats,
     TellBy, WhenFull,
@@ -625,9 +626,9 @@ impl Subghz {
                 STAY
             }
             Work::Roll(_) => self.was_rolled(failure),
-            Work::LookForNames => {
-                if self.taken().is_none() {
-                    self.set_taken(0);
+            Work::LookForNames { .. } => {
+                if self.offered().is_none() {
+                    self.set_offered(Offered::default());
                 }
                 Change::Stay.into()
             }
@@ -948,7 +949,7 @@ impl Area for Subghz {
             Screen::ChangingLists(edit) => Some(Work::ChangeLists(edit)),
             Screen::Decode { is_on: true } => Some(Work::Decode { what: self.decoded(), opens: None }),
             Screen::Folder if self.sheet.folder().is_none() => Some(Work::List { folder: self.inside.clone() }),
-            Screen::Names(_) if self.taken().is_none() => Some(Work::LookForNames),
+            Screen::Names(about) => self.look_for_names(about),
             Screen::Region | Screen::Bands if self.sheet.region().is_none() => Some(Work::ReadRegion),
             Screen::Lists | Screen::Own(_) | Screen::Frequency(_) | Screen::AllFrequencies(_)
                 if self.sheet.lists().is_none() =>
@@ -1104,8 +1105,8 @@ impl Area for Subghz {
                 Change::Moved.into()
             }
             Found::Rolled(numbers) => self.rolled(numbers),
-            Found::Taken(names) => {
-                self.set_taken(names);
+            Found::Names { made, taken } => {
+                self.set_offered(Offered { made: Text::of(made.as_str()), taken });
                 Change::Moved.into()
             }
             Found::NameTaken(name) => match &mut self.sheet {

@@ -22,7 +22,7 @@ use oxiflipper_subghz::{
     BinRaw, Cipher, Code, Extra, Key, Learning, Maker, MakerKey, Name, New, Owner, Pace, Protocol, Remote, Secret,
     Selection, Sender, Signal, Step, Strength, SubReader,
 };
-use oxiflipper_ui::Language;
+use oxiflipper_ui::NewNames;
 
 const SETTING: Setting = Setting {
     frequency: 433_420_000,
@@ -92,7 +92,7 @@ impl Room {
                 cipher: &mut NoKeys,
                 random: &self.device.random,
                 permit: matches!(asked, Work::Send(_) | Work::Repeat(_)).then_some(&Permit),
-                language: Language::English,
+                names: NewNames::START,
                 change: &|| changes.take(),
             };
             let (stop, tell) = (running.stop(), running.tell::<Found>());

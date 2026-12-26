@@ -2,10 +2,10 @@
 
 //! Does the works of the screens over the ports. It knows no driver, so it runs on a computer too.
 
-use core::{cell::Cell, cmp::Ordering, ops::ControlFlow};
+use core::{cmp::Ordering, ops::ControlFlow};
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::{Line, Text, free_name, is_same_name};
+use oxiflipper_design::{Line, Text, is_same_name};
 use oxiflipper_files::{Header, Line as Written, Part, Place, header};
 use oxiflipper_infrared::{
     Code, Edit as Change, Editor, File as Kind, Group, Index, KINDS, Message, SILENCE, Signal, SignalReader, Spot,
@@ -14,7 +14,7 @@ use oxiflipper_infrared::{
 use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Pins, Saving, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Pulse, Repeat};
 use oxiflipper_storage::{Error, File, Place as Entries, Stamp};
-use oxiflipper_ui::{Choice, Ending, card_code};
+use oxiflipper_ui::{Choice, Ending, card_code, first_free};
 
 use crate::{
     ASSETS, FOLDER, Found, HearAs, Hearing, Held, Looks, REMOTE, Reason, Trouble,
@@ -80,7 +80,10 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
     let result = match work {
         Work::Open { path } => stop.race(|| open(&mut files, path.as_str(), held, tell)).await,
         Work::Look { path, place } => stop.race(|| look(&mut files, path.as_str(), *place, held, tell)).await,
-        Work::Remotes => stop.race(|| remotes(&mut files, tell)).await,
+        Work::Names { word, names } => {
+            let made = names.name(word.as_str(), clock.date(), clock.now());
+            stop.race(|| names_for_new(&mut files, &made, tell)).await
+        }
         Work::Waits => stop.race(|| waits(&mut files, tell)).await,
         Work::Module => stop.race(|| find(pins, clock, tell)).await.map(|pin| {
             drop(pin);
@@ -1130,29 +1133,38 @@ async fn go_through(
     if is_any { Ok(()) } else { Err(Reason::Gone.into()) }
 }
 
-/// Whether nothing has this path. If something does, the free name that is most like it is told.
-async fn is_free(files: &mut Files<'_>, path: &str, tell: &Tell<'_, Found>) -> Result<bool> {
-    let is_there = async |files: &mut Files<'_>, path: &str| match files.stat(path_of(path)?).await {
+/// The name in this path, or the first one like it that no other file has.
+async fn free_like(files: &mut Files<'_>, path: &str) -> Result<Line> {
+    let is_there = async |path: &str| match files.stat(path_of(path)?).await {
         Ok(_) => Ok::<_, Failure>(true),
         Err(Error::NotFound) => Ok(false),
         Err(error) => Err(error.into()),
     };
-    if !is_there(files, path).await? {
-        return Ok(true);
+    let free = first_free(path, is_there).await?.ok_or(Reason::Taken)?;
+    Ok(Line::of(stem_of(free.as_str())))
+}
+
+/// Without its folder and its type.
+fn stem_of(path: &str) -> &str {
+    let file = path.rsplit_once('/').map_or(path, |(_, file)| file);
+    file.strip_suffix(REMOTE).unwrap_or(file)
+}
+
+/// Makes the name of a new remote a free one, and says which names are taken.
+async fn names_for_new(files: &mut Files<'_>, made: &Line, tell: &Tell<'_, Found>) -> Result<()> {
+    let wanted = Line::from_format(format_args!("{FOLDER}/{}{REMOTE}", made.as_str()));
+    tell.fact(Found::Made(free_like(files, wanted.as_str()).await?)).await;
+    remotes(files, tell).await
+}
+
+/// Whether nothing has this path. If something does, the free name that is most like it is told.
+async fn is_free(files: &mut Files<'_>, path: &str, tell: &Tell<'_, Found>) -> Result<bool> {
+    let free = free_like(files, path).await?;
+    let is_free = free.as_str() == stem_of(path);
+    if !is_free {
+        tell.fact(Found::Free(free)).await;
     }
-    let (_, file) = path.rsplit_once('/').unwrap_or_default();
-    let stem = file.strip_suffix(REMOTE).unwrap_or(file);
-    for tried in 1_u32.. {
-        // The names before this one are taken.
-        let left = Cell::new(tried);
-        let free = free_name(stem, |_| left.replace(left.get().saturating_sub(1)) > 0).ok_or(Reason::Taken)?;
-        let path = Line::from_format(format_args!("{FOLDER}/{}{REMOTE}", free.as_str()));
-        if !is_there(files, path.as_str()).await? {
-            tell.fact(Found::Free(free)).await;
-            break;
-        }
-    }
-    Ok(false)
+    Ok(is_free)
 }
 
 /// Writes all of what was learned. It is not there until it is finished. There is nothing to finish when the name is
