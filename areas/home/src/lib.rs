@@ -81,6 +81,10 @@ pub struct Home {
     selected: [usize; Tab::ALL.len()],
     /// Of the tab that is on.
     rows: Rows,
+    /// Buttons of a remote wait to be saved, as far as anyone knows.
+    has_draft: bool,
+    /// Somebody looked for them since they could have changed.
+    is_draft_known: bool,
     record: Record,
     /// What the person opened from here, until it is known whether it opened.
     led: Option<Target>,
@@ -159,6 +163,8 @@ impl Home {
             tab: Tab::Favorites,
             selected: [0; Tab::ALL.len()],
             rows: Rows::default(),
+            has_draft: false,
+            is_draft_known: false,
             record: Record::default(),
             led: None,
         }
@@ -617,6 +623,7 @@ impl Area for Home {
 
     fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, NoOptions>) -> Step {
         self.rows.read_again();
+        self.is_draft_known = false;
         if let Screen::Start(start) = &mut self.screen {
             start.looks_again();
         }
@@ -628,6 +635,7 @@ impl Area for Home {
         match &mut self.screen {
             Screen::Record { is_read, .. } => *is_read = true,
             Screen::Start(start) => start.knows_nothing(true, around),
+            _ if self.tab == Tab::Read => self.is_draft_known = true,
             _ => self.rows.is_over(Some(ProblemCode::Failed)),
         }
         Change::Moved.into()
@@ -635,6 +643,7 @@ impl Area for Home {
 
     fn work(&self) -> Option<Work> {
         match &self.screen {
+            Screen::First | Screen::Tabs if self.tab == Tab::Read => (!self.is_draft_known).then_some(Work::Draft),
             Screen::First | Screen::Tabs => {
                 self.tab.source().and_then(|source| self.rows.work(source, self.selected()))
             }
@@ -672,6 +681,11 @@ impl Area for Home {
                 }
                 Change::Moved.into()
             }
+            Told::Found(Found::Draft(has_draft)) => self.has_draft(has_draft, &|screen| around.has(screen)),
+            Told::Over(_) if *work == Work::Draft => {
+                self.is_draft_known = true;
+                Change::Stay.into()
+            }
             Told::Found(Found::Fact(fact, value)) => {
                 self.record.put(fact, value);
                 Change::Stay.into()
@@ -702,6 +716,7 @@ impl Area for Home {
     fn returned(&mut self, with: Returned<'_>, around: &mut Around<'_, '_, NoOptions>) -> Step {
         self.begin(around);
         self.rows.read_again();
+        self.is_draft_known = false;
         let target = self.led.take();
         match (with, target) {
             (Returned::NotOpened(ProblemCode::TooManyOpen), Some(target)) => self.fail(target, Why::TooMany),
