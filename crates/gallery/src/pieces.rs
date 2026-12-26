@@ -25,6 +25,7 @@ const START: Moment = Moment {
     hides_hold: false,
     too_early: [false; 6],
     armed: None,
+    motion: oxiflipper_design::Motion::Full,
 };
 /// OK is on its way to what a held one does.
 const HOLDING: Moment = Moment { ok_down_for: 300, ..START };

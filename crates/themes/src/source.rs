@@ -11,7 +11,7 @@ use std::{
 };
 
 use oxiflipper_files::parts;
-use oxiflipper_packs::{AnimationReader, Entry, Letters, Size, is_name};
+use oxiflipper_packs::{AnimationReader, Entry, Form, Letters, Size, UPRIGHT, is_name};
 
 use crate::{
     Error, Kind, letters,
@@ -218,7 +218,9 @@ impl Packing<'_> {
                 self.says(Kind::Wrong, LIST, format!("\"{name}\" cannot be the name of an animation"));
                 continue;
             }
-            self.animation(&format!("Anims/{name}"))?;
+            let folder = format!("Anims/{name}");
+            self.animation(&folder, Form::Wide)?;
+            self.animation(&format!("{folder}/{UPRIGHT}"), Form::Upright)?;
         }
         for folder in folders {
             if !names.iter().any(|name| name.split('/').next() == Some(&folder)) {
@@ -230,14 +232,14 @@ impl Packing<'_> {
     }
 
     /// The list can name one that is not there. That is for the device to say.
-    fn animation(&mut self, folder: &str) -> Result<(), Error> {
+    fn animation(&mut self, folder: &str, form: Form) -> Result<(), Error> {
         let files = self.list(folder)?.files;
         if !files.iter().any(|name| name == "meta.txt") {
             return Ok(());
         }
         let from = format!("{folder}/meta.txt");
         let meta = with_plain_lines(&self.read(&from)?);
-        let size = size(&meta);
+        let size = size(&meta, form);
         self.add(from.clone(), &from, meta);
         for Source { name, stem, is_png } in sources(&files, "bm") {
             let Some(number) = stem.strip_prefix(FRAME) else { continue };
@@ -456,8 +458,8 @@ fn names(list: &[u8]) -> BTreeSet<String> {
     names.map(|(_, name)| name.trim().replace('\\', "/")).filter(|name| name.len() <= Entry::LONGEST_NAME).collect()
 }
 
-fn size(meta: &[u8]) -> Option<Size> {
-    let mut reader = AnimationReader::new();
+fn size(meta: &[u8], form: Form) -> Option<Size> {
+    let mut reader = AnimationReader::of(form);
     let Ok(()) = parts(meta, |part| {
         // The device reads it again, and says what is wrong.
         let _ = reader.read(&part);

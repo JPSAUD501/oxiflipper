@@ -1746,6 +1746,7 @@ impl<A: App> Shell<A> {
             reads_all: is_program,
             too_early,
             armed,
+            motion: Default::default(),
             hides_hold: self
                 .tapped
                 .map(|tapped| self.now.wrapping_sub(tapped) / BLINK)

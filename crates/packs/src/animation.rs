@@ -2,7 +2,7 @@
 
 use oxiflipper_files::{Error, Fault, Field, Header, Kind, Part, Place, Value};
 
-use crate::{Size, Text};
+use crate::{Form, Size, Text};
 
 // Any version is read, because Momentum does not look at it either.
 const KINDS: &[Kind<()>] = &[Kind { name: "Flipper Animation", versions: 0..=u32::MAX, kind: () }];
@@ -72,6 +72,7 @@ pub enum Tail {
 /// A bubble that is wrong is an error and is left out, and the animation plays without it.
 #[derive(Debug)]
 pub struct AnimationReader {
+    form: Form,
     header: Header<()>,
     line: u32,
     width: Option<u8>,
@@ -158,7 +159,13 @@ impl Default for AnimationReader {
 
 impl AnimationReader {
     pub const fn new() -> Self {
+        Self::of(Form::Wide)
+    }
+
+    /// For one with pictures of this form.
+    pub const fn of(form: Form) -> Self {
         Self {
+            form,
             header: Header::new(KINDS),
             line: 1,
             width: None,
@@ -193,8 +200,8 @@ impl AnimationReader {
         // The keys of a bubble are others.
         let Some(Field { key, value }) = part.field else { return Ok(()) };
         match key {
-            "Width" => self.width = Some(one_to(value, 128)?),
-            "Height" => self.height = Some(one_to(value, 64)?),
+            "Width" => self.width = Some(one_to(value, self.form.most().0)?),
+            "Height" => self.height = Some(one_to(value, self.form.most().1)?),
             "Passive frames" => self.passive = Some(value.numbers().one()?),
             "Active frames" => self.active = Some(value.numbers().one()?),
             "Frames order" => self.read_order(value, part.is_first)?,
@@ -256,7 +263,7 @@ impl AnimationReader {
             _ => {}
         }
         Ok(Animation {
-            size: Size::new(width.into(), height.into()).map_err(|_| error(Fault::OutOfRange))?,
+            size: Size::of(self.form, width.into(), height.into()).map_err(|_| error(Fault::OutOfRange))?,
             passive,
             active,
             order: self.order,

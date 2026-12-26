@@ -79,6 +79,14 @@ impl Area {
     }
 }
 
+/// How much a person wants to see move.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Motion {
+    #[default]
+    Full,
+    Less,
+}
+
 /// The time, as a picture needs it. All in milliseconds.
 #[derive(Clone, Copy, Default)]
 pub struct Moment {
@@ -100,6 +108,7 @@ pub struct Moment {
     pub too_early: [bool; 6],
     /// The key that is down for what is done as it comes up.
     pub armed: Option<Key>,
+    pub motion: Motion,
 }
 
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.

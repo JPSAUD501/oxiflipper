@@ -7,7 +7,7 @@ use std::convert::Infallible;
 
 use oxiflipper_area_look::{Found, Why};
 use oxiflipper_files::{Error, Fault, Part, parts};
-use oxiflipper_packs::{Animation, AnimationReader, Font, ManifestReader, Size};
+use oxiflipper_packs::{Animation, AnimationReader, Font, Form, ManifestReader, Size, UPRIGHT};
 
 use crate::Packed;
 
@@ -43,7 +43,7 @@ fn missing(packed: &Packed, path: &str, why: Why) -> String {
              put it there"
         ),
         (_, "meta.txt") if has(format!("{folder}/")) => {
-            "it is missing. An animation is a folder of Anims itself, and no folder deeper than that is looked at"
+            "it is missing. An animation is a folder of Anims itself, and the only one looked at in there is upright"
                 .into()
         }
         (_, "meta.txt") => "it is missing. It says how the animation plays".into(),
@@ -100,7 +100,8 @@ fn text(path: &str, bytes: &[u8]) -> String {
         each(&mut |part| reader.read(part).map(|_| ()));
         reader.finish()
     } else {
-        let mut reader = AnimationReader::new();
+        let is_upright = path.rsplit('/').nth(1) == Some(UPRIGHT);
+        let mut reader = AnimationReader::of(if is_upright { Form::Upright } else { Form::Wide });
         each(&mut |part| reader.read(part));
         reader.unfinished().or(reader.finish().err())
     };

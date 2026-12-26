@@ -2,6 +2,16 @@
 
 use crate::Flaw;
 
+/// How one holds the display for a picture that fills it. It is as wide when it lies as it is tall when it stands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Form {
+    /// Up to 128 by 64. All that comes from Momentum has this one.
+    #[default]
+    Wide,
+    /// Up to 64 by 128.
+    Upright,
+}
+
 /// How many dots a picture has. It is never empty, and never larger than the display.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Size {
@@ -67,6 +77,16 @@ enum State {
 const LITERAL_BITS: u8 = 1 + 8;
 const COPY_BITS: u8 = 1 + 8 + 4;
 
+impl Form {
+    /// The most dots that a picture has, across and down.
+    pub const fn most(self) -> (u8, u8) {
+        match self {
+            Self::Wide => (128, 64),
+            Self::Upright => (64, 128),
+        }
+    }
+}
+
 impl Size {
     /// What a picture of the whole display takes.
     pub const MOST_BYTES: usize = 128 * 64 / 8;
@@ -75,10 +95,15 @@ impl Size {
     pub const OF_ICON: usize = 8;
 
     pub fn new(width: u32, height: u32) -> Result<Self, Flaw> {
+        Self::of(Form::Wide, width, height)
+    }
+
+    pub fn of(form: Form, width: u32, height: u32) -> Result<Self, Flaw> {
+        let (widest, tallest) = form.most();
         match (width, height) {
             (0, _) | (_, 0) => Err(Flaw::Empty),
-            (1..=128, 1..=64) => Ok(Self { width: width as u8, height: height as u8 }),
-            _ => Err(Flaw::TooLarge),
+            _ if width > widest.into() || height > tallest.into() => Err(Flaw::TooLarge),
+            _ => Ok(Self { width: width as u8, height: height as u8 }),
         }
     }
 

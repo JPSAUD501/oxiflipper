@@ -13,11 +13,13 @@ mod props;
 mod sheet;
 mod stories;
 mod theme;
+mod upright;
 
 use std::{fs, io, path::Path};
 
 const THEME: &str = "themes/Oxi";
 const PARTS: &str = "crates/animations/src/ours/parts.rs";
+const UPRIGHT_PARTS: &str = "crates/animations/src/ours/upright/parts.rs";
 
 fn main() -> io::Result<()> {
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -26,11 +28,19 @@ fn main() -> io::Result<()> {
     match words[..] {
         [] => {
             fs::write(root.join(PARTS), parts::code())?;
-            theme::save(&stories::all(), &root.join(THEME))
+            fs::write(root.join(UPRIGHT_PARTS), upright::parts::code())?;
+            theme::save(&stories::all(), &root.join(THEME))?;
+            upright::save(&upright::all(), &root.join(THEME))
         }
         ["sheets", folder] => {
             fs::create_dir_all(folder)?;
-            stories::all().iter().try_for_each(|animation| sheet::save(animation, Path::new(folder)))
+            let folder = Path::new(folder);
+            for animation in stories::all() {
+                sheet::save(&folder.join(format!("{}.png", animation.name)), &animation.passive, &animation.active)?;
+            }
+            upright::all().iter().try_for_each(|film| {
+                sheet::save(&folder.join(format!("{}.upright.png", film.name)), &film.passive, &film.active)
+            })
         }
         _ => Err(io::Error::other("cargo dolphin [sheets FOLDER]")),
     }

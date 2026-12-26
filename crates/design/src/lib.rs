@@ -34,7 +34,7 @@ mod value;
 mod view;
 
 pub use action::{Action, Meaning, Needs, ROW, Takes};
-pub use canvas::{Area, Canvas, Moment};
+pub use canvas::{Area, Canvas, Moment, Motion};
 pub use drawing::Drawing;
 #[doc(hidden)]
 pub use drawing::pack;

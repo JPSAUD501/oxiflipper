@@ -14,11 +14,12 @@
 #![forbid(unsafe_code)]
 
 mod act;
+mod camera;
 mod ours;
 mod play;
 
 use oxiflipper_design::Text;
-use oxiflipper_packs::{Bubble, Conditions, Entry, LONGEST_PACK_NAME, Pace, Size, Stood};
+use oxiflipper_packs::{Bubble, Conditions, Entry, Form, LONGEST_PACK_NAME, Pace, Size, Stood};
 
 pub use act::{Act, balloon, balloon_size};
 pub use ours::Ours;
@@ -32,6 +33,8 @@ pub type Name = Text<{ Entry::LONGEST_NAME }>;
 pub struct Play {
     /// The folder of the theme, and empty for the original.
     pub theme: Text<{ LONGEST_PACK_NAME }>,
+    /// How the display is held. An animation without pictures for that plays with those that it has.
+    pub form: Form,
     pub pace: Pace,
     pub conditions: Conditions,
     /// It goes up with each key, because each one plays the active part.
@@ -44,9 +47,9 @@ pub struct Play {
 
 impl PartialEq for Play {
     fn eq(&self, other: &Self) -> bool {
-        let Self { theme, pace, conditions, pressed, others, goes_on: _ } = self;
+        let Self { theme, form, pace, conditions, pressed, others, goes_on: _ } = self;
         let numbers = (*pressed, *others) == (other.pressed, other.others);
-        (theme, pace, conditions) == (&other.theme, &other.pace, &other.conditions) && numbers
+        (theme, form, pace, conditions) == (&other.theme, &other.form, &other.pace, &other.conditions) && numbers
     }
 }
 
@@ -69,8 +72,8 @@ pub enum Piece {
         /// The card has a list of animations. Without one, the files of the firmware are not on it.
         has_list: bool,
     },
-    /// How large the next picture is. Its dots come after this.
-    Size(Size),
+    /// How large the next picture is, and how one holds the display for it. Its dots come after this.
+    Size(Size, Form),
     /// A part of the next picture, as a [`Drawing`](oxiflipper_design::Drawing) has it. `at` is counted in parts.
     Dots { at: u8, dots: [u8; Self::DOTS] },
     /// What the dolphin says next.

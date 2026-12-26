@@ -72,8 +72,8 @@ impl Room {
     }
 
     /// What the person sees, with this theme in use and the dolphin first.
-    pub fn shell(&self) -> Shell<System> {
-        let mut settings = Settings::new(Language::English, Turn::Landscape);
+    pub fn shell(&self, turn: Turn) -> Shell<System> {
+        let mut settings = Settings::new(Language::English, turn);
         settings.look.theme = self.theme.clone();
         settings.home.opens_on = OpensOn::Dolphin;
         settings.home.knows_arrows = true;
@@ -113,7 +113,7 @@ impl Room {
     /// The letters and the icons as the device has them once the person chose this theme.
     pub fn worn(&self) -> Worn<WORN> {
         // A program asks for it, as over the cable, so the shell gives what lets it be written.
-        let asked = self.shell().ask(1, &Request::LookUse(LookUse { name: self.theme.as_str() }), None);
+        let asked = self.shell(Turn::Landscape).ask(1, &Request::LookUse(LookUse { name: self.theme.as_str() }), None);
         if let Ok(Order { work: AnyWork::Look(work), permit, .. }) = asked {
             self.work(work, permit.as_ref(), |_| {});
         }

@@ -4,6 +4,7 @@
 //! rests between them, because each new picture costs battery. The theme of ours has the same body: see `tools/dolphin`.
 
 mod parts;
+mod upright;
 
 use oxiflipper_design::{Area, Canvas, Drawing, Ink, LINE, drawing};
 use oxiflipper_packs::Tail;
@@ -70,27 +71,21 @@ const STILL: Pose = Pose { tail: 1, fin: 0, eye: &OPEN, up: 0 };
 
 /// The surface is this far under the middle of its body.
 const FLOATS: i32 = 9;
-/// From the middle to its tail, to its beak and to the top of its fin.
+/// From the middle to its tail and to its beak.
 const BEHIND: i32 = 38;
 const AHEAD: i32 = 20;
-const OVER: i32 = 15;
 
 impl Ours {
-    /// `time` is in milliseconds, and goes on for as long as it does this. What it says goes beside it, or over it when the
-    /// display is upright.
+    /// `time` is in milliseconds, and goes on for as long as it does this. What it says goes beside it. On the display held
+    /// upright it has other pictures.
     pub fn draw(self, canvas: &mut Canvas<'_>, time: u32, words: Option<&str>) {
+        if canvas.is_portrait() {
+            return upright::draw(self, canvas, time, words);
+        }
         let (width, height) = (canvas.width(), canvas.height());
-        let said = words.map(|words| (words, balloon_size(words)));
-        let has_thing = self.thing(0).is_some();
-        let (x, surface) = match (canvas.is_portrait(), said) {
-            (false, None) => ((width - AHEAD + BEHIND) / 2, height - 14),
-            (false, Some(_)) => (BEHIND + 1, height - 12),
-            // What it says, the dolphin, and what is under water.
-            (true, said) => {
-                let over = OVER + FLOATS + said.map_or(0, |(_, (_, tall))| tall + 8);
-                let under = if has_thing { 34 } else { 12 };
-                ((width - AHEAD + BEHIND) / 2, LINE + (height - LINE - over - under) / 2 + over)
-            }
+        let (x, surface) = match words {
+            None => ((width - AHEAD + BEHIND) / 2, height - 14),
+            Some(_) => (BEHIND + 1, height - 12),
         };
         let step = (time / STEP) as i32;
         if self == Self::Leaps {
@@ -103,22 +98,15 @@ impl Ours {
                 blow(canvas, (x + 4, surface - FLOATS - 13), step % REST - BLOWS);
             }
         }
-        if let (false, Some(thing)) = (canvas.is_portrait(), self.thing(step)) {
+        if let Some(thing) = self.thing(step) {
             let place = x + AHEAD + (width - x - AHEAD - thing.width()) / 2;
             put(canvas, thing, place, surface - thing.height() + 3 - step / 4 % 2);
         }
         water(canvas, surface, self.waves(step, time));
-        if let (true, Some(thing)) = (canvas.is_portrait(), self.thing(step)) {
-            put(canvas, thing, (width - thing.width()) / 2, surface + 12 - step / 4 % 2);
-        }
-        let Some((words, (wide, tall))) = said else { return };
-        if canvas.is_portrait() {
-            let top = surface - FLOATS - OVER - 8 - tall;
-            balloon(canvas, (width - wide) / 2, top, words, Some(Tail::CenterBottom));
-        } else {
-            let room = Area::new(x + AHEAD + 4, LINE + 2, width - x - AHEAD - 4, 0);
-            balloon(canvas, room.x + (room.width - wide).max(0) / 2, room.y, words, Some(Tail::LeftBottom));
-        }
+        let Some(words) = words else { return };
+        let room = Area::new(x + AHEAD + 4, LINE + 2, width - x - AHEAD - 4, 0);
+        let aside = (room.width - balloon_size(words).0).max(0) / 2;
+        balloon(canvas, room.x + aside, room.y, words, Some(Tail::LeftBottom));
     }
 
     fn pose(self, step: i32) -> Pose {
