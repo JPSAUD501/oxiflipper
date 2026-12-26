@@ -98,7 +98,7 @@ impl Clock {
 
 /// When the line last rose, in beats of the core.
 static ROSE: AtomicU32 = AtomicU32::new(0);
-static RISEN: AtomicWaker = AtomicWaker::new();
+pub(super) static RISEN: AtomicWaker = AtomicWaker::new();
 
 /// Runs in the interrupt.
 fn note() {

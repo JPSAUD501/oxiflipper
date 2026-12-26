@@ -2,7 +2,8 @@
 
 //! Takes the ST25R3916 through all that a job can do with it: it is a reader, it looks for the field of another one, and it
 //! is a card. scripts/radios-test/nfc.py runs it in the emulator, is the cards and the readers around it, and breaks the
-//! chip. It is on the wires of the firmware. More cards, whole ones, are in nfc_test.rs.
+//! chip. It is on the wires of the firmware. While it is a card, the display is drawn, a serial port talks and the clock of
+//! the tasks rings all the time. More cards, whole ones, are in nfc_test.rs.
 //!
 //! Its field comes on when OK is pressed, and never by itself.
 
@@ -17,14 +18,15 @@ use core::{
 
 use cortex_m::{asm, peripheral::DWT};
 use defmt_rtt as _;
-use embassy_executor::InterruptExecutor;
+use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::Timer;
-use oxiflipper_design::Key;
+use oxiflipper_design::{Frame as Picture, Key};
+use oxiflipper_header::{Line, Parts};
 use oxiflipper_nfc::{Card, Checksum, Cycles, Frame, Heard, Listen, Reader, Receive, Reply, Send, Step, Technology, a};
-use oxiflipper_parts::keys::Contacts;
+use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_st25r3916::{Fault, Guise};
 use panic_probe as _;
 
@@ -99,6 +101,10 @@ mod watch;
 
 use bench::Bench;
 use board::Board;
+use header::{
+    owner::Ask,
+    serial::{Port, Which},
+};
 use keys::Keys;
 use radios::{
     nfc::{self, Clock, Nfc, nfc},
@@ -106,7 +112,7 @@ use radios::{
     spi::Wires,
 };
 use report::Findings;
-use shared::Shared;
+use shared::{DisplayAndCard, Shared};
 use signals::{Dma, Rings};
 use turns::Turns;
 use urgent::Urgent;
@@ -155,7 +161,8 @@ fn main() -> ! {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
-    tasks.spawn(defmt::unwrap!(walk(&shared.bench, board.keys)));
+    let screen = (board.display, board.identity.panel, &shared.display_and_card);
+    tasks.spawn(defmt::unwrap!(walk(&shared.bench, board.keys, screen)));
     loop {
         asm::wfi();
     }
@@ -301,8 +308,43 @@ fn checked(bytes: &[u8], checksum: Checksum) -> Frame {
     frame
 }
 
+/// A picture every 10 ms, and with each as long without a turn for any task as the display takes on the chip for one, and
+/// 1 ms to draw it. Its bus takes no time in the emulator.
 #[embassy_executor::task]
-async fn walk(bench: &'static Turns<Bench>, wires: keys::Wires) {
+async fn draw(screen: Screen) {
+    const A_PICTURE: u32 = 64 * 3000;
+    let (wires, panel, bus) = screen;
+    let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
+    loop {
+        defmt::unwrap!(display.show(bus.take().await, &Picture::new()));
+        asm::delay(A_PICTURE);
+        Timer::after_millis(10).await;
+    }
+}
+
+type Screen = (display::Wires, Panel, &'static Turns<DisplayAndCard>);
+
+/// It says one line after the other.
+#[embassy_executor::task]
+async fn talk() {
+    let ask = Ask::new("console", Parts::SERIAL).taking_over(true);
+    let header = defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok());
+    let mut port = defmt::unwrap!(Port::new(&header, Which::Usart, Line::at(921_600)).ok());
+    loop {
+        port.speaks.say(b"a line that nobody reads\n").await;
+    }
+}
+
+/// The clock of the tasks rings for it as often as it can.
+#[embassy_executor::task]
+async fn count() {
+    loop {
+        Timer::after_ticks(1).await;
+    }
+}
+
+#[embassy_executor::task]
+async fn walk(bench: &'static Turns<Bench>, wires: keys::Wires, screen: Screen) {
     let mut findings = Findings;
     let mut keys = Keys::new(wires);
     let memory: Option<&'static mut _> = cortex_m::singleton!(
@@ -312,6 +354,11 @@ async fn walk(bench: &'static Turns<Bench>, wires: keys::Wires) {
     let bench = &mut *bench.take().await;
     let read = reads(bench, &mut findings, &mut keys).await;
     findings.check("the trouble of the chip as a reader", read.map_or_else(digit, |()| 0), 0);
+    // SAFETY: this is a task of the executor, which never goes.
+    let tasks = unsafe { Spawner::for_current_executor() }.await;
+    tasks.spawn(defmt::unwrap!(draw(screen)));
+    tasks.spawn(defmt::unwrap!(talk()));
+    tasks.spawn(defmt::unwrap!(count()));
     let answered = answers(bench, rings, &mut findings, &mut keys).await;
     findings.check("the trouble of the chip as a card", answered.map_or_else(digit, |()| 0), 0);
     // The bus takes no time in the emulator, and on the chip half a millisecond when its memory is full.
@@ -401,7 +448,6 @@ async fn answers(
         wires: nfc_card::Wires::new(
             nfc_card::Parts {
                 timer: bench.timer_2.reborrow(),
-                timer_interrupt: &mut bench.timer_2_interrupt,
                 dma: Dma {
                     first: bench.dma2_channel_1.reborrow(),
                     second: bench.dma2_channel_2.reborrow(),

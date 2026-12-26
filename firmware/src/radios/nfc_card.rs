@@ -3,9 +3,10 @@
 //! The two lines of the NFC chip as plain wires, for what it has no words for: a card of ISO15693, or one of type A with a
 //! parity of its own.
 //!
-//! TIM2 does both sides, one at a time. It takes down when the interrupt line rises, and it makes the edges of an answer:
-//! each time it goes around, one channel of DMA gives it the time to the next edge, and another one changes the data line,
-//! which no timer reaches. So no edge waits for the core. TIM1, TIM16 and TIM17 are left alone, and the speaker with them.
+//! TIM2 does both sides, one at a time. It takes the time at which the interrupt line rises, and DMA puts it in a ring. Then
+//! it makes the edges of an answer: each time it goes around, one channel of DMA gives it the time to the next edge, and
+//! another one changes the data line, which no timer reaches. So no edge waits for the core, and a pause of a reader is
+//! neither late nor lost while the core is busy. TIM1, TIM16 and TIM17 are left alone, and the speaker with them.
 
 use core::{
     future::{Future, poll_fn},
@@ -22,8 +23,7 @@ use cortex_m::{interrupt, peripheral::DWT};
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{
     Peri,
-    dma::{Channel as Dma, Transfer, TransferOptions},
-    interrupt::typelevel as vector,
+    dma::{Channel as Dma, Priority, Transfer, TransferOptions},
     pac::{
         GPIOA, GPIOB, TIM2 as TIMER,
         gpio::{regs::Bsrr, vals::Moder},
@@ -31,19 +31,14 @@ use embassy_stm32::{
     },
     peripherals::TIM2,
     rcc,
-    timer::UpDma,
+    timer::{Ch3, Dma as CaptureDma, UpDma},
 };
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use embassy_time::{Duration, Timer, with_timeout};
 use oxiflipper_nfc::Cycles;
 use oxiflipper_st25r3916::{Load, Moment};
 
-use super::nfc::{BEATS, CYCLES, Clock, sleep};
-use crate::{
-    interrupts::{Direct, Interrupts, Running},
-    signals,
-    turns::reset,
-};
+use super::nfc::{BEATS, CYCLES, Clock, RISEN, sleep};
+use crate::{interrupts::Interrupts, signals, turns::reset};
 
 /// Pin 5 of port B, the data line to the chip.
 const OUT: usize = 5;
@@ -55,18 +50,27 @@ const TIMER_2: u8 = 1;
 /// What the wires take of the bench.
 pub struct Parts<'b> {
     pub timer: Peri<'b, TIM2>,
-    pub timer_interrupt: &'b mut Direct<vector::TIM2>,
     pub dma: signals::Dma<'b>,
 }
 
-/// When the line rose, in counts of the timer. Two pauses are 19 microseconds apart, so there is time for 300.
-static PAUSES: Channel<CriticalSectionRawMutex, u32, 16> = Channel::new();
+/// When the line rose, in counts of the timer. DMA puts them in the ring. Two are 19 microseconds apart or more, so one of
+/// 512 places is not full for 10 milliseconds.
+struct Pauses<'b> {
+    ring: &'b [AtomicU32],
+    catching: Transfer<'b>,
+    /// The next one to be told.
+    at: usize,
+}
 
-/// Runs in the interrupt.
-fn catch() {
-    if TIMER.sr().read().ccif(THIRD) {
-        // Reading it clears the flag. A pause without a place is one that is missing in the question, which is none then.
-        let _ = PAUSES.try_send(TIMER.ccr(THIRD).read());
+impl Pauses<'_> {
+    fn next(&mut self) -> Option<u32> {
+        let written = (self.ring.len() - self.catching.get_remaining_transfers() as usize) % self.ring.len();
+        if self.at == written {
+            return None;
+        }
+        let count = self.ring.get(self.at)?.load(Relaxed);
+        self.at = (self.at + 1) % self.ring.len();
+        Some(count)
     }
 }
 
@@ -81,17 +85,34 @@ pub struct Wires<'b> {
     clock: Clock,
     /// The beat of the core at which the timer began.
     zero: u32,
-    // Before the timer, which it looks at.
-    _running: Running<'b, vector::TIM2>,
+    /// While they are open and nothing is played.
+    pauses: Option<Pauses<'b>>,
     timer: Peri<'b, TIM2>,
     dma: signals::Dma<'b>,
 }
 
 impl<'b> Wires<'b> {
     pub fn new(parts: Parts<'b>, clock: Clock) -> Self {
-        let Parts { mut timer, timer_interrupt, dma } = parts;
+        let Parts { mut timer, dma } = parts;
         reset(&mut timer);
-        Self { clock, zero: 0, _running: timer_interrupt.run(catch), timer, dma }
+        Self { clock, zero: 0, pauses: None, timer, dma }
+    }
+
+    fn catch(&mut self) -> Pauses<'b> {
+        let mut options = TransferOptions::default();
+        options.circular = true;
+        options.priority = Priority::VeryHigh;
+        // Who waits is woken by the line itself.
+        options.complete_transfer_ir = false;
+        let ring = self.dma.rings.first();
+        let request = CaptureDma::<TIM2, Ch3>::request(&*self.dma.first);
+        // SAFETY: only one of the two is used at a time, because whoever plays lets go of this one first. The memory is there
+        // for ever, and nobody else writes to it while this has the channel.
+        let catching = unsafe {
+            let channel = Dma::new(self.dma.first.clone_unchecked(), Interrupts);
+            signals::read(channel, request, TIMER.ccr(THIRD), ring, options)
+        };
+        Pauses { ring, catching, at: 0 }
     }
 }
 
@@ -102,13 +123,15 @@ impl oxiflipper_st25r3916::Wires for Wires<'_> {
 
     fn open(&mut self) {
         start_again(&mut self.timer);
-        PAUSES.clear();
+        // The one before has to let go of the channel first.
+        self.pauses = None;
+        self.pauses = Some(self.catch());
         TIMER.arr().write_value(u32::MAX);
         TIMER.egr().write(|w| w.set_ug(true));
         // The name is of the last input. For the third one it is its own too.
         TIMER.ccmr_input(THIRD / 2).write(|w| w.set_ccs(THIRD % 2, CcmrInputCcs::Ti4));
         TIMER.ccer().write(|w| w.set_cce(THIRD, true));
-        TIMER.dier().write(|w| w.set_ccie(THIRD, true));
+        TIMER.dier().write(|w| w.set_ccde(THIRD, true));
         GPIOB.bsrr().write_value(LOW);
         self.zero = interrupt::free(|_| {
             // Who has the SPI and the line cannot use them now, and other pins are in the same registers.
@@ -126,17 +149,27 @@ impl oxiflipper_st25r3916::Wires for Wires<'_> {
             GPIOA.moder().modify(|w| w.set_moder(IN, Moder::Input));
         });
         reset(&mut self.timer);
+        self.pauses = None;
     }
 
     async fn pause(&mut self, until: Moment) -> Option<Moment> {
-        match select(PAUSES.receive(), sleep(self.clock.now(), until)).await {
-            Either::First(count) => Some(self.clock.moment(self.zero.wrapping_add(count))),
-            Either::Second(()) => None,
-        }
+        let pauses = self.pauses.as_mut()?;
+        // The interrupt of the line wakes this. By the time that it is polled the ring has the pause, which takes a few
+        // beats to get there.
+        let next = poll_fn(|context| {
+            RISEN.register(context.waker());
+            pauses.next().map_or(Poll::Pending, Poll::Ready)
+        });
+        let count = match select(next, sleep(self.clock.now(), until)).await {
+            Either::First(count) => count,
+            Either::Second(()) => pauses.next()?,
+        };
+        Some(self.clock.moment(self.zero.wrapping_add(count)))
     }
 
     async fn play(&mut self, at: Moment, load: Load<'_>) {
         let start = self.clock.beats(at);
+        self.pauses = None;
         let requests = (UpDma::<TIM2>::request(&*self.dma.first), UpDma::<TIM2>::request(&*self.dma.second));
         let mut channels =
             (Dma::new(self.dma.first.reborrow(), Interrupts), Dma::new(self.dma.second.reborrow(), Interrupts));

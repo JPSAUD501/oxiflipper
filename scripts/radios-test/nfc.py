@@ -65,13 +65,11 @@ SAID_A = [
     f"a 7 52 > {bits(bytes([0x04, 0x00]))} @1172 itself",
 ]
 READER_F = ["field on", "wait 6000", f"f {frame('f', WHO_F)}", f"f {frame('f', LETTER)}", "field off"]
-READER_V = ["field on", "wait 6000", *[f"v {frame('v', WHO_V)}"] * 3, *[f"v256 {frame('v', WHO_V)}"] * 3, "field off"]
-"""It asks more than once. The example hears of each pause in an interrupt, and while the clock of the tasks is being set
-that one waits for up to 5 microseconds: then an answer is late, or a question is lost. The wires of the firmware capture
-the pauses instead, and are not here."""
+READER_V = ["field on", "wait 6000", f"v {frame('v', WHO_V)}", f"v256 {frame('v', WHO_V)}", "field off"]
+"""It asks once in each of the two ways."""
 READERS = {"a": ("type A", READER_A), "f": ("FeliCa", READER_F), "v": ("ISO15693", READER_V)}
-LATE = 32 + 68
-"""In cycles, what a reader of ISO15693 takes, and those 5 microseconds."""
+LATE = 32
+"""In cycles, what a reader of ISO15693 takes."""
 DROPS = 60
 """How many cards the example drops, each a little later than the one before."""
 
@@ -153,13 +151,9 @@ def others(trial: Trial) -> Known:
             yield "in which slot", chosen.split(" @")[1], "32768 itself"
             yield "and then", answered.split(" @")[0], f"f {frame('f', LETTER)} > {frame('f', REPLY)}"
         else:
-            answers = [line.split(" @") for line in lines if not line.endswith("> -")]
-            yield "ISO15693's reader heard an answer to each kind of question", all(
-                any(not line.endswith("> -") for line in kind) for kind in (lines[:3], lines[3:])
-            ), True
-            yield "and nothing else", {line for line, _ in answers}, {CARDS[-1]}
-            late = [int(moment) - 4352 for _, moment in answers]
-            yield "how many cycles late, when it is too many", [cycles for cycles in late if abs(cycles) > LATE], []
+            for line, _, moment in (line.partition(" @") for line in lines):
+                yield "what ISO15693's reader heard", line, CARDS[-1]
+                yield f"after {moment} cycles, which is in time", abs(int(moment or 0) - 4352) <= LATE, True
 
     while not is_now(trial, "waits"):
         yield

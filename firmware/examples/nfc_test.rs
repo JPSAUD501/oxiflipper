@@ -291,7 +291,6 @@ async fn answer(shared: &'static Shared) {
             },
             wires: nfc_card::Parts {
                 timer: bench.timer_2.reborrow(),
-                timer_interrupt: &mut bench.timer_2_interrupt,
                 dma: signals::Dma {
                     first: bench.dma2_channel_1.reborrow(),
                     second: bench.dma2_channel_2.reborrow(),

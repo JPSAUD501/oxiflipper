@@ -66,7 +66,7 @@ impl Rings<'static> {
     }
 }
 
-impl Rings<'_> {
+impl<'b> Rings<'b> {
     pub fn reborrow(&mut self) -> Rings<'_> {
         Rings { first: self.first, second: self.second }
     }
@@ -76,7 +76,7 @@ impl Rings<'_> {
     }
 
     /// The one of the first channel.
-    pub(crate) const fn first(&self) -> &[AtomicU32] {
+    pub(crate) const fn first(&self) -> &'b [AtomicU32] {
         self.first
     }
 }
@@ -171,7 +171,7 @@ unsafe fn write<'b, A, W: Word>(
 /// # Safety
 ///
 /// As with [`write`], for a register that loses nothing when it is read.
-unsafe fn read<'b>(
+pub(crate) unsafe fn read<'b>(
     mut channel: Channel<'b>,
     request: Request,
     from: Reg<u32, RW>,
