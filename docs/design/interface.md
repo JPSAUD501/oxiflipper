@@ -319,11 +319,14 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 A mod can draw a picture of anything, so what protects the person is not how a screen looks. It is what a mod cannot get:
 
 - **Back always ends what is sent, and held it always opens the quick panel.** Neither reaches a mod. A short Back goes to it only while nothing is sent, and then it goes one step back in the mod, or closes it when there is none.
-- **The passcode is only asked after Back.** The real lock takes no other key, and asks for it with the display of the firmware. A mod can draw a false lock and hear a short Back on it, so whoever is not sure holds Back: over a mod that is the quick panel, and never a lock. After three wrong ones in a row, none is taken for 30 seconds, and for twice as long each time after that, up to four minutes. One that was begun and left for 10 seconds has to begin again.
+- **The passcode is only asked after Back.** The real lock takes no other key, and asks for it with the display of the firmware. A mod can draw a false lock and hear a short Back on it, so whoever is not sure holds Back: over a mod that is the quick panel, and never a lock. One that was begun and left for 10 seconds has to begin again.
+- **A wrong passcode costs a try, whatever is done to the device.** After three in a row none is taken for 30 seconds, and after each three more for twice as long, up to four minutes. There is one count, for the lock and for the settings, which ask for the passcode before it is changed. [The shell](shell.md#behind-the-panel-and-the-lock) says how it outlives a battery that is pulled out.
 - **A permission is given by the firmware,** on a screen of its own, with the mod stopped. It takes a held key pressed after the question came up, or a press for what is asked again each time, such as a login. Back is always no. The firmware writes the sentence, which says "always" when it is for good, and says who asks, with a picture of its own for each: the name of the mod, or the address of the site. So a mod called "github.com" still looks like a mod. While either cannot be read whole, or has letters or spaces that could be taken for others, there is no way to say yes. So a mod has a name of at most 30 letters, and such a sentence is at most 40.
 - **A mod asks for a signal to be sent, and the person sends it,** with OK on the firmware's screen.
 
 The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was. While the passcode is typed, Back takes one step of it away, and leaves when none is left. With a passcode, Back held on the lock opens a small panel, for turning the device off and for silence.
+
+If the person chose it, ten wrong passcodes in a row delete everything. The lock says so before the tenth, shows how far it is, and says at the end what is gone, until somebody reads it.
 
 ## The dolphin
 
