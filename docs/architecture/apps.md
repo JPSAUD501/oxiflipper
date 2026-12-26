@@ -103,7 +103,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** In a package every use is refused as not possible, until the [sandbox](sandbox.md#what-an-app-may-do) carries the calls and the drivers answer them. `stage` has a pretend one of each.
+**None of it works on a device yet.** In a package a use is refused as not possible until the [sandbox](sandbox.md#what-an-app-may-do) carries its calls and a driver answers them. The calls of NFC are carried, and no driver answers them yet. `stage` has a pretend one of each part.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -161,6 +161,12 @@ hardware.nfc().talk(Technology::A)?; // then, for each News::Card:
 let count = hardware.nfc().exchange(Layer::Command, &SELECT, &mut answer)?;
 hardware.nfc().be(Role::File("/ext/nfc/Badge.nfc"))?;
 hardware.nfc().be(Role::Ntag { id, memory: &message })?;
+// NFC, frame by frame. A reader of ours or of the app: News::Ended when Back ends it
+hardware.nfc().be_reader()?; // and from then on, without a key:
+while !hardware.nfc().run(&mut reader)? {}
+// A card of its own: News::Chosen, News::Frame, News::Field
+hardware.nfc().be(Role::Frames(Front::A(identity)))?;
+hardware.nfc().prepare(&[0x30, 4], Some(&page))?;
 // 125 kHz: News::Tag. Contact keys: News::ContactKey
 hardware.rfid().write(&card)?;
 hardware.contact_keys().be(KeyRole::Key(ContactKey::Cyfral(0x1234)))?;
@@ -197,7 +203,13 @@ hardware.terminal().open("sensor")?;
 
 To hold the charge back is `Glow::holding_charge`, with the light.
 
-**A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, says what a chip or a card answers, and changes the frequencies that the person can choose. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
+**An app that is a reader brings a program, and not calls for each step.** Momentum's apps ask its library to choose a card, to wake it, to send some bits, and to wait in between. Here all of that is a [`Reader`](../../protocols/nfc/src/radio.rs): it says what to send, when, and until when to listen, and is told what came. `Nfc::run` lets one talk. The readers of the firmware are in `kit` too, so an app reads an ST25TB, or a FeliCa Lite and a SLIX with the key that the person typed, without a line about frames. The driver keeps the gap that a reader asks for as the least, and a card minds no more than that.
+
+**A card that an app makes up has its answers ready before it is asked.** A reader waits for less than a tenth of a millisecond in type A. That is over before an app hears of the question, also one that is built in. So `Nfc::prepare` says what the answer is to all that starts with some bytes, and an app that hears `News::Frame` gets ready for the next time. What needs the question to work out the answer, such as a login, is only for `Role::Program`, whose card can ask the reader to wait. A card of type B cannot be made at all, because the chip does not hear its readers.
+
+**An app explains a card without being open.** It names the families in `App::EXPLAINS`, which are in its package too. When one of them was read, the device gives `App::explain` the file and shows the facts that it says with the card. An app that does not know the card says nothing. This is what the parsers of Momentum are on its SD card. The difference is that it is an app as all others: the person allowed it, it runs in the sandbox, and it has nothing of the hardware meanwhile. One that has to ask the card for more does that open, as a reader.
+
+**A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, says what a chip or a card answers, and changes the frequencies that the person can choose. Cards of ours in `Bench::near` answer a reader of the app, and `Stage::reader_says` asks the card that it is. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
 
 **Nothing of this is in the firmware yet.** `stage` holds the rules, and whoever joins the drivers to it gives them the same ones.
 

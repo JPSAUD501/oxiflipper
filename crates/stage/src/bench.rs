@@ -352,7 +352,9 @@ impl Bench {
             News::Pulses(part, _) | News::Silence(part) => hears(part) == Some(Hears::Raw),
             News::Code(..) => hears(Part::SubGhz) == Some(Hears::Signals),
             News::Packet(..) => hears(Part::SubGhz) == Some(Hears::Packets),
-            News::Field(Part::Nfc, field) if self.does(Part::Nfc, Does::Answers) || self.does(Part::Nfc, Does::Frames) => {
+            News::Field(Part::Nfc, field)
+                if self.does(Part::Nfc, Does::Answers) || self.does(Part::Nfc, Does::Frames) =>
+            {
                 if field.is_none() {
                     self.reader_left();
                 }

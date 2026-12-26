@@ -26,6 +26,7 @@ mod typing;
 mod words;
 
 pub use about::{About, Group, License, Origin};
+pub use app::MOST_FACTS;
 pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
 pub use files::{Entry, Fault, Files, Over, Trouble, read_lines, save_lines};
@@ -36,7 +37,6 @@ pub use hardware::{
     Power, Pull, Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiMode,
     SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
 };
-pub use app::MOST_FACTS;
 pub use hardware::{Came, LONGEST_COMMAND};
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;

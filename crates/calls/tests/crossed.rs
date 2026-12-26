@@ -3,15 +3,18 @@
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
-    Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, NfcNews, REQUEST, Reader, Request,
+    Said, Tune, Wish, Writer, put_entry, put_reply, read_facts, read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
+use oxiflipper_design::{Drawing, Fact, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Bytes, Change, Device, Files, Language, Note, OldFile, Over, Rights, SAMPLES, Scene,
-    Sound, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Bytes, Change, Device, Family, Files, Hardware, Language, News, Note, OldFile, Over,
+    Rights, SAMPLES, Scene, Sound, Stroke, Trouble, With, file_named,
 };
 use oxiflipper_stage::Stage;
+
+#[path = "crossed/nfc.rs"]
+mod nfc;
 
 /// An app behind the wall, for whoever takes an app.
 struct Crossed<A> {
@@ -28,6 +31,7 @@ struct Outside<'a> {
     files: &'a mut dyn Files,
     sound: &'a mut dyn Sound,
     device: &'a mut dyn Device,
+    hardware: &'a mut dyn Hardware,
     saving: Option<(String, Over, Vec<u8>)>,
 }
 
@@ -115,6 +119,7 @@ impl Firmware for Outside<'_> {
                 to.put(given.ok().map(|()| &bytes[..]));
             }
             Request::Tell(deed) => put_done(to, || self.device.did(deed)),
+            Request::Nfc(request) => nfc::answer(to, self.hardware, request),
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
@@ -142,6 +147,10 @@ fn put_found<T: for<'a> Crosses<'a>>(to: &mut Writer<'_>, found: Result<T, Troub
 }
 
 impl<A: App> Crossed<A> {
+    fn new() -> Self {
+        Self { inside: Inside::new(), desk: [0; DESK], length: 0, scroll: Scroll::default(), has_left: false }
+    }
+
     /// Gives what the app hears on this desk, and says how long its answer is there.
     fn send(&mut self, event: Event<'_>, with: &mut With<'_>, desk: &mut [u8; DESK]) -> usize {
         let called = Called {
@@ -158,7 +167,9 @@ impl<A: App> Crossed<A> {
         let mut to = Writer::new(desk);
         to.put(called);
         let length = to.finish().expect("an event is short");
-        let mut outside = Outside { desk, files: with.files, sound: with.sound, device: with.device, saving: None };
+        let With { files, sound, device, hardware, .. } = with;
+        let mut outside =
+            Outside { desk, files: *files, sound: *sound, device: *device, hardware: *hardware, saving: None };
         self.inside.answer(length, &mut outside).expect("it crosses")
     }
 
@@ -239,10 +250,10 @@ impl<A: App> App for Crossed<A> {
     const ICON: Option<Drawing<'static>> = A::ICON;
     const OLD_FILE: Option<OldFile> = A::OLD_FILE;
     const SCENES: &'static [Scene] = A::SCENES;
+    const EXPLAINS: &'static [Family] = A::EXPLAINS;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app =
-            Self { inside: Inside::new(), desk: [0; DESK], length: 0, scroll: Scroll::default(), has_left: false };
+        let mut app = Self::new();
         // Where the stage starts its numbers too.
         app.call(Event::Open { file, random: 2026 }, with);
         app
@@ -320,6 +331,17 @@ impl<A: App> App for Crossed<A> {
 
     fn keeps_light(&self) -> bool {
         self.said().keeps_light
+    }
+
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
+        let Some(news) = NfcNews::of(&news) else { return Change::Stay };
+        self.call(Event::Nfc(news), with).expect("only Back closes it")
+    }
+
+    fn explain(file: &str, with: &mut With<'_>, tell: &mut dyn FnMut(Fact<'_>)) {
+        let mut desk = [0; DESK];
+        let length = Self::new().send(Event::Explain { file }, with, &mut desk);
+        read_facts(&desk[..length], tell).expect("facts");
     }
 }
 

@@ -3,6 +3,7 @@
 use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble};
 
 use crate::device::Beats;
+use crate::nfc::NfcRequest;
 use crate::sound::Tune;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
@@ -87,6 +88,8 @@ pub enum Request<'a> {
         name: &'a str,
         size: u32,
     },
+    /// The cards and readers of 13.56 MHz.
+    Nfc(NfcRequest<'a>),
 }
 
 /// How the answer to each of them starts.
@@ -115,6 +118,7 @@ crosses_as!(Request<'a> {
     19 => RandomBytes { most },
     20 => Tell(deed),
     21 => Make { name, size },
+    22 => Nfc(request),
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

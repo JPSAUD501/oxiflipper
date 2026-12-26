@@ -3,6 +3,7 @@
 use oxiflipper_design::Drawing;
 use oxiflipper_kit::{App, Both, Group, License, OldFile, Origin, Rights};
 
+use crate::nfc::Families;
 use crate::wire::{Bad, Reader, crosses_as};
 
 /// In bytes.
@@ -35,6 +36,8 @@ pub struct Card<'a> {
     pub license: Option<License>,
     pub rights: Rights,
     pub icon: Option<Drawing<'a>>,
+    /// The kinds of cards of 13.56 MHz of which it says what is on them. It is [`App::EXPLAINS`].
+    pub explains: Families,
 }
 
 /// A [`Card`] as the packer finds it in the program: the compiler wrote it.
@@ -68,13 +71,15 @@ impl Written {
         };
         let [low, high] = A::RIGHTS.bits().to_le_bytes();
         let card = card.byte(low).byte(high);
-        match A::ICON {
+        let card = match A::ICON {
             None => card.byte(0),
             Some(icon) => {
                 assert!(icon.width() == ICON && icon.height() == ICON, "an icon has 9 by 9 dots");
                 card.byte(1).byte(ICON as u8).byte(ICON as u8).bytes(icon.bits())
             }
-        }
+        };
+        let [low, high] = Families::of(A::EXPLAINS).bits().to_le_bytes();
+        card.byte(low).byte(high)
     }
 
     const fn byte(mut self, byte: u8) -> Self {
@@ -238,6 +243,7 @@ impl<'a> Card<'a> {
             license: from.take()?,
             rights: Rights::from_bits(from.take()?).ok_or(Bad)?,
             icon: from.take()?,
+            explains: from.take()?,
         };
         from.finish()?;
         let is_icon = card.icon.is_none_or(|icon| (icon.width(), icon.height()) == (ICON, ICON));

@@ -3,8 +3,8 @@
 use oxiflipper_design::{Drawing, Fact, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Family, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
-    Typed, Units,
+    About, Battery, Clock, Device, Family, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke,
+    Through, Typed, Units,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.

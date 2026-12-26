@@ -125,9 +125,7 @@ impl Came {
     /// Whether this step is one that is done: it ends in time, and its frame is whole.
     pub fn is_done(step: &nfc::Step<'_>) -> bool {
         match step {
-            nfc::Step::Send(send) => {
-                send.gap.plus(send.listen.within) <= Self::LONGEST_STEP && !send.frame.is_cut()
-            }
+            nfc::Step::Send(send) => send.gap.plus(send.listen.within) <= Self::LONGEST_STEP && !send.frame.is_cut(),
             nfc::Step::Reset(time) => *time <= Self::LONGEST_STEP,
             nfc::Step::Over => true,
         }
