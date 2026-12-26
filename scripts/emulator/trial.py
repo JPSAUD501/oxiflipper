@@ -28,18 +28,22 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`.
+    `given` are options of its `run`. `keys` are the ones in the slots of the chip that the factory leaves empty.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
 
-    def __init__(self, firmware: Path, emulator: Path, *given: str, counts: bool = True):
+    def __init__(
+        self, firmware: Path, emulator: Path, *given: str, counts: bool = True, keys: dict[int, bytes] | None = None
+    ):
         sys.path.insert(0, str(emulator / "scripts"))
         # Short, because the path of a socket has at most 107 bytes.
         self.name = f"trial-{os.getpid()}"
         self.emulator = emulator
         self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
+        if keys:
+            self._fill_slots(keys)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
@@ -50,6 +54,12 @@ class Trial:
             self.process = subprocess.Popen(
                 call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
             )
+
+    def _fill_slots(self, keys: dict[int, bytes]) -> None:
+        from fe_enclave import factory_store, write_store
+
+        self.device.mkdir(parents=True)
+        write_store(self.device / "enclave.keys", factory_store() | {slot: ("simple", key) for slot, key in keys.items()})
 
     def launcher(self, *call: str) -> list[str]:
         return [sys.executable, str(self.emulator / "flipperemu"), "--device", self.name, *call]
@@ -121,7 +131,7 @@ def picture(strips: bytes) -> bytes:
     return b"P1 128 64\n" + b"\n".join(bytes(b"01"[dot] for dot in row) for row in dots) + b"\n"
 
 
-def judge(description: str) -> int:
+def judge(description: str, keys: dict[int, bytes] | None = None) -> int:
     """Runs the program that the arguments name, and says each thing that it finds."""
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("firmware", type=Path)
@@ -131,7 +141,7 @@ def judge(description: str) -> int:
 
     shown, moved, is_right = 0, time.monotonic(), True
     try:
-        with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
+        with Trial(given.firmware.absolute(), given.emulator.absolute(), keys=keys) as trial:
             while time.monotonic() < moved + PATIENCE:
                 time.sleep(0.2)
                 memory = trial.after(MARK)

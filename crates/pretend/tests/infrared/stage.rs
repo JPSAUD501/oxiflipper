@@ -182,7 +182,7 @@ impl<'r> Stage<'r> {
                 }
                 link::Order::Ask(question) => {
                     let mut token = [0; 16];
-                    self.room.device.random.fill(&mut token);
+                    self.room.device.random.fill(&mut token).expect("it never runs out");
                     self.link.decide(question.number, Decision::Yes(token));
                 }
                 link::Order::Close(_) => {}

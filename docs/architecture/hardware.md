@@ -304,15 +304,18 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **What upstream closed with them has each four bytes the other way round** from what the AES standard says, because it hands the chip numbers as they lie in memory (**Read** in `furi_hal_crypto.c`). The driver keeps the order of the standard, and who reads such a file turns the bytes. If this is wrong, no security key of upstream opens here, so it is the first thing to try on a device that has one.
 
-**A signature with P-256 will be made in software.** The security key needs two things of the curve: the public key of a private one, and a signature.
+**A signature with P-256 is made in software.** The security key needs two things of the curve: the public key of a private one, and a signature. The arithmetic is that of P256-Cortex-M4, and [`curve`](../../firmware/src/curve/mod.rs) joins it.
 
 | Way | Flash | Time at 64 MHz | Same time for every key |
 | --- | --- | --- | --- |
-| [P256-Cortex-M4](https://github.com/Emill/P256-Cortex-M4), assembly, MIT | 6.5 KB | about 4 ms | Yes, by design. Its count of instructions was the same for all keys tried |
+| [P256-Cortex-M4](https://github.com/Emill/P256-Cortex-M4), assembly, MIT | 7 KB | about 5 ms | Yes, by design. Its count of instructions was the same for all keys tried |
 | `p256` of RustCrypto, Apache 2.0 or MIT | 31 KB | about 200 ms | Yes, by design, and the same count too |
 | The accelerator of the chip (PKA) | Almost none | About 82 ms on average, with the CPU free | No |
 
-The first is the one to take. The times of the two are instructions counted in an emulator, at one cycle each, so a device needs longer (**Assumed**). Those of the accelerator are **Read** in RM0434, tables 152 and 153. It says there that they depend on how many ones the secret number has, and a computer that measures many signatures learns from that. The second core uses the accelerator too, for pairing, so it would have to be asked for with a semaphore.
+The times of the first two are instructions counted in an emulator, at one cycle each, so a device needs longer (**Assumed**). The authors of the first measured 5.9 ms for a signature on another Cortex-M4 at 64 MHz (**Read** in its README). Those of the accelerator are **Read** in RM0434, tables 152 and 153. It says there that they depend on how many ones the secret number has, and a computer that measures many signatures learns from that. The second core uses the accelerator too, for pairing, so it would have to be asked for with a semaphore.
+
+- **The work gives way about 35 times in a signature,** so the display and the keys go on meanwhile. The longest piece of the curve is an inversion, with less than 1 ms. What the security key hashes for a signature is longer, 3.5 ms in one piece, and one answer has several of these.
+- **The numbers of the chip can run out for a moment.** Then a site gets no key, and never one that is made of zeros.
 
 ## Traps
 
