@@ -544,6 +544,7 @@ impl<R: Registry> App for System<R> {
         }
     }
 
+    #[inline(never)]
     fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         self.is_asked = false;
         let card = self.card;

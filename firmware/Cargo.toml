@@ -30,6 +30,7 @@ embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
+oxiflipper-calls.workspace = true
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
 oxiflipper-cc1101 = { path = "../crates/cc1101" }
@@ -62,6 +63,7 @@ oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-usb.workspace = true
+oxiflipper-whole.workspace = true
 
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
@@ -71,7 +73,6 @@ oxiflipper-area-connection = { path = "../areas/connection" }
 oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-barcode = { path = "../apps/barcode" }
-oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }
@@ -86,9 +87,6 @@ oxiflipper-tetris = { path = "../apps/tetris" }
 oxiflipper-type4 = { path = "../protocols/type4" }
 oxiflipper-ultralight = { path = "../protocols/ultralight" }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
-
-[build-dependencies]
-oxiflipper-rescue.workspace = true
 
 [lints]
 workspace = true

@@ -37,14 +37,16 @@ use oxiflipper_protocol::{
     oxi::{ActorWay, ProblemCode, StatusResult},
     pb::HeardMainContent,
 };
-use oxiflipper_services::{battery::Use, calendar as days, kept::Boot, log::Level};
+use oxiflipper_rescue::POINTER;
+use oxiflipper_services::{battery::Use, calendar as days, log::Level};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{App, Order, Shell, Told};
+use oxiflipper_whole::{self as whole, Next, Settings};
 
 use crate::{
     arena::Arena,
     calendar, display, log,
-    platform::console::Console,
+    platform::{console::Console, ending},
     ports::{
         device::{Asked, Files, NAME, Own, VERSION},
         links,
@@ -52,7 +54,6 @@ use crate::{
     },
     power,
     random::Random,
-    restart::restart,
 };
 
 /// How many programs can be connected at once: one at the cable, and one on another way.
@@ -62,8 +63,6 @@ pub const AT_ONCE: usize = 2;
 /// second core can have the part that makes them.
 const TRIES: usize = 10;
 const TRIES_AGAIN: Duration = Duration::from_millis(50);
-/// How long the flash has for what was just kept, before the device ends.
-const LAST_WRITES: Duration = Duration::from_secs(1);
 /// How long after the store had no room for who was let in.
 const KEEPS_AGAIN: Duration = Duration::from_secs(10);
 
@@ -257,14 +256,16 @@ impl Sessions {
     /// other side has all of them.
     pub async fn end(&self) {
         let Some(end) = self.parts.own.take_end() else { return };
-        // A card that is not there, or that cannot be written, keeps nobody from turning the device off.
-        _ = self.parts.files.keeper().release().await;
-        self.parts.store.all_written(LAST_WRITES).await;
-        match end {
-            End::Restart => restart(Boot::Firmware),
-            End::Dfu => restart(Boot::Bootloader),
-            End::Off | End::Update | End::FactoryReset => power::turn_off(),
-        }
+        let next = match end {
+            End::Off => Next::Off,
+            End::Dfu => Next::Bootloader,
+            // Without a package on the card there is nothing to install, and it starts as always.
+            End::Update if self.parts.files.keeper().files().await.stat(POINTER).await.is_ok() => Next::Updater,
+            End::Restart | End::Update | End::FactoryReset => Next::Again,
+        };
+        // The card stays as it is, as with upstream.
+        let settings = if end == End::FactoryReset { Settings::Erased(None) } else { Settings::Kept };
+        ending::ask(whole::End { next, settings });
     }
 
     /// Does what waits for the card or for the flash, for as long as the device is on. Only once.

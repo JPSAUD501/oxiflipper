@@ -14,6 +14,7 @@ pub mod comfort;
 pub mod condition;
 #[expect(dead_code, reason = "whoever starts the tasks does not run it yet")]
 pub mod console;
+pub mod ending;
 #[expect(dead_code, reason = "whoever has the shell makes no turn of it yet")]
 pub mod link;
 #[expect(dead_code, reason = "the area with their screens is not here yet")]

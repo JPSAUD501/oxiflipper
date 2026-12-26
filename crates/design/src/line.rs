@@ -9,6 +9,9 @@ pub const LONGEST: usize = 64;
 /// that are put together for a screen.
 pub type Line = Text<{ 4 * LONGEST }>;
 
+/// What is only made of numbers, such as "12/64" and "#1A2B".
+pub(crate) type Number = Text<24>;
+
 /// A text that is made while the device runs, in at most this many bytes. What does not fit is left out.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Text<const BYTES: usize> {

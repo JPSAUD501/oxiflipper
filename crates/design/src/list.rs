@@ -467,6 +467,7 @@ impl List<'_> {
         (self.count > 0).then(|| within(self.selected, self.count))
     }
 
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Some(selected) = self.selected() else { return };
         let (count, height, portrait) = (self.count as i32, canvas.height(), canvas.is_portrait());

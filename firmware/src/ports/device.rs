@@ -26,7 +26,7 @@ use oxiflipper_services::{
     battery::Use,
     calendar::{seconds, weekday},
     glow::Guest,
-    kept,
+    kept::{self, register},
     log::{LONGEST, Read, Reader},
 };
 use oxiflipper_storage::{Error, Stamp, sd};
@@ -375,7 +375,7 @@ impl Device for Asked {
 
     fn set(&mut self, setting: Setting) {
         let system = calendar::system();
-        calendar::keep_system(match setting {
+        let system = match setting {
             Setting::Debug(is_debug) => system.with_debug(is_debug),
             Setting::HeapTrack(track) => system.with_heap_track(track as u8),
             Setting::LightSleep(is_light) => {
@@ -386,16 +386,13 @@ impl Device for Asked {
                 log::take_up_to(level as u8);
                 system.with_log_level(level as u8)
             }
-        });
+        };
+        calendar::keep(register::SYSTEM, system.0);
     }
 
     fn end(&mut self, end: End) -> bool {
-        // Nothing installs what an update left on the card, and nobody knows yet all that is to be forgotten.
-        let can = !matches!(end, End::Update | End::FactoryReset);
-        if can {
-            self.0.end.set(Some(end));
-        }
-        can
+        self.0.end.set(Some(end));
+        true
     }
 
     fn light(&mut self, light: Light, level: u8) {

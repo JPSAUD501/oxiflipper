@@ -32,7 +32,7 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 ## The store
 
-**The settings are in the flash and not on the card,** because the lock, the alarms and the pairings have to be there without one. [`oxiflipper-kept`](../../crates/kept/src/lib.rs) keeps small values there, each under its name, and says how they lie in the pages. [`store.rs`](../../firmware/src/ports/store.rs) of the firmware is the way there for everything else, and [its table](../../firmware/src/ports/store/table.rs) has a line for each value. The firmware does not start it yet: only examples do, in the emulator.
+**The settings are in the flash and not on the card,** because the lock, the alarms and the pairings have to be there without one. [`oxiflipper-kept`](../../crates/kept/src/lib.rs) keeps small values there, each under its name, and says how they lie in the pages. [`store.rs`](../../firmware/src/ports/store.rs) of the firmware is the way there for everything else, and [its table](../../firmware/src/ports/store/table.rs) has a line for each value. The firmware starts it, and nobody keeps anything there yet but the examples, in the emulator.
 
 - **The store and the theme have the last pages that are ours,** and [`Page`](../../crates/rescue/src/flash.rs) has their numbers. A place right behind the firmware would move with each build, and a larger one would write over it.
 - **An update writes only the pages that its package has.** So the store stays as long as no firmware of ours has any of these pages, and one that would does not link: `memory.x` ends the firmware before them. The updater refuses a package that says it is ours and reaches them.
@@ -73,7 +73,7 @@ The updater notes in the journal that the firmware is not whole, writes page aft
 - **Reading such a page can stop the core** with an error that cannot be masked. Both programs listen for it and take the page as unread.
 - **A package with files alone** notes that they come next, so a cut goes on there as well. When they cannot be put in at all, the firmware starts without them, because it is whole.
 
-**A new firmware is on trial.** It says after 5 s that it works, in a word beside the clock ([`trial.rs`](../../firmware/src/trial.rs)). One that was started three times and never said so leads to the recovery. The word does not need power to be safe: without a battery the trial begins again.
+**A new firmware is on trial.** It says that it works 5 s after its first picture, in a word beside the clock ([`trial.rs`](../../firmware/src/trial.rs)). The [store](#the-store) was opened by then. A missing or broken card does not count against it. One that was started three times and never said so leads to the recovery. The word does not need power to be safe: without a battery the trial begins again.
 
 ## Files
 

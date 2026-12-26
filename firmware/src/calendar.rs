@@ -22,6 +22,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Instant, Timer};
+use oxiflipper_rescue::Notes;
 use oxiflipper_services::{
     alarm::{Alarm, Alarms, Bell, COUNT, Days},
     calendar::{DAY, Registers, Stamp, at, digits, number, seconds},
@@ -67,7 +68,7 @@ pub fn kept(register: usize) -> u32 {
     RTC.bkpr(register).read().0
 }
 
-fn keep(register: usize, value: u32) {
+pub fn keep(register: usize, value: u32) {
     RTC.bkpr(register).write(|w| w.0 = value);
 }
 
@@ -75,8 +76,14 @@ pub fn system() -> System {
     System(kept(register::SYSTEM))
 }
 
-pub fn keep_system(system: System) {
-    keep(register::SYSTEM, system.0);
+/// Every setting that is kept with the date is as on a new device, and no alarm turns this one on. The date stays, and so
+/// does what the resident part counts of the starts of this firmware.
+pub fn forget() {
+    set_alarms([None; COUNT]);
+    arm(moment(), None);
+    // A header that means nothing asks for all of them.
+    let new = repair(0).into_iter().flatten().enumerate();
+    new.filter(|(register, _)| *register != Notes::WORD).for_each(|(register, value)| keep(register, value));
 }
 
 /// `saved` is what was there before the slow crystal had to start from nothing.
@@ -255,7 +262,6 @@ fn RTC_ALARM() {
 }
 
 /// All the alarms of the person, instead of the ones before.
-#[expect(dead_code, reason = "the clock app comes later")]
 pub fn set_alarms(list: [Option<Alarm>; COUNT]) {
     let now = moment();
     STATE.lock(|state| state.alarms = Alarms::new(list, now));

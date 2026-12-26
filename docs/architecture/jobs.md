@@ -18,6 +18,27 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 **A job can go on with another value.** `Runner::change` leaves it with the job, which takes it with `Running::changes` where that is safe: between two codes, or between two frequencies. Only the last one counts, so whoever turns a frequency quickly does not wait for each step. What it is for is said [where areas are](areas.md#a-work-that-changes).
 
+## The end of the device
+
+**There is one way to turn off, to start again and to erase, whoever asks:** the person, an empty battery, nobody at the keys, an update. [`Ending`](../../crates/whole/src/ending.rs) has the order and the limits, and [`ending.rs`](../../firmware/src/platform/ending.rs) of the firmware the parts. Each step begins when the one before it is over, or took too long. So what hangs costs its limit and nothing else, and the device is off after 11 seconds at the latest, or after 68 when something critical hangs.
+
+| Step | At most |
+| --- | ---: |
+| All that goes on hears of the end at the same moment. A job stops | 1.5 s from then |
+| An app or a script is asked to end | 2.5 s from then |
+| What is `Critical` finishes, such as a card that is being formatted | 60 s from then |
+| The settings are written, or erased | 3.5 s |
+| The card is let go of | 3 s |
+| The radio chips and Bluetooth rest | 1 s |
+| The battery is cut off, or the device starts again | |
+
+- **Nothing new begins once the end has begun.** Whoever starts something asks `begin` for a `Working` and gets none. What has none is cut in the middle.
+- **The first who asks decides what comes next, and what a person wants erased is erased all the same.** So an empty battery in the middle of an erase does not leave the settings there.
+- **A radio that somebody still has at the end could go on sending,** because a cable feeds the chips while the device is off. Then the device starts again instead, and the start stops both chips.
+- **All of the limits are starting points.** The one of the settings has room for the three seconds that a write may wait for the second core.
+
+**The device as a whole is a port too.** [`Machine`](../../crates/ports/src/machine.rs) says what the device and its card are, and formats, erases, restarts and installs. One task does one thing at a time, and an erase goes on when the job that asked is gone. An erase has no word for the keys of the factory, the one-time memory, the radio stack or the option bytes. A card is only formatted when its serial number is the one that the person said yes to. An erase of everything leaves a word beside the clock before it begins, so a start after a cut says that it was not finished.
+
 ## The shape of a port
 
 **A driver writes `poll_*`, and a job calls `async`.** A port is a trait that works behind `dyn`, with functions that answer or promise to wake the one who asked. Beside it is a small type with `async` calls, such as `Files` over `Card`, and that is all a job sees. An area may be a module that is loaded from the SD card, and this costs least in both cases: a module has the thin side in it, and the driver stays in the firmware, once. If each module were generic over the drivers instead, it would have a copy of all of them. A copy has its own wakers, which no interrupt knows, so it would also not work.
@@ -68,4 +89,4 @@ The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are
 
 `crates/pretend` has a card with a real file system that can be pulled out, a clock that a test moves, pulses that are given and collected, and faults to plant. A job is stopped there after each step that it takes, in each way that it can be stopped. After every one, nothing may be sending or listening, and the remote on the card has to be the old one or the new one, whole.
 
-[`files-test`](../../scripts/files-test/run.py) runs the desks of the firmware in the emulator: five jobs that ask without a pause, a save that takes five seconds, and a card that is pulled out in the middle.
+[`files-test`](../../scripts/files-test/run.py) runs the desks of the firmware in the emulator: five jobs that ask without a pause, a save that takes five seconds, and a card that is pulled out in the middle. [`whole-test`](../../scripts/whole-test/run.py) ends the device there while a job saves, while everything hangs, and while a card is formatted, and erases all of it.

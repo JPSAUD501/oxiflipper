@@ -297,6 +297,7 @@ async fn begin(parts: Parts) {
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     tasks.spawn(defmt::unwrap!(store::run(store)));
+    tasks.spawn(defmt::unwrap!(platform::ending::run(store, keeper, shared)));
     let Desks { front, .. } = platform::card::start(tasks, keeper, &Ticking);
     let roles = roles(shared);
 

@@ -199,6 +199,7 @@ impl Status<'_> {
         self.draw(&mut canvas.part(place));
     }
 
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let portrait = canvas.is_portrait();
         let shown = self.fitted(canvas.width());

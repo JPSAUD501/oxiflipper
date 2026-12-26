@@ -2,7 +2,7 @@
 
 use crate::{
     Error, File, Storage,
-    blocks::{BLOCK, Block, Blocks},
+    blocks::{BLOCK, Blocks},
     entry::{NewSet, Span},
     file::{Bytes, check_size},
     names::{self, Short},
@@ -21,8 +21,6 @@ pub struct Save<'v, B> {
     name: &'v str,
     target: Target,
     size: u64,
-    /// What does not fill a block yet.
-    rest: Block,
 }
 
 enum Target {
@@ -37,7 +35,7 @@ impl<B: Blocks> Storage<B> {
         let shape = self.begin().await?;
         let result = self.save_target(&shape, path).await;
         let (name, target) = self.end(result).await?;
-        Ok(Save { storage: self, shape, name, target, size: 0, rest: [0; BLOCK] })
+        Ok(Save { storage: self, shape, name, target, size: 0 })
     }
 
     async fn save_target<'v>(&mut self, shape: &Shape, path: &'v str) -> Result<(&'v str, Target), Error> {
@@ -76,14 +74,13 @@ impl<B: Blocks> Save<'_, B> {
         if waiting > 0 {
             let (first, others) = bytes.split_at(bytes.len().min(BLOCK - waiting));
             // Until the size says so, these do not count.
-            self.rest[waiting..waiting + first.len()].copy_from_slice(first);
+            self.storage.begun[waiting..waiting + first.len()].copy_from_slice(first);
             if waiting + first.len() < BLOCK {
                 self.size = size;
                 return Ok(());
             }
             let (block, _) = self.storage.new_room(&self.shape, 0, at, BLOCK as u64).await?;
-            self.storage.cache.forget_blocks(block, 1);
-            self.storage.card.write(block, core::slice::from_ref(&self.rest)).await?;
+            self.storage.store_begun(block).await?;
             at += BLOCK as u64;
             bytes = others;
         }
@@ -97,7 +94,7 @@ impl<B: Blocks> Save<'_, B> {
             at += now.len() as u64;
             whole = others;
         }
-        self.rest[..rest.len()].copy_from_slice(rest);
+        self.storage.begun[..rest.len()].copy_from_slice(rest);
         self.size = size;
         Ok(())
     }
@@ -132,7 +129,8 @@ impl<B: Blocks> Save<'_, B> {
         if waiting > 0 {
             let at = self.size - waiting as u64;
             let (block, _) = storage.new_room(shape, 0, at, waiting as u64).await?;
-            storage.fill(block, 0, Bytes::These(&self.rest[..waiting])).await?;
+            storage.begun[waiting..].fill(0);
+            storage.store_begun(block).await?;
         }
         storage.trim(shape, shape.clusters_for(self.size)).await?;
         let chain = storage.loose.chain;
@@ -156,6 +154,11 @@ impl<B: Blocks> Save<'_, B> {
 impl<B: Blocks> Storage<B> {
     fn mounted(&self) -> Result<(), Error> {
         self.shape.map(|_| ()).ok_or(Error::Gone)
+    }
+
+    async fn store_begun(&mut self, block: u32) -> Result<(), Error> {
+        self.cache.forget_blocks(block, 1);
+        Ok(self.card.write(block, core::slice::from_ref(&self.begun)).await?)
     }
 
     /// Gives back what is loose after so many clusters: a write that was dropped can leave more than there is use for.
