@@ -217,11 +217,41 @@ fn a_piece_outside_of_our_part_of_the_flash_is_refused() {
 }
 
 #[test]
+fn a_firmware_of_ours_never_takes_the_place_of_what_the_person_keeps() {
+    let most = usize::from(Page::THEME.start - Page::FIRMWARE) * PAGE;
+    let checked = |image: &[u8]| checked(&package(Some(image), &[]).files(), &DEVICE);
+    assert!(checked(&ours(3, most)).is_ok());
+    let problem = checked(&ours(3, most + 1)).expect_err("it ends in the theme");
+    assert_eq!((problem.reason, problem.part), (Reason::Outside, Some(Part::Firmware)));
+    let whole = checked(&theirs(4, usize::from(Page::COUNT) * PAGE)).expect("all of the flash is for another firmware");
+    assert!(!whole.is_ours);
+}
+
+#[test]
 fn a_radio_stack_that_begins_earlier_than_usual_is_never_reached() {
     let files = package(Some(&ours(3, 4 * PAGE)), &[]).files();
     assert!(checked(&files, &Device { end: 12, ..DEVICE }).is_ok());
     let problem = checked(&files, &Device { end: 11, ..DEVICE }).expect_err("it ends in page 11");
     assert_eq!((problem.reason, problem.part), (Reason::Outside, Some(Part::Firmware)));
+}
+
+#[test]
+fn an_update_of_ours_leaves_what_is_behind_the_firmware_alone() {
+    let room = usize::from(Page::THEME.start - Page::FIRMWARE) * PAGE;
+    let package = |length| package(Some(&ours(3, length)), &[]).files();
+    let outside = (Step::Check, Reason::Outside, Some(Part::Firmware));
+    assert_eq!(why(&package(room + 1)), outside);
+
+    let mut flipper = Flipper::new(&ours(2, PAGE));
+    let kept = usize::from(Page::THEME.start) * PAGE;
+    flipper.chip.bytes[kept..].fill(0x5a);
+    flipper.put("it", &package(room));
+    flipper.ask("it");
+    flipper.update().expect("the largest one that there can be");
+    assert!(flipper.chip.bytes[kept..].iter().all(|byte| *byte == 0x5a));
+    // Another firmware may have it all.
+    let whole = theirs(4, usize::from(Page::COUNT) * PAGE);
+    assert!(checked(&package_of_another(&whole).files(), &DEVICE).is_ok());
 }
 
 /// The end of a DFU file, with the right sizes and the right sum.

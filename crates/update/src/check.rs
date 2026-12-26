@@ -152,6 +152,10 @@ impl Checked {
         if image.end() <= Page::FIRMWARE {
             return Err(Reason::NotWhole);
         }
+        // Another firmware takes all of the flash. Ours keeps the theme and the store there.
+        if self.is_ours && image.end() > Page::THEME.start {
+            return Err(Reason::Outside);
+        }
         self.image = Some(image);
         Ok(())
     }

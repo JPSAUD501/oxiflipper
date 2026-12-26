@@ -22,6 +22,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Instant, Timer};
+use oxiflipper_rescue::Notes;
 use oxiflipper_services::{
     alarm::{Alarm, Alarms, Bell, COUNT, Days},
     calendar::{DAY, Registers, Stamp, at, digits, number, seconds},
@@ -37,12 +38,18 @@ const LINE: usize = 17;
 /// The chip slept, and the copy of the date that a program reads is from before that.
 static IS_STALE: AtomicBool = AtomicBool::new(false);
 static RANG_OR_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-static STATE: CriticalSectionMutex<State> =
-    CriticalSectionMutex::new(State { alarms: Alarms::new([None; COUNT], 0), bell: Bell::Quiet, armed: None });
+static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
+    alarms: Alarms::new([None; COUNT], 0),
+    bell: Bell::Quiet,
+    rang: Alarm { hour: 0, minute: 0, days: Days::NONE, is_on: false },
+    armed: None,
+});
 
 struct State {
     alarms: Alarms,
     bell: Bell,
+    /// The one that rang last. It says nothing before the first.
+    rang: Alarm,
     /// What the chip was last told to ring for, unless the date changed since then.
     armed: Option<Option<(u32, Alarm)>>,
 }
@@ -61,7 +68,7 @@ pub fn kept(register: usize) -> u32 {
     RTC.bkpr(register).read().0
 }
 
-fn keep(register: usize, value: u32) {
+pub fn keep(register: usize, value: u32) {
     RTC.bkpr(register).write(|w| w.0 = value);
 }
 
@@ -69,8 +76,14 @@ pub fn system() -> System {
     System(kept(register::SYSTEM))
 }
 
-pub fn keep_system(system: System) {
-    keep(register::SYSTEM, system.0);
+/// Every setting that is kept with the date is as on a new device, and no alarm turns this one on. The date stays, and so
+/// does what the resident part counts of the starts of this firmware.
+pub fn forget() {
+    set_alarms([None; COUNT]);
+    arm(moment(), None);
+    // A header that means nothing asks for all of them.
+    let new = repair(0).into_iter().flatten().enumerate();
+    new.filter(|(register, _)| *register != Notes::WORD).for_each(|(register, value)| keep(register, value));
 }
 
 /// `saved` is what was there before the slow crystal had to start from nothing.
@@ -127,6 +140,7 @@ pub fn start(_clock: Peri<'static, peripherals::RTC>, saved: Option<Saved>) {
         *state = State {
             alarms: Alarms::new(list, now),
             bell: if is_due { Bell::ring(millis()) } else { Bell::Quiet },
+            rang: alarm,
             armed: None,
         };
     });
@@ -248,29 +262,43 @@ fn RTC_ALARM() {
 }
 
 /// All the alarms of the person, instead of the ones before.
-#[expect(dead_code, reason = "the clock app comes later")]
 pub fn set_alarms(list: [Option<Alarm>; COUNT]) {
     let now = moment();
     STATE.lock(|state| state.alarms = Alarms::new(list, now));
     RANG_OR_CHANGED.signal(());
 }
 
-/// What rings, for the screen that shows it.
+/// All of them as they are now. One for a single time is off after it rang, and whoever keeps the settings looks for that.
+#[expect(dead_code, reason = "the clock app comes later")]
+pub fn alarms() -> [Option<Alarm>; COUNT] {
+    STATE.lock(|state| *state.alarms.list())
+}
+
 pub fn bell() -> Bell {
     STATE.lock(|state| state.bell)
 }
 
-/// A key was pressed. It says whether that was for the alarm, and then it is for nothing else.
-pub fn key(is_back: bool) -> bool {
-    STATE.lock(|state| {
-        let bell = &mut state.bell;
-        let is_ours = bell.is_ringing();
-        *bell = bell.key(is_back, millis());
-        if is_ours {
-            RANG_OR_CHANGED.signal(());
-        }
-        is_ours
+/// The alarm that rings, and since when, in milliseconds since the start. That tells one time from the next.
+pub fn ringing() -> Option<(u64, Alarm)> {
+    STATE.lock(|state| match state.bell {
+        Bell::Ringing { since } => Some((since, state.rang)),
+        Bell::Quiet | Bell::Snoozed { .. } => None,
     })
+}
+
+/// The person is awake.
+pub fn stop() {
+    answer(false);
+}
+
+/// The person sleeps a little more.
+pub fn snooze() {
+    answer(true);
+}
+
+fn answer(is_later: bool) {
+    STATE.lock(|state| state.bell = state.bell.key(is_later, millis()));
+    RANG_OR_CHANGED.signal(());
 }
 
 fn millis() -> u64 {
@@ -284,7 +312,10 @@ pub async fn run() {
         let now = moment();
         let (bell, order) = STATE.lock(|state| {
             state.bell = match state.alarms.due(now) {
-                Some(_) => Bell::ring(millis()),
+                Some(place) => {
+                    state.rang = state.alarms.list()[place].unwrap_or(state.rang);
+                    Bell::ring(millis())
+                }
                 None => state.bell.look(millis()),
             };
             let next = state.alarms.next();

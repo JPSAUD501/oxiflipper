@@ -1159,6 +1159,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gimli"
+version = "0.34.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
+dependencies = [
+ "stable_deref_trait",
+]
+
+[[package]]
 name = "group"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2176,6 +2185,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-budget"
+version = "0.1.0"
+dependencies = [
+ "gimli",
+ "object",
+ "oxiflipper-pack",
+ "oxiflipper-rescue",
+ "oxiflipper-services",
+ "rustc-demangle",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oxiflipper-bundle"
 version = "0.1.0"
 dependencies = [
@@ -2225,6 +2248,7 @@ version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "embassy-sync",
+ "oxiflipper-ports",
  "oxiflipper-storage",
  "oxiflipper-turns",
 ]
@@ -2519,6 +2543,8 @@ dependencies = [
  "embassy-time",
  "embassy-time-driver",
  "embassy-time-queue-utils",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "heapless",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
@@ -2527,29 +2553,43 @@ dependencies = [
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
  "oxiflipper-counter",
+ "oxiflipper-desfire",
  "oxiflipper-design",
  "oxiflipper-edges",
  "oxiflipper-expansion",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
  "oxiflipper-hid",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
+ "oxiflipper-kept",
  "oxiflipper-kit",
  "oxiflipper-modules",
+ "oxiflipper-nfc",
+ "oxiflipper-packages",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-services",
  "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25r3916",
+ "oxiflipper-st25tb",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-tetris",
  "oxiflipper-turns",
+ "oxiflipper-type4",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
+ "oxiflipper-update",
  "oxiflipper-usb",
+ "oxiflipper-whole",
  "panic-probe",
 ]
 
@@ -3055,6 +3095,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-old-settings"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-oracle"
 version = "0.1.0"
 dependencies = [
@@ -3099,6 +3148,21 @@ dependencies = [
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-sandbox",
+]
+
+[[package]]
+name = "oxiflipper-packages"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-bundle",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -3172,6 +3236,8 @@ dependencies = [
  "oxiflipper-edges",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-nfc",
+ "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-storage",
 ]
@@ -3180,6 +3246,7 @@ dependencies = [
 name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "oxiflipper-app",
  "oxiflipper-area-subghz",
  "oxiflipper-bluetooth",
@@ -3803,6 +3870,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-whole"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+]
+
+[[package]]
 name = "oxiflipper-yapinvaders"
 version = "0.1.0"
 dependencies = [
@@ -4249,6 +4325,12 @@ dependencies = [
  "unicode-normalization",
  "uuid",
 ]
+
+[[package]]
+name = "rustc-demangle"
+version = "0.1.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
 
 [[package]]
 name = "rustc_version"

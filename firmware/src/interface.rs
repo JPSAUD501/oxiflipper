@@ -3,7 +3,6 @@
 //! Runs the shell: keys and time go in, and what the person sees, hears and feels comes out.
 
 use core::{
-    fmt::Write,
     future::{Future, pending},
     mem::MaybeUninit,
     pin::pin,
@@ -12,20 +11,17 @@ use core::{
 use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::Key;
+use oxiflipper_design::{Key, Signal};
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_services::{
-    battery::{Reading, Use},
-    calendar::{seconds, weekday},
-    kept::Boot,
-};
+use oxiflipper_rescue::Mode;
+use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{
-    Condition, Date, Ending, Half, SdCard, Settings, Shell, Told,
+    Ending, SdCard, Settings, Shell, Told,
     oxi::ProblemCode,
-    settings::{Clock, Hours, Midnight},
+    settings::{Clock, Hours},
 };
 
 use crate::{
@@ -34,18 +30,13 @@ use crate::{
     feedback,
     keys::{self, Keys},
     light::{self, Wish},
+    platform::condition,
     power,
     restart::restart,
     shared::DisplayAndCard,
-    trial,
+    trial::Trial,
     turns::Turns,
 };
-
-/// How long a new firmware has to show screens and hear keys before it counts as one that works.
-const TRIAL: Duration = Duration::from_secs(5);
-
-/// In seconds.
-const FROM_1970_TO_2000: u64 = 946_684_800;
 
 pub struct Wires {
     pub display: display::Wires,
@@ -63,9 +54,11 @@ pub async fn run(wires: Wires) {
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     // One that was for an alarm is not for the shell when it comes up either.
     let mut taken = None::<Key>;
+    // Whether the battery was low, and empty. The person hears of both, and they have no screen here yet.
+    let mut had = (false, false);
     let mut now = Instant::now();
     shell.start_up(millis(now));
-    let mut trial = Some(now + TRIAL);
+    let mut trial = Trial::default();
     let mut turn = pin!(bus.take());
     loop {
         let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
@@ -91,20 +84,23 @@ pub async fn run(wires: Wires) {
         {
             if let Some(picture) = shell.picture() {
                 defmt::unwrap!(display.show(mine, picture));
+                trial.shows(Instant::now());
             }
             turn.set(bus.take());
         }
         now = Instant::now();
-        if trial.is_some_and(|end| now > end) {
-            trial = None;
-            trial::passed();
-        }
+        trial.goes_on(now);
 
         let mut touch = contacts.read(keys.closed());
         match touch {
             Some((key, true)) => {
                 power::used();
-                if calendar::key(key == Key::Back) {
+                if calendar::ringing().is_some() {
+                    if key == Key::Back {
+                        calendar::snooze()
+                    } else {
+                        calendar::stop()
+                    }
                     taken = Some(key);
                     touch = None;
                 }
@@ -125,19 +121,23 @@ pub async fn run(wires: Wires) {
         if let Some(order) = shell.order(|_| Some(0)) {
             shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
-        if let Some(battery) = power::news() {
-            shell.condition = Some(condition(&shell.settings.clock, battery));
+        shell.condition = Some(condition::now(&shell.settings.clock));
+        let power = power::known();
+        let has = (power.is_low, power.empty != Notice::None);
+        if has.0 && !had.0 || has.1 && !had.1 {
+            feedback::play(Signal::Attention.pattern());
         }
+        had = has;
         if shell.is_off() {
             power::turn_off();
         }
-        if power::is_ending() {
-            // Only a cable keeps the device going after that. Then a key turns it on again.
+        if power::is_cut() {
+            // A key turns it on again.
             while keys.closed() != 0 {
                 Timer::after_millis(20).await;
             }
             keys.close().await;
-            restart(Boot::Firmware);
+            restart(Mode::Normal);
         }
     }
 }
@@ -156,7 +156,7 @@ fn shell() -> &'static mut Shell<System> {
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
     let shell = Shell::new_in(place, System::default, settings);
     shell.has.turn_off = true;
-    shell.condition = Some(condition(&shell.settings.clock, None));
+    shell.condition = Some(condition::now(&shell.settings.clock));
     // No area gets the card yet.
     shell.sd_card(SdCard::Missing);
     shell
@@ -165,36 +165,6 @@ fn shell() -> &'static mut Shell<System> {
 /// What does not count is never done.
 async fn only_if<T>(counts: bool, future: impl Future<Output = T>) -> T {
     if counts { future.await } else { pending().await }
-}
-
-/// What is known of the device now.
-fn condition(clock: &Clock, battery: Option<(Reading, Use)>) -> Condition {
-    let mut condition = Condition {
-        battery: battery.map(|(battery, _)| battery.level),
-        charging: matches!(battery, Some((_, Use::Charging))),
-        has_cable: battery.is_some_and(|(_, does)| does != Use::Feeds),
-        ..Condition::default()
-    };
-    let now = calendar::now();
-    // A clock that lost its power goes on from the first day that it knows, and that is no time to show.
-    let Some(moment) = seconds(now).filter(|_| now.year > 2000) else { return condition };
-    let (hour, half) = match clock.hours {
-        Hours::H24 => (now.hour, None),
-        Hours::H12 => {
-            let hour = match now.hour % 12 {
-                0 if clock.midnight == Midnight::Twelve => 12,
-                hour => hour,
-            };
-            (hour, Some(if now.hour < 12 { Half::Morning } else { Half::Afternoon }))
-        }
-    };
-    // It is always short enough.
-    let _ = write!(condition.time, "{hour:02}:{:02}", now.minute);
-    (condition.seconds, condition.half) = (now.second, half);
-    // The chip begins its week on a Monday.
-    condition.date = Some(Date { weekday: (weekday(moment) + 1) % 7, day: now.day, month: now.month });
-    condition.clock = FROM_1970_TO_2000 + u64::from(moment);
-    condition
 }
 
 /// The clock of the interface goes round every 49 days, which it allows for.

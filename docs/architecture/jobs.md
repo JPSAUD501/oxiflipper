@@ -2,7 +2,7 @@
 
 A job is what the device does for a person or a program for a while: learn a signal, save a remote, send it for as long as a key is held. [`crates/app`](../../crates/app) runs them, [`crates/ports`](../../crates/ports) is what they may ask of the device, and [`crates/pretend`](../../crates/pretend) is a device in memory to test them on.
 
-Nothing here ran on a device yet, and no driver is behind a port. The firmware does not use these crates so far.
+Nothing here ran on a device yet. The ports that have a driver behind them are in [`firmware/src/ports`](../../firmware/src/ports), the card with them. No job runs in the firmware so far, so only examples ask them for something.
 
 ## How a job lives
 
@@ -17,6 +17,27 @@ Nothing here ran on a device yet, and no driver is behind a port. The firmware d
 **What fits together is counted, not listed.** A job names the parts of the chip that it needs, by the table of [who takes turns](hardware.md#who-takes-turns), and two fit when they share none. So Sub-GHz runs beside a GPS on the header, and not beside another radio. [`Runners`](../../crates/app/src/runners.rs) has the one in front and a place for each that goes on beside it. When the one in front needs a part that another has, what only listens gives way, with `Why::GaveWay`, and what does more, such as 5 V on a pin, keeps it: then the one in front is told who has it. In the firmware the drivers borrow the parts themselves, and two that want the same do not compile together. This is the same rule for who has to say "in use" before it comes to that.
 
 **A job can go on with another value.** `Runner::change` leaves it with the job, which takes it with `Running::changes` where that is safe: between two codes, or between two frequencies. Only the last one counts, so whoever turns a frequency quickly does not wait for each step. What it is for is said [where areas are](areas.md#a-work-that-changes).
+
+## The end of the device
+
+**There is one way to turn off, to start again and to erase, whoever asks:** the person, an empty battery, nobody at the keys, an update. [`Ending`](../../crates/whole/src/ending.rs) has the order and the limits, and [`ending.rs`](../../firmware/src/platform/ending.rs) of the firmware the parts. Each step begins when the one before it is over, or took too long. So what hangs costs its limit and nothing else, and the device is off after 11 seconds at the latest, or after 68 when something critical hangs.
+
+| Step | At most |
+| --- | ---: |
+| All that goes on hears of the end at the same moment. A job stops | 1.5 s from then |
+| An app or a script is asked to end | 2.5 s from then |
+| What is `Critical` finishes, such as a card that is being formatted | 60 s from then |
+| The settings are written, or erased | 3.5 s |
+| The card is let go of | 3 s |
+| The radio chips and Bluetooth rest | 1 s |
+| The battery is cut off, or the device starts again | |
+
+- **Nothing new begins once the end has begun.** Whoever starts something asks `begin` for a `Working` and gets none. What has none is cut in the middle.
+- **The first who asks decides what comes next, and what a person wants erased is erased all the same.** So an empty battery in the middle of an erase does not leave the settings there.
+- **A radio that somebody still has at the end could go on sending,** because a cable feeds the chips while the device is off. Then the device starts again instead, and the start stops both chips.
+- **All of the limits are starting points.** The one of the settings has room for the three seconds that a write may wait for the second core.
+
+**The device as a whole is a port too.** [`Machine`](../../crates/ports/src/machine.rs) says what the device and its card are, and formats, erases, restarts and installs. One task does one thing at a time, and an erase goes on when the job that asked is gone. An erase has no word for the keys of the factory, the one-time memory, the radio stack or the option bytes. A card is only formatted when its serial number is the one that the person said yes to. An erase of everything leaves a word beside the clock before it begins, so a start after a cut says that it was not finished.
 
 ## The shape of a port
 
@@ -38,11 +59,17 @@ Nothing here ran on a device yet, and no driver is behind a port. The firmware d
 
 **One task has the card, and jobs leave questions on a desk.** The calls of `crates/storage` borrow the storage and the buffer until they end, which cannot cross a `dyn` without a heap. So `serve` borrows the storage from whoever has it, for one question at a time, and each one who asks has a `Desk`, with room for one question and one block of 512 bytes. It costs a copy of each block. For that, a job, a program on the link and a script can have files at the same time, and they take turns by the question. Who saves has the card until the file is whole or given up, as `crates/storage` can only save one at a time. Nothing limits how long that is. So only what is at hand is saved like this. What comes slowly, such as an upload or what a script writes, goes to a file of its own, and `Files::replace` puts it in its place at the end.
 
+**Nobody waits for the card without an answer.** Beside `serve`, `refuse_late` tells whoever waited three seconds, a starting point, that the card is in use. The one who saves goes on and hears nothing of it. The device does not ask the person what to close: the job ends with a reason that can be tried again. Two things are not late. A job that has the card itself is only slow. A card that is being prepared, with its free space counted, is waited for, since the screen says that it is being read. When the device starts, a question waits until the slot was looked at, or it would hear that there is no card.
+
+**A desk is of one user, not of one job.** There are six: for the screen that is on, for what listens beside it, for an operation without a screen, for the beacon, for the app or script that is open, and for what the device keeps for itself. The firmware lends the way to the files from a desk to one job at a time, by a `&mut`, because a desk with two questions would mix them up.
+
+**A change of the card is heard once.** The shell, the link and whatever shows how the card is each have a `Listener` of the [`Keeper`](../../crates/card/src/lib.rs). It first says how the card is, and then each change, in words that all of them share. Who did not listen for a while hears only what is true by then.
+
 **A question that nobody waits for any more is dropped,** wherever the card is with it. That is safe because of what [`crates/storage` promises](overview.md#decisions). But who dropped the last step of a save does not know if the file is there. So a job that saves can be stopped until then, and does not give up that step by itself.
 
 **A path cannot leave its folder.** A `Path` is made of the folder of the area, which is a constant, and of a rest that is checked: no `..`, nothing empty, and nothing that is too long.
 
-**Settings are not on the card.** `Settings` keeps them in a store of the device, so that taking the card out changes nothing about how it behaves. That store is not written yet.
+**Settings are not on the card.** `Settings` keeps them in a store of the device, so that taking the card out changes nothing about how it behaves. That store is [in the flash](update.md#the-store), and no setting is kept there yet.
 
 ## What it costs in RAM
 
@@ -53,8 +80,8 @@ Measured with the compiler for the chip, `-Zprint-type-sizes`, on the three jobs
 | Learn, save, send: the job while it goes on | 760, 2,384, 872 |
 | The task that runs any of them, with the runner's part. Only the largest counts | 2,536 |
 | The runner, with room for four facts | 160 |
-| A desk of the card | 736 |
-| The storage, and beside it what answers the desks | 3,320 and 3,488 |
+| A desk of the card, of which the firmware has six | 752 |
+| The storage, and beside it the task that answers the desks | 3,320 and 4,064 |
 
 The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are not of the job. They stay with the area, because the next job saves or sends them.
 
@@ -63,3 +90,5 @@ The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are
 ## Tests
 
 `crates/pretend` has a card with a real file system that can be pulled out, a clock that a test moves, pulses that are given and collected, and faults to plant. A job is stopped there after each step that it takes, in each way that it can be stopped. After every one, nothing may be sending or listening, and the remote on the card has to be the old one or the new one, whole.
+
+[`files-test`](../../scripts/files-test/run.py) runs the desks of the firmware in the emulator: five jobs that ask without a pause, a save that takes five seconds, and a card that is pulled out in the middle. [`whole-test`](../../scripts/whole-test/run.py) ends the device there while a job saves, while everything hangs, and while a card is formatted, and erases all of it.

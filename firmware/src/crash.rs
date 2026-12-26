@@ -22,7 +22,7 @@ use embassy_time::Instant;
 use oxiflipper_services::{
     Text,
     log::Level,
-    record::{Cause, Fault, Last, Record, Registers, WORDS, trail},
+    record::{self, Cause, Fault, GUARD, Last, Record, Registers, WORDS, trail},
 };
 
 use crate::log;
@@ -41,13 +41,8 @@ unsafe extern "C" {
     static __etext: u32;
 }
 
-/// How much lies between the stack and the rest, and may not be touched. A call that takes more than this at once can
-/// still jump over it.
-const GUARD: u32 = 1024;
-
 fn guard() -> Range<u32> {
-    let start = (addr_of!(__sheap) as u32).next_multiple_of(GUARD);
-    start..start + GUARD
+    record::guard(addr_of!(__sheap) as u32)
 }
 
 /// Nothing may touch what lies right below the stack, and the null pointer with what is near it. The other regions are

@@ -9,7 +9,7 @@
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Change, Data, Place, Update};
-use oxiflipper_ports::{Blanking, Clock, Coil, Files, Heard, Random, Reading, Stop};
+use oxiflipper_ports::{Blanking, Clock, Coil, Files, Heard, NoneLeft, Random, Reading, Stop};
 use oxiflipper_rfid::{
     Card, Demodulation, Progress, Reader, Writing,
     t5577::{self, Password},
@@ -30,7 +30,7 @@ const ROOM: usize = 64;
 pub async fn suggest(random: &dyn Random, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     let mut bytes = [0; 4];
     let password = loop {
-        random.fill(&mut bytes);
+        random.fill(&mut bytes).map_err(|NoneLeft| Trouble::NoNumbers)?;
         let password = u32::from_be_bytes(bytes);
         if password != 0 && !t5577::PASSWORDS.contains(&password) {
             break password;

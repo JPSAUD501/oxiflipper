@@ -41,6 +41,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
 impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
     /// Does what the reader says until it is done. It can be dropped at any moment, and another reader can go on.
     pub async fn talk(&mut self, reader: &mut dyn Reader) -> Result<(), Fault> {
+        self.job.prepare().await?;
         loop {
             let send = match reader.next() {
                 Step::Send(send) => send,
@@ -65,7 +66,7 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
     async fn turn_off(&mut self, off: Cycles) -> Result<(), Fault> {
         let radio = &mut *self.job.0;
         self.technology = None;
-        radio.rest()?;
+        radio.bus.rest()?;
         let until = radio.line.now().plus(off);
         radio.line.wait(until).await;
         Ok(())

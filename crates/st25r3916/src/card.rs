@@ -74,7 +74,8 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         card: &mut dyn Card,
         wires: &mut impl Wires,
     ) -> Result<Infallible, Fault> {
-        let job = Job(self);
+        let mut job = Job(self);
+        job.prepare().await?;
         let radio = &mut *job.0;
         radio.turn_on(0).await?;
         radio.dress(guise)?;

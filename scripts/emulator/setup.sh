@@ -34,6 +34,7 @@ fi
 
 mkdir -p "$folder"
 cd "$folder"
+rm -f our-patches # It is nobody's until it is built.
 [ -d .git ] || git init --quiet
 git fetch --quiet --depth 1 https://github.com/KaraZajac/FlipperZeroEmu.git "$revision"
 git checkout --quiet --force --detach FETCH_HEAD
@@ -43,4 +44,6 @@ for patch in "$patches"/*.patch; do
 done
 rm -f build/qemu/build.ninja # Without it QEMU is configured again, as a change to the patches may ask.
 scripts/setup_qemu.sh
+# For built.py. The one left out is in it too: whoever asked for this folder knows that.
+(cd "$patches" && sha256sum -- *.patch) >our-patches
 echo "The emulator is in $folder"

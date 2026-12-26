@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The battery and its charger, the 5 V of the header, and turning off. The rules are in `crates/services`.
+//! The battery and its charger, the 5 V of the header, and the cut at the end. The rules are in `crates/services`, and
+//! what comes before the cut in `platform/ending.rs`.
 
 use core::{
-    future::pending,
+    future::poll_fn,
     sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+    task::Poll,
 };
 
 use embassy_futures::select::select3;
@@ -12,9 +14,9 @@ use embassy_stm32::{i2c::Error, pac::GPIOA};
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
+    waitqueue::MultiWakerRegistration,
 };
 use embassy_time::{Instant, Timer};
-use oxiflipper_design::Signal as Says;
 use oxiflipper_header::{Do, Seen, State as Supply};
 use oxiflipper_parts::charger::{self, ADDRESS, Change, MOST_CHARGE, STARTS_WITHIN, STATE, State};
 use oxiflipper_services::{
@@ -41,38 +43,77 @@ pub struct Choice {
     pub off_after: Option<u64>,
 }
 
+/// What is known about the power. It stays until something else is known, so any number can look at it.
+#[derive(Clone, Copy)]
+pub struct Known {
+    /// None while the gauge does not answer, or does not know this battery.
+    pub battery: Option<(Reading, Use)>,
+    /// Power comes from outside. A charger that does not answer any more leaves it as it was.
+    pub has_cable: bool,
+    /// The person chose that it never charges to its end.
+    pub is_limited: bool,
+    /// Little was left, and no cable came since then.
+    pub is_low: bool,
+    /// What to show about an empty battery. While it counts down, it is up to date once a second.
+    pub empty: Notice,
+}
+
+/// How many can wait for a cable: whoever has it, a session, and a job of each kind.
+const WAITING: usize = 4;
+
+struct Watched {
+    known: Known,
+    waiting: MultiWakerRegistration<WAITING>,
+}
+
+static KNOWN: CriticalSectionMutex<Watched> = CriticalSectionMutex::new(Watched {
+    known: Known { battery: None, has_cable: false, is_limited: false, is_low: false, empty: Notice::None },
+    waiting: MultiWakerRegistration::new(),
+});
 static CHOICE: CriticalSectionMutex<Choice> =
     CriticalSectionMutex::new(Choice { limit: Limit::NONE, charge_up_to: MOST_CHARGE, off_after: None });
-static NEWEST: Signal<CriticalSectionRawMutex, Option<(Reading, Use)>> = Signal::new();
-static NOTICE: CriticalSectionMutex<Notice> = CriticalSectionMutex::new(Notice::None);
 static ANSWER: Signal<CriticalSectionRawMutex, Answer> = Signal::new();
-static IS_LOW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static NO_CHARGING: Count = Count::new();
-static IS_ENDING: AtomicBool = AtomicBool::new(false);
+/// The device should turn off.
+static OFF: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// The charger was told to cut the battery off.
+static IS_CUT: AtomicBool = AtomicBool::new(false);
 /// When a key was last pressed, in seconds since the start.
 static USED: AtomicU32 = AtomicU32::new(0);
 /// Somebody wants something, so the next look comes at once.
 static ASKED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// How the battery is, and what it does, when that was read again since the last time. Inside is none when nobody knows.
-pub fn news() -> Option<Option<(Reading, Use)>> {
-    NEWEST.try_take()
+pub fn known() -> Known {
+    KNOWN.lock(|state| state.known)
 }
 
-/// Whether little was left, since the last time that somebody asked. It is said once, until a cable was there.
-#[expect(dead_code, reason = "the screen that says it comes later")]
-pub fn is_low() -> bool {
-    IS_LOW.try_take().is_some()
+fn learn(change: impl FnOnce(&mut Known)) {
+    KNOWN.lock(|state| {
+        let had_cable = state.known.has_cable;
+        change(&mut state.known);
+        if state.known.has_cable != had_cable {
+            state.waiting.wake();
+        }
+    });
 }
 
-/// What to show about an empty battery. While it counts down, it is up to date once a second.
-#[expect(dead_code, reason = "the screen that says it comes later")]
-pub fn notice() -> Notice {
-    NOTICE.lock(|notice| *notice)
+/// Waits until a cable is there, or until none is. The charger is only asked now and then, so this can come two seconds
+/// late.
+#[expect(dead_code, reason = "nobody has the cable yet")]
+pub async fn cable(is_there: bool) {
+    poll_fn(|context| {
+        KNOWN.lock(|state| {
+            if state.known.has_cable == is_there {
+                return Poll::Ready(());
+            }
+            state.waiting.register(context.waker());
+            Poll::Pending
+        })
+    })
+    .await;
 }
 
-/// What the person says to that.
-#[expect(dead_code, reason = "the screen that says it comes later")]
+/// What the person says to an empty battery.
 pub fn answer(answer: Answer) {
     ANSWER.signal(answer);
     ASKED.signal(());
@@ -97,15 +138,19 @@ pub fn used() {
     USED.store(Instant::now().as_secs() as u32, Relaxed);
 }
 
-/// Turns the device off. While a cable feeds it, that is when the cable leaves.
+/// Asks to turn the device off. `platform/ending.rs` hears it, and calls [`cut`] when all else rests.
 pub fn turn_off() {
-    IS_ENDING.store(true, Relaxed);
-    ASKED.signal(());
+    OFF.signal(());
 }
 
-/// Whether it turns off, whoever asked for that.
-pub fn is_ending() -> bool {
-    IS_ENDING.load(Relaxed)
+/// Waits until somebody asked for that: the person, a battery that is empty, or the time that nobody used the device.
+pub async fn wants_off() {
+    OFF.wait().await;
+}
+
+/// Whether the battery is cut off, so that only a cable keeps the device on.
+pub fn is_cut() -> bool {
+    IS_CUT.load(Relaxed)
 }
 
 /// How often to try to start each part, as upstream does. After that something is broken.
@@ -118,17 +163,15 @@ pub async fn run(bus: &'static Bus) {
         log::say!(Level::Error, "power", "the charger does not answer: {error:?}");
         Timer::after_secs(2).await;
     }
-    let mut keeper = Keeper { has_gauge: start_gauge(bus).await, ..Keeper::default() };
+    let mut keeper = Keeper::default();
+    // A gauge that has to learn the battery takes seconds, and the charger knows about the cable now.
+    keeper.look(bus).await;
+    keeper.has_gauge = start_gauge(bus).await;
     loop {
-        if is_ending() {
-            end(bus).await;
+        if is_cut() {
+            return;
         }
-        let known = keeper.look(bus).await.unwrap_or_else(|error| {
-            log::say!(Level::Warning, "power", "the battery could not be read: {error:?}");
-            None
-        });
-        light::battery(known.map(|(_, does)| does));
-        NEWEST.signal(known);
+        keeper.look(bus).await;
         // The charger stops the 5 V by itself at a fault, so a look at them is only how soon the person hears of it. How
         // long it takes to do what it was told is Assumed: if it is longer, it is told again.
         let pause = match five_volts::state() {
@@ -187,7 +230,16 @@ struct Keeper {
 }
 
 impl Keeper {
-    async fn look(&mut self, bus: &Bus) -> Result<Option<(Reading, Use)>, Error> {
+    async fn look(&mut self, bus: &Bus) {
+        let battery = self.read(bus).await.unwrap_or_else(|error| {
+            log::say!(Level::Warning, "power", "the battery could not be read: {error:?}");
+            None
+        });
+        light::battery(battery.map(|(_, does)| does));
+        learn(|known| known.battery = battery);
+    }
+
+    async fn read(&mut self, bus: &Bus) -> Result<Option<(Reading, Use)>, Error> {
         // Until it says something else, nobody knows how the 5 V are.
         self.is_unsure = !five_volts::is_done();
         let state = charger(bus).await.inspect_err(|_| {
@@ -198,16 +250,23 @@ impl Keeper {
         if self.faults != Some(state.faults) {
             self.tell_faults(state.faults);
         }
+        let (has_cable, choice) = (state.has_cable(), CHOICE.lock(|choice| *choice));
+        learn(|known| {
+            known.has_cable = has_cable;
+            known.is_limited = choice.limit != Limit::NONE || choice.charge_up_to < MOST_CHARGE;
+            if has_cable {
+                // Also when the gauge does not answer any more.
+                (known.is_low, known.empty) = (false, Notice::None);
+            }
+        });
         self.is_unsure = self.supply(bus, &state).await?;
         let reading = if self.has_gauge { Some(gauge::read(bus, state).await?) } else { None };
 
-        let choice = CHOICE.lock(|choice| *choice);
         let level = reading.map_or(0, |reading| reading.level);
         let may_charge = self.cap.may_charge(level, choice.limit, NO_CHARGING.is_held());
         change(bus, Change::charge_up_to(choice.charge_up_to)).await?;
         change(bus, Change::charge(may_charge)).await?;
 
-        let has_cable = state.has_cable();
         let now = Instant::now().as_millis();
         let used = u64::from(USED.load(Relaxed)) * 1000;
         if self.alone.look(now, used, has_cable || sleep::has_work(), choice.off_after) {
@@ -217,11 +276,7 @@ impl Keeper {
         let Some(reading) = reading else { return Ok(None) };
         if self.low.look(reading.level, has_cable) {
             log::say!(Level::Warning, "power", "{} % are left", reading.level);
-            feedback::play(Says::Attention.pattern());
-            IS_LOW.signal(());
-        }
-        if has_cable {
-            IS_LOW.reset();
+            learn(|known| known.is_low = true);
         }
         if let Some(answer) = ANSWER.try_take() {
             self.empty.answer(answer, now);
@@ -232,12 +287,11 @@ impl Keeper {
             Notice::Show(seconds) if !self.is_counting => {
                 let voltage = reading.millivolts;
                 log::say!(Level::Warning, "power", "empty at {voltage} mV, so it turns off in {seconds} s");
-                feedback::play(Says::Attention.pattern());
             }
             Notice::Show(_) => {}
             Notice::TurnOff => turn_off(),
         }
-        NOTICE.lock(|old| *old = notice);
+        learn(|known| known.empty = notice);
         self.is_counting = notice != Notice::None;
         Ok(Some((reading, reading.in_use(may_charge))))
     }
@@ -289,10 +343,10 @@ impl Keeper {
     }
 }
 
-/// The last thing that runs. Only a cable keeps the device going after this, until the interface sees a key and starts it
-/// again.
-async fn end(bus: &Bus) {
-    log::say!(Level::Info, "power", "turns off");
+/// Cuts the battery off. Only a cable keeps the device going after this, until the interface sees a key and starts it
+/// again. It does not wait for [`run`], which may be teaching the gauge for seconds.
+pub async fn cut(bus: &Bus) {
+    IS_CUT.store(true, Relaxed);
     calendar::turn_on_with_the_alarm();
     light::turn_off();
     feedback::say_goodbye();
@@ -304,5 +358,4 @@ async fn end(bus: &Bus) {
         log::say!(Level::Error, "power", "the charger does not turn off: {error:?}");
         Timer::after_secs(1).await;
     }
-    pending().await
 }

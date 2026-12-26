@@ -6,9 +6,11 @@
 //!     cargo bundle --files FOLDER     also these, for the root of the card
 //!                  --news FOLDER      what is new, from the texts news.en.txt and news.pt.txt that are there
 //!                  --pictures FILE    a slideshow of Momentum's slideshow.py, for after the update
+//!                  --example NAME     one of firmware/examples in the place of the firmware, for a trial of updates
 //!
-//! The package ends up in `target/bundle/oxiflipper-VERSION`. Its folder goes to `update` on the card, and its
-//! `firmware.dfu` is also what a computer writes to a device that has no way on by itself.
+//! The package ends up in `target/bundle/oxiflipper-VERSION`, or that of an example in `target/bundle/NAME`. Its
+//! folder goes to `update` on the card, and its `firmware.dfu` is also what a computer writes to a device that has no way on
+//! by itself.
 
 use std::{
     collections::BTreeMap,
@@ -33,7 +35,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/bundle")?;
     let mut resources = read_folder(&root.join("assets/card"))?;
-    let (mut news, mut pictures) = ([None, None], None);
+    let (mut news, mut pictures, mut example) = ([None, None], None, None);
     for option in env::args().skip(1).collect::<Vec<_>>().chunks(2) {
         match option {
             [flag, folder] if flag == "--files" => resources.extend(read_folder(Path::new(folder))?),
@@ -45,7 +47,10 @@ fn main() -> Result<()> {
                 }
             }
             [flag, file] if flag == "--pictures" => pictures = Some(fs::read(file)?),
-            _ => return Err("cargo bundle [--files FOLDER] [--news FOLDER] [--pictures FILE]".into()),
+            [flag, name] if flag == "--example" => example = Some(name.clone()),
+            _ => {
+                return Err("cargo bundle [--files FOLDER] [--news FOLDER] [--pictures FILE] [--example NAME]".into());
+            }
         }
     }
 
@@ -62,12 +67,18 @@ fn main() -> Result<()> {
         if status.success() { Ok(()) } else { Err(format!("cargo: {status}").into()) }
     };
     build(&["--profile", "rescue", "--package", "oxiflipper-firmware-rescue"])?;
-    build(&["--release", "--package", "oxiflipper-firmware"])?;
+    let mut arguments = vec!["--release", "--package", "oxiflipper-firmware"];
+    let mut built = "release/oxiflipper".to_owned();
+    if let Some(name) = &example {
+        arguments.extend(["--example", name]);
+        built = format!("release/examples/{name}");
+    }
+    build(&arguments)?;
     let program = |path: &str, base| Program::read(&target.join(TARGET).join(path), base);
 
     let resident = program("rescue/resident", Page::START)?;
     let loader = program("rescue/updater", MEMORY)?;
-    let firmware = program("release/oxiflipper", Page::START + u32::from(Page::FIRMWARE) * PAGE as u32)?;
+    let firmware = program(&built, Page::START + u32::from(Page::FIRMWARE) * PAGE as u32)?;
     for (name, program) in [("resident", &resident), ("updater", &loader), ("firmware", &firmware)] {
         println!("{name:10} {:7}", program.bytes.len());
     }
@@ -82,7 +93,8 @@ fn main() -> Result<()> {
         pictures,
         time: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
     };
-    let folder = root.join(format!("target/bundle/oxiflipper-{version}"));
+    let name = example.unwrap_or_else(|| format!("oxiflipper-{version}"));
+    let folder = root.join("target/bundle").join(name);
     if folder.exists() {
         fs::remove_dir_all(&folder)?;
     }
