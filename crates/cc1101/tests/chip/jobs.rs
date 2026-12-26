@@ -364,6 +364,40 @@ fn a_module_that_lost_its_power_does_not_go_on_as_if_nothing_was() {
     assert_eq!(failed(tuned.retune(at(434_420_000))).0, Trouble::Absent);
 }
 
+/// Also between a question to it and the answer, where the line says nothing but ones.
+#[test]
+fn a_module_that_is_pulled_out_at_any_moment_is_missed() {
+    let mut buffer = [0; LONGEST_PACKET];
+    for after in 0.. {
+        let (bench, airtime) = (Bench::new(None), unused());
+        let tuned = bench.radio("module").tune(&Preset::GFSK, at(433_920_000)).expect("it tunes");
+        let mut receiving = tuned.receive().expect("it listens");
+        assert!(poll(receiving.next(&mut buffer), 5).is_none());
+        bench.chip().hear(b"Last", 0, 0x80);
+        bench.chip().leaves_after = Some(after);
+        let mut heard = poll(receiving.next(&mut buffer), 20);
+        if matches!(heard, Some(Ok(_))) {
+            heard = poll(receiving.next(&mut buffer), 20);
+        }
+        if heard.is_none() {
+            assert!(after > 20, "{after} transfers were all");
+            break;
+        }
+        assert_eq!(heard, Some(Err(Trouble::Absent)), "after {after} transfers");
+        drop(receiving);
+
+        bench.chip().fault = None;
+        bench.chip().leaves_after = None;
+        let tuned = bench.radio("module").tune(&Preset::AM650, at(433_920_000)).expect("it tunes");
+        bench.chip().leaves_after = Some(after);
+        let missed = match tuned.send(&europe(), &airtime) {
+            Err(failed) => Some(failed.trouble),
+            Ok(mut sending) => (0..=after).find_map(|_| sending.confirm().err()),
+        };
+        assert_eq!(missed, Some(Trouble::Absent), "while it sends, after {after} transfers");
+    }
+}
+
 /// With an amplifier that went on for it, which is ours to turn off.
 #[test]
 fn a_module_that_is_pulled_out_while_it_sends_costs_little() {
