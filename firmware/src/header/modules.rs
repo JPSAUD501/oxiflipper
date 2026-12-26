@@ -14,8 +14,9 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_expansion::{Host, Order, Port as ModulePort, PortUse, Power};
+use oxiflipper_expansion::{End, Host, Order, Port as ModulePort, PortUse, Power};
 use oxiflipper_header::{Line, Unfit};
+use oxiflipper_ports::{Connected, ModuleEnd, Taken};
 use oxiflipper_services::{
     Text,
     log::{LONGEST, Read, Reader},
@@ -25,7 +26,7 @@ use super::{
     Header, Loose,
     edges::{self, Edges},
     five_volts::Feed,
-    owner::{Ask, Loan, Parts},
+    owner::{Ask, Loan, Parts, Wish},
     serial::{Came, Closed, Port, Which},
 };
 use crate::{
@@ -70,20 +71,58 @@ pub fn log_to(place: Option<(Which, Line)>) -> Result<(), Unfit> {
     Ok(())
 }
 
-/// A module that is there would lose its port, so a screen may ask first.
-pub fn has_module() -> bool {
-    HAS_MODULE.lock(|cell| cell.get())
+/// How a module goes by in the table of who has what. It says no name of its own.
+const MODULE: &str = "";
+
+impl Ask {
+    /// For who had these parts before, or wants them beside what the person sees: a module lets go of them, and another job
+    /// does not.
+    pub fn again(by: &str, parts: Parts) -> Result<Wish, Taken> {
+        match Self::new(by, parts).lend() {
+            Err(taken) if taken.by.as_str() == MODULE => Self::new(by, parts).taking_over(true).lend(),
+            answer => answer,
+        }
+    }
 }
 
-static HAS_MODULE: CriticalSectionMutex<Cell<bool>> = CriticalSectionMutex::new(Cell::new(false));
+/// The module that is there.
+pub fn connected() -> Option<Connected> {
+    PLUGGED.lock(|now| now.module.map(|(_, module)| module))
+}
+
+/// Why the last one is not there any more.
+pub fn last_end() -> Option<ModuleEnd> {
+    PLUGGED.lock(|now| now.last_end)
+}
+
+struct Plugged {
+    module: Option<(Which, Connected)>,
+    last_end: Option<ModuleEnd>,
+}
+
+static PLUGGED: CriticalSectionMutex<Plugged> = CriticalSectionMutex::new(Plugged { module: None, last_end: None });
+
+/// The module on this port is gone, if there was one.
+fn gone(port: Which, why: ModuleEnd) {
+    PLUGGED.lock(|now| {
+        if now.module.is_some_and(|(place, _)| place == port) {
+            *now = Plugged { module: None, last_end: Some(why) };
+        }
+    });
+}
+
+const fn seen(end: End) -> ModuleEnd {
+    match end {
+        End::Silent | End::Unconfirmed | End::SessionStuck => ModuleEnd::Quiet,
+        End::Line | End::Damaged(_) | End::OutOfTurn | End::Refused => ModuleEnd::Garbled,
+        End::SessionOver | End::PortTaken => ModuleEnd::LetGo,
+    }
+}
 
 #[embassy_executor::task(pool_size = 2)]
 pub async fn run(port: Which, shared: &'static Shared) {
     let news = &NEWS[port as usize];
-    let parts = match port {
-        Which::Usart => Parts::SERIAL.and(Parts::line(7)),
-        Which::Lpuart => Parts::LOW_POWER_SERIAL.and(Parts::line(0)),
-    };
+    let parts = port.parts().and(Parts::line(if port == Which::Usart { 7 } else { 0 }));
     // From the oldest line on, for who chooses a port only now.
     let mut reader = log::reader();
     loop {
@@ -94,7 +133,7 @@ pub async fn run(port: Which, shared: &'static Shared) {
             news.wait().await;
             continue;
         }
-        let Ok(wish) = Ask::new("", parts).behind().asleep().lend() else {
+        let Ok(wish) = Ask::new(MODULE, parts).behind().asleep().lend() else {
             news.wait().await;
             continue;
         };
@@ -135,8 +174,8 @@ enum Event {
 static CALLED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// What a module had is not there any more when nobody talks to it.
-#[derive(Default)]
 struct Served {
+    port: Which,
     feed: Option<Feed>,
     /// A card that hangs would turn off the 3.3 V, which the module may live from.
     supply: Option<Turn<'static, Supply>>,
@@ -144,7 +183,7 @@ struct Served {
 
 impl Drop for Served {
     fn drop(&mut self) {
-        HAS_MODULE.lock(|has| has.set(false));
+        gone(self.port, ModuleEnd::LetGo);
     }
 }
 
@@ -164,7 +203,8 @@ async fn work(
         }
     }
 
-    let mut served = Served::default();
+    let mut served = Served { port, feed: None, supply: None };
+    let mut speed = 0;
     let place = match port {
         Which::Usart => ModulePort::Usart,
         Which::Lpuart => ModulePort::Lpuart,
@@ -184,13 +224,19 @@ async fn work(
                     now = Now::Listens(listen_on(header, port).await?);
                 }
                 // All that was sent is out, because `say` waits for that.
-                Order::Port(PortUse::Speak { speed, .. }) => {
+                Order::Port(PortUse::Speak { speed: wanted, .. }) => {
+                    speed = wanted;
                     if let Now::Speaks(open) = &mut now {
                         open.change(Line::at(speed)).map_err(Closed::Unfit)?;
                     } else {
                         drop(mem::replace(&mut now, Now::Rests));
                         now = Now::Speaks(Port::new(header, port, Line::at(speed))?);
                     }
+                    PLUGGED.lock(|now| {
+                        if let Some((_, module)) = &mut now.module {
+                            module.speed = speed;
+                        }
+                    });
                 }
                 Order::Send(packet) => {
                     if let Now::Speaks(open) = &mut now {
@@ -200,7 +246,9 @@ async fn work(
                 Order::Power(power) => served.feed = (power == Power::On).then(Feed::new),
                 Order::Connected => {
                     defmt::info!("a module is there");
-                    HAS_MODULE.lock(|has| has.set(true));
+                    // Another speed comes with the next order.
+                    let module = Connected { speed, since: millis() };
+                    PLUGGED.lock(|now| now.module = Some((port, module)));
                     header.stay_behind(false);
                     // The card may have them off right now, and the module does not wait for it.
                     served.supply = supply.try_take();
@@ -210,7 +258,7 @@ async fn work(
                 Order::CloseSession => {}
                 Order::Gone(why) => {
                     defmt::info!("the module is gone: {}", defmt::Debug2Format(&why));
-                    HAS_MODULE.lock(|has| has.set(false));
+                    gone(port, seen(why));
                     header.stay_behind(true);
                     served.supply = None;
                 }

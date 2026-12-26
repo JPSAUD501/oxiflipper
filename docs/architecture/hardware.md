@@ -232,8 +232,17 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 A module, the log, a GPS and a tool may all want the same one. [Who has a pin](#who-has-a-pin) says it, and [`modules.rs`](../../firmware/src/header/modules.rs) does the rest:
 
 1. **A job that asks for it gets it** from a port that waits, and from the log, which both stop at once. While a module is connected, the job hears that, and takes over if the person agrees. The module then hears nobody any more, and calls again when the job is over.
-2. **Else a module may have it,** on the port that the person chose. Until one calls, the port is off and only a falling edge of its input wakes the chip.
-3. **The log goes out on the same port meanwhile,** if the person wants it there, and is quiet while a module is connected. Upstream writes both at once, and they disturb each other. Its log is on from the start, and ours is off until somebody turns it on.
+2. **A GPS works beside what the person does.** A module and the log let go of the port for it, and it lets go for any job that asks, with its power on.
+3. **Else a module may have it,** on the port that the person chose. Until one calls, the port is off and only a falling edge of its input wakes the chip.
+4. **The log goes out on the same port meanwhile,** if the person wants it there, and is quiet while a module is connected. Upstream writes both at once, and they disturb each other. Its log is on from the start, and ours is off until somebody turns it on.
+
+**What lost its pins comes back by itself,** also a job that somebody took them from, and one that has I2C on C1 and C0. It asks every 200 ms. Until then it hears nothing, and what it wants to send waits. A talk over I2C that was cut off has no answer, because nobody knows how much of it the chip took.
+
+**These ports have no task, so they let go when their job asks them for something.** Whoever runs a job has to go on asking, or end it, or the next one waits for the pins.
+
+**A module says no name.** What a screen can know is that one is there, since when and at what speed, and why the last one left.
+
+**LPUART has no half stop bits** (**Read** in RM0434). A job that asks it for half a one gets one, and for one and a half gets two, because a longer rest is right for whoever expects a shorter one.
 
 A module that asks for a remote session is told no, because nobody joins it to the [link](agents.md) yet.
 
@@ -248,6 +257,8 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 - **Whether a single byte is heard at once.** Our port asks for an interrupt for the first byte and lets DMA take it. That both happen is **Assumed**, here and in a [patch of the emulator](emulator.md#what-our-patches-assume). If only DMA hears of it, a lone byte comes when the line goes quiet, one byte later, and a stream of them after half the ring. Nothing is lost.
 - **What a damaged byte does.** Send three with a wrong parity in the second: the first, a `Wrong` and the third have to come. If the chip hands the damaged one over after all, it is heard right before its `Wrong`, and nothing else changes.
 - **A key that we pretend to be,** with a real reader. The answer to a bit has to start within a few microseconds, and at overdrive speed within one or two. The emulator does not measure that.
+- **A GPS while a radio works,** and then a job that takes its port. Its sentences have to come whole, and it has to know where it is right after, because its power stayed on.
+- **An expansion module that loses its port to a job.** It has to call again by itself once the job is over. The one in the emulator does what upstream's protocol says, and no more.
 - **5 V with too much on them,** and a cable that goes in and out meanwhile. The emulator's charger knows no fault.
 - **A pin that is measured while it is an input,** against the same pin when it is analog.
 - **The converter,** against a meter. Its noise with the converter of the core voltage running is unknown, as is whether the trim of the reference is read from the right place.
