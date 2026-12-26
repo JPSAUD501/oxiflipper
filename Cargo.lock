@@ -2046,6 +2046,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-rfid",
+ "oxiflipper-rfid-words",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-tags",
@@ -3386,6 +3387,14 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-rfid-words"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-rfid",
 ]
 
 [[package]]

@@ -24,8 +24,8 @@ impl Default for Facts {
 }
 
 impl Facts {
-    /// Of a tag. The folder comes after them.
-    pub const MOST: usize = 13;
+    /// Of a tag. The folder comes after them. The chip of an animal says the most.
+    pub const MOST: usize = 15;
 
     pub fn push(&mut self, name: Both, value: fmt::Arguments<'_>) {
         if let Some(place) = self.rows.get_mut(self.count) {

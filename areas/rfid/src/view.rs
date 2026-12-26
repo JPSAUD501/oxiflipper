@@ -137,9 +137,11 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             let content = Content::Dial(Dialing { dial, unit: "", note: note.as_str() });
             to.view("number", &View { action, ..View::new(sight.say(number.words), content) });
         }
-        Screen::Bytes { keyboard } => {
+        Screen::Bytes { keyboard, at } => {
             let words = commands(language, DONE, LOOKS_WRONG);
-            to.view("bytes", &View::new(sight.say(BYTES), Content::Keyboard { keyboard, words }));
+            let number = at.and_then(|at| area.draft.and_then(|draft| numbers(&draft).nth(at)));
+            let (id, title) = number.map_or(("bytes", BYTES), |number| ("number", number.words));
+            to.view(id, &View::new(sight.say(title), Content::Keyboard { keyboard, words }));
         }
         Screen::UnlockReady { heard, .. } => {
             let named;
@@ -341,7 +343,7 @@ fn show_numbers(area: &Rfid, selected: usize, to: &mut Shown<'_>, sight: &Sight<
         }
         let mut numbers = numbers(&draft);
         if let Some(number) = numbers.nth(at) {
-            let value = Text::<24>::from_format(format_args!("{}", number.value));
+            let value = number.text();
             return show(Row::new(sight.say(number.words), change).detail(Detail::Text(Name(value.as_str()).into())));
         }
         if at + 2 + usize::from(wrong(&draft).is_some()) == count {

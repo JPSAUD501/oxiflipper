@@ -117,6 +117,9 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("too-much", Rfid { draft: Some(office.card), ..saved(dial("912")) });
     let animal = Screen::Dial { dial: Dial::new("123456789012"), at: 1 };
     give("animal", Rfid { draft: Some(pet.card), ..nothing(animal) });
+    let viking = Card::new(Protocol::Viking, &[0x1A, 0x2B, 0x3C, 0x4D])?;
+    give("hex", Rfid { draft: Some(viking), ..nothing(numbers(0)) });
+    give("hex", Rfid { draft: Some(viking), ..nothing(crate::digits_of("1A2B3C4D", Some(0))) });
     let awid = card(Protocol::Awid, &[])?;
     give("", Rfid { draft: Some(awid), ..nothing(crate::bytes_of(&awid)) });
 

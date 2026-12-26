@@ -398,6 +398,9 @@ impl Rfid {
         let Some(draft) = self.draft else { return Change::Stay.into() };
         let rows = numbers(&draft).count();
         if let Some(number) = numbers(&draft).nth(selected) {
+            if number.is_hex {
+                return self.open_screen(digits_of(number.text().as_str(), Some(selected)));
+            }
             let digits = decimal(number.most).count();
             let text = Line::from_format(format_args!("{:0digits$}", number.value));
             return self.open_screen(Screen::Dial { dial: Dial::new(text.as_str()), at: selected });
@@ -588,14 +591,19 @@ fn number_rows(card: &Badge) -> usize {
 }
 
 fn bytes_of(card: &Badge) -> Screen {
-    /// Two digits for each byte of the types that there are.
-    const LENGTHS: [usize; 13] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
     let text = card::hex(card.data());
     let mut digits = Line::default();
     text.as_str().split(' ').flat_map(str::chars).for_each(|digit| _ = digits.push(digit));
-    let size = card.data().len();
+    digits_of(digits.as_str(), None)
+}
+
+/// As many digits as there are now, in base 16, for the number at this place or for all that the card says.
+fn digits_of(digits: &str, at: Option<usize>) -> Screen {
+    /// Two digits for each byte of the types that there are.
+    const LENGTHS: [usize; 13] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
+    let size = digits.len() / 2;
     let keyboard = Keyboard::new(Alphabet::Hex, 2 * size).with_lengths(LENGTHS.get(size..=size).unwrap_or_default());
-    Screen::Bytes { keyboard: keyboard.clone().with_text(digits.as_str()).unwrap_or(keyboard) }
+    Screen::Bytes { keyboard: keyboard.clone().with_text(digits).unwrap_or(keyboard), at }
 }
 
 /// What was typed, with the type that the card has.
@@ -798,10 +806,15 @@ impl Area for Rfid {
                     }
                 };
             }
-            Screen::Bytes { keyboard } => {
+            Screen::Bytes { keyboard, at } => {
                 return match keyboard.touch(touch, is_ok, turn, now) {
                     Typing::Going => Change::Moved.into(),
                     Typing::Left => self.back(),
+                    Typing::Saved if let Some(at) = *at => {
+                        let number = u64::from_str_radix(keyboard.text(), 16).ok();
+                        let card = self.draft.zip(number).and_then(|(card, number)| with_number(&card, at, number));
+                        self.take_draft(card, at)
+                    }
                     Typing::Saved => {
                         let card = self.draft.and_then(|old| card_of(&old, keyboard.text()));
                         let row = card.map_or(0, |card| numbers(&card).count());
