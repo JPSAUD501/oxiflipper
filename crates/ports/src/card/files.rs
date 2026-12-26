@@ -13,7 +13,8 @@ const MIXED_UP: Error = Error::Corrupt;
 
 /// The files of the card, for one job.
 ///
-/// Dropping any call at any point leaves the card as if it was done or was never made.
+/// Dropping any call at any point leaves the card as if it was done or was never made. [`Error::InUse`] is that somebody
+/// else had the card for too long. Nothing was done then, and it can be asked again.
 pub struct Files<'p> {
     card: &'p dyn Card,
 }

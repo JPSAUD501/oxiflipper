@@ -3,11 +3,14 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request, Said, Tune,
-    Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request,
+    Said, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Scroll, Signal, Turn, View};
-use oxiflipper_kit::{Battery, Clock, Device, Entry, Language, NOTES, Note, SAMPLES, STROKES, Sound, Stroke, Trouble};
+use oxiflipper_kit::{
+    Battery, Clock, Device, Entry, Language, NOTES, Note, SAMPLES, STROKES, Sound, Stroke, Trouble, Units,
+    bluetooth::Name,
+};
 
 use crate::{
     cage::{Cage, Left},
@@ -41,6 +44,9 @@ pub struct Now {
     /// In milliseconds, from a clock that goes round.
     pub time: u32,
     pub language: Language,
+    pub units: Units,
+    /// What the device is called.
+    pub name: Name<LONGEST_NAME>,
     pub turn: Turn,
     /// As it is at that time.
     pub clock: Clock,
@@ -226,14 +232,14 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     }
 
     async fn talk(&mut self, event: Event<'_>, now: Now) -> Result<usize, Quit> {
-        let Now { time, language, turn, clock, battery } = now;
+        let Now { time, language, units, name, turn, clock, battery } = now;
         let reached = {
             let last = self.screen.0.borrow();
             let has_page = last.said().is_ok_and(|said| said.reached.is_some());
             has_page.then(|| last.scroll.reached())
         };
         let mut to = Writer::new(self.cage.desk());
-        to.put(Called { now: time, language, turn, clock, battery, reached, event });
+        to.put(Called { now: time, language, units, name: name.as_str(), turn, clock, battery, reached, event });
         // Only a name that is longer than the card can have would not fit.
         let length = to.finish().ok_or(End::Nonsense)?;
         let mut left = self.cage.call(length).await;
@@ -435,6 +441,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             written.map(drop)
         }
         Request::Add { name, bytes } => files.add(name, bytes).await,
+        Request::Make { name, size } => files.make(name, size).await,
         Request::Replace { name, to } => files.replace(name, to).await,
         Request::Rename { name, to } => files.rename(name, to).await,
         Request::Delete { name } => files.delete(name).await,

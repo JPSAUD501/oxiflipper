@@ -9,6 +9,11 @@ pub type Piece = [u8; 8];
 /// How many pieces a page has.
 pub const PIECES: usize = PAGE / size_of::<Piece>();
 
+/// From `firmware/memory.x`.
+mod map {
+    include!(concat!(env!("OUT_DIR"), "/map.rs"));
+}
+
 /// A page of the flash that is ours to write.
 ///
 /// This is the one place where an address becomes something that can be erased or written. The flash goes on for
@@ -16,6 +21,8 @@ pub const PIECES: usize = PAGE / size_of::<Piece>();
 /// bytes and the one-time memory have addresses of their own. There is no `Page` for any of them.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Page(u8);
+
+const _: () = assert!(Page::THEME.end == Page::STORE.start && Page::STORE.end == Page::COUNT);
 
 impl Page {
     pub const START: u32 = 0x0800_0000;
@@ -28,6 +35,12 @@ impl Page {
     pub const RESIDENT: u8 = 6;
     /// The first of the firmware. The journal is between the two.
     pub const FIRMWARE: u8 = 8;
+    /// The letters and icons that the person chose. The firmware ends before these, and an update of ours leaves them
+    /// and the next ones alone. Another firmware takes them as its own.
+    pub const THEME: Range<u8> = map::THEME;
+    /// Where the firmware keeps its settings, with `crates/kept`: what has to outlive a restart and an update. These are
+    /// the last ones that are ours.
+    pub const STORE: Range<u8> = map::STORE;
 
     pub const FIRST: Self = Self(0);
 

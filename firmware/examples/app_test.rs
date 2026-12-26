@@ -4,19 +4,34 @@
 //! builds it, and scripts/app-test/run.py runs it in the emulator.
 //!
 //! There is no driver of the card yet. So the packages are in flash, and an app has its files in memory.
+//!
+//! First it crashes in every way that has to do with an app or with the arena, and each start looks at what the one before
+//! left. services_test.rs has the crashes that have not.
 
 #![no_std]
 #![no_main]
 
-use core::{alloc::Layout, cell::Cell, convert::Infallible, fmt::Write as _, future::Future};
+use core::{
+    alloc::Layout,
+    cell::Cell,
+    convert::Infallible,
+    fmt::Write as _,
+    future::Future,
+    hint::black_box,
+    mem::MaybeUninit,
+    ptr::{addr_of_mut, read_volatile},
+};
 
-use cortex_m::{asm, interrupt::free};
+use cortex_m::{asm, peripheral::MPU};
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{
-    interrupt,
+    Peri, interrupt,
     interrupt::{InterruptExt, Priority},
+    pac::{self, bdma::vals},
+    peripherals::{IWDG, TIM1},
+    rcc,
 };
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_barcode::Barcode;
@@ -24,14 +39,14 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoRandom,
-    Note, Order, Over, Random, Rgb, Sound, Trouble, With,
+    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoHardware,
+    NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
 use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, load};
+use oxiflipper_services::record::{self, Cause, Last};
 use oxiflipper_tetris::Tetris;
-use panic_probe as _;
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -40,13 +55,33 @@ mod cage;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
+#[path = "../src/crash.rs"]
+#[allow(dead_code, unfulfilled_lint_expectations, reason = "the crashes are not told in the log here")]
+mod crash;
+#[path = "../src/held.rs"]
+#[expect(dead_code, reason = "nobody needs a clock here")]
+mod held;
+#[path = "../src/log.rs"]
+#[expect(dead_code, reason = "nobody reads it here")]
+mod log;
 #[path = "trial/report.rs"]
 mod report;
-#[expect(dead_code, reason = "nobody asks who has it here")]
 #[path = "../src/semaphore.rs"]
+#[expect(dead_code, reason = "nobody asks who has it here")]
 mod semaphore;
+#[path = "../src/sleep.rs"]
+#[allow(dead_code, unfulfilled_lint_expectations, reason = "this needs only the sleep itself")]
+mod sleep;
 #[path = "../src/time.rs"]
 mod time;
+#[path = "../src/watch.rs"]
+#[expect(dead_code, reason = "it only watches a task that hangs")]
+mod watch;
+
+/// There is no date here that could be too old after a sleep.
+mod calendar {
+    pub fn slept() {}
+}
 
 use arena::Arena;
 use cage::{Cage, Seat};
@@ -61,6 +96,7 @@ const FILE: &str = "Book";
 const BOOK: &str = "Filetype: Barcode\nVersion: 1\nType: EAN-13\nData: 9780306406157\n";
 const LINK: &str = "Filetype: QRCode\nVersion: 0\nMessage: https://flipperzero.one\n";
 /// What both hear of the time of day.
+const NAME: &str = "Flipper";
 const CLOCK: Clock =
     Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
 /// Where the numbers of both an app here and its twin in a package start.
@@ -77,29 +113,38 @@ fn LCD() {
 #[cortex_m_rt::entry]
 fn main() -> ! {
     let (peripherals, _) = clock::start();
-    time::start(peripherals.LPTIM1, |_| {});
+    time::start(peripherals.LPTIM1, watch::look);
     // SAFETY: nobody else here has them.
     let mut core = unsafe { cortex_m::Peripherals::steal() };
+    crash::protect(&mut core.MPU);
+    crash::look_back();
     let seat = cage::start(&mut core.SCB, core.MPU);
     interrupt::LCD.set_priority(Priority::P15);
     let spawner = EXECUTOR.start(interrupt::LCD);
-    spawner.spawn(defmt::unwrap!(run(seat)));
+    spawner.spawn(defmt::unwrap!(run(seat, peripherals.IWDG, peripherals.TIM1)));
     loop {
         cage::run_next();
-        // An interrupt that comes after the question still ends the sleep.
-        free(|_| {
-            if !cage::is_wanted() {
-                asm::wfi();
-            }
-        });
+        sleep::rest(&mut core.SCB, cage::is_wanted);
     }
 }
 
 #[embassy_executor::task]
-async fn run(mut seat: Seat) {
+async fn run(mut seat: Seat, watchdog: Peri<'static, IWDG>, timer: Peri<'static, TIM1>) {
     let mut found = Findings;
     let (screen, seat) = (&Screen::new(), &mut seat);
     let arena = defmt::unwrap!(Arena::take());
+    // SAFETY: nobody else has it, this runs once, and any bits are good numbers.
+    let kept = unsafe { (*addr_of_mut!(KEPT)).assume_init_mut() };
+    if let Some(next) = kept.look_back() {
+        next.happen(&arena, seat, screen, watchdog, timer).await;
+    }
+    for (crash, is_right) in Crash::ALL.into_iter().zip(kept.were_right) {
+        found.is(crash.name(), is_right != 0);
+    }
+    found.check("starts that nobody asked for", kept.starts - Crash::ALL.len() as u32 - 1, 0);
+    if kept.starts as usize > Crash::ALL.len() + 1 {
+        return found.end();
+    }
     let all = arena.free();
     let whole = defmt::unwrap!(Layout::from_size_align(all, 8).ok());
     defmt::unwrap!(arena.block(whole)).bytes().fill(0xA5);
@@ -131,6 +176,181 @@ async fn run(mut seat: Seat) {
     found.check("bytes free at the end", arena.free() as u32, all as u32);
     found.is("they are in one piece", arena.block(whole).is_some());
     found.end();
+}
+
+/// What outlives the crashes.
+struct Kept {
+    mark: [u32; 2],
+    starts: u32,
+    /// Whether each left the right record.
+    were_right: [u32; Crash::ALL.len()],
+}
+
+#[unsafe(link_section = ".uninit.kept")]
+static mut KEPT: MaybeUninit<Kept> = MaybeUninit::uninit();
+
+impl Kept {
+    /// Looks at what the crash before this start left, and says which one comes next.
+    fn look_back(&mut self) -> Option<Crash> {
+        const MARK: [u32; 2] = [u32::from_le_bytes(*b"app "), u32::from_le_bytes(*b"test")];
+        if self.mark != MARK {
+            *self = Self { mark: MARK, starts: 0, were_right: [0; _] };
+        }
+        let start = self.starts as usize;
+        self.starts += 1;
+        if let Some(before) = start.checked_sub(1)
+            && let (Some(crash), Some(place)) = (Crash::ALL.get(before), self.were_right.get_mut(before))
+        {
+            *place = crash.is_told_right().into();
+        }
+        Crash::ALL.get(start).copied()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Crash {
+    Alone,
+    BesideAnApp,
+    OverAnApp,
+    HangBesideAnApp,
+    WhileASignalIsHeard,
+}
+
+impl Crash {
+    const ALL: [Self; 5] =
+        [Self::Alone, Self::BesideAnApp, Self::OverAnApp, Self::HangBesideAnApp, Self::WhileASignalIsHeard];
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Alone => "a fault of ours is told",
+            Self::BesideAnApp => "  while an app is open",
+            Self::OverAnApp => "  while an app runs",
+            Self::HangBesideAnApp => "a hang is told while an app is open",
+            Self::WhileASignalIsHeard => "a fault is told while DMA writes over the arena",
+        }
+    }
+
+    /// It never comes back, or the crash is told as wrong.
+    async fn happen(
+        self,
+        arena: &Arena,
+        seat: &mut Seat,
+        screen: &Screen,
+        watchdog: Peri<'static, IWDG>,
+        timer: Peri<'static, TIM1>,
+    ) {
+        match self {
+            Self::Alone => go_wrong(),
+            Self::BesideAnApp => {
+                let mut guest = open(arena, seat, "counter", Memory { text: BOOK }, screen).await;
+                let _ = guest.tell(Event::Open { file: None, random: 0 }, at(0), |_| ()).await;
+                go_wrong();
+            }
+            Self::OverAnApp => {
+                let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
+                let _ = guest.tell(Event::Open { file: Some("/loop"), random: 0 }, at(0), |_| ()).await;
+                let others = async {
+                    Timer::after_millis(30).await;
+                    go_wrong();
+                };
+                select(guest.tell(OK, at(20), |_| ()), others).await;
+            }
+            Self::HangBesideAnApp => {
+                let mut guest = open(arena, seat, "counter", Memory { text: BOOK }, screen).await;
+                let _ = guest.tell(Event::Open { file: None, random: 0 }, at(0), |_| ()).await;
+                close_the_end();
+                watch::start(watchdog);
+                hang();
+            }
+            Self::WhileASignalIsHeard => {
+                let ring = write_over_the_end(timer);
+                // It went round a few times, or this would prove nothing.
+                asm::delay(64_000);
+                // SAFETY: it is in the arena, which has nothing else here.
+                if unsafe { read_volatile(ring) } == NOISE {
+                    go_wrong();
+                }
+            }
+        }
+    }
+
+    fn is_told_right(self) -> bool {
+        let Some((Last::Crash, Some(record))) = crash::last() else { return false };
+        let wrong = Cause::Fault(record::Fault { status: 0x82, address: Some(NOWHERE) });
+        let (cause, place) = match self {
+            Self::HangBesideAnApp => (Cause::Hang, hang as fn() as usize),
+            _ => (wrong, go_wrong as fn() as usize),
+        };
+        // Neither of the two is longer than that.
+        let place = place as u32 & !1..(place as u32 & !1) + 32;
+        record.cause == cause && place.contains(&record.registers.at) && record.trail[0] != 0
+    }
+}
+
+/// Near the null pointer.
+const NOWHERE: u32 = 0x10;
+
+#[inline(never)]
+fn go_wrong() {
+    // SAFETY: it is not. That is what this is for.
+    let _ = black_box(unsafe { read_volatile(black_box(NOWHERE) as *const u32) });
+}
+
+#[inline(never)]
+fn hang() {
+    loop {
+        asm::nop();
+    }
+}
+
+unsafe extern "C" {
+    static mut _arena_end: u32;
+}
+
+/// Makes the last 4 KB of the arena what the code of an app is there: nobody writes it, not even the firmware.
+fn close_the_end() {
+    const SIZE: u32 = 4096;
+    const VALID: u32 = 1 << 4;
+    const READ_AND_RUN: u32 = 0b110 << 24 | 0b110 << 16;
+    // SAFETY: only what crashes here uses that memory. The app that is open is at the other end, and does not run.
+    unsafe {
+        let protection = &*MPU::PTR;
+        protection.rbar.write(((&raw const _arena_end).addr() as u32 - SIZE) | VALID | 5);
+        protection.rasr.write(READ_AND_RUN | (SIZE.ilog2() - 1) << 1 | 1);
+    }
+    asm::dsb();
+    asm::isb();
+}
+
+/// No number of a record looks like this.
+const NOISE: u32 = 0x5a5a_a5a5;
+
+/// Writes over the last 512 bytes of the arena, again and again, as a ring with a signal that never ends would.
+fn write_over_the_end(_timer: Peri<'static, TIM1>) -> *const u32 {
+    const PLACES: usize = 128;
+    const TIM1_UP: u8 = 25;
+    static SOURCE: u32 = NOISE;
+    let ring = (&raw mut _arena_end).wrapping_sub(PLACES);
+    // The requests of the second controller come after the seven of the first one.
+    pac::DMAMUX1.ccr(7).write(|w| w.set_dmareq_id(TIM1_UP));
+    let channel = pac::DMA2.ch(0);
+    channel.par().write_value((&raw const SOURCE).addr() as u32);
+    channel.mar().write_value(ring.addr() as u32);
+    channel.ndtr().write(|w| w.set_ndt(PLACES as u32));
+    channel.cr().write(|w| {
+        w.set_dir(vals::Dir::FromPeripheral);
+        w.set_circ(true);
+        w.set_minc(true);
+        w.set_psize(vals::Size::Bits32);
+        w.set_msize(vals::Size::Bits32);
+        w.set_en(true);
+    });
+    rcc::enable_and_reset::<TIM1>();
+    // One each microsecond.
+    pac::TIM1.arr().write(|w| w.set_arr(63));
+    pac::TIM1.dier().write(|w| w.set_ude(true));
+    pac::TIM1.cr1().write(|w| w.set_cen(true));
+    ring
 }
 
 /// A package that is there at once.
@@ -209,15 +429,16 @@ async fn compare<A: App>(
     let text = if A::ABOUT.id == QrCode::ABOUT.id { LINK } else { BOOK };
     let mut guest = open(arena, seat, A::ABOUT.id, Memory { text }, screen).await;
     let (mut random, mut files, mut sound, mut device) = (Random::new(RANDOM), Memory { text }, Mute, Mute);
+    let mut hardware = NoHardware;
     let mut now = u32::MAX - 3_000;
-    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device));
+    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware));
     let mut opened = guest.tell(Event::Open { file: None, random: RANDOM }, at(now), |_| ()).await;
     let mut same = 0;
     for number in 0..steps {
         same += u32::from(opened.is_ok() && picture(screen) == picture_of(&here) && is_as(&here, screen));
         now = now.wrapping_add(170);
         let event = step(number);
-        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device);
+        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware);
         match event {
             Event::Touch { touch, is_ok } => drop(here.touch(touch, is_ok, with)),
             Event::Wake => drop(here.wake(with)),
@@ -240,7 +461,8 @@ fn is_as(here: &impl App, screen: &Screen) -> bool {
 }
 
 fn at(time: u32) -> Now {
-    Now { time, language: Language::Portuguese, turn: Turn::Landscape, clock: CLOCK, battery: Battery::default() }
+    let (language, units, turn) = (Language::Portuguese, Units::Metric, Turn::Landscape);
+    Now { time, language, units, name: Name::new(NAME), turn, clock: CLOCK, battery: Battery::default() }
 }
 
 /// The same for the app that runs here.
@@ -250,9 +472,10 @@ fn with<'a>(
     files: &'a mut Memory,
     sound: &'a mut Mute,
     device: &'a mut Mute,
+    hardware: &'a mut NoHardware,
 ) -> With<'a> {
-    let Now { language, turn, clock, battery, .. } = at(now);
-    With { now, language, turn, clock, battery, random, files, sound, device }
+    let Now { language, units, turn, clock, battery, .. } = at(now);
+    With { now, language, units, name: NAME, turn, clock, battery, random, files, sound, device, hardware }
 }
 
 fn picture(screen: &Screen) -> Frame {
@@ -483,6 +706,10 @@ impl Files for Memory {
         Err(Trouble::Protected)
     }
 
+    fn make(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+        Err(Trouble::Protected)
+    }
+
     fn replace(&mut self, _: &str, _: &str) -> Result<(), Trouble> {
         Err(Trouble::Protected)
     }
@@ -526,6 +753,10 @@ impl oxiflipper_sandbox::Files for Memory {
 
     async fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Trouble> {
         Files::add(self, name, bytes)
+    }
+
+    async fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        Files::make(self, name, size)
     }
 
     async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

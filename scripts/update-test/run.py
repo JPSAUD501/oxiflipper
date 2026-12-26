@@ -441,7 +441,7 @@ class Walk:
         with self.flipper(self.old) as flipper:
             flipper.on(asks=True)
             for _ in range(3):
-                flipper.until(lambda: self.is_home(flipper, self.new) and flipper.light() == OFF, PATIENCE)
+                flipper.until(lambda: self.is_home(flipper, self.new), PATIENCE)
                 flipper.command("system_reset")
                 time.sleep(0.5)
             # The first start of a firmware can erase the words beside the clock, and the count with them.

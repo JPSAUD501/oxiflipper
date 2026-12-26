@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use oxiflipper_pack::{TARGET, Workspace, run};
+use oxiflipper_services::record::guard;
 use serde::{Deserialize, Serialize};
 
 use crate::program::{Function, MEMORY, Program};
@@ -23,8 +24,6 @@ const FIRST_HANDLER: usize = 10;
 /// How many urgencies there are in `firmware/src/interrupts.rs` and `watch.rs`: signals, drivers, the watch and the tasks.
 /// An interrupt is only on top of what is less urgent, so there is one of each at the most.
 const URGENCIES: usize = 4;
-/// What `firmware/src/crash.rs` keeps empty below the stack. It starts at a multiple of its own size.
-const GUARD: u64 = 1024;
 
 /// How many bytes of code each crate has in a program.
 pub type Crates = BTreeMap<String, u64>;
@@ -47,6 +46,8 @@ pub struct Image {
     pub stack: Layers,
     /// How much stack there is.
     pub room: u64,
+    /// How much there is for what comes and goes.
+    pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
     pub future: u64,
 }
@@ -135,11 +136,13 @@ impl Measure {
 
 fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
     let free = program.free.as_ref().ok_or("the firmware does not say where its stack is")?;
+    let arena = program.arena.as_ref().ok_or("the firmware does not say where its arena is")?;
     Ok(Image {
         flash: program.flash,
         memory: free.start.saturating_sub(MEMORY),
         stack: layers(program),
-        room: free.end.saturating_sub(free.start.next_multiple_of(GUARD) + GUARD),
+        room: free.end.saturating_sub(guard(free.start.try_into()?).end.into()),
+        arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
     })
 }

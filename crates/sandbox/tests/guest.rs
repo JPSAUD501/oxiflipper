@@ -9,7 +9,7 @@ use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request
 use oxiflipper_design::{Signal, Turn};
 use oxiflipper_kit::{
     self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble,
+    Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -129,7 +129,15 @@ fn script(steps: Vec<Step>) -> Script {
     Script { desk: [0; DESK], steps: steps.into(), is_restless: false }
 }
 
-const NOW: Now = Now { time: 5000, language: Language::English, turn: Turn::Landscape, clock: CLOCK, battery: BATTERY };
+const NOW: Now = Now {
+    time: 5000,
+    language: Language::English,
+    units: Units::Metric,
+    name: Name::EMPTY,
+    turn: Turn::Landscape,
+    clock: CLOCK,
+    battery: BATTERY,
+};
 const BATTERY: Battery = Battery { percent: None, is_charging: false };
 const CLOCK: Clock =
     Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
@@ -357,10 +365,13 @@ fn a_large_file_is_changed_in_its_place_and_at_its_end() {
             asks(Request::Add { name: "log/new.txt", bytes: b"" })(desk, length)
         }),
         hears("a new one", Ok(()), asks(Request::Replace { name: "old.txt", to: "log/new.txt" })),
-        hears("replace", Ok(()), says(Did::Stay, None)),
+        hears("replace", Ok(()), asks(Request::Make { name: "log/disk.img", size: 3_000 })),
+        hears("make", Ok(()), asks(Request::Make { name: "log/disk.img", size: 1 })),
+        hears("there is one", Err(Trouble::Taken), says(Did::Stay, None)),
     ];
     assert_eq!(room.play(steps), Ok(()));
     assert_eq!(room.device.card.names("apps_data/mine"), ["log"]);
+    assert_eq!(room.device.card.file("apps_data/mine/log/disk.img").map(|bytes| bytes.len()), Some(3_000));
     assert_eq!(room.device.card.file("apps_data/mine/log/new.txt"), Some(b"befo!! and after".to_vec()));
 }
 

@@ -17,7 +17,8 @@ pub struct Watching<'a, S: SpiDevice, L: Line> {
 
 impl<S: SpiDevice, L: Line> Radio<S, L> {
     pub async fn watch(&mut self) -> Result<Watching<'_, S, L>, Fault> {
-        let job = Job(self);
+        let mut job = Job(self);
+        job.prepare().await?;
         job.0.turn_on(operation::DETECTOR).await?;
         job.0.bus.write(Register::Mode, &[CARD_MODE])?;
         job.0.bus.listen_for(Interrupts::FIELD_ON.or(Interrupts::FIELD_OFF))?;

@@ -16,6 +16,7 @@ oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 
 [dev-dependencies]
+embassy-futures.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-client.workspace = true

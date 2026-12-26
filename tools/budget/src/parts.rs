@@ -3,10 +3,10 @@
 //! The parts of the firmware that come from the card, and how large each may be. A part is a group of screens with their
 //! work, and one program in `firmware/modules`.
 //!
-//! The arena will have 136 KB. With a program connected, the session takes 16,794 bytes of them, the room of Home 5,148,
-//! the room of the area that is open 9,216, and its job 10,240. The 97,866 that are left are for the code of one part,
-//! with its tables and its data. What a part asks for while it runs, such as the workspace of an update, is not in the
-//! program and not counted.
+//! With a program connected, the session takes 16,794 bytes of the arena, the room of Home 5,148, the room of the area that
+//! is open 9,216, and its job 10,240. Some more stay free for the gaps between them. What is left is for the code of one
+//! part, with its tables and its data. What a part asks for while it runs, such as the workspace of an update, is not in
+//! the program and not counted.
 
 #[derive(Clone, Copy)]
 pub enum Kind {
@@ -20,14 +20,15 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// In bytes of memory.
-    pub const fn most(self) -> u64 {
-        match self {
-            Self::Any => 96_000,
-            Self::Hears125 => 93_000,
-            Self::Errand => 88_000,
-            Self::BesideScript => 10_240,
-        }
+    /// In bytes of memory, with an arena of this size.
+    pub const fn most(self, arena: u64) -> u64 {
+        let beside = match self {
+            Self::Any => 43_264,
+            Self::Hears125 => 46_264,
+            Self::Errand => 51_264,
+            Self::BesideScript => return 10_240,
+        };
+        arena.saturating_sub(beside)
     }
 }
 
