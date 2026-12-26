@@ -1666,11 +1666,27 @@ dependencies = [
 name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-arkanoid",
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-flappy-bird",
+ "oxiflipper-geometry-flip",
+ "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
+ "oxiflipper-scorched-tanks",
+ "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-yapinvaders",
+]
+
+[[package]]
+name = "oxiflipper-arcade"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
 ]
 
 [[package]]
@@ -1790,11 +1806,14 @@ dependencies = [
 name = "oxiflipper-area-infrared"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1866,6 +1885,15 @@ dependencies = [
 name = "oxiflipper-area-rfid"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-rfid",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-tags",
  "oxiflipper-ui",
 ]
 
@@ -1915,6 +1943,18 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+]
+
+[[package]]
+name = "oxiflipper-arkanoid"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2002,10 +2042,12 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-libraries",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-rescue",
+ "oxiflipper-rfid",
  "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-storage",
@@ -2155,12 +2197,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-flappy-bird"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-gallery"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-protocol",
  "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-geometry-flip"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2225,11 +2288,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-jetpack-joyride"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-kit"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+]
+
+[[package]]
+name = "oxiflipper-libraries"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-infrared",
 ]
 
 [[package]]
@@ -2363,6 +2444,7 @@ dependencies = [
  "oxiflipper-link",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-rfid",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
@@ -2434,7 +2516,18 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-scorched-tanks"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2462,6 +2555,7 @@ dependencies = [
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2469,14 +2563,39 @@ dependencies = [
 name = "oxiflipper-simulator"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-apps",
+ "oxiflipper-area-badusb",
+ "oxiflipper-area-files",
+ "oxiflipper-area-home",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-look",
+ "oxiflipper-area-rfid",
+ "oxiflipper-area-settings",
+ "oxiflipper-area-subghz",
+ "oxiflipper-area-update",
+ "oxiflipper-bundle",
  "oxiflipper-catalog",
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-gallery",
+ "oxiflipper-ibutton",
+ "oxiflipper-infrared",
  "oxiflipper-kit",
+ "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-rescue",
+ "oxiflipper-rfid",
+ "oxiflipper-shortcuts",
+ "oxiflipper-signal",
  "oxiflipper-stage",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
  "oxiflipper-ui",
+ "oxiflipper-update",
  "png",
 ]
 
@@ -2526,6 +2645,28 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-stays",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-t-rex-runner"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-tags"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -2600,6 +2741,18 @@ dependencies = [
  "oxiflipper-stays",
  "oxiflipper-storage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-yapinvaders"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]

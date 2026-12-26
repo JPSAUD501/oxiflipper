@@ -5173,6 +5173,341 @@ pub mod oxi {
         }
     }
 
+    /// As many as there is room for in one answer.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredSignals<'a> {
+        /// One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in "1 NEC 0x04 0x08 - - Power".
+        ///
+        /// What is not there is "-". A recording has a carrier and timings, and also a protocol when one knows it, as in "2 NEC 0x04 0x09 38000 67 Mute". When all five are "-", the signal is damaged and cannot be sent.
+        pub rows: &'a str,
+        /// Ask again with this number in `from` for those that come after. 0 when these were the last ones.
+        pub next: u32,
+        /// Of the remote: another number whenever its file says something else. "infrared.edit" takes it. 0 for what is not a remote.
+        pub revision: u32,
+    }
+
+    impl Write for InfraredSignals<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.rows, 400);
+            to.number(2, u64::from(self.next));
+            to.number(3, u64::from(self.revision));
+        }
+    }
+
+    /// Lists the libraries that come with the firmware, with the buttons that each one has. "infrared.try" sends one of them.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct InfraredLibraries {
+        /// The first library that is wanted. 0 is the first one there is.
+        pub from: u32,
+    }
+
+    impl Read<'_> for InfraredLibraries {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredLibrariesResult<'a> {
+        /// A line with the path of a library and its name, as in "/ext/infrared/assets/tv.ir TV", and then one for each of its buttons, with how many different signals it has, as in "324 Power".
+        pub rows: &'a str,
+        /// Ask again with this number in `from` for the others. 0 when these were the last ones.
+        pub next: u32,
+    }
+
+    impl Write for InfraredLibrariesResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.rows, 400);
+            to.number(2, u64::from(self.next));
+        }
+    }
+
+    /// Lists the signals of a remote or of a library, such as "/ext/infrared/TV.ir", and recognizes the recordings in it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredFacts<'a> {
+        pub path: &'a str,
+        /// Only those with this name. A library has many of each.
+        pub button: &'a str,
+        pub from: u32,
+    }
+
+    impl<'a> Read<'a> for InfraredFacts<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.button = value.text(32)?,
+                3 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredSend<'a> {
+        /// As the files have it, such as "NEC", "NECext", "Samsung32", "RC5" or "SIRC".
+        pub protocol: &'a str,
+        /// One with more bits than the protocol has is answered with INVALID.
+        pub address: u32,
+        pub command: u32,
+        /// 0 is once.
+        pub times: u32,
+        /// In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
+        pub hold: u32,
+        /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that with "signal.send".
+        pub timings: &'a str,
+        /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
+        pub carrier: u32,
+        /// Of the timings: how much of each wave is light, in percent. 0 is a third.
+        pub duty: u32,
+    }
+
+    impl<'a> Read<'a> for InfraredSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.protocol = value.text(32)?,
+                2 => self.address = value.uint32()?,
+                3 => self.command = value.uint32()?,
+                4 => self.times = value.uint32()?,
+                5 => self.hold = value.uint32()?,
+                6 => self.timings = value.text(900)?,
+                7 => self.carrier = value.uint32()?,
+                8 => self.duty = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct InfraredSendResult {
+        pub sent: u32,
+    }
+
+    impl Write for InfraredSendResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.sent));
+        }
+    }
+
+    /// Sends every signal of a library with one name, one after the other, until something answers to it. Ask the person to say when that happens, and stop the job then.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredTry<'a> {
+        pub path: &'a str,
+        pub button: &'a str,
+        /// The first one that goes out. 0 is the first one there is.
+        pub from: u32,
+        /// The last one that goes out. 0 is the last one there is.
+        pub to: u32,
+    }
+
+    impl<'a> Read<'a> for InfraredTry<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.button = value.text(32)?,
+                3 => self.from = value.uint32()?,
+                4 => self.to = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct InfraredTryResult {
+        /// The last one that went out, counted from 1 among those with this name. What the person saw may be of the one before.
+        pub last: u32,
+    }
+
+    impl Write for InfraredTryResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.last));
+        }
+    }
+
+    /// Hears what remotes send. Afterwards it is on the screen, where it can be tried and saved.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct InfraredListen {
+        /// It ends after so many different ones, and there is room for 16. 0 is one.
+        pub count: u32,
+        pub hear_as: InfraredListenHearAs,
+    }
+
+    impl Read<'_> for InfraredListen {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.count = value.uint32()?,
+                2 => self.hear_as = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum InfraredListenHearAs {
+        /// What the person chose in the settings.
+        #[default]
+        Chosen = 0,
+        /// By its protocol, or as a recording when none knows it.
+        Automatic = 1,
+        /// Only what a protocol knows.
+        Known = 2,
+        /// Always as a recording.
+        Raw = 3,
+    }
+
+    impl TryFrom<Value<'_>> for InfraredListenHearAs {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Chosen,
+                1 => Self::Automatic,
+                2 => Self::Known,
+                3 => Self::Raw,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Adds a button to a remote. When there is no such file, it is made.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredSave<'a> {
+        pub path: &'a str,
+        pub button: &'a str,
+        /// What it sends: a protocol with its address and command, or `timings`, as in "infrared.send".
+        pub protocol: &'a str,
+        pub address: u32,
+        pub command: u32,
+        /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
+        pub timings: &'a str,
+        pub carrier: u32,
+        pub duty: u32,
+        /// Its place among the others, from 1. 0 is after the last one.
+        pub position: u32,
+        /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
+        pub is_numbered: bool,
+    }
+
+    impl<'a> Read<'a> for InfraredSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.button = value.text(64)?,
+                3 => self.protocol = value.text(32)?,
+                4 => self.address = value.uint32()?,
+                5 => self.command = value.uint32()?,
+                6 => self.timings = value.text(600)?,
+                7 => self.carrier = value.uint32()?,
+                8 => self.duty = value.uint32()?,
+                9 => self.position = value.uint32()?,
+                10 => self.is_numbered = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredSaveResult<'a> {
+        /// The name that it got.
+        pub button: &'a str,
+        /// Its place, from 1.
+        pub position: u32,
+    }
+
+    impl Write for InfraredSaveResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.button, 80);
+            to.number(2, u64::from(self.position));
+        }
+    }
+
+    /// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision. To keep the old file too, make a copy with "file.copy" first.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredEdit<'a> {
+        pub path: &'a str,
+        /// Its name, or its position, such as "#12".
+        pub button: &'a str,
+        pub change: InfraredEditChange,
+        pub name: &'a str,
+        /// From 1.
+        pub position: u32,
+        /// In hertz, from 10000 to 1000000. For REPLACE it is that of the timings, and 0 is 38000.
+        pub carrier: u32,
+        /// Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
+        /// For REPLACE, what it sends from now on, as in "infrared.save".
+        pub new_protocol: &'a str,
+        pub new_address: u32,
+        pub new_command: u32,
+        pub new_timings: &'a str,
+        pub duty: u32,
+    }
+
+    impl<'a> Read<'a> for InfraredEdit<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.button = value.text(32)?,
+                3 => self.change = value.try_into()?,
+                4 => self.name = value.text(64)?,
+                5 => self.position = value.uint32()?,
+                6 => self.carrier = value.uint32()?,
+                7 => self.revision = value.uint32()?,
+                8 => self.new_protocol = value.text(32)?,
+                9 => self.new_address = value.uint32()?,
+                10 => self.new_command = value.uint32()?,
+                11 => self.new_timings = value.text(600)?,
+                12 => self.duty = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum InfraredEditChange {
+        #[default]
+        Nothing = 0,
+        /// To `name`. One that another button has is answered with EXISTS.
+        Rename = 1,
+        /// To `position`.
+        Move = 2,
+        /// The button is gone for good.
+        Delete = 3,
+        /// A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess.
+        Carrier = 4,
+        /// It sends something else, and keeps its name and its place.
+        Replace = 5,
+        /// A recording of nothing but what one protocol says becomes that protocol, with its address and command. Any other signal stays as it is. Without a `button`, all of them do, also those of a library.
+        Recognize = 6,
+    }
+
+    impl TryFrom<Value<'_>> for InfraredEditChange {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::Rename,
+                2 => Self::Move,
+                3 => Self::Delete,
+                4 => Self::Carrier,
+                5 => Self::Replace,
+                6 => Self::Recognize,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LoginResult<'a> {
         pub state: LoginResultState,
@@ -6734,12 +7069,14 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagRead {
         pub technology: TagReadTechnology,
+        pub way: TagReadWay,
     }
 
     impl Read<'_> for TagRead {
         fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
             match number {
                 1 => self.technology = value.try_into()?,
+                2 => self.way = value.try_into()?,
                 _ => {}
             }
             Ok(())
@@ -6765,6 +7102,31 @@ pub mod oxi {
                 1 => Self::Nfc,
                 2 => Self::Rfid,
                 3 => Self::Ibutton,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// For 125 kHz: which way to listen. The others listen whatever is said.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum TagReadWay {
+        /// Both, one after the other, until a card begins to answer.
+        #[default]
+        AnyWay = 0,
+        /// The strength of the field: most cards.
+        Most = 1,
+        /// The phase: Indala and Keri.
+        Indala = 2,
+    }
+
+    impl TryFrom<Value<'_>> for TagReadWay {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AnyWay,
+                1 => Self::Most,
+                2 => Self::Indala,
                 _ => return Err(Broken::Value),
             })
         }
@@ -6972,7 +7334,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagUseResult {
-        /// How often a reader asked for the number and got it. Not every kind can know.
+        /// How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near.
         pub asked: u32,
     }
 
@@ -6990,8 +7352,11 @@ pub mod oxi {
         pub kind: &'a str,
         pub uid: &'a [u8],
         pub part: TagCopyPart,
-        /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers.
+        /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had` is then empty.
         pub over: &'a [u8],
+        /// For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none.
+        pub password: &'a [u8],
+        pub lock: &'a [u8],
     }
 
     impl<'a> Read<'a> for TagCopy<'a> {
@@ -7002,6 +7367,8 @@ pub mod oxi {
                 3 => self.uid = value.bytes(16)?,
                 4 => self.part = value.try_into()?,
                 5 => self.over = value.bytes(16)?,
+                6 => self.password = value.bytes(4)?,
+                7 => self.lock = value.bytes(4)?,
                 _ => {}
             }
             Ok(())
@@ -7038,6 +7405,8 @@ pub mod oxi {
         /// How many bytes of the memory it has by now, of all.
         pub written: u32,
         pub total: u32,
+        /// For 125 kHz: whether the copy has a password now.
+        pub is_locked: bool,
     }
 
     impl Write for TagCopyResult<'_> {
@@ -7047,6 +7416,7 @@ pub mod oxi {
             to.text(3, self.blank, 16);
             to.number(4, u64::from(self.written));
             to.number(5, u64::from(self.total));
+            to.number(6, u64::from(self.is_locked));
         }
     }
 
@@ -7131,6 +7501,213 @@ pub mod oxi {
         }
     }
 
+    /// Lists the 25 kinds of 125 kHz cards that there are, a page at a time.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct RfidKinds {
+        /// The first one to tell. The result says how many there are in all.
+        pub from: u32,
+    }
+
+    impl Read<'_> for RfidKinds {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKindsResult<'a> {
+        pub from: u32,
+        pub kinds: &'a [RfidKindsResultKind<'a>],
+        pub total: u32,
+        pub numbers: &'a [RfidKindsResultNumber<'a>],
+    }
+
+    impl Write for RfidKindsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.from));
+            for item in self.kinds.iter().take(4) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.total));
+            for item in self.numbers.iter().take(16) {
+                to.message(4, item);
+            }
+        }
+    }
+
+    /// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidUnlock<'a> {
+        /// Tried first, in this order: four bytes for each, one after the other.
+        pub passwords: &'a [u8],
+        /// After those, try the ones that card copiers are known to use, and then those of `/ext/lfrfid/passwords.txt`.
+        pub and_known: bool,
+        /// The number that the card to open says now. Any other is left alone. Empty is the first one that answers.
+        pub over: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for RfidUnlock<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.passwords = value.bytes(32)?,
+                2 => self.and_known = value.number()? != 0,
+                3 => self.over = value.bytes(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidUnlockResult<'a> {
+        /// The same list as `tag.copy`, where COPIED means that it was opened.
+        pub end: TagCopyResultEnd,
+        /// The one that opened it. Four bytes, or empty.
+        pub password: &'a [u8],
+        /// Whether the card still says the number it had before. It is an empty card otherwise.
+        pub kept_number: bool,
+        /// How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over.
+        pub skipped: u32,
+    }
+
+    impl Write for RfidUnlockResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.bytes(2, self.password);
+            to.number(3, u64::from(self.kept_number));
+            to.number(4, u64::from(self.skipped));
+        }
+    }
+
+    /// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidRecord<'a> {
+        /// Either of its two files, such as `/ext/lfrfid/Gate.ask.raw`: one half ends with `.ask.raw` and the other one with `.psk.raw`. EXISTS when one of them is there already. Empty is the next "Record 1" that is free.
+        pub path: &'a str,
+        /// How long each half is, up to 55. 5 when 0.
+        pub seconds: u32,
+        /// Which halves to make. ANY_WAY is both, one after the other.
+        pub way: TagReadWay,
+    }
+
+    impl<'a> Read<'a> for RfidRecord<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                3 => self.way = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidRecordResult<'a> {
+        /// Where it was saved, without the end of its name.
+        pub path: &'a str,
+        /// How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept and the answer is TOO_LONG.
+        pub pulses: u32,
+    }
+
+    impl Write for RfidRecordResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            to.number(2, u64::from(self.pulses));
+        }
+    }
+
+    /// Plays a recording to a reader again and again, until it is stopped.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidSend<'a> {
+        /// An `.ask.raw` or a `.psk.raw` file.
+        pub path: &'a str,
+        /// 0 is until somebody stops it.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for RfidSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct RfidSendResult {
+        /// How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it.
+        pub played: u32,
+        /// How often there was a hole in it, because the SD card was slow.
+        pub holes: u32,
+    }
+
+    impl Write for RfidSendResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.played));
+            to.number(2, u64::from(self.holes));
+        }
+    }
+
+    /// Looks for a card in a recording that is already on the SD card.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidAnalyze<'a> {
+        /// An `.ask.raw` or a `.psk.raw` file.
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for RfidAnalyze<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidAnalyzeResult<'a> {
+        /// The field it was recorded in: waves in a second, and which part of each is high, in millionths.
+        pub frequency: u32,
+        pub duty: u32,
+        /// Waves with nothing in one of their two parts: it was recorded badly or is noise.
+        pub warnings: u32,
+        /// The sum of the highs, and of the periods, in microseconds.
+        pub high_sum: u32,
+        pub period_sum: u32,
+        /// The card that was found, empty when there is none.
+        pub kind: &'a str,
+        pub number: &'a [u8],
+        /// How many waves came before it was known.
+        pub at: u32,
+        pub waves: u32,
+        /// The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that.
+        pub is_cut: bool,
+    }
+
+    impl Write for RfidAnalyzeResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frequency));
+            to.number(2, u64::from(self.duty));
+            to.number(3, u64::from(self.warnings));
+            to.number(4, u64::from(self.high_sum));
+            to.number(5, u64::from(self.period_sum));
+            to.text(6, self.kind, 16);
+            to.bytes(7, self.number);
+            to.number(8, u64::from(self.at));
+            to.number(9, u64::from(self.waves));
+            to.number(10, u64::from(self.is_cut));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagReadResultMissing {
         pub part: u32,
@@ -7189,6 +7766,44 @@ pub mod oxi {
             to.number(3, u64::from(self.number));
             to.number(4, u64::from(self.memory));
             to.number(5, u64::from(self.can_be_copied));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKindsResultKind<'a> {
+        /// Such as "EM4100".
+        pub name: &'a str,
+        pub maker: &'a str,
+        /// How many bytes it has.
+        pub bytes: u32,
+        /// How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none when nobody knows how it keeps them, so that only its bytes can be typed.
+        pub numbers: u32,
+    }
+
+    impl Write for RfidKindsResultKind<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 16);
+            to.text(2, self.maker, 16);
+            to.number(3, u64::from(self.bytes));
+            to.number(4, u64::from(self.numbers));
+        }
+    }
+
+    /// One that a person can type, and that is printed on many cards.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKindsResultNumber<'a> {
+        /// Such as "Facility" or "Number".
+        pub name: &'a str,
+        /// The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes.
+        pub most: u32,
+        pub most_high: u32,
+    }
+
+    impl Write for RfidKindsResultNumber<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 16);
+            to.number(2, u64::from(self.most));
+            to.number(3, u64::from(self.most_high));
         }
     }
 
@@ -7597,6 +8212,11 @@ pub mod oxi {
         TagCopy(TagCopy<'a>),
         IbuttonKinds,
         IbuttonSearch(IbuttonSearch),
+        RfidKinds(RfidKinds),
+        RfidUnlock(RfidUnlock<'a>),
+        RfidRecord(RfidRecord<'a>),
+        RfidSend(RfidSend<'a>),
+        RfidAnalyze(RfidAnalyze<'a>),
         SubghzListen(SubghzListen<'a>),
         SubghzFacts(SubghzFacts<'a>),
         SubghzSave(SubghzSave<'a>),
@@ -7649,6 +8269,13 @@ pub mod oxi {
         CrashList(CrashList),
         CrashRead(CrashRead),
         CrashDelete(CrashDelete),
+        InfraredFacts(InfraredFacts<'a>),
+        InfraredSend(InfraredSend<'a>),
+        InfraredTry(InfraredTry<'a>),
+        InfraredListen(InfraredListen),
+        InfraredSave(InfraredSave<'a>),
+        InfraredEdit(InfraredEdit<'a>),
+        InfraredLibraries(InfraredLibraries),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -7826,6 +8453,11 @@ pub mod oxi {
                     Self::IbuttonKinds
                 }
                 287 => Self::IbuttonSearch(value.message()?),
+                288 => Self::RfidKinds(value.message()?),
+                289 => Self::RfidUnlock(value.message()?),
+                290 => Self::RfidRecord(value.message()?),
+                291 => Self::RfidSend(value.message()?),
+                292 => Self::RfidAnalyze(value.message()?),
                 300 => Self::SubghzListen(value.message()?),
                 301 => Self::SubghzFacts(value.message()?),
                 302 => Self::SubghzSave(value.message()?),
@@ -7914,6 +8546,13 @@ pub mod oxi {
                 366 => Self::CrashList(value.message()?),
                 367 => Self::CrashRead(value.message()?),
                 368 => Self::CrashDelete(value.message()?),
+                380 => Self::InfraredFacts(value.message()?),
+                381 => Self::InfraredSend(value.message()?),
+                382 => Self::InfraredTry(value.message()?),
+                383 => Self::InfraredListen(value.message()?),
+                384 => Self::InfraredSave(value.message()?),
+                385 => Self::InfraredEdit(value.message()?),
+                386 => Self::InfraredLibraries(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -8613,6 +9252,11 @@ pub mod oxi {
         TagCopy(TagCopyResult<'a>),
         IbuttonKinds(IbuttonKindsResult<'a>),
         IbuttonSearch(IbuttonSearchResult<'a>),
+        RfidKinds(RfidKindsResult<'a>),
+        RfidUnlock(RfidUnlockResult<'a>),
+        RfidRecord(RfidRecordResult<'a>),
+        RfidSend(RfidSendResult),
+        RfidAnalyze(RfidAnalyzeResult<'a>),
         SubghzListen(SubghzListenResult<'a>),
         SubghzFacts(SubghzFactsResult<'a>),
         SubghzSave,
@@ -8637,6 +9281,13 @@ pub mod oxi {
         UsbSet(UsbSetResult),
         CardFollow(CardFollowResult<'a>),
         AppStart(AppStartResult<'a>),
+        InfraredFacts(InfraredSignals<'a>),
+        InfraredSend(InfraredSendResult),
+        InfraredTry(InfraredTryResult),
+        InfraredListen(InfraredSignals<'a>),
+        InfraredSave(InfraredSaveResult<'a>),
+        InfraredEdit(InfraredSignals<'a>),
+        InfraredLibraries(InfraredLibrariesResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -8706,6 +9357,11 @@ pub mod oxi {
                 Self::TagCopy(message) => (285, message),
                 Self::IbuttonKinds(message) => (286, message),
                 Self::IbuttonSearch(message) => (287, message),
+                Self::RfidKinds(message) => (288, message),
+                Self::RfidUnlock(message) => (289, message),
+                Self::RfidRecord(message) => (290, message),
+                Self::RfidSend(message) => (291, message),
+                Self::RfidAnalyze(message) => (292, message),
                 Self::SubghzListen(message) => (300, message),
                 Self::SubghzFacts(message) => (301, message),
                 Self::SubghzSave => (302, &Nothing),
@@ -8730,6 +9386,13 @@ pub mod oxi {
                 Self::UsbSet(message) => (334, message),
                 Self::CardFollow(message) => (335, message),
                 Self::AppStart(message) => (355, message),
+                Self::InfraredFacts(message) => (380, message),
+                Self::InfraredSend(message) => (381, message),
+                Self::InfraredTry(message) => (382, message),
+                Self::InfraredListen(message) => (383, message),
+                Self::InfraredSave(message) => (384, message),
+                Self::InfraredEdit(message) => (385, message),
+                Self::InfraredLibraries(message) => (386, message),
             };
             to.message(number, message);
         }
@@ -9000,6 +9663,11 @@ pub mod oxi {
         TagCopy,
         IbuttonKinds,
         IbuttonSearch,
+        RfidKinds,
+        RfidUnlock,
+        RfidRecord,
+        RfidSend,
+        RfidAnalyze,
         SubghzListen,
         SubghzFacts,
         SubghzSave,
@@ -9052,6 +9720,13 @@ pub mod oxi {
         CrashList,
         CrashRead,
         CrashDelete,
+        InfraredFacts,
+        InfraredSend,
+        InfraredTry,
+        InfraredListen,
+        InfraredSave,
+        InfraredEdit,
+        InfraredLibraries,
     }
 
     impl Operation {
@@ -9149,6 +9824,11 @@ pub mod oxi {
                 Self::TagCopy => "tag.copy",
                 Self::IbuttonKinds => "ibutton.kinds",
                 Self::IbuttonSearch => "ibutton.search",
+                Self::RfidKinds => "rfid.kinds",
+                Self::RfidUnlock => "rfid.unlock",
+                Self::RfidRecord => "rfid.record",
+                Self::RfidSend => "rfid.send",
+                Self::RfidAnalyze => "rfid.analyze",
                 Self::SubghzListen => "subghz.listen",
                 Self::SubghzFacts => "subghz.facts",
                 Self::SubghzSave => "subghz.save",
@@ -9201,6 +9881,13 @@ pub mod oxi {
                 Self::CrashList => "crash.list",
                 Self::CrashRead => "crash.read",
                 Self::CrashDelete => "crash.delete",
+                Self::InfraredFacts => "infrared.facts",
+                Self::InfraredSend => "infrared.send",
+                Self::InfraredTry => "infrared.try",
+                Self::InfraredListen => "infrared.listen",
+                Self::InfraredSave => "infrared.save",
+                Self::InfraredEdit => "infrared.edit",
+                Self::InfraredLibraries => "infrared.libraries",
             }
         }
 
@@ -9237,6 +9924,8 @@ pub mod oxi {
                 | Self::TagFacts
                 | Self::TagContents
                 | Self::IbuttonKinds
+                | Self::RfidKinds
+                | Self::RfidAnalyze
                 | Self::SubghzFacts
                 | Self::SubghzDecode
                 | Self::RegistersRead
@@ -9253,7 +9942,9 @@ pub mod oxi {
                 | Self::DolphinRead
                 | Self::NoticeList
                 | Self::CrashList
-                | Self::CrashRead => Effect::Reads,
+                | Self::CrashRead
+                | Self::InfraredFacts
+                | Self::InfraredLibraries => Effect::Reads,
                 Self::TagRead
                 | Self::LoginOpen
                 | Self::PinsWatch
@@ -9264,7 +9955,8 @@ pub mod oxi {
                 | Self::IbuttonSearch
                 | Self::SubghzListen
                 | Self::KeysFollow
-                | Self::RadioListen => Effect::Listens,
+                | Self::RadioListen
+                | Self::InfraredListen => Effect::Listens,
                 Self::JobStop
                 | Self::FileCopy
                 | Self::FileMove
@@ -9283,6 +9975,7 @@ pub mod oxi {
                 | Self::CardUse
                 | Self::CardMeasure
                 | Self::TagSave
+                | Self::RfidRecord
                 | Self::SubghzSave
                 | Self::SubghzRecord
                 | Self::SubghzFrequencies
@@ -9304,7 +9997,8 @@ pub mod oxi {
                 | Self::LockNow
                 | Self::LockOpen
                 | Self::DolphinSet
-                | Self::DolphinGoUp => Effect::Changes,
+                | Self::DolphinGoUp
+                | Self::InfraredSave => Effect::Changes,
                 Self::CardFormat
                 | Self::FileDelete
                 | Self::TrashEmpty
@@ -9320,7 +10014,8 @@ pub mod oxi {
                 | Self::SubghzEdit
                 | Self::MenuReset
                 | Self::ArrowsReset
-                | Self::CrashDelete => Effect::Replaces,
+                | Self::CrashDelete
+                | Self::InfraredEdit => Effect::Replaces,
                 Self::ScreenChoose
                 | Self::ScreenPress
                 | Self::SignalSend
@@ -9338,12 +10033,15 @@ pub mod oxi {
                 | Self::SerialOpen
                 | Self::ChipsWrite
                 | Self::TagUse
+                | Self::RfidSend
                 | Self::RadioSend
                 | Self::InfraredTest
                 | Self::FieldSet
                 | Self::CardFollow
-                | Self::AppStart => Effect::Sends,
-                Self::TagCopy => Effect::WritesTag,
+                | Self::AppStart
+                | Self::InfraredSend
+                | Self::InfraredTry => Effect::Sends,
+                Self::TagCopy | Self::RfidUnlock => Effect::WritesTag,
                 Self::UpdateInstall | Self::DeviceRecovery => Effect::Critical,
             }
         }
@@ -9414,6 +10112,11 @@ pub mod oxi {
                 Self::TagCopy => Some(300000),
                 Self::IbuttonKinds => Some(1000),
                 Self::IbuttonSearch => Some(60000),
+                Self::RfidKinds => Some(1000),
+                Self::RfidUnlock => Some(300000),
+                Self::RfidRecord => Some(120000),
+                Self::RfidSend => Some(600000),
+                Self::RfidAnalyze => Some(10000),
                 Self::SubghzListen => Some(120000),
                 Self::SubghzFacts => Some(60000),
                 Self::SubghzSave => Some(10000),
@@ -9438,6 +10141,13 @@ pub mod oxi {
                 Self::UsbSet => Some(600000),
                 Self::CardFollow => Some(600000),
                 Self::AppStart => Some(86400000),
+                Self::InfraredFacts => Some(120000),
+                Self::InfraredSend => Some(60000),
+                Self::InfraredTry => Some(600000),
+                Self::InfraredListen => Some(60000),
+                Self::InfraredSave => Some(60000),
+                Self::InfraredEdit => Some(60000),
+                Self::InfraredLibraries => Some(60000),
                 _ => None,
             }
         }
@@ -9543,6 +10253,11 @@ pub mod oxi {
                 Self::TagCopy(_) => Operation::TagCopy,
                 Self::IbuttonKinds => Operation::IbuttonKinds,
                 Self::IbuttonSearch(_) => Operation::IbuttonSearch,
+                Self::RfidKinds(_) => Operation::RfidKinds,
+                Self::RfidUnlock(_) => Operation::RfidUnlock,
+                Self::RfidRecord(_) => Operation::RfidRecord,
+                Self::RfidSend(_) => Operation::RfidSend,
+                Self::RfidAnalyze(_) => Operation::RfidAnalyze,
                 Self::SubghzListen(_) => Operation::SubghzListen,
                 Self::SubghzFacts(_) => Operation::SubghzFacts,
                 Self::SubghzSave(_) => Operation::SubghzSave,
@@ -9595,6 +10310,13 @@ pub mod oxi {
                 Self::CrashList(_) => Operation::CrashList,
                 Self::CrashRead(_) => Operation::CrashRead,
                 Self::CrashDelete(_) => Operation::CrashDelete,
+                Self::InfraredFacts(_) => Operation::InfraredFacts,
+                Self::InfraredSend(_) => Operation::InfraredSend,
+                Self::InfraredTry(_) => Operation::InfraredTry,
+                Self::InfraredListen(_) => Operation::InfraredListen,
+                Self::InfraredSave(_) => Operation::InfraredSave,
+                Self::InfraredEdit(_) => Operation::InfraredEdit,
+                Self::InfraredLibraries(_) => Operation::InfraredLibraries,
             })
         }
 
@@ -9618,6 +10340,9 @@ pub mod oxi {
                 Self::TagSave(request) => request.path,
                 Self::TagEdit(request) => request.path,
                 Self::TagContents(request) => request.path,
+                Self::RfidRecord(request) => request.path,
+                Self::RfidSend(request) => request.path,
+                Self::RfidAnalyze(request) => request.path,
                 Self::SubghzFacts(request) => request.path,
                 Self::SubghzSave(request) => request.path,
                 Self::SubghzEdit(request) => request.path,
@@ -9627,6 +10352,10 @@ pub mod oxi {
                 Self::MenuAdd(request) => request.to,
                 Self::HomeOpen(request) => request.to,
                 Self::AppStart(request) => request.name,
+                Self::InfraredFacts(request) => request.path,
+                Self::InfraredTry(request) => request.path,
+                Self::InfraredSave(request) => request.path,
+                Self::InfraredEdit(request) => request.path,
                 _ => "",
             }
         }

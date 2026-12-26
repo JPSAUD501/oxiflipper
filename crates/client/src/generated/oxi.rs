@@ -3074,6 +3074,277 @@ pub struct CrashDeleteResult {
     #[prost(uint32, tag = "1")]
     pub trash: u32,
 }
+/// As many as there is room for in one answer.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredSignals {
+    /// One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings
+    /// it has, and its name, which can have spaces. As in "1 NEC 0x04 0x08 - - Power".
+    ///
+    /// What is not there is "-". A recording has a carrier and timings, and also a protocol when one knows it, as in
+    /// "2 NEC 0x04 0x09 38000 67 Mute". When all five are "-", the signal is damaged and cannot be sent.
+    #[prost(string, tag = "1")]
+    pub rows: ::prost::alloc::string::String,
+    /// Ask again with this number in `from` for those that come after. 0 when these were the last ones.
+    #[prost(uint32, tag = "2")]
+    pub next: u32,
+    /// Of the remote: another number whenever its file says something else. "infrared.edit" takes it. 0 for what is not a
+    /// remote.
+    #[prost(uint32, tag = "3")]
+    pub revision: u32,
+}
+/// Lists the libraries that come with the firmware, with the buttons that each one has. "infrared.try" sends one of them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredLibraries {
+    /// The first library that is wanted. 0 is the first one there is.
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredLibrariesResult {
+    /// A line with the path of a library and its name, as in "/ext/infrared/assets/tv.ir TV", and then one for each of its
+    /// buttons, with how many different signals it has, as in "324 Power".
+    #[prost(string, tag = "1")]
+    pub rows: ::prost::alloc::string::String,
+    /// Ask again with this number in `from` for the others. 0 when these were the last ones.
+    #[prost(uint32, tag = "2")]
+    pub next: u32,
+}
+/// Lists the signals of a remote or of a library, such as "/ext/infrared/TV.ir", and recognizes the recordings in it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredFacts {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Only those with this name. A library has many of each.
+    #[prost(string, tag = "2")]
+    pub button: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "3")]
+    pub from: u32,
+}
+/// Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredSend {
+    /// As the files have it, such as "NEC", "NECext", "Samsung32", "RC5" or "SIRC".
+    #[prost(string, tag = "1")]
+    pub protocol: ::prost::alloc::string::String,
+    /// One with more bits than the protocol has is answered with INVALID.
+    #[prost(uint32, tag = "2")]
+    pub address: u32,
+    #[prost(uint32, tag = "3")]
+    pub command: u32,
+    /// 0 is once.
+    #[prost(uint32, tag = "4")]
+    pub times: u32,
+    /// In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
+    #[prost(uint32, tag = "5")]
+    pub hold: u32,
+    /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in
+    /// "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that
+    /// with "signal.send".
+    #[prost(string, tag = "6")]
+    pub timings: ::prost::alloc::string::String,
+    /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
+    #[prost(uint32, tag = "7")]
+    pub carrier: u32,
+    /// Of the timings: how much of each wave is light, in percent. 0 is a third.
+    #[prost(uint32, tag = "8")]
+    pub duty: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredSendResult {
+    #[prost(uint32, tag = "1")]
+    pub sent: u32,
+}
+/// Sends every signal of a library with one name, one after the other, until something answers to it. Ask the person to
+/// say when that happens, and stop the job then.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredTry {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub button: ::prost::alloc::string::String,
+    /// The first one that goes out. 0 is the first one there is.
+    #[prost(uint32, tag = "3")]
+    pub from: u32,
+    /// The last one that goes out. 0 is the last one there is.
+    #[prost(uint32, tag = "4")]
+    pub to: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredTryResult {
+    /// The last one that went out, counted from 1 among those with this name. What the person saw may be of the one before.
+    #[prost(uint32, tag = "1")]
+    pub last: u32,
+}
+/// Hears what remotes send. Afterwards it is on the screen, where it can be tried and saved.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredListen {
+    /// It ends after so many different ones, and there is room for 16. 0 is one.
+    #[prost(uint32, tag = "1")]
+    pub count: u32,
+    #[prost(enumeration = "infrared_listen::HearAs", tag = "2")]
+    pub hear_as: i32,
+}
+/// Nested message and enum types in `InfraredListen`.
+pub mod infrared_listen {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum HearAs {
+        /// What the person chose in the settings.
+        Chosen = 0,
+        /// By its protocol, or as a recording when none knows it.
+        Automatic = 1,
+        /// Only what a protocol knows.
+        Known = 2,
+        /// Always as a recording.
+        Raw = 3,
+    }
+    impl HearAs {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Chosen => "CHOSEN",
+                Self::Automatic => "AUTOMATIC",
+                Self::Known => "KNOWN",
+                Self::Raw => "RAW",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "CHOSEN" => Some(Self::Chosen),
+                "AUTOMATIC" => Some(Self::Automatic),
+                "KNOWN" => Some(Self::Known),
+                "RAW" => Some(Self::Raw),
+                _ => None,
+            }
+        }
+    }
+}
+/// Adds a button to a remote. When there is no such file, it is made.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredSave {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub button: ::prost::alloc::string::String,
+    /// What it sends: a protocol with its address and command, or `timings`, as in "infrared.send".
+    #[prost(string, tag = "3")]
+    pub protocol: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "4")]
+    pub address: u32,
+    #[prost(uint32, tag = "5")]
+    pub command: u32,
+    /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
+    #[prost(string, tag = "6")]
+    pub timings: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "7")]
+    pub carrier: u32,
+    #[prost(uint32, tag = "8")]
+    pub duty: u32,
+    /// Its place among the others, from 1. 0 is after the last one.
+    #[prost(uint32, tag = "9")]
+    pub position: u32,
+    /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
+    #[prost(bool, tag = "10")]
+    pub is_numbered: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredSaveResult {
+    /// The name that it got.
+    #[prost(string, tag = "1")]
+    pub button: ::prost::alloc::string::String,
+    /// Its place, from 1.
+    #[prost(uint32, tag = "2")]
+    pub position: u32,
+}
+/// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are
+/// then, and the new revision. To keep the old file too, make a copy with "file.copy" first.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredEdit {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Its name, or its position, such as "#12".
+    #[prost(string, tag = "2")]
+    pub button: ::prost::alloc::string::String,
+    #[prost(enumeration = "infrared_edit::Change", tag = "3")]
+    pub change: i32,
+    #[prost(string, tag = "4")]
+    pub name: ::prost::alloc::string::String,
+    /// From 1.
+    #[prost(uint32, tag = "5")]
+    pub position: u32,
+    /// In hertz, from 10000 to 1000000. For REPLACE it is that of the timings, and 0 is 38000.
+    #[prost(uint32, tag = "6")]
+    pub carrier: u32,
+    /// Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+    #[prost(uint32, tag = "7")]
+    pub revision: u32,
+    /// For REPLACE, what it sends from now on, as in "infrared.save".
+    #[prost(string, tag = "8")]
+    pub new_protocol: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "9")]
+    pub new_address: u32,
+    #[prost(uint32, tag = "10")]
+    pub new_command: u32,
+    #[prost(string, tag = "11")]
+    pub new_timings: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "12")]
+    pub duty: u32,
+}
+/// Nested message and enum types in `InfraredEdit`.
+pub mod infrared_edit {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Change {
+        Nothing = 0,
+        /// To `name`. One that another button has is answered with EXISTS.
+        Rename = 1,
+        /// To `position`.
+        Move = 2,
+        /// The button is gone for good.
+        Delete = 3,
+        /// A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess.
+        Carrier = 4,
+        /// It sends something else, and keeps its name and its place.
+        Replace = 5,
+        /// A recording of nothing but what one protocol says becomes that protocol, with its address and command. Any other
+        /// signal stays as it is. Without a `button`, all of them do, also those of a library.
+        Recognize = 6,
+    }
+    impl Change {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::Rename => "RENAME",
+                Self::Move => "MOVE",
+                Self::Delete => "DELETE",
+                Self::Carrier => "CARRIER",
+                Self::Replace => "REPLACE",
+                Self::Recognize => "RECOGNIZE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "RENAME" => Some(Self::Rename),
+                "MOVE" => Some(Self::Move),
+                "DELETE" => Some(Self::Delete),
+                "CARRIER" => Some(Self::Carrier),
+                "REPLACE" => Some(Self::Replace),
+                "RECOGNIZE" => Some(Self::Recognize),
+                _ => None,
+            }
+        }
+    }
+}
 /// Says what the login key does right now: whether a computer is there, which site waits for the person and what is wrong
 /// with the key. Only the person says yes to a site, with a key of the Flipper.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4454,6 +4725,8 @@ pub struct SubghzFrequenciesResult {
 pub struct TagRead {
     #[prost(enumeration = "tag_read::Technology", tag = "1")]
     pub technology: i32,
+    #[prost(enumeration = "tag_read::Way", tag = "2")]
+    pub way: i32,
 }
 /// Nested message and enum types in `TagRead`.
 pub mod tag_read {
@@ -4486,6 +4759,39 @@ pub mod tag_read {
                 "NFC" => Some(Self::Nfc),
                 "RFID" => Some(Self::Rfid),
                 "IBUTTON" => Some(Self::Ibutton),
+                _ => None,
+            }
+        }
+    }
+    /// For 125 kHz: which way to listen. The others listen whatever is said.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Way {
+        /// Both, one after the other, until a card begins to answer.
+        AnyWay = 0,
+        /// The strength of the field: most cards.
+        Most = 1,
+        /// The phase: Indala and Keri.
+        Indala = 2,
+    }
+    impl Way {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::AnyWay => "ANY_WAY",
+                Self::Most => "MOST",
+                Self::Indala => "INDALA",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "ANY_WAY" => Some(Self::AnyWay),
+                "MOST" => Some(Self::Most),
+                "INDALA" => Some(Self::Indala),
                 _ => None,
             }
         }
@@ -4671,7 +4977,8 @@ pub struct TagUse {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagUseResult {
-    /// How often a reader asked for the number and got it. Not every kind can know.
+    /// How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those
+    /// cards it is how often a field came near.
     #[prost(uint32, tag = "1")]
     pub asked: u32,
 }
@@ -4688,9 +4995,16 @@ pub struct TagCopy {
     #[prost(enumeration = "tag_copy::Part", tag = "4")]
     pub part: i32,
     /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one
-    /// that answers.
+    /// that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had`
+    /// is then empty.
     #[prost(bytes = "vec", tag = "5")]
     pub over: ::prost::alloc::vec::Vec<u8>,
+    /// For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none.
+    /// 00000000 is a password like any other, so empty, not zero, says that there is none.
+    #[prost(bytes = "vec", tag = "6")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "7")]
+    pub lock: ::prost::alloc::vec::Vec<u8>,
 }
 /// Nested message and enum types in `TagCopy`.
 pub mod tag_copy {
@@ -4737,6 +5051,9 @@ pub struct TagCopyResult {
     pub written: u32,
     #[prost(uint32, tag = "5")]
     pub total: u32,
+    /// For 125 kHz: whether the copy has a password now.
+    #[prost(bool, tag = "6")]
+    pub is_locked: bool,
 }
 /// Nested message and enum types in `TagCopyResult`.
 pub mod tag_copy_result {
@@ -4831,6 +5148,161 @@ pub struct IbuttonSearchResult {
     /// One bit for each whose check is wrong. The lowest is for the first.
     #[prost(uint32, tag = "2")]
     pub wrong: u32,
+}
+/// Lists the 25 kinds of 125 kHz cards that there are, a page at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidKinds {
+    /// The first one to tell. The result says how many there are in all.
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RfidKindsResult {
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+    #[prost(message, repeated, tag = "2")]
+    pub kinds: ::prost::alloc::vec::Vec<rfid_kinds_result::Kind>,
+    #[prost(uint32, tag = "3")]
+    pub total: u32,
+    #[prost(message, repeated, tag = "4")]
+    pub numbers: ::prost::alloc::vec::Vec<rfid_kinds_result::Number>,
+}
+/// Nested message and enum types in `RfidKindsResult`.
+pub mod rfid_kinds_result {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Kind {
+        /// Such as "EM4100".
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub maker: ::prost::alloc::string::String,
+        /// How many bytes it has.
+        #[prost(uint32, tag = "3")]
+        pub bytes: u32,
+        /// How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none
+        /// when nobody knows how it keeps them, so that only its bytes can be typed.
+        #[prost(uint32, tag = "4")]
+        pub numbers: u32,
+    }
+    /// One that a person can type, and that is printed on many cards.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Number {
+        /// Such as "Facility" or "Number".
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        /// The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes.
+        #[prost(uint32, tag = "2")]
+        pub most: u32,
+        #[prost(uint32, tag = "3")]
+        pub most_high: u32,
+    }
+}
+/// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidUnlock {
+    /// Tried first, in this order: four bytes for each, one after the other.
+    #[prost(bytes = "vec", tag = "1")]
+    pub passwords: ::prost::alloc::vec::Vec<u8>,
+    /// After those, try the ones that card copiers are known to use, and then those of `/ext/lfrfid/passwords.txt`.
+    #[prost(bool, tag = "2")]
+    pub and_known: bool,
+    /// The number that the card to open says now. Any other is left alone. Empty is the first one that answers.
+    #[prost(bytes = "vec", tag = "3")]
+    pub over: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidUnlockResult {
+    /// The same list as `tag.copy`, where COPIED means that it was opened.
+    #[prost(enumeration = "tag_copy_result::End", tag = "1")]
+    pub end: i32,
+    /// The one that opened it. Four bytes, or empty.
+    #[prost(bytes = "vec", tag = "2")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+    /// Whether the card still says the number it had before. It is an empty card otherwise.
+    #[prost(bool, tag = "3")]
+    pub kept_number: bool,
+    /// How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over.
+    #[prost(uint32, tag = "4")]
+    pub skipped: u32,
+}
+/// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidRecord {
+    /// Either of its two files, such as `/ext/lfrfid/Gate.ask.raw`: one half ends with `.ask.raw` and the other one with
+    /// `.psk.raw`. EXISTS when one of them is there already. Empty is the next "Record 1" that is free.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// How long each half is, up to 55. 5 when 0.
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+    /// Which halves to make. ANY_WAY is both, one after the other.
+    #[prost(enumeration = "tag_read::Way", tag = "3")]
+    pub way: i32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidRecordResult {
+    /// Where it was saved, without the end of its name.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept
+    /// and the answer is TOO_LONG.
+    #[prost(uint32, tag = "2")]
+    pub pulses: u32,
+}
+/// Plays a recording to a reader again and again, until it is stopped.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidSend {
+    /// An `.ask.raw` or a `.psk.raw` file.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// 0 is until somebody stops it.
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidSendResult {
+    /// How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it.
+    #[prost(uint32, tag = "1")]
+    pub played: u32,
+    /// How often there was a hole in it, because the SD card was slow.
+    #[prost(uint32, tag = "2")]
+    pub holes: u32,
+}
+/// Looks for a card in a recording that is already on the SD card.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidAnalyze {
+    /// An `.ask.raw` or a `.psk.raw` file.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidAnalyzeResult {
+    /// The field it was recorded in: waves in a second, and which part of each is high, in millionths.
+    #[prost(uint32, tag = "1")]
+    pub frequency: u32,
+    #[prost(uint32, tag = "2")]
+    pub duty: u32,
+    /// Waves with nothing in one of their two parts: it was recorded badly or is noise.
+    #[prost(uint32, tag = "3")]
+    pub warnings: u32,
+    /// The sum of the highs, and of the periods, in microseconds.
+    #[prost(uint32, tag = "4")]
+    pub high_sum: u32,
+    #[prost(uint32, tag = "5")]
+    pub period_sum: u32,
+    /// The card that was found, empty when there is none.
+    #[prost(string, tag = "6")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "7")]
+    pub number: ::prost::alloc::vec::Vec<u8>,
+    /// How many waves came before it was known.
+    #[prost(uint32, tag = "8")]
+    pub at: u32,
+    #[prost(uint32, tag = "9")]
+    pub waves: u32,
+    /// The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that.
+    #[prost(bool, tag = "10")]
+    pub is_cut: bool,
 }
 /// Looks for packages on the SD card.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5022,7 +5494,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5212,6 +5684,16 @@ pub mod request {
         IbuttonKinds(super::IbuttonKinds),
         #[prost(message, tag = "287")]
         IbuttonSearch(super::IbuttonSearch),
+        #[prost(message, tag = "288")]
+        RfidKinds(super::RfidKinds),
+        #[prost(message, tag = "289")]
+        RfidUnlock(super::RfidUnlock),
+        #[prost(message, tag = "290")]
+        RfidRecord(super::RfidRecord),
+        #[prost(message, tag = "291")]
+        RfidSend(super::RfidSend),
+        #[prost(message, tag = "292")]
+        RfidAnalyze(super::RfidAnalyze),
         #[prost(message, tag = "300")]
         SubghzListen(super::SubghzListen),
         #[prost(message, tag = "301")]
@@ -5316,6 +5798,20 @@ pub mod request {
         CrashRead(super::CrashRead),
         #[prost(message, tag = "368")]
         CrashDelete(super::CrashDelete),
+        #[prost(message, tag = "380")]
+        InfraredFacts(super::InfraredFacts),
+        #[prost(message, tag = "381")]
+        InfraredSend(super::InfraredSend),
+        #[prost(message, tag = "382")]
+        InfraredTry(super::InfraredTry),
+        #[prost(message, tag = "383")]
+        InfraredListen(super::InfraredListen),
+        #[prost(message, tag = "384")]
+        InfraredSave(super::InfraredSave),
+        #[prost(message, tag = "385")]
+        InfraredEdit(super::InfraredEdit),
+        #[prost(message, tag = "386")]
+        InfraredLibraries(super::InfraredLibraries),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -5770,7 +6266,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -5904,6 +6400,16 @@ pub mod job {
             IbuttonKinds(super::super::IbuttonKindsResult),
             #[prost(message, tag = "287")]
             IbuttonSearch(super::super::IbuttonSearchResult),
+            #[prost(message, tag = "288")]
+            RfidKinds(super::super::RfidKindsResult),
+            #[prost(message, tag = "289")]
+            RfidUnlock(super::super::RfidUnlockResult),
+            #[prost(message, tag = "290")]
+            RfidRecord(super::super::RfidRecordResult),
+            #[prost(message, tag = "291")]
+            RfidSend(super::super::RfidSendResult),
+            #[prost(message, tag = "292")]
+            RfidAnalyze(super::super::RfidAnalyzeResult),
             #[prost(message, tag = "300")]
             SubghzListen(super::super::SubghzListenResult),
             #[prost(message, tag = "301")]
@@ -5952,6 +6458,20 @@ pub mod job {
             CardFollow(super::super::CardFollowResult),
             #[prost(message, tag = "355")]
             AppStart(super::super::AppStartResult),
+            #[prost(message, tag = "380")]
+            InfraredFacts(super::super::InfraredSignals),
+            #[prost(message, tag = "381")]
+            InfraredSend(super::super::InfraredSendResult),
+            #[prost(message, tag = "382")]
+            InfraredTry(super::super::InfraredTryResult),
+            #[prost(message, tag = "383")]
+            InfraredListen(super::super::InfraredSignals),
+            #[prost(message, tag = "384")]
+            InfraredSave(super::super::InfraredSaveResult),
+            #[prost(message, tag = "385")]
+            InfraredEdit(super::super::InfraredSignals),
+            #[prost(message, tag = "386")]
+            InfraredLibraries(super::super::InfraredLibrariesResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

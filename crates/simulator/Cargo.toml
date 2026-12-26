@@ -9,14 +9,39 @@ publish.workspace = true
 
 [dependencies]
 png = "0.18.1"
+oxiflipper-app.workspace = true
 oxiflipper-apps.workspace = true
+oxiflipper-area-badusb = { path = "../../areas/badusb" }
+oxiflipper-area-files = { path = "../../areas/files" }
+oxiflipper-area-home = { path = "../../areas/home" }
+oxiflipper-area-ibutton = { path = "../../areas/ibutton" }
+oxiflipper-area-infrared = { path = "../../areas/infrared" }
+oxiflipper-area-look = { path = "../../areas/look" }
+oxiflipper-area-rfid = { path = "../../areas/rfid" }
+oxiflipper-area-settings = { path = "../../areas/settings" }
+oxiflipper-area-subghz = { path = "../../areas/subghz" }
+oxiflipper-area-update = { path = "../../areas/update" }
+oxiflipper-bundle = { path = "../../tools/bundle" }
 oxiflipper-catalog = { workspace = true, features = ["begun"] }
 oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
 oxiflipper-gallery.workspace = true
+oxiflipper-ibutton = { path = "../../protocols/ibutton" }
+oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-kit.workspace = true
+oxiflipper-parts.workspace = true
+oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
+oxiflipper-protocol.workspace = true
+oxiflipper-rescue.workspace = true
+oxiflipper-rfid = { path = "../../protocols/rfid" }
+oxiflipper-shortcuts.workspace = true
+oxiflipper-signal.workspace = true
 oxiflipper-stage.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 
 [lints]
 workspace = true

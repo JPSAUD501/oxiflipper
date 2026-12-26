@@ -1,0 +1,16 @@
+# A new version, from the question to the first look at home.
+package 1.2.0
+open /ext/update/new/update.fuf
+wait 2100
+film
+wait 600
+screen update.ready
+press ok
+wait 1200
+screen update.unknown
+press down ok
+wait 2000
+screen update.install
+wait 3000
+screen home.favorites
+wait 1200

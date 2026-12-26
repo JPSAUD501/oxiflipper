@@ -2130,7 +2130,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "How often a reader asked for the number and got it. Not every kind can know."
+                "description": "How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near."
               }
             },
             "required": [
@@ -2174,6 +2174,10 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "is_locked": {
+                "type": "boolean",
+                "description": "For 125 kHz: whether the copy has a password now."
               }
             },
             "required": [
@@ -2181,7 +2185,8 @@
               "had",
               "blank",
               "written",
-              "total"
+              "total",
+              "is_locked"
             ]
           },
           "ibutton_kinds": {
@@ -2252,6 +2257,244 @@
             "required": [
               "numbers",
               "wrong"
+            ]
+          },
+          "rfid_kinds": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "kinds": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "Such as \"EM4100\"."
+                    },
+                    "maker": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many bytes it has."
+                    },
+                    "numbers": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none when nobody knows how it keeps them, so that only its bytes can be typed."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "maker",
+                    "bytes",
+                    "numbers"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "numbers": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "Such as \"Facility\" or \"Number\"."
+                    },
+                    "most": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes."
+                    },
+                    "most_high": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "most",
+                    "most_high"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "from",
+              "kinds",
+              "total",
+              "numbers"
+            ]
+          },
+          "rfid_unlock": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "COPIED",
+                  "SAME",
+                  "NO_CARD_THERE",
+                  "OTHER_CARD",
+                  "OTHER_KIND",
+                  "NO_CHANGE"
+                ],
+                "description": "The same list as `tag.copy`, where COPIED means that it was opened. NONE: It did not come to an end. COPIED: It was read back, and is the same. SAME: It was the same before, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says, or another one came. That one was not written. OTHER_KIND: This kind does not take it. NO_CHANGE: It is locked, or was not made for it."
+              },
+              "password": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 8,
+                "description": "The one that opened it. Four bytes, or empty."
+              },
+              "kept_number": {
+                "type": "boolean",
+                "description": "Whether the card still says the number it had before. It is an empty card otherwise."
+              },
+              "skipped": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over."
+              }
+            },
+            "required": [
+              "end",
+              "password",
+              "kept_number",
+              "skipped"
+            ]
+          },
+          "rfid_record": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it was saved, without the end of its name."
+              },
+              "pulses": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept and the answer is TOO_LONG."
+              }
+            },
+            "required": [
+              "path",
+              "pulses"
+            ]
+          },
+          "rfid_send": {
+            "type": "object",
+            "properties": {
+              "played": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it."
+              },
+              "holes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often there was a hole in it, because the SD card was slow."
+              }
+            },
+            "required": [
+              "played",
+              "holes"
+            ]
+          },
+          "rfid_analyze": {
+            "type": "object",
+            "properties": {
+              "frequency": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The field it was recorded in: waves in a second, and which part of each is high, in millionths."
+              },
+              "duty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "warnings": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Waves with nothing in one of their two parts: it was recorded badly or is noise."
+              },
+              "high_sum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The sum of the highs, and of the periods, in microseconds."
+              },
+              "period_sum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The card that was found, empty when there is none."
+              },
+              "number": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many waves came before it was known."
+              },
+              "waves": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "is_cut": {
+                "type": "boolean",
+                "description": "The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that."
+              }
+            },
+            "required": [
+              "frequency",
+              "duty",
+              "warnings",
+              "high_sum",
+              "period_sum",
+              "kind",
+              "number",
+              "at",
+              "waves",
+              "is_cut"
             ]
           },
           "subghz_listen": {
@@ -3152,6 +3395,154 @@
             },
             "required": [
               "refusal"
+            ]
+          },
+          "infrared_facts": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
+              }
+            },
+            "required": [
+              "rows",
+              "next",
+              "revision"
+            ]
+          },
+          "infrared_send": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "infrared_try": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The last one that went out, counted from 1 among those with this name. What the person saw may be of the one before."
+              }
+            },
+            "required": [
+              "last"
+            ]
+          },
+          "infrared_listen": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
+              }
+            },
+            "required": [
+              "rows",
+              "next",
+              "revision"
+            ]
+          },
+          "infrared_save": {
+            "type": "object",
+            "properties": {
+              "button": {
+                "type": "string",
+                "maxLength": 80,
+                "description": "The name that it got."
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Its place, from 1."
+              }
+            },
+            "required": [
+              "button",
+              "position"
+            ]
+          },
+          "infrared_edit": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
+              }
+            },
+            "required": [
+              "rows",
+              "next",
+              "revision"
+            ]
+          },
+          "infrared_libraries": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "A line with the path of a library and its name, as in \"/ext/infrared/assets/tv.ir TV\", and then one for each of its buttons, with how many different signals it has, as in \"324 Power\"."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for the others. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
             ]
           }
         },

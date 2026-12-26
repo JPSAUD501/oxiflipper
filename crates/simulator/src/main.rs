@@ -10,6 +10,7 @@ use oxiflipper_ui::{Beside, Code, Condition, Date, Has, Language, Problem, Reaso
 
 mod apps;
 mod brand;
+mod film;
 mod gallery;
 mod glides;
 mod sheet;
@@ -30,7 +31,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             gallery::write(&folder).and_then(|()| glides::write(&folder))
         }
         Some("brand") => brand::write(&root.join("assets/brand")),
-        _ => Err("say what to draw: screens, gallery or brand".into()),
+        Some("film") => film::make(env::args().skip(2)),
+        _ => Err("say what to draw: screens, gallery, brand or a film".into()),
     }
 }
 

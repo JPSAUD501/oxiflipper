@@ -96,6 +96,11 @@ impl<'a> Editor<'a> {
         }
     }
 
+    /// How many signals the old file has.
+    pub const fn count(&self) -> usize {
+        self.count
+    }
+
     /// None when the file does not have the signal that was to change.
     pub fn pieces(&self) -> Option<impl Iterator<Item = Piece<'a>>> {
         let (end, place) = (self.end, self.place.unwrap_or(self.end));

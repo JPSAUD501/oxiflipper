@@ -12,7 +12,7 @@
 mod host;
 mod slot;
 
-use oxiflipper_design::{DELAY, Frame, HOLD, Key, REPEAT, Touch, Turn};
+use oxiflipper_design::{Color, DELAY, Frame, HOLD, Key, REPEAT, Touch, Turn};
 use oxiflipper_kit::{App, Card, Language, Random, Scene, Step};
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
@@ -230,5 +230,15 @@ impl<A: App> Stage<A> {
 
     pub fn draw(&self) -> Frame {
         self.shell.draw()
+    }
+
+    /// The picture, when there is another one for the display.
+    pub fn picture(&mut self) -> Option<&Frame> {
+        self.shell.picture()
+    }
+
+    /// The color of the light right now.
+    pub fn light(&self) -> Option<Color> {
+        self.shell.light()
     }
 }

@@ -160,6 +160,7 @@ impl<A: App> Shell<A> {
             change = Change::Returned;
         }
         self.with(A::home);
+        self.askers.set(self.app.place(), By::Person);
         Change::Returned
     }
 }

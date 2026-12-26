@@ -1,0 +1,26 @@
+# A remote is learned, a button at a time, and saved.
+wait 600
+press left down x2
+wait 300
+press ok
+screen infrared.learn
+wait 1200
+remote NEC 4 8
+wait 1200
+remote NEC 4 2
+wait 1200
+remote NEC 4 3
+wait 1200
+press back
+screen infrared.learned
+wait 1200
+press ok
+screen infrared.name
+wait 1000
+press ok
+wait 600
+screen infrared.done
+wait 2000
+screen infrared.remote
+press up
+wait 900

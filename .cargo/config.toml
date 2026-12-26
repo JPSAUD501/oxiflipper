@@ -5,8 +5,9 @@ firmware-lint = "clippy --release --package oxiflipper-firmware --package oxifli
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
     "--package=oxiflipper-app",
-    "--package=oxiflipper-area-badusb",
     "--package=oxiflipper-apps",
+    "--package=oxiflipper-arcade",
+    "--package=oxiflipper-area-badusb",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
     "--package=oxiflipper-catalog",
@@ -36,6 +37,7 @@ device-lint = [
     "--package=oxiflipper-stays",
     "--package=oxiflipper-storage",
     "--package=oxiflipper-subghz",
+    "--package=oxiflipper-tags",
     "--package=oxiflipper-trash",
     "--package=oxiflipper-turns",
     "--package=oxiflipper-u2f",
@@ -43,12 +45,15 @@ device-lint = [
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"
+# cargo film NAME FOLDER: crates/simulator/films/README.md
+film = "run --quiet --package oxiflipper-simulator -- film"
 gallery = "run --quiet --package oxiflipper-simulator -- gallery"
 brand = "run --quiet --package oxiflipper-simulator -- brand"
 # Our protocols against Momentum's own code. tools/oracle/README.md says what to build first.
 oracle = "test --no-fail-fast --test oracle --"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
 oxi = "run --quiet --package oxiflipper-oxi --"
+libraries = "run --quiet --package oxiflipper-libraries --"
 modules = "run --quiet --package oxiflipper-pack --"
 bundle = "run --quiet --package oxiflipper-bundle --"
 

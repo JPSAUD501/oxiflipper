@@ -8,6 +8,7 @@ mod hid;
 mod psk;
 
 use oxiflipper_signal::bits;
+use oxiflipper_stays::Stays;
 
 use crate::Protocol;
 use crate::code::Code;
@@ -23,7 +24,7 @@ pub use psk::{Idteck, Indala26, Keri, KeriNumbers, Nexwatch, NexwatchKind};
 type Bytes = [u8; 12];
 
 /// What a card is, as files keep it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Card {
     protocol: Protocol,
     data: Bytes,

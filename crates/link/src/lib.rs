@@ -257,6 +257,7 @@ pub(crate) struct Actor {
 }
 
 /// What comes of hearing a session.
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum Heard {
     /// There is nothing to hear, or it cannot be done yet.
     Waits,
@@ -275,6 +276,7 @@ enum Step {
     Other(Order<'static>),
 }
 
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum May {
     Go,
     /// Not before the person answered.
@@ -1441,13 +1443,25 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TagCopy(_)
             | Request::IbuttonKinds
             | Request::IbuttonSearch(_)
+            | Request::RfidKinds(_)
+            | Request::RfidUnlock(_)
+            | Request::RfidRecord(_)
+            | Request::RfidSend(_)
+            | Request::RfidAnalyze(_)
             | Request::SubghzListen(_)
             | Request::SubghzFacts(_)
             | Request::SubghzSave(_)
             | Request::SubghzEdit(_)
             | Request::SubghzRecord(_)
             | Request::SubghzDecode(_)
-            | Request::SubghzFrequencies(_) => {
+            | Request::SubghzFrequencies(_)
+            | Request::InfraredFacts(_)
+            | Request::InfraredSend(_)
+            | Request::InfraredTry(_)
+            | Request::InfraredListen(_)
+            | Request::InfraredSave(_)
+            | Request::InfraredEdit(_)
+            | Request::InfraredLibraries(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };
