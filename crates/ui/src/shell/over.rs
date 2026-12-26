@@ -189,7 +189,7 @@ impl<A: App> Shell<A> {
     pub(super) fn stop_here(&mut self) {
         let change = self.with(A::stop);
         if self.guests.is_on() {
-            self.has_news |= change != Change::Stay;
+            self.has_news |= self.end_what_nobody_asks_for() || change != Change::Stay;
         } else {
             self.follow(change);
         }
@@ -197,7 +197,7 @@ impl<A: App> Shell<A> {
 
     /// What a work says goes to its screen, and the one that is over it stays.
     pub(super) fn go_on_behind(&mut self, change: Change) {
-        self.has_news |= change.is_new();
+        self.has_news |= self.end_what_nobody_asks_for() || change.is_new();
         if self.app.nature().is_sending() && !self.is_let() {
             self.with(A::stop);
         }
