@@ -12,8 +12,8 @@ use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Tex
 use oxiflipper_protocol::oxi::{JobFound, NfcLogResult, Operation, ProblemCode, Reply, Request};
 use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Kinds, Nature, NewNames, NoOptions,
-    Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Kinds, Nature, NewNames,
+    NoOptions, Pick, Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
 };
 use oxiflipper_ultralight::Outcome;
 
@@ -45,7 +45,22 @@ pub use work::{
 
 /// Where cards are saved, here and in Momentum.
 const FOLDER: &str = "/ext/nfc";
+/// The last card that the person read and did not save yet. It is a file like any other, so it is still there after the
+/// device was off.
+const DRAFT: &str = "/ext/nfc/.draft.nfc";
 const WHICH: Both = Both("Which card", "Qual cartão");
+
+/// Whether the [`DRAFT`] has the card in hand.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    /// It is not for the draft: it has a file, was made here, or was read by a program.
+    Never,
+    /// It gets there as soon as all of the card is in hand.
+    Wanted,
+    There,
+    /// The SD card did not take it. The next one may.
+    Out,
+}
 
 /// The rows of the first screen.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -101,6 +116,11 @@ pub struct Nfc {
     password: Option<[u8; 4]>,
     /// The numbers that are being typed.
     draft: Option<Numbers>,
+    kept: Kept,
+    /// The person said that the card in the draft may go, and it did not go yet.
+    is_throwing: bool,
+    /// The card just came, and did not wait to be saved.
+    is_news: bool,
     /// How many frames a reader and this card said since it was opened.
     frames: u32,
     style: Style,
@@ -121,6 +141,9 @@ impl Nfc {
             method: Method::Amiibo,
             password: None,
             draft: None,
+            kept: Kept::Never,
+            is_throwing: false,
+            is_news: true,
             frames: 0,
             style,
             names: NewNames::START,
@@ -130,6 +153,7 @@ impl Nfc {
 
     /// The screen of a place, as it is when somebody gets there.
     fn enter(&mut self, place: Place) {
+        self.settle_draft();
         self.screen = match place {
             Place::Read => Screen::Read { hearing: Hearing::Nothing },
             Place::Naming => Screen::Naming { naming: Naming::default(), is_known: false, saving: None },
@@ -180,9 +204,11 @@ impl Nfc {
     }
 
     /// A card that is nowhere else is not lost by it: the first screen shows that it waits, and only there Back leaves.
+    /// One that is in the draft too waits there, so whoever did not come through the first screen does not go out by it.
     fn back(&mut self) -> Step {
         let is_home = matches!(self.screen, Screen::At(Place::Home(_)));
         let place = match self.way.pop() {
+            None if self.kept == Kept::There => return Step::Leave,
             Some(Place::Home(_)) | None if self.is_waiting() && !is_home => Place::Home(Home::ALL.len() - 1),
             Some(place) => place,
             None => return Step::Leave,
@@ -198,6 +224,34 @@ impl Nfc {
         let is_wanted = self.wants == Wants::Hand || matches!(&self.screen, Screen::Unlocked(how) if how.is_open());
         let hand = self.hand.card();
         !is_own && is_wanted && hand.is_some_and(|hand| hand.kind.is_supported() && hand.is_unsaved())
+    }
+
+    /// The card in hand is another than before, and so is the draft to be.
+    fn keep_again(&mut self) {
+        if self.kept != Kept::Never {
+            self.kept = Kept::Wanted;
+        }
+    }
+
+    /// Whether the draft is to be written now. A card that was read only in part is not for it.
+    fn is_to_keep(&self) -> bool {
+        self.kept == Kept::Wanted
+            && self.is_waiting()
+            && self.hand.card().is_some_and(|hand| hand.path.is_none() && hand.is_whole())
+    }
+
+    /// The draft is no file with a name: a card that comes from it is as one that was just read.
+    fn settle_draft(&mut self) {
+        if let Some(hand) = self.hand.card_mut()
+            && hand.path.as_ref().is_some_and(is_draft)
+        {
+            hand.path = None;
+            (self.kept, self.is_news) = (if hand.is_unkept { Kept::Wanted } else { Kept::There }, false);
+        }
+    }
+
+    fn let_go(&mut self) {
+        (self.hand, self.kept) = (Hand::Nothing, Kept::Never);
     }
 
     fn homes(&self) -> &'static [Home] {
@@ -243,7 +297,7 @@ impl Nfc {
             Then::Another(wants) => {
                 // The one that was opened is not that one.
                 if self.hand.path().is_none() {
-                    self.hand = Hand::Nothing;
+                    self.let_go();
                 }
                 self.wants = wants;
                 self.turn(Place::OpenReady)
@@ -253,13 +307,14 @@ impl Nfc {
 
     /// The card that waits is on again, or its file gets the rest of it.
     fn see_waiting(&mut self) -> Step {
+        self.is_news = false;
         if self.hand.path().is_some() { self.open_screen(Screen::Keeping) } else { self.go(Place::Found(0)) }
     }
 
     /// The card is gone, and so are its screens.
     fn drop_thing(&mut self) -> Step {
         self.way.cut(Place::is_of_thing);
-        self.hand = Hand::Nothing;
+        self.let_go();
         self.back()
     }
 
@@ -298,11 +353,13 @@ impl Nfc {
     }
 
     /// The first screen of a card that has a file: the one that waits for "Use", or its details when somebody knows it or
-    /// when it has no use.
+    /// when it has no use. One that comes from the draft still waits for its name.
     fn saved_one(&mut self) -> Step {
+        self.settle_draft();
         let Some(hand) = self.hand.card() else { return Change::Stay.into() };
         let screen = match hand.kind.acts() {
             _ if !hand.kind.is_supported() => Screen::NotYet,
+            _ if hand.path.is_none() => Screen::At(Place::Found(0)),
             _ if hand.known.name.is_some() => Screen::Details { scroll: Scroll::default() },
             Acts::Never => Screen::Details { scroll: Scroll::default() },
             Acts::Whole | Acts::Number => Screen::At(Place::Ready),
@@ -312,6 +369,7 @@ impl Nfc {
 
     /// The first screen of the card in hand, wherever it comes from.
     fn first_screen(&mut self) -> Step {
+        self.settle_draft();
         match self.hand.card() {
             Some(InHand { path: Some(_), .. }) => {
                 self.way.cut(Place::is_of_thing);
@@ -526,8 +584,9 @@ impl Nfc {
                 if let Some(place) = self.way.pop() {
                     self.enter(place);
                 }
+                self.is_throwing = self.kept != Kept::Never;
                 let step = self.go_on_without(then);
-                self.hand = Hand::Nothing;
+                self.let_go();
                 step
             }
             Place::Kinds { of_card: true, row } => self.go_on(Then::OtherKind(row)),
@@ -599,7 +658,7 @@ impl Nfc {
             "slix-l" => (Wants::SlixL, self.method),
             _ => return None,
         };
-        self.hand = Hand::Nothing;
+        self.let_go();
         Some(if matches!(about, "ntag" | "slix-l") { Place::Open(0) } else { Place::OpenReady })
     }
 
@@ -788,10 +847,11 @@ impl Nfc {
         if matches!(work, Work::Open { .. } | Work::Make { .. } | Work::Use { .. }) {
             self.frames = 0;
         }
+        self.is_news = true;
         match work {
             Work::Open { path, .. } => {
                 card.path = Some(path.clone());
-                (self.hand, self.wants) = (Hand::Card(card), Wants::Hand);
+                (self.hand, self.wants, self.kept) = (Hand::Card(card), Wants::Hand, Kept::Never);
                 self.saved_one()
             }
             // It is what somebody named, and what goes on with it is next.
@@ -811,18 +871,20 @@ impl Nfc {
             Work::Read { .. } | Work::Sum => {
                 card.path =
                     self.hand.path().filter(|_| matches!(self.screen, Screen::Reading { goes_on: true, .. })).cloned();
+                self.kept = if self.asked.is_none() && card.path.is_none() { Kept::Wanted } else { Kept::Never };
                 self.found(card)
             }
             Work::Make { new } => {
                 self.draft = Some(Numbers::of(&card));
                 let is_only_numbers = matches!(new, New::A { .. });
-                (self.hand, self.wants) = (Hand::Card(card), Wants::Hand);
+                (self.hand, self.wants, self.kept) = (Hand::Card(card), Wants::Hand, Kept::Never);
                 if is_only_numbers { self.turn(Place::Numbers(0)) } else { self.turn(Place::Found(0)) }
             }
             Work::Change { path, .. } => {
                 card.path = path.clone();
                 let is_saved = path.is_some();
                 self.hand = Hand::Card(card);
+                self.keep_again();
                 self.way
                     .cut(|place| matches!(place, Place::Edit(_) | Place::More(_) | Place::Found(_) | Place::Details));
                 self.turn(if is_saved { Place::Details } else { Place::Found(0) })
@@ -841,6 +903,11 @@ impl Nfc {
                 card.path = path.clone();
                 card.is_changed |= path.is_some() && self.hand.card().is_some_and(|hand| hand.is_changed);
                 self.hand = Hand::Card(card);
+                // One that was not in hand before was read by this.
+                if self.wants != Wants::Hand && self.asked.is_none() {
+                    self.kept = Kept::Wanted;
+                }
+                self.keep_again();
                 Change::Stay.into()
             }
             _ => Change::Stay.into(),
@@ -854,6 +921,21 @@ impl Nfc {
                 self.turn_screen(Screen::Failed { fault: Some(fault), details: None })
             }
             (work, Told::Found(Found::Card(card))) => self.heard_card(work, card),
+            (Work::Draft, Told::Found(Found::Drafted(is_there))) => {
+                self.kept = if is_there { Kept::There } else { Kept::Out };
+                Change::Stay.into()
+            }
+            (Work::Draft, Told::Over(_)) => {
+                // It ended before it could say anything.
+                if self.kept == Kept::Wanted {
+                    self.kept = Kept::Out;
+                }
+                Change::Stay.into()
+            }
+            (Work::Throw, Told::Over(_)) => {
+                self.is_throwing = false;
+                Change::Stay.into()
+            }
             (_, Told::Found(Found::Facts(facts))) => {
                 if let Some(asked) = &mut self.asked {
                     asked.told = facts;
@@ -964,6 +1046,7 @@ impl Nfc {
                 if let Some(hand) = self.hand.card_mut() {
                     (hand.is_changed, hand.is_unkept) = (true, !is_kept);
                 }
+                self.keep_again();
                 if let Screen::Use { wrote, .. } = &mut self.screen {
                     *wrote = is_kept;
                 }
@@ -991,6 +1074,7 @@ impl Nfc {
                 Told::Found(Found::Saved { path, revision }),
             ) => {
                 let name = name_of(&path);
+                self.kept = Kept::Never;
                 if let Some(hand) = self.hand.card_mut() {
                     (hand.path, hand.is_unkept, hand.revision) = (Some(path), false, revision);
                     // Only that one goes next to the file, and not into it.
@@ -1018,6 +1102,7 @@ impl Nfc {
                             hand.is_changed |= hand.path.is_some();
                             hand.is_unkept = false;
                         }
+                        self.keep_again();
                         Change::Keys.into()
                     }
                     Ending::Stopped => Change::Stay.into(),
@@ -1226,6 +1311,7 @@ impl Area for Nfc {
             | Screen::Page { over: None, .. }
             | Screen::Unlocking { .. } => signal(Signal::Working),
             Screen::Use { .. } | Screen::Listening { .. } => signal(Signal::Sending),
+            Screen::At(Place::Found(_)) if !self.is_news => Says::Nothing,
             Screen::At(Place::Found(_)) if self.hand.card().is_some_and(|hand| !hand.is_whole()) => {
                 signal(Signal::Attention)
             }
@@ -1434,6 +1520,9 @@ impl Area for Nfc {
     }
 
     fn work(&self) -> Option<Work> {
+        if self.is_throwing {
+            return Some(Work::Throw);
+        }
         let (style, language) = (self.style, self.style.language);
         Some(match &self.screen {
             Screen::Opening => {
@@ -1502,6 +1591,8 @@ impl Area for Nfc {
                 let path = self.hand.path().filter(|_| self.wants == Wants::Hand).cloned();
                 Work::Unlock { secret: *secret, risk: *risk, of: self.wants, path }
             }
+            // Whatever the screen wants itself comes before it.
+            _ if self.is_to_keep() => Work::Draft,
             _ => return None,
         })
     }
@@ -1532,6 +1623,22 @@ impl Area for Nfc {
         step
     }
 
+    fn stopped(&mut self, work: &Work, _: u32, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        // The draft may have a name by now, and nobody heard it.
+        if let Work::Save { .. } = work {
+            self.keep_again();
+        }
+        Change::Stay.into()
+    }
+
+    /// Another SD card has another draft, or none.
+    fn sd_card(&mut self, card: SdCard, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        if self.kept != Kept::Never {
+            self.kept = if matches!(card, SdCard::Ready { .. }) { Kept::Wanted } else { Kept::Out };
+        }
+        Change::Stay.into()
+    }
+
     fn again(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         // The switch went back when the file did not get it.
         if let Screen::Inside { .. } = self.screen {
@@ -1555,7 +1662,7 @@ impl Area for Nfc {
                     Change::Returned.into()
                 }
                 _ => {
-                    self.hand = Hand::File(path.clone());
+                    (self.hand, self.kept) = (Hand::File(path.clone()), Kept::Never);
                     self.open_screen(Screen::Opening)
                 }
             },
@@ -1569,6 +1676,15 @@ impl Area for Nfc {
     }
 
     fn fold(&self) -> Option<Spot> {
+        let is_near = matches!(
+            self.screen,
+            Screen::At(Place::Home(_) | Place::Found(_) | Place::More(_))
+                | Screen::Details { .. }
+                | Screen::Naming { .. }
+        );
+        if self.kept == Kept::There && is_near {
+            return Some(Spot::new("nfc").about(Line::of(DRAFT)));
+        }
         if !self.way.is_empty() {
             return None;
         }
@@ -1587,8 +1703,8 @@ impl Area for Nfc {
         }
     }
 
-    /// A card that was read or made is nowhere else, and nor is what somebody types, or a password that a reader said. What
-    /// a program said itself, it still has.
+    /// A card that was read or made is nowhere else but in the draft, and nor is what somebody types, or a password that a
+    /// reader said. What a program said itself, it still has.
     fn is_unsaved(&self) -> bool {
         let hand = self.hand.card();
         match &self.screen {
@@ -1596,7 +1712,7 @@ impl Area for Nfc {
             Screen::Password { .. } | Screen::Bytes { .. } => true,
             Screen::Numbers { .. } if self.draft != hand.map(Numbers::of) => true,
             Screen::OpenReady { .. } | Screen::Unlocking { .. } if matches!(self.method, Method::Reader(_)) => true,
-            _ => self.is_waiting(),
+            _ => self.is_waiting() && self.kept != Kept::There,
         }
     }
 
@@ -1634,6 +1750,10 @@ fn file_name(name: &str) -> Line {
         },
     );
     line
+}
+
+fn is_draft(path: &Line) -> bool {
+    path.as_str() == DRAFT
 }
 
 /// Whether it is in a folder of its own, which its details say.

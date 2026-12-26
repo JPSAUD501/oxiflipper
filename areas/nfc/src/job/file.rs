@@ -22,7 +22,7 @@ use super::{
     read::classic_of,
 };
 use crate::{
-    FOLDER,
+    DRAFT, FOLDER,
     card::{InHand, Kind},
     held::{BLOCKS, Dump, Held, Log, MESSAGE, ROOM},
     said,
@@ -45,9 +45,9 @@ pub(super) fn path_of(name: &str) -> Line {
     Line::from_format(format_args!("{FOLDER}/{name}{ENDING}"))
 }
 
-/// Where the changes of a card are. None for a file that is one itself.
+/// Where the changes of a card are. None for a file that is one itself, and for the draft, which is always the last one.
 fn changes_of(path: &str) -> Option<Line> {
-    path.strip_suffix(ENDING).map(|path| Line::from_format(format_args!("{path}{CHANGES}")))
+    path.strip_suffix(ENDING).filter(|_| path != DRAFT).map(|path| Line::from_format(format_args!("{path}{CHANGES}")))
 }
 
 pub(super) async fn is_there(files: &mut Files<'_>, path: &str) -> Result<bool, Trouble> {
@@ -270,18 +270,21 @@ impl<'a, K: core::fmt::Display + 'a, I: Iterator<Item = oxiflipper_files::Line<'
 
     fn sum(&mut self) -> u64 {
         let mut piece = [0; 64];
-        let mut sum = 0xCBF2_9CE4_8422_2325;
+        let mut sum = EMPTY;
         loop {
             match self.0.fill(&mut piece) {
                 0 => return sum,
-                count => {
-                    sum = piece[..count]
-                        .iter()
-                        .fold(sum, |sum: u64, byte| (sum ^ u64::from(*byte)).wrapping_mul(0x100_0000_01B3))
-                }
+                count => sum = add(sum, &piece[..count]),
             }
         }
     }
+}
+
+/// FNV-1a, which needs no table.
+const EMPTY: u64 = 0xCBF2_9CE4_8422_2325;
+
+fn add(sum: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(sum, |sum, byte| (sum ^ u64::from(*byte)).wrapping_mul(0x100_0000_01B3))
 }
 
 pub(super) async fn write(files: &mut Files<'_>, path: &str, dump: &mut Dump) -> Result<(), Trouble> {
@@ -304,7 +307,24 @@ pub(super) async fn keep(files: &mut Files<'_>, path: &Line, held: &mut Held) ->
     Ok(())
 }
 
-/// A number that is another one when anything changed that a file keeps. FNV-1a, which needs no table.
+/// Whether the draft has the card that is in the memory, as it is now. Whoever wrote it, it is the file that counts.
+pub(super) async fn is_drafted(files: &mut Files<'_>, dump: &mut Dump) -> bool {
+    sum_of(files, DRAFT).await.is_ok_and(|there| there == sum(dump))
+}
+
+/// The [`sum`] of what is in a file.
+async fn sum_of(files: &mut Files<'_>, path: &str) -> Result<u64, Error> {
+    let mut file = files.open(place(path)?).await?;
+    let (mut sum, mut at, mut piece) = (EMPTY, 0, [0; 256]);
+    loop {
+        match files.read(&mut file, at, &mut piece).await? {
+            0 => return Ok(sum),
+            count => (sum, at) = (add(sum, &piece[..count]), at + count as u64),
+        }
+    }
+}
+
+/// A number that is another one when anything changed that a file keeps.
 pub(super) fn sum(dump: &mut Dump) -> u64 {
     let mut sum = 0;
     with_text!(dump, text => sum = text.sum());

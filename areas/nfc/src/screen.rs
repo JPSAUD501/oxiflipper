@@ -10,6 +10,7 @@ use oxiflipper_tags::{Broken, Hearing, Naming, Reader};
 use crate::{
     card::{InHand, New, Number, Uid, stem},
     facts::Style,
+    is_draft,
     work::{
         Answers, Copied, Data, Edit, Entry, Exchange, Level, Lines, LogWindow, Opening, Opens, Paged, Part,
         Place as Where, Risk, Secret, Talked, There, Unlocked, Wants, Window, Written,
@@ -46,6 +47,8 @@ impl Hand {
     pub fn name(&self, style: Style) -> Line {
         match self {
             Self::Nothing => Line::default(),
+            // Nobody knows yet what is in it.
+            Self::File(path) if is_draft(path) => Line::default(),
             Self::File(path) => Line::of(stem(path.as_str())),
             Self::Card(card) => card.name(style),
         }

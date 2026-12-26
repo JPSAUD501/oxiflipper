@@ -14,7 +14,7 @@ use oxiflipper_ultralight::Model;
 
 use crate::{
     facts::{Style, What},
-    file_name,
+    file_name, is_draft,
     known::Known,
 };
 
@@ -418,8 +418,8 @@ impl InHand {
     /// The name of the file, or what the card says.
     pub fn name(&self, style: Style) -> Line {
         match &self.path {
-            Some(path) => Line::of(stem(path.as_str())),
-            None => self.title(style),
+            Some(path) if !is_draft(path) => Line::of(stem(path.as_str())),
+            _ => self.title(style),
         }
     }
 

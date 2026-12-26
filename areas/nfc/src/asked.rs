@@ -16,8 +16,8 @@ use oxiflipper_ui::{Area as _, Language};
 use oxiflipper_ultralight::Outcome;
 
 use crate::{
-    Commands, Copied, Data, Edit, Exchange, Facts, Hand, How, InHand, Method, New, Nfc, Opening, Paged, Risk, Secret,
-    Source, Style, Talked, There, Uid, Unlocked, Where, Window, Written,
+    Commands, Copied, DRAFT, Data, Edit, Exchange, Facts, Hand, How, InHand, Kept, Method, New, Nfc, Opening, Paged,
+    Risk, Secret, Source, Style, Talked, There, Uid, Unlocked, Where, Window, Written,
     card::stem,
     screen::{Place, Screen, Undoing},
     view,
@@ -286,6 +286,11 @@ impl Nfc {
         }
     }
 
+    /// The file with the card in hand, which may be the draft.
+    fn file(&self) -> Option<&str> {
+        self.hand.path().map(Line::as_str).or((self.kept == Kept::There).then_some(DRAFT))
+    }
+
     /// Keeps what the answer says of the card in hand in other words than the screens.
     pub(crate) fn learn(&mut self) {
         if let (Some(asked), Some(hand)) = (&mut self.asked, self.hand.card()) {
@@ -318,11 +323,11 @@ impl Nfc {
                     count: 1,
                 })
             }
-            Operation::TagFacts => JobFound::TagFacts(facts(hand?, asked)?),
-            Operation::TagSave => JobFound::TagSave(facts(hand?, asked)?),
-            Operation::TagEdit => JobFound::TagEdit(facts(hand?, asked)?),
-            Operation::NfcEdit => JobFound::NfcEdit(facts(hand?, asked)?),
-            Operation::NfcUndo => JobFound::NfcUndo(facts(hand?, asked)?),
+            Operation::TagFacts => JobFound::TagFacts(facts(hand?, self.file(), asked)?),
+            Operation::TagSave => JobFound::TagSave(facts(hand?, self.file(), asked)?),
+            Operation::TagEdit => JobFound::TagEdit(facts(hand?, self.file(), asked)?),
+            Operation::NfcEdit => JobFound::NfcEdit(facts(hand?, self.file(), asked)?),
+            Operation::NfcUndo => JobFound::NfcUndo(facts(hand?, self.file(), asked)?),
             Operation::TagContents => {
                 let Screen::Data { window: Some(window), .. } = &self.screen else { return None };
                 let from = asked.from as usize;
@@ -446,9 +451,9 @@ impl Nfc {
 }
 
 /// None for a card that is in no file.
-fn facts<'a>(hand: &'a InHand, asked: &'a Asked) -> Option<TagFactsResult<'a>> {
+fn facts<'a>(hand: &'a InHand, path: Option<&'a str>, asked: &'a Asked) -> Option<TagFactsResult<'a>> {
     Some(TagFactsResult {
-        path: hand.path.as_ref()?.as_str(),
+        path: path?,
         technology: TagReadTechnology::Nfc,
         kind: asked.kind.as_str(),
         maker: hand.maker().unwrap_or_default(),

@@ -17,6 +17,7 @@ use oxiflipper_tags::Broken;
 use oxiflipper_ui::{Ending, Permit, Work as _, card_code};
 
 use crate::{
+    DRAFT,
     card::{InHand, New, Numbers, common_maker},
     facts::Style,
     held::{Dump, Held, Log},
@@ -230,7 +231,8 @@ async fn go<N: Near>(
         Work::Names { wanted } => {
             let first = wanted.first(clock);
             air.say(Found::Free(first.clone())).await;
-            let free = wanted.free(first.clone(), async |name| file::is_there(&mut files, file::path_of(name).as_str()).await);
+            let free =
+                wanted.free(first.clone(), async |name| file::is_there(&mut files, file::path_of(name).as_str()).await);
             let free = free.await?;
             if free != first {
                 air.say(Found::Free(free)).await;
@@ -243,7 +245,11 @@ async fn go<N: Near>(
                 air.say(Found::Taken(free)).await;
                 return Ok(());
             }
-            file::write(&mut files, path.as_str(), &mut held.dump).await?;
+            if file::is_drafted(&mut files, &mut held.dump).await {
+                files.rename(file::place(DRAFT)?, file::place(path.as_str())?).await?;
+            } else {
+                file::write(&mut files, path.as_str(), &mut held.dump).await?;
+            }
             held.is_unkept = false;
             air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
         }
@@ -252,6 +258,19 @@ async fn go<N: Near>(
             file::keep(&mut files, path, held).await?;
             let path = path.clone();
             air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
+        }
+        // Both go on to their end when the person is on another screen by then. A stop would only bring them here again.
+        Work::Draft => {
+            let is_there = file::is_drafted(&mut files, &mut held.dump).await
+                || file::write(&mut files, DRAFT, &mut held.dump).await.is_ok();
+            air.say(Found::Drafted(is_there)).await;
+        }
+        Work::Throw => {
+            // Another one may have taken its place.
+            if file::is_drafted(&mut files, &mut held.dump).await {
+                // One that stays does no harm.
+                let _ = files.delete(file::place(DRAFT)?).await;
+            }
         }
         Work::Store { path, new, uid, is_numbered } => {
             if let Some(card) = given::store(*new, *uid, held) {
