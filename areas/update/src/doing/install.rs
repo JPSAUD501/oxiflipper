@@ -13,9 +13,9 @@ use oxiflipper_rescue::POINTER;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, card_code};
 use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step, Workspace, check, check_files};
-use oxiflipper_updating::{ASKED, Reader};
+use oxiflipper_updating::{ASKED, Load, Reader, Rest, Speed};
 
-use super::{Asker, OnCard, Ports, beside, described, kilobytes, path, until};
+use super::{Asker, OnCard, Ports, described, kilobytes, known_speed, path, until};
 use crate::{
     VERSION,
     packages::Place,
@@ -32,7 +32,8 @@ const RESTART: u64 = 5_000;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Next {
     Nothing,
-    Restart,
+    /// The updater goes on from there.
+    Restart(Rest),
 }
 
 pub async fn install(
@@ -47,8 +48,8 @@ pub async fn install(
         Ok(next) => next,
         Err(ending) => return ending,
     };
-    let (Some(permit), Next::Restart) = (asker.permit, next) else { return Ending::Done };
-    tell.fact(Found::Installing).await;
+    let (Some(permit), Next::Restart(rest)) = (asker.permit, next) else { return Ending::Done };
+    tell.fact(Found::Installing(rest)).await;
     ports.clock.sleep(LAST_PICTURE).await;
     // It is gone before there is an answer, or a little after it.
     let whole = Whole::new(ports.machine);
@@ -91,15 +92,15 @@ async fn begin(
             let charge = ports.battery.charge();
             if !charge.is_charging && charge.percent.is_some_and(|percent| percent < ENOUGH) {
                 tell.fact(Found::BatteryIsLow).await;
-            } else if look_at(card, place, ports, space, tell).await? {
-                if let Err(reason) = leave_word(card, place, *reader, ports, asker).await {
+            } else if let Some(pace) = look_at(card, place, ports, space, tell).await? {
+                if let Err(reason) = leave_word(card, place, *reader, &pace, ports, asker).await {
                     tell.fact(Found::Refused(Step::Package.problem(reason))).await;
                     return Ok(Next::Nothing);
                 }
-                return Ok(Next::Restart);
+                return Ok(Next::Restart(pace.rest));
             }
         }
-        Work::Recovery(_) => return Ok(Next::Restart),
+        Work::Recovery(_) => return Ok(Next::Restart(Rest::default())),
         _ => return Err(ProblemCode::Unsupported),
     }
     Ok(Next::Nothing)
@@ -117,24 +118,27 @@ async fn read_all(
     Ok(checked)
 }
 
-/// Reads all of a package, and tells whether it can be installed.
+/// What the check of a package told about this card.
+struct Pace {
+    rest: Rest,
+    speed: Speed,
+}
+
+/// Reads all of a package, and tells whether it can be installed. It gives nothing when it cannot.
 async fn look_at(
     card: &mut OnCard<'_, '_>,
     place: &Place,
     ports: Ports<'_>,
     space: &mut Workspace,
     tell: &Tell<'_, Found>,
-) -> Result<bool, ProblemCode> {
-    let (package, description) = described(card, place, ports).await.map_err(card_code)?;
+) -> Result<Option<Pace>, ProblemCode> {
+    let begun = known_speed(card).await?.unwrap_or_default();
+    tell.fact(Found::Speed(begun)).await;
+    let (package, _) = described(card, place, ports).await.map_err(card_code)?;
+    let load: Load = package.load;
     tell.fact(Found::Package(package)).await;
-    if let Some(description) = description {
-        let mut total = 0;
-        for name in [&description.loader, &description.firmware, &description.radio.file, &description.resources] {
-            let path = beside(place, name);
-            total += card.stat(path.as_str()).await.map_or(0, |info| info.size);
-        }
-        card.count_to(total);
-    }
+    card.count_to(u64::from(load.all()) * 1024);
+    let start = ports.clock.now();
     let Chip { target, end, options, radio } = ports.machine.chip();
     let device = Device { target, end, options, radio };
     let problem = match read_all(card, place, &device, space).await {
@@ -146,37 +150,42 @@ async fn look_at(
                 Some(missing) => Step::Files.problem(Reason::NoRoom(kilobytes(missing))).with(Part::Resources),
                 None => {
                     tell.fact(Found::Fits { kilobytes: kilobytes(checked.room) }).await;
-                    return Ok(true);
+                    let took = u32::try_from(ports.clock.now() - start).unwrap_or(u32::MAX);
+                    let speed = Speed::of(load.all(), took).unwrap_or(begun);
+                    return Ok(Some(Pace { rest: load.at(load.all(), begun, speed), speed }));
                 }
             }
         }
     };
     tell.fact(Found::Refused(problem)).await;
-    Ok(false)
+    Ok(None)
 }
 
-/// Writes down which package it is and how the person reads, for the updater, and who asked for it, for the screens
-/// after it.
+/// Writes down which package it is, how the person reads and where the bar is, for the updater. For the screens after it
+/// there is who asked for it, and for the next update how fast this card is.
 async fn leave_word(
     card: &mut OnCard<'_, '_>,
     place: &Place,
     reader: Reader,
+    pace: &Pace,
     ports: Ports<'_>,
     asker: Asker<'_>,
 ) -> Result<(), Reason> {
     let failed = |_: Error| Reason::CardWrite;
     let now = ports.clock.date();
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-    let asked = Text::<320>::from_format(format_args!(
+    let asked = Text::<384>::from_format(format_args!(
         "Filetype: Oxiflipper asked for an update\nVersion: 1\nFolder: {folder}\nFrom: {VERSION}\n\
-         Date: {:04}-{:02}-{:02} {:02}:{:02}\nBy: {}\n{}",
+         Date: {:04}-{:02}-{:02} {:02}:{:02}\nBy: {}\n{}{}Speed: {}\n",
         now.year,
         now.month,
         now.day,
         now.hour,
         now.minute,
         if asker.is_program { "program" } else { "person" },
-        reader.lines().as_str()
+        reader.lines().as_str(),
+        pace.rest.lines().as_str(),
+        pace.speed.0
     ));
     // An update that nobody can say more about is still an update.
     if let Ok(mut saving) = card.files.save(path(ASKED).map_err(failed)?).await

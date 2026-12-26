@@ -46,6 +46,10 @@ pub struct View<'a> {
     /// something else to do: "Buttons" of the pointer of a computer. In a list each row has its own: see
     /// [`Row::held`](crate::Row::held).
     pub held: Option<Action<'a>>,
+    /// Draws the content in a way of its own, in the place that it has. `content` says the same in words, for a program
+    /// that reads the screen. The title and the foot stay as on any other screen, so what a key does is still said, and
+    /// OK waits as long as it does anywhere. Down and Right can lead on from it.
+    pub drawn: Option<&'a dyn Fn(&mut Canvas<'_>)>,
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +109,7 @@ impl<'a> View<'a> {
             right: None,
             left: None,
             held: None,
+            drawn: None,
         }
     }
 
@@ -141,10 +146,14 @@ impl<'a> View<'a> {
             }
         }
         self.title(content, canvas, &mut area);
-        if self.more.is_some() && !matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_)) {
+        let is_drawn = self.drawn.is_some();
+        if self.more.is_some()
+            && !is_drawn
+            && !matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_))
+        {
             canvas.worsen(Fit::Broken);
         }
-        if self.right.is_some() && !matches!(content, Content::Message(_) | Content::Graph(_)) {
+        if self.right.is_some() && !is_drawn && !matches!(content, Content::Message(_) | Content::Graph(_)) {
             canvas.worsen(Fit::Broken);
         }
         if self.left.is_some() && !matches!(content, Content::Message(_))
@@ -156,6 +165,7 @@ impl<'a> View<'a> {
         let part = &mut canvas.part(area);
         let is_target = self.is_guarded();
         match content {
+            _ if is_drawn => self.drawn.into_iter().for_each(|draw| draw(part)),
             Content::List(list) | Content::Menu(list) => list.draw(part),
             Content::Invite(message) if is_target && !part.can_offer_hold() => {
                 Message { heading: "", body: "", ..*message }.draw(part);

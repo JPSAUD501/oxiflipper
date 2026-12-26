@@ -6,10 +6,10 @@ use oxiflipper_design::{Scroll, Text};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
-use oxiflipper_updating::Reader;
+use oxiflipper_updating::{Load, Reader, Rest};
 
 use crate::{
-    Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Recovery, Screen, Slide,
+    Asked, Backups, Before, BeforePages, Last, Names, Outcome, Package, Packages, Radios, Recovery, Screen, Slide,
     Update,
 };
 
@@ -17,12 +17,10 @@ const HERE: &str = "1.3.0";
 
 fn package(name: &str, folder: &str) -> Package {
     Package {
-        place: Text::from_format(format_args!("update/{folder}/update.fuf")),
         name: Text::of(name),
         news: Some(Language::English),
-        radios: None,
-        has_other_options: false,
-        wrong: None,
+        load: Load { firmware: 790, files: 1500, others: 130 },
+        ..Package::at(Text::from_format(format_args!("update/{folder}/update.fuf")))
     }
 }
 
@@ -45,11 +43,22 @@ fn last(result: Outcome, problem: Option<Problem>) -> Last {
         name: Text::of("Oxiflipper 1.3.0"),
         folder: Text::of("update/oxiflipper-1.3.0"),
         thrown: 0,
-        news: Some(Text::of("update/oxiflipper-1.3.0/update.fuf")),
-        has_pictures: false,
+        story: Some(Text::of("update/oxiflipper-1.3.0/update.fuf")),
         asked: Some(Asked { from: Text::of("1.2.0"), date: Text::of("2026-12-25 14:30"), by_program: false }),
     }
 }
+
+/// The page of a package, with what is new in it as its text has it.
+fn ready(package: Package, news: &str) -> Update {
+    let mut update = with(package, Screen::Nothing);
+    let mut text = Text::default();
+    let _ = news.chars().all(|letter| text.push(letter));
+    update.screen = Screen::Ready { text, is_there: false, scroll: Scroll::default() };
+    update.end_story();
+    update
+}
+
+const NEWS: &str = "• A remote learns a whole panel in one go.\n• The list of versions says which one is in use.\n";
 
 fn after(last: Last, screen: Screen) -> Update {
     Update { last: Some(last), has_last: true, is_whole: false, ..on(screen) }
@@ -60,11 +69,14 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
         |problem: Problem, before| Screen::Problem { trouble: problem.into(), scroll: Scroll::default(), before };
     give("", on(Screen::Look { for_versions: false }));
     give("opening", with(newer(), Screen::Describe));
-    give("", with(newer(), Screen::Ready));
-    give("same", with(package("Oxiflipper 1.3.0", "oxiflipper-1.3.0"), Screen::Ready));
-    give("older", with(package("Oxiflipper 1.2.0", "oxiflipper-1.2.0"), Screen::Ready));
-    give("another", with(package("Momentum 12", "mntm-012"), Screen::Ready));
-    give("opened", Update { is_whole: false, ..with(newer(), Screen::Ready) });
+    give("", ready(newer(), NEWS));
+    give("same", ready(package("Oxiflipper 1.3.0", "oxiflipper-1.3.0"), NEWS));
+    give("older", ready(package("Oxiflipper 1.2.0", "oxiflipper-1.2.0"), NEWS));
+    give("another", ready(package("Momentum 12", "mntm-012"), NEWS));
+    // With no news there is only what this firmware says of all packages, in the language it is in.
+    let alone = Screen::Ready { text: Text::default(), is_there: true, scroll: Scroll::default() };
+    give("no-news", with(Package { news: None, ..newer() }, alone));
+    give("opened", Update { is_whole: false, ..ready(newer(), NEWS) });
     give("", on(Screen::Nothing));
     give("up-to-date", Update { newest: Some([1, 3, 0]), ..on(Screen::Nothing) });
     give("no-card", on(Screen::NoCard { is_there: false }));
@@ -74,15 +86,25 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("", with(newer(), Screen::Unknown { selected: 0 }));
     let long = package("Momentum 12", "flipper-z-f7-update-mntm-012");
     give("another", with(long, Screen::Unknown { selected: 0 }));
-    give("", with(Package { radios, ..newer() }, Screen::Bluetooth));
-    give("", with(Package { has_other_options: true, ..newer() }, Screen::Options));
+    give("stays", ready(Package { radios, has_other_options: true, ..newer() }, NEWS));
     give("", with(newer(), Screen::Battery));
     give("", with(newer(), Screen::Check { percent: 40 }));
-    give("", with(newer(), Screen::Copy { percent: 30, may_be_unsigned: true, reader: Reader::default() }));
+    let going = |rest| Screen::Going { rest, began: None, may_be_unsigned: true, reader: Reader::default() };
+    give("", with(newer(), going(Rest { bar: 12, left: Some(48) })));
     give("", with(newer(), Screen::Stopped(None)));
     let not_read = Step::Check.problem(Reason::CardRead).with(Part::Resources);
     give("failed", with(newer(), Screen::Stopped(Some(not_read.into()))));
-    give("", with(newer(), Screen::Install { may_be_unsigned: true, reader: Reader::default() }));
+    give(
+        "",
+        with(
+            newer(),
+            Screen::Install {
+                rest: Rest { bar: 30, left: Some(36) },
+                may_be_unsigned: true,
+                reader: Reader::default(),
+            },
+        ),
+    );
 
     let description = |reason| Step::Package.problem(reason).with(Part::Description);
     for (words, problem) in [
@@ -107,32 +129,34 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("", after(last(Outcome::Failed, Some(not_equal)), Screen::Failed(not_equal.into())));
     give("after", after(last(Outcome::Failed, Some(not_equal)), details(not_equal, Before::Failed)));
 
-    // A dolphin, and dots at the edges, so that nobody turns or cuts it without being seen.
-    let mut slide = Slide { width: 128, height: 64, count: 3, ..Slide::at(1) };
-    let mark = oxiflipper_design::brand::MARK;
-    let at_center = mark.dots().map(|(x, y)| (x + (128 - mark.width()) / 2, y + (64 - mark.height()) / 2));
-    let edges = (0..128).step_by(4).map(|x| (x, 0)).chain((0..8).map(|y| (0, y)));
-    for (x, y) in at_center.chain(edges) {
-        slide.rows[(y * 16 + x / 8) as usize] |= 1 << (x % 8);
-    }
-    give("opening", on(Screen::Pictures(Slide::at(0))));
-    give("", on(Screen::Pictures(slide)));
-
-    let news = |text: &str, is_there| Screen::News {
-        text: Text::of(text),
+    let page = |at, text: &str, is_there| Slide {
+        at,
+        count: 3,
         is_there,
-        scroll: Scroll::default(),
-        language: Language::English,
-        before: BeforeNews::More,
+        text: Text::of(text),
+        ..Slide::first(BeforePages::Done)
     };
-    give("opening", with(newer(), news("", false)));
-    give(
-        "",
-        with(
-            newer(),
-            news("A remote learns a whole panel in one go.\nThe list of versions says which one is in use.\n", true),
-        ),
-    );
+    // A dolphin, and dots at the edges of one that has all of the display, so that nobody turns or cuts it without being
+    // seen.
+    let drawn = |mut slide: Slide, has_edges: bool| {
+        (slide.width, slide.height) = (128, 64);
+        let mark = oxiflipper_design::brand::MARK;
+        let at_center = mark.dots().map(|(x, y)| (x + (128 - mark.width()) / 2, y + (64 - mark.height()) / 2));
+        let edges = (0..if has_edges { 128 } else { 0 })
+            .step_by(4)
+            .map(|x| (x, 0))
+            .chain((0..if has_edges { 8 } else { 0 }).map(|y| (0, y)));
+        for (x, y) in at_center.chain(edges) {
+            slide.rows[(y * 16 + x / 8) as usize] |= 1 << (x % 8);
+        }
+        slide
+    };
+    let (one, other) = ("A remote learns a whole panel in one go.", "The list of versions says which one is in use.");
+    let done = last(Outcome::Done, None);
+    give("opening", after(done.clone(), Screen::Pages(page(1, "", false))));
+    give("", after(done.clone(), Screen::Pages(drawn(page(0, one, true), false))));
+    give("words", after(done.clone(), Screen::Pages(page(1, other, true))));
+    give("picture", after(done, Screen::Pages(drawn(page(2, "", true), true))));
 
     let mut packages = Packages::default();
     let broken = Package { wrong: Some(Reason::NotWhole), ..package("my-build", "my-build") };
@@ -150,7 +174,9 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("first", on(Screen::More { selected: 1 }));
     give("", Update { packages: packages.clone(), ..on(Screen::Versions { selected: 0 }) });
     let mut many = packages;
-    (0..Packages::MOST).for_each(|_| many.push(newer()));
+    (0..Packages::MOST).for_each(|at| {
+        many.push(package("Oxiflipper 1.4.0", Text::<32>::from_format(format_args!("build-{at}-of-1.4.0")).as_str()))
+    });
     give("too-many", Update { packages: many, ..on(Screen::Versions { selected: Packages::MOST }) });
     give("empty", on(Screen::Versions { selected: 0 }));
 
@@ -162,7 +188,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("", on(Screen::Backups { backups, is_there: true, selected: 0 }));
     give("empty", on(Screen::Backups { backups: Backups::default(), is_there: true, selected: 0 }));
     let mut backups = Backups::default();
-    (0..=Backups::MOST).for_each(|_| backups.push(Text::of("settings-2026-12-25")));
+    (0..=Backups::MOST).for_each(|at| backups.push(Text::from_format(format_args!("settings-2026-12-25 ({at})"))));
     give("too-many", on(Screen::Backups { backups, is_there: true, selected: Backups::MOST + 1 }));
     give("", on(Screen::Save { to: None }));
     give("", on(Screen::Saved));
@@ -178,10 +204,10 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     names[1] = Some(Text::of("subghz/assets/setting_user"));
     names[2] = Some(Text::of("dolphin/manifest.txt"));
     let done = Repaired { back: 12, changed: 3, ..Repaired::default() };
-    let going = |replaces| Screen::Repairing { replaces, percent: Some(45), names: Names::default() };
+    let repairing = |replaces| Screen::Repairing { replaces, percent: Some(45), names: Names::default() };
     give("", on(Screen::Repair));
-    give("", on(going(false)));
-    give("replaces", on(going(true)));
+    give("", on(repairing(false)));
+    give("replaces", on(repairing(true)));
     give("", on(Screen::AskChanged { names: names.clone(), done, selected: 0 }));
     give("", on(Screen::Changed { names, done, selected: 0 }));
     give("", on(Screen::Repaired { done, left: 0 }));

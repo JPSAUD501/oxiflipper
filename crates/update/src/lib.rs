@@ -42,6 +42,7 @@ pub use install::{Act, Install, Way, write};
 pub use list::{LIST, Line, Lines};
 pub use md5::Md5;
 pub use problem::{Part, Problem, Reason, Step};
+pub use progress::{COMPARE_PAGE, PUT_KILOBYTE, SAVE, WRITE_PAGE};
 pub use run::{End, LAST, has_firmware, run};
 pub use settings::{BACKUP, SETTINGS, restore_settings, save_settings};
 pub use tar::{Event, Tar, header};

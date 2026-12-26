@@ -204,15 +204,14 @@ fn a_person_installs_a_new_version_and_is_told_how_it_went() {
     let mut stage = Stage::new(&room);
     assert_eq!(stage.open("update"), "update.ready");
 
-    // Install, and that it may be of somebody that nobody knows.
     pretend.battery.set(Charge { percent: Some(10), is_charging: false });
-    stage.press(&[Key::Ok, Key::Down, Key::Ok]);
+    stage.press(&[Key::Ok]);
     assert_eq!(stage.device.screen(), "update.battery");
     pretend.battery.set(Charge { percent: Some(10), is_charging: true });
     stage.wait(1_000);
     assert_eq!(stage.device.screen(), "update.ready");
     assert_eq!(pretend.machine.deeds(), []);
-    stage.press(&[Key::Ok, Key::Down, Key::Ok]);
+    stage.press(&[Key::Ok]);
     assert_eq!(stage.device.screen(), "update.install");
     assert_eq!(pretend.machine.deeds(), [Deed::Install]);
     assert_eq!(pretend.card.file(".fupdate").as_deref(), Some(NEW.as_bytes()));
@@ -224,10 +223,9 @@ fn a_person_installs_a_new_version_and_is_told_how_it_went() {
     let room = Room::new(&pretend);
     let mut stage = Stage::new(&room);
     assert_eq!(stage.open("update.done"), "update.done");
-    stage.press(&[Key::Down]);
+    // A sentence with a picture, and a picture alone. Neither key leaves before the last one was seen.
+    stage.press(&[Key::Ok, Key::Right, Key::Right, Key::Left, Key::Ok]);
     assert_eq!(stage.device.screen(), "update.news");
-    stage.press(&[Key::Back, Key::Ok, Key::Right, Key::Left, Key::Ok]);
-    assert_eq!(stage.device.screen(), "update.pictures");
     assert_eq!(stage.ask(&Request::UpdateLast), Ending::Done);
     let JobFound::UpdateLast(last) = stage.found() else { panic!("it is about the last update") };
     assert_eq!((last.result, last.to, last.from), ("done", "Oxiflipper 0.2", VERSION));

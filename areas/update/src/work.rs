@@ -4,9 +4,10 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_rescue::DESCRIPTION;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Problem, Repaired};
-use oxiflipper_updating::Reader;
+use oxiflipper_updating::{Reader, Rest, Speed};
 
 use crate::packages::{Package, Place};
 
@@ -27,8 +28,9 @@ pub enum Work {
     News { place: Place, language: Language },
     /// Reads how the last update ended.
     Last,
-    /// Reads a picture of those that the last package brought, counted from 0.
-    Picture { at: u8 },
+    /// Reads one thing that is new in a package, counted from 0, and the picture that it brings for it. It can have others
+    /// for who did not have Oxiflipper before.
+    Page { place: Place, is_first: bool, at: u8, language: Language },
     /// Finds the copies of the settings.
     Backups,
     /// Copies the settings, to a file with the date in its name when no other one is given.
@@ -59,7 +61,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Check { .. }
             | Self::News { .. }
             | Self::Last
-            | Self::Picture { .. }
+            | Self::Page { .. }
             | Self::Backups => Effect::Reads,
             Self::Save { .. } | Self::Repair { replaces: false } => Effect::Changes,
             // What is critical cannot be stopped, and most of this one can. Its screen says when it cannot any more.
@@ -77,7 +79,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Install { .. } => "update.install",
             Self::News { .. } => "update.news",
             Self::Last => "update.last",
-            Self::Picture { .. } => "update.picture",
+            Self::Page { .. } => "update.page",
             Self::Backups => "settings.list",
             Self::Save { .. } => "settings.save",
             Self::Restore { .. } => "settings.restore",
@@ -103,16 +105,19 @@ pub enum Found {
     Refused(Problem),
     /// There is too little power to begin.
     BatteryIsLow,
-    /// From here on it goes on by itself, over a restart.
-    Installing,
+    /// How fast this card was read when a package was checked before.
+    Speed(Speed),
+    /// From here on it goes on by itself, over a restart. The updater finds the same on the card.
+    Installing(Rest),
     /// The next piece of a text.
     Text(Text<256>),
     Last(Last),
-    /// What [`Work::Picture`] reads is so large, in dots, and there are so many of them.
+    /// So many things are new: see [`Work::Page`].
+    Pages(u8),
+    /// The picture of this one is so large, in dots.
     Picture {
         width: u8,
         height: u8,
-        count: u8,
     },
     /// The next rows of it. The first dot of a byte is its lowest bit.
     Rows([u8; ROWS]),
@@ -144,12 +149,18 @@ pub struct Last {
     pub folder: Text<64>,
     /// So many files that the person had changed are in the trash.
     pub thrown: u32,
-    /// The package, when it is still there and says what is new.
-    pub news: Option<Place>,
-    /// It has pictures to show once the update is over.
-    pub has_pictures: bool,
+    /// The package, when it is still there and says or shows what is new.
+    pub story: Option<Place>,
     /// Only when it was asked for here.
     pub asked: Option<Asked>,
+}
+
+impl Last {
+    /// The description of the package that it was about, whether it is still there or not.
+    pub fn package(&self) -> Option<Place> {
+        let place = Text::<200>::from_format(format_args!("{}/{DESCRIPTION}", self.folder.as_str()));
+        Place::whole(place.as_str())
+    }
 }
 
 /// What is written down as an update is asked for, because nobody knows it after the restart.

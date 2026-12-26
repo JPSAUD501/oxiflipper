@@ -9,7 +9,7 @@ use core::mem::MaybeUninit;
 
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
-    NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
+    Motion, NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
 use oxiflipper_protocol::oxi::Effect;
@@ -1780,6 +1780,7 @@ impl<A: App> Shell<A> {
                 .tapped
                 .map(|tapped| self.now.wrapping_sub(tapped) / BLINK)
                 .is_some_and(|part| part < 4 && part % 2 == 0),
+            motion: Motion::Full,
         };
         let marks = if self.is_covered() { Marks::default() } else { Marks::default().goes(self.goes()) };
         self.paint(&mut frame, moment, marks);

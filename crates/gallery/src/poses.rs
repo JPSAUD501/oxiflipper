@@ -277,6 +277,7 @@ const fn after(age: u32) -> Moment {
         hides_hold: false,
         too_early: [false; 6],
         armed: None,
+        motion: oxiflipper_design::Motion::Full,
     }
 }
 

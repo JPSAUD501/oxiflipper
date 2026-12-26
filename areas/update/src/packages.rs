@@ -5,6 +5,7 @@
 use oxiflipper_design::Text;
 use oxiflipper_ui::Language;
 use oxiflipper_update::Reason;
+use oxiflipper_updating::Load;
 
 /// Where a file is on the card, from its root: "update/oxiflipper-1.3.0/update.fuf". It is as long as a program can name
 /// it, without the "/ext/" before it.
@@ -18,6 +19,8 @@ pub struct Package {
     pub name: Text<40>,
     /// A language that it says what is new in, in a file beside the description.
     pub news: Option<Language>,
+    /// How much there is to read and to write for it.
+    pub load: Load,
     /// Both radio stacks, when it brings another one than the one that is there.
     pub radios: Option<Radios>,
     /// It expects other option bytes than those of the chip. They stay as they are.
@@ -36,6 +39,19 @@ pub struct Radios {
 pub type Version = [u16; 3];
 
 impl Package {
+    /// One that is not read yet.
+    pub fn at(place: Place) -> Self {
+        Self {
+            place,
+            name: Text::default(),
+            news: None,
+            load: Load::default(),
+            radios: None,
+            has_other_options: false,
+            wrong: None,
+        }
+    }
+
     /// The path of its folder on the card, or nothing at the root.
     pub fn folder(&self) -> &str {
         self.place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder)
@@ -45,6 +61,15 @@ impl Package {
     pub fn version(&self) -> Option<Version> {
         version(self.name.as_str().strip_prefix(OURS)?.trim_start())
     }
+
+    /// Its name without what all of ours have in common: "1.3.0". That is what tells two of them apart.
+    pub fn short(&self) -> &str {
+        short(self.name.as_str())
+    }
+}
+
+pub fn short(name: &str) -> &str {
+    name.strip_prefix(OURS).map(str::trim_start).filter(|rest| !rest.is_empty()).unwrap_or(name)
 }
 
 const OURS: &str = "Oxiflipper";

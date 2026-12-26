@@ -10,13 +10,12 @@ use oxiflipper_files::Place as Start;
 use oxiflipper_packs::{PictureReader, Size, Slides};
 use oxiflipper_ports::Stop;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_rescue::DESCRIPTION;
 use oxiflipper_storage::{Error, Info, Place as InFolder};
 use oxiflipper_ui::{Ending, Language, card_code};
 use oxiflipper_update::{Files as _, LAST, Part, Problem, Reason, Step};
 use oxiflipper_updating::ASKED;
 
-use super::{Asker, OnCard, Ports, Walk, beside, described, is_file, news_of, save, until};
+use super::{Asker, OnCard, Ports, Walk, beside, described, fields, is_file, known_speed, news_of, save, until};
 use crate::{
     packages::{Place, called, news_in},
     work::{Asked, Found, Last, Outcome, ROWS, Work},
@@ -34,13 +33,15 @@ async fn begin(work: &Work, ports: Ports<'_>, tell: &Tell<'_, Found>) -> Result<
             let (package, _) = described(card, place, ports).await.map_err(card_code)?;
             tell.fact(Found::Package(package)).await;
         }
-        Work::News { place, language } => news(card, place, *language, tell).await?,
+        Work::News { place, language } => _ = news(card, place, *language, None, tell).await?,
         Work::Last => {
             if let Some(last) = last(card, ports).await? {
                 tell.fact(Found::Last(last)).await;
             }
         }
-        Work::Picture { at } => picture(card, *at, ports, tell).await?,
+        Work::Page { place, is_first, at, language } => {
+            page(card, place, (*is_first, *at, *language), ports, tell).await?;
+        }
         Work::Backups => backups(card, tell).await?,
         Work::Save { to } => {
             let (place, bytes) = save(card, to.as_ref(), ports).await?;
@@ -55,6 +56,9 @@ async fn find(card: &mut OnCard<'_, '_>, ports: Ports<'_>, tell: &Tell<'_, Found
     if is_file(card, LAST).await.map_err(card_code)? {
         tell.fact(Found::HasLast).await;
     }
+    if let Some(speed) = known_speed(card).await? {
+        tell.fact(Found::Speed(speed)).await;
+    }
     let mut walk = Walk::START;
     while let Some(place) = walk.next(card).await.map_err(card_code)? {
         let found = match place {
@@ -66,12 +70,14 @@ async fn find(card: &mut OnCard<'_, '_>, ports: Ports<'_>, tell: &Tell<'_, Found
     Ok(())
 }
 
+/// Tells all that is new, or only one thing of it, and gives how many there are. Each is a line of the text.
 async fn news(
     card: &mut OnCard<'_, '_>,
     place: &Place,
     language: Language,
+    only: Option<u8>,
     tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
+) -> Result<u8, ProblemCode> {
     let mut file = match card.open(beside(place, news_in(language)).as_str()).await {
         Err(Error::NotFound) => {
             let other = news_of(card, place).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
@@ -79,20 +85,31 @@ async fn news(
         }
         file => file.map_err(card_code)?,
     };
-    let mut from = Start::START;
+    let (mut from, mut count, mut is_inside) = (Start::START, 0_u8, false);
     loop {
         // One line at a time, because telling it can wait for whoever looks.
         let mut line = None;
         let flow = card.files.read_text(&mut file, from, |part| {
             let text = core::str::from_utf8(part.raw).unwrap_or_default();
-            line =
-                Some((Text::of(text), Start { offset: part.end(), line: part.place.line + u32::from(part.is_last) }));
+            let next = Start { offset: part.end(), line: part.place.line + u32::from(part.is_last) };
+            line = Some((Text::<256>::of(text), next, part.is_last));
             ControlFlow::Break(())
         });
         let _ = flow.await.map_err(card_code)?;
-        let Some((text, next)) = line.filter(|(_, next)| next.offset > from.offset) else { return Ok(()) };
-        tell.fact(Found::Text(text)).await;
+        let Some((text, next, is_last)) = line.filter(|(_, next, _)| next.offset > from.offset) else {
+            return Ok(count);
+        };
         from = next;
+        // A line can come in more than one part, and one with nothing in it is no news.
+        if text.as_str().trim().is_empty() {
+            is_inside &= !is_last;
+            continue;
+        }
+        count = count.saturating_add(u8::from(!is_inside));
+        is_inside = !is_last;
+        if only.is_none_or(|only| only + 1 == count) {
+            tell.fact(Found::Text(text)).await;
+        }
     }
 }
 
@@ -127,32 +144,31 @@ async fn last(card: &mut OnCard<'_, '_>, ports: Ports<'_>) -> Result<Option<Last
     .await?;
     // The recovery can have installed another one since.
     last.asked = (is_there && folder.as_str() == last.folder.as_str()).then_some(asked);
-    last.has_pictures = pictures(card, &last, ports).await?.is_some();
-    if let Some(place) = package_of(&last)
-        && news_of(card, &place).await.map_err(card_code)?.is_some()
+    if let Some(place) = last.package()
+        && (news_of(card, &place).await.map_err(card_code)?.is_some()
+            || pictures(card, &place, last.asked.is_none(), ports).await?.is_some())
     {
-        last.news = Some(place);
+        last.story = Some(place);
     }
     Ok(Some(last))
 }
 
-fn package_of(last: &Last) -> Option<Place> {
-    let place: Text<200> = Text::from_format(format_args!("{}/{DESCRIPTION}", last.folder.as_str()));
-    Place::whole(place.as_str())
-}
-
 /// The file with the pictures that a package brings, when it brings some. It can have others for whoever did not have
 /// Oxiflipper before, and that is when nobody asked for the update here.
-async fn pictures(card: &mut OnCard<'_, '_>, last: &Last, ports: Ports<'_>) -> Result<Option<Text<200>>, ProblemCode> {
-    let Some(place) = package_of(last) else { return Ok(None) };
-    let name = match described(card, &place, ports).await {
+async fn pictures(
+    card: &mut OnCard<'_, '_>,
+    place: &Place,
+    is_first: bool,
+    ports: Ports<'_>,
+) -> Result<Option<Text<200>>, ProblemCode> {
+    let name = match described(card, place, ports).await {
         Ok((_, Some(description))) if !description.pictures.is_empty() => description.pictures,
         Ok(_) | Err(Error::NotFound) => return Ok(None),
         Err(error) => return Err(card_code(error)),
     };
-    let first = last.asked.is_none().then_some("firstboot.bin");
+    let first = is_first.then_some("firstboot.bin");
     for name in [first, Some(&*name)].into_iter().flatten() {
-        let path = beside(&place, name);
+        let path = beside(place, name);
         if is_file(card, path.as_str()).await.map_err(card_code)? {
             return Ok(Some(path));
         }
@@ -160,18 +176,38 @@ async fn pictures(card: &mut OnCard<'_, '_>, last: &Last, ports: Ports<'_>) -> R
     Ok(None)
 }
 
-async fn picture(
+/// One thing that is new, with its picture.
+async fn page(
     card: &mut OnCard<'_, '_>,
-    number: u8,
+    place: &Place,
+    (is_first, at, language): (bool, u8, Language),
     ports: Ports<'_>,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let last = last(card, ports).await?.ok_or(ProblemCode::NotFound)?;
-    let path = pictures(card, &last, ports).await?.ok_or(ProblemCode::NotFound)?;
-    let mut file = card.open(path.as_str()).await.map_err(card_code)?;
+    let sentences = match news(card, place, language, Some(at), tell).await {
+        Err(ProblemCode::NotFound) => 0,
+        sentences => sentences?,
+    };
+    let slides = match pictures(card, place, is_first, ports).await? {
+        Some(path) => picture(card, path.as_str(), at, tell).await?,
+        None => 0,
+    };
+    if sentences.max(slides) == 0 {
+        return Err(ProblemCode::NotFound);
+    }
+    tell.fact(Found::Pages(sentences.max(slides))).await;
+    Ok(())
+}
+
+/// Gives how many pictures there are.
+async fn picture(card: &mut OnCard<'_, '_>, path: &str, number: u8, tell: &Tell<'_, Found>) -> Result<u8, ProblemCode> {
+    let mut file = card.open(path).await.map_err(card_code)?;
     let mut start = [0; Slides::BYTES];
     card.read(&mut file, 0, &mut start).await.map_err(card_code)?;
     let slides = Slides::read(&start).map_err(|_| ProblemCode::Invalid)?;
+    if number >= slides.pictures {
+        return Ok(slides.pictures);
+    }
     let mut from = Slides::BYTES as u64;
     let mut length = [0; Slides::LENGTH];
     for each in 0..=number {
@@ -195,29 +231,13 @@ async fn picture(
     }
     let rows = reader.finish().map_err(|_| ProblemCode::Invalid)?.rows;
     let (width, height) = (slides.size.width(), slides.size.height());
-    tell.fact(Found::Picture { width, height, count: slides.pictures }).await;
+    tell.fact(Found::Picture { width, height }).await;
     for some in rows.chunks(ROWS) {
         let mut piece = [0; ROWS];
         piece.iter_mut().zip(some).for_each(|(to, dots)| *to = dots.reverse_bits());
         tell.fact(Found::Rows(piece)).await;
     }
-    Ok(())
-}
-
-/// Gives each field of a small text, and says whether there is such a file.
-async fn fields(card: &mut OnCard<'_, '_>, name: &str, each: &mut dyn FnMut(&str, &str)) -> Result<bool, ProblemCode> {
-    let mut file = match card.open(name).await {
-        Err(Error::NotFound) => return Ok(false),
-        file => file.map_err(card_code)?,
-    };
-    let flow = card.files.read_text(&mut file, Start::START, |part| {
-        if let Some(field) = part.field.filter(|_| part.is_first) {
-            each(field.key, field.value.beginning().trim());
-        }
-        ControlFlow::<()>::Continue(())
-    });
-    let _ = flow.await.map_err(card_code)?;
-    Ok(true)
+    Ok(slides.pictures)
 }
 
 async fn backups(card: &mut OnCard<'_, '_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {

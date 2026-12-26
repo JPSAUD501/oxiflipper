@@ -6,6 +6,7 @@ use core::{cell::Cell, ops::ControlFlow};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
+use oxiflipper_files::Place as Start;
 use oxiflipper_modules::Listed;
 use oxiflipper_ports::{
     Battery, Card, Clock, Files, Folder, Path, Permit, Stop,
@@ -16,6 +17,7 @@ use oxiflipper_rescue::{DESCRIPTION, PACKAGES, Package as Description, PackageRe
 use oxiflipper_storage::{Error, File, Info, Place as InFolder};
 use oxiflipper_ui::{Ending, Language, card_code};
 use oxiflipper_update::{self as update, Files as _, Reason, Workspace, save_settings};
+use oxiflipper_updating::{ASKED, Load, Speed};
 
 use crate::{
     packages::{Package, Place, Radios, called, news_in},
@@ -71,7 +73,7 @@ pub async fn work(
         | Work::Describe { .. }
         | Work::News { .. }
         | Work::Last
-        | Work::Picture { .. }
+        | Work::Page { .. }
         | Work::Backups
         | Work::Save { .. } => look(work, ports, asker, stop, tell).await,
         Work::WaitForCable | Work::Check { .. } | Work::Install { .. } | Work::Recovery(_) => {
@@ -175,17 +177,11 @@ async fn described(
         described => described?,
     };
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-    let mut package = Package {
-        place: place.clone(),
-        name: Text::default(),
-        news: None,
-        radios: None,
-        has_other_options: false,
-        wrong: None,
-    };
+    let mut package = Package::at(place.clone());
     match &described {
         Ok((description, has_other_options)) => {
             package.has_other_options = *has_other_options;
+            package.load = load(card, place, description).await;
             package.name = called(&description.info);
             package.wrong =
                 (target != 0 && description.target != target).then_some(Reason::OtherModel(description.target));
@@ -203,6 +199,45 @@ async fn described(
     }
     package.news = news_of(card, place).await?;
     Ok((package, described.ok().map(|(description, _)| description)))
+}
+
+/// What the files of a package weigh. One that is not there has the check say so.
+async fn load(card: &mut OnCard<'_, '_>, place: &Place, description: &Description) -> Load {
+    let names = [&description.firmware, &description.resources, &description.loader, &description.radio.file];
+    let mut sizes = [0; 4];
+    for (size, name) in sizes.iter_mut().zip(names).filter(|(_, name)| !name.is_empty()) {
+        *size = card.stat(beside(place, name).as_str()).await.map_or(0, |info| kilobytes(info.size));
+    }
+    let [firmware, files, loader, radio] = sizes;
+    Load { firmware, files, others: loader.saturating_add(radio) }
+}
+
+/// How fast this card was the last time that a package was checked on it.
+async fn known_speed(card: &mut OnCard<'_, '_>) -> Result<Option<Speed>, ProblemCode> {
+    let mut speed = None;
+    fields(card, ASKED, &mut |key, value| {
+        if key == "Speed" {
+            speed = value.parse().ok().map(Speed);
+        }
+    })
+    .await?;
+    Ok(speed)
+}
+
+/// Gives each field of a small text, and says whether there is such a file.
+async fn fields(card: &mut OnCard<'_, '_>, name: &str, each: &mut dyn FnMut(&str, &str)) -> Result<bool, ProblemCode> {
+    let mut file = match card.open(name).await {
+        Err(Error::NotFound) => return Ok(false),
+        file => file.map_err(card_code)?,
+    };
+    let flow = card.files.read_text(&mut file, Start::START, |part| {
+        if let Some(field) = part.field.filter(|_| part.is_first) {
+            each(field.key, field.value.beginning().trim());
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    let _ = flow.await.map_err(card_code)?;
+    Ok(true)
 }
 
 /// The first language that a package says in what is new.
