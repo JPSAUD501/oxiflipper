@@ -99,7 +99,7 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **Not all of our own code lives in flash.** Upstream fills the 860 KB that the radio stack leaves, and already keeps more than half a megabyte of its own code on the SD card (**Read** in its release `mntm-012`). We expect to have to do the same (**Assumed**, from what the areas take one by one). So an area that is not needed to start the device, to use it without a card or to recover it can be built as a module that is loaded from the card. A module is ours, comes from the same build as the firmware, and is refused when it does not. A table that can live on the card is not compiled in without need. [Modules](modules.md) has how they are loaded, which is proven in the emulator and not on a device, and the narrow door that this asks of each area.
 
-**What is too large does not get in.** `cargo budget` reads the firmware and the parts from the card as they are linked. The firmware may take 802,816 bytes of flash, which is all that is before the pages where a theme and the settings are kept. Its stack has to fit in the memory that nothing static takes. A part may take 96,000 bytes of the arena, and some take less: [`parts.rs`](../../tools/budget/src/parts.rs) says which and why. A part that is too large fails in CI. The firmware only gets a warning until the first one with all areas in it is linked. The stack is worked out from the instructions, as the deepest way through the calls whether it is ever taken or not, and without what is called through a pointer, so it is no proof.
+**What is too large does not get in.** `cargo budget` reads the firmware and the parts from the card as they are linked. The firmware may take 802,816 bytes of flash, which is all that is before the pages where a theme and the settings are kept. Its stack has to fit in the memory that nothing static takes. A part may take 96,000 bytes of the arena, and some take less: [`parts.rs`](../../tools/budget/src/parts.rs) says which and why. What is always there has to leave 14 KB for the stack, whatever is worked out for it. Whatever is too large fails in CI. The stack is worked out from the instructions, as the deepest way through the calls whether it is ever taken or not, and without what is called through a pointer, so it is no proof. On paper it is 10 KB. In the emulator the walk through the screens takes 8 KB, and the trial of the card, which has steps of its own, 11.4 (December 2026).
 
 **The stack is shared, so its deepest way is everybody's.** All tasks run in one interrupt, one at a time, on what `main` has there. So the stack takes the deepest task and not the sum of them, and on top of it each interrupt that can come in between, and a panic. The start is over before the first task runs, and counts apart. `cargo budget --stack` lists the deepest ways, function by function, also for an example. What holds them down:
 
@@ -107,6 +107,31 @@ This is what makes the project testable. A protocol is checked against captures 
 - The compiler merges a function into the only one that calls it, and the caller then has the room of all of them for as long as it runs. Two things that never happen at the same time, such as the pieces of a view or the first and the last step of a job, stay apart with `#[inline(never)]`.
 - A picture is 1 KB, and there is one, lent to who draws. A number or a word is a `Text` of its size, and not a `Line`, which has room for the longest one.
 - Whoever waits holds a buffer all that time, in memory that is taken from the stack for good. So one that is only needed now and then is a `Block` of the arena, lent by who asks.
+
+**What is always there gets 56 KB, and what the person opens 136.** A part from the card may take 96,000 bytes, and with the largest one open there are 43,264 left for what works beside it: the role of the cable, the session of a program, a serial port. With 68 KB for what is always there, it would be 30,976, and a program that is connected would not fit. It took 49 KB, and takes 28 now, because each thing is where its life says:
+
+- **What only works now and then is in the arena while it does:** the ring of a serial port that hears, and the session of a module on the header. The task of such a thing is a [`Placed`](../../firmware/src/placed.rs) future. When there is no room, its owner says so, or tries again.
+- **What everybody waits for is there once.** All desks of the card pass on [one sheet](../../crates/ports/src/card/desk.rs) of 512 bytes, because the card answers one at a time. So one more desk costs 240 bytes. An asker that does not fetch its answer in 100 ms loses it, and the next one gets the sheet.
+- **What nobody else reaches is [beside the second core](../../firmware/src/beside.rs):** the shell with the first screen, the keeper of the card and the store, 12,448 bytes. They fit in what the light radio stack leaves, with 1 KB to spare. With another radio stack they are in the arena, for good, and a part from the card gets as much less. Nothing that a DMA channel or the protection has to reach goes there.
+- **The log stays,** in 2 KB that no start clears, because its last lines are what explains a crash. In the arena the stack of who writes the crash down could be on top of them, and a reset erases what is beside the second core.
+
+**What comes next has 12.6 KB of these 56,** after 14 KB for the stack and the last one under it that nobody may touch. The parts were linked one by one on branches of their own, or counted there, and never all together (December 2026):
+
+| What | Always there | In the arena, while it works |
+| --- | ---: | ---: |
+| The header with its radios, and the signals | nothing more | the rings of a signal, 4 KB, or 8 for 125 kHz |
+| The picture, kept for who asks for it | 1,040 | |
+| The link to a program, and what it leaves for the store | 3,680 | 21 KB, with the console |
+| The settings and what they tell others | 1,430 | |
+| The lock | nothing more | |
+| The themes | 60 | 3.4 KB, the task that changes one |
+| The keyboard and the iButton port | 1,550 | |
+| The finder, and two more desks of the card | 760 | |
+| The card as a disk of the computer | | 1.5 KB, and its role |
+| The machine that runs the jobs | | 2.1 KB |
+| **Together** | **8.3 KB** | |
+
+That leaves 4 KB, of which 3 are for what nobody counted. It holds only as long as the last column is in the arena: with the tasks of the theme, the disk and the machine in a `static`, the parts would not fit. The host of apps is not in the table, because it was not linked yet. An app itself is a part from the card. The areas do not count either: an open one is in the arena.
 
 **A job asks through ports, and gives everything back however it ends.** What takes time, such as learning a signal, is an `async` function that knows no driver. One place starts it, stops it and numbers it, for a person and for a program alike ([Jobs](jobs.md)).
 

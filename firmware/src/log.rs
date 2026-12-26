@@ -38,7 +38,7 @@ impl Kept {
     fn lines(&mut self) -> &mut (&'static mut Log<SIZE>, Reader) {
         self.lines.get_or_insert_with(|| {
             // SAFETY: this is done once, so there is one reference to it. It is all numbers, right whatever their bits are.
-            let lines = unsafe { (*&raw mut LINES).assume_init_mut() };
+            let lines = unsafe { &mut *(&raw mut LINES).cast::<Log<SIZE>>() };
             let began = lines.take_up();
             (lines, began)
         })

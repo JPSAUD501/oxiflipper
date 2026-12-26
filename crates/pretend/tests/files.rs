@@ -33,7 +33,13 @@ impl Room {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(self.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], Box::leak(Box::default()), &self.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&self.desks[0], &self.desks[1]],
+                Box::leak(Box::default()),
+                &self.device.clock,
+            )
+            .await
         });
         tasks
     }
@@ -251,7 +257,10 @@ fn whoever_waits_too_long_is_told_that_the_card_is_in_use_unless_it_is_prepared(
     let heard = RefCell::new(Vec::new());
     let is_mounted = Cell::new(false);
     let mut tasks = Tasks::new();
-    tasks.add(async { join(serve(lend, &desks, Box::leak(Box::default()), clock), refuse_late(&desks, clock, || is_preparing.get())).await });
+    tasks.add(async {
+        join(serve(lend, &desks, Box::leak(Box::default()), clock), refuse_late(&desks, clock, || is_preparing.get()))
+            .await
+    });
     tasks.add(async { is_mounted.set(Slot::new(&room.desks[1]).mount().await.is_ok()) });
     tasks.run_for(clock, 10_000);
     assert!(!is_mounted.get());

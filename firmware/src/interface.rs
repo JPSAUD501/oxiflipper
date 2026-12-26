@@ -5,6 +5,7 @@
 
 use core::{
     future::{Future, pending},
+    mem::MaybeUninit,
     pin::pin,
 };
 
@@ -69,7 +70,7 @@ pub async fn run(
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     yield_now().await;
     let mut keys = Keys::new(keys);
-    let shell = shell(store, arena);
+    let shell = shell(defmt::unwrap!(beside!(Shell<App>, arena)), store);
     let mut chosen = Chosen::bring_back(shell, store);
     let mut presence = Presence::new(roles, keeper);
     yield_now().await;
@@ -190,8 +191,7 @@ pub async fn run(
 
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
-fn shell(store: &Store, arena: &'static Arena) -> &'static mut Shell<App> {
-    let place = defmt::unwrap!(beside!(Shell<App>, arena));
+fn shell(place: &'static mut MaybeUninit<Shell<App>>, store: &Store) -> &'static mut Shell<App> {
     let shell = Shell::new_in(place, App::default, chosen::first(store));
     (shell.has.volume, shell.has.light, shell.has.turn_off) = (true, true, true);
     shell

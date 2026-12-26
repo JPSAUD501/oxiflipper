@@ -37,7 +37,7 @@ const FIRMWARE: Gate = Gate::Fails;
 /// Flash for the firmware: from behind the part that starts it to before what it keeps, as in `firmware/memory.x`.
 const FLASH: u64 = (Page::THEME.start - Page::FIRMWARE) as u64 * PAGE as u64;
 /// What has to be left for the stack, whatever the way through the calls says, which knows nothing of the calls through a
-/// pointer. The emulator saw it 8 KB deep so far.
+/// pointer. The emulator saw it 11.4 KB deep so far.
 const STACK: u64 = 14 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
