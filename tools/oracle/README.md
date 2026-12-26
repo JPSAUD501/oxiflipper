@@ -112,6 +112,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `expansion talk opens\|refuses TAKES EVENTS...` | what the Flipper does with a module on the header, from the moment in which its port is open. A session opens or is refused, and takes that many bytes, or all with -1. An event is `500:in:0101` for bytes of the module, `500:noise`, or `500:say:0A..` for what the session says |
 | `expansion settings FILE` | the port that the person chose |
 | `gps hear LINES` | what is known after these lines of a receiver |
+| `gps line LINE` | what is in a line of any kind, also of those that the app does not look at. Numbers with a point are in millionths |
 | `gps way LATITUDE LONGITUDE LATITUDE LONGITUDE` | the text about the way from the second place, where the Flipper is, to the first one |
 | `bluetooth profile serial COLOR BRANCH` | what the device tells the radio about itself for the phone apps. A color is 0 to 3: unknown, black, white, transparent |
 | `bluetooth profile remote NAME` | the same as the remote. An empty name is the usual one |
@@ -360,6 +361,8 @@ and one digit per pulse that says which value it is.
   session gets, and `end` the time at which it lets go of the port. `made-up` ones do what a module may, and most of them
   have one or two things go wrong on the way.
 - **`gps/lines`**: what is known after them. A place that is not known is left out.
+- **`gps/reports`**: what is in one `line` of another kind, as in the table above. What the line leaves out is not there, or is
+  a zero where Momentum makes it one: the satellites, in the order `number elevation azimuth strength`, and the zone.
 - **`gps/ways`**: how far it is and in which direction, as the screen says it.
 - **`bluetooth/profile`**, **`bluetooth/pairing`**, **`bluetooth/battery`**, **`bluetooth/beacon`**: each `asked` is one
   thing that Momentum asks of the radio, in order. Numbers of services and texts are as a person reads them, and values
