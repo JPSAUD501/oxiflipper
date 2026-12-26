@@ -306,14 +306,17 @@ impl oxiflipper_st25r3916::Wires for Plain {
     }
 
     async fn play(&mut self, at: Moment, load: Load<'_>) {
-        let start = DWT::cycle_count();
-        let lead = u64::from(at.since(now()).0);
-        for (count, edge) in load.edges().enumerate() {
-            let beats = ((lead + u64::from(edge.0)) * BEATS / CYCLES) as u32;
-            while DWT::cycle_count().wrapping_sub(start) < beats {}
-            Self::set(count % 2 == 0);
-        }
-        Self::set(false);
+        // Another interrupt would make an edge late.
+        cortex_m::interrupt::free(|_| {
+            let start = DWT::cycle_count();
+            let lead = u64::from(at.since(now()).0);
+            for (count, edge) in load.edges().enumerate() {
+                let beats = ((lead + u64::from(edge.0)) * BEATS / CYCLES) as u32;
+                while DWT::cycle_count().wrapping_sub(start) < beats {}
+                Self::set(count % 2 == 0);
+            }
+            Self::set(false);
+        });
     }
 }
 
