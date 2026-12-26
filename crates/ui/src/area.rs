@@ -579,6 +579,12 @@ pub trait Area: Sized {
         Change::Stay.into()
     }
 
+    /// A program changed the favorites, the menu or the arrows, on every area that is open. Under another area only its own
+    /// state may change.
+    fn lists_changed(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
     /// The person wants once more what the card did not let this do. The work that writes begins with this key.
     fn again(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Returned.into()

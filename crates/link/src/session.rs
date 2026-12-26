@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_protocol::{
-    Full, Outbox,
+    Full, Kept, Outbox, Write, Writer,
     oxi::{ActorWay, Effect, Problem, ProblemCode, Reply, SaidMessage},
-    pb::{CommandStatus, SaidMain, SaidMainContent},
+    pb::{CommandStatus, OXI, SaidMain, SaidMainContent},
 };
 
 use crate::{
@@ -208,6 +208,10 @@ impl Session {
         self.say(command_id, CommandStatus::Ok, false, SaidMainContent::Oxi(SaidMessage::Reply(reply)))
     }
 
+    pub fn reply_kept(&mut self, command_id: u32, reply: Kept<'_>) -> Result<(), Full> {
+        self.outbox.put(&KeptReply { command_id, reply })
+    }
+
     /// The old protocol has few words for why not, so a program that knows ours gets those too.
     pub fn refuse(&mut self, command_id: u32, asked: Voice, problem: Problem<'_>) -> Result<(), Full> {
         let status = match asked {
@@ -216,6 +220,26 @@ impl Session {
             Voice::Old(area) => return self.status(command_id, old_status(area, problem.code)),
         };
         self.say(command_id, status, false, SaidMainContent::Oxi(SaidMessage::Reply(Reply::Problem(problem))))
+    }
+}
+
+/// The message of a [`Reply`] that was written before.
+struct KeptReply<'a> {
+    command_id: u32,
+    reply: Kept<'a>,
+}
+
+impl Write for KeptReply<'_> {
+    fn write(&self, to: &mut Writer<'_>) {
+        struct Message<'a>(Kept<'a>);
+        impl Write for Message<'_> {
+            fn write(&self, to: &mut Writer<'_>) {
+                // Its place in `Message` of `oxi.proto`.
+                to.message(2, &self.0);
+            }
+        }
+        to.number(1, u64::from(self.command_id));
+        to.message(OXI, &Message(self.reply));
     }
 }
 

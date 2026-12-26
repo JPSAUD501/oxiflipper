@@ -138,6 +138,11 @@ pub trait App {
         Change::Stay
     }
 
+    /// A program changed the favorites, the menu or the arrows. See [`Area::lists_changed`](crate::Area::lists_changed).
+    fn lists_changed(&mut self, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
     /// So many bytes more are needed for what the work that goes on saves. It fails after this.
     fn lacks(&mut self, _bytes: u64) {}
 
@@ -159,6 +164,11 @@ pub trait App {
 
     /// Opens a screen by its name, such as "infrared.learn", or the one for a file.
     fn open(&mut self, _: &str, _: Option<&str>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        Err(ProblemCode::Unsupported)
+    }
+
+    /// The same for a place with what it is about, such as a folder in the list of files.
+    fn open_spot(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
     }
 
@@ -184,6 +194,11 @@ pub trait App {
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         None
+    }
+
+    /// Whether anything that is open would be lost with the device. See [`Area::is_unsaved`](crate::Area::is_unsaved).
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
