@@ -2807,9 +2807,14 @@ dependencies = [
 name = "oxiflipper-kit"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-infrared",
+ "oxiflipper-rfid",
+ "oxiflipper-signal",
+ "oxiflipper-subghz",
 ]
 
 [[package]]
