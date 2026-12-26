@@ -41,7 +41,7 @@ const ROOM: usize = 128;
 
 const EVERY: usize = Pin::ALL.len() + Pin::RESERVED.len();
 
-const fn wired(pin: Pin) -> Wired {
+pub(super) const fn wired(pin: Pin) -> Wired {
     match pin {
         Pin::A7 => Wired::A7,
         Pin::A6 => Wired::A6,

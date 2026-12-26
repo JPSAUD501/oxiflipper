@@ -19,6 +19,9 @@ use oxiflipper_header::{Line, Pin as Wired, Seen};
 use oxiflipper_ports::{Drives, Pin, PinSet, Pins, Power, Pull, Taken};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -62,6 +65,14 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
+#[path = "../src/placed.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod placed;
+#[path = "../src/platform"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod platform {
+    pub mod cable;
+}
 #[path = "../src/ports/mod.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod ports;

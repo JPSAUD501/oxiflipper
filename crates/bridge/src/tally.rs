@@ -10,7 +10,6 @@ use oxiflipper_usb::Raised;
 /// The computer says nothing of a program that opens the port. Most raise DTR or RTS for as long as they have it, but one
 /// that starts a board by them leaves both low while it goes on talking. So a program is there while one of them is up, and
 /// also from when it says or takes something.
-#[derive(Default)]
 pub struct Tally {
     all: Cell<Passed>,
     told: Cell<Passed>,
@@ -34,7 +33,26 @@ pub struct Lost {
 /// So many packets wait in the hardware when nobody takes them.
 const WAITING: u8 = 2;
 
+impl Default for Tally {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Tally {
+    pub const fn new() -> Self {
+        const NONE: Passed = Passed { to_pin: 0, from_pin: 0, lost: 0 };
+        Self {
+            all: Cell::new(NONE),
+            told: Cell::new(NONE),
+            lost: Cell::new(Lost { to_pin: 0, from_pin: 0 }),
+            is_open: Cell::new(false),
+            placed: Cell::new(0),
+            speed: Cell::new(0),
+            waker: WakerSlot::new(),
+        }
+    }
+
     /// Another adapter begins, and what the one before lost is no news any more.
     pub fn starts_over(&self) {
         self.all.take();
