@@ -2271,6 +2271,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-kit",
  "oxiflipper-stage",
+ "oxiflipper-timepiece",
 ]
 
 [[package]]
