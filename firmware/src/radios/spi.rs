@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SPI1 as each of the two chips inside wants it, and a CC1101 on the header. Those inside share the wires and nothing else: the CC1101 has to be looked at
-//! between being selected and the first bit, so its driver has the bus and selects by itself, and the ST25R3916 gets
-//! whole transactions.
+//! SPI1 as each of the two chips inside wants it, and a CC1101 on the header. Those inside share the wires and nothing
+//! else: the CC1101 has to be looked at between being selected and the first bit, so its driver has the bus and selects by
+//! itself, and the ST25R3916 gets whole transactions.
 
 use core::{convert::Infallible, marker::PhantomData};
 

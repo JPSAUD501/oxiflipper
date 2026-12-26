@@ -103,7 +103,7 @@ pub async fn open<'b>(
         }
         Select::Pin7 => (Output::new(c3, Level::High, SPEED), None, Some(Output::new(a4, Level::High, SPEED))),
     };
-    let bus = Line { bus: Bus::on_header(spi, b3, a7, a6), _pull: NoPull, _quiet: quiet, _power: Power::new(supply) };
+    let bus = Line { bus: Bus::on_header(spi, b3, a7, a6), _pulls: NoPulls, _quiet: quiet, _power: Power::new(supply) };
     let wiring = Wiring { bus, select, ready: Ready, delay: Pause };
     let mut radio = Radio::new(wiring, Front::Header { amplifier });
 
@@ -135,7 +135,7 @@ impl<'b> Board for Outside<'b> {
 /// The bus, and all that has to be there for somebody to answer on it. They go in this order.
 pub struct Line<'b> {
     bus: Bus<'b>,
-    _pull: NoPull,
+    _pulls: NoPulls,
     _quiet: Option<Output<'b>>,
     _power: Power<'b>,
 }
@@ -154,13 +154,15 @@ impl<'b> Power<'b> {
     }
 }
 
-/// Embassy leaves the pull of A6 when it lets go of the bus.
-struct NoPull;
+/// Embassy leaves the pulls of A6 and of the clock when it lets go of the bus.
+struct NoPulls;
 
-impl Drop for NoPull {
+impl Drop for NoPulls {
     fn drop(&mut self) {
-        // SAFETY: the bus had the pin, and is gone by now. The turn with it is not.
-        Flex::new(unsafe { PA6::steal() }).set_as_input(Pull::None);
+        // SAFETY: the bus had both pins, and is gone by now. The turn with them is not.
+        let (input, clock) = unsafe { (PA6::steal(), PB3::steal()) };
+        Flex::new(input).set_as_input(Pull::None);
+        Flex::new(clock).set_as_input(Pull::None);
     }
 }
 

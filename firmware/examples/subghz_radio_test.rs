@@ -27,8 +27,8 @@ use embassy_stm32::{
 use embassy_time::{Delay, Timer};
 use embedded_hal::digital::{ErrorType, InputPin};
 use oxiflipper_cc1101::{
-    DataPin, Frequency, Front, Identity, LONGEST_PACKET, Payload, Place, Preset, Pull, Radio, Range, Rules,
-    Trouble, Wiring,
+    DataPin, Frequency, Front, Identity, LONGEST_PACKET, Payload, Place, Preset, Pull, Radio, Range, Rules, Trouble,
+    Wiring,
 };
 use oxiflipper_design::Key;
 use oxiflipper_edges::Heard;
