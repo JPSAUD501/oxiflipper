@@ -1,0 +1,64 @@
+A compare event of a timer asks the DMA.
+
+The reference manual lets each channel of a timer ask for a DMA transfer when its counter gets to the compare value
+(CCxDE in TIMx_DIER), and this emulator knew such a request only from a capture. Momentum does not use it. Ours has pin 17
+do what the data pin of the CC1101 does while it sends: the update of TIM2 moves it down, and the compare moves it up.
+
+What the DMA writes comes in the order of the events. Their times in a record of the header are not right, because with
+`batch-dma` the periods of up to a millisecond are played at once. Only periods that start with an update are looked at, so
+the first one after CEN has no event, and neither has a compare value that is written in the middle of a period.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_tim.c b/qemu/hw/arm/flipper/stm32wb55_tim.c
+--- a/qemu/hw/arm/flipper/stm32wb55_tim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_tim.c
+@@ -29,7 +29,9 @@
+  *  timer event each: a PSK tag reprograms the timer every 16 µs.  That is
+  *  only safe for circular DMA; furi_hal_infrared re-arms its normal-mode
+  *  channels from an ISR between two updates, so TIM1 replays each on time.
+- *  Not modelled (yet): PWM output pins, DMA on compare events, encoder and
++ *  A compare event asks the DMA too (CCxDE of an output), when its period
++ *  starts: what the DMA does with it is at the event's own time.
++ *  Not modelled (yet): PWM output pins, encoder and
+  *  gated modes, input prescalers and filters, down/centre counting, BDTR
+  *  dead time and break.
+  *
+@@ -413,6 +415,31 @@
+     s->now_override = outer;
+ }
+ 
++/*
++ * The compare events of the period that starts at t, for the outputs whose
++ * event asks the DMA.  They are served now, each as if at its own time: with
++ * batched updates the period is over by then in most cases.  A compare value
++ * behind the period's end is never reached.
++ */
++static void tim_compare_dma(WB55TimState *s, int64_t t)
++{
++    int64_t outer = s->now_override;
++
++    for (int ch = 0; ch < 4; ch++) {
++        uint32_t at = REG(s, R_CCR1 + 4 * ch);
++
++        if (!(REG(s, R_DIER) & DIER_CCDE(ch)) || !cc_is_output(s, ch) ||
++            at > tim_arr(s) || !s->running || !tim_hz(s)) {
++            continue;
++        }
++        s->now_override = t + muldiv64_round_up(at, NANOSECONDS_PER_SECOND,
++                                                tim_hz(s));
++        qemu_set_irq(s->dma_cc[ch], 1);     /* an event, as a capture is */
++        qemu_set_irq(s->dma_cc[ch], 0);
++    }
++    s->now_override = outer;
++}
++
+ /* what every update event does, after the counter reset: the repetition
+  * counter reloads, the DMA runs, PWM periods start, the board looks */
+ static void tim_uev_actions(WB55TimState *s, int64_t t)
+@@ -423,6 +450,7 @@
+     }
+     tim_trace(s, 'u', t);
+     tim_pwm_period(s, t);
++    tim_compare_dma(s, t);
+     if (s->update_hook) {
+         s->update_hook(s->update_opaque, t);
+     }
