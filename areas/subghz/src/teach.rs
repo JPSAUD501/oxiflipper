@@ -18,7 +18,9 @@ use crate::{
     finder::NOTHING_YET,
     lessons::{Course, Does, Ear, Lesson, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE, NO_KEYS, NOT_ON_CARD},
-    name_of, words,
+    name_of,
+    part::{Cut, Group, has},
+    words,
 };
 
 const WHAT_DO_YOU_HAVE: Both = Both("What do you have?", "O que você tem?");
@@ -58,11 +60,6 @@ impl Stage {
 
     pub fn hears(self) -> bool {
         matches!(self.does(), Does::Hears(_))
-    }
-
-    /// Whether the old remote or the card has something to say in it.
-    pub fn asks(self) -> bool {
-        matches!(self.does(), Does::Hears(_) | Does::Chooses)
     }
 
     /// None after the last one.
@@ -230,10 +227,10 @@ impl Subghz {
     }
 
     /// What the step does by itself.
-    pub(crate) fn stage_work(&self, stage: Stage) -> Option<Work> {
+    pub(crate) fn stage_work<C: Cut>(&self, stage: Stage) -> Option<Work> {
         let lesson = stage.lesson;
         match stage.does() {
-            Does::Hears(ear) if self.way.top().sent == Sent::Nothing => {
+            Does::Hears(ear) if const { has::<C>(Group::Learns) } && self.way.top().sent == Sent::Nothing => {
                 // The old remote sends as the new one does.
                 let opened = self.facts()?;
                 let setting = Setting {
@@ -248,7 +245,7 @@ impl Subghz {
                 };
                 Some(Work::Learn(Learning { setting, wants }))
             }
-            Does::Chooses if self.sheet.copies().is_none() => {
+            Does::Chooses if const { has::<C>(Group::LooksForCopies) } && self.sheet.copies().is_none() => {
                 Some(Work::Others { maker: lesson.course(), path: self.path.clone() })
             }
             _ => None,

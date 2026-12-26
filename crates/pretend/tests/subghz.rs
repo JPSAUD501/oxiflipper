@@ -10,7 +10,7 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
     Changes, Chosen, Counter, Course, Finding, Found, Given, Hearing, Held, How, Kind, Learning as Lesson, ListEdit,
     Listening, Model, Modulation, Numbers, Opened, Origin, Recording, Repeating, Repeats, Sending, Serial, Setting,
-    Tables, Tools, Wants, Watching, What, WhenFull, Where, Which, Work, work,
+    Subghz, Tables, Tools, Wants, Watching, What, WhenFull, Where, Which, Work, does, work,
 };
 use oxiflipper_design::Line;
 use oxiflipper_ports::{self as ports, Antenna, Band, Barred, Desk, Files, Limits, Region, SerialPins, Slot, serve};
@@ -22,7 +22,7 @@ use oxiflipper_subghz::{
     BinRaw, Cipher, Code, Codes, Engine, Extra, Key, Learning, Maker, MakerKey, Name, New, Owner, Pace, Protocol,
     Remote, Saying, Secret, Selection, Signal, Step, Strength, SubReader,
 };
-use oxiflipper_ui::Language;
+use oxiflipper_ui::{Area as _, Language};
 
 const SETTING: Setting = Setting {
     frequency: 433_420_000,
@@ -96,10 +96,23 @@ impl Room {
                 language: Language::English,
                 change: &|| changes.take(),
             };
-            let (stop, tell) = (running.stop(), running.tell::<Found>());
-            self.result.set(running.run(&self.device.clock, || work(&asked, tools, &mut held, stop, &tell)).await);
+            let (part, stop, tell) = (part_of(&asked), running.stop(), running.tell::<Found>());
+            self.result
+                .set(running.run(&self.device.clock, || work(part, &asked, tools, &mut held, stop, &tell)).await);
         }
     }
+}
+
+/// The part of the area that does it. For a program that is one of the last, with more to say.
+fn part_of(work: &Work) -> u8 {
+    let is_asked = matches!(
+        work,
+        Work::Listen(Listening { ends_with_first: true, .. })
+            | Work::Decode { opens: Some(_), .. }
+            | Work::Watch(Watching { seconds: Some(_), .. })
+    );
+    let mut parts = (0..Subghz::PARTS).filter(|part| does(*part, work));
+    if is_asked { parts.next_back() } else { parts.next() }.expect("one of them does it")
 }
 
 impl<'r> Stage<'r> {

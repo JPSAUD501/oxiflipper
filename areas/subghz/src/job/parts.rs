@@ -68,9 +68,10 @@ macro_rules! parts {
 }
 
 parts! { on:
-    /// The first screen, and the recording that has no name yet.
+    /// The first screen, and what the last time left: its list, and the recording that has no name yet.
     begins as Begins {
         Work::LookBack => on.look_back(),
+        Work::Recall => on.recall(),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
         Work::Send(how) => on.send_file(how),
     }
@@ -79,10 +80,9 @@ parts! { on:
         Work::Listen(how) => on.listen::<WithCard>(how),
         Work::Settle { saves_all } => on.settle(*saves_all),
     }
-    /// One of that list, and the list of the last time.
+    /// One of that list.
     finds as Finds {
         Work::Listen(how) => on.listen::<Under>(how),
-        Work::Recall => on.recall(),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
         Work::Send(how @ Sending { what: What::Heard(at), .. }) => on.send_heard(how, *at),
     }
@@ -153,6 +153,9 @@ parts! { on:
     /// What the old remote has to say for that.
     learns as Learns {
         Work::Learn(how) => on.learn(how),
+    }
+    /// Which of those on the card the old remote is.
+    chooses as Chooses {
         Work::Others { maker, path } => on.look_for_others(maker.key(), path.as_str()),
     }
     /// The search for a frequency, and the repeater.
@@ -173,20 +176,20 @@ parts! { on:
         Work::Keep { path, from: Origin::Air(how) } => on.catch_to(path.as_str(), how),
         Work::RecordTo { how, path, seconds } => on.record(how, path.as_str(), Some(*seconds)),
     }
-    /// A program looks into a recording, or writes down what it knows of a remote.
+    /// A program looks into a recording, or makes a file of what it has already.
     decodes_for_program as DecodesForProgram {
         Work::Decode { what, opens } => on.decode_and_open(what, *opens),
         Work::Keep { path, from: Origin::Recording { path: from, which } } => {
             on.keep_from(path.as_str(), from.as_str(), *which)
         },
         Work::Make { path, radio, code } => on.make(path.as_str(), radio, code),
+        Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
     }
     /// A program makes a remote.
     makes_for_program as MakesForProgram {
         Work::LookForKeys(brand) => on.look_for_keys(*brand),
         Work::Create { path, model, given, is_numbered } => on.create(path, *model, given, *is_numbered),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
-        Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
     }
     /// A program asks how the radio is, or uses what has no file.
     looks_for_program as LooksForProgram {

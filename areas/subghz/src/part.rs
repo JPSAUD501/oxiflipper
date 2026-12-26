@@ -23,6 +23,7 @@ use crate::{
     gate,
     heard::{Row, Rows},
     job::does,
+    lessons::Does,
     sheet::Few,
 };
 
@@ -73,6 +74,7 @@ pub(crate) enum Group {
     SavesHeard,
     SavesDraft,
     Learns,
+    LooksForCopies,
 }
 
 #[derive(Clone, Copy)]
@@ -128,8 +130,8 @@ impl Asked {
             Self::Send { .. } | Self::Tell { .. } | Self::Facts | Self::Edit => Group::ToSend,
             // To keep one that is in a recording is the other one.
             Self::Listen | Self::Keep { .. } | Self::Record { .. } => Group::ToHear,
-            Self::Decode { .. } | Self::Save => Group::ToDecode,
-            Self::Kinds(_) | Self::Create { .. } | Self::Steps { .. } | Self::Encrypt { .. } => Group::ToMake,
+            Self::Decode { .. } | Self::Save | Self::Encrypt { .. } => Group::ToDecode,
+            Self::Kinds(_) | Self::Create { .. } | Self::Steps { .. } => Group::ToMake,
             Self::Frequencies(_) | Self::Find | Self::Repeat | Self::Status | Self::Region => Group::ToLook,
         }
     }
@@ -202,7 +204,11 @@ impl Subghz {
                 About::File | About::Draft => Group::SavesDraft,
             }),
             // What it hears is for the remote that is open, so that comes first.
-            Screen::Teach(stage) if stage.asks() && !self.opens() => return needs.and(Group::Learns),
+            Screen::Teach(stage) if !self.opens() => match stage.does() {
+                Does::Hears(_) => return needs.and(Group::Learns),
+                Does::Chooses => return needs.and(Group::LooksForCopies),
+                _ => needs,
+            },
             _ => needs,
         };
         let needs = match self.about() {
@@ -257,9 +263,9 @@ macro_rules! parts {
 // Where two have what a screen needs, the first one opens it. Weather stations, tires and pages are heard as remotes are,
 // and will be of `Hears`, `Finds` and `Tells`.
 parts! {
-    Begins 0 [Start Recorded OpensFile SendsFile]
+    Begins 0 [Start List Recalls Recorded OpensFile SendsFile]
     Hears 1 [List Listening Settles]
-    Finds 2 [Found List Inside Repeated Listening Recalls OpensHeard SendsHeard]
+    Finds 2 [Found List Inside Repeated Listening OpensHeard SendsHeard]
     Names 3 [Names SavesHeard OpensHeard Listening]
     NamesRecording 4 [Names SavesDraft OpensFile Listening]
     Tells 5 [Details OpensHeard OpensFile Listening]
@@ -271,12 +277,13 @@ parts! {
     Makes 11 [New Names]
     Teaches 12 [Lesson OpensFile SendsFile]
     Learns 13 [Lesson Learns]
-    Searches 14 [Finder Repeater Repeated]
-    SendsForProgram 15 [ToSend]
-    HearsForProgram 16 [ToHear]
-    DecodesForProgram 17 [ToDecode]
-    MakesForProgram 18 [ToMake]
-    LooksForProgram 19 [ToLook]
+    Chooses 14 [Lesson LooksForCopies]
+    Searches 15 [Finder Repeater Repeated]
+    SendsForProgram 16 [ToSend]
+    HearsForProgram 17 [ToHear]
+    DecodesForProgram 18 [ToDecode]
+    MakesForProgram 19 [ToMake]
+    LooksForProgram 20 [ToLook]
 }
 
 pub(crate) const COUNT: u8 = PARTS.len() as u8;
@@ -302,7 +309,7 @@ pub(crate) const LEADS: &[(Lead, u8)] = &[
     (Lead::Operation(Operation::SubghzKinds), MakesForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzCreate), MakesForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzSteps), MakesForProgram::NUMBER),
-    (Lead::Operation(Operation::SubghzEncrypt), MakesForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzEncrypt), DecodesForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzFrequencies), LooksForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzFind), LooksForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzRepeat), LooksForProgram::NUMBER),
@@ -645,7 +652,9 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             Screen::Repeater { is_on: true } if const { has::<C>(Group::Repeater) } => {
                 Some(Work::Repeat(area.radio.repeating()))
             }
-            Screen::Teach(stage) if const { has::<C>(Group::Learns) } => area.stage_work(stage),
+            Screen::Teach(stage) if const { any::<C>(&[Group::Learns, Group::LooksForCopies]) } => {
+                area.stage_work::<C>(stage)
+            }
             Screen::Changing(to) if const { has::<C>(Group::Counter) } => {
                 Some(Work::Change { path: area.path.clone(), to: to.into() })
             }
@@ -715,7 +724,9 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.rows.forget_all(Of::Recording)
             }
             Work::List { .. } if const { has::<C>(Group::Saved) } => area.sheet = Sheet::Folder(Folder::default()),
-            Work::Others { .. } if const { has::<C>(Group::Learns) } => area.sheet = Sheet::Copies(Folder::default()),
+            Work::Others { .. } if const { has::<C>(Group::LooksForCopies) } => {
+                area.sheet = Sheet::Copies(Folder::default())
+            }
             Work::Send(_) => area.sent = 0,
             Work::Change { .. } => area.is_old = true,
             Work::ReadOwn => area.own = Few::default(),
@@ -841,14 +852,16 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.set_taken(names);
                 Change::Moved.into()
             }
-            Found::NameTaken(name) if const { any::<C>(&[Group::Names, Group::ToMake]) } => match &mut area.sheet {
-                Sheet::New { free, .. } | Sheet::Plain { free, .. } => {
-                    *free = Some(name);
-                    STAY
+            Found::NameTaken(name) if const { any::<C>(&[Group::Names, Group::ToMake, Group::ToDecode]) } => {
+                match &mut area.sheet {
+                    Sheet::New { free, .. } | Sheet::Plain { free, .. } => {
+                        *free = Some(name);
+                        STAY
+                    }
+                    _ => area.offer(&name),
                 }
-                _ => area.offer(&name),
-            },
-            Found::File { name, is_folder } if const { any::<C>(&[Group::Saved, Group::Learns]) } => {
+            }
+            Found::File { name, is_folder } if const { any::<C>(&[Group::Saved, Group::LooksForCopies]) } => {
                 if let Sheet::Folder(folder) | Sheet::Copies(folder) = &mut area.sheet {
                     folder.push(name.as_str(), is_folder);
                 }

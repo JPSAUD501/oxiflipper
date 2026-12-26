@@ -246,7 +246,7 @@ impl Subghz {
                 (Asked::Steps { way }, request.path)
             }
             Request::SubghzRegion if const { has::<C>(Group::ToLook) } => (Asked::Region, ""),
-            Request::SubghzEncrypt(request) if const { has::<C>(Group::ToMake) } => {
+            Request::SubghzEncrypt(request) if const { has::<C>(Group::ToDecode) } => {
                 let start = match request.iv {
                     [] => None,
                     all => Some(all.try_into().map_err(|_| ProblemCode::Invalid)?),
@@ -338,7 +338,7 @@ impl Subghz {
             },
             Asked::Steps { .. } if const { has::<C>(Group::ToMake) } => Work::Open { what: What::File(path) },
             Asked::Region if const { has::<C>(Group::ToLook) } => Work::ReadRegion,
-            Asked::Encrypt { is_numbered } if const { has::<C>(Group::ToMake) } => match &self.sheet {
+            Asked::Encrypt { is_numbered } if const { has::<C>(Group::ToDecode) } => match &self.sheet {
                 Sheet::Plain { from, start, .. } => {
                     Work::Encrypt { path, from: from.clone(), start: *start, is_numbered }
                 }
@@ -402,7 +402,7 @@ impl Subghz {
                 self.path = free.take().unwrap_or_else(|| self.path.clone());
                 self.sheet = self.lesson(None);
             }
-            (Asked::Encrypt { .. }, Sheet::Plain { free, .. }) => {
+            (Asked::Encrypt { .. }, Sheet::Plain { free, .. }) if const { has::<C>(Group::ToDecode) } => {
                 self.path = free.take().unwrap_or_else(|| self.path.clone());
             }
             (Asked::Steps { way }, _) if const { has::<C>(Group::ToMake) } => self.sheet = self.lesson(way),

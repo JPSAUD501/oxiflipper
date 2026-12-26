@@ -57,9 +57,9 @@ pub use heard::Of;
 use heard::Rows;
 pub use held::{Hearing, Held, Kept, Moment};
 pub use job::{
-    Tools, begins, counts, decodes_for_program, does, finds, hears, hears_for_program, learns, looks_for_program,
-    looks_inside, makes, makes_for_program, names, names_recording, opens, records, searches, sends_for_program, sets,
-    teaches, tells, work,
+    Tools, begins, chooses, counts, decodes_for_program, does, finds, hears, hears_for_program, learns,
+    looks_for_program, looks_inside, makes, makes_for_program, names, names_recording, opens, records, searches,
+    sends_for_program, sets, teaches, tells, work,
 };
 pub use lessons::Course;
 use lessons::Does;
@@ -581,7 +581,9 @@ impl Subghz {
                 None => Change::Moved.into(),
             },
             Work::Send(_) => self.was_sent(failure),
-            Work::Learn(_) | Work::Others { .. } if const { has::<C>(Group::Learns) } => self.was_taught(work, failure),
+            Work::Learn(_) | Work::Others { .. } if const { any::<C>(&[Group::Learns, Group::LooksForCopies]) } => {
+                self.was_taught(work, failure)
+            }
             Work::Settle { .. } if const { has::<C>(Group::Settles) } => {
                 self.is_due = false;
                 failure.and_then(|code| self.card_trouble(code)).unwrap_or(Change::Moved.into())
