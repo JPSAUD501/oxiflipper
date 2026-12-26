@@ -3,6 +3,7 @@
 use core::{
     cell::{Cell, RefCell},
     future::Future,
+    pin::pin,
 };
 
 use embassy_futures::select::{Either, select};
@@ -119,13 +120,14 @@ impl<S: Shelf> Wardrobe<S> {
             if chosen.as_str().is_empty() || self.digest(&chosen).is_some() && !self.is_new.get() {
                 return Ok(());
             }
+            // Handed on by its place: each function that has it by value would need memory for all of it once more.
+            let taking = pin!(workshop.with_card(async |files| self.take(files, &chosen, workshop).await));
             let work = async {
                 workshop.still().await;
-                let taking = workshop.with_card(async |files| self.take(files, &chosen, workshop).await);
                 workshop.unless_timed(taking).await
             };
             // Otherwise something came in between, and it starts over.
-            if let Either::First(Some(result)) = select(work, self.choices.wait()).await {
+            if let Either::First(Some(result)) = select(pin!(work), self.choices.wait()).await {
                 return result;
             }
         }
@@ -138,7 +140,8 @@ impl<S: Shelf> Wardrobe<S> {
 
     async fn take(&self, files: &mut Files<'_>, theme: &ThemeName, workshop: &impl Workshop) -> Result<(), Unused> {
         let taken = async {
-            let mut prepared = Prepared::open(files, theme).await?;
+            let mut place = None;
+            let prepared = Prepared::open(files, theme, &mut place).await?;
             if self.digest(theme) == Some(prepared.digest()) {
                 return Ok(());
             }

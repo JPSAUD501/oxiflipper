@@ -95,21 +95,25 @@ impl Window {
 }
 
 impl Prepared {
-    /// Reads all of it once.
-    pub async fn open(files: &mut Files<'_>, theme: &ThemeName) -> Result<Self, Unused> {
+    /// Reads all of it once. It stays in this place, because one that is handed over takes its 2 KB twice.
+    pub async fn open<'p>(
+        files: &mut Files<'_>,
+        theme: &ThemeName,
+        place: &'p mut Option<Self>,
+    ) -> Result<&'p mut Self, Unused> {
         if theme.as_str().is_empty() {
             return Err(Unused::NotPrepared);
         }
         let path = Text::<{ Path::LONGEST }>::from_format(format_args!("{}/{PREPARED}", theme.as_str()));
         let file = files.open(THEMES.path(path.as_str())?).await?;
-        let mut prepared = Self {
+        let prepared = place.insert(Self {
             name: theme.clone(),
             digest: 0,
             file,
             window: Window { bytes: [0; _], from: 0, count: 0 },
             fonts: [None; _],
             icons: [None; _],
-        };
+        });
         prepared.read(files).await?;
         Ok(prepared)
     }

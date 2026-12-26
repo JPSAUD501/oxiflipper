@@ -50,7 +50,6 @@ mod flash;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
-#[allow(dead_code, reason = "it has no job here")]
 mod header;
 #[path = "../src/held.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -74,6 +73,7 @@ mod platform {
 #[path = "../src/ports"]
 mod ports {
     pub mod clock;
+    #[expect(dead_code, reason = "the others have no work here")]
     pub mod files;
     #[allow(dead_code, reason = "this needs only some of it")]
     pub mod store;
