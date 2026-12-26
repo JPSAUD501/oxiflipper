@@ -1,0 +1,50 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[application A0000000031010]
+name: "VISA Debit/Credit (Classic)"
+
+[application A0000000041010]
+name: "MasterCard Global"
+
+[application A000000003]
+name: none
+
+[application B012345678]
+name: "Maestro TEST"
+
+[application A0000000421010]
+name: "Cartes Bancaire EMV Card"
+
+[application 325041592E5359532E4444463031]
+name: "Visa PPSE"
+
+[country 0076]
+name: "BRA"
+
+[country 0840]
+name: "USA"
+
+[country 0826]
+name: "GBR"
+
+[country 0000]
+name: none
+
+[country 0998]
+name: none
+
+[currency 0986]
+name: "BRL"
+
+[currency 0978]
+name: "EUR"
+
+[currency 0840]
+name: "USD"
+
+[currency 0392]
+name: "JPY"
+
+[currency 0001]
+name: none
