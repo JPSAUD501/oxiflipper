@@ -480,7 +480,8 @@ impl Settings {
                 let time = read(dial);
                 let note = if time.is_some() { "" } else { say(NO_SUCH_TIME) };
                 // Looking at the clock never sets it back.
-                let action = time.filter(|time| Some(*time) != *began).map(|_| ok);
+                let done = Action::press(say(common::DONE));
+                let action = time.map(|time| if Some(time) == *began { done } else { ok });
                 let content = Content::Dial(Dialing { dial, unit: "", note });
                 to.view(name, &View { action, ..View::new(say(title), content) });
             }

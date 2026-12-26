@@ -375,10 +375,10 @@ impl Page {
             }
             Self::Sound => &[
                 Item::Set("device.sound"),
+                Item::Set("speaker.volume"),
+                Item::Set(VIBRATION),
                 Item::Set(KEYS_VIBRATE),
                 Item::Set("vibration.when"),
-                Item::Set(VIBRATION),
-                Item::Set("speaker.volume"),
                 Item::Favorite,
             ],
             Self::Advanced => &[

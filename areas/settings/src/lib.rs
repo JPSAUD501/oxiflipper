@@ -81,7 +81,7 @@ enum Screen {
     List(Page, Item),
     Time {
         dial: Dial<'static>,
-        /// What it said at first, when that is no reason to set it.
+        /// What it said at first, when that is no reason to set it: OK only leaves.
         began: Option<Alarm>,
         what: What,
     },
@@ -627,8 +627,11 @@ impl Settings {
         let (stay, top) = (Change::Stay.into(), Scroll::default());
         match &mut self.screen {
             Screen::List(..) => stay,
-            Screen::Time { dial, what, .. } => {
+            Screen::Time { dial, began, what } => {
                 if let (true, Some(at)) = (is_ok, show::read(dial)) {
+                    if *began == Some(at) {
+                        return self.back(around.settings());
+                    }
                     let what = *what;
                     return self.set_time(at, what, around.change_device());
                 }
