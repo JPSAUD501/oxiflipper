@@ -26,6 +26,7 @@ use oxiflipper_second_core::{
 };
 
 use crate::{
+    clock,
     random::Random,
     second_core::{self, Heard, Known, Mailbox, SecondCore},
 };
@@ -66,6 +67,8 @@ pub enum State {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fault {
+    /// It only wakes in time by the slow crystal, which does not start.
+    NoCrystal,
     /// Nothing is installed on the second core.
     NoStack,
     /// Its installer runs, and not the Bluetooth that is there too.
@@ -80,6 +83,7 @@ pub enum Fault {
 impl defmt::Format for Fault {
     fn format(&self, to: defmt::Formatter) {
         match self {
+            Self::NoCrystal => defmt::write!(to, "the slow crystal does not start"),
             Self::NoStack => defmt::write!(to, "nothing is installed"),
             Self::InTheInstaller => defmt::write!(to, "the installer runs"),
             Self::Unfit(_) => defmt::write!(to, "another stack is installed"),
@@ -330,8 +334,12 @@ pub async fn run(
     if let Some(sheet) = Known::take().await.sheet() {
         sheet.fill(0);
     }
-    let mailbox = Mailbox::new(mailbox, core);
-    let fault = Driver { mailbox, random, bluetooth, battery: None, beacon: None }.go_on().await;
+    let fault = if clock::is_exact() {
+        let mailbox = Mailbox::new(mailbox, core);
+        Driver { mailbox, random, bluetooth, battery: None, beacon: None }.go_on().await
+    } else {
+        Fault::NoCrystal
+    };
     defmt::error!("there is no Bluetooth: {}", fault);
     bluetooth.forget_the_session();
     // Nobody waits for an order that cannot be carried out.

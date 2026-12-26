@@ -11,6 +11,7 @@ use embassy_stm32::{
 use oxiflipper_header::{Beat, Pin, Pulses};
 
 use super::{Claim, Header, Parts, Refusal, Wire, wire};
+use crate::clock;
 
 /// The pin has its pulses until this is dropped.
 pub struct Beats<'h> {
@@ -107,7 +108,9 @@ fn start_low_power_timer_2(pulses: Pulses) {
         pac::RCC.ccipr().modify(|w| {
             w.set_lptim2sel(match pulses.beat {
                 Beat::Core => Lptim2sel::Pclk1,
-                Beat::Crystal => Lptim2sel::Lse,
+                Beat::Crystal if clock::is_exact() => Lptim2sel::Lse,
+                // It would wait for the crystal without an end.
+                Beat::Crystal => Lptim2sel::Lsi,
             });
         });
     });

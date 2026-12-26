@@ -22,6 +22,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Instant, Timer};
+use oxiflipper_design::Signal as Says;
 use oxiflipper_services::{
     alarm::{Alarm, Alarms, Bell, COUNT, Days},
     calendar::{DAY, Registers, Stamp, at, digits, number, seconds},
@@ -29,7 +30,10 @@ use oxiflipper_services::{
     log::Level,
 };
 
-use crate::{clock::Saved, feedback, light, log};
+use crate::{
+    clock::{self, Saved},
+    feedback, light, log,
+};
 
 /// The line that wakes the chip when the alarm rings.
 const LINE: usize = 17;
@@ -85,6 +89,10 @@ pub fn start(_clock: Peri<'static, peripherals::RTC>, saved: Option<Saved>) {
     if saved.is_some() {
         log::say!(Level::Error, "date", "the slow crystal had stopped, so the date is late");
     }
+    if !clock::is_exact() {
+        log::say!(Level::Error, "date", "the slow crystal does not start, so the clock is not exact");
+        light::say(Some(Says::Failed.pattern()));
+    }
     for (register, value) in saved.iter().flat_map(|saved| saved.kept.iter().enumerate()) {
         keep(register, *value);
     }
@@ -96,7 +104,7 @@ pub fn start(_clock: Peri<'static, peripherals::RTC>, saved: Option<Saved>) {
     keep(register::FAULT, 0);
 
     let rate = RTC.prer().read();
-    let is_fresh = RTC.cr().read().fmt() != Fmt::TwentyFourHour || (rate.prediv_a(), rate.prediv_s()) != RATE;
+    let is_fresh = RTC.cr().read().fmt() != Fmt::TwentyFourHour || (rate.prediv_a(), rate.prediv_s()) != beats();
     let saved = saved.and_then(|saved| Registers { time: saved.time, date: saved.date }.stamp());
     if is_fresh || saved.is_some() {
         put(saved);
@@ -148,8 +156,10 @@ const fn digits_of(tens: u8, ones: u8) -> u8 {
     number((tens as u32) << 4 | ones as u32)
 }
 
-/// 32,768 beats of the crystal are a second.
-const RATE: (u8, u16) = (127, 255);
+/// How the beats of a second are divided, less one each: 32,768 of the crystal, or 32,000 without it.
+fn beats() -> (u8, u16) {
+    (127, if clock::is_exact() { 255 } else { 249 })
+}
 
 /// Called right after a deep sleep, with the interrupts off.
 pub fn slept() {
@@ -199,10 +209,11 @@ fn put(stamp: Option<Stamp>) {
     unlocked(|| RTC.isr().modify(|w| w.set_init(true)));
     // Two beats of the crystal at most, too long to keep the interrupts off.
     while !RTC.isr().read().initf() {}
+    let beats = beats();
     unlocked(|| {
         // The first of these divides by less, and the chip wants two writes.
-        RTC.prer().modify(|w| w.set_prediv_s(RATE.1));
-        RTC.prer().modify(|w| w.set_prediv_a(RATE.0));
+        RTC.prer().modify(|w| w.set_prediv_s(beats.1));
+        RTC.prer().modify(|w| w.set_prediv_a(beats.0));
         RTC.cr().modify(|w| w.set_fmt(Fmt::TwentyFourHour));
         if let Some(registers) = stamp.and_then(Registers::from_stamp) {
             RTC.tr().write_value(Tr(registers.time));

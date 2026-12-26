@@ -9,7 +9,7 @@ use oxiflipper_services::{
 };
 use oxiflipper_ui::{Condition, Date, Half};
 
-use crate::{calendar, power};
+use crate::{calendar, clock, power};
 
 /// From 1970 to 2000, in seconds.
 const UNTIL_2000: u64 = 946_684_800;
@@ -29,6 +29,7 @@ pub fn now() -> Condition {
     // A clock that lost its power starts in 2000, and nobody has set one to that year.
     let Some(moment) = seconds(stamp).filter(|_| stamp.year > 2000) else { return condition };
     let (time, half) = face(stamp.hour, stamp.minute);
+    let time = if clock::is_exact() { time } else { Text::from_format(format_args!("~{}", time.as_str())) };
     Condition {
         time,
         seconds: stamp.second,
