@@ -2964,7 +2964,7 @@ pub mod oxi {
         }
     }
 
-    /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is.
+    /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is. The test of Bluetooth is BUSY while another program is connected over it. One that is connected that way itself loses the connection for that long, and has to give the time, or it is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RadioListen {
         pub radio: RadioUsed,
@@ -3014,7 +3014,7 @@ pub mod oxi {
         }
     }
 
-    /// Sends a test with a radio. It ends by itself after at most a minute.
+    /// Sends a test with a radio. It ends by itself after at most a minute. That of Bluetooth is INVALID for a program that is connected over it, and BUSY while another one is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RadioSend {
         pub radio: RadioUsed,
@@ -3190,7 +3190,7 @@ pub mod oxi {
         }
     }
 
-    /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end.
+    /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end. It is BUSY while another program is on the cable: "connection.list" says which. A program that is there itself loses the connection for that long, and has to give the time, or it is INVALID. "job.get" says afterwards what was found.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UsbSet {
         pub role: UsbRole,
@@ -3229,7 +3229,7 @@ pub mod oxi {
         }
     }
 
-    /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card.
+    /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card. It is INVALID for a program that is on the cable, and BUSY while another one is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CardFollow {
         pub longest_ms: u32,

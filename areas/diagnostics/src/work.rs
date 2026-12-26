@@ -63,7 +63,10 @@ pub enum What {
     Bursts,
     Field(Field),
     /// A smart card in its reader.
-    Card,
+    Card {
+        /// Also when a program is on the cable. Without this it says who that is, and does nothing.
+        takes_over: bool,
+    },
     Usb(Plug),
 }
 
@@ -110,7 +113,7 @@ impl oxiflipper_ui::Work for Work {
             | What::Signals
             | What::Listen(_) => Effect::Listens,
             What::Usb(_) => Effect::Changes,
-            What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card => Effect::Sends,
+            What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card { .. } => Effect::Sends,
         }
     }
 
@@ -133,7 +136,7 @@ impl oxiflipper_ui::Work for Work {
             What::Send(_) | What::Hop { .. } => "radio.send",
             What::Bursts => "infrared.test",
             What::Field(_) => "field.set",
-            What::Card => "card.follow",
+            What::Card { .. } => "card.follow",
             What::Usb(_) => "usb.set",
         }
     }

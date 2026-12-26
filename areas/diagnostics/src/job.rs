@@ -130,7 +130,7 @@ pub async fn run(
     if !is_let {
         return Err(ProblemCode::Refused);
     }
-    let most = if work.what == What::Card { LONGEST_ANSWERS } else { LONGEST };
+    let most = if matches!(work.what, What::Card { .. }) { LONGEST_ANSWERS } else { LONGEST };
     let longest = match effect {
         Effect::Sends => Some(work.longest.unwrap_or(most).min(most)),
         _ => work.longest,
@@ -156,7 +156,15 @@ pub async fn run(
             };
             stop.race(shine).await
         }
-        (What::Card, Some(given)) => stop.race(|| be_card(ports.reader, ports.cable, given, &time, tell)).await,
+        (What::Card { takes_over }, Some(given)) => {
+            let cable = ports.cable;
+            let look = cable.look();
+            if look.user.is_some() && !takes_over {
+                tell.fact(Found::Cable(look)).await;
+                return Ok(());
+            }
+            stop.race(|| be_card(ports.reader, cable, given, &time, tell)).await
+        }
         (what, _) => stop.race(|| look(what, ports, held, &time, tell)).await,
     };
     // Whoever stopped it knows that.
@@ -315,7 +323,9 @@ async fn look(
             }
         }
         // It would send.
-        What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card => Err(ProblemCode::Refused),
+        What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card { .. } => {
+            Err(ProblemCode::Refused)
+        }
     }
 }
 

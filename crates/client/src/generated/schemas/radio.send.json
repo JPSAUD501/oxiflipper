@@ -1,6 +1,6 @@
 {
   "name": "radio.send",
-  "description": "Sends a test with a radio. It ends by itself after at most a minute.",
+  "description": "Sends a test with a radio. It ends by itself after at most a minute. That of Bluetooth is INVALID for a program that is connected over it, and BUSY while another one is.",
   "effect": "SENDS",
   "longestMs": 60000,
   "isPlanned": true,

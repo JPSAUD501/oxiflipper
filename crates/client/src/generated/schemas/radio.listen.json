@@ -1,6 +1,6 @@
 {
   "name": "radio.listen",
-  "description": "Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is.",
+  "description": "Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is. The test of Bluetooth is BUSY while another program is connected over it. One that is connected that way itself loses the connection for that long, and has to give the time, or it is INVALID.",
   "effect": "LISTENS",
   "longestMs": 60000,
   "isPlanned": true,

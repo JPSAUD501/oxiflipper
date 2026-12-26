@@ -65,6 +65,10 @@ struct Parts {
     commands: RefCell<VecDeque<Vec<u8>>>,
     asked: ports::WakerSlot,
     plug: Cell<Option<Plug>>,
+    /// The program that is on the cable.
+    user: RefCell<Option<bench::Holder>>,
+    /// What was written to the log.
+    log: RefCell<Vec<String>>,
 }
 
 impl Bench {
@@ -77,6 +81,8 @@ impl Bench {
             commands: RefCell::default(),
             asked: ports::WakerSlot::new(),
             plug: Cell::new(None),
+            user: RefCell::default(),
+            log: RefCell::default(),
         }))
     }
 
@@ -131,7 +137,9 @@ impl bench::Inside for Bench {
         None
     }
 
-    fn note(&self, _: fmt::Arguments<'_>) {}
+    fn note(&self, line: fmt::Arguments<'_>) {
+        self.0.log.borrow_mut().push(line.to_string());
+    }
 
     fn microseconds(&self) -> u32 {
         self.0.device.clock.time() as u32 * 1000
@@ -232,7 +240,13 @@ impl bench::Cable for Bench {
     fn look(&self) -> Look {
         let plug = self.0.plug.get();
         let (role, is_connected) = plug.map_or((Role::OnePort, true), |plug| (plug.role, plug.is_connected));
-        Look { role: Some(role), has_cable: true, is_connected, is_seen: is_connected, user: None }
+        Look {
+            role: Some(role),
+            has_cable: true,
+            is_connected,
+            is_seen: is_connected,
+            user: self.0.user.borrow().clone(),
+        }
     }
 
     fn set(&mut self, plug: Plug) -> Result<(), Refused> {
@@ -671,6 +685,20 @@ fn the_smart_card_answers_as_the_one_of_momentum() {
         let length = card::answer(command, command.len(), &mut answer);
         assert_eq!(&answer[..length], expected, "{command:02X?}");
     }
+}
+
+/// Also when it was opened by its name, such as from a favorite, and not from the screen that knows who is there.
+#[test]
+fn the_card_takes_the_cable_from_a_program_only_after_a_yes() {
+    let mut desktop = Desktop::at("diagnostics.usb.card");
+    desktop.world.bench.0.user.replace(Some(bench::Holder::of("Flipper Lab")));
+    desktop.press(&[Key::Ok]);
+    assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "diagnostics.usb.card.taken"));
+    // The program keeps it.
+    desktop.press(&[Key::Ok]);
+    assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "diagnostics.usb.card"));
+    desktop.press(&[Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![Did::Insert], "diagnostics.usb.card"));
 }
 
 #[test]

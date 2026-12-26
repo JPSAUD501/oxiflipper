@@ -16,7 +16,7 @@ use crate::{
     inside::{Live, Memory, Registers, Tasks},
     radios::{Bluetooth, Subghz},
     tune,
-    usb::{SmartCard, Usb},
+    usb::{Slot, SmartCard, Usb},
     work::{Lamp, Melody},
 };
 
@@ -149,7 +149,7 @@ pub(crate) fn screen(
         }
         Request::CardFollow(asked) => {
             let lasts = lasts(asked.longest_ms, 10 * MINUTE, 10 * MINUTE)?;
-            (Place::Card, Screen::Card(SmartCard::new(true)), lasts)
+            (Place::Card, Screen::Card(SmartCard::new(Slot::Card { takes_over: true })), lasts)
         }
         _ => return Err(ProblemCode::Unsupported),
     };
