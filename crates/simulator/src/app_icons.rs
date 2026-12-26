@@ -69,7 +69,7 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
 
 /// Another row is chosen in each picture.
 fn list(some: &[&Entry], title: &str, number: usize, language: Language, turn: Turn) -> Frame {
-    let open = Action::press(*Both { english: "Open", portuguese: "Abrir" }.of(language));
+    let open = Action::press(Both { english: "Open", portuguese: "Abrir" }.of(language));
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
         if let Some(entry) = some.get(at) {
             show(Row::new(Name(entry.name.of(language)), open).picture(&entry.icon));
