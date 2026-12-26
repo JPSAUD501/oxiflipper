@@ -1406,6 +1406,15 @@ fn another_file_is_tried_like_a_library() {
         port.press(&[Key::Back]);
         assert_eq!(port.device.screen(), "infrared.universal");
     }
+
+    // The file says which of the two it is, whatever row it was opened from.
+    let mut port = Port::new();
+    port.world.put(ON_CARD, LIBRARY);
+    port.press(PICK);
+    port.wait(500);
+    port.press(&[Key::Down, Key::Ok]);
+    port.wait(1000);
+    assert_eq!(port.device.screen(), "infrared.universal.keys");
 }
 
 /// Nothing of the area says that it found a library when there is none.
