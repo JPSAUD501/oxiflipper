@@ -86,6 +86,9 @@ impl<A: App> Shell<A> {
                 }
                 // Going through a list only selects, so nobody has to look at the picture of each row.
                 Way::Step { key, left } => {
+                    if self.is_only_for_person(Touch::Press(key)) {
+                        return Err(ProblemCode::Refused);
+                    }
                     before = Some(left);
                     self.act_as_program(Touch::Press(key), Does::default());
                 }
@@ -94,9 +97,13 @@ impl<A: App> Shell<A> {
     }
 
     /// Presses a key of the screen that was read, or of any with revision 0. The key is the one that the screen means:
-    /// Up goes up, however the device is held.
+    /// Up goes up, however the device is held. On a question Back is a no, and the only answer that a program has.
     pub fn press_key(&mut self, revision: u32, key: Key, is_held: bool) -> Result<(), ProblemCode> {
-        self.admit(revision)?;
+        if key == Key::Back && !is_held && self.is_asking() {
+            self.admit_to(revision, Self::check_no)?;
+        } else {
+            self.admit(revision)?;
+        }
         match key {
             Key::Ok => self.press_ok(if is_held { Press::Held } else { Press::Short }),
             Key::Back if is_held => self.press_as_program(Touch::Hold(key)),
@@ -177,7 +184,15 @@ impl<A: App> Shell<A> {
 
     /// Whether a program may do something now, to the screen that it read.
     pub(super) fn admit(&mut self, revision: u32) -> Result<(), ProblemCode> {
-        self.check(self.is_locked())?;
+        self.admit_to(revision, |shell| shell.check(shell.is_locked()))
+    }
+
+    fn admit_to(
+        &mut self,
+        revision: u32,
+        check: impl FnOnce(&Self) -> Result<(), ProblemCode>,
+    ) -> Result<(), ProblemCode> {
+        check(self)?;
         if revision != 0 && revision != self.revision() {
             return Err(ProblemCode::Changed);
         }
@@ -186,21 +201,32 @@ impl<A: App> Shell<A> {
 
     /// `is_shut_out` is whether the lock keeps it from this.
     fn check(&self, is_shut_out: bool) -> Result<(), ProblemCode> {
+        // An answer behind the lock waits for the person to open it.
+        self.check_all_but_questions(is_shut_out || self.is_locked() && self.nature().says == Says::Asking)?;
+        if self.is_asking() { Err(ProblemCode::Refused) } else { Ok(()) }
+    }
+
+    /// The same, where a question on the screen is not in the way.
+    fn check_no(&self) -> Result<(), ProblemCode> {
+        self.check_all_but_questions(self.is_locked())
+    }
+
+    fn check_all_but_questions(&self, is_shut_out: bool) -> Result<(), ProblemCode> {
         if self.refused.is_some() {
             return Err(ProblemCode::StoppedByPerson);
         }
-        let says = self.nature().says;
-        // An answer behind the lock waits for the person to open it.
-        if is_shut_out || self.is_locked() && says == Says::Asking {
+        if is_shut_out {
             return Err(ProblemCode::Locked);
         }
-        if self.scene.is_some() || self.fingers.is_any_down() || says == Says::Critical {
+        if self.scene.is_some() || self.fingers.is_any_down() || self.nature().says == Says::Critical {
             return Err(ProblemCode::Busy);
         }
-        if says == Says::Asking && !self.is_covered() || self.is_ringing() {
-            return Err(ProblemCode::Refused);
-        }
-        Ok(())
+        if self.is_ringing() { Err(ProblemCode::Refused) } else { Ok(()) }
+    }
+
+    /// Whether the person sees a question that only they can say yes to.
+    fn is_asking(&self) -> bool {
+        self.nature().says == Says::Asking && !self.is_covered()
     }
 
     fn press_ok(&mut self, press: Press) -> Result<(), ProblemCode> {
