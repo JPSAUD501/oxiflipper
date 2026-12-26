@@ -25,6 +25,8 @@ pub const FAVORITES: Both = TABS[1].words;
 pub const REMOTES: Both = TABS[2].words;
 pub const CARDS: Both = TABS[3].words;
 pub const MORE: Both = TABS[4].words;
+/// Why a row is there that was not there yesterday.
+const NOT_SAVED_YET: Both = Both("Not saved yet", "Falta salvar");
 const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 const MARK_ONE: Both = Both("Mark one in its details", "Marque um nos detalhes dele");
 const READ_ONE: Both = Both("Read one, or use one of ours", "Leia um, ou use um dos nossos");
@@ -100,10 +102,10 @@ impl Reads {
 
     const fn words(self) -> Both {
         match self {
-            Self::Card => Both("Card or tag", "Cartão"),
+            Self::Card => Both("Card or tag", "Cartão ou tag"),
             Self::Gate => Both("Gate", "Portão"),
-            Self::Remote => Both("TV remote", "TV"),
-            Self::Contact => Both("Contact key", "Chave"),
+            Self::Remote => Both("Remote", "Controle"),
+            Self::Contact => Both("Contact key", "Chave de contato"),
         }
     }
 
@@ -314,7 +316,9 @@ impl Home {
             }
             Some(Leads::Waits(one)) => {
                 let (words, icon) = waiting(one);
-                show(Row::new(sight.say(words), Action::press(sight.say(common::OPEN))).icon(icon));
+                let row = Row::new(sight.say(words), Action::press(sight.say(common::OPEN))).icon(icon);
+                let is_selected = at == within(self.selected(), count);
+                show(if is_selected { row.detail(Detail::Text(sight.say(NOT_SAVED_YET).into())) } else { row });
             }
             Some(Leads::To(target, is_there)) => self.show_row(&target, is_there, sight, show),
             None => show(Row::fact("…", "")),
@@ -495,9 +499,9 @@ impl Home {
 
 const fn waiting(one: Waiting) -> (Both, Icon) {
     match one {
-        Waiting::Buttons => (Both("Buttons", "Botões"), Icon::Remote),
-        Waiting::Heard => (Both("Heard", "Ouvidos"), Icon::Radio),
-        Waiting::Recording => (Both("Recording", "Gravação"), Icon::Radio),
+        Waiting::Buttons => (Both("New remote", "Controle novo"), Icon::Remote),
+        Waiting::Heard => (Both("Signals heard", "Sinais ouvidos"), Icon::Radio),
+        Waiting::Recording => (Both("Recorded signal", "Sinal gravado"), Icon::Radio),
     }
 }
 
