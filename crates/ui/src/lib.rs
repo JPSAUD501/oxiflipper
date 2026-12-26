@@ -40,7 +40,7 @@ pub use beside::{Beside, Goes, Marks};
 pub use condition::{Condition, Date, Half};
 pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use favorites::{Edit, Favorites, Target};
-pub use guests::{Arrival, Guest, Rank, Reply, Yes};
+pub use guests::{Arrival, Everything, Guest, Rank, Reply, Yes};
 pub use lock::{Code, Tries};
 pub use look::Look;
 pub use opening::{Problem, Reason, Said};

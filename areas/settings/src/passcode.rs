@@ -139,7 +139,7 @@ impl Asking {
             Stage::New { .. } => ("lock.passcode.new", NEW),
             Stage::Again(_) => ("lock.passcode.again", AGAIN),
         };
-        let waiting = short!("{} {} s", sight.say(WRONG_WAIT), self.wait.div_ceil(1_000));
+        let waiting = short!("{} {}\u{a0}s", sight.say(WRONG_WAIT), self.wait.div_ceil(1_000));
         let hint = match self.wrong.filter(|_| self.given == 0) {
             _ if self.wait > 0 => waiting.as_str(),
             Some(wrong) => sight.say(wrong),

@@ -136,7 +136,7 @@ impl Tries {
                 Language::English => Line::from_format(format_args!("{wrong} wrong. Try again")),
                 Language::Portuguese => Line::from_format(format_args!("{wrong} erros. Tente de novo")),
             },
-            (left, _) => Line::from_format(format_args!("{} {left} s", say(words::WRONG_WAIT))),
+            (left, _) => Line::from_format(format_args!("{} {left}\u{a0}s", say(words::WRONG_WAIT))),
         }
     }
 }

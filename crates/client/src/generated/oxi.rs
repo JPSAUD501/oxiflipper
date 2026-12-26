@@ -73,6 +73,12 @@ pub mod app_get_result {
             /// Reads cards.
             Card = 6,
             Internet = 7,
+            /// Is a disk, a serial port or an accessory of its own for a computer or a phone.
+            Accessory = 8,
+            /// Answers commands in the terminal while it is open.
+            Terminal = 9,
+            /// Knows which device this is, out of all that there are.
+            Identity = 10,
         }
         impl Name {
             /// String value of the enum field names used in the ProtoBuf definition.
@@ -89,6 +95,9 @@ pub mod app_get_result {
                     Self::Radio => "RADIO",
                     Self::Card => "CARD",
                     Self::Internet => "INTERNET",
+                    Self::Accessory => "ACCESSORY",
+                    Self::Terminal => "TERMINAL",
+                    Self::Identity => "IDENTITY",
                 }
             }
             /// Creates an enum from field names used in the ProtoBuf definition.
@@ -102,6 +111,9 @@ pub mod app_get_result {
                     "RADIO" => Some(Self::Radio),
                     "CARD" => Some(Self::Card),
                     "INTERNET" => Some(Self::Internet),
+                    "ACCESSORY" => Some(Self::Accessory),
+                    "TERMINAL" => Some(Self::Terminal),
+                    "IDENTITY" => Some(Self::Identity),
                     _ => None,
                 }
             }
@@ -474,6 +486,17 @@ pub struct CardReadResult {
     pub made_in_month: u32,
     #[prost(uint32, tag = "11")]
     pub made_in_year: u32,
+    /// What was deleted and can come back.
+    #[prost(uint32, tag = "12")]
+    pub trash_count: u32,
+    #[prost(uint32, tag = "13")]
+    pub trash_kilobytes: u32,
+    /// The card says that nothing may be written on it.
+    #[prost(bool, tag = "14")]
+    pub is_locked: bool,
+    /// A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone.
+    #[prost(bool, tag = "15")]
+    pub is_blocked: bool,
 }
 /// Nested message and enum types in `CardReadResult`.
 pub mod card_read_result {
@@ -6025,7 +6048,7 @@ pub struct Event {
     /// There was more before this one, and it is gone. Read the state again.
     #[prost(bool, tag = "3")]
     pub is_after_loss: bool,
-    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344, 8")]
+    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344, 260, 261, 8")]
     pub what: ::core::option::Option<event::What>,
 }
 /// Nested message and enum types in `Event`.
@@ -6120,6 +6143,27 @@ pub mod event {
         #[prost(uint32, tag = "1")]
         pub again_after_ms: u32,
     }
+    /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that
+    /// they go through.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct SettingChanged {
+        /// As "settings.get" knows it.
+        #[prost(string, tag = "1")]
+        pub key: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub value: ::prost::alloc::string::String,
+    }
+    /// One of them rings or rings no more, or the list is another one.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct AlarmsChanged {
+        #[prost(bool, tag = "1")]
+        pub is_ringing: bool,
+        /// What the alarm that rings was set to. 0 when none does.
+        #[prost(uint32, tag = "2")]
+        pub hour: u32,
+        #[prost(uint32, tag = "3")]
+        pub minute: u32,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum What {
         #[prost(message, tag = "4")]
@@ -6140,6 +6184,10 @@ pub mod event {
         Home(HomeChanged),
         #[prost(message, tag = "344")]
         Dolphin(DolphinChanged),
+        #[prost(message, tag = "260")]
+        Setting(SettingChanged),
+        #[prost(message, tag = "261")]
+        Alarms(AlarmsChanged),
         #[prost(message, tag = "8")]
         Stopped(Stopped),
     }

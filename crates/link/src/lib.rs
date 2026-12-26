@@ -15,7 +15,7 @@
 use core::array;
 
 use oxiflipper_protocol::{
-    Broken, Envelope, Frame, Full, Inbox,
+    Broken, Envelope, Frame, Full, Inbox, Kept,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
@@ -511,6 +511,18 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         Ok(())
     }
 
+    /// Answers with a reply that was written down first, because what was asked for lies in the memory of the link until
+    /// it is answered: the bytes of a [`Reply`]. A problem goes through [`Link::reply`], or the record would not have it.
+    pub fn reply_kept(&mut self, ticket: Ticket, reply: Kept<'_>) -> Result<(), NotSaid> {
+        let session = self.state.session(ticket.session).ok_or(NotSaid::Gone)?;
+        if !session.pending.contains(&Some(ticket)) {
+            return Err(NotSaid::Gone);
+        }
+        session.reply_kept(ticket.command_id, reply).map_err(|full| session.not_said(full))?;
+        session.finish(ticket);
+        Ok(())
+    }
+
     /// The app that a program leads is ready for it, or closed. `start` is what asked for it, and its program hears this
     /// though it did not ask. Gone when the app started and nobody leads it any more, and then it closes. An app that a
     /// program only runs, with other arguments than "RPC", has nobody to tell.
@@ -696,6 +708,16 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
 
     pub fn card_changed(&mut self, has_card: bool) {
         self.state.news.card(has_card, self.state.now);
+    }
+
+    /// A setting has this value now, and stays there.
+    pub fn setting_changed(&mut self, key: &str, value: &str) {
+        self.state.news.setting(key, value, self.state.now);
+    }
+
+    /// An alarm rings, set to this hour and minute, or none does. Also when the list of them is another one.
+    pub fn alarms_changed(&mut self, rings: Option<(u8, u8)>) {
+        self.state.news.alarms(rings, self.state.now);
     }
 
     /// There is a new picture on the display, also one that says the same.
@@ -1644,7 +1666,8 @@ fn name(program: &str) -> Option<Program> {
     is_plain.then(|| Program::end_of(program))
 }
 
-pub(crate) const fn problem(code: ProblemCode) -> Problem {
+/// Why something was not done, with whether it is worth asking again.
+pub const fn problem(code: ProblemCode) -> Problem {
     let retry = match code {
         ProblemCode::None
         | ProblemCode::Unsupported

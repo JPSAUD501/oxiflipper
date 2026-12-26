@@ -19,6 +19,7 @@ use crate::{
 const OURS: &str = "oxiflipper/home.txt";
 const FAVORITES: &str = "favorites.txt";
 const THEIR_MENU: &str = ".int/.mainmenu_apps.txt";
+const OLD_MENU: &str = ".int/.mainmenu_apps.old.txt";
 const ARROWS: &str = ".int/.desktop_keybinds.txt";
 const OLD_ARROWS: &str = ".int/.desktop.keybinds";
 const DOLPHIN: &str = ".int/.dolphin.state";
@@ -380,8 +381,11 @@ pub async fn edit(files: &mut Files<'_>, list: List, edit: &Edit) -> Result<(), 
     loaded.save(files, Some(edit), is_shared).await
 }
 
-/// The menu as it came, for both firmwares.
+/// The menu as it came, for both firmwares. The file of before stays beside it, for whoever wants it back.
 pub async fn reset_menu(files: &mut Files<'_>) -> Result<(), Error> {
+    if is_there(files, THEIR_MENU).await? {
+        files.replace(path(THEIR_MENU)?, path(OLD_MENU)?).await?;
+    }
     let mut loaded = Loaded::new(files, List::Menu).await?;
     loaded.rows = List::Menu.first();
     loaded.save(files, None, true).await

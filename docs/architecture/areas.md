@@ -140,6 +140,8 @@ Some things belong to no area, because several go by them. They are in [`Setting
 
 - `Shell::each_setting` gives all of them, and `Shell::change_for_program` changes one. A program that may not hears the name of the page, to tell the person. [`answer`](../../areas/settings/src/agent.rs) of the area of the settings makes the replies to a program from these two, whatever screen is on.
 - `Shell::has_settings_to_keep` says when to write the file: two seconds after the last key, so that going through the values of one writes once, and at once when the device locks or turns off. `Shell::setting_to_keep` gives its lines and `Shell::bring_back` takes them. One that is damaged, or that this version does not know, changes nothing.
+- That is also when a program hears of it: [`News`](../../areas/settings/src/news.rs) says what is another value than the last time.
+- The alarms are settings, too, and [`Ringer`](../../areas/settings/src/ringer.rs) rings them, whatever screen is on. It hears of the clock after every `Shell::tick`.
 
 **A favorite is a `Target`:** a thing, a mod, a file, a folder, a screen or something that the device does. The hundred paths stay on the card, because they would be 26 KB, and in RAM there are 4 bytes for each. With these an area knows at once whether something is one, and on which row. Each change is made there at once and waits as an `Edit` for whoever has the file. Whoever renames, moves or deletes something says so with `moved` or `remove`, which gives the row that it had, and nobody else has to. As one area does each of these for all, that is one place.
 
@@ -150,6 +152,8 @@ A question of a pairing, a battery that is almost empty and an alarm come over a
 - **`Shell::come`** lets one come and gives it a number. What is different each time is in the `Arrival`: who asks, what it is about and a number. A name that does not fit is no arrival, because nobody says yes to half of one. There is room for four at a time, in 1,056 bytes, and a fifth is `BUSY`.
 - **`Shell::reply`** gives what the person said, once, to whoever has the number: `Yes`, `No`, `NotAnswered`, `Locked`, or `NotDone` when what the yes leads to did not open.
 - **`Shell::withdraw`** is for whoever does not wait any more.
+
+How an erase of everything went is one too. The device started again since, and the area is not where it was, so whoever starts it lets `oxiflipper_area_settings::wiped` come with what the start before left behind.
 
 **An operation that no program ever does alone** says `needs_yes` in the `.proto` files, and one guest says that it is the question for it. `Shell::come_for` lets that come, and `Shell::ask` takes the `Yes` that it gave, for that operation and no other. The link does not do this yet, so such an operation is still planned.
 

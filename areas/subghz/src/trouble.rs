@@ -208,7 +208,7 @@ impl Subghz {
                     Some(Why::Barred(Barred::OutOfReach)) => (words::OUT_OF_REACH, sight.say(CANNOT_REACH)),
                     Some(Why::Barred(Barred::TimeUp { minutes: left })) => {
                         let limit = sight.say(Both("Limit of your region: wait", "Limite da região: espere"));
-                        minutes = Line::from_format(format_args!("{limit} {left} min"));
+                        minutes = Line::from_format(format_args!("{limit} {left}\u{a0}min"));
                         (TIME_IS_UP, minutes.as_str())
                     }
                     _ => (ONLY_LISTENING, sight.say(NOT_IN_REGION)),

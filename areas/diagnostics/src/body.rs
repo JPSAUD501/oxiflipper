@@ -516,21 +516,21 @@ impl Page for Battery {
             return to.view("battery", &View::new(sight.say(BATTERY), Content::Loading(looking)));
         };
         let volts = |millivolts: u32| decimal(millivolts / 10, 2, sight.language());
-        let uses = Both("It uses {} mA", "Gastando {} mA");
+        let uses = Both("It uses {}\u{a0}mA", "Gastando {}\u{a0}mA");
         let say = |words: Both, things: &[&dyn core::fmt::Display]| fill::<64>(sight.say(words), things);
         let (heading, body) = match power.state {
             Charging::Charges => (
                 Both("Yummy!", "Que delícia!"),
                 say(
-                    Both("{} V in, {} mA", "{} V entrando, {} mA"),
+                    Both("{}\u{a0}V in, {}\u{a0}mA", "{}\u{a0}V entrando, {}\u{a0}mA"),
                     &[&volts(power.input_millivolts), &power.milliamps],
                 ),
             ),
             Charging::Full => {
                 let words = if power.is_limited {
-                    Both("Limited to {} V to last longer", "Limitada a {} V para durar mais")
+                    Both("Limited to {}\u{a0}V to last longer", "Limitada a {}\u{a0}V para durar mais")
                 } else {
-                    Both("Full at {} V", "Cheia em {} V")
+                    Both("Full at {}\u{a0}V", "Cheia em {}\u{a0}V")
                 };
                 (Both("Charged!", "Carregada!"), say(words, &[&volts(power.limit_millivolts)]))
             }
