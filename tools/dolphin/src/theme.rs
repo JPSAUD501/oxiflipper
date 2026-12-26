@@ -53,12 +53,20 @@ impl Animation {
         (pictures, order)
     }
 
+    /// The sky is dark in it. Turned over it would be a day with black stars, so it stays as it is on a dark display.
+    fn is_night(&self) -> bool {
+        self.passive.first().is_some_and(|picture| {
+            2 * picture.places().filter(|(x, y)| picture.is_dark(*x, *y)).count() as i32 > WIDTH * HEIGHT
+        })
+    }
+
     fn text(&self, order: &[usize]) -> String {
         let order: Vec<String> = order.iter().map(usize::to_string).collect();
         format!(
-            "Filetype: Flipper Animation\nVersion: 1\n\nWidth: {WIDTH}\nHeight: {HEIGHT}\nPassive frames: {}\n\
+            "Filetype: Flipper Animation\nVersion: 1\n\n{}Width: {WIDTH}\nHeight: {HEIGHT}\nPassive frames: {}\n\
              Active frames: {}\nFrames order: {}\nActive cycles: 1\nFrame rate: {}\nDuration: {STAYS}\n\
              Active cooldown: {RESTS}\n\nBubble slots: 0\n",
+            if self.is_night() { "Dark: keep\n" } else { "" },
             self.passive.len(),
             self.active.len(),
             order.join(" "),

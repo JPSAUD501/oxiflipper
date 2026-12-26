@@ -70,7 +70,7 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 
 ## The SD card
 
-- **It says what it needs once, over the screen that needs it,** and goes by itself when the card is there. A card that goes in while nothing waits for it is one sound, and no screen.
+- **It says what it needs once, over the screen that needs it,** and goes by itself when the card is there. A card that goes in while nothing waits for it is one sound, and no screen. One that comes out while nothing uses it is the same without the sound, so a card that worked itself loose is noticed too.
 - **Nothing is written because a card came back.** The person does it again.
 - **Back does without the card:** it stops what waited for it, and the screen under it is there again.
 - **It waits for what is critical.** Nothing about the card comes over that.

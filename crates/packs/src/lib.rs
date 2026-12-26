@@ -15,6 +15,7 @@
 
 mod animation;
 mod choice;
+mod dark;
 mod flaw;
 mod folder;
 mod font;

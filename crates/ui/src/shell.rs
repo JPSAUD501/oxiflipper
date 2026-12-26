@@ -50,7 +50,7 @@ use locked::Keeper;
 use over::Answered;
 pub use over::Lets;
 use shows::{Felt, NOTE};
-use side::Side;
+use side::{Moved, Side};
 use whose::Askers;
 
 /// The area that the quick panel opens.
@@ -246,7 +246,7 @@ pub struct Shell<A: App> {
     /// The areas do not know yet how it is.
     card_news: Option<SdCard>,
     /// Somebody put it in just now, and hears how it is.
-    is_put_in: bool,
+    moved: Option<Moved>,
     /// The screen that the quick panel was to open found no room.
     is_full: bool,
     starts_again: bool,
@@ -347,7 +347,7 @@ impl<A: App> Shell<A> {
             gave: None,
             card: None,
             card_news: None,
-            is_put_in: false,
+            moved: None,
             is_full: false,
             starts_again: false,
             changes: None,
@@ -1815,6 +1815,9 @@ impl<A: App> Shell<A> {
         if !marks.all().is_empty() && frame.fit() == Fit::Broken {
             frame = Frame::new();
             self.paint(&mut frame, moment, Marks::default());
+        }
+        if self.settings.display.dark {
+            frame.turn_over();
         }
         frame
     }

@@ -69,8 +69,8 @@ pub enum Piece {
         /// The card has a list of animations. Without one, the files of the firmware are not on it.
         has_list: bool,
     },
-    /// How large the next picture is. Its dots come after this.
-    Size(Size),
+    /// How large the next picture is, and whether it stays as it is on a dark display. Its dots come after this.
+    Size { size: Size, stays: bool },
     /// A part of the next picture, as a [`Drawing`](oxiflipper_design::Drawing) has it. `at` is counted in parts.
     Dots { at: u8, dots: [u8; Self::DOTS] },
     /// What the dolphin says next.

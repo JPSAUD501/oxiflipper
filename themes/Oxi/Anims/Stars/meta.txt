@@ -1,6 +1,7 @@
 Filetype: Flipper Animation
 Version: 1
 
+Dark: keep
 Width: 128
 Height: 64
 Passive frames: 52

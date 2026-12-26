@@ -3,7 +3,10 @@
 use oxiflipper_files::{Error, Fault, Field, Header, Kind, Part, Value};
 
 use crate::Text;
-use crate::animation::byte;
+use crate::{
+    animation::byte,
+    dark::{DARK, stays},
+};
 
 // Any version is read, because Momentum does not look at it either.
 const KINDS: &[Kind<()>] = &[Kind { name: "Flipper Animation Manifest", versions: 0..=u32::MAX, kind: () }];
@@ -19,6 +22,8 @@ pub struct Entry<'a> {
     pub level: Span,
     /// How often it plays, next to the others.
     pub weight: u8,
+    /// The list says that none of its animations is turned over on a dark display.
+    pub stays: bool,
 }
 
 /// From one number to another, with both of them.
@@ -33,8 +38,8 @@ pub const BUILT_IN: [Entry<'static>; 2] = {
     const BUTTHURT: Span = Span { least: 0, most: 14 };
     const LEVEL: Span = Span { least: 1, most: 30 };
     [
-        Entry { name: Entry::TIRED_BATTERY, butthurt: BUTTHURT, level: LEVEL, weight: 3 },
-        Entry { name: Entry::NO_CARD, butthurt: BUTTHURT, level: LEVEL, weight: 6 },
+        Entry { name: Entry::TIRED_BATTERY, butthurt: BUTTHURT, level: LEVEL, weight: 3, stays: false },
+        Entry { name: Entry::NO_CARD, butthurt: BUTTHURT, level: LEVEL, weight: 6, stays: false },
     ]
 };
 
@@ -47,6 +52,7 @@ pub struct ManifestReader {
     line: u32,
     name: Text<{ Entry::LONGEST_NAME }>,
     draft: Option<Draft>,
+    stays: bool,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -84,7 +90,7 @@ impl Default for ManifestReader {
 
 impl ManifestReader {
     pub const fn new() -> Self {
-        Self { header: Header::new(KINDS), line: 1, name: Text::EMPTY, draft: None }
+        Self { header: Header::new(KINDS), line: 1, name: Text::EMPTY, draft: None, stays: false }
     }
 
     /// Gives an entry as soon as all of it was read, or says what is wrong with it. Both are about the last `Name` that
@@ -100,8 +106,14 @@ impl ManifestReader {
             self.draft = Some(Draft { line: part.place.line, ..Draft::default() });
             return before.map_or(Ok(None), Err);
         }
-        let Some(draft) = &mut self.draft else { return Ok(None) };
-        let entry = draft.read(key, value).map(|()| draft.entry(self.name.as_str()).filter(|_| part.is_last));
+        let Some(draft) = &mut self.draft else {
+            if key == DARK {
+                self.stays = stays(value)?;
+            }
+            return Ok(None);
+        };
+        let stays = self.stays;
+        let entry = draft.read(key, value).map(|()| draft.entry(self.name.as_str(), stays).filter(|_| part.is_last));
         if !matches!(entry, Ok(None)) {
             self.draft = None;
         }
@@ -131,12 +143,13 @@ impl Draft {
         Ok(())
     }
 
-    fn entry(self, name: &str) -> Option<Entry<'_>> {
+    fn entry(self, name: &str, stays: bool) -> Option<Entry<'_>> {
         Some(Entry {
             name,
             butthurt: Span { least: self.least_butthurt?, most: self.most_butthurt? },
             level: Span { least: self.least_level?, most: self.most_level? },
             weight: self.weight?,
+            stays,
         })
     }
 

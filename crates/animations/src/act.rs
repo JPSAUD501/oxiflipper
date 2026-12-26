@@ -11,7 +11,8 @@ use crate::{Paused, Piece};
 #[derive(Clone)]
 pub struct Act {
     pictures: [[u8; Size::MOST_BYTES]; 2],
-    sizes: [Option<Size>; 2],
+    /// With whether each stays as it is on a dark display.
+    sizes: [Option<(Size, bool)>; 2],
     /// Which of the two shows.
     shown: usize,
     bubble: Option<Bubble>,
@@ -54,7 +55,7 @@ impl Act {
                 *self = Self { lacks_files: !has_list, ..Self::new() };
                 return true;
             }
-            Piece::Size(size) => self.sizes[next] = Some(size),
+            Piece::Size { size, stays } => self.sizes[next] = Some((size, stays)),
             Piece::Dots { at, dots } => {
                 let from = usize::from(at) * Piece::DOTS;
                 if let Some(place) = self.pictures[next].get_mut(from..from + Piece::DOTS) {
@@ -97,7 +98,7 @@ impl Act {
     }
 
     fn picture(&self) -> Option<Drawing<'_>> {
-        let size = self.sizes[self.shown]?;
+        let (size, _) = self.sizes[self.shown]?;
         Drawing::of(size.width().into(), size.height().into(), &self.pictures[self.shown])
     }
 
@@ -105,8 +106,13 @@ impl Act {
     /// room for half of it, so it is drawn at half its size, with the words below.
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let Some(picture) = self.picture() else { return };
+        let stays = self.sizes[self.shown].is_some_and(|(_, stays)| stays);
         if !canvas.is_portrait() {
-            canvas.draw(&picture, 0, canvas.height() - picture.height());
+            let top = canvas.height() - picture.height();
+            canvas.draw(&picture, 0, top);
+            if stays {
+                canvas.part(Area::new(0, top, picture.width(), picture.height())).keep();
+            }
             if let Some(bubble) = self.bubble.as_ref().filter(|_| self.speaks) {
                 balloon(canvas, bubble.x.into(), bubble.y.into(), bubble.text.as_str(), bubble.tail);
             }
@@ -114,6 +120,9 @@ impl Act {
         }
         let place = canvas.area().center(picture.width() / 2, picture.height() / 2);
         half(canvas, &picture, place.x, place.y);
+        if stays {
+            canvas.part(place).keep();
+        }
         let top = place.bottom() + 4;
         let below = Area { y: top, height: (canvas.height() - top).max(0), ..canvas.area() };
         if let Some(words) = self.says() {

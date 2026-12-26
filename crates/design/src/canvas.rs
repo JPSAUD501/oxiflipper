@@ -225,9 +225,21 @@ impl<'f> Canvas<'f> {
     }
 
     /// Puts a picture of the whole display here that was drawn somewhere else, for the same way to hold the device. These are
-    /// its [`strips`](Frame::strips).
-    pub const fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / 8]) {
+    /// its [`strips`](Frame::strips), and what of it is [`kept`](Frame::kept).
+    pub fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / 8], [left, right, top, bottom]: [u8; 4]) {
         self.frame.copy(strips);
+        if left < right && top < bottom {
+            self.frame.keep(left.into()..right.into(), top.into()..bottom.into());
+        }
+    }
+
+    /// All of this part stays as it is drawn when the person has a dark display, where all else is turned over. It is for
+    /// what is wrong or cannot be read as a negative: a code for the camera of a phone with the edge around it, a photo, a
+    /// night. What lies over it stays too.
+    pub fn keep(&mut self) {
+        if let Some((columns, rows)) = self.place(self.area()) {
+            self.frame.keep(columns, rows);
+        }
     }
 
     pub fn dot(&mut self, x: i32, y: i32, ink: Ink) {
@@ -509,19 +521,24 @@ impl<'f> Canvas<'f> {
     }
 
     pub fn fill(&mut self, area: Area, ink: Ink) {
-        // Only what is in sight, so that a wrong size costs nothing.
+        if let Some((columns, rows)) = self.place(area) {
+            self.frame.fill(columns, rows, ink);
+        }
+    }
+
+    /// Where this is on the display as it is built. Only what is in sight, so that a wrong size costs nothing.
+    fn place(&self, area: Area) -> Option<(Range<usize>, Range<usize>)> {
         let place = area.moved(self.part.x, self.part.y).common(self.visible);
         if place.width == 0 || place.height == 0 {
-            return;
+            return None;
         }
         let [left, top, right, bottom] = [place.x, place.y, place.right(), place.bottom()].map(|edge| edge as usize);
-        let (columns, rows) = match self.top {
+        Some(match self.top {
             Toward::Up => (left..right, top..bottom),
             Toward::Right => (WIDTH - bottom..WIDTH - top, left..right),
             Toward::Down => (WIDTH - right..WIDTH - left, HEIGHT - bottom..HEIGHT - top),
             Toward::Left => (top..bottom, HEIGHT - right..HEIGHT - left),
-        };
-        self.frame.fill(columns, rows, ink);
+        })
     }
 
     /// Turns dark and clear around, leaving the four corner dots. It is what "selected" looks like.

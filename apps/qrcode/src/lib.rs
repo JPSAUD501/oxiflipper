@@ -144,6 +144,7 @@ fn draw(code: &Code, canvas: &mut Canvas<'_>) {
             }
         }
     }
+    canvas.keep();
 }
 
 const fn message<'a>(heading: &'a str, body: &'a str) -> Message<'a> {

@@ -46,6 +46,16 @@ pub struct Frame {
     /// OK answers or types here, and does not only open something.
     is_answered: bool,
     are_arrows_held: bool,
+    /// What stays as it was drawn on a dark display.
+    kept: Kept,
+}
+
+/// The part of a picture that [`Frame::turn_over`] leaves as it is, as the display is built. Empty for most.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+struct Kept {
+    /// The first one, and the one after the last. The same goes for the rows.
+    columns: [u8; 2],
+    rows: [u8; 2],
 }
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
@@ -120,7 +130,33 @@ impl Frame {
             title: 0,
             is_answered: false,
             are_arrows_held: false,
+            kept: Kept { columns: [0; 2], rows: [0; 2] },
         }
+    }
+
+    /// Dark becomes clear and clear becomes dark, but for what [`Canvas::keep`](crate::Canvas::keep) said stays. It is the
+    /// last thing that is done to a picture, so nothing that is drawn ever knows of a dark display.
+    pub fn turn_over(&mut self) {
+        self.strips.iter_mut().for_each(|byte| *byte = !*byte);
+        let Kept { columns, rows } = self.kept;
+        let [columns, rows] = [columns, rows].map(|[start, end]| start.into()..end.into());
+        self.fill(columns, rows, Ink::Flip);
+    }
+
+    /// What stays, in four bytes, for a picture that is drawn in one place and shown in another.
+    pub const fn kept(&self) -> [u8; 4] {
+        let Kept { columns: [left, right], rows: [top, bottom] } = self.kept;
+        [left, right, top, bottom]
+    }
+
+    /// With what stays already, so that one rectangle has both. Nobody has two pictures far apart on one display.
+    pub(crate) fn keep(&mut self, columns: Range<usize>, rows: Range<usize>) {
+        let is_first = self.kept == Kept::default();
+        let more = |[start, end]: [u8; 2], more: Range<usize>, most: usize| {
+            let (from, to) = (more.start.min(most) as u8, more.end.min(most) as u8);
+            if is_first { [from, to] } else { [start.min(from), end.max(to)] }
+        };
+        self.kept = Kept { columns: more(self.kept.columns, columns, WIDTH), rows: more(self.kept.rows, rows, HEIGHT) };
     }
 
     pub fn fit(&self) -> Fit {

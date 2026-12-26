@@ -93,7 +93,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 24] = [
+const POSES: [Pose; 29] = [
     ("at-rest", false, |hand| hand.leaves_dolphin(18_000)),
     ("asleep", false, |hand| hand.leaves_dolphin(31_000)),
     ("", true, |hand| {
@@ -187,6 +187,21 @@ const POSES: [Pose; 24] = [
         hand.wait(2000);
     }),
     ("while-an-agent-acts", true, |hand| _ = hand.shell.open("home.more", None)),
+    ("at-rest-dark", false, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.leaves_dolphin(18_000);
+    }),
+    ("dark", false, |hand| hand.is_dark_on("home.more")),
+    ("dark", true, |hand| hand.is_dark_on("settings.display")),
+    ("dark", true, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.press(Key::Back, HOLD);
+    }),
+    ("dark", true, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.lock_with_code();
+        hand.press(Key::Back, TAP);
+    }),
 ];
 
 const CODE: [Key; 4] = [Key::Up, Key::Right, Key::Ok, Key::Left];
@@ -208,6 +223,13 @@ struct Hand {
 }
 
 impl Hand {
+    fn is_dark_on(&mut self, screen: &str) {
+        self.shell.settings.display.dark = true;
+        _ = self.shell.open(screen, None);
+        // Until nothing says that a program opened it.
+        self.wait(5000);
+    }
+
     /// As the person sees the key.
     fn press(&mut self, key: Key, milliseconds: u32) {
         let key = self.shell.settings.turn.pressed(key);

@@ -92,6 +92,8 @@ struct Picked {
     butthurt: Span,
     level: Span,
     from: Source,
+    /// Its theme says that all of its animations stay as they are on a dark display.
+    stays: bool,
 }
 
 /// Whose list it is from.
@@ -114,11 +116,17 @@ impl Source {
 
 impl Picked {
     fn new(entry: &Entry<'_>, from: Source) -> Self {
-        Self { name: Name::of(entry.name), butthurt: entry.butthurt, level: entry.level, from }
+        Self { name: Name::of(entry.name), butthurt: entry.butthurt, level: entry.level, from, stays: entry.stays }
     }
 
     fn may_stay(&self, play: &Play) -> bool {
-        let entry = Entry { name: self.name.as_str(), butthurt: self.butthurt, level: self.level, weight: 0 };
+        let entry = Entry {
+            name: self.name.as_str(),
+            butthurt: self.butthurt,
+            level: self.level,
+            weight: 0,
+            stays: self.stays,
+        };
         play.conditions.allow(&entry)
     }
 }
@@ -253,7 +261,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             return none_of::<()>(error).map(|_| false);
         }
         let Ok(animation) = reader.finish() else { return Ok(false) };
-        let size = animation.size;
+        let (size, stays) = (animation.size, animation.stays || picked.stays);
         let mut playing = Playing::new(animation, self.play.pace, self.chance()[0], self.now());
         if let Some(stood) = stood {
             playing.stand(stood, self.chance()[0], self.now());
@@ -268,7 +276,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             let number = Some(playing.picture());
             let is_other = shown != number;
             if is_other && next != number {
-                if !self.picture(home, name, playing.picture(), size).await? {
+                if !self.picture(home, name, playing.picture(), size, stays).await? {
                     return Ok(false);
                 }
                 next = number;
@@ -280,7 +288,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             }
             let coming = playing.next_picture();
             if ![shown, next].contains(&Some(coming)) {
-                if !self.picture(home, name, coming, size).await? {
+                if !self.picture(home, name, coming, size, stays).await? {
                     return Ok(false);
                 }
                 next = Some(coming);
@@ -346,7 +354,14 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
     }
 
     /// Reads a picture and gives it to the screen, as the next one. Says whether it is there and whole.
-    async fn picture(&mut self, home: Home<'_>, name: &str, number: u8, size: Size) -> Result<bool, Error> {
+    async fn picture(
+        &mut self,
+        home: Home<'_>,
+        name: &str,
+        number: u8,
+        size: Size,
+        stays: bool,
+    ) -> Result<bool, Error> {
         let path = |spelling| Path::AnimationPicture { home, name, frame: Frame { number, spelling } };
         let mut opened = self.open(path(Spelling::Short)).await?;
         if opened.is_none() {
@@ -369,7 +384,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         if reader.finish().is_err() {
             return Ok(false);
         }
-        self.says(Piece::Size(size)).await;
+        self.says(Piece::Size { size, stays }).await;
         for (rows, at) in self.tools.bench.picture[..size.bytes()].chunks(Piece::DOTS).zip(0..) {
             let mut dots = [0; Piece::DOTS];
             // The first dot is the highest bit in the picture, and the lowest where it is drawn.

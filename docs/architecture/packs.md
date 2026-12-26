@@ -114,6 +114,15 @@ What a person would notice next to Momentum:
 - After an app closes, an animation goes on where it stood. Momentum starts it again, with its active part.
 - When no animation has a weight they all count the same. Momentum divides by zero there, which on this chip always gives the first of its list that does not play (**read** in its program and the manual of the core).
 
+## On a dark display
+
+A person who has a [dark display](../design/interface.md#the-dark-display) sees all pictures turned over, and a night becomes a day with black stars. So a line of ours can say that pictures stay as they were drawn:
+
+- **`Dark: keep` in the `meta.txt` of an animation,** anywhere before its bubbles, is for that one.
+- **The same line in `manifest.txt`,** before the first `Name`, is for all animations of the theme.
+
+Momentum reads past a line that it does not know (**read** in its code), so a theme with it works there as before. The letters and the icons of a theme are always turned over with the screen that they are on.
+
 ## What a pack replaces
 
 What of Momentum has a place here, and what does not. The names are in [`pieces.rs`](../../crates/packs/src/pieces.rs).

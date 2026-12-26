@@ -257,6 +257,16 @@ A theme has letters and icons that a person chose for their Flipper, out of an [
 - **What is read letter by letter is in ours:** a page, a script, and the text that is being typed.
 - **Nobody has to do anything for it.** Whoever draws takes an icon by its name, with `Canvas::icon`, and writes with `Canvas::write`. Only a screen that decides something says so, with `Canvas::plain`.
 
+## The dark display
+
+![The settings of the display, dark](../screens/shell/settings.display-dark.landscape.en.png)
+
+A person can have light words on a dark display. The setting turns the whole picture over once it is drawn, in [the shell](../../crates/ui/src/shell.rs), so the display, the simulator and an agent that asks for a picture all have the same one, and no screen has to know of it.
+
+- **What would be wrong as a negative says that it stays,** with [`Canvas::keep`](../../crates/design/src/canvas.rs): a code for the camera of a phone, with the light edge that it needs, a photo, and a view whose shadows say how far things are. It is for a rectangle, and what lies over that stays with it.
+- **An animation says it in its own file,** and a theme for all of its animations: [`Dark: keep`](../architecture/packs.md#on-a-dark-display). Those of ours that play at night do.
+- **All else is turned over,** the dolphin too. By day it is a dark dolphin on light water, and on a dark display a light one on dark water, with the same lines.
+
 ## Drawing
 
 A game, or a tool whose picture is its own, has a `Drawing`, and this is what the [`Canvas`](../../crates/design/src/canvas.rs) gives it. Everything else is a piece, and says what it shows instead of drawing it.

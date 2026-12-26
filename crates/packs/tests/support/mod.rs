@@ -236,7 +236,7 @@ impl<'s> Screen<'s> {
     }
 
     fn may_stay(&self) -> bool {
-        let entry = Entry { name: &self.name, butthurt: self.butthurt, level: self.level, weight: 0 };
+        let entry = Entry { name: &self.name, butthurt: self.butthurt, level: self.level, weight: 0, stays: false };
         self.name == Entry::BROKEN || self.settings.conditions.allow(&entry)
     }
 
@@ -397,14 +397,14 @@ fn for_each_entry(manifest: &[u8], mut each: impl FnMut(&Entry<'_>)) {
     let mut entries = Vec::new();
     let mut reader = ManifestReader::new();
     read_from(manifest, Place::START, |part| {
-        if let Ok(Some(Entry { name, butthurt, level, weight })) = reader.read(part) {
+        if let Ok(Some(Entry { name, butthurt, level, weight, .. })) = reader.read(part) {
             entries.push((name.to_owned(), butthurt, level, weight));
         }
         true
     });
     BUILT_IN.iter().rev().for_each(&mut each);
     for (name, butthurt, level, weight) in entries.iter().rev() {
-        each(&Entry { name, butthurt: *butthurt, level: *level, weight: *weight });
+        each(&Entry { name, butthurt: *butthurt, level: *level, weight: *weight, stays: false });
     }
 }
 
