@@ -10,7 +10,7 @@ use oxiflipper_ports::{
     Antenna, Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Sender, Stop, Tuning, Unsent, Untuned,
     Used,
 };
-use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source as _};
+use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_subghz::{
     BinRaw, BinRawFinder, Cipher, Code, Gate, Hopper, Key, Needs, Player, Press, Radio as Tuned, Recorder,
@@ -21,7 +21,7 @@ use super::sky::Watcher;
 use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, teach, update};
 use crate::edit::can_count;
 use crate::{
-    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Sending, Setting, What,
+    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Sending, Setting, What, Work,
     WhenFull, Where, Which, heard::Rows,
 };
 
@@ -630,6 +630,17 @@ impl Tape for OnCard<'_, '_> {
     }
 }
 
+/// What nobody wants any more ends where it is.
+struct WhileWanted<'s, S>(S, &'s Stop);
+
+impl<S: Source> Source for WhileWanted<'_, S> {
+    type Error = S::Error;
+
+    async fn fill(&mut self, out: &mut [Pulse]) -> Result<usize, S::Error> {
+        if self.1.is_wanted() { self.0.fill(out).await } else { Ok(0) }
+    }
+}
+
 /// Gives each pulse of a recording and when it begins, in microseconds, until `each` breaks.
 pub async fn go_through(
     files: &mut Files<'_>,
@@ -737,6 +748,7 @@ enum Out {
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, because the signal is read while it is sent")]
 pub async fn send(
     how: &Sending,
+    change: &dyn Fn() -> Option<Work>,
     files: &mut Files<'_>,
     radio: &mut dyn Radio,
     cipher: &mut dyn Cipher,
@@ -753,11 +765,14 @@ pub async fn send(
 
     let carrier = Carrier { frequency: tuned.frequency, duty: 1_000_000 };
     let mut sender = Sender::new(radio.emitter(), permit, stop);
-    let sent = Cell::new(0);
+    let (sent, now) = (Cell::new(0), Cell::new(how.how));
     // Asked when a whole one went out.
     let goes_on = || {
         sent.set(sent.get() + 1);
-        match how.how {
+        if let Some(Work::Send(next)) = change() {
+            now.set(next.how);
+        }
+        match now.get() {
             How::Held => stop.is_wanted() && sent.get() < LONGEST_PRESS,
             How::Times(times) => sent.get() < times,
         }
@@ -768,11 +783,10 @@ pub async fn send(
         Out::Bits => whole(&mut sender, carrier, bits.play(), least, goes_on).await,
         Out::Recording(mut file, from) => loop {
             let tape = OnCard { files, file: &mut file, at: from.offset.into(), tell };
-            if let Err(error) = sender.play(carrier, &mut Player::new(tape, from)).await {
+            if let Err(error) = sender.play(carrier, &mut WhileWanted(Player::new(tape, from), stop)).await {
                 break Err(error);
             }
-            // The key of a recording is only touched, so it does not go on when it is let go.
-            if !goes_on() || how.how == How::Held {
+            if !goes_on() {
                 break Ok(());
             }
         },

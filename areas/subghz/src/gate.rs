@@ -11,6 +11,7 @@ use crate::{About, CounterStep, Kind, Module, Options, Problem, Screen, Sent, Su
 
 const WHILE_HELD: Both = Both("It sends while you hold it", "Envia enquanto segura");
 const LET_GO: Both = Both("Let go of OK to stop", "Solte OK para parar");
+const HOLD_TO_REPEAT: Both = Both("Hold to repeat", "Segure e repete");
 const ONCE: Both = Both("It sends it all once", "Envia tudo uma vez");
 const FROM_OUTSIDE: Both = Both("From the outside radio", "Pelo rádio externo");
 const MOVES: Both = Both("The counter moves", "O contador anda");
@@ -64,7 +65,7 @@ impl Subghz {
 
     pub(crate) fn was_sent(&mut self, failure: Option<ProblemCode>) -> Step {
         let Some(code) = failure else {
-            if let Sent::Now(_) = self.way.top().sent {
+            if self.way.top().sent.is_going() {
                 self.way.top_mut().sent = Sent::Done;
                 self.is_old = true;
             }
@@ -93,14 +94,17 @@ impl Subghz {
         }
     }
 
-    fn show_invite(&self, name: Name<'_>, sent: Sent, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let is_recording = self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
+    pub(crate) fn show_invite(&self, name: Name<'_>, sent: Sent, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let is_recording = self.is_sending_recording()
+            || self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
         let icon = if is_recording { Icon::Sound } else { Icon::Gate };
-        let is_sending = matches!(sent, Sent::Now(_));
+        let is_sending = sent.is_going();
         let moves = self.how_it_moves(sight.options.counter_step, sight);
         let (picture, heading, body) = match sent {
-            Sent::Now(_) if is_recording => (Picture::Emitting(icon), words::SENDING, ""),
-            Sent::Now(_) => (Picture::Emitting(icon), words::SENDING, sight.say(LET_GO)),
+            _ if is_sending && is_recording => {
+                (Picture::Emitting(icon), words::SENDING, sight.say(HOLD_TO_REPEAT))
+            }
+            Sent::Now(_) | Sent::ToItsEnd => (Picture::Emitting(icon), words::SENDING, sight.say(LET_GO)),
             Sent::Done => (Picture::Icon(Icon::Check), words::SENT, ""),
             Sent::Nothing => {
                 let body = match &moves {
@@ -114,8 +118,7 @@ impl Subghz {
         };
         let progress = (is_sending && is_recording).then_some(Progress::Known(self.samples.percent));
         let message = Message { picture, heading: sight.say(heading), body, progress };
-        let send = sight.say(common::SEND);
-        let action = if is_recording { Action::press(send) } else { Action::at_once(send) }.sends();
+        let action = Action::at_once(sight.say(common::SEND)).sends();
         let more = if self.has_buttons() { words::MORE } else { common::DETAILS };
         let view = View {
             action: Some(action),

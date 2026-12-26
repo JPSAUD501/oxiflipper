@@ -79,6 +79,7 @@ impl Room {
         loop {
             let (running, asked) = self.jobs.next().await;
             let mut radio = self.device.radio.clone();
+            let changes = running.changes();
             let tools = Tools {
                 files: Files::new(&self.desks[0]),
                 clock: &self.device.clock,
@@ -88,6 +89,7 @@ impl Room {
                 random: &self.device.random,
                 permit: matches!(asked, Work::Send(_) | Work::Repeat(_)).then_some(&Permit),
                 language: Language::English,
+                change: &|| changes.take(),
             };
             let (stop, tell) = (running.stop(), running.tell::<Found>());
             self.result.set(running.run(&self.device.clock, || work(&asked, tools, &mut held, stop, &tell)).await);
@@ -283,6 +285,23 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     stage.start(send(&kept, How::Times(1)));
     stage.run_for(50);
     assert_eq!(stage.stop(Why::Person), [Found::Sent(0)]);
+
+    // It begins again while the key is down, and the last one goes to its end.
+    let length = pulses.iter().map(|pulse| u64::from(pulse.length())).sum::<u64>() / 1_000;
+    stage.start(send(&kept, How::Held));
+    stage.run_for(length * 5 / 2);
+    assert!(room.jobs.change(1, send(&kept, How::Times(1))));
+    assert_eq!(stage.end(), (Ok(()), vec![Found::Sent(3)]));
+    // Where no screen shows how it goes on, it ends with the key.
+    stage.start(send(&kept, How::Held));
+    stage.run_for(50);
+    let before = room.device.clock.time();
+    stage.room.jobs.stop(1, Why::LetGo);
+    while room.device.radio.emitter.is_sending() {
+        stage.run_for(10);
+    }
+    assert!(room.device.clock.time() - before < length / 2);
+    assert_eq!(stage.end().0, Ok(()));
 
     // What it takes changed, and the one that is there goes on.
     let half = stage.file("subghz/.draft.sub");

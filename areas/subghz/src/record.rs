@@ -191,10 +191,11 @@ impl Subghz {
         let options = &mut *around.options;
         match self.screen() {
             Screen::Record => self.end_record(),
+            Screen::Recorded if self.is_sending_recording() => self.press_gate(),
             Screen::Recorded => match row {
                 0 => self.go_names(About::Draft),
                 1 => {
-                    self.way.top_mut().sent = Sent::Now(oxiflipper_subghz::Key::Ok);
+                    self.way.top_mut().sent = Sent::ToItsEnd;
                     Change::Moved.into()
                 }
                 _ => self.go(Screen::More),
@@ -237,6 +238,9 @@ impl Subghz {
     pub(crate) fn show_record(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         match self.screen() {
             Screen::Record => self.show_graph(to, sight),
+            Screen::Recorded if self.is_sending_recording() => {
+                self.show_invite(Name(sight.say(words::RECORDING)), self.way.top().sent, to, sight);
+            }
             Screen::Recorded => {
                 // One of the last time is on the card, and only the card says how long it is.
                 if self.samples.tenths == 0 && self.facts().is_none() {

@@ -26,6 +26,7 @@ mod device;
 use device::Device;
 
 const GATE: &str = "/ext/subghz/Gate.sub";
+const TAPE: &str = "/ext/subghz/Bell.sub";
 
 struct Port {
     device: Device,
@@ -50,12 +51,18 @@ struct Air {
     barred: Option<Barred>,
     /// What every file says, when it is not the one of [`opened`].
     code: Option<(Code, Secret)>,
+    /// How what goes on goes on, whenever the screen makes another one of it.
+    changed: Vec<How>,
 }
 
 impl Air {
     /// Does what is over at once. To listen, to record and to send while a key is down go on.
     fn run(&mut self, device: &mut Device) {
         loop {
+            let order = self.going.as_ref().and_then(|order| device.shell.change(order.number));
+            if let Some(Order { work: catalog::Work::Subghz(Work::Send(Sending { how, .. })), .. }) = order {
+                self.changed.push(how);
+            }
             if let Some(order) = self.going.take_if(|order| !device.shell.wants(order.number)) {
                 device.shell.tell(order.number, Told::Over(Ending::Stopped));
             }
@@ -79,6 +86,11 @@ impl Air {
                 let mut opened = opened();
                 if let Some((code, secret)) = self.code {
                     opened.kind = Kind::Code { code, secret, mode: 0 };
+                }
+                if let Work::Open { what: What::File(path) } = work
+                    && path.as_str() == TAPE
+                {
+                    opened.kind = Kind::Recording { milliseconds: 3_200, pulses: 1_284 };
                 }
                 tell(Told::Found(catalog::Found::Subghz(Found::Opened(opened))));
             }
@@ -225,6 +237,27 @@ fn a_gate_opens_with_one_key_that_is_held() {
 }
 
 #[test]
+fn a_recording_goes_to_its_end_after_the_key_and_again_while_it_is_down() {
+    let mut port = Port::open("", Some(TAPE));
+    port.press_for(Key::Ok, 100);
+    port.wait(2_000);
+    assert_eq!(port.air.changed, [How::Times(1)]);
+    assert!(port.air.going.is_some(), "it goes on without the key");
+    port.press_for(Key::Down, 50);
+    assert_eq!(port.device.screen(), "subghz.recording", "only Back ends it");
+    port.press_for(Key::Ok, 1_000);
+    assert_eq!(port.air.changed, [How::Times(1), How::Held, How::Times(1)]);
+    port.end(Ending::Done);
+    assert_eq!((port.air.sent.len(), port.air.going.is_none()), (1, true));
+
+    port.wait(2_000);
+    port.press_for(Key::Ok, 100);
+    assert!(port.air.going.is_some());
+    port.press_for(Key::Back, 50);
+    assert_eq!((port.device.screen().as_str(), port.air.going.is_none()), ("subghz.recording", true));
+}
+
+#[test]
 fn what_was_heard_stays_until_the_person_leaves() {
     let mut port = Port::open("subghz.listen", None);
     port.find(heard(0, 0x3F01));
@@ -275,7 +308,7 @@ fn the_light_says_that_it_listens_under_what_was_opened_from_there() {
     port.wait(1_000);
     port.press_for(Key::Ok, 50);
     assert_eq!((port.device.screen().as_str(), port.device.shell.light()), ("subghz.found", Some(Color::Green)));
-    let mut has_light = |port: &mut Port| {
+    let has_light = |port: &mut Port| {
         (0..150).any(|_| {
             port.wait(10);
             port.device.shell.light() == Some(Color::Blue)

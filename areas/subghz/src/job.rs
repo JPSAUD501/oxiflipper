@@ -47,6 +47,8 @@ pub struct Tools<'t, P> {
     pub permit: Option<&'t P>,
     /// In which the names that the device proposes are looked for.
     pub language: Language,
+    /// What the screen made of the work since this was asked the last time, if it is another value now.
+    pub change: &'t dyn Fn() -> Option<Work>,
 }
 
 /// Does it to its end, or until it is told to stop. What there is to say about a failure was told before this gives its
@@ -58,7 +60,7 @@ pub async fn work<P: Permit>(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let Tools { mut files, clock, radio, gps, cipher, random, permit, language } = tools;
+    let Tools { mut files, clock, radio, gps, cipher, random, permit, language, change } = tools;
     let files = &mut files;
     let done = match work {
         Work::Listen(how) => stop.race(|| air::listen(how, files, clock, radio, gps, cipher, held, tell)).await,
@@ -72,7 +74,7 @@ pub async fn work<P: Permit>(
             Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, held, stop, tell).await)
         }
         Work::Decode { what, opens } => stop.race(|| air::decode(what, *opens, files, cipher, held, tell)).await,
-        Work::Send(how) => Ok(air::send(how, files, radio, cipher, permit, held, stop, tell).await),
+        Work::Send(how) => Ok(air::send(how, change, files, radio, cipher, permit, held, stop, tell).await),
         Work::Learn(how) => stop.race(|| teach::learn(how, files, clock, radio, cipher, held, tell)).await,
         Work::Others { maker, path } => stop.race(|| teach::others(maker, path.as_str(), files, cipher, tell)).await,
         Work::Open { what } => stop.race(|| card::open(what, files, cipher, held, tell)).await,

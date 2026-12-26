@@ -271,7 +271,8 @@ impl Which {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum How {
-    /// For as long as the key is down, and at least one whole signal.
+    /// For as long as the key is down, and at least one whole signal. A recording begins again until then, and it ends
+    /// where it is unless its work becomes one with [`How::Times`]: it can be long, and nobody would see it go on.
     Held,
     Times(u32),
 }
@@ -339,6 +340,14 @@ pub enum ListEdit {
 }
 
 impl oxiflipper_ui::Work for Work {
+    /// The key of a recording may go up and down while it is sent.
+    fn becomes(&self, next: &Self) -> bool {
+        match (self, next) {
+            (Self::Send(now), Self::Send(next)) => Sending { how: next.how, ..now.clone() } == *next,
+            _ => false,
+        }
+    }
+
     fn effect(&self) -> Effect {
         match self {
             Self::Decode { .. }

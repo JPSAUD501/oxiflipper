@@ -26,8 +26,17 @@ pub(crate) struct Place {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Sent {
     Nothing,
+    /// The key is down.
     Now(Key),
+    /// The key is up, and a recording goes on to its end.
+    ToItsEnd,
     Done,
+}
+
+impl Sent {
+    pub(crate) const fn is_going(self) -> bool {
+        matches!(self, Self::Now(_) | Self::ToItsEnd)
+    }
 }
 
 /// What a screen is about.

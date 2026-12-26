@@ -472,7 +472,7 @@ impl Subghz {
     /// Takes the sending or the listening away that the screen has now, and says whether there was any.
     fn quiet(&mut self) -> bool {
         let top = self.way.top_mut();
-        if let Sent::Now(_) = top.sent {
+        if top.sent.is_going() {
             top.sent = Sent::Nothing;
             return true;
         }
@@ -516,12 +516,6 @@ impl Subghz {
         if is_without_place { Signal::Waiting } else { Signal::Working }
     }
 
-    fn send(&self, about: About, key: oxiflipper_subghz::Key) -> Option<Work> {
-        // A recording goes out whole.
-        let is_whole = self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
-        let how = if is_whole { How::Times(1) } else { How::Held };
-        Some(Work::Send(self.sending(self.what(about)?, Which::Key(key), how)))
-    }
 
     /// As the options of the radio want it.
     fn sending(&self, what: What, which: Which, how: How) -> Sending {
@@ -529,9 +523,10 @@ impl Subghz {
         Sending { what, which, how, seed: None, moves, limits, antenna: module.antenna() }
     }
 
+    /// Whether this screen has a recording, and it goes out.
     fn is_sending_recording(&self) -> bool {
-        matches!(self.way.top().sent, Sent::Now(_))
-            && self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }))
+        let is_recording = self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
+        self.way.top().sent.is_going() && (is_recording || self.screen() == Screen::Recorded)
     }
 
     /// The file that the person knows by this name.
@@ -692,7 +687,11 @@ impl Area for Subghz {
             To::Screen(At { entry: "analyzer", .. }) => new(Screen::Analyzer { is_on: true }),
             To::Screen(At { entry: "new.brand", .. }) => Some(Self::new(Self::makers(options), options)),
             To::Screen(At { entry: "saved", .. }) => new(Screen::Folder),
-            To::Screen(At { entry: "radio", .. }) => new(Screen::Radio),
+            To::Screen(At { entry: "radio", row, .. }) => {
+                let mut area = Self::new(Place::new(Screen::Radio), options);
+                area.way.top_mut().row = row.unwrap_or(0).min(area.count() - 1) as u8;
+                Some(area)
+            }
             To::Screen(At { entry: "repeater", .. }) => new(Screen::Repeater { is_on: false }),
             To::File(path) | To::Screen(At { entry: "", about: path, .. }) => Self::file(path, options),
             To::Use(path) => {
@@ -708,8 +707,8 @@ impl Area for Subghz {
         let place = self.way.top();
         let is_empty = self.rows.count(Of::Air) == 0;
         let says = match (place.sent, place.screen) {
-            (Sent::Now(_), _) if self.is_sending_recording() => Says::Signal(Signal::Sending),
-            (Sent::Now(_), _) => Says::SendingWhileHeld,
+            _ if self.is_sending_recording() => Says::Signal(Signal::Sending),
+            (Sent::Now(_) | Sent::ToItsEnd, _) => Says::SendingWhileHeld,
             (_, Screen::Listen { is_on: true }) => Says::Signal(self.listens()),
             (_, Screen::Decode { is_on: true } | Screen::Record | Screen::Analyzer { is_on: true }) => {
                 Says::Signal(Signal::Working)
@@ -801,7 +800,11 @@ impl Area for Subghz {
             _ if is_typing => self.type_on(touch, is_ok, around),
             Touch::Release(key) => {
                 let is_it = matches!(self.way.top().sent, Sent::Now(sent) if gate::key_of(sent) == key);
-                if !is_it || self.is_sending_recording() {
+                if !is_it {
+                    return Change::Stay.into();
+                }
+                if self.is_sending_recording() {
+                    self.way.top_mut().sent = Sent::ToItsEnd;
                     return Change::Stay.into();
                 }
                 self.way.top_mut().sent = Sent::Done;
@@ -817,6 +820,8 @@ impl Area for Subghz {
                 _ => self.leave(),
             },
             Touch::Hold(key) if self.screen() == Screen::Buttons => self.hold_button(key),
+            // Only Back ends it.
+            Touch::Press(_) | Touch::Repeat(_) if self.is_sending_recording() => Change::Stay.into(),
             Touch::Press(key) | Touch::Repeat(key) => {
                 if let Some(step) = self.arrow(key, touch, around) {
                     step
@@ -853,7 +858,7 @@ impl Area for Subghz {
 
     fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
         let is_top = matches!(self.screen(), Screen::Listen { .. } | Screen::Decode { .. });
-        let was_sending = matches!(self.way.top().sent, Sent::Now(_));
+        let was_sending = self.way.top().sent.is_going();
         match self.work() {
             _ if matches!(self.screen(), Screen::Asked(_)) => return Step::Leave,
             Some(Work::Send(_) | Work::Learn(_) | Work::Others { .. }) if let Screen::Teach(stage) = self.screen() => {
@@ -886,14 +891,19 @@ impl Area for Subghz {
 
     fn work(&self) -> Option<Work> {
         let place = self.way.top();
-        if let Sent::Now(key) = place.sent {
+        let sending = match place.sent {
+            Sent::Now(key) => Some((key, How::Held)),
+            Sent::ToItsEnd => Some((oxiflipper_subghz::Key::Ok, How::Times(1))),
+            Sent::Nothing | Sent::Done => None,
+        };
+        if let Some((key, how)) = sending {
             let about = match place.screen {
                 Screen::Gate | Screen::Buttons | Screen::Folder => About::File,
                 Screen::Recorded => About::Draft,
                 Screen::Teach(stage) => return self.taught_by(stage),
                 _ => About::Heard,
             };
-            return self.send(about, key);
+            return Some(Work::Send(self.sending(self.what(about)?, Which::Key(key), how)));
         }
         let work = match place.screen {
             Screen::Asked(asked) => self.asked_work(asked),
