@@ -5,10 +5,10 @@ pressed, a remote points at it, and what its light says is put together from wha
 
     cargo firmware --example infrared_test
     cargo libraries
-    run.py [--everything] target/thumbv7em-none-eabihf/release/examples/infrared_test EMULATOR target/card [PART...]
+    run.py target/thumbv7em-none-eabihf/release/examples/infrared_test EMULATOR target/card [PART...]
 
-EMULATOR is a folder that scripts/emulator/setup.sh made, and target/card is what `cargo libraries` laid out. With
---everything each signal of each library goes out, which takes an hour, and without it those of one button of each.
+EMULATOR is a folder that scripts/emulator/setup.sh made, and target/card is what `cargo libraries` laid out. Each signal
+of each library goes out, which is what takes the most time.
 
 What goes in are captures that Momentum's own tests have, and what comes out of them has to be what Momentum says, both
 from crates/golden. A code of a library has to be what the encoder of the emulator makes of it, and a recording what the
@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
@@ -59,8 +59,22 @@ CARRIER_ON = {"inside": (3, 1 << 10), "module": (1, 1 << 2)}
 
 MISSING = "monitor"
 """The library that is not on the card."""
-ROWS = {"tv": "TV", "projectors": "Projector", "audio": "Sound", "ac": "Air cond.", "leds": "LED lights", "fans": "Fan",
-        "bluray_dvd": "Blu-ray", "digital_sign": "Sign"}
+VOLUME = {"Volume +": "Vol_up", "Volume −": "Vol_dn", "Mute": "Mute"}
+LIBRARIES = {
+    "tv": ("TV", {"Power": "Power", **VOLUME, "CH +": "Ch_next", "CH −": "Ch_prev"}),
+    "projectors": ("Projector", {"Power": "Power", **VOLUME, "Play": "Play", "Pause": "Pause"}),
+    "audio": ("Sound", {"Power": "Power", **VOLUME, "Play": "Play", "Pause": "Pause", "Next": "Next", "Previous": "Prev"}),
+    "ac": ("Air cond.", {"Turn off": "Off", "Coldest": "Cool_hi", "Cool 23°": "Cool_lo", "Hottest": "Heat_hi",
+                         "Heat 23°": "Heat_lo", "Dry": "Dh"}),
+    "leds": ("LED lights", {"Turn on": "Power_on", "Turn off": "Power_off", "Light +": "Brightness_up",
+                            "Light −": "Brightness_dn", "Red": "Red", "Green": "Green", "Blue": "Blue", "White": "White"}),
+    "fans": ("Fan", {"Power": "Power", "Speed +": "Speed_up", "Speed −": "Speed_dn", "Swing": "Rotate", "Mode": "Mode",
+                     "Timer": "Timer"}),
+    "bluray_dvd": ("Blu-ray", {"Power": "Power", "OK": "Ok", "Play": "Play", "Pause": "Pause", "Forward": "Fast_fo",
+                               "Rewind": "Fast_ba", "Eject": "Eject", "Subtitles": "Subtitle"}),
+    "digital_sign": ("Sign", {"Power": "POWER", "Play": "PLAY", "Stop": "STOP", "Input": "SOURCE"}),
+}
+"""What the screen calls each library and each of its buttons, and what the files do."""
 
 
 class Code(NamedTuple):
@@ -128,13 +142,14 @@ class Remote(Signals):
 
     MARK, REPORT = MARK, Report
 
-    def __init__(self, firmware: Path, emulator: Path, card: Path | None):
+    def __init__(self, firmware: Path, emulator: Path, card: Path | None, laid_out: Path):
         # The monitor puts one key after the other. This one has them down together.
         self.folder = tempfile.TemporaryDirectory(prefix="keys-")
         self.socket = Path(self.folder.name) / "keys"
         self.keys: socket.socket | None = None
         super().__init__(firmware, emulator, card=card, parts=("-qmp", f"unix:{self.socket},server=on,wait=off"))
         self.card = card
+        self.libraries = laid_out / "infrared/assets"
         self.asked_at = 0
 
     def __exit__(self, *how: object) -> None:
@@ -229,6 +244,20 @@ class Remote(Signals):
             self.choose(row)
         return self.report()
 
+    def open(self, remote: str) -> Report:
+        """All the buttons of a remote, with the first one selected."""
+        self.go_to("Saved ones")
+        self.comes("files.pick")
+        self.choose(remote)
+        now = self.until(lambda report: report.name.startswith("infrared.remote"), f"the remote {remote}")
+        self.ends()
+        self.rest(SETTLE)
+        if now.name == "infrared.remote":
+            # The arrows are keys of this one, and OK leads to all of them.
+            self.press("ok")
+        # A second OK right after that one would not send.
+        return self.rest(SETTLE)
+
     # --------------------------------------------------------------- what is so
 
     def expect(self, what: str, is_right: bool, more: object = "") -> None:
@@ -262,6 +291,13 @@ class Remote(Signals):
         waves = {turn.wave for turn in turns if turn.carrier(channel) > 0}
         return Play(lamp, max(waves, default=0), joined([turn.carrier(channel) for turn in turns]))
 
+    def is_told(self, what: str, words: str) -> None:
+        now = self.report()
+        end = now.millis + 1500
+        while not now.says(words) and now.millis < end:
+            now = self.report()
+        self.expect(f"{what} is told", now.says(words), now if not now.says(words) else words)
+
     def is_quiet(self, what: str) -> None:
         self.expect(f"nothing is on the air {what}", not (plays := self.plays()), plays and f"{len(plays)} signals")
 
@@ -272,18 +308,11 @@ class Remote(Signals):
             return None
         return plays[0]
 
-    def judge_play(self, what: str, play: Play | None, *ways: Pulses, frequency: int = 38_000) -> None:
-        """All that went out has to be one of these, in microseconds. The device rounds each edge to a wave of the carrier,
-        and counts from the silence that it begins with, which has to be there."""
-        if play is None:
-            return
-        wave = (BEATS * 1_000_000 + frequency // 2) // frequency
-        played = play.pulses[: len(play.pulses) - (play.pulses[-1] < 0)]
-        most = wave / BEATS / 2 + 0.1
-        off = min(off_by(played, way) if way[0] < 0 else off_by(played[1:], way) / 2 for way in ways)
-        millis = sum(map(abs, played)) / BEATS / 1000
-        self.expect(what, played[0] < 0 and play.wave == wave and off <= most,
-                    f"{len(played)} pulses in {millis:.0f} ms, {wave} beats for each wave, off by {off:.1f} us of {most:.1f}")
+    def judge_play(self, what: str, play: Play | None, *ways: Pulses, frequency: int = 38_000, lamp: str = "inside") -> None:
+        """All that went out has to be one of these."""
+        if play is not None:
+            fault = wrong(play, ways, frequency, lamp)
+            self.expect(what, not fault, fault or f"{len(play.pulses)} pulses")
 
     def judge_held(self, play: Play | None, code: Code, least: int, most: int) -> None:
         """A key that was down for a time between these: the code, and what says that it is held, as Momentum does it."""
@@ -306,10 +335,11 @@ class Remote(Signals):
         self.expect("it goes on while the key is down, and no longer", ends >= least and began <= most + AT_ONCE,
                     f"down for {least} to {most} ms, and the last one is from {began:.0f} to {ends:.0f} ms")
 
-    def is_over_at_once(self, what: str, how: int) -> Report:
+    def is_over_at_once(self, what: str, how: int, millis: int = 0) -> Report:
+        """After so many milliseconds in which no task had its turn, or in which a code goes out to its end."""
         now = self.ends()
         after = now.rested - now.asked
-        self.expect(f"{what} ends it at once", now.ending == how and 0 <= after <= AT_ONCE,
+        self.expect(f"{what} ends it at once", now.ending == how and 0 <= after <= millis + AT_ONCE,
                     f"ended as {now.ending} after {after} ms")
         return now
 
@@ -355,17 +385,20 @@ class Remote(Signals):
         self.press("back")
         self.comes("infrared.learned", f"{len(codes)} buttons")
         self.is_over_at_once("Back", STOPPED)
-        self.save_as("TV Living room", codes)
+        self.has_all("TV Living room", codes)
 
-    def save_as(self, name: str, codes: list[Code]) -> None:
+    def has_all(self, name: str, codes: list[Code]) -> None:
+        saved = [code_of(signal) for signal in self.save_as(name)]
+        self.expect("the file has what was heard", saved == codes, f"{len(saved)} codes" if saved == codes else saved)
+
+    def save_as(self, name: str) -> list[dict[str, str]]:
         self.choose("Save")
         self.comes("infrared.name")
         self.choose(name)
         self.comes("infrared.remote", name)
         self.ends()
-        saved = [code_of(signal) for signal in self.signals_of(self.file(f"{name}.ir"))]
-        self.expect("the file has what was heard", saved == codes, f"{len(saved)} codes" if saved == codes else saved)
         self.is_quiet("before a key is pressed")
+        return self.signals_of(self.file(f"{name}.ir"))
 
     def signals_of(self, text: str) -> list[dict[str, str]]:
         import fe_ir
@@ -399,22 +432,18 @@ class Remote(Signals):
         codes.append(code)
         self.press("back")
         self.comes("infrared.learned", "4 buttons")
-        self.save_as("TV Bedroom", codes)
+        self.has_all("TV Bedroom", codes)
 
-    def judge_code(self, what: str, play: Play | None, code: Code) -> None:
+    def judge_code(self, what: str, play: Play | None, code: Code, lamp: str = "inside") -> None:
         """Its first frame, by the encoder of the emulator, which is not ours."""
         if play:
             ways = frames_of(code)
             frame = play._replace(pulses=play.pulses[: len(ways[0]) + 1])
-            self.judge_play(f"{what}: {code}", frame, *ways, frequency=frequency_of(code))
+            self.judge_play(f"{what}: {code}", frame, *ways, frequency=frequency_of(code), lamp=lamp)
 
     def send_while_held(self) -> None:
         """Each of these has a frame of its own and another way to say that it is held."""
-        self.go_to("Saved ones")
-        self.comes("files.pick")
-        self.choose("Held.ir")
-        self.comes("infrared.remote.keys")
-        self.ends()
+        self.open("Held.ir")
         self.is_quiet("before a key is pressed")
         for at, code in enumerate(HELD):
             if at:
@@ -434,15 +463,300 @@ class Remote(Signals):
         self.judge_play("a recording goes out as it is", self.one_play("a recording"), RECORDED)
         self.expect("all is at rest", not self.report().restless, left_on(self.report()))
 
+    def learn_anything(self) -> None:
+        """One button of each protocol and two that no protocol knows, by the name that the device gives them."""
+        self.go_to("Learn", "Any remote")
+        self.comes("infrared.learn")
+        codes, words = [], self.words_of_libraries()
+        for protocol in PROTOCOLS:
+            pulses, code = captures_of(protocol)[0]
+            code = Code.of(with_highest_bit(str(code)))
+            codes.append(code)
+            self.hear(pulses)
+            now = self.comes("infrared.key.name")
+            # It says which button that is, when a library has the same code.
+            says = words.get(code, {f"{protocol} {code.command:02X}"})
+            self.expect(f"it says that {code} was heard", now.rows[0].text in says, now.rows[0].text)
+            self.press("ok")
+            self.comes("infrared.learn")
+        recordings = [ways[0] for ways, _ in map(said_by, self.recordings())]
+        long, short = max(recordings, key=len), min(recordings, key=len)
+        for pulses in (short, long):
+            self.hear(pulses)
+            self.comes("infrared.key.name")
+            self.press("ok")
+            self.comes("infrared.learn")
+        self.hear(joined(long + [-100_000] + long + [-100_000] + long))
+        self.is_told("one that is too long", "Just a quick tap")
+        self.rest(2200)
+        self.set("Hear as", "Known only")
+        self.rest(500)
+        self.hear(short)
+        self.is_told("one that is not known", "Unknown. Try again")
+        self.is_quiet("while it listens")
+        self.press("back")
+        self.comes("infrared.learned", f"{len(codes) + 2} buttons")
+        saved = self.save_as("Remote")
+        self.expect("the file has each message", [code_of(signal) for signal in saved[:-2]] == codes, f"{len(codes)} codes")
+        for signal, pulses in zip(saved[-2:], (short, long), strict=True):
+            lengths = [int(word) for word in signal["data"].split()]
+            off = max((abs(one - abs(other)) for one, other in zip(lengths, pulses)), default=0)
+            self.expect("and what no protocol knows as it was heard", len(lengths) == len(pulses) and off <= 1,
+                        f"{len(lengths)} of {len(pulses)} lengths, off by {off} us")
+        self.open("Remote.ir")
+        for at, signal in enumerate(saved):
+            if at:
+                self.press("down")
+            self.plays()
+            start = self.report()
+            self.press("ok")
+            self.until(lambda now: now.over > start.over, "the end of the signal")
+            ways, frequency = said_by(signal)
+            play = self.one_play(signal["name"])
+            # The key is down for longer than the shortest ones take, which go out again.
+            if play and signal["type"] != "raw":
+                play = play._replace(pulses=play.pulses[: len(ways[0]) + 1])
+            self.judge_play(f"{signal['name']} goes out", play, *ways, frequency=frequency)
+        self.choose("Details")
+        self.comes("infrared.details")
+        self.press("ok")
+        self.choose("Edit a button")
+        self.choose(f"Kaseikyo {codes[11].command:02X}")
+        self.choose("Details")
+        now = self.comes("infrared.key.details")
+        code = codes[11]
+        shown = {row.text: row.value for row in now.rows}
+        self.expect("the details say what it is", shown.get("Protocol") == code.protocol, now)
+
+    def words_of_libraries(self) -> dict[Code, set[str]]:
+        """What the screen calls the button that each code is of."""
+        import fe_ir
+
+        words: dict[Code, set[str]] = {}
+        for name, (_, buttons) in LIBRARIES.items():
+            says = {wanted: row for row, wanted in buttons.items()}
+            for signal in fe_ir.signals(str(self.libraries / f"{name}.ir")):
+                if signal["type"] == "parsed" and (row := says.get(signal["name"])):
+                    words.setdefault(code_of(signal), set()).add(row)
+        return words
+
+    def recordings(self) -> list[dict[str, str]]:
+        """What the library for air conditioners has that is no message of a protocol."""
+        import fe_ir
+
+        return [signal for signal in fe_ir.signals(str(self.libraries / "ac.ir")) if signal["type"] == "raw"][:40]
+
+    def set(self, row: str, value: str) -> None:
+        """Presses OK on a choice until it says this."""
+        for _ in range(4):
+            if any(there.text == row and there.value == value for there in self.report().rows):
+                return
+            self.choose(row)
+            self.rest(300)
+        raise Stuck(f"{row} is never {value}: {self.report()}")
+
+    def try_libraries(self) -> None:
+        """Every signal of every library that is on the card, in the order of the file."""
+        import fe_ir
+
+        for name, (title, buttons) in LIBRARIES.items():
+            signals = fe_ir.signals(str(self.libraries / f"{name}.ir"))
+            for row, wanted in buttons.items():
+                self.go_to("Universal", title)
+                self.comes("infrared.universal.keys")
+                self.plays()
+                self.choose(row)
+                while self.rest(1000).name == "infrared.trying":
+                    pass
+                now = self.comes("infrared.trying.none")
+                all_of_it = [said_by(signal) for signal in signals if signal["name"] == wanted]
+                plays = self.plays()
+                faults = [f"number {at}: {fault}" for at, (play, (ways, frequency)) in enumerate(zip(plays, all_of_it), 1)
+                          if (fault := wrong(play, ways, frequency))]
+                self.expect(f"{title}, {row}: all {len(all_of_it)} go out", len(plays) == len(all_of_it) and not faults,
+                            f"{len(plays)} did{', ' if faults else ''}{'; '.join(faults[:3])}")
+        self.go_to("Universal", "Monitor")
+        now = self.comes("infrared.problem")
+        self.expect("a library that is not there is told", now.says("Library missing"), now)
+        self.is_quiet("without a library")
+
+    def stop_a_library(self) -> None:
+        """OK when the TV answers, and the number that is told is the one that went out last."""
+        self.go_to("Universal", "TV")
+        self.comes("infrared.universal.keys")
+        self.is_quiet("before OK")
+        self.choose("Power")
+        self.rest(3000)
+        self.press("ok")
+        now = self.comes("infrared.tried")
+        self.ends()
+        count = len(self.plays())
+        # A person needs a moment for the key, so it is the one before that, and one more can begin until then.
+        self.expect("the one that the TV heard is told", any(now.says(f"Power {count - back}") for back in (1, 2)),
+                    f"{count} went out: {now}")
+        self.press("back")
+
+    def send(self, millis: int = 300) -> tuple[Report, Play | None]:
+        """Holds OK for so long, and gives what is so meanwhile."""
+        self.plays()
+        with self.held("ok"):
+            now = self.rest(millis)
+        self.ends()
+        return now, self.one_play(str(now))
+
+    def send_from_the_header(self) -> None:
+        """A module on pin 2, without and with the 5 V of the device, and one that it has to find."""
+        code = HELD[0]
+        for is_powered in (False, True):
+            self.go_to("Settings")
+            self.set("Send from", "Pin 2")
+            self.set("5 V out", "on" if is_powered else "off")
+            self.open("Held.ir")
+            self.is_quiet("before OK")
+            self.expect("and there are no 5 V", not self.report().has_power)
+            now, play = self.send()
+            self.judge_code("pin 2 says it", play, code, "module")
+            self.expect(f"5 V are {'on' if is_powered else 'off'} meanwhile", now.has_power == is_powered)
+            now = self.rest(200)
+            self.expect("and off after it, with the pin at rest", not now.has_power and not now.restless, left_on(now))
+        self.go_to("Settings")
+        self.set("Send from", "Automatic")
+        for is_there in (False, True):
+            self.wire(MODULE, False if is_there else None)
+            self.open("Held.ir")
+            now, play = self.send()
+            what = "a module that is there is found" if is_there else "without a module it is the light inside"
+            self.judge_code(what, play, code, "module" if is_there else "inside")
+            self.expect(f"5 V are {'on' if is_there else 'off'} meanwhile", now.has_power == is_there)
+            self.expect("and off after it", not self.rest(200).has_power)
+        self.wire(MODULE, None)
+        self.go_to("Settings")
+        self.set("Send from", "Inside")
+
+    def what_goes_wrong(self) -> None:
+        """While it sends and while it listens."""
+        self.go_to("Settings")
+        self.set("Send from", "Pin 2")
+        self.set("5 V out", "on")
+        for what, pin, how, millis, words in (
+            ("Back", None, STOPPED, 0, ""),
+            ("whoever drops the job", DROPS, DROPPED, 0, ""),
+            ("a module that takes too much", TOO_MUCH, FAILED, 50, "The module asks for too much. Unplug it"),
+            ("somebody else who takes the pin", WANTS_THE_PIN, FAILED, 0, "Pin 2 is in use"),
+            ("a device that is too busy", BUSY, FAILED, 150, "The device was too busy"),
+        ):
+            self.open("Held.ir")
+            # One of 45 ms.
+            self.press("down", "down")
+            self.plays()
+            with self.held("ok"):
+                self.rest(300)
+                if pin:
+                    self.wire(pin, True)
+                else:
+                    self.key("back", True)
+                self.is_over_at_once(what, how, millis)
+                if words:
+                    self.is_told(what, words)
+                plays = self.plays()
+                self.expect("it was on the air until then", len(plays) == 1 and plays[0].lamp == "module", len(plays))
+                self.rest(500)
+                self.is_quiet("after that, with OK still down")
+                if not pin:
+                    self.key("back", False)
+            if pin == WANTS_THE_PIN:
+                # The other one has it still.
+                self.open("Held.ir")
+                self.is_quiet("before OK")
+                self.press("ok")
+                self.is_told("a pin that is in use", "Pin 2 is in use")
+                self.is_quiet("without the pin")
+            if pin:
+                self.wire(pin, False)
+            now = self.rest(200)
+            self.expect("all is at rest, and there are no 5 V", not now.restless and not now.has_power, left_on(now))
+        self.go_to("Settings")
+        self.set("Send from", "Inside")
+
+        self.go_to("Learn", "TV")
+        self.comes("infrared.learn")
+        self.wire(DROPS, True)
+        self.is_over_at_once("whoever drops the job that listens", DROPPED)
+        self.wire(DROPS, False)
+        self.go_to("Learn", "TV")
+        self.comes("infrared.learn")
+        fast = [120, -120] * 2000
+        self.give("ir", "rx", ",".join(str(abs(pulse)) for pulse in fast))
+        self.rest(100)
+        self.wire(BUSY, True)
+        self.is_told("a signal that came while the device was busy", "Missed it. Again")
+        self.wire(BUSY, False)
+        self.meanwhile(lambda: not self.look_at("ir", "rx"), "the end of a signal")
+        self.rest(2500)
+        now = self.hear(captures_of("NEC")[0][0])
+        self.expect("and the next one is heard", now.done_rows == 1, now.title)
+        self.press("back")
+        self.comes("infrared.learned", "1 button")
+
+    def pull_the_card(self) -> None:
+        """While it listens and while it goes through a library. What was learned is still there when the card is back."""
+        self.go_to("Learn", "TV")
+        self.comes("infrared.learn")
+        heard = [captures_of(protocol)[0] for protocol in ("NEC", "Kaseikyo")]
+        self.hear(heard[0][0])
+        self.card_is(False)
+        now = self.hear(heard[1][0])
+        self.expect("it still learns without the card", now.done_rows == 2, now.title)
+        self.press("up")
+        self.rest(SETTLE)
+        start = self.report()
+        self.press("ok")
+        self.until(lambda now: now.over >= start.over + 2, "the end of the signal")
+        self.judge_code("and still sends", self.one_play("still sends"), heard[1][1])
+        self.press("back")
+        self.comes("infrared.learned", "2 buttons")
+        self.choose("Save")
+        now = self.comes("sdcard.missing")
+        self.expect("it says that there is no card", now.says("No SD card"), now)
+        self.press("back")
+        self.comes("infrared.learned", "2 buttons")
+        self.card_is(True)
+        self.has_all("TV Office", [code for _, code in heard])
+
+        self.go_to("Universal", "TV")
+        self.comes("infrared.universal.keys")
+        self.choose("Power")
+        self.rest(2000)
+        self.card_is(False)
+        now = self.ends()
+        self.expect("without the card a library ends", now.ending == FAILED, now)
+        self.plays()
+        self.rest(1000)
+        self.is_quiet("after that")
+        self.card_is(True)
+
+    def card_is(self, is_in: bool) -> None:
+        answer = self.ask(f"qom-set /machine sd-card {'on' if is_in else 'off'}").strip()
+        assert not answer, answer
+        self.rest(1500)
+
     PARTS: dict[str, Callable[["Remote"], None]] = {
         "learn-a-panel": learn_a_panel,
         "try-and-send": try_and_send,
         "send-while-held": send_while_held,
+        "learn-anything": learn_anything,
+        "stop-a-library": stop_a_library,
+        "try-libraries": try_libraries,
+        "send-from-the-header": send_from_the_header,
+        "what-goes-wrong": what_goes_wrong,
+        "pull-the-card": pull_the_card,
     }
 
     def try_all(self, parts: list[str]) -> None:
         self.until(lambda report: report.name.startswith("home"), "the first screen")
         self.trace_starts = 0
+        # Without a cable, so that the 5 V are those of the charger.
+        assert not (answer := self.ask("qom-set /machine/charger usb off").strip()), answer
         self.rest(1500)
         for name, part in self.PARTS.items():
             if not parts or name in parts:
@@ -457,6 +771,8 @@ class Remote(Signals):
         print(f"      the largest future has {now.future} bytes, and {now.stack_left} bytes of the stack were never used")
 
 
+PROTOCOLS = ("NEC", "NECext", "NEC42", "NEC42ext", "Samsung32", "RC5", "RC5X", "RC6", "SIRC", "SIRC15", "SIRC20", "Kaseikyo",
+             "RCA", "Pioneer")
 HELD = [Code("NEC", 0x0, 0x4D), Code("Samsung32", 0xE, 0xC), Code("SIRC", 0x10, 0x12), Code("RC5", 0x0, 0x0),
         Code("RC6", 0x0, 0x0), Code("Kaseikyo", 0x0, 0x0), Code("RCA", 0x0, 0x0), Code("Pioneer", 0x0, 0x0)]
 RECORDED = without_ends(made(301, 300, 900))
@@ -474,7 +790,8 @@ def captures_of(protocol: str) -> list[tuple[Pulses, Code]]:
 
 
 def frequency_of(code: Code) -> int:
-    return {"RC5": 36_000, "RC6": 36_000, "SIRC": 40_000, "Pioneer": 40_000}.get(code.protocol.rstrip("X120"), 38_000)
+    own = {"RC5": 36_000, "RC6": 36_000, "SIRC": 40_000, "Pioneer": 40_000}
+    return next((frequency for name, frequency in own.items() if code.protocol.startswith(name)), 38_000)
 
 
 def frames_of(code: Code) -> list[Pulses]:
@@ -482,7 +799,22 @@ def frames_of(code: Code) -> list[Pulses]:
     import fe_ir
 
     ways = [fe_ir.frame(*code, toggle=toggle) for toggle in (0, 1)]
-    return [without_ends([length if level else -length for level, length in way]) for way in ways]
+    frames = [without_ends([length if level else -length for level, length in way]) for way in ways]
+    # It has a mark after the last bit of Pioneer. Momentum has none, as crates/golden shows.
+    return [frame[:-2] for frame in frames] if code.protocol == "Pioneer" else frames
+
+
+def wrong(play: Play, ways: Sequence[Pulses], frequency: int, lamp: str = "inside") -> str:
+    """What is wrong with it, or nothing when it is one of these, in microseconds. The device rounds each edge to a wave of
+    the carrier, and counts from the silence that it begins with, which has to be there."""
+    wave = (BEATS * 1_000_000 + frequency // 2) // frequency
+    played = play.pulses[: len(play.pulses) - (play.pulses[-1] < 0)]
+    most = wave / BEATS / 2 + 0.1
+    off = min(off_by(played, way) if way[0] < 0 else off_by(played[1:], way) / 2 for way in ways)
+    if played[0] < 0 and play.wave == wave and off <= most and play.lamp == lamp:
+        return ""
+    return (f"{len(played)} pulses instead of {' or '.join(str(len(way)) for way in ways)}, {play.wave} beats for each wave "
+            f"of {wave}, {play.lamp}, off by {off:.1f} us of {most:.1f}")
 
 
 def off_by(played: Pulses, wanted: Pulses) -> float:
@@ -517,8 +849,28 @@ def code_of(signal: dict[str, str]) -> Code:
     def number(text: str) -> int:
         return int.from_bytes(bytes.fromhex(text), "little")
 
+    if signal["type"] == "raw":
+        return Code("raw", 0, 0)
     code = Code(signal["protocol"], number(signal["address"]), number(signal["command"]))
     return Code.of(with_highest_bit(str(code)))
+
+
+def said_by(signal: dict[str, str]) -> tuple[list[Pulses], int]:
+    """What goes out for a signal of a file, by the encoder of the emulator, and with which carrier."""
+    import fe_ir
+
+    if signal["type"] == "raw":
+        lengths = [int(word) for word in signal["data"].split()]
+        return [without_ends([-length if at % 2 else length for at, length in enumerate(lengths)])], int(signal["frequency"])
+    protocol = signal["protocol"]
+    address, command = (int.from_bytes(bytes.fromhex(signal[part]), "little") for part in ("address", "command"))
+    *_, least, whole = fe_ir.SPECS[protocol]
+    ways = []
+    for frame in frames_of(Code(protocol, address, command)):
+        # Pioneer has the same silence after each, and that is after the space of its last bit.
+        pause = 26_500 if protocol == "Pioneer" else max(whole - sum(map(abs, frame)), 5000)
+        ways.append(frame + [length for _ in range(least - 1) for length in (-pause, *frame)])
+    return ways, frequency_of(Code(protocol, address, command))
 
 
 def written(signals: list[tuple[str, Code | Pulses]]) -> str:
@@ -557,7 +909,6 @@ def make_card(path: Path, laid_out: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--everything", action="store_true")
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
     parser.add_argument("card", type=Path)
@@ -569,7 +920,7 @@ def main() -> int:
         make_card(card, given.card)
         trial = None
         try:
-            with Remote(given.firmware.resolve(), given.emulator.resolve(), card) as trial:
+            with Remote(given.firmware.resolve(), given.emulator.resolve(), card, given.card) as trial:
                 trial.try_all(given.parts)
                 return 0 if trial.right else 1
         except Stuck as stuck:

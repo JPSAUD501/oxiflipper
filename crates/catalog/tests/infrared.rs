@@ -369,8 +369,13 @@ impl World {
 
     /// Does all that there is to do now.
     fn run(&mut self, device: &mut Device) {
+        self.run_until(device, |_| false);
+    }
+
+    /// Until it is so or nothing happens any more.
+    fn run_until(&mut self, device: &mut Device, is_so: impl Fn(&Self) -> bool) {
         self.room.pretend.clock.set_time(device.now.into());
-        loop {
+        while !is_so(self) {
             if self.going.is_none() {
                 let begin = |_: &Work| {
                     self.jobs += 1;
@@ -538,13 +543,7 @@ impl Port {
     }
 
     fn hear(&mut self, case: &str) {
-        let recorded = oxiflipper_golden::open("infrared/decode");
-        let case = recorded.cases().iter().find(|other| other.name() == case).expect("it is recorded");
-        self.hear_pulses(
-            case.pulses("pulses")
-                .into_iter()
-                .map(|signed| Pulse::new(if signed > 0 { Level::High } else { Level::Low }, signed.unsigned_abs())),
-        );
+        self.hear_pulses(recorded(case).into_iter());
     }
 
     /// Of a remote that no protocol knows.
@@ -581,6 +580,13 @@ impl Port {
         }
         found.iter().filter(|found| !found.is_repeat).map(|found| found.message).collect()
     }
+}
+
+fn recorded(case: &str) -> Vec<Pulse> {
+    let recorded = oxiflipper_golden::open("infrared/decode");
+    let case = recorded.cases().iter().find(|other| other.name() == case).expect("it is recorded");
+    let level = |signed: i32| if signed > 0 { Level::High } else { Level::Low };
+    case.pulses("pulses").into_iter().map(|signed| Pulse::new(level(signed), signed.unsigned_abs())).collect()
 }
 
 /// From the first screen: the favorite, and what is there to do with remotes.
@@ -1150,6 +1156,21 @@ fn a_button_that_a_library_knows_has_its_name() {
     let draft = port.world.file("infrared/.draft.ir").expect("it is on the card");
     let names: Vec<_> = draft.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
     assert_eq!(names, ["Surround", "Vol_up", "Kaseikyo 170"]);
+}
+
+/// The card is slower than a person who goes from one button of a remote to the next.
+#[test]
+fn a_button_is_heard_while_the_one_before_it_is_written() {
+    let mut port = Port::new();
+    port.press(LEARN_TV);
+    let (first, ear) = (port.world.jobs, port.world.room.pretend.ear.clone());
+    ear.give(recorded("test_kaseikyo decoder_input1"));
+    ear.give_silence();
+    port.world.run_until(&mut port.device, |world| world.jobs > first && ear.is_listening());
+    assert_eq!((port.world.jobs, port.world.file("infrared/.draft.ir")), (first + 1, None), "it was not written yet");
+    port.device.now += 200;
+    port.hear("test_kaseikyo decoder_input2");
+    assert_eq!(port.rows_chosen(), 2);
 }
 
 /// The battery is empty, or the person leaves: it is offered again, and only once it is saved it is not.

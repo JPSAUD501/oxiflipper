@@ -212,11 +212,14 @@ class Signals(Trial):
 
     def meanwhile(self, is_so: Callable[[], bool], what: str, *keys: str) -> None:
         """Until it is so, with these keys all the time. It has to come in `AT_MOST`, and the device has to go on."""
-        start = last = self.report().millis
+        start = last = touches = self.report().millis
         moved = time.monotonic()
         while not is_so():
-            for key in keys:
-                self.touch(key)
+            # The emulator puts one key after the other, and forgets those that come when a thousand of them wait.
+            if last >= touches:
+                touches = last + 100 * len(keys)
+                for key in keys:
+                    self.touch(key)
             self.check()
             now = self.report().millis
             if now != last:
@@ -386,7 +389,7 @@ class Signals(Trial):
     def hear_cards(self, demodulation: str) -> None:
         self.trace_starts = self.trace.stat().st_size
         self.touch("ok")
-        start = self.pass_time(100)
+        start = self.pass_time(300)
         hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
         field, wave = self.look_at("rfid", "field"), self.played(1)[-1]
         assert wave.carrier(1) > 0, "the field is not on"

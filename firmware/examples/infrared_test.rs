@@ -29,7 +29,7 @@ use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_card::Seen;
 use oxiflipper_design::Key;
-use oxiflipper_header::Seen as Charger;
+use oxiflipper_header::{Seen as Charger, State};
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
@@ -429,8 +429,9 @@ async fn outside() {
     select(watch, kept.keep()).await;
 }
 
-/// In beats of the clock: 150 ms, which is three times as long as the light can go on by itself.
-const BUSY: u32 = 150 * 64_000;
+/// In rounds of two instructions, which are beats of the clock in the emulator: 150 ms, three times as long as the light can
+/// go on by itself.
+const BUSY: u32 = 150 * 64_000 / 2;
 
 /// Somebody else who has pin 2 for a while, and takes it from whoever has it.
 #[embassy_executor::task]
@@ -474,7 +475,7 @@ async fn interface(
             }
         }
         REPORT.millis.store(millis(Instant::now()), Relaxed);
-        REPORT.has_power.store((five_volts::state() != oxiflipper_header::State::Off).into(), Relaxed);
+        REPORT.has_power.store(matches!(five_volts::supply(), State::FromBattery | State::FromCable).into(), Relaxed);
         let next = Timer::at(now + embassy_time::Duration::from_millis(pace.wait(millis(now), true).into()));
         let news = match select3(next, jobs.news(), listener.next()).await {
             Either3::First(()) => None,
@@ -493,18 +494,20 @@ async fn interface(
             hear(shell, number, news);
         }
         now = Instant::now();
+        let mut why = Why::LetGo;
         match contacts.read(keys.closed()) {
             Some((key, true)) => {
                 power::used();
                 if key == Key::Back {
                     REPORT.asked.store(millis(now), Relaxed);
+                    why = Why::Person;
                 }
                 shell.down(key, millis(now));
             }
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
-        go_on(shell, jobs, &mut number);
+        go_on(shell, jobs, &mut number, why);
     }
 }
 
@@ -529,12 +532,15 @@ fn hear(shell: &mut Shell<System>, number: u32, news: News<Found>) {
 }
 
 /// Begins what the shell orders, and stops what it does not want any more.
-fn go_on(shell: &mut Shell<System>, jobs: &Jobs, number: &mut u32) {
+///
+/// The shell says that a job is not wanted, and not why: Back ends it at once, and a key that is up lets a command go out
+/// whole.
+fn go_on(shell: &mut Shell<System>, jobs: &Jobs, number: &mut u32, why: Why) {
     if let Some(going) = jobs.front() {
         if !shell.wants(going) {
             // It says no only while this one goes on. A command goes out whole, also when its key is up before that begins.
             let is_command = SENDS.load(Relaxed) == going;
-            jobs.stop(going, if is_command { Why::LetGo } else { Why::Person });
+            jobs.stop(going, if is_command { why } else { Why::Person });
         }
         return;
     }
