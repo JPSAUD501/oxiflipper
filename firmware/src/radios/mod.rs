@@ -7,6 +7,7 @@ use oxiflipper_services::log::Level;
 
 use crate::{bench::Bench, log};
 
+pub mod outside;
 mod spi;
 pub mod subghz;
 

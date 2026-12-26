@@ -23,8 +23,10 @@ const SENDING_POLLS: u32 = 2_000;
 /// Why the chip did not do it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trouble {
-    /// Nothing answers, or what answers forgets what it is told.
+    /// Nothing answers. Or a module lost its power for a moment, and forgot what it was told.
     Absent,
+    /// Something answers where a module should be, and it is not this chip, because it does not keep what it is told.
+    Stranger,
     /// The chip answers, but the pin for the signal does not follow it.
     DataPin,
     /// The processor's side of the bus failed.
@@ -109,7 +111,7 @@ fn identify<B: Board>(chip: &mut Chip<B>, data: &mut impl DataPin) -> Result<Ide
     for value in [!usual, usual] {
         chip.write(Register::Sync1, value)?;
         if chip.read(Register::Sync1)? != value {
-            return Err(Trouble::Absent);
+            return Err(Trouble::Stranger);
         }
     }
     for (setting, high) in [(pin::LOW, false), (pin::HIGH, true), (pin::LOW, false)] {

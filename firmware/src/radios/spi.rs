@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SPI1 as each of the two chips inside wants it. They share the wires and nothing else: the CC1101 has to be looked at
+//! SPI1 as each of the two chips inside wants it, and a CC1101 on the header. Those inside share the wires and nothing else: the CC1101 has to be looked at
 //! between being selected and the first bit, so its driver has the bus and selects by itself, and the ST25R3916 gets
 //! whole transactions.
 
@@ -9,10 +9,10 @@ use core::{convert::Infallible, marker::PhantomData};
 use cortex_m::asm;
 use embassy_stm32::{
     Peri,
-    gpio::Output,
+    gpio::{Output, Pull},
     mode::Blocking,
     pac,
-    peripherals::{PA5, PB4, PB5, SPI1},
+    peripherals::{PA5, PA6, PA7, PB3, PB4, PB5, SPI1},
     spi::{self, Spi, mode::Master},
     time::Hertz,
 };
@@ -45,15 +45,29 @@ impl<'b> Wires<'b> {
     }
 
     fn open(self, mode: spi::Mode, frequency: Hertz) -> Bus<'b> {
-        let mut config = spi::Config::default();
-        config.mode = mode;
-        config.frequency = frequency;
+        let config = config(mode, frequency);
         Bus(Spi::new_blocking(self.spi, self.clock, self.output, self.input, config))
     }
 }
 
+fn config(mode: spi::Mode, frequency: Hertz) -> spi::Config {
+    let mut config = spi::Config::default();
+    config.mode = mode;
+    config.frequency = frequency;
+    config
+}
+
 /// Embassy's, except that `flush` waits for the last edge of the clock, which a chip has to see before it is let go.
 pub struct Bus<'b>(Spi<'b, Blocking, Master>);
+
+impl<'b> Bus<'b> {
+    /// For a CC1101 there. With nobody on it, the line that comes in is high, which a CC1101 that is ready never has.
+    pub fn on_header(spi: Peri<'b, SPI1>, clock: Peri<'b, PB3>, output: Peri<'b, PA7>, input: Peri<'b, PA6>) -> Self {
+        let mut config = config(spi::MODE_0, SUBGHZ);
+        config.input_pull = Pull::Up;
+        Self(Spi::new_blocking(spi, clock, output, input, config))
+    }
+}
 
 impl ErrorType for Bus<'_> {
     type Error = spi::Error;

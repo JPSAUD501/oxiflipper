@@ -9,7 +9,7 @@ use cortex_m::asm;
 use embassy_stm32::{
     Peri,
     gpio::{self, Flex, Output},
-    peripherals::PA1,
+    peripherals::{PA1, PB2},
 };
 use embassy_time::Instant;
 use oxiflipper_cc1101::{Airtime, DataPin, Front, Pull, Radio, Region, Wiring};
@@ -34,6 +34,18 @@ pub struct Data<'b>(Flex<'b>);
 impl<'b> Data<'b> {
     pub fn new(pin: Peri<'b, PA1>) -> Self {
         Self(Flex::new(pin))
+    }
+
+    /// Of a module on the header.
+    pub fn on_header(pin: Peri<'b, PB2>) -> Self {
+        Self(Flex::new(pin))
+    }
+}
+
+impl Drop for Data<'_> {
+    fn drop(&mut self) {
+        // Embassy leaves the pull, and on the header anything may be on the pin.
+        self.0.set_as_input(gpio::Pull::None);
     }
 }
 

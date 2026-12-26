@@ -747,13 +747,7 @@ async fn send(light: &mut InfraredLight<'_>, permit: &Pressed, carrier: Carrier,
 
 macro_rules! light {
     ($bench:expr, $pins:expr, $lane:expr, $lamp:expr) => {
-        InfraredLight::new(
-            $bench.timer_1.reborrow(),
-            &mut $bench.infrared_out,
-            Some($pins.a7.reborrow()),
-            $lane,
-            $lamp,
-        )
+        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, Some($pins.a7.reborrow()), $lane, $lamp)
     };
 }
 
