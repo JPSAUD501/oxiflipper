@@ -2,10 +2,8 @@
 
 use core::{
     future::{Future, poll_fn},
-    mem,
     pin::Pin,
     sync::atomic::{
-        AtomicU32,
         Ordering::{Relaxed, SeqCst},
         fence,
     },
@@ -24,7 +22,7 @@ use oxiflipper_edges::{Entry, Left, PER_MICRO, Plan, Progress, Queue};
 use oxiflipper_ports::{Late, Piece};
 use oxiflipper_signal::{Pulse, Source};
 
-use super::{Dma, Rings, wake_after};
+use super::{Dma, Rings, wake_after, write};
 use crate::interrupts::Interrupts;
 
 /// Why a signal ended before its last pulse. The pin is at rest by then.
@@ -154,8 +152,8 @@ impl<'b> Playing<'b> {
         // that the caller has.
         let (times, pins) = unsafe {
             (
-                transfer(Channel::new(first, Interrupts), request, rings.first, time, quiet),
-                transfer(Channel::new(second, Interrupts), request, rings.second, pin, waking),
+                write(Channel::new(first, Interrupts), request, rings.first, time, quiet),
+                write(Channel::new(second, Interrupts), request, rings.second, pin, waking),
             )
         };
         Self {
@@ -321,25 +319,6 @@ fn now() -> u64 {
 /// How many beats an entry with this time lasts.
 fn length(time: u32, step: u64) -> u64 {
     (u64::from(time) + 1) * step
-}
-
-/// # Safety
-///
-/// Only for whoever has the memory, which has to be there for as long as DMA goes on, and for a register that is written
-/// in this way.
-unsafe fn transfer<'b>(
-    mut channel: Channel<'b>,
-    request: Request,
-    from: &'b [AtomicU32],
-    to: Reg<u32, RW>,
-    options: TransferOptions,
-) -> Transfer<'b> {
-    let from: *const [u32] = core::ptr::slice_from_raw_parts(from.as_ptr().cast(), from.len());
-    // SAFETY: the caller sees to it. The transfer has the channel itself and no reference to the variable, which ends here.
-    unsafe {
-        let transfer = channel.write_raw(request, from, to.as_ptr(), options);
-        mem::transmute::<Transfer<'_>, Transfer<'b>>(transfer)
-    }
 }
 
 impl Rings<'_> {

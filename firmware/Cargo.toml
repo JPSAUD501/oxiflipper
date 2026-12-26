@@ -68,6 +68,7 @@ oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-qrcode = { path = "../apps/qrcode" }
