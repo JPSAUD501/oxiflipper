@@ -48,10 +48,13 @@ What goes on while the person looks at something else is one of a [closed list](
 | `Beside` | Who wants it | How it ends |
 | --- | --- | --- |
 | `FiveVolts`, `Beacon` | A switch: `around.turns`, from a key that `commits` or `sends` | The same switch, or its row in the panel. A restart ends the 5 V, and the beacon comes back |
+| `Disk` | A switch as well: "To the PC" on a disk image of `areas/files` | The same, or the computer ejects it, or the cable comes out. A restart ends it |
 | `Listening`, `Gps` | An open area, with `Area::beside`, for as long as it gives a work. It at most listens | With the area. Behind the panel and the lock it pauses |
 | `Asked` | A program, for an operation without a screen | By itself, or with Back |
 
 - **What a switch does is `Area::lasting`,** of one area, from its options and not from its screen, because the area may not be open. `around.is_on` and `sight.is_on` say whether it is on. When it fails it is off, and nothing says otherwise.
+- **What a switch finds comes to `Area::lasted` first,** with the options, because no screen has to be open for it. What the person has to know goes back as an `Arrival`, which the shell shows when no screen said it. `areas/files` does this for a disk image: where a computer has it now is in its options, and a cable that was pulled is a notice wherever the person is.
+- **One that was turned off is not over yet.** `around.is_at_work` says so until its last word, and its screen waits for that, so nobody hears that a file is theirs again before it is.
 - **What one finds comes to `heard`** of the area that wanted it, also while that is under another one.
 - **All that a program has there ends with Back and with the lock,** as what it has in front. A switch that the person turned on as well is theirs.
 - **The one in front comes first.** When both need the same radio, whoever runs the jobs ends the one beside and says `Shell::gave_way`, not `tell`. It begins again as soon as it can.

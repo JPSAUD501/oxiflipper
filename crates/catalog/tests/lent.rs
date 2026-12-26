@@ -9,7 +9,7 @@ use std::{
 };
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_files::{Found as Fact, Worker};
+use oxiflipper_area_files::{Found as Fact, Lends, Worker};
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Slot, disk::End, serve};
@@ -33,7 +33,7 @@ struct Seat {
 }
 
 impl Seat {
-    async fn work(&self, hardware: &Hardware) {
+    async fn work(&self, hardware: &Hardware, is_beside: bool) {
         // Without a card the work says so itself.
         let _ = Slot::new(&self.desk).mount().await;
         let mut rooms = Rooms::<Held, OPEN>::default();
@@ -44,8 +44,14 @@ impl Seat {
             let Work::Files(work) = &order.work else { panic!("nothing else has any work") };
             let (tell, held) = (running.tell(), rooms.of(order.place).files());
             let clock = &hardware.clock;
-            let worker = Worker { card: &self.desk, clock, stop: running.stop(), tell: &tell, disk: &disk };
-            let ending = running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await;
+            let (stop, tell, disk) = (running.stop(), &tell, &disk);
+            let worker = Worker { card: &self.desk, clock, stop, tell, disk };
+            let lends = Lends { clock, stop, tell, disk };
+            let permit = order.permit.as_ref();
+            let ending = match is_beside {
+                true => running.run(clock, || lends.run(work, permit)).await,
+                false => running.run(clock, || worker.run(work, held, permit, &mut space)).await,
+            };
             self.ending.set(Some(ending.unwrap_or(Ending::Stopped)));
         }
     }
@@ -81,9 +87,9 @@ impl World {
         tasks.add(async move {
             serve(async || files.borrow_mut(), &[&desks[0].desk, &desks[1].desk], &clock).await;
         });
-        for seat in [&front, &beside] {
+        for (seat, is_beside) in [(&front, false), (&beside, true)] {
             let (works, listens, hardware) = (seat.clone(), seat.clone(), hardware.clone());
-            tasks.add(async move { works.work(&hardware).await });
+            tasks.add(async move { works.work(&hardware, is_beside).await });
             tasks.add(async move { listens.listen().await });
         }
         Self { hardware, front, beside, tasks, jobs: 0 }

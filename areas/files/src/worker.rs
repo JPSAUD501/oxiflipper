@@ -18,7 +18,7 @@ use oxiflipper_ui::{By, Ending, Permit, Work as _, card_code};
 use oxiflipper_update::Workspace;
 
 use crate::{
-    CARD,
+    CARD, Lends,
     disk::{self, inside, known},
     names::{ends_with, has, is_in, split_image},
     rows::{From, MOST, Row},
@@ -67,18 +67,33 @@ impl core::convert::From<Error> for Cut {
 
 pub(crate) type Done = Result<(), Cut>;
 
+pub(crate) fn ending(done: Done) -> Ending {
+    match done {
+        Ok(()) => Ending::Done,
+        Err(Cut::Stopped) => Ending::Stopped,
+        Err(Cut::Failed(code)) => Ending::Failed(code),
+    }
+}
+
 impl Worker<'_> {
     /// What changes something on the card is only done with a permit. There is one [`Workspace`] on the device, and it is
     /// lent for as long as this takes, because a packed archive needs it.
     pub async fn run(&self, work: &Work, held: &mut Held, permit: Option<&Permit>, space: &mut Workspace) -> Ending {
-        match self.begin(work, held, permit, space).await {
-            Ok(()) => Ending::Done,
-            Err(Cut::Stopped) => Ending::Stopped,
-            Err(Cut::Failed(code)) => Ending::Failed(code),
-        }
+        ending(self.begin(work, held, permit, Some(space)).await)
     }
 
-    async fn begin(&self, work: &Work, held: &mut Held, permit: Option<&Permit>, space: &mut Workspace) -> Done {
+    /// As [`Worker::run`], where nobody has a [`Workspace`] now. Only [`Work::Unpack`] needs one, and is refused here.
+    pub async fn run_without_space(&self, work: &Work, held: &mut Held, permit: Option<&Permit>) -> Ending {
+        ending(self.begin(work, held, permit, None).await)
+    }
+
+    async fn begin(
+        &self,
+        work: &Work,
+        held: &mut Held,
+        permit: Option<&Permit>,
+        space: Option<&mut Workspace>,
+    ) -> Done {
         if permit.is_none() && work.effect() > Effect::Listens {
             return Err(Cut::Failed(ProblemCode::Refused));
         }
@@ -143,8 +158,14 @@ impl Worker<'_> {
                 .await
             }
             (Work::MakeImage { path, megabytes }, _) => self.make_image(path.as_str(), *megabytes).await,
-            (Work::Lend { path, is_read_only }, Some(permit)) => self.lend(path.as_str(), *is_read_only, permit).await,
-            (Work::Unpack { from, to }, _) => self.unpack(images, from.as_str(), to.as_str(), space).await,
+            (Work::Lend { .. }, _) => {
+                let Self { clock, stop, tell, disk, .. } = *self;
+                Lends { clock, stop, tell, disk }.lend(work, permit).await
+            }
+            (Work::Unpack { from, to }, _) => {
+                let space = space.ok_or(Cut::Failed(ProblemCode::Busy))?;
+                self.unpack(images, from.as_str(), to.as_str(), space).await
+            }
             (Work::Pack { from, to }, _) => self.pack(images, from.as_str(), to.as_str()).await,
             _ => self.with(images, async |on, _| on.run(work, held, permit).await).await,
         };

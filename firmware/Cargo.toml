@@ -56,6 +56,9 @@ oxiflipper-usb.workspace = true
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
 heapless = "0.9.4"
+oxiflipper-app.workspace = true
+oxiflipper-area-files = { path = "../areas/files" }
+oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
@@ -66,6 +69,7 @@ oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-kit.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-slix = { path = "../protocols/slix" }
 oxiflipper-st25tb = { path = "../protocols/st25tb" }

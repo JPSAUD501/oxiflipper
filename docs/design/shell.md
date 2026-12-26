@@ -62,9 +62,9 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 
 ## Beside the screen
 
-- **What goes on has a mark on every screen,** in the panel and on the lock: 5 V, "Find Flipper", a radio that listens, a GPS. Where the title has no room for it the title comes first, and the panel still has all of them.
+- **What goes on has a mark on every screen,** in the panel and on the lock: 5 V, "Find Flipper", a disk image that the computer has, a radio that listens, a GPS. Where the title has no room for it the title comes first, and the panel still has all of them.
 - **A switch has a row in the panel, right after the lock,** while it is on. The row stays until the panel closes, so a second press turns it on again and nothing else moves under the thumb.
-- **5 V and "Find Flipper" go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen.
+- **5 V, "Find Flipper" and the disk go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen.
 - **What an agent turned on ends with Back and with the lock,** as all that it does. What the person turned on, Back never ends.
 
 ## The SD card

@@ -2,14 +2,17 @@
 
 //! The disk images that go to the computer: how large a new one is, how it is made, and how one is lent.
 
+use core::cell::RefCell;
+
+use oxiflipper_app::Tell;
 use oxiflipper_design::{Action, Content, Line, List, Row, Text, Touch, View, step};
 use oxiflipper_hash::Md5;
 use oxiflipper_ports::{
-    Path,
-    disk::{End, Image, State, lend},
+    Clock, Path, Stop,
+    disk::{Disk, End, Image, State, lend},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Beside, By, Change, Permit, Shown, Sight, Step, Told, card_code, words::common};
+use oxiflipper_ui::{Beside, By, Change, Ending, Permit, Shown, Sight, Step, Told, card_code, words::common};
 
 use crate::{
     Files, Naming, Options, Screen, Us,
@@ -17,8 +20,8 @@ use crate::{
     menu::Do,
     names::{image_of, is_image},
     on_card,
-    work::Found,
-    worker::{Cut, Done, Worker},
+    work::{Found, Work},
+    worker::{Cut, Done, Worker, ending},
 };
 
 /// In megabytes. From what holds a few texts to what a card of today has room for.
@@ -150,15 +153,35 @@ impl Worker<'_> {
         self.now(None, path, false).await;
         Ok(())
     }
+}
 
+/// Whoever lends a disk image to the computer, which is all that this area does beside a screen. It can take hours, so it
+/// keeps nothing from anybody but the [`Disk`]: no desk of the card, and none of the memory of [`Worker::run`].
+pub struct Lends<'a> {
+    pub clock: &'a dyn Clock,
+    pub stop: &'a Stop,
+    pub tell: &'a Tell<'a, Found>,
+    /// See [`Worker::disk`].
+    pub disk: &'a RefCell<dyn Disk + 'a>,
+}
+
+impl Lends<'_> {
     /// Ends when the file is everybody's again.
+    pub async fn run(&self, work: &Work, permit: Option<&Permit>) -> Ending {
+        ending(self.lend(work, permit).await)
+    }
+
     #[allow(clippy::await_holding_refcell_ref, reason = "nobody waits for it: whoever comes in the meantime hears no")]
-    pub(crate) async fn lend(&self, path: &str, is_read_only: bool, permit: &Permit) -> Done {
+    pub(crate) async fn lend(&self, work: &Work, permit: Option<&Permit>) -> Done {
+        let (Work::Lend { path, is_read_only }, Some(permit)) = (work, permit) else {
+            return Err(Cut::Failed(ProblemCode::Refused));
+        };
+        let path = path.as_str();
         if image_of(path).is_some() {
             return Err(Cut::Failed(ProblemCode::Unsupported));
         }
         let Ok(mut disk) = self.disk.try_borrow_mut() else { return Err(Cut::Failed(ProblemCode::Busy)) };
-        let image = Image { path: Path::named(path)?, is_read_only, identity: None };
+        let image = Image { path: Path::named(path)?, is_read_only: *is_read_only, identity: None };
         // The key of the person says that the disk is what the cable is for now. A program takes it from nobody.
         let takes_over = permit.by() == By::Person;
         let mut tell = async |state| self.tell.fact(Found::Lent(state)).await;

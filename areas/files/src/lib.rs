@@ -43,6 +43,7 @@ mod show;
 mod work;
 mod worker;
 
+pub use disks::Lends;
 use job::{Job, Now, State, Task};
 pub use lent::Options;
 use lent::{How, Lent};
