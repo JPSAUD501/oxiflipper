@@ -23,11 +23,35 @@
           "PINS_13_14",
           "PINS_15_16"
         ]
+      },
+      "speed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In baud, as the module asked for. 0 while there is none."
+      },
+      "connected_for_s": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "last_end": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "QUIET",
+          "GARBLED",
+          "LET_GO"
+        ],
+        "description": "Why the last one before is not here any more. NONE: None was here since the Flipper started. QUIET: It said nothing for too long, as when somebody pulls it out. GARBLED: What it said made no sense. LET_GO: The person or a tool took its pins."
       }
     },
     "required": [
       "is_connected",
-      "listens"
+      "listens",
+      "speed",
+      "connected_for_s",
+      "last_end"
     ]
   }
 }

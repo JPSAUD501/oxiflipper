@@ -6,23 +6,26 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::convert::Infallible;
-use std::future::{pending, poll_fn};
+use std::future::{Future, pending, poll_fn};
+use std::pin::pin;
 use std::rc::Rc;
 use std::task::Poll;
 
-use oxiflipper_area_ibutton::{self as ibutton, Bench, Shelf};
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_app::{Job as Errand, Needs, News as Heard, Runner};
+use oxiflipper_area_files::{self as files, Worker};
+use oxiflipper_area_ibutton::{Bench, Shelf};
+use oxiflipper_catalog::{Found, Held as Kept, System, Work};
 use oxiflipper_design::{Key as Button, Turn};
 use oxiflipper_ibutton::{Cyfral, Dallas, Decoder, Exchange, Host, Job, Key, Rom, Slave, Speed};
-use oxiflipper_ports::{Answering, Contact, Desk, Ear, Files, Late, Permit, Slot, Stop, contact::Pull, serve};
+use oxiflipper_ports::{Answering, Contact, Desk, Ear, Files, Hold, Late, Permit, Slot, Stop, contact::Pull, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{
-    IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd,
-    TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagUse,
+    Effect, IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart,
+    TagCopyResultEnd, TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagUse,
 };
 use oxiflipper_signal::{Decoder as _, Encoder as _, Level, Pulse};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Language, Order, Told};
+use oxiflipper_ui::{Language, OPEN, Order, Rooms, Told};
 
 mod device;
 
@@ -68,7 +71,7 @@ impl Answering for Held {
         self.slave.answer()
     }
 
-    fn rose(&mut self, low: u32) -> Option<(u32, u32)> {
+    fn rose(&mut self, low: u32) -> Option<Hold> {
         const RESET: u32 = 136;
         // What it says itself after that.
         const PRESENCE: u32 = 100;
@@ -77,7 +80,7 @@ impl Answering for Held {
         } else if low < PRESENCE {
             self.bits.push(low <= 20);
         }
-        let hold = self.slave.rose(low).map(|hold| (hold.after, hold.low));
+        let hold = self.slave.rose(low);
         let bytes: Vec<u8> =
             self.bits.chunks(8).map(|bits| bits.iter().rev().fold(0, |byte, bit| byte << 1 | u8::from(*bit))).collect();
         if let ([0xD5, rom @ ..], true, 72) = (bytes.as_slice(), self.is_blank, self.bits.len()) {
@@ -99,8 +102,8 @@ fn pull(keys: &mut [&mut dyn Answering], Pull { low, look, .. }: Pull) -> bool {
     }
     let is_low_for = keys.iter().filter_map(|key| key.answer()).fold(low, u32::max);
     let holds: Vec<_> = keys.iter_mut().filter_map(|key| key.rose(is_low_for)).collect();
-    let from = is_low_for + holds.iter().map(|(after, _)| *after).min().unwrap_or(0);
-    let to = is_low_for + holds.iter().map(|(after, low)| after + low).max().unwrap_or(0);
+    let from = is_low_for + holds.iter().map(|hold| hold.after).min().unwrap_or(0);
+    let to = is_low_for + holds.iter().map(|hold| hold.after + hold.low).max().unwrap_or(0);
     if to > from {
         keys.iter_mut().for_each(|key| assert_eq!(key.rose(to - from), None));
     }
@@ -174,7 +177,7 @@ fn run<J: Job>(host: &mut Host<J>, key: &mut impl Answering) {
     }
 }
 
-type News = RefCell<VecDeque<(u32, Told<ibutton::Found>)>>;
+type News = RefCell<VecDeque<(u32, Told<Found>)>>;
 
 /// What lives in a `static` of the firmware.
 struct Room {
@@ -182,6 +185,7 @@ struct Room {
     desks: [Desk; 2],
     pins: RefCell<Pins>,
     shelf: Cell<Option<Box<Shelf>>>,
+    rooms: Cell<Option<Box<Rooms<Kept, OPEN>>>>,
     news: News,
 }
 
@@ -192,20 +196,57 @@ impl Room {
             desks: [Desk::new(), Desk::new()],
             pins: RefCell::default(),
             shelf: Cell::new(Some(Box::default())),
+            rooms: Cell::new(Some(Box::default())),
             news: News::default(),
         }
     }
 
     async fn work(&self, order: Order<Work>, stop: Rc<Stop>) {
         let Order { number, work, permit, place, .. } = order;
-        let Work::Ibutton(work) = work else { panic!("nothing else has any work") };
+        let tell = |told| self.news.borrow_mut().push_back((number, told));
+        let work = match work {
+            Work::Ibutton(work) => work,
+            Work::Files(work) => {
+                let runner = Runner::<(), files::Found, 4>::new();
+                let job = Errand { number, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
+                runner.start(job).expect("nothing else goes on");
+                let mut rooms = self.rooms.take().expect("one work at a time");
+                let held = rooms.of(place).files();
+                let (clock, ending) = (&self.device.clock, Cell::new(None));
+                let does = async {
+                    let (running, ()) = runner.next().await;
+                    let worker = Worker { card: &self.desks[0], clock, stop: &stop, tell: &running.tell() };
+                    ending.set(running.run(clock, || worker.run(&work, held, permit.as_ref())).await);
+                };
+                let hears = async {
+                    loop {
+                        match runner.news().await.1 {
+                            Heard::Fact(found) => tell(Told::Found(Found::Files(found))),
+                            Heard::Progress(at) => tell(Told::Progress { done: at.done, total: at.total }),
+                            Heard::Ended(_) => break,
+                        }
+                    }
+                };
+                {
+                    let (mut does, mut hears, mut is_done) = (pin!(does), pin!(hears), false);
+                    poll_fn(|cx| {
+                        is_done = is_done || does.as_mut().poll(cx).is_ready();
+                        hears.as_mut().poll(cx)
+                    })
+                    .await;
+                }
+                self.rooms.set(Some(rooms));
+                return tell(Told::Over(ending.take().expect("it is over")));
+            }
+            _ => panic!("nothing else has any work"),
+        };
         let mut shelf = self.shelf.take().expect("one work at a time");
         let mut contact = Wire { pins: &self.pins, ear: self.device.ear.clone() };
         let files = Files::new(&self.desks[0]);
         let mut bench = Bench { contact: &mut contact, files, clock: &self.device.clock, shelf: &mut shelf };
-        let mut tell = |told| self.news.borrow_mut().push_back((number, told));
-        let ending = bench.run(&work, place.opening, permit.as_ref(), &stop, &mut tell).await;
-        tell(Told::Over(ending));
+        let mut say = |told: Told<_>| tell(told.of(|found| Some(Found::Ibutton(found))).expect("all of them"));
+        let ending = bench.run(&work, place.opening, permit.as_ref(), &stop, &mut say).await;
+        say(Told::Over(ending));
         self.shelf.set(Some(shelf));
     }
 }
@@ -229,7 +270,7 @@ impl World<'_> {
                 if is_going && matches!(told, Told::Over(_)) {
                     self.going = None;
                 }
-                device.shell.tell(number, told.of(|found| Some(Found::Ibutton(found))).expect("all of them"));
+                device.shell.tell(number, told);
             }
             if let Some((number, stop)) = &self.going {
                 if device.shell.wants(*number) || !stop.is_wanted() {
@@ -263,12 +304,13 @@ impl<'r> Port<'r> {
     fn new(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("a card") });
         tasks.settle();
-        let device = Device::new(System::default(), Turn::Landscape, Language::English);
+        let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+        device.shell.favorites.fill(std::iter::empty());
         Self { device, world: World { room, tasks, going: None, jobs: 0 } }
     }
 
@@ -280,6 +322,33 @@ impl<'r> Port<'r> {
         for key in keys {
             self.device.press_for(*key, 50, &mut |device| self.world.run(device));
         }
+    }
+
+    /// Goes down to this row, and presses OK there.
+    fn choose(&mut self, words: &str) {
+        let first = self.device.selected();
+        while self.device.selected() != words {
+            self.press(&[Button::Down]);
+            assert_ne!(self.device.selected(), first, "there is no {words}");
+        }
+        self.press(&[Button::Ok]);
+        self.wait(500);
+    }
+
+    /// Goes from one digit to the next, in four rows of four, and from the first one to what saves them.
+    fn type_digits(&mut self, digits: &str) {
+        let mut at = (0, 0);
+        for digit in digits.chars() {
+            let digit = digit.to_digit(16).expect("a digit");
+            let to = (digit / 4, digit % 4);
+            (at.0..to.0).for_each(|_| self.press(&[Button::Down]));
+            (to.0..at.0).for_each(|_| self.press(&[Button::Up]));
+            (at.1..to.1).for_each(|_| self.press(&[Button::Right]));
+            (to.1..at.1).for_each(|_| self.press(&[Button::Left]));
+            self.press(&[Button::Ok]);
+            at = to;
+        }
+        self.press(&[Button::Left, Button::Down, Button::Ok]);
     }
 
     fn open(&mut self, name: &str, file: Option<&str>) {
@@ -362,6 +431,70 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
     room.pins.borrow_mut().asks = 1;
     port.wait(500);
     assert_eq!(room.pins.borrow().read, [GATE], "Back ended it");
+}
+
+/// Where a key is until it has a name.
+const DRAFT: &str = "/ext/ibutton/.draft.ibtn";
+
+#[test]
+fn a_key_that_nobody_saved_is_still_there_later() {
+    use Button::{Back, Down, Ok};
+    let (room, large) = (Room::new(), large());
+    let is_there = || room.device.card.file("ibutton/.draft.ibtn").is_some();
+    let mut port = Port::new(&room);
+    port.open("ibutton.read", None);
+    port.hold([Held::new(large.0, &large.1)]);
+    port.wait(500);
+    assert_eq!(port.screen(), "ibutton.found");
+    // For a while after a program opened something, Back only takes it from the program.
+    port.wait(2000);
+    port.press(&[Back]);
+    assert_ne!(port.screen(), "ibutton.found");
+
+    port.open("", Some(DRAFT));
+    assert_eq!(port.screen(), "ibutton.found");
+    port.press(&[Ok, Down, Down, Down, Ok]);
+    assert_eq!((port.file(ON_CARD), is_there()), (large_file(&large), false));
+
+    // One that is typed is no less work.
+    port.open("ibutton.add", None);
+    port.press(&[Ok]);
+    port.type_digits("2F3A4B5C0000");
+    port.wait(300);
+    assert_eq!((port.screen().as_str(), port.file("ibutton/.draft.ibtn").as_str()), ("ibutton.found", FILE));
+    let save = Request::TagSave(TagSave { path: "/ext/ibutton/Typed.ibtn", ..TagSave::default() });
+    let std::result::Result::Ok(JobFound::TagSave(saved)) = port.ask(&save, 300) else { panic!("it is saved") };
+    assert_eq!(saved.uid, GATE.0);
+    assert_eq!((port.file("ibutton/Typed.ibtn").as_str(), is_there()), (FILE, false));
+}
+
+#[test]
+fn a_saved_key_gets_another_name_and_goes_to_the_trash() {
+    use Button::{Back, Down, Left, Ok};
+    let room = Room::new();
+    room.device.card.put(ON_CARD, FILE.as_bytes());
+    let mut port = Port::new(&room);
+    port.open("", Some(PATH));
+    port.press(&[Down, Ok]);
+    port.choose("Rename");
+    assert_eq!(port.screen(), "files.name");
+    port.press(&[Ok, Left, Down, Down, Down, Down, Ok]);
+    port.wait(2000);
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("ibutton.edit", "Rename"));
+    assert_eq!(port.file("ibutton/Gatea.ibtn"), FILE);
+
+    // It is the same key under its new name.
+    port.press(&[Back, Back, Ok]);
+    room.pins.borrow_mut().asks = 1;
+    port.wait(300);
+    assert_eq!((port.screen().as_str(), room.pins.borrow().read.as_slice()), ("ibutton.use", &[GATE][..]));
+    port.press(&[Back, Down, Ok]);
+    port.choose("Delete");
+    assert_eq!(port.screen(), "files.delete");
+    port.choose("To trash");
+    port.wait(1500);
+    assert!(room.device.card.file("ibutton/Gatea.ibtn").is_none());
+    assert!(!port.screen().starts_with("ibutton."), "there is no key any more: {}", port.screen());
 }
 
 #[test]
@@ -513,7 +646,7 @@ fn a_program_does_the_same_by_the_names_of_the_operations() {
     let mut there: Vec<_> = all.numbers.chunks(8).collect();
     there.sort_unstable();
     assert_eq!((there.as_slice(), all.wrong), (&[&GATE.0[..], &large.0.0[..]][..], 0));
-    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Ibutton });
+    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Ibutton, ..TagRead::default() });
     let Ok(JobFound::TagRead(one)) = port.ask(&read, 500) else { panic!("it is read") };
     assert_eq!((one.count, one.is_wrong), (2, false));
 }

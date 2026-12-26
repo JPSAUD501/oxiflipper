@@ -162,7 +162,8 @@ pub struct Pick {
     pub files: Kinds,
     /// Whether it can be a folder.
     pub takes_folder: bool,
-    /// Where to begin.
+    /// Where to begin: a folder, which Back leaves, or one of these files. That one is selected in its folder, and Back
+    /// goes up to the folder of its area, such as `/ext/infrared`.
     pub folder: Line,
 }
 
@@ -543,16 +544,16 @@ pub trait Area: Sized {
         Change::Returned.into()
     }
 
-    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
-    /// There is room for only a few areas. When one more opens, the lowest one that can makes room, and opens again on the
-    /// way back. One that [is unsaved](Area::is_unsaved) never does.
+    /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
+    /// was learned, a card that was read, a text that was typed. Nothing closes the area then but the person.
+    fn is_unsaved(&self) -> bool;
+
+    /// Where to begin this again so that the person finds it as it is now, or nothing when there is no such place. There is
+    /// room for only a few areas. When one more opens, the lowest one that can makes room, and opens again on the way back.
+    /// While something [`is_unsaved`](Self::is_unsaved) nobody asks.
     fn fold(&self) -> Option<Spot> {
         None
     }
-
-    /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
-    /// was learned, a card that was read, a text that was typed. No program closes the area then.
-    fn is_unsaved(&self) -> bool;
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
     /// had gone there.

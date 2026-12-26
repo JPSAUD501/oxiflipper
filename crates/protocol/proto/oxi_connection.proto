@@ -56,7 +56,7 @@ message ConnectionListResult {
 // Gives the pairing of this program back. After that it is a stranger, and has to ask with "pair" to act again. The
 // device does not ask the person.
 message ConnectionLeave {
-  option (operation) = {effect: CHANGES, is_planned: true};
+  option (operation) = {effect: CHANGES};
 }
 
 message ConnectionLeaveResult {}

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,9 +31,11 @@ jobs:
       - run: cargo firmware-lint
       - run: cargo device-lint
       - run: cargo firmware --locked
+      - run: cargo libraries
       # Fails when the part that always stays in the flash outgrows its pages.
-      - run: cargo bundle
+      - run: cargo bundle --files target/card
       - run: cargo modules --example module_test
+      - run: cargo apps --example app_test
       - name: Screens, brand and protocol match the code
         run: |
           cargo screens

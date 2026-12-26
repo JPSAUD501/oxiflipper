@@ -149,6 +149,17 @@ fn without_endless(mut lines: Vec<String>) -> Vec<String> {
     lines
 }
 
+/// A script that stops lets go of what is still held: reports with nothing but their number, and the time before them.
+fn before_the_last_let_go(typed: &str) -> &str {
+    let mut before = typed;
+    while let Some((rest, last)) = before.rsplit_once(' ')
+        && (last.len() == 2 || last.starts_with('+'))
+    {
+        before = rest;
+    }
+    before
+}
+
 /// What a script types, and how it ends.
 struct Scripts;
 
@@ -195,9 +206,10 @@ impl Subject for Scripts {
         },
         Difference {
             why: "to let go of what is not held does no harm, and Momentum stops when nothing is held at all",
-            is: |script, _, theirs| {
+            is: |script, ours, theirs| {
                 let line = script.lets_go_of_nothing().map(|line| script.counted_by_momentum(line));
                 line.is_some_and(|line| theirs.1 == format!("script error in line {line}"))
+                    && ours.0.starts_with(before_the_last_let_go(&theirs.0))
             },
         },
         Difference {
@@ -251,13 +263,6 @@ impl Subject for Scripts {
                 script.has(|line| line.starts_with("WAIT_FOR"))
                     && ours.0.starts_with(&theirs.0)
                     && (ours.1.as_str(), theirs.1.as_str()) == ("paused", "wait for button")
-            },
-        },
-        Difference {
-            why: "the default delay goes before every command, also after a button",
-            is: |script, _, _| {
-                script.has(|line| line.starts_with("WAIT_FOR"))
-                    && script.has(|line| line.starts_with("DEFAULT_DELAY") || line.starts_with("DEFAULTDELAY"))
             },
         },
     ];

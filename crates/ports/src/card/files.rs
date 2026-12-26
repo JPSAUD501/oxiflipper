@@ -93,29 +93,9 @@ impl<'p> Files<'p> {
         &mut self,
         file: &mut File,
         from: text::Place,
-        mut each: impl FnMut(Part<'_>) -> ControlFlow<T>,
+        each: impl FnMut(Part<'_>) -> ControlFlow<T>,
     ) -> Result<ControlFlow<T>, Error> {
-        let mut reader = Reader::<256>::at(from);
-        let mut at = u64::from(from.offset);
-        loop {
-            let mut flow = ControlFlow::Continue(());
-            let mut into = |mut bytes: &[u8]| {
-                while flow.is_continue()
-                    && let Some(part) = reader.next(&mut bytes)
-                {
-                    flow = each(part);
-                }
-            };
-            let answer = self.ask(Ask::Read { file, at, room: ROOM, into: &mut into }).await?;
-            let Answer::Count(count) = answer else { return Err(MIXED_UP) };
-            if flow.is_break() {
-                return Ok(flow);
-            }
-            if count == 0 {
-                return Ok(reader.finish().map_or(ControlFlow::Continue(()), each));
-            }
-            at += count as u64;
-        }
+        read_text(self.card, file, from, each).await
     }
 
     /// Writes to a place of a file. It can end after a part of the bytes, when the card is pulled out or this is dropped.
@@ -179,7 +159,7 @@ impl<'p> Files<'p> {
             answer = self.ask(Ask::Save(path)).await;
         }
         answer?;
-        Ok(Saving { card: self.card, is_over: false })
+        Ok(Saving { card: self.card, size: 0, is_over: false })
     }
 }
 
@@ -209,6 +189,36 @@ async fn read(card: &dyn Card, file: &mut File, at: u64, into: &mut [u8]) -> Res
     Ok(done)
 }
 
+async fn read_text<T>(
+    card: &dyn Card,
+    file: &mut File,
+    from: text::Place,
+    mut each: impl FnMut(Part<'_>) -> ControlFlow<T>,
+) -> Result<ControlFlow<T>, Error> {
+    let mut reader = Reader::<256>::at(from);
+    let mut at = u64::from(from.offset);
+    loop {
+        let mut flow = ControlFlow::Continue(());
+        let mut into = |mut bytes: &[u8]| {
+            while flow.is_continue()
+                && let Some(part) = reader.next(&mut bytes)
+            {
+                flow = each(part);
+            }
+        };
+        let Answer::Count(count) = wait(card, Ask::Read { file, at, room: ROOM, into: &mut into }).await? else {
+            return Err(MIXED_UP);
+        };
+        if flow.is_break() {
+            return Ok(flow);
+        }
+        if count == 0 {
+            return Ok(reader.finish().map_or(ControlFlow::Continue(()), each));
+        }
+        at += count as u64;
+    }
+}
+
 /// Waits for the answer, and takes the question back when this is dropped.
 async fn wait(card: &dyn Card, ask: Ask<'_>) -> Result<Answer, Error> {
     struct Waiting<'c>(Option<&'c dyn Card>);
@@ -234,13 +244,20 @@ async fn wait(card: &dyn Card, ask: Ask<'_>) -> Result<Answer, Error> {
 #[must_use = "nothing is saved until it is finished"]
 pub struct Saving<'f> {
     card: &'f dyn Card,
+    size: u64,
     is_over: bool,
 }
 
 impl Saving<'_> {
+    /// How much there is of it so far, which is also where in the file the next part goes.
+    pub const fn size(&self) -> u64 {
+        self.size
+    }
+
     pub async fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
         for bytes in bytes.chunks(ROOM) {
             wait(self.card, Ask::Append(&mut |room| copy(bytes, room))).await?;
+            self.size += bytes.len() as u64;
         }
         Ok(())
     }
@@ -254,6 +271,7 @@ impl Saving<'_> {
                 count
             };
             wait(self.card, Ask::Append(&mut fill)).await?;
+            self.size += count as u64;
             if count < ROOM {
                 return Ok(());
             }
@@ -262,7 +280,10 @@ impl Saving<'_> {
 
     /// Copies a part of another file.
     pub async fn copy(&mut self, file: &mut File, range: Range<u64>) -> Result<(), Error> {
-        wait(self.card, Ask::Copy { file, range }).await.map(drop)
+        let length = range.end.saturating_sub(range.start);
+        wait(self.card, Ask::Copy { file, range }).await?;
+        self.size += length;
+        Ok(())
     }
 
     /// Makes a file again from the one that exists, with what changed in it.
@@ -283,6 +304,16 @@ impl Saving<'_> {
     /// Reads from another file on the way.
     pub async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
         read(self.card, file, at, into).await
+    }
+
+    /// As [`Files::read_text`], on the way.
+    pub async fn read_text<T>(
+        &mut self,
+        file: &mut File,
+        from: text::Place,
+        each: impl FnMut(Part<'_>) -> ControlFlow<T>,
+    ) -> Result<ControlFlow<T>, Error> {
+        read_text(self.card, file, from, each).await
     }
 
     /// The file is there.
@@ -319,7 +350,8 @@ impl<'p> Slot<'p> {
         }
     }
 
-    /// Completes what goes on, and lets go of the card, for the person to take it out.
+    /// Completes what goes on, and lets go of the card. Whoever looks after the card on a device mounts it again right
+    /// away, so for the person to take it out, that one is asked.
     pub async fn unmount(&mut self) -> Result<(), Error> {
         wait(self.card, Ask::Unmount).await.map(drop)
     }

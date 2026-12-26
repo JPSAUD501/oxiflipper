@@ -189,8 +189,8 @@ impl<'r> Stage<'r> {
     fn at_home(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         let worker = tasks.add(work(room));
         let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
@@ -387,6 +387,7 @@ fn a_new_key_is_made_added_to_a_site_and_logs_in_there() {
     assert_eq!(stage.sees(), "login.ask");
     let first = stage.allows(&request);
     assert_eq!((stage.sees().as_str(), first[0]), ("login.done", 1));
+    let points = stage.device.shell.home.dolphin.points();
     stage.wait(1500);
     assert_eq!(stage.sees(), "login");
     assert!(count(&stage.allows(&request)) > count(&first));
@@ -395,6 +396,8 @@ fn a_new_key_is_made_added_to_a_site_and_logs_in_there() {
     stage.wait(1500);
     let (status, alone) = stage.ask(&sign_in(GITHUB, &handle, false));
     assert_eq!((status, alone[0], stage.sees().as_str()), (YES, 0, "login.alone"));
+    // The dolphin counts what the person agreed to: the second login, and not this one.
+    assert_eq!(stage.device.shell.home.dolphin.points(), points + 3);
     stage.wait(1000);
     stage.press(Key::Down);
     assert!(stage.sees() == "login.about" && stage.reads().contains("Logins"));

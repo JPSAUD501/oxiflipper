@@ -63,6 +63,11 @@ impl<const BYTES: usize> Default for Text<BYTES> {
 }
 
 impl<const BYTES: usize> Text<BYTES> {
+    /// An empty one, for a `const`.
+    pub const fn new() -> Self {
+        Self { bytes: [0; BYTES], length: 0 }
+    }
+
     /// For numbers and names together: `Line::from_format(format_args!("{at}/{of}"))`.
     pub fn from_format(text: fmt::Arguments<'_>) -> Self {
         let mut line = Self::default();
@@ -109,6 +114,13 @@ impl<const BYTES: usize> Text<BYTES> {
         let (start, end) = (self.byte_of(at), self.byte_of(at + 1));
         self.bytes.copy_within(end..self.length, start);
         self.length -= end - start;
+    }
+
+    /// Empties it, and leaves nothing of it in the memory.
+    pub fn wipe(&mut self) {
+        (self.bytes, self.length) = ([0; BYTES], 0);
+        // Nobody reads the bytes any more, and the compiler may not say that so there was no need to write them.
+        core::hint::black_box(&mut self.bytes);
     }
 
     /// Where the character at this place starts, or the end.

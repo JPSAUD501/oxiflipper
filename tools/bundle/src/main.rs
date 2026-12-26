@@ -2,7 +2,7 @@
 
 //! Makes a whole update: the part that stays, the updater, the firmware behind it, and the files for the card.
 //!
-//!     cargo bundle                    what is in the flash
+//!     cargo bundle                    what is in the flash, and what is in `assets/card`
 //!     cargo bundle --files FOLDER     also these, for the root of the card
 //!                  --news FOLDER      what is new, from the texts news.en.txt and news.pt.txt that are there
 //!                  --pictures FILE    a slideshow of Momentum's slideshow.py, for after the update
@@ -32,10 +32,11 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/bundle")?;
-    let (mut resources, mut news, mut pictures) = (None, [None, None], None);
+    let mut resources = read_folder(&root.join("assets/card"))?;
+    let (mut news, mut pictures) = ([None, None], None);
     for option in env::args().skip(1).collect::<Vec<_>>().chunks(2) {
         match option {
-            [flag, folder] if flag == "--files" => resources = Some(read_folder(Path::new(folder))?),
+            [flag, folder] if flag == "--files" => resources.extend(read_folder(Path::new(folder))?),
             [flag, folder] if flag == "--news" => {
                 let folder = Path::new(folder);
                 news = [read_news(&folder.join("news.en.txt"))?, read_news(&folder.join("news.pt.txt"))?];
@@ -76,7 +77,7 @@ fn main() -> Result<()> {
         info: format!("Oxiflipper {version}"),
         image: Some(image(&resident.bytes, &firmware.bytes)),
         updater: updater(&loader.bytes),
-        resources,
+        resources: Some(resources),
         news,
         pictures,
         time: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),

@@ -1,6 +1,6 @@
 {
   "name": "card.follow",
-  "description": "Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card.",
+  "description": "Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card. It is INVALID for a program that is on the cable, and BUSY while another one is.",
   "effect": "SENDS",
   "longestMs": 600000,
   "isPlanned": true,

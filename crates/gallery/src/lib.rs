@@ -327,7 +327,7 @@ pub struct Flows {
     keyboard: Keyboard,
     /// A name that was left before it was saved, and what it was to change.
     drafts: Vec<(About, Keyboard)>,
-    dial: Dial,
+    dial: Dial<'static>,
     /// From 0 to 100.
     battery: u8,
     is_charging: bool,
@@ -529,11 +529,20 @@ impl Gallery {
 
     pub fn up(&mut self, key: Key) {
         self.shell.up(key, self.now);
+        self.keep_lock();
+    }
+
+    /// Without a memory of its own, so all that it is given stays.
+    fn keep_lock(&mut self) {
+        if let Some(record) = self.shell.lock_to_keep() {
+            self.shell.lock_is_kept(&record, true);
+        }
     }
 
     pub fn tick(&mut self, now: u32) {
         self.now = now;
         self.shell.tick(now);
+        self.keep_lock();
         if self.shell.app().restarts {
             self.shell.went_on(|flows| {
                 flows.restarts = false;
@@ -568,7 +577,7 @@ fn line(text: &str) -> Line {
 }
 
 /// The bands this radio works in.
-fn can_use(dial: &Dial) -> bool {
+fn can_use(dial: &Dial<'_>) -> bool {
     let megahertz = dial.text().split('.').next().and_then(|whole| whole.parse::<u32>().ok()).unwrap_or(0);
     matches!(megahertz, 300..=347 | 387..=463 | 779..=927)
 }

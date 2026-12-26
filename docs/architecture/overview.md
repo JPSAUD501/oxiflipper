@@ -18,6 +18,7 @@ flowchart LR
     signal["crates/signal<br>pulses, encoders, decoders"]
     files["crates/files<br>the text format of the files"]
     storage["crates/storage<br>the SD card and its files"]
+    card["crates/card<br>who keeps the card of the device"]
     app["crates/app<br>runs the jobs"]
     ports["crates/ports<br>what a job may ask of the device"]
     pretend["crates/pretend<br>a device in memory, for tests"]
@@ -51,6 +52,8 @@ flowchart LR
   fw --> protocols
   protocols --> signal
   protocols --> files
+  fw --> card
+  card --> storage
   app --> ports
   pretend --> ports
   ports --> storage
@@ -75,7 +78,7 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **One owner for each peripheral.** `Board::take` takes the chip apart once and hands each driver what is its own. What several radios need goes to the bench, and a driver borrows from it only the parts that it names ([Hardware](hardware.md#who-takes-turns)). Two radios fighting over a timer is a mistake that does not compile, and a radio beside a GPS on the header is not. A pin that sends when it is high goes back to rest by itself.
 
-**One revision of Embassy's repository.** All its crates come from the same commit, named in [`Cargo.toml`](../../Cargo.toml), and change together. Bluetooth needs `embassy-stm32-wpan`, which has only an empty release on crates.io (**Verified**, December 2026), and it does not work with the released versions of the others. The price is a first download of several hundred megabytes, and that whoever moves the revision reads what changed. Release versions come back when there is one of each. What keeps the time is ours and not Embassy's, for [what that one does wrong on this chip](hardware.md#lptim1-keeps-the-time). It costs less to avoid in about 130 lines than in a fork of the whole repository. When Embassy does it right, ours goes.
+**One revision of Embassy's repository.** All its crates come from the same commit, named in [`Cargo.toml`](../../Cargo.toml), and change together. It was chosen for `embassy-stm32-wpan`, which has only an empty release on crates.io (**Verified**, December 2026). Our driver of the second core takes nothing of that crate, only the mailbox of `embassy-stm32`, so the released versions may serve now. Nobody has tried. The price is a first download of several hundred megabytes, and that whoever moves the revision reads what changed. Release versions come back when there is one of each. What keeps the time is ours and not Embassy's, for [what that one does wrong on this chip](hardware.md#lptim1-keeps-the-time). It costs less to avoid in about 130 lines than in a fork of the whole repository. When Embassy does it right, ours goes.
 
 **One state, drawn whole.** What the person is looking at is one value. A key or the time changes it, and it is drawn as a full frame. A frame is 1 KB, so there is nothing to gain from tracking what changed, and a screen cannot be left half drawn.
 
@@ -120,6 +123,6 @@ These limits are known:
 
 **Numbers in a file are read strictly.** Upstream takes the `38000` of `38000Hz`, ignores values that are left over, and reads any word that is not `true` as `false`. Here each of these is an error with its line, because a signal that is sent wrong is worse than one that is not sent. What is between two values is space, a comma, or a comma and then space, because Momentum has recordings with commas and reads them. Two commas with no value between them are an error. A `nan` in a number with a point is no value, and not an error: Momentum writes it when it does not know the number.
 
-**The radio stack stays as it is.** It is a closed binary from ST that already comes on the device. We talk to it and never replace it.
+**The radio stack is ST's.** It is a closed binary from ST that already comes on the device. We talk to it. Only an update that the person confirmed on that screen may replace it, and nothing does before the first tests on a device.
 
 **An agent is a person's hands, not a guest.** Once a person pairs an agent on the device, it can do what the person can, without a question each time. A question that comes every time gets a yes without being read, and stops the work that the agent was asked to do alone. What protects the person is the pairing itself, which happens on the device, a display that says who is acting, and Back, which stops it. It goes through the shell as a key does, to what the picture says that OK does, and its `Permit` says that it was the agent. [Agents](agents.md) has the protocol, the pairing and what is still missing.

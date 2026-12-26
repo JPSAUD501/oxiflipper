@@ -19,14 +19,14 @@ use oxiflipper_client::{
 use serde_json::{Map, Value, json};
 
 use crate::{
-    find as finder, mcp,
+    find as finder, log, mcp,
     picture::Picture,
     simulate::{Act, Clock, Simulator, WORDS},
     text,
 };
 
 /// What a person does with one command of their own, and not with the operation behind it.
-const BY_HAND: [&str; 4] = ["hello", "pair", "events.follow", "events.leave"];
+const BY_HAND: [&str; 5] = ["hello", "pair", "events.follow", "events.leave", "connection.leave"];
 
 const EXAMPLES: &str = "\
 Start here:
@@ -105,7 +105,7 @@ pub fn command() -> Command {
                 .arg(Arg::new("name").long("name").help("The name that the Flipper shows. At most 32 plain letters")),
         )
         .subcommand(
-            Command::new("unpair").about("Forgets the pairing on this computer. The Flipper keeps it until it is taken back there"),
+            Command::new("unpair").about("Gives the pairing of this computer back. After that the Flipper asks again"),
         )
         .subcommand(
             Command::new("events")
@@ -124,9 +124,10 @@ pub fn command() -> Command {
         let by_hand = match group {
             "files" => vec![get(), put()],
             "find" => vec![finder::keys()],
+            "log" => vec![log::command().hide(of_group.clone().all(|known| known.is_planned))],
             _ => Vec::new(),
         };
-        let is_planned = by_hand.is_empty() && of_group.clone().all(|known| known.is_planned);
+        let is_planned = by_hand.iter().all(Command::is_hide_set) && of_group.clone().all(|known| known.is_planned);
         let command = match of_group.clone().next() {
             Some(alone) if !alone.name.contains('.') => command_of(alone, group),
             _ => {
@@ -299,12 +300,22 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("pair", _) => pair(&device()?, inner.get_one::<String>("name"), is_json)?,
         ("unpair", _) => {
             device()?.unpair()?;
-            say(&json!({}), is_json, "This computer forgot the pairing. Take it back on the Flipper too.");
+            say(&json!({}), is_json, "The pairing is gone. `oxi pair` asks for a new one.");
         }
         ("events", _) => {
             for heard in device()?.events(inner.get_one::<u32>("after").copied().unwrap_or(0))? {
-                let heard = event(&heard?);
-                print(&if is_json { heard.to_string() } else { text::event(&heard) });
+                let mut heard = event(&heard?);
+                if !is_json {
+                    print(&text::event(&heard));
+                    continue;
+                }
+                if let Some(job) = heard.get_mut("job") {
+                    with_words(job);
+                }
+                if let Some(stopped) = heard.get_mut("stopped") {
+                    stopped["says"] = json!(text::stopped(stopped));
+                }
+                print(&heard.to_string());
             }
         }
         ("mcp", _) => {
@@ -321,6 +332,29 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("find", Some(("keys", typed))) => {
             let (made, text) = finder::make(typed, device)?;
             say(&made, is_json, &text);
+        }
+        ("log", Some(("follow", typed))) => {
+            let device = device()?;
+            let read = |asked| match device.run("log.read", asked, &mut Wait::for_the_end())? {
+                Done::Job(job) => Ok(Some(job)),
+                _ => Ok(None),
+            };
+            let last = log::follow(&log::level(typed), read, |new| {
+                if is_json {
+                    print(&json!({ "lines": new.lines, "last": new.last, "lost": new.lost }).to_string());
+                    return;
+                }
+                if new.lost > 0 {
+                    eprintln!("{} lines are gone.", new.lost);
+                }
+                print(new.lines.trim_end());
+            })?;
+            let Some(last) = last else { return Ok(None) };
+            // What it found is printed already.
+            let last = Job { found: None, ..last };
+            let said = oxiflipper_client::job(&last);
+            print(&if is_json { said.to_string() } else { text::job(&said) });
+            return Ok(ended(&last));
         }
         (_, action) => {
             let (name, typed) = match action {
@@ -339,10 +373,12 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
 
 fn show(operation: &Operation, done: Done, typed: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
     if let Done::Job(job) = &done {
+        let mut said = oxiflipper_client::job(job);
         if is_json {
-            print(&oxiflipper_client::job(job).to_string());
+            with_words(&mut said);
+            print(&said.to_string());
         } else {
-            print(&text::job(&oxiflipper_client::job(job)));
+            print(&text::job(&said));
         }
         return Ok(ended(job));
     }
@@ -368,6 +404,13 @@ fn show(operation: &Operation, done: Done, typed: &ArgMatches, is_json: bool) ->
         print(&text::value(&said));
     }
     Ok(None)
+}
+
+/// Why a job ended is a code, and a program reads what it means beside it.
+fn with_words(job: &mut Value) {
+    if let Some(why) = text::why(&job["problem"]) {
+        job["problem"]["says"] = json!(why);
+    }
 }
 
 /// A file as it is, so that it can go on to another program.
@@ -514,7 +557,13 @@ fn here(what: &str, why: io::Error) -> Error {
 /// An error, as a program reads it.
 fn problem(error: &Error) -> Value {
     let retry = Retry::as_str_name(&error.retry());
-    json!({ "problem": { "code": error.code(), "retry": retry, "job": error.job(), "says": error.to_string() } })
+    json!({ "problem": {
+        "code": error.code(),
+        "retry": retry,
+        "job": error.job(),
+        "again_after_ms": error.again_after_ms(),
+        "says": error.to_string(),
+    } })
 }
 
 fn hint(code: &str) -> Option<&'static str> {

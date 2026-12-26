@@ -1,0 +1,26 @@
+REM Opens Notepad and types a few lines in it. It changes nothing on the computer.
+DEFAULT_STRING_DELAY 10
+DELAY 500
+GUI r
+DELAY 700
+STRINGLN notepad
+DELAY 1500
+
+STRINGLN Hello from your Flipper!
+REM Copies that line and pastes it twice
+UP
+HOME
+SHIFT DOWN
+CTRL c
+RIGHT
+CTRL v
+CTRL v
+REM One key many times
+STRING -
+REPEAT 39
+ENTER
+REM These are right on any keyboard, because the numbers of the letters are typed
+ALTSTRING The numbers on the keypad made these letters.
+ENTER
+STRINGLN Everything here was typed by your Flipper, one key at a time.
+STRINGLN To write your own, put a .txt file in the folder badusb of the SD card.

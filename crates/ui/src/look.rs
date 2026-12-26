@@ -300,7 +300,7 @@ fn say_pad(pad: &Pad<'_>, window: Window, each: Each<'_>) {
             }
             Axis::Pair(one, other) => {
                 for (at, side) in keys.into_iter().zip([one, other]) {
-                    let words = side.as_ref().map_or("", Side::words);
+                    let words = side.map_or("", Side::words);
                     let press = Action::press(words);
                     key(at, words, side.map(|side| if side.is_command() { press.sends() } else { press }));
                 }
@@ -639,10 +639,11 @@ impl Eye for Finder {
             }
         });
         self.way = match selected {
-            _ if !is_there || is_carried => None,
+            _ if !is_there => None,
             None if is_pad => Key::ALL.get(wanted).copied().map(Way::Press),
             None => None,
             Some(selected) if selected == wanted => Some(Way::Ok),
+            Some(_) if is_carried => None,
             Some(selected) => {
                 let key = if selected < wanted { Key::Down } else { Key::Up };
                 Some(Way::Step { key, left: selected.abs_diff(wanted) })

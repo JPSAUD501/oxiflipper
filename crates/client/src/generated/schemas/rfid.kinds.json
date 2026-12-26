@@ -1,0 +1,106 @@
+{
+  "name": "rfid.kinds",
+  "description": "Lists the 25 kinds of 125 kHz cards that there are, a page at a time.",
+  "effect": "READS",
+  "longestMs": 1000,
+  "isPlanned": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The first one to tell. The result says how many there are in all."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "kinds": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "Such as \"EM4100\"."
+            },
+            "maker": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How many bytes it has."
+            },
+            "numbers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none when nobody knows how it keeps them, so that only its bytes can be typed."
+            }
+          },
+          "required": [
+            "name",
+            "maker",
+            "bytes",
+            "numbers"
+          ]
+        }
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "numbers": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "Such as \"Facility\" or \"Number\"."
+            },
+            "most": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes."
+            },
+            "most_high": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "name",
+            "most",
+            "most_high"
+          ]
+        }
+      }
+    },
+    "required": [
+      "from",
+      "kinds",
+      "total",
+      "numbers"
+    ]
+  }
+}

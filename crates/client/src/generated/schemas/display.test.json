@@ -41,6 +41,21 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "0 is for ten seconds."
+      },
+      "ratio": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of the regulator, in tenths: from 30 to 65, in steps of 5. 0 leaves it as it is."
+      },
+      "bias": {
+        "type": "string",
+        "enum": [
+          "AS_IT_IS",
+          "NINTH",
+          "SEVENTH"
+        ],
+        "description": "Of the rows of dots."
       }
     },
     "additionalProperties": false

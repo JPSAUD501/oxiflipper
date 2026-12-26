@@ -236,9 +236,11 @@ impl<'s, 'm> Bench<'s, 'm> {
     }
 
     /// Runs a script until it ends, or until the given time.
-    fn run(&mut self, source: &[u8], until: u32) -> Event<Call, &'static str> {
+    fn run(&mut self, mut source: &[u8], until: u32) -> Event<Call, &'static str> {
         self.script.open(b"test.js").expect("there is memory");
-        self.script.read(source);
+        while !source.is_empty() {
+            source = &source[self.script.read(source, 50)..];
+        }
         self.script.start(None);
         while self.now < until {
             match self.script.run(50) {
@@ -538,10 +540,10 @@ impl<'s, 'm> Bench<'s, 'm> {
         }
         if let Some(fields) = fields {
             let mut all = Vec::new();
-            self.script.fields(fields, |script, name, value| {
-                all.push((String::from_utf8_lossy(script.text(name)).into_owned(), value));
-                Ok(())
-            })?;
+            let mut fields = self.script.fields(fields);
+            while let Some((name, value)) = self.script.next_field(&mut fields)? {
+                all.push((String::from_utf8_lossy(self.script.text(name)).into_owned(), value));
+            }
             for (name, value) in all {
                 self.set(number as u32, name, value)?;
             }
