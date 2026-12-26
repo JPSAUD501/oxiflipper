@@ -102,6 +102,8 @@
               "REGION",
               "FAILED",
               "EXISTS",
+              "OTHER_STOPPED",
+              "OTHER_NOT_PAIRED",
               "TOO_MANY_OPEN",
               "CARD_UNREADABLE",
               "FOLDER_FULL",
@@ -110,7 +112,7 @@
               "DAMAGED",
               "PROTECTED"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading."
           },
           "retry": {
             "type": "string",
@@ -127,6 +129,12 @@
             "maximum": 4294967295,
             "description": "The job that is in the way."
           },
+          "again_after_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that the person agrees."
+          },
           "missing_kb": {
             "type": "integer",
             "minimum": 0,
@@ -138,6 +146,7 @@
           "code",
           "retry",
           "job",
+          "again_after_ms",
           "missing_kb"
         ],
         "description": "Why it stopped or failed."
@@ -2387,7 +2396,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "How often a reader asked for the number and got it. Not every kind can know."
+                "description": "How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near."
               }
             },
             "required": [
@@ -2431,6 +2440,10 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "is_locked": {
+                "type": "boolean",
+                "description": "For 125 kHz: whether the copy has a password now."
               }
             },
             "required": [
@@ -2438,7 +2451,8 @@
               "had",
               "blank",
               "written",
-              "total"
+              "total",
+              "is_locked"
             ]
           },
           "ibutton_kinds": {
@@ -2509,6 +2523,244 @@
             "required": [
               "numbers",
               "wrong"
+            ]
+          },
+          "rfid_kinds": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "kinds": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "Such as \"EM4100\"."
+                    },
+                    "maker": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many bytes it has."
+                    },
+                    "numbers": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none when nobody knows how it keeps them, so that only its bytes can be typed."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "maker",
+                    "bytes",
+                    "numbers"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "numbers": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "Such as \"Facility\" or \"Number\"."
+                    },
+                    "most": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes."
+                    },
+                    "most_high": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "most",
+                    "most_high"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "from",
+              "kinds",
+              "total",
+              "numbers"
+            ]
+          },
+          "rfid_unlock": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "COPIED",
+                  "SAME",
+                  "NO_CARD_THERE",
+                  "OTHER_CARD",
+                  "OTHER_KIND",
+                  "NO_CHANGE"
+                ],
+                "description": "The same list as `tag.copy`, where COPIED means that it was opened. NONE: It did not come to an end. COPIED: It was read back, and is the same. SAME: It was the same before, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says, or another one came. That one was not written. OTHER_KIND: This kind does not take it. NO_CHANGE: It is locked, or was not made for it."
+              },
+              "password": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 8,
+                "description": "The one that opened it. Four bytes, or empty."
+              },
+              "kept_number": {
+                "type": "boolean",
+                "description": "Whether the card still says the number it had before. It is an empty card otherwise."
+              },
+              "skipped": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over."
+              }
+            },
+            "required": [
+              "end",
+              "password",
+              "kept_number",
+              "skipped"
+            ]
+          },
+          "rfid_record": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it was saved, without the end of its name."
+              },
+              "pulses": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept and the answer is TOO_LONG."
+              }
+            },
+            "required": [
+              "path",
+              "pulses"
+            ]
+          },
+          "rfid_send": {
+            "type": "object",
+            "properties": {
+              "played": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it."
+              },
+              "holes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often there was a hole in it, because the SD card was slow."
+              }
+            },
+            "required": [
+              "played",
+              "holes"
+            ]
+          },
+          "rfid_analyze": {
+            "type": "object",
+            "properties": {
+              "frequency": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The field it was recorded in: waves in a second, and which part of each is high, in millionths."
+              },
+              "duty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "warnings": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Waves with nothing in one of their two parts: it was recorded badly or is noise."
+              },
+              "high_sum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The sum of the highs, and of the periods, in microseconds."
+              },
+              "period_sum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The card that was found, empty when there is none."
+              },
+              "number": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many waves came before it was known."
+              },
+              "waves": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "is_cut": {
+                "type": "boolean",
+                "description": "The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that."
+              }
+            },
+            "required": [
+              "frequency",
+              "duty",
+              "warnings",
+              "high_sum",
+              "period_sum",
+              "kind",
+              "number",
+              "at",
+              "waves",
+              "is_cut"
             ]
           },
           "subghz_listen": {

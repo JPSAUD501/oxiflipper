@@ -1,0 +1,117 @@
+# Songs, and the notes that Momentum's music player finds.
+# Made by tools/codes/tones/record.py, from Momentum e1784e7.
+
+[as it is most often]
+format: rtttl
+text: "Scale:d=4,o=5,b=100:c,d,8e,8f,g.,p,2a,b,c6"
+note: 60 4 0 600.000
+note: 62 4 0 600.000
+note: 64 8 0 300.000
+note: 65 8 0 300.000
+note: 67 4 1 900.000
+note: 255 4 0 600.000
+note: 69 2 0 1200.000
+note: 71 4 0 600.000
+note: 72 4 0 600.000
+
+[sharps, dots and lengths]
+format: rtttl
+text: "x:d=8,o=4,b=63:a#,2f_5,1p.,16c7..,128e,4b#"
+note: 58 8 0 476.190
+note: 66 2 0 1904.762
+note: 255 1 1 5714.286
+note: 84 16 2 535.714
+note: 52 128 0 29.762
+note: 60 4 0 952.381
+
+[space and capitals]
+format: rtttl
+text: "Name with space: d=16, o=6, b=140 : C , 8D ,\tE5, P"
+note: 72 16 0 107.143
+note: 74 8 0 214.286
+note: 64 16 0 107.143
+note: 255 16 0 107.143
+
+[space and no commas]
+format: rtttl
+text: "x:d=4,o=5,b=120:c d e"
+note: 60 4 0 500.000
+note: 62 4 0 500.000
+note: 64 4 0 500.000
+
+[a comma at the end]
+format: rtttl
+text: "x:d=4,o=5,b=120:c,d,"
+note: 60 4 0 500.000
+note: 62 4 0 500.000
+
+[something after a note]
+format: rtttl
+text: "x:d=4,o=5,b=120:c-,d5!,e"
+note: 60 4 0 500.000
+note: 62 4 0 500.000
+note: 64 4 0 500.000
+
+[a note that is none]
+format: rtttl
+text: "x:d=4,o=5,b=120:c,h,d"
+result: no
+
+[a note without a letter]
+format: rtttl
+text: "x:d=4,o=5,b=120:c,8,d"
+result: no
+
+[too long a part]
+format: rtttl
+text: "x:d=4,o=5,b=120:c,129d"
+result: no
+
+[too high an octave]
+format: rtttl
+text: "x:d=4,o=5,b=120:c17"
+result: no
+
+[no notes at all]
+format: rtttl
+text: "x:d=4,o=5,b=120"
+result: no
+
+[not a song]
+format: rtttl
+text: "Hello, there is nothing to play here"
+result: no
+
+[in the other format]
+format: fmf
+text: "Filetype: Flipper Music Format\nVersion: 0\nBPM: 130\nDuration: 8\nOctave: 5\nNotes: E6, P, E, B, 4P, E, A, G, A, E, B, P, G, A, D6, 4P, 1C#4..., 2G7."
+note: 76 8 0 230.769
+note: 255 8 0 230.769
+note: 64 8 0 230.769
+note: 71 8 0 230.769
+note: 255 4 0 461.538
+note: 64 8 0 230.769
+note: 69 8 0 230.769
+note: 67 8 0 230.769
+note: 69 8 0 230.769
+note: 64 8 0 230.769
+note: 71 8 0 230.769
+note: 255 8 0 230.769
+note: 67 8 0 230.769
+note: 69 8 0 230.769
+note: 74 8 0 230.769
+note: 255 4 0 461.538
+note: 49 1 3 6230.770
+note: 91 2 1 1384.615
+
+[slow, with a default of none]
+format: fmf
+text: "Filetype: Flipper Music Format\nVersion: 0\nBPM: 7\nDuration: 0\nOctave: 0\nNotes: 4C4, 3D, 1P"
+note: 48 4 0 8571.429
+note: 2 3 0 11428.571
+note: 255 1 0 34285.715
+
+[a default that is needed and is none]
+format: fmf
+text: "Filetype: Flipper Music Format\nVersion: 0\nBPM: 120\nDuration: 0\nOctave: 4\nNotes: C"
+result: no

@@ -1,0 +1,4 @@
+getc __wrap_getc
+getchar __wrap_getchar
+putc __wrap_putc
+fflush __wrap_fflush

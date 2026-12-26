@@ -3,7 +3,11 @@
 //! The first screen with a card, from the key to the file. The card is a pretend one, and all else is what runs on the
 //! device.
 
-use std::{cell::Cell, future::Future, ops::ControlFlow};
+use std::{
+    cell::{Cell, RefCell},
+    future::Future,
+    ops::ControlFlow,
+};
 
 use oxiflipper_animations::Piece;
 use oxiflipper_area_home as home;
@@ -52,8 +56,8 @@ impl Card {
         {
             let mut tasks = Tasks::new();
             tasks.add(async {
-                let mut storage = Storage::new(self.chip.card.clone());
-                serve(&mut storage, &[&self.desks[0], &self.desks[1]], &self.chip.clock).await
+                let storage = RefCell::new(Storage::new(self.chip.card.clone()));
+                serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.chip.clock).await
             });
             tasks.add(async {
                 Slot::new(&self.desks[1]).mount().await.expect("a card");

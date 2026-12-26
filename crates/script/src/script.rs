@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::code::TEXT_HEAD;
 use crate::fault::{Failure, Fault, Raised};
 use crate::host::{Argument, Bytes, Function, Host, List, Member, Object, Site, Table, Text};
 use crate::machine::{Machine, Stop};
@@ -53,30 +54,43 @@ pub struct Script<'m, H: Host> {
 }
 
 impl<'m, H: Host> Script<'m, H> {
-    /// A script takes up to 256 KB. With less than 1 KB it does not get far.
+    /// A script takes up to 256 KB. With less than 1 KB it does not get far, and with more one [run](Self::run) can take
+    /// longer.
     pub fn new(memory: &'m mut [u8]) -> Result<Self, Fault> {
-        let mut machine = Machine::new(Memory::new(memory), Table::<H>::NAMES);
-        let global = machine.new_object(Value::NULL).map_err(|Raised| machine.memory.fault())?;
-        machine.memory.set_root(Root::Global, global);
-        Ok(Self { machine, parser: None, unit: 0, pending: None, is_over: false, field: None })
+        let machine = Machine::new(Memory::new(memory), Table::<H>::NAMES);
+        let mut script = Self { machine, parser: None, unit: 0, pending: None, is_over: false, field: None };
+        let global = script.attempt(0, Value::UNDEFINED, |machine| machine.new_object(Value::NULL))?;
+        script.machine.memory.set_root(Root::Global, global);
+        Ok(script)
     }
 
     // Files.
 
     /// Starts to read a file, whose name is for errors.
     pub fn open(&mut self, name: &[u8]) -> Result<(), Fault> {
-        let memory = &mut self.machine.memory;
-        let result = memory.add_unit(0).and_then(|unit| Ok((unit, Parser::new(memory, name)?)));
-        let (unit, parser) = self.told(result)?;
+        let (unit, parser) = self.attempt(name.len(), Value::UNDEFINED, |machine| {
+            let unit = machine.memory.add_unit(TEXT_HEAD + name.len())?;
+            Ok((unit, Parser::new(&mut machine.memory, name)?))
+        })?;
         self.unit = unit;
         self.parser = Some(parser);
+        self.machine.memory.set_root(Root::File, Value::text(Spot { unit, at: 0 }));
         Ok(())
     }
 
-    /// The next bytes of the file. It can come in pieces of any size, and no piece is needed again.
-    pub fn read(&mut self, bytes: &[u8]) {
-        if let Some(parser) = &mut self.parser {
-            parser.read(&mut self.machine.memory, bytes);
+    /// The next bytes of the file, which can come in pieces of any size. It reads for about as long as [`Self::run`] takes
+    /// for so many steps, and says how many of the bytes it took. The host gives the others again, and no byte that was
+    /// taken. It can be none, when what it did was to look for memory.
+    ///
+    /// Between two pieces the host can [call](Self::call) a function, and goes on with the file when that has returned.
+    #[must_use]
+    pub fn read(&mut self, bytes: &[u8], steps: u32) -> usize {
+        match &mut self.parser {
+            Some(parser) => {
+                self.machine.memory.use_unit(self.unit);
+                parser.read(&mut self.machine.memory, bytes, steps)
+            }
+            None => bytes.len(),
         }
     }
 
@@ -85,8 +99,10 @@ impl<'m, H: Host> Script<'m, H> {
     pub fn start(&mut self, names: Option<Object>) {
         let Some(parser) = &mut self.parser else { return };
         let names = names.map_or(self.machine.memory.root(Root::Global), Value::from);
+        self.machine.memory.use_unit(self.unit);
         let result = parser.finish(&mut self.machine.memory).and_then(|()| {
             self.parser = None;
+            self.machine.memory.set_root(Root::File, Value::UNDEFINED);
             self.machine.enter_file(self.unit, names)
         });
         if let Err(Raised) = result {
@@ -96,8 +112,16 @@ impl<'m, H: Host> Script<'m, H> {
 
     // Running.
 
-    /// Runs the script for about so many steps. What takes longer than one, such as a long text, counts for more. The
-    /// longest is a step that has to [collect](Self::collect): it looks at all the memory that is in use.
+    /// Runs the script for about so many steps, and comes back, whatever the script is.
+    ///
+    /// A step takes up to a thousand instructions of the chip. What takes longer, such as joining two long texts, counts for
+    /// as many steps as that is, but it is not cut in two. So a run can go past its end by one such thing. The longest that
+    /// was found makes a view of a list of fractions that fills the memory: 32 instructions for each byte of it. With 48 KB
+    /// that is 1.6 million, or 32 ms at 64 MHz, which is just inside a frame, and with more memory it is not. The
+    /// instructions were counted on a model of this core, and the time assumes 1.3 cycles for each.
+    ///
+    /// Looking for memory is a turn of its own and takes about half as long. No call of a script does it twice, and none
+    /// that was measured takes longer than that one.
     pub fn run(&mut self, steps: u32) -> Event<H::Function, H::Fault> {
         self.machine.memory.set_root(Root::Held, Value::UNDEFINED);
         if let Some((function, handle)) = self.next_dropped() {
@@ -110,10 +134,7 @@ impl<'m, H: Host> Script<'m, H> {
         };
         match result {
             Ok(Stop::Paused) => Event::Paused,
-            Ok(Stop::Returned(value)) => {
-                self.machine.memory.set_root(Root::Returned, value);
-                Event::Returned(value)
-            }
+            Ok(Stop::Returned(value)) => Event::Returned(value),
             Ok(Stop::Call(class, item)) => {
                 match H::CLASSES.get(class as usize).and_then(|class| class.members.get(item as usize)) {
                     Some((_, Member::Function(function))) => Event::Call(*function),
@@ -169,8 +190,10 @@ impl<'m, H: Host> Script<'m, H> {
     /// Calls a function of the script, also while the script waits for an answer or is paused. The next runs run it and
     /// nothing else, up to its [`Event::Returned`]. Between two calls there is a run.
     pub fn call(&mut self, function: Function, this: Value, arguments: &[Value]) {
-        let result = self.machine.enter(function.into(), this, arguments);
-        self.pending = self.told(result).map_err(Failure::from).transpose();
+        let enter = |machine: &mut Machine| machine.enter(function.into(), this, arguments);
+        if let Err(fault) = self.attempt(arguments.len() * WORD, Value::UNDEFINED, enter) {
+            self.pending = Some(Err(fault.into()));
+        }
     }
 
     // Errors.
@@ -254,8 +277,10 @@ impl<'m, H: Host> Script<'m, H> {
 
     /// A field of an object, such as an option for a module.
     pub fn field<T: Argument>(&mut self, object: Object, name: &'static str) -> Result<T, Fault> {
-        let value = self.machine.with_key(name, |machine, name| machine.get(object.0, name));
-        let value = self.made(value)?;
+        let value = self.make(name.len(), |machine| {
+            let name = machine.key_of(name)?;
+            machine.get(object.0, name)
+        })?;
         let result = Site::Field.read(self, value);
         if result.is_err() {
             self.field = Some(name);
@@ -263,22 +288,24 @@ impl<'m, H: Host> Script<'m, H> {
         result
     }
 
-    /// The fields of an object that are its own, from the newest to the oldest one.
-    pub fn fields(
-        &mut self,
-        object: Object,
-        mut each: impl FnMut(&mut Self, Text, Value) -> Result<(), Fault>,
-    ) -> Result<(), Fault> {
-        let mut cursor = self.machine.first_key(object.0);
-        while let Some((key, next)) = cursor.and_then(|cursor| self.machine.next_key(object.0, cursor)) {
-            let value = self.machine.get(object.0, key);
-            let value = self.made(value)?;
-            let key = self.machine.key_text(key);
-            let key = self.made(key)?;
-            each(self, Text(key), value)?;
-            cursor = Some(next);
-        }
-        Ok(())
+    /// The fields of an object that are its own, from the newest to the oldest one, for [`Self::next_field`].
+    pub fn fields(&self, object: Object) -> Fields {
+        Fields { object, cursor: self.machine.first_key(object.0) }
+    }
+
+    /// The next field and its value. An object can have thousands, and the host says how many of them it reads at a time.
+    pub fn next_field(&mut self, fields: &mut Fields) -> Result<Option<(Text, Value)>, Fault> {
+        let object = fields.object.0;
+        let Some((key, value, next)) = fields.cursor.and_then(|cursor| self.machine.next_key(object, cursor)) else {
+            return Ok(None);
+        };
+        let key = self.make(0, |machine| {
+            let key = machine.key_text(key)?;
+            machine.hold(value)?;
+            Ok(key)
+        })?;
+        fields.cursor = Some(next);
+        Ok(Some((Text(key), value)))
     }
 
     /// Writes a value as `print` shows it. An object has no text.
@@ -289,38 +316,33 @@ impl<'m, H: Host> Script<'m, H> {
     // Making values.
 
     pub fn new_number(&mut self, number: f64) -> Result<Value, Fault> {
-        let value = self.machine.new_number(number);
-        self.made(value)
+        self.make(0, |machine| machine.new_number(number))
     }
 
     pub fn new_text(&mut self, text: &[u8]) -> Result<Value, Fault> {
-        let value = self.machine.new_text(text);
-        self.made(value)
+        self.make(text.len(), |machine| machine.new_text(text))
     }
 
     /// An `ArrayBuffer` with these bytes.
     pub fn new_buffer(&mut self, bytes: &[u8]) -> Result<Value, Fault> {
-        let value = self.machine.new_buffer(bytes.len());
-        if let Some(block) = value.ok().and_then(Value::as_block) {
+        let value = self.make(bytes.len(), |machine| machine.new_buffer(bytes.len()))?;
+        if let Some(block) = value.as_block() {
             let place = self.machine.memory.span(block).start;
             self.machine.memory.write(place, bytes);
         }
-        self.made(value)
+        Ok(value)
     }
 
     pub fn new_list(&mut self) -> Result<List, Fault> {
-        let value = self.machine.new_array();
-        self.made(value).map(List)
+        self.make(0, |machine| machine.new_array()).map(List)
     }
 
     pub fn append(&mut self, list: List, value: Value) -> Result<(), Fault> {
-        let result = self.machine.append(list.0, value);
-        self.told(result)
+        self.attempt(0, list.0, |machine| machine.append(list.0, value))
     }
 
     pub fn new_object(&mut self) -> Result<Object, Fault> {
-        let value = self.machine.new_object(Value::NULL);
-        self.made(value).map(Object)
+        self.make(0, |machine| machine.new_object(Value::NULL)).map(Object)
     }
 
     /// The names that every file of the script sees.
@@ -329,8 +351,10 @@ impl<'m, H: Host> Script<'m, H> {
     }
 
     pub fn set(&mut self, object: Object, name: &str, value: Value) -> Result<(), Fault> {
-        let result = self.machine.with_key(name, |machine, name| machine.set(object.0, name, value));
-        self.told(result)
+        self.attempt(name.len(), object.0, |machine| {
+            let name = machine.key_of(name)?;
+            machine.set(object.0, name, value)
+        })
     }
 
     fn class(class: H::Class) -> u8 {
@@ -347,14 +371,17 @@ impl<'m, H: Host> Script<'m, H> {
     pub fn new_handle(&mut self, class: H::Class, handle: u32) -> Result<Object, Fault> {
         let class = Self::class(class);
         let is_owned = H::CLASSES.get(class as usize).is_some_and(|class| class.dropped.is_some());
-        let value = self.machine.new_handle(class, handle, is_owned);
-        self.made(value).map(Object)
+        let object = self.make(0, |machine| machine.new_handle(class, handle))?;
+        // Not before it is sure that the host gets this one, or it would hear of the ones that were given up.
+        if let Some(block) = object.as_block().filter(|_| is_owned) {
+            self.machine.memory.set_owned(block);
+        }
+        Ok(Object(object))
     }
 
     /// Holds a value until its [release](Self::release), such as a function to call when a button is pressed.
     pub fn keep(&mut self, value: Value) -> Result<Kept, Fault> {
-        let place = self.machine.keep(value);
-        self.told(place).map(Kept)
+        self.attempt(0, self.machine.memory.root(Root::Kept), |machine| machine.keep(value)).map(Kept)
     }
 
     pub fn kept(&self, kept: &Kept) -> Value {
@@ -375,24 +402,56 @@ impl<'m, H: Host> Script<'m, H> {
         result.map_err(|Raised| self.machine.memory.fault())
     }
 
-    fn made(&mut self, value: Result<Value, Raised>) -> Result<Value, Fault> {
-        let value = self.machine.made(value);
-        self.told(value)
+    /// Makes a value for the host, and holds it up to the next run.
+    fn make(&mut self, bytes: usize, make: impl Fn(&mut Machine) -> Result<Value, Raised>) -> Result<Value, Fault> {
+        self.attempt(bytes, self.machine.memory.root(Root::Held), |machine| {
+            let value = make(machine)?;
+            machine.hold(value)?;
+            Ok(value)
+        })
     }
+
+    /// Does something for the host, and again when there was no room at first. What it makes comes to about so many bytes,
+    /// and the block that grows for it may have to move: after a collection there is room for that, or there is none.
+    fn attempt<T>(
+        &mut self,
+        bytes: usize,
+        grows: Value,
+        act: impl Fn(&mut Machine) -> Result<T, Raised>,
+    ) -> Result<T, Fault> {
+        let most = bytes.div_ceil(WORD) + grows.as_block().map_or(0, |block| self.machine.memory.words(block)) + SMALL;
+        let depth = self.machine.memory.depth;
+        self.machine.memory.begin();
+        let mut result = act(&mut self.machine);
+        if result.is_err() {
+            self.machine.memory.depth = depth;
+            if self.machine.memory.make_room(most) {
+                self.machine.memory.begin();
+                result = act(&mut self.machine);
+            }
+        }
+        self.told(result)
+    }
+}
+
+/// The words of all the small things that one call of the host makes.
+const SMALL: usize = 64;
+
+/// The fields of an object that the host has not read yet.
+pub struct Fields {
+    object: Object,
+    cursor: Option<Value>,
 }
 
 /// The part of the door that is the same for every host.
 impl Machine<'_> {
-    /// Holds what was made for the host, up to the next run.
-    fn made(&mut self, value: Result<Value, Raised>) -> Result<Value, Raised> {
-        let value = value?;
+    /// Holds what the host has, up to the next run.
+    fn hold(&mut self, value: Value) -> Result<(), Raised> {
         if matches!(value.tag(), Tag::Block(_) | Tag::Text(_) | Tag::Function(_)) {
-            self.push(value)?;
-            let result = self.list(Root::Held).and_then(|list| self.append(list, value));
-            self.memory.pop();
-            result?;
+            let list = self.list(Root::Held)?;
+            self.append(list, value)?;
         }
-        Ok(value)
+        Ok(())
     }
 
     /// A list among the roots, which is made when it is first needed.
@@ -404,28 +463,16 @@ impl Machine<'_> {
         Ok(self.memory.root(root))
     }
 
-    /// Does something with a key, which is on the stack for as long as it takes.
-    fn with_key<T>(
-        &mut self,
-        name: &str,
-        then: impl FnOnce(&mut Self, Value) -> Result<T, Raised>,
-    ) -> Result<T, Raised> {
-        let depth = self.memory.depth;
+    fn key_of(&mut self, name: &str) -> Result<Value, Raised> {
         let name = self.new_text(name.as_bytes())?;
-        self.push(name)?;
-        let result = self.key(name).and_then(|name| then(self, name));
-        self.memory.depth = depth;
-        result
+        self.key(name)
     }
 
-    fn new_handle(&mut self, class: u8, handle: u32, is_owned: bool) -> Result<Value, Raised> {
+    fn new_handle(&mut self, class: u8, handle: u32) -> Result<Value, Raised> {
         let value = self.new_object(Value::class(class))?;
         if let Some(block) = value.as_block() {
             self.memory.set(block, 1, Value::class(class));
             self.memory.set(block, 2, Value::handle(handle));
-            if is_owned {
-                self.memory.set_owned(block);
-            }
         }
         Ok(value)
     }
@@ -435,5 +482,54 @@ impl Machine<'_> {
         let place = self.first_hole(list);
         self.set(list, Value::int(place as i32), value)?;
         Ok(place)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::format;
+    use std::vec;
+
+    use super::*;
+    use crate::host::Class;
+
+    struct Nobody;
+
+    impl Host for Nobody {
+        type Function = ();
+        type Class = ();
+        type Fault = ();
+        const CLASSES: &'static [Class<(), ()>] = &[];
+    }
+
+    /// Reads a file one byte at a time, and says what the longest one took.
+    fn longest_byte(script: &mut Script<Nobody>, source: &str) -> u32 {
+        script.open(b"a.js").expect("there is memory");
+        let mut longest = 0;
+        for byte in source.as_bytes() {
+            while script.read(&[*byte], 1) == 0 {
+                longest = longest.max(script.machine.memory.work());
+            }
+            longest = longest.max(script.machine.memory.work());
+        }
+        longest
+    }
+
+    /// One token can close hundreds of things, and each of them writes code. With hardly any memory left, that was a
+    /// collection for each.
+    #[test]
+    fn a_token_collects_once_however_much_it_closes() {
+        const SIZE: usize = 16 * 1024;
+        for closed in (300..1000).step_by(50) {
+            // From a memory that is too full for the file to one that has room for it.
+            for full in (0..SIZE).step_by(212) {
+                let mut memory = vec![0; SIZE];
+                let mut script = Script::<Nobody>::new(&mut memory).expect("there is memory");
+                let Ok(bytes) = script.new_buffer(&vec![0; full]) else { continue };
+                let Ok(_kept) = script.keep(bytes) else { continue };
+                let longest = longest_byte(&mut script, &format!("{}1;;", "x*=".repeat(closed)));
+                assert!(longest < SIZE as u32, "{closed} closed with {full} bytes in use: {longest}");
+            }
+        }
     }
 }

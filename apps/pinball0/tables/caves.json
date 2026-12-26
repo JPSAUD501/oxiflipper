@@ -1,0 +1,52 @@
+// Four rooms, and four ways between them that nobody sees.
+{
+    "lives": {"value": 3},
+    "balls": [{"position": [80, 110], "velocity": [2.5, 0.0]}],
+    "flippers": [
+        {"position": [150, 1190], "side": "LEFT"},
+        {"position": [490, 1190], "side": "RIGHT"}
+    ],
+    "portals": [
+        // From the first room to the one on the left, from there to the one on the right, and from there back up.
+        {"a_start": [250, 400], "a_end": [390, 400], "b_start": [230, 450], "b_end": [90, 450]},
+        {"a_start": [90, 800], "a_end": [170, 800], "b_start": [530, 450], "b_end": [450, 450]},
+        {"a_start": [470, 800], "a_end": [550, 800], "b_start": [360, 30], "b_end": [280, 30]},
+        // From the last room to the first one.
+        {"a_start": [10, 880], "a_end": [10, 1000], "b_start": [630, 220], "b_end": [630, 100]}
+    ],
+    // All of them together go out again.
+    "rollovers": [
+        {"position": [320, 200], "symbol": "C", "signal": {"tx": 1, "rx": 1}},
+        {"position": [130, 620], "symbol": "A", "signal": {"tx": 1, "rx": 1}},
+        {"position": [510, 620], "symbol": "V", "signal": {"tx": 1, "rx": 1}},
+        {"position": [320, 940], "symbol": "E", "signal": {"tx": 1, "rx": 1}}
+    ],
+    "rails": [
+        // The first room.
+        {"start": [630, 30], "end": [360, 30]},
+        {"start": [280, 30], "end": [10, 30]},
+        {"start": [10, 30], "end": [10, 330]},
+        {"start": [630, 330], "end": [630, 220]},
+        {"start": [630, 100], "end": [630, 30]},
+        {"start": [10, 330], "end": [250, 400]},
+        {"start": [390, 400], "end": [630, 330]},
+        // The two under it. Each has a hole to the last one.
+        {"start": [320, 450], "end": [230, 450]},
+        {"start": [90, 450], "end": [10, 450]},
+        {"start": [630, 450], "end": [530, 450]},
+        {"start": [450, 450], "end": [320, 450]},
+        {"start": [10, 450], "end": [10, 760]},
+        {"start": [10, 760], "end": [90, 800]},
+        {"start": [320, 450], "end": [320, 800], "double_sided": true},
+        {"start": [550, 800], "end": [630, 760]},
+        {"start": [630, 760], "end": [630, 450]},
+        // The last one.
+        {"start": [170, 830], "end": [10, 830]},
+        {"start": [630, 830], "end": [470, 830]},
+        {"start": [10, 830], "end": [10, 880]},
+        {"start": [10, 1000], "end": [10, 1070]},
+        {"start": [10, 1070], "end": [164, 1173]},
+        {"start": [476, 1173], "end": [630, 1070]},
+        {"start": [630, 1070], "end": [630, 830]}
+    ]
+}

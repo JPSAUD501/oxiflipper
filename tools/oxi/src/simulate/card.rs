@@ -4,6 +4,7 @@
 //! device, so whatever else uses files finds the same ones. What goes wrong is said to a program as Momentum says it, by its
 //! source at `mntm-012`.
 
+use std::cell::RefCell;
 use std::{cell::Cell, ops::ControlFlow};
 
 use md5::{Digest as _, Md5};
@@ -57,8 +58,8 @@ impl Card {
         {
             let mut tasks = Tasks::new();
             tasks.add(async {
-                let mut storage = Storage::new(self.chip.clone());
-                serve(&mut storage, &[&desk], &self.clock).await
+                let storage = RefCell::new(Storage::new(self.chip.clone()));
+                serve(async || storage.borrow_mut(), &[&desk], &self.clock).await
             });
             tasks.add(async {
                 // Without a card every question after this one says that there is none.

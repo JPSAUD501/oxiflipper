@@ -5097,6 +5097,8 @@ pub struct SubghzFrequenciesResult {
 pub struct TagRead {
     #[prost(enumeration = "tag_read::Technology", tag = "1")]
     pub technology: i32,
+    #[prost(enumeration = "tag_read::Way", tag = "2")]
+    pub way: i32,
 }
 /// Nested message and enum types in `TagRead`.
 pub mod tag_read {
@@ -5129,6 +5131,39 @@ pub mod tag_read {
                 "NFC" => Some(Self::Nfc),
                 "RFID" => Some(Self::Rfid),
                 "IBUTTON" => Some(Self::Ibutton),
+                _ => None,
+            }
+        }
+    }
+    /// For 125 kHz: which way to listen. The others listen whatever is said.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Way {
+        /// Both, one after the other, until a card begins to answer.
+        AnyWay = 0,
+        /// The strength of the field: most cards.
+        Most = 1,
+        /// The phase: Indala and Keri.
+        Indala = 2,
+    }
+    impl Way {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::AnyWay => "ANY_WAY",
+                Self::Most => "MOST",
+                Self::Indala => "INDALA",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "ANY_WAY" => Some(Self::AnyWay),
+                "MOST" => Some(Self::Most),
+                "INDALA" => Some(Self::Indala),
                 _ => None,
             }
         }
@@ -5315,7 +5350,8 @@ pub struct TagUse {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagUseResult {
-    /// How often a reader asked for the number and got it. Not every kind can know.
+    /// How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those
+    /// cards it is how often a field came near.
     #[prost(uint32, tag = "1")]
     pub asked: u32,
 }
@@ -5332,9 +5368,16 @@ pub struct TagCopy {
     #[prost(enumeration = "tag_copy::Part", tag = "4")]
     pub part: i32,
     /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one
-    /// that answers.
+    /// that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had`
+    /// is then empty.
     #[prost(bytes = "vec", tag = "5")]
     pub over: ::prost::alloc::vec::Vec<u8>,
+    /// For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none.
+    /// 00000000 is a password like any other, so empty, not zero, says that there is none.
+    #[prost(bytes = "vec", tag = "6")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "7")]
+    pub lock: ::prost::alloc::vec::Vec<u8>,
 }
 /// Nested message and enum types in `TagCopy`.
 pub mod tag_copy {
@@ -5381,6 +5424,9 @@ pub struct TagCopyResult {
     pub written: u32,
     #[prost(uint32, tag = "5")]
     pub total: u32,
+    /// For 125 kHz: whether the copy has a password now.
+    #[prost(bool, tag = "6")]
+    pub is_locked: bool,
 }
 /// Nested message and enum types in `TagCopyResult`.
 pub mod tag_copy_result {
@@ -5475,6 +5521,161 @@ pub struct IbuttonSearchResult {
     /// One bit for each whose check is wrong. The lowest is for the first.
     #[prost(uint32, tag = "2")]
     pub wrong: u32,
+}
+/// Lists the 25 kinds of 125 kHz cards that there are, a page at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidKinds {
+    /// The first one to tell. The result says how many there are in all.
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RfidKindsResult {
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+    #[prost(message, repeated, tag = "2")]
+    pub kinds: ::prost::alloc::vec::Vec<rfid_kinds_result::Kind>,
+    #[prost(uint32, tag = "3")]
+    pub total: u32,
+    #[prost(message, repeated, tag = "4")]
+    pub numbers: ::prost::alloc::vec::Vec<rfid_kinds_result::Number>,
+}
+/// Nested message and enum types in `RfidKindsResult`.
+pub mod rfid_kinds_result {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Kind {
+        /// Such as "EM4100".
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub maker: ::prost::alloc::string::String,
+        /// How many bytes it has.
+        #[prost(uint32, tag = "3")]
+        pub bytes: u32,
+        /// How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none
+        /// when nobody knows how it keeps them, so that only its bytes can be typed.
+        #[prost(uint32, tag = "4")]
+        pub numbers: u32,
+    }
+    /// One that a person can type, and that is printed on many cards.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Number {
+        /// Such as "Facility" or "Number".
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        /// The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes.
+        #[prost(uint32, tag = "2")]
+        pub most: u32,
+        #[prost(uint32, tag = "3")]
+        pub most_high: u32,
+    }
+}
+/// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidUnlock {
+    /// Tried first, in this order: four bytes for each, one after the other.
+    #[prost(bytes = "vec", tag = "1")]
+    pub passwords: ::prost::alloc::vec::Vec<u8>,
+    /// After those, try the ones that card copiers are known to use, and then those of `/ext/lfrfid/passwords.txt`.
+    #[prost(bool, tag = "2")]
+    pub and_known: bool,
+    /// The number that the card to open says now. Any other is left alone. Empty is the first one that answers.
+    #[prost(bytes = "vec", tag = "3")]
+    pub over: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidUnlockResult {
+    /// The same list as `tag.copy`, where COPIED means that it was opened.
+    #[prost(enumeration = "tag_copy_result::End", tag = "1")]
+    pub end: i32,
+    /// The one that opened it. Four bytes, or empty.
+    #[prost(bytes = "vec", tag = "2")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+    /// Whether the card still says the number it had before. It is an empty card otherwise.
+    #[prost(bool, tag = "3")]
+    pub kept_number: bool,
+    /// How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over.
+    #[prost(uint32, tag = "4")]
+    pub skipped: u32,
+}
+/// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidRecord {
+    /// Either of its two files, such as `/ext/lfrfid/Gate.ask.raw`: one half ends with `.ask.raw` and the other one with
+    /// `.psk.raw`. EXISTS when one of them is there already. Empty is the next "Record 1" that is free.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// How long each half is, up to 55. 5 when 0.
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+    /// Which halves to make. ANY_WAY is both, one after the other.
+    #[prost(enumeration = "tag_read::Way", tag = "3")]
+    pub way: i32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidRecordResult {
+    /// Where it was saved, without the end of its name.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept
+    /// and the answer is TOO_LONG.
+    #[prost(uint32, tag = "2")]
+    pub pulses: u32,
+}
+/// Plays a recording to a reader again and again, until it is stopped.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidSend {
+    /// An `.ask.raw` or a `.psk.raw` file.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// 0 is until somebody stops it.
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidSendResult {
+    /// How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it.
+    #[prost(uint32, tag = "1")]
+    pub played: u32,
+    /// How often there was a hole in it, because the SD card was slow.
+    #[prost(uint32, tag = "2")]
+    pub holes: u32,
+}
+/// Looks for a card in a recording that is already on the SD card.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidAnalyze {
+    /// An `.ask.raw` or a `.psk.raw` file.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidAnalyzeResult {
+    /// The field it was recorded in: waves in a second, and which part of each is high, in millionths.
+    #[prost(uint32, tag = "1")]
+    pub frequency: u32,
+    #[prost(uint32, tag = "2")]
+    pub duty: u32,
+    /// Waves with nothing in one of their two parts: it was recorded badly or is noise.
+    #[prost(uint32, tag = "3")]
+    pub warnings: u32,
+    /// The sum of the highs, and of the periods, in microseconds.
+    #[prost(uint32, tag = "4")]
+    pub high_sum: u32,
+    #[prost(uint32, tag = "5")]
+    pub period_sum: u32,
+    /// The card that was found, empty when there is none.
+    #[prost(string, tag = "6")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "7")]
+    pub number: ::prost::alloc::vec::Vec<u8>,
+    /// How many waves came before it was known.
+    #[prost(uint32, tag = "8")]
+    pub at: u32,
+    #[prost(uint32, tag = "9")]
+    pub waves: u32,
+    /// The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that.
+    #[prost(bool, tag = "10")]
+    pub is_cut: bool,
 }
 /// Looks for packages on the SD card.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5666,7 +5867,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5870,6 +6071,16 @@ pub mod request {
         IbuttonKinds(super::IbuttonKinds),
         #[prost(message, tag = "287")]
         IbuttonSearch(super::IbuttonSearch),
+        #[prost(message, tag = "288")]
+        RfidKinds(super::RfidKinds),
+        #[prost(message, tag = "289")]
+        RfidUnlock(super::RfidUnlock),
+        #[prost(message, tag = "290")]
+        RfidRecord(super::RfidRecord),
+        #[prost(message, tag = "291")]
+        RfidSend(super::RfidSend),
+        #[prost(message, tag = "292")]
+        RfidAnalyze(super::RfidAnalyze),
         #[prost(message, tag = "300")]
         SubghzListen(super::SubghzListen),
         #[prost(message, tag = "301")]
@@ -6131,6 +6342,10 @@ pub struct Problem {
     /// The job that is in the way.
     #[prost(uint32, tag = "3")]
     pub job: u32,
+    /// For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that
+    /// the person agrees.
+    #[prost(uint32, tag = "4")]
+    pub again_after_ms: u32,
     /// How many kilobytes more it takes, when there is no room and the device knows.
     #[prost(uint32, tag = "5")]
     pub missing_kb: u32,
@@ -6166,11 +6381,12 @@ pub mod problem {
         Full = 11,
         /// A program asked the job to stop.
         Stopped = 12,
-        /// The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.
+        /// The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again,
+        /// and no other way either, until the person says so. `again_after_ms` is how long the device refuses.
         StoppedByPerson = 13,
         /// It took longer than it may.
         TooLong = 14,
-        /// The connection ended while it was sending.
+        /// The connection of its program ended while it was sending.
         LinkLost = 15,
         /// It is not allowed where the device is.
         Region = 16,
@@ -6178,6 +6394,11 @@ pub mod problem {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This
+        /// program was not stopped.
+        OtherStopped = 19,
+        /// This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
+        OtherNotPaired = 20,
         /// Too many screens are open on the device, one over the other. Go back first, and then ask again.
         TooManyOpen = 21,
         /// There is a card, and the device cannot read it. The person has to take it out or format it.
@@ -6219,6 +6440,8 @@ pub mod problem {
                 Self::Region => "REGION",
                 Self::Failed => "FAILED",
                 Self::Exists => "EXISTS",
+                Self::OtherStopped => "OTHER_STOPPED",
+                Self::OtherNotPaired => "OTHER_NOT_PAIRED",
                 Self::TooManyOpen => "TOO_MANY_OPEN",
                 Self::CardUnreadable => "CARD_UNREADABLE",
                 Self::FolderFull => "FOLDER_FULL",
@@ -6250,6 +6473,8 @@ pub mod problem {
                 "REGION" => Some(Self::Region),
                 "FAILED" => Some(Self::Failed),
                 "EXISTS" => Some(Self::Exists),
+                "OTHER_STOPPED" => Some(Self::OtherStopped),
+                "OTHER_NOT_PAIRED" => Some(Self::OtherNotPaired),
                 "TOO_MANY_OPEN" => Some(Self::TooManyOpen),
                 "CARD_UNREADABLE" => Some(Self::CardUnreadable),
                 "FOLDER_FULL" => Some(Self::FolderFull),
@@ -6407,9 +6632,6 @@ pub struct StatusResult {
     /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
     #[prost(uint32, tag = "8")]
     pub job: u32,
-    /// The person stopped this program with Back. It can only read until they let it go on, on the device.
-    #[prost(bool, tag = "9")]
-    pub is_stopped: bool,
 }
 /// Work that goes on after its answer. One runs at a time.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -6442,7 +6664,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -6590,6 +6812,16 @@ pub mod job {
             IbuttonKinds(super::super::IbuttonKindsResult),
             #[prost(message, tag = "287")]
             IbuttonSearch(super::super::IbuttonSearchResult),
+            #[prost(message, tag = "288")]
+            RfidKinds(super::super::RfidKindsResult),
+            #[prost(message, tag = "289")]
+            RfidUnlock(super::super::RfidUnlockResult),
+            #[prost(message, tag = "290")]
+            RfidRecord(super::super::RfidRecordResult),
+            #[prost(message, tag = "291")]
+            RfidSend(super::super::RfidSendResult),
+            #[prost(message, tag = "292")]
+            RfidAnalyze(super::super::RfidAnalyzeResult),
             #[prost(message, tag = "300")]
             SubghzListen(super::super::SubghzListenResult),
             #[prost(message, tag = "301")]
@@ -6714,7 +6946,7 @@ pub struct Event {
     /// There was more before this one, and it is gone. Read the state again.
     #[prost(bool, tag = "3")]
     pub is_after_loss: bool,
-    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344")]
+    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344, 8")]
     pub what: ::core::option::Option<event::What>,
 }
 /// Nested message and enum types in `Event`.
@@ -6803,6 +7035,12 @@ pub mod event {
         #[prost(bool, tag = "2")]
         pub is_ready: bool,
     }
+    /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Stopped {
+        #[prost(uint32, tag = "1")]
+        pub again_after_ms: u32,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum What {
         #[prost(message, tag = "4")]
@@ -6823,6 +7061,8 @@ pub mod event {
         Home(HomeChanged),
         #[prost(message, tag = "344")]
         Dolphin(DolphinChanged),
+        #[prost(message, tag = "8")]
+        Stopped(Stopped),
     }
 }
 /// Sends each event as it happens, from the one after a number.
@@ -6878,7 +7118,7 @@ pub mod history_read_result {
         /// How often it was done in a row.
         #[prost(uint32, tag = "6")]
         pub times: u32,
-        /// NONE when it worked.
+        /// NONE when it worked. What it says is about the program in `by`.
         #[prost(enumeration = "super::problem::Code", tag = "7")]
         pub problem: i32,
     }

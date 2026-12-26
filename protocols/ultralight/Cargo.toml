@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-ultralight"
+description = "MIFARE Ultralight and NTAG: finding the model, reading, writing, being one, and their part of the card file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-nfc = { path = "../nfc" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

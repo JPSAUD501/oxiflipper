@@ -17,7 +17,7 @@ use oxiflipper_area_ibutton::{Bench, Shelf};
 use oxiflipper_catalog::{Found, Held as Kept, System, Work};
 use oxiflipper_design::{Key as Button, Turn};
 use oxiflipper_ibutton::{Cyfral, Dallas, Decoder, Exchange, Host, Job, Key, Rom, Slave, Speed};
-use oxiflipper_ports::{Answering, Contact, Desk, Ear, Files, Late, Permit, Slot, Stop, contact::Pull, serve};
+use oxiflipper_ports::{Answering, Contact, Desk, Ear, Files, Hold, Late, Permit, Slot, Stop, contact::Pull, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{
     Effect, IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart,
@@ -72,7 +72,7 @@ impl Answering for Held {
         self.slave.answer()
     }
 
-    fn rose(&mut self, low: u32) -> Option<(u32, u32)> {
+    fn rose(&mut self, low: u32) -> Option<Hold> {
         const RESET: u32 = 136;
         // What it says itself after that.
         const PRESENCE: u32 = 100;
@@ -81,7 +81,7 @@ impl Answering for Held {
         } else if low < PRESENCE {
             self.bits.push(low <= 20);
         }
-        let hold = self.slave.rose(low).map(|hold| (hold.after, hold.low));
+        let hold = self.slave.rose(low);
         let bytes: Vec<u8> =
             self.bits.chunks(8).map(|bits| bits.iter().rev().fold(0, |byte, bit| byte << 1 | u8::from(*bit))).collect();
         if let ([0xD5, rom @ ..], true, 72) = (bytes.as_slice(), self.is_blank, self.bits.len()) {
@@ -103,8 +103,8 @@ fn pull(keys: &mut [&mut dyn Answering], Pull { low, look, .. }: Pull) -> bool {
     }
     let is_low_for = keys.iter().filter_map(|key| key.answer()).fold(low, u32::max);
     let holds: Vec<_> = keys.iter_mut().filter_map(|key| key.rose(is_low_for)).collect();
-    let from = is_low_for + holds.iter().map(|(after, _)| *after).min().unwrap_or(0);
-    let to = is_low_for + holds.iter().map(|(after, low)| after + low).max().unwrap_or(0);
+    let from = is_low_for + holds.iter().map(|hold| hold.after).min().unwrap_or(0);
+    let to = is_low_for + holds.iter().map(|hold| hold.after + hold.low).max().unwrap_or(0);
     if to > from {
         keys.iter_mut().for_each(|key| assert_eq!(key.rose(to - from), None));
     }
@@ -306,8 +306,8 @@ impl<'r> Port<'r> {
     fn new(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("a card") });
         tasks.settle();
@@ -648,7 +648,7 @@ fn a_program_does_the_same_by_the_names_of_the_operations() {
     let mut there: Vec<_> = all.numbers.chunks(8).collect();
     there.sort_unstable();
     assert_eq!((there.as_slice(), all.wrong), (&[&GATE.0[..], &large.0.0[..]][..], 0));
-    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Ibutton });
+    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Ibutton, ..TagRead::default() });
     let Ok(JobFound::TagRead(one)) = port.ask(&read, 500) else { panic!("it is read") };
     assert_eq!((one.count, one.is_wrong), (2, false));
 }
