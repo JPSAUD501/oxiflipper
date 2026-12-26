@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What somebody types on the cable. For the person it is one more program that acts: the display shows it in the same
+//! way, and the same Back stops it.
+
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+
+use super::{ACTED, App, Shell};
+use crate::work::{By, Permit};
+
+/// A command that does more than read, or that did a moment ago.
+pub(super) struct Typed {
+    /// None once it is over.
+    does: Option<Effect>,
+    since: u32,
+}
+
+impl<A: App> Shell<A> {
+    /// Says what the command that runs does, or what the last one left on, by the strongest thing that it can do. `None` is
+    /// for when nothing does any more. Whoever has the command line calls it with each change, and as often as
+    /// [`Shell::tick`] while something runs. When it says no, the command has to end now, for this reason.
+    pub fn terminal(&mut self, does: Option<Effect>) -> Result<(), ProblemCode> {
+        let does = does.filter(|effect| *effect > Effect::Reads);
+        let refused = if self.refused.is_some() { Some(ProblemCode::StoppedByPerson) } else { None };
+        let refused = refused.or(self.is_locked().then_some(ProblemCode::Locked));
+        let ran = self.typed.as_ref().is_some_and(|typed| typed.does.is_some());
+        match (does, refused) {
+            (Some(_), Some(refused)) => {
+                self.typed = None;
+                return Err(refused);
+            }
+            (Some(_), None) => {
+                self.typed = Some(Typed { does, since: self.now });
+                if !ran {
+                    (self.lit, self.is_stale) = (Some(self.now), true);
+                }
+            }
+            (None, _) if ran => self.typed = Some(Typed { does, since: self.now }),
+            (None, _) => {}
+        }
+        Ok(())
+    }
+
+    /// For the command that [`Shell::terminal`] was told of last. It has none when it only listens.
+    pub fn permit_terminal(&self) -> Option<Permit> {
+        let effect = self.typed.as_ref()?.does.filter(|effect| *effect > Effect::Listens)?;
+        Some(Permit::new(By::Agent, effect))
+    }
+
+    /// Whether a command does something now, so that the device stays open.
+    pub(super) fn is_typed_going_on(&self) -> bool {
+        self.typed.as_ref().is_some_and(|typed| typed.does.is_some())
+    }
+
+    pub(super) fn forget_typed(&mut self) {
+        let now = self.now;
+        self.typed = self.typed.take().filter(|typed| typed.does.is_some() || now.wrapping_sub(typed.since) < ACTED);
+    }
+}
