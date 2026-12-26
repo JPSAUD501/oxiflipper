@@ -14,12 +14,12 @@ use crate::{
     beside::Beside,
     door::Door,
     favorites::Favorites,
-    memory::{Inline, Loads, Memory, Own, PartId},
+    memory::{Inline, Loads, Memory, Own, PartId, Perhaps},
     sdcard::SdCard,
     settings::Settings,
     shown::Shown,
     system::{Registry, With},
-    ticket::{Kept, Ticket, Works},
+    ticket::{Kept, Ticket, Works, WorksBeside},
     work::Told,
 };
 
@@ -37,20 +37,34 @@ pub trait OnLine<const LINE: usize>: Registry {
 type AreaOf<R, const LINE: usize> = <R as OnLine<LINE>>::Area;
 type HeldOf<R, const LINE: usize> = <AreaOf<R, LINE> as Area>::Held;
 type WorkOf<R, const LINE: usize> = <AreaOf<R, LINE> as Area>::Work;
+type RoomOf<R, const LINE: usize, M> = Room<AreaOf<R, LINE>, <M as Memory>::Extra<Extra<WorkOf<R, LINE>>>>;
 type OptionsOf<R, const LINE: usize> = <AreaOf<R, LINE> as Area>::Options;
 
 /// Where the person is in an area, and what it wants done. It is in one place for as long as the area is open, whatever
 /// code comes and goes, and all of it [stays](Stays).
 #[derive(Stays)]
-pub struct Room<A: Area> {
+pub struct Room<A: Area, E> {
     area: A,
     works: Works<<A as Area>::Work>,
+    extra: E,
+}
+
+impl<A: Area, E: Default> Default for Room<A, E> {
+    fn default() -> Self {
+        Self { area: A::default(), works: Works::default(), extra: E::default() }
+    }
+}
+
+/// See [`Memory::Extra`].
+#[derive(Stays)]
+pub struct Extra<W> {
+    beside: WorksBeside<W>,
     rests: Option<Rests>,
 }
 
-impl<A: Area> Default for Room<A> {
+impl<W> Default for Extra<W> {
     fn default() -> Self {
-        Self { area: A::default(), works: Works::default(), rests: None }
+        Self { beside: WorksBeside::default(), rests: None }
     }
 }
 
@@ -84,7 +98,7 @@ pub enum Whose<'a, W> {
 }
 
 pub struct Seat<R: OnLine<LINE>, const LINE: usize, M: Memory> {
-    room: M::Place<Room<AreaOf<R, LINE>>>,
+    room: M::Place<RoomOf<R, LINE, M>>,
     /// There is none while whoever does a work has it.
     held: Option<M::Place<HeldOf<R, LINE>>>,
     code: Option<M::Code<AreaOf<R, LINE>>>,
@@ -94,7 +108,7 @@ pub struct Seat<R: OnLine<LINE>, const LINE: usize, M: Memory> {
 
 /// An area that is on the card with all that it knows.
 pub struct Away<R: OnLine<LINE>, const LINE: usize, M: Memory> {
-    room: M::Away<Room<AreaOf<R, LINE>>>,
+    room: M::Away<RoomOf<R, LINE, M>>,
     held: M::Away<HeldOf<R, LINE>>,
     part: u8,
 }
@@ -103,7 +117,7 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
     /// Nothing is open in it yet: see [`Screens::open`].
     pub fn make(part: u8, memory: &mut M) -> Result<Self, Lack> {
         const {
-            assert!(!needs_drop::<Room<AreaOf<R, LINE>>>() && !needs_drop::<HeldOf<R, LINE>>());
+            assert!(!needs_drop::<RoomOf<R, LINE, M>>() && !needs_drop::<HeldOf<R, LINE>>());
         }
         let code = Some(load(LINE as u8, part, memory)?);
         let room = memory.place().ok_or(Lack::Room)?;
@@ -140,14 +154,16 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
         let Some(code) = &self.code else { return false };
         let room = &mut *self.room;
         let (spot, is_unsaved) = (code.fold(&room.area), code.is_unsaved(&room.area));
-        room.rests = Some(Rests { spot, is_unsaved, has_card_news: false });
+        if let Some(extra) = room.extra.get_mut() {
+            extra.rests = Some(Rests { spot, is_unsaved, has_card_news: false });
+        }
         self.code = None;
         true
     }
 
     /// Whether the card went in or out while the code was not there. It says so once.
     pub fn had_card_news(&mut self) -> bool {
-        self.room.rests.take().is_some_and(|rests| rests.has_card_news)
+        self.room.extra.get_mut().and_then(|extra| extra.rests.take()).is_some_and(|rests| rests.has_card_news)
     }
 
     /// Puts all of it on the card. Nothing may go on in it.
@@ -168,6 +184,10 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
 
     pub const fn held(&mut self) -> &mut Option<M::Place<HeldOf<R, LINE>>> {
         &mut self.held
+    }
+
+    fn rests(&self) -> Option<&Rests> {
+        self.room.extra.get()?.rests.as_ref()
     }
 
     fn ticket(&self, kept: &Kept<WorkOf<R, LINE>>) -> Ticket {
@@ -218,10 +238,11 @@ fn load<A: Area, M: Memory>(area: u8, part: u8, memory: &mut M) -> Result<M::Cod
 fn own<'a, R: OnLine<LINE>, const LINE: usize>(
     whose: &Whose<'a, R::Work>,
     works: &'a Works<WorkOf<R, LINE>>,
+    extra: Option<&'a Extra<WorkOf<R, LINE>>>,
 ) -> Option<&'a WorkOf<R, LINE>> {
     match whose {
         Whose::Front(ticket) => works.begun(ticket),
-        Whose::Beside(beside) => works.beside(*beside).map(|kept| &kept.work),
+        Whose::Beside(beside) => extra?.beside.get(*beside).map(|kept| &kept.work),
         Whose::Nobody(work) => <R as OnLine<LINE>>::own_work(work),
     }
 }
@@ -309,7 +330,7 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
     }
 
     fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step {
-        if let Some(rests) = &mut self.room.rests {
+        if let Some(Extra { rests: Some(rests), .. }) = self.room.extra.get_mut() {
             rests.has_card_news = true;
         }
         self.does(with, |code, area, around| code.sd_card(area, card, around))
@@ -325,14 +346,14 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
         }
         match self.there() {
             Some((code, area)) => code.fold(area),
-            None => self.room.rests.as_ref()?.spot.clone(),
+            None => self.rests()?.spot.clone(),
         }
     }
 
     fn is_unsaved(&self) -> bool {
         match self.there() {
             Some((code, area)) => code.is_unsaved(area),
-            None => self.room.rests.as_ref().is_some_and(|rests| rests.is_unsaved),
+            None => self.rests().is_some_and(|rests| rests.is_unsaved),
         }
     }
 
@@ -370,8 +391,9 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
 
     fn heard(&mut self, whose: &Whose<'_, R::Work>, told: Told<R::Found>, with: &mut With<'_, '_, R>) -> Step {
         let Some(told) = told.of(<R as OnLine<LINE>>::own_found) else { return Change::Stay.into() };
-        let Some((code, area, works)) = self.at_work() else { return Change::Stay.into() };
-        match own::<R, LINE>(whose, works) {
+        let Room { area, works, extra } = &mut *self.room;
+        let Some(code) = self.code.as_deref() else { return Change::Stay.into() };
+        match own::<R, LINE>(whose, works, extra.get()) {
             Some(work) => code.heard(area, work, told, &mut with.around(<R as OnLine<LINE>>::options_mut)),
             None => Change::Stay.into(),
         }
@@ -388,13 +410,18 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
     fn beside(&self, beside: Beside) -> Option<Ticket> {
         let (code, area) = self.there()?;
         let work = code.beside(area, beside)?;
-        Some(self.ticket(&Kept { mark: Kept::beside(self.room.works.beside(beside), &work), work }))
+        Some(self.ticket(&Kept {
+            mark: Kept::beside(self.room.extra.get().and_then(|extra| extra.beside.get(beside)), &work),
+            work,
+        }))
     }
 
     fn begins_beside(&mut self, beside: Beside, is_new: bool) {
-        if let Some((code, area, works)) = self.at_work()
+        let Room { area, extra, .. } = &mut *self.room;
+        if let Some(code) = self.code.as_deref()
+            && let Some(extra) = extra.get_mut()
             && let Some(work) = code.beside(area, beside)
-            && let Some(work) = works.begins_beside(beside, work)
+            && let Some(work) = extra.beside.begins(beside, work)
             && is_new
         {
             code.begins(area, work);
@@ -402,6 +429,6 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
     }
 
     fn given(&self, whose: &Whose<'_, R::Work>) -> Option<R::Work> {
-        own::<R, LINE>(whose, &self.room.works).cloned().map(<R as OnLine<LINE>>::work)
+        own::<R, LINE>(whose, &self.room.works, self.room.extra.get()).cloned().map(<R as OnLine<LINE>>::work)
     }
 }

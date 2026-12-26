@@ -52,7 +52,7 @@ pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
 pub use lock::{Code, Tries};
 pub use look::Look;
-pub use memory::{Loads, Memory, PartId};
+pub use memory::{Loads, Memory, Own, PartId};
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
 pub use oxiflipper_app::Needs;

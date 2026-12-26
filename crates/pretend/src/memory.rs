@@ -2,7 +2,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use oxiflipper_ui::{Area, Door, Loads, Memory, PartId, Stays};
+use oxiflipper_ui::{Area, Door, Loads, Memory, Own, PartId, Stays};
 
 /// The memory of a computer, for the areas that are open: there is always room for one more, and all of the code is in the
 /// program. A test may have the code come from a [slow](Heap::is_slow) card. Its clones are the same memory.
@@ -33,6 +33,7 @@ impl Memory for Heap {
     type Place<T: Stays> = Box<T>;
     type Away<T: Stays> = Box<T>;
     type Code<A: Area> = &'static dyn Door<A>;
+    type Extra<T: Stays + Default> = Own<T>;
 
     fn place<T: Stays + Default>(&mut self) -> Option<Box<T>> {
         Some(Box::default())

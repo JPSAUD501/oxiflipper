@@ -22,6 +22,9 @@ pub trait Memory: Sized + 'static {
     type Away<T: Stays>: 'static;
     /// The code stays for as long as this is there.
     type Code<A: Area>: Deref<Target = dyn Door<A>> + 'static;
+    /// What only an area over the first screen needs in its room: [`Own`] where these open, and `()` for the first screen,
+    /// whose code never goes and which wants no work beside it.
+    type Extra<T: Stays + Default>: Perhaps<T>;
 
     /// A place as large as this type, with its empty value made in there. None when there is no room.
     fn place<T: Stays + Default>(&mut self) -> Option<Self::Place<T>>;
@@ -70,7 +73,34 @@ pub enum Loads<C> {
 /// For the first screen of the device, which is in the program itself, with its code.
 pub struct Inline;
 
+/// A value, or a type in its place that takes no memory because it is never there.
+pub trait Perhaps<T>: Stays + Default {
+    fn get(&self) -> Option<&T>;
+    fn get_mut(&mut self) -> Option<&mut T>;
+}
+
+impl<T: Stays + Default> Perhaps<T> for Own<T> {
+    fn get(&self) -> Option<&T> {
+        Some(self)
+    }
+
+    fn get_mut(&mut self) -> Option<&mut T> {
+        Some(self)
+    }
+}
+
+impl<T> Perhaps<T> for () {
+    fn get(&self) -> Option<&T> {
+        None
+    }
+
+    fn get_mut(&mut self) -> Option<&mut T> {
+        None
+    }
+}
+
 /// The value itself, as a place.
+#[derive(Default, Stays)]
 pub struct Own<T>(T);
 
 impl<T> Own<T> {
@@ -97,6 +127,7 @@ impl Memory for Inline {
     type Place<T: Stays> = Own<T>;
     type Away<T: Stays> = Own<T>;
     type Code<A: Area> = &'static dyn Door<A>;
+    type Extra<T: Stays + Default> = ();
 
     fn place<T: Stays + Default>(&mut self) -> Option<Own<T>> {
         Some(Own(T::default()))

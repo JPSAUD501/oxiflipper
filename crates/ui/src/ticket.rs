@@ -84,12 +84,11 @@ pub(crate) struct Works<W> {
     asked: Option<Kept<W>>,
     /// What was given last to whoever does it.
     begun: Option<Kept<W>>,
-    beside: [Option<Kept<W>>; 2],
 }
 
 impl<W> Default for Works<W> {
     fn default() -> Self {
-        Self { now: None, asked: None, begun: None, beside: [None, None] }
+        Self { now: None, asked: None, begun: None }
     }
 }
 
@@ -134,15 +133,27 @@ impl<W: Work> Works<W> {
     pub fn begun(&self, ticket: &Ticket) -> Option<&W> {
         self.begun.as_ref().filter(|kept| ticket.is_of(kept.mark)).map(|kept| &kept.work)
     }
+}
 
-    pub fn beside(&self, beside: Beside) -> Option<&Kept<W>> {
-        self.beside[place(beside)?].as_ref()
+/// The same for those beside the screen.
+#[derive(Stays)]
+pub(crate) struct WorksBeside<W>([Option<Kept<W>>; 2]);
+
+impl<W> Default for WorksBeside<W> {
+    fn default() -> Self {
+        Self([None, None])
+    }
+}
+
+impl<W: Work> WorksBeside<W> {
+    pub fn get(&self, beside: Beside) -> Option<&Kept<W>> {
+        self.0[place(beside)?].as_ref()
     }
 
-    pub fn begins_beside(&mut self, beside: Beside, work: W) -> Option<&W> {
+    pub fn begins(&mut self, beside: Beside, work: W) -> Option<&W> {
         let place = place(beside)?;
-        let mark = Kept::beside(self.beside[place].as_ref(), &work);
-        Some(&self.beside[place].insert(Kept { mark, work }).work)
+        let mark = Kept::beside(self.0[place].as_ref(), &work);
+        Some(&self.0[place].insert(Kept { mark, work }).work)
     }
 }
 

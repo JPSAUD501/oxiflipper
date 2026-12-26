@@ -92,7 +92,7 @@ const fn is_same(both: Both) -> bool {
 /// As it is in the list, from `at`, which counts the languages too.
 const fn part(all: &[Both], at: usize) -> &'static str {
     let both = all[at / 2];
-    if at % 2 == 0 {
+    if at.is_multiple_of(2) {
         both.0
     } else if is_same(both) {
         ""

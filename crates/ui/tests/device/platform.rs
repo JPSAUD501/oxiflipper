@@ -8,7 +8,7 @@ use std::{
     rc::Rc,
 };
 
-use oxiflipper_ui::{Area, Door, Loads, Memory, PartId, Stays};
+use oxiflipper_ui::{Area, Door, Loads, Memory, Own, PartId, Stays};
 
 /// Its clones are the same memory.
 #[derive(Clone)]
@@ -88,6 +88,7 @@ impl Memory for Platform {
     type Place<T: Stays> = Place<T>;
     type Away<T: Stays> = Box<T>;
     type Code<A: Area> = Code<A>;
+    type Extra<T: Stays + Default> = Own<T>;
 
     fn place<T: Stays + Default>(&mut self) -> Option<Place<T>> {
         Some(Place(Box::default()))
