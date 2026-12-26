@@ -1042,7 +1042,10 @@ impl Area for Update {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        self.viewer = viewer(around.settings());
+        // A work that says something else is another one, and that would stop the one that goes on.
+        if !matches!(self.screen, Screen::Copy { .. } | Screen::Install { .. }) {
+            self.viewer = viewer(around.settings());
+        }
         let language = around.settings().language;
         if self.not_opened.is_some() {
             if is_ok || touch == Touch::Press(Key::Back) {

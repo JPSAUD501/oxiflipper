@@ -125,16 +125,19 @@ impl Face {
     }
 }
 
-/// There is no firmware now, so this stays, and goes on when the card comes back or when the person presses OK.
+/// There is no firmware now, so this stays, and goes on when the card comes back or when the person presses OK. Nobody
+/// came for ten minutes: then it goes on when the device is on again.
 fn wait_for_another_try() {
+    const PAUSE: u32 = 20_000;
+    const PATIENCE: u32 = 600_000_000 / PAUSE;
     let mut had_card = has_card();
-    loop {
-        wait(20_000);
+    for turn in 1.. {
+        wait(PAUSE);
         let (keys, has_card) = (Keys::read(), has_card());
         if keys.ok || has_card && !had_card {
             return;
         }
-        if keys.back {
+        if keys.back || turn % PATIENCE == 0 {
             light::turn_off();
         }
         had_card = has_card;

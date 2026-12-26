@@ -24,11 +24,15 @@ How a firmware takes the place of another one, and what the device does when tha
 
 So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 22.2 KB with the journal, the keys and the light. The updater runs from RAM and has the real crate, because it writes.
 
-**It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not.
+**It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not. The letters alone would take 8 KB, and it has less than 2 left.
 
 ## The updater
 
-It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It takes 117 KB, and Momentum's takes 118 KB. The place has room for 128 KB, and the stack and 54 KB of work have to fit behind it.
+It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It takes 126 KB of the 128 KB that there are, and Momentum's takes 118 KB. The stack and 40 KB of work have to fit behind it.
+
+**It draws, because the display is what a person looks at.** The pictures are in [`shown.rs`](../../crates/update/src/shown.rs), and go on from the one that the area had: how far all of it is, that the card was taken out, and why there is no firmware, with the code to look for help with. A whole [`View`](../../crates/design/src/view.rs) would cost 62 KB, so they are made of its smallest pieces and cost 15 KB. Nobody can ask the settings here, so `update/.asked` has the language and the way the device is held. Without it they are in English and lie down.
+
+**No room is left for more.** What grows in the updater has to make its own room. Two things that look like nothing cost 6 KB until they were gone: the formatter of the language, and to search a text for a letter as the language does it.
 
 **The updater of another firmware is never started.** Its last part would write the option bytes and ST's radio stack. Our updater reads the package of the other firmware and writes its flash itself. What comes after that is up to the other firmware, which does it when it starts: it brings back the settings that we saved for it and puts its files on the card. A copy of our updater stays in `update/.updater`, because the package of another firmware has none that could go on after a cut.
 
@@ -59,7 +63,7 @@ The updater notes in the journal that the firmware is not whole, writes page aft
 
 ## Files
 
-Files are unpacked to `update/.new`, compared with their list, and moved into place, and the list comes last. Files that came with the version before and are not in the new one are taken away. If the person changed one, it goes to `.trash`, and no other file of theirs is touched.
+Files are unpacked to `update/.new`, compared with their list, and moved into place, and the list comes last. Files that came with the version before and are not in the new one are taken away. If the person changed one, it goes to the trash of the card, from where the files area puts it back, and no other file of theirs is touched. The parts of the firmware in [`oxiflipper/parts`](modules.md) are no files of anybody, so an old one just goes.
 
 The settings are saved to `backup.tar` beside the package, in the shape that Momentum has. `update/.last` says how the last update ended: the package, whether it worked, the step, the reason and the file that it is about, and the number that Momentum shows for the same. It also says how many files of the person went to the trash.
 
@@ -72,16 +76,20 @@ It writes the path of the package to `.fupdate` in the root of the card, puts th
 - **It reads the whole package before it restarts,** so what is wrong is said on a screen, while the version of before is in use.
 - **It does not begin below 30 percent without a cable.** A cut does no harm, but a device that is empty in the middle cannot go on.
 - **It asks before every package whether the person trusts it,** because none has a signature yet. A program has to say `may_be_unsigned`.
-- **It writes `update/.asked`:** which package, from which version, when, and whether a person or a program wanted it. The updater does not know these and `update/.last` does not have them, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
+- **It writes `update/.asked`:** which package, from which version, when, and whether a person or a program wanted it. It also has the language and the way the device is held, for the updater. `update/.last` has none of it, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
 - **It takes `.fupdate` away** when the device is still there five seconds after it was told to restart, so that no update begins later that nobody expects.
 
-What is new in a version is in `news.en.txt` and `news.pt.txt` beside the description. They are plain text, and a package without them has no such screen. `cargo bundle` does not write them yet.
+What is new in a version is in `news.en.txt` and `news.pt.txt` beside the description. They are plain text of at most 1 KB, and a package without them has no such screen.
 
-**Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once. What is different asks first, because it may be the person's, and then theirs goes to `.trash`.
+**A package can bring pictures** that are shown once the update is over, in the format of Momentum's slideshow. Those of `firstboot.bin` are for who had another firmware: nobody asked for that update here, so there is no `.asked` for it, and no other file has to remember it.
+
+**Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once, and so does a part of the firmware that is not as it should be. What is different asks first, because it may be the person's, and then theirs goes to the trash.
+
+**The area comes in four parts,** because only one is in memory at a time: looking, installing, restoring and repairing. Checking a package and unpacking it are two steps for the same reason, and the second one unpacks with 32 KB behind it, which is as far back as an archive may point. The largest part is the one that installs. With its 36 KB of work, its state and what waits, it takes 113 KB of the 114 that there are.
 
 ## The recovery
 
-It comes when there is no firmware to start, when one never says that it works, and when Left is held while the device starts.
+It comes when there is no firmware to start, when one never says that it works, when Left is held while the device starts, and when a paired agent sends the device there with `device.recovery`.
 
 | Light | What it does |
 | --- | --- |
@@ -90,7 +98,7 @@ It comes when there is no firmware to start, when one never says that it works, 
 | White | Writes the flash |
 | Red | It did not work. Then it waits again |
 
-It turns itself off after ten minutes. If an update was cut, a card that is put in is enough, and nobody has to press a key.
+It turns itself off after ten minutes, and so does the updater when it has to wait. If an update was cut, a card that is put in is enough, and nobody has to press a key.
 
 ## The package
 
@@ -100,6 +108,7 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - `firmware.dfu`, with the resident part, an empty journal and the firmware in one piece. A computer that writes it to a device with no way on brings everything back.
 - `update.fuf`, which describes the others.
 - `resources.tar.gz`, the files for the card, with `--files FOLDER`.
+- `news.en.txt` and `news.pt.txt`, with `--news FOLDER`, and `splash.bin`, with `--pictures FILE`.
 
 `cargo firmware` still makes a program for the start of the flash, which a debug probe can write and which has no recovery. A package has no signature yet, so it says that it is whole and not who made it.
 
