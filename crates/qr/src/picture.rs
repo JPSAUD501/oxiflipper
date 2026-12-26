@@ -2,7 +2,7 @@
 
 //! The code on the display.
 
-use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Name, Weight, wrap};
+use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Weight, wrap};
 
 use crate::Code;
 
@@ -49,10 +49,11 @@ impl Code {
             place.y = (area.height - side - clear - (of_name + of_words) as i32 * LINE) / 2;
         }
         self.draw_at(place.x, place.y, scale, canvas);
-        let mut under = Area::new(1, place.y + side + clear, width, area.height);
+        let mut y = place.y + side + clear + 1;
         for (text, lines, weight) in [(name, of_name, Weight::Bold), (says, of_words, Weight::Regular)] {
-            if lines > 0 {
-                canvas.write_lines(Name(text), under.take_top(lines as i32 * LINE), Align::Center, weight);
+            for line in wrap(text, width, weight).take(lines) {
+                canvas.write(line, area.width / 2, y, Align::Center, weight);
+                y += LINE;
             }
         }
     }
