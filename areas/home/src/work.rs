@@ -5,6 +5,7 @@
 use oxiflipper_ui::Stays;
 use core::{cmp::Ordering, ops::ControlFlow};
 
+use oxiflipper_animations::{Piece, Play};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Place as TextPlace;
 use oxiflipper_ports::{Files, Folder, Listed};
@@ -33,6 +34,9 @@ pub enum Work {
     Things,
     /// What is in the last record of a problem.
     Record,
+    /// The animations of the dolphin, for as long as it is on the screen. It is not for [`run`], but for
+    /// [`play`](oxiflipper_animations::play), which waits for the clock and takes each new value.
+    Play(Play),
 }
 
 /// Things of the person that have a tab.
@@ -66,6 +70,13 @@ pub enum Found {
     Count(usize),
     Things(bool),
     Fact(Fact, Text<{ Fact::LONGEST }>),
+    Piece(Piece),
+}
+
+impl From<Piece> for Found {
+    fn from(piece: Piece) -> Self {
+        Self::Piece(piece)
+    }
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -75,7 +86,8 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Rows { .. } | Self::Files { .. } | Self::Things | Self::Record => Needs::NOTHING,
+            Self::Rows { .. } | Self::Files { .. } | Self::Things | Self::Record | Self::Play(_) => Needs::NOTHING,
+
         }
     }
 
@@ -85,7 +97,12 @@ impl oxiflipper_ui::Work for Work {
             Self::Files { .. } => "home.files",
             Self::Things => "home.things",
             Self::Record => "home.record",
+            Self::Play(_) => "home.dolphin",
         }
+    }
+
+    fn becomes(&self, next: &Self) -> bool {
+        matches!((self, next), (Self::Play(_), Self::Play(_)))
     }
 }
 
@@ -125,7 +142,7 @@ fn has_end(name: &str, end: &str) -> bool {
     start.is_some_and(|start| name.as_bytes()[start..].eq_ignore_ascii_case(end.as_bytes()))
 }
 
-/// Does one of them, and gives what it finds as it finds it. `has` is whether this device has a screen, because what
+/// Does one of those that end by themselves, and gives what it finds as it finds it. `has` is whether this device has a screen, because what
 /// leads nowhere is not shown.
 ///
 /// Whoever runs this writes first what waits in [`Favorites::next`](oxiflipper_ui::Favorites::next), or the rows are
@@ -141,6 +158,7 @@ pub async fn run(
         Work::Files { shelf, from } => saved(files, *shelf, from, has, tell).await,
         Work::Things => things(files, tell).await,
         Work::Record => record(files, tell).await,
+        Work::Play(_) => return Err(ProblemCode::Unsupported),
     }
     .map_err(card_code)
 }

@@ -155,9 +155,8 @@ fn start(room: &Room, device: &mut Device, order: Order<Work>) {
 /// Ten milliseconds of the device: the shell says what it wants, and hears what came of it.
 fn turn(room: &Room, tasks: &mut Tasks<'_>, device: &mut Device, jobs: &mut u32) {
     if let Some(number) = room.jobs.front()
-        && let Some(order) = device.shell.change(number)
+        && let Some(order) = device.change(number)
     {
-        let order = device.shell.whole(order).expect("its screen is on");
         room.jobs.change(number, order);
     }
     if let Some(number) = room.jobs.front().filter(|number| !device.shell.wants(*number)) {

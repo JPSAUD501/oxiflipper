@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use crate::Flaw;
 
 /// How many dots a picture has. It is never empty, and never larger than the display.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Size {
     width: u8,
     height: u8,
@@ -27,8 +28,8 @@ pub struct Slides {
     pub pictures: u8,
 }
 
-/// One bit per dot, dark when it is 1. Each row starts on a byte, and its first dot is the highest bit, as in the
-/// drawings of `oxiflipper-design`. In the files it is the lowest.
+/// One bit per dot, dark when it is 1. Each row starts on a byte, and its first dot is the highest bit. In the files it is
+/// the lowest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Picture<'a> {
     pub size: Size,

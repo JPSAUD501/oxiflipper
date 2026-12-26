@@ -74,6 +74,13 @@ impl Device {
         Some(self.whole(order))
     }
 
+    /// What a job that goes on is to go on with, once.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn change(&mut self, number: u32) -> Option<Order<Work>> {
+        let order = self.shell.change(number)?;
+        Some(self.whole(order))
+    }
+
     fn whole(&mut self, order: Order<Ticket>) -> Order<Work> {
         self.part = order.work.part.part;
         self.shell.whole(order).expect("its screen is on")

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use oxiflipper_files::Place;
 
 use crate::{Animation, Bubble};
 
 /// What the person chose for all animations.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Pace {
     /// In percent of the speed that the animation has.
     pub speed: u16,
@@ -13,7 +14,7 @@ pub struct Pace {
 }
 
 /// When one animation gives its place to the next.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Stay {
     /// The time that the file of the animation has.
     AsItSays,
@@ -49,6 +50,16 @@ pub struct Playing {
     paused_at: Option<u32>,
 }
 
+/// Where an animation is, for the next time that it plays: see [`Playing::stand`]. All times are in milliseconds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
+pub struct Stood {
+    pub step: u16,
+    /// Until the active part can play again.
+    pub rests_for: u32,
+    /// Until another animation takes its place.
+    pub ends_in: Option<u32>,
+}
+
 impl Stay {
     /// A day, which is the longest that a person can choose in Momentum too. More counts as this.
     pub const MOST_SECONDS: u32 = 24 * 60 * 60;
@@ -57,19 +68,49 @@ impl Stay {
 impl Playing {
     /// Starts with the passive part. `chance` chooses the bubbles.
     pub fn new(animation: Animation, pace: Pace, chance: u8, now: u32) -> Self {
-        let speed = u32::from(animation.per_second) * u32::from(pace.speed) / 100;
-        let each = 1000 / speed.clamp(1, 1000);
+        let mut playing = Self {
+            animation,
+            step: 0,
+            bubbles: None,
+            each: 0,
+            next_at: now,
+            rests_until: None,
+            ends_at: None,
+            paused_at: None,
+        };
+        playing.set_pace(pace, now);
+        playing.choose_bubbles(false, chance);
+        playing
+    }
+
+    /// The person chose another one. It goes on from the same step, and its time begins again.
+    pub fn set_pace(&mut self, pace: Pace, now: u32) {
+        let speed = u32::from(self.animation.per_second) * u32::from(pace.speed) / 100;
+        self.each = 1000 / speed.clamp(1, 1000);
         let seconds = match pace.stay {
-            Stay::AsItSays => animation.seconds.into(),
+            Stay::AsItSays => self.animation.seconds.into(),
             Stay::Seconds(seconds) => seconds.min(Stay::MOST_SECONDS),
             Stay::Forever => 0,
         };
-        let ends_at = (seconds > 0).then(|| now.wrapping_add(seconds * 1000));
-        let next_at = now.wrapping_add(each);
-        let mut playing =
-            Self { animation, step: 0, bubbles: None, each, next_at, rests_until: None, ends_at, paused_at: None };
-        playing.choose_bubbles(false, chance);
-        playing
+        self.ends_at = (seconds > 0).then(|| now.wrapping_add(seconds * 1000));
+        self.next_at = now.wrapping_add(self.each);
+    }
+
+    pub fn stood(&self, now: u32) -> Stood {
+        let left = |until: u32| if has_come(until, now) { 0 } else { until.wrapping_sub(now) };
+        Stood { step: self.step, rests_for: self.rests_until.map_or(0, left), ends_in: self.ends_at.map(left) }
+    }
+
+    /// Goes on from where the same animation was, when all of it had to go meanwhile. `chance` chooses the bubbles.
+    pub fn stand(&mut self, stood: Stood, chance: u8, now: u32) {
+        let steps = u16::from(self.animation.passive())
+            + u16::from(self.animation.active()) * u16::from(self.animation.cycles.max(1));
+        self.step = if stood.step < steps { stood.step } else { 0 };
+        self.rests_until = (stood.rests_for > 0).then(|| now.wrapping_add(stood.rests_for));
+        let ends_at = stood.ends_in.map(|left| now.wrapping_add(left));
+        // The person may have chosen a shorter time since.
+        self.ends_at = self.ends_at.map(|own| ends_at.filter(|end| has_come(*end, own)).unwrap_or(own));
+        self.choose_bubbles(self.is_active(), chance);
     }
 
     pub const fn animation(&self) -> &Animation {
