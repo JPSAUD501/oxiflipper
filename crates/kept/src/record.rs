@@ -128,10 +128,10 @@ impl Source<'_> {
     /// The first piece comes last, so nothing counts before all of it is there.
     pub async fn write(&self, pages: &mut impl Writer, at: usize) -> Result<(), Unkept> {
         for from in (PIECE..self.size()).step_by(PIECE) {
-            let piece = self.body(pages, from)?;
+            let piece = self.body(pages.pages(), from)?;
             set(pages, at + from, &piece).await?;
         }
-        let head = self.head(pages)?;
+        let head = self.head(pages.pages())?;
         Ok(set(pages, at, &head).await?)
     }
 

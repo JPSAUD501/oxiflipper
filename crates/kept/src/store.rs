@@ -115,7 +115,10 @@ impl Store {
         if value.length() > key.limit() {
             return Err(Unkept::TooLong);
         }
-        if self.find(pages, key).is_some_and(|there| there.version == version && there.is(pages, &value)) {
+        if self
+            .find(pages.pages(), key)
+            .is_some_and(|there| there.version == version && there.is(pages.pages(), &value))
+        {
             return Ok(());
         }
         self.change(pages, Source::New { name: key.name().as_bytes(), version, value: Some(&value) }).await
@@ -124,7 +127,7 @@ impl Store {
     /// The value does not count anymore. Its bytes stay in the flash until the erases that come later, or until
     /// [`Store::clear`].
     pub async fn forget<W: Writer>(&mut self, pages: &mut W, key: &Key<'_>) -> Result<(), Unkept> {
-        if self.find(pages, key).is_none() {
+        if self.find(pages.pages(), key).is_none() {
             return Ok(());
         }
         self.change(pages, Source::New { name: key.name().as_bytes(), version: 0, value: None }).await
@@ -135,13 +138,13 @@ impl Store {
         let first = self.now.map_or(0, |now| now.start / PAGE);
         // The half that does not count goes before the other, or what it has would count again after a cut. The number
         // is in the first page of a half.
-        for page in first + W::COUNT / 2..first + W::COUNT {
-            wipe(pages, page % W::COUNT).await?;
+        for page in first + W::Pages::COUNT / 2..first + W::Pages::COUNT {
+            wipe(pages, page % W::Pages::COUNT).await?;
         }
         self.now = None;
-        for page in first..first + W::COUNT / 2 {
+        for page in first..first + W::Pages::COUNT / 2 {
             if wipe(pages, page).await.is_err() {
-                *self = Self::open(pages);
+                *self = Self::open(pages.pages());
                 return Err(NotWritten);
             }
         }
@@ -157,7 +160,9 @@ impl Store {
     /// Erases now what [`Store::needs_erase`] asks for, if that is of use.
     pub async fn make_room<W: Writer>(&mut self, pages: &mut W, key: &Key<'_>) -> Result<(), Unkept> {
         self.settle(pages).await;
-        if !self.needs_erase::<W>(key) || self.live(pages, None).await + key.room() > Self::room::<W>() {
+        if !self.needs_erase::<W::Pages>(key)
+            || self.live(pages.pages(), None).await + key.room() > Self::room::<W::Pages>()
+        {
             return Ok(());
         }
         self.renew(pages, None).await
@@ -170,7 +175,7 @@ impl Store {
             None => false,
         };
         if !is_settled {
-            *self = Self::open(pages);
+            *self = Self::open(pages.pages());
         }
     }
 
@@ -182,7 +187,7 @@ impl Store {
                 done => return done,
             }
         }
-        if self.live(pages, Some(&change)).await > Self::room::<W>() {
+        if self.live(pages.pages(), Some(&change)).await > Self::room::<W::Pages>() {
             return Err(Unkept::NoRoom);
         }
         self.renew(pages, Some(&change)).await
@@ -203,14 +208,14 @@ impl Store {
     /// Writes everything that counts to the other half, with this change, and then that half counts.
     async fn renew<W: Writer>(&mut self, pages: &mut W, change: Option<&Source<'_>>) -> Result<(), Unkept> {
         let before = self.now;
-        let (start, number) = before.map_or((0, 1), |now| (half::<W>() - now.start, now.number + 1));
-        for page in 0..W::COUNT / 2 {
+        let (start, number) = before.map_or((0, 1), |now| (half::<W::Pages>() - now.start, now.number + 1));
+        for page in 0..W::Pages::COUNT / 2 {
             wipe(pages, start / PAGE + page).await?;
         }
         let mut next = Half { start, number, end: start + HEAD, is_sealed: false };
         if let Some(now) = before {
             let mut walk = now.walk();
-            while let Some(record) = next_live(&mut walk, pages, change).await {
+            while let Some(record) = next_live(&mut walk, pages.pages(), change).await {
                 next.append(pages, &Source::Copy(&record)).await?;
             }
         }
@@ -283,11 +288,11 @@ impl Half {
             return Ok(());
         }
         for at in [self.start, self.start + PIECE] {
-            if is_blank(pages, at) {
+            if is_blank(pages.pages(), at) {
                 _ = set(pages, at, &head(self.number)).await;
             }
         }
-        self.is_sealed = Self::number_at(pages, self.start) == Some(self.number);
+        self.is_sealed = Self::number_at(pages.pages(), self.start) == Some(self.number);
         if self.is_sealed { Ok(()) } else { Err(NotWritten) }
     }
 
@@ -296,7 +301,7 @@ impl Half {
         const TRIES: usize = 3;
         for _ in 0..TRIES {
             let at = self.end;
-            if at + change.size() > self.start + half::<W>() {
+            if at + change.size() > self.start + half::<W::Pages>() {
                 break;
             }
             self.end += change.size();

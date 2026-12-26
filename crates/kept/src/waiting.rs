@@ -108,12 +108,7 @@ impl<'k, const MOST: usize, const ROOM: usize> Waiting<'k, MOST, ROOM> {
     ///
     /// When there is no room for it beside all that waits, also beside the one of the same name, that one goes on to
     /// count.
-    pub fn keep(
-        &mut self,
-        key: Key<'k>,
-        version: u8,
-        fill: &mut dyn FnMut(&mut [u8]) -> usize,
-    ) -> Result<(), Unkept> {
+    pub fn keep(&mut self, key: Key<'k>, version: u8, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Unkept> {
         let room = &mut self.bytes[used(&self.places)..];
         let most = key.limit().min(room.len());
         let mut length = 0;
@@ -147,6 +142,11 @@ impl<'k, const MOST: usize, const ROOM: usize> Waiting<'k, MOST, ROOM> {
             *free = Some(Place { ticket, is_refused: false });
         }
         Ok(())
+    }
+
+    /// Nothing waits anymore, and what is in the flash counts again.
+    pub fn clear(&mut self) {
+        self.places.fill(None);
     }
 
     fn remove(&mut self, at: usize) {

@@ -22,6 +22,12 @@ impl Pages for Flash {
 }
 
 impl Writer for Flash {
+    type Pages = Self;
+
+    fn pages(&self) -> &Self {
+        self
+    }
+
     async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
         self.0[page * PAGE..][..PAGE].fill(0xff);
         yield_now().await;

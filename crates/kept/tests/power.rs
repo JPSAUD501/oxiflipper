@@ -86,6 +86,12 @@ impl<const COUNT: usize> Pages for Flash<COUNT> {
 }
 
 impl<const COUNT: usize> Writer for Flash<COUNT> {
+    type Pages = Self;
+
+    fn pages(&self) -> &Self {
+        self
+    }
+
     async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
         let pieces = page * PIECES..(page + 1) * PIECES;
         let goes = self.goes()?;
