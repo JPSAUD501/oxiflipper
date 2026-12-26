@@ -326,14 +326,14 @@ impl Home {
                 return Change::Opened.into();
             }
             Touch::Hold(Key::Ok) => {
-                self.stage.wants_another();
+                self.stage.wants_another(around.now);
                 return Change::Stay.into();
             }
             Touch::Press(key) => (key, false),
             Touch::Hold(key) => (key, true),
             Touch::Repeat(_) | Touch::Release(_) => return Change::Stay.into(),
         };
-        self.stage.press(around.now);
+        self.stage.press(key, around.now);
         // The dolphin says so on the screen.
         if (key, is_held) == (Key::Right, false) && around.home().dolphin.go_up() {
             return self.goes(Screen::Level { from: Under::Dolphin });
@@ -657,7 +657,7 @@ impl Area for Home {
                 Change::Returned.into()
             }
             Screen::Dolphin => {
-                self.stage.end_news();
+                self.stage.end_news(around.now);
                 Change::Keys.into()
             }
             _ => Change::Stay.into(),

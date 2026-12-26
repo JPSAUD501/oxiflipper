@@ -21,7 +21,7 @@ use oxiflipper_design::Text;
 use oxiflipper_packs::{Bubble, Conditions, Entry, LONGEST_PACK_NAME, Pace, Size, Stood};
 
 pub use act::{Act, balloon, balloon_size};
-pub use ours::Ours;
+pub use ours::{Does, Hour, Ours, Says, Thing, World};
 pub use play::{Bench, Tools, play};
 
 /// The name of an animation, which is its folder.

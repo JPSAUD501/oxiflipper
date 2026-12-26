@@ -9,6 +9,7 @@
 mod action;
 pub mod brand;
 mod canvas;
+pub mod dolphin;
 mod drawing;
 mod frame;
 mod icons;
@@ -25,6 +26,7 @@ mod pad;
 mod page;
 mod panel;
 mod pins;
+mod shape;
 mod signal;
 mod status;
 mod steps;
@@ -34,7 +36,7 @@ mod value;
 mod view;
 
 pub use action::{Action, Meaning, Needs, ROW, Takes};
-pub use canvas::{Area, Canvas, Moment};
+pub use canvas::{Area, Canvas, Moment, Motion};
 pub use drawing::Drawing;
 #[doc(hidden)]
 pub use drawing::pack;

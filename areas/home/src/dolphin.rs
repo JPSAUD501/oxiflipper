@@ -2,22 +2,19 @@
 
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
-use oxiflipper_animations::{Act, Ours, Piece, Play};
-use oxiflipper_design::{Action, Align, Area, Canvas, Content, LINE, Moment, Text, View, Weight, brand::MARK};
+use oxiflipper_animations::{Act, Does, Hour, Ours, Piece, Play, Says, Thing, World};
+use oxiflipper_design::{Action, Align, Area, Canvas, Content, Key, LINE, Text, View, Weight, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
-use oxiflipper_ui::{Around, Both, NoOptions, SdCard, Shown, Sight, settings::NextOne};
+use oxiflipper_ui::{Around, Both, Mood, NoOptions, SdCard, Shown, Sight, settings::NextOne};
 
-use crate::{CELEBRATES, DOLPHIN, say_level};
+use crate::{DOLPHIN, say_level};
 
 /// How long it says that a card works, in milliseconds.
 pub const SAYS_FOR: u32 = 3_000;
 
-/// How long it is glad about a key, how long it says what is wrong, and when it falls asleep: all of it since the last key,
-/// in milliseconds. The light of the display goes out after it sleeps.
-const GLAD_FOR: u32 = 2_000;
+/// How long it says what is wrong after each key, in milliseconds.
 const COMPLAINS_FOR: u32 = 12_000;
-const STAYS_AWAKE: u32 = 24_000;
 
 /// A battery that holds this much of what it once did, in percent, or less. As in Momentum.
 const WORN: u8 = 70;
@@ -50,21 +47,14 @@ impl Saying {
         }
     }
 
-    const fn picture(self) -> Ours {
+    /// What is wrong is there beside it, and is said again at each key, but not for as long as nobody is there.
+    const fn thing(self) -> Option<Thing> {
         match self {
-            Self::NewLevel | Self::CardWorks => Ours::Glad,
-            Self::NoCard => Ours::NoCard,
-            Self::NotRead => Ours::BadCard,
-            Self::WornBattery => Ours::WornBattery,
-            Self::NoFiles => Ours::NoFiles,
-        }
-    }
-
-    /// What is wrong is said again at each key, and not for as long as nobody is there.
-    const fn is_complaint(self) -> bool {
-        match self {
-            Self::NewLevel | Self::CardWorks => false,
-            Self::NoCard | Self::NotRead | Self::WornBattery | Self::NoFiles => true,
+            Self::NewLevel | Self::CardWorks => None,
+            Self::NoCard => Some(Thing::NoCard),
+            Self::NotRead => Some(Thing::BadCard),
+            Self::WornBattery => Some(Thing::WornBattery),
+            Self::NoFiles => Some(Thing::NoFiles),
         }
     }
 }
@@ -79,8 +69,7 @@ pub struct Stage {
     was_out: bool,
     /// Nobody plays, until a key or something else asks for it again.
     is_over: bool,
-    /// When the last key went down here, or the card changed.
-    stirred: u32,
+    ours: Ours,
     /// The person knows that the battery is worn.
     knows_battery: bool,
 }
@@ -104,7 +93,7 @@ impl Stage {
             has_card: false,
             was_out: false,
             is_over: false,
-            stirred: 0,
+            ours: Ours::new(),
             knows_battery: false,
         }
     }
@@ -143,7 +132,7 @@ impl Stage {
     /// A card went in or out.
     pub fn hear_of_card(&mut self, card: SdCard, around: &mut Around<'_, '_, NoOptions>) {
         self.is_over = false;
-        self.stirred = around.now;
+        self.ours.turns_to(Does::Rests, around.now);
         match card {
             SdCard::Missing | SdCard::Bad(_) => {
                 self.was_out = true;
@@ -163,22 +152,25 @@ impl Stage {
         self.saying == Some(Saying::CardWorks)
     }
 
-    pub fn end_news(&mut self) {
+    pub fn end_news(&mut self, now: u32) {
         self.saying = None;
+        self.ours.turns_to(Does::Rests, now);
     }
 
     /// Any key plays the active part, also one that opens something.
-    pub fn press(&mut self, now: u32) {
+    pub fn press(&mut self, key: Key, now: u32) {
         self.is_over = false;
-        self.stirred = now;
+        self.ours.turns_to(Does::Looks(key), now);
         if self.saying == Some(Saying::WornBattery) {
             (self.saying, self.knows_battery) = (None, true);
         }
         self.play.pressed = self.play.pressed.wrapping_add(1);
     }
 
-    pub fn wants_another(&mut self) {
+    /// The dolphin of the firmware has no other animation, but it can leap.
+    pub fn wants_another(&mut self, now: u32) {
         self.is_over = false;
+        self.ours.turns_to(Does::Leaps, now);
         self.play.others = self.play.others.wrapping_add(1);
     }
 
@@ -200,17 +192,6 @@ impl Stage {
         plays.then(|| Play { goes_on: self.act.paused(), ..self.play.clone() })
     }
 
-    /// What the dolphin of the firmware does now, and what it says.
-    fn does(&self, moment: Moment) -> (Ours, Option<Both>) {
-        let calm = moment.age.min(moment.now.wrapping_sub(self.stirred));
-        match self.saying.or(self.act.lacks_files().then_some(Saying::NoFiles)) {
-            Some(saying) if calm < COMPLAINS_FOR || !saying.is_complaint() => (saying.picture(), Some(saying.words())),
-            _ if calm < GLAD_FOR => (Ours::Glad, None),
-            _ if calm < STAYS_AWAKE => (Ours::Rests, None),
-            _ => (Ours::Sleeps, None),
-        }
-    }
-
     /// The picture, and nothing to do. What the arrows open is for the person to know, who chose it.
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let marks = sight.marks();
@@ -220,8 +201,12 @@ impl Stage {
             if self.saying.is_none() && self.act.has_picture() {
                 self.act.draw(canvas);
             } else {
-                let (ours, words) = self.does(canvas.moment());
-                ours.draw(canvas, canvas.moment().now, words.map(|words| sight.say(words)));
+                let saying = self.saying.or(self.act.lacks_files().then_some(Saying::NoFiles));
+                let says = saying.map(|saying| {
+                    let thing = saying.thing();
+                    Says { words: sight.say(saying.words()), thing, lasts: thing.map(|_| COMPLAINS_FOR) }
+                });
+                self.ours.draw(canvas, world(sight), says);
             }
             if let Some(status) = &status {
                 status.draw_over(canvas);
@@ -270,14 +255,25 @@ impl Stage {
     }
 }
 
+/// How things are around the dolphin of the firmware.
+fn world(sight: &Sight<'_, NoOptions>) -> World {
+    let (condition, dolphin) = (sight.condition(), &sight.home().dolphin);
+    World {
+        hour: Hour::of(condition.map_or(0, |condition| condition.clock)),
+        is_charging: condition.is_some_and(|condition| condition.charging),
+        is_weary: dolphin.mood() != Mood::Happy,
+        points: dolphin.points(),
+    }
+}
+
 /// The dolphin leaps, and the level is the one that it has by now.
 pub fn show_level(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let level = say_level(sight.language(), sight.home().dolphin.level());
     let draw = |canvas: &mut Canvas<'_>| {
-        let age = canvas.moment().age.min(CELEBRATES);
         let (across, down) = (canvas.width(), canvas.height());
         let words = Area::new(0, down - LINE - 2, across, LINE);
-        Ours::Leaps.draw(&mut canvas.part(Area::new(0, 0, across, words.y)), age, None);
+        let ours = Ours::that(Does::Celebrates, canvas.moment().now.wrapping_sub(canvas.moment().age));
+        ours.draw(&mut canvas.part(Area::new(0, 0, across, words.y)), World::default(), None);
         canvas.write_lines(level.as_str(), words, Align::Center, Weight::Bold);
     };
     let view = View::new(level.as_str(), Content::Drawing(&draw));
