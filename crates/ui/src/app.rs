@@ -233,12 +233,21 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
+    /// It waits for a computer or a phone, and sends nothing before that is there. So the code that pairs one comes over it,
+    /// also while it says that it sends, and it goes on waiting behind that: see [`Guest::pairs`](crate::Guest::pairs).
+    pub is_meeting: bool,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self =
-        Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false, stays_open: false };
+    pub const STILL: Self = Self {
+        says: Says::Nothing,
+        end: None,
+        is_awaited: false,
+        is_only_for_person: false,
+        stays_open: false,
+        is_meeting: false,
+    };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {

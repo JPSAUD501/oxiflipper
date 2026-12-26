@@ -158,7 +158,8 @@ impl On {
             Doing::Clicker { pressed, .. } => pressed.is_some(),
             _ => false,
         };
-        Nature { says, end: (self.is_open() && has_mark).then_some(End::Mark(200)), ..Nature::STILL }
+        let end = (self.is_open() && has_mark).then_some(End::Mark(200));
+        Nature { says, end, is_meeting: matches!(self.over, Over::Connecting | Over::Waiting { .. }), ..Nature::STILL }
     }
 
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>, known: Option<&Known>) {

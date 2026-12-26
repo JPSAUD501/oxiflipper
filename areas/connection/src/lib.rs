@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Who may use the device from outside, and what they did: phones and computers by Bluetooth, programs, and whatever is on
-//! the cable. A pairing always begins on the other side, so what asks comes by itself: see [`Coming`] and [`Acting`].
+//! the cable. A pairing always begins on the other side, so what asks comes by itself: see [`Coming`], [`Acting`] and
+//! [`Pairing`].
 //!
 //! The screens are values, and [`work`] is the part that asks the port for what they want. It is begun and not finished:
 //! nothing on the device has that port yet, so the device does not show it.
@@ -18,6 +19,7 @@ use oxiflipper_ui::{
 mod asked;
 mod guests;
 mod links;
+mod pairing;
 mod program;
 mod radio;
 mod record;
@@ -28,6 +30,7 @@ mod worker;
 
 use asked::Forget;
 pub use guests::{Acting, Coming};
+pub use pairing::{Answer, Link, Pairing};
 use links::{Goal, Links, Origin};
 pub use program::{list, question};
 use radio::Radio;

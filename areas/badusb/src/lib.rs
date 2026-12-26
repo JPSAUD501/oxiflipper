@@ -420,6 +420,8 @@ impl Area for Badusb {
             end,
             is_awaited: matches!(self.screen, Screen::Running),
             is_only_for_person: matches!(self.screen, Screen::Taken { selected: 1, .. }),
+            is_meeting: matches!(self.screen, Screen::Running)
+                && self.going.as_ref().is_some_and(|going| going.state.doing == Doing::AwaitsComputer),
             ..Nature::STILL
         }
     }

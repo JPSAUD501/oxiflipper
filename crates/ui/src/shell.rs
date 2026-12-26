@@ -37,6 +37,7 @@ use crate::{
 mod agent;
 mod doer;
 mod kept;
+mod meeting;
 mod over;
 mod side;
 mod whose;
@@ -806,7 +807,7 @@ impl<A: App> Shell<A> {
     /// screen, something happens to it that is not about the same work, or the key that it needs is up. Back takes it
     /// away as it goes down: who sees the wrong thing being typed does not wait for the key to come up.
     pub fn may_send(&self) -> bool {
-        let says = self.nature().says;
+        let says = if self.is_meeting() { self.app.nature().says } else { self.nature().says };
         let has_key = says != Says::SendingWhileHeld || self.is_its_key_down();
         self.allowed == Some(says) && !self.is_covered() && !self.is_stopping() && has_key
     }
@@ -1258,9 +1259,11 @@ impl<A: App> Shell<A> {
         let is_same = matches!(change, Change::Stay | Change::Progress | Change::Heard(_));
         // What the person allowed is this, sent in this way, and nothing that comes after it.
         let starts = starts && change != Change::Returned;
-        self.allowed =
-            if starts { Some(nature.says) } else { self.allowed.filter(|says| is_same && *says == nature.says) };
-        self.allowed = self.allowed.filter(|_| nature.is_sending());
+        if !self.is_meeting() {
+            self.allowed =
+                if starts { Some(nature.says) } else { self.allowed.filter(|says| is_same && *says == nature.says) };
+            self.allowed = self.allowed.filter(|_| nature.is_sending());
+        }
         if nature.is_sending() && self.is_let() {
             self.allowed = Some(nature.says);
         }

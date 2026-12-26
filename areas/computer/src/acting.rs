@@ -84,7 +84,10 @@ impl Acting {
     pub fn nature(&self) -> Nature {
         match self.waits() {
             true => Nature { end: Some(End::Screen(STAYS)), ..Nature::STILL },
-            false => Nature { says: Says::Signal(Signal::Sending), ..Nature::STILL },
+            false => {
+                let is_meeting = self.does == Does::Connects && !matches!(self.link, Some(Link::Here(_)));
+                Nature { says: Says::Signal(Signal::Sending), is_meeting, ..Nature::STILL }
+            }
         }
     }
 

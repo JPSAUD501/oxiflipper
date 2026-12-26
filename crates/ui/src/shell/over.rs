@@ -98,9 +98,10 @@ impl<A: App> Shell<A> {
             // Neither the light nor the lock is late for who has to get up first.
             (self.used, self.lit) = (self.now, Some(self.now));
         }
-        let Some((number, rank)) = self.guests.next() else { return };
-        let nature = self.app.nature();
-        let is_busy = nature.says == Says::Critical || nature.is_sending();
+        let Some((number, guest)) = self.guests.next() else { return };
+        let (rank, nature) = (guest.rank(), self.app.nature());
+        let is_met = guest.pairs() && nature.is_meeting;
+        let is_busy = nature.says == Says::Critical || nature.is_sending() && !is_met;
         let may_come = self.scene.is_none()
             && match rank {
                 Rank::Alarm => nature.says != Says::Critical,
@@ -108,9 +109,9 @@ impl<A: App> Shell<A> {
                     !self.is_covered() && !is_down && !is_busy && nature.says != Says::Asking
                 }
             }
-            && (rank != Rank::Notice || !self.is_acting());
+            && (rank != Rank::Notice || is_met || !self.is_acting());
         if may_come {
-            return self.let_in(number);
+            return self.let_in(number, is_met);
         }
         // Nothing on the display says so yet, so the light and the vibration do, once for each.
         if (self.is_locked() || is_busy) && number > self.called_for {
@@ -125,14 +126,17 @@ impl<A: App> Shell<A> {
         }
     }
 
-    fn let_in(&mut self, number: u32) {
+    /// `is_met` is whether what goes on waits for just this.
+    fn let_in(&mut self, number: u32, is_met: bool) {
         self.catch_up();
         self.panel = None;
-        if self.app.nature().is_sending() {
-            let change = self.with(A::stop);
-            self.follow(change);
+        if !is_met {
+            if self.app.nature().is_sending() {
+                let change = self.with(A::stop);
+                self.follow(change);
+            }
+            (self.allowed, self.pending) = (None, None);
         }
-        (self.allowed, self.pending) = (None, None);
         self.guests.open(number, self.now);
         self.lit = Some(self.now);
         self.follow(Change::Opened);
@@ -176,7 +180,7 @@ impl<A: App> Shell<A> {
         if self.is_covered() {
             // It was over the lock, which has nothing to say of the screens behind it.
             (self.saying, self.is_stale, self.changed) = (None, true, self.now);
-        } else {
+        } else if !self.goes_on_after_the_code() {
             self.follow(change);
         }
         change
@@ -194,6 +198,9 @@ impl<A: App> Shell<A> {
 
     /// What a work says goes to its screen, and the one that is over it stays.
     pub(super) fn go_on_behind(&mut self, change: Change) {
+        if self.ends_the_code() {
+            return;
+        }
         self.has_news |= change.is_new();
         if self.app.nature().is_sending() && !self.is_let() {
             self.with(A::stop);

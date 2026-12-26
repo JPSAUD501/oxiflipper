@@ -287,6 +287,11 @@ impl Guest for Visit {
         self.rank() == Rank::Question
     }
 
+    /// What says that it did not work is for the same wait, which goes on.
+    fn pairs(&self) -> bool {
+        matches!(self, Self::Code | Self::Compare | Self::NotPaired | Self::NoRoom)
+    }
+
     fn operation(&self) -> Option<Operation> {
         matches!(self, Self::Forget).then_some(Operation::ConnectionForget)
     }

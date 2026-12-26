@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_area_computer::{self as computer, Program, Tools};
+use oxiflipper_area_connection::{Answer, Link, Pairing};
 use oxiflipper_badusb::Layout;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Fit, HOLD, Key, Text, Turn};
@@ -693,5 +694,32 @@ fn what_goes_down_for_a_meeting_comes_up_again() {
                 }
             }
         }
+    }
+}
+
+/// Whoever opened the remote, the code of a new computer comes over it, and the remote goes on once that is in.
+#[test]
+fn the_code_of_a_new_computer_comes_over_what_waits_for_it() {
+    let connect = Request::ComputerConnect(ComputerConnect { way: ComputerConnectWay::Bluetooth });
+    for (is_program, there) in [(false, "computer.keyboard"), (true, "computer.connected")] {
+        let mut port = Port::new();
+        port.there(None);
+        match is_program {
+            true => _ = port.ask(&connect).expect("nothing goes on"),
+            false => port.open("keyboard"),
+        }
+        port.wait(500);
+        let mut pairing = Pairing::default();
+        let link = Link::ComparesCodes { name: "Laptop", code: 48_213 };
+        assert_eq!(pairing.follow(&mut port.device.shell, link), None);
+        port.wait(1000);
+        assert_eq!(port.device.screen(), "connection.compare", "{is_program}");
+        port.press(&[Key::Ok]);
+        assert_eq!(pairing.follow(&mut port.device.shell, link), Some(Answer::IsTheSame(true)));
+        assert!(port.device.screen().starts_with("computer."), "{}", port.device.screen());
+        port.there(Some(Way::Bluetooth));
+        pairing.follow(&mut port.device.shell, Link::Paired { name: "Laptop" });
+        port.wait(1000);
+        assert_eq!(port.device.screen(), there);
     }
 }
