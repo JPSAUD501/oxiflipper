@@ -14,11 +14,11 @@ pub const PROGRAM: Both = Both("Program", "Programa");
 /// It goes for every program, after what that one needs.
 pub const HELP: Both = Both(
     "Hold OK to talk and let go to stop. Up turns the microphone on or off and leaves it so. The computer does not tell \
-     this device how the microphone is. If the word on OK is wrong, press Down and then Left. The window of the program \
-     has to be in front, except with \"global\".",
+     this device how the microphone is, so the top line goes by your presses. If it is wrong, press Down and then \
+     Left. The window of the program has to be in front, except with \"global\".",
     "Segure OK para falar e solte para parar. Cima liga ou desliga o microfone e deixa assim. O computador não conta \
-     para este aparelho como está o microfone. Se a palavra do OK estiver errada, aperte Baixo e depois Esq. A janela \
-     do programa tem que estar na frente, menos com \"global\".",
+     para este aparelho como está o microfone, então a linha de cima segue o que você aperta. Se estiver errada, \
+     aperte Baixo e depois Esq. A janela do programa tem que estar na frente, menos com \"global\".",
 );
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

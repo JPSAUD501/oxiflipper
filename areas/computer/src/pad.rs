@@ -3,7 +3,7 @@
 //! The remotes that are a pad under the keys of the device. Which key does what is one table, and the picture, the touch
 //! and the work all come from it.
 
-use oxiflipper_design::{Action, Axis, Content, Key, Name, Pad as Picture, Side, Touch, View};
+use oxiflipper_design::{Action, Axis, Content, Key, Name, Pad as Picture, Side, Touch, Turn, View};
 use oxiflipper_hid::{Buttons, Key as Usage, Media, Modifiers};
 use oxiflipper_ui::{Both, Change, Choice, Shown, Sight};
 
@@ -112,6 +112,9 @@ const LEFT: Both = Both("Left", "Esq.");
 const RIGHT: Both = Both("Right", "Dir.");
 const VOLUME: Both = Both("Volume", "Volume");
 const PLAY: Both = Both("Play", "Tocar");
+/// The browser goes one page back, which in front of an audience is the end of the slides.
+const LEAVE_PAGE: Both = Both("Leave page", "Sair da página");
+const LEAVE_SITE: Both = Both("Leave site", "Sair do site");
 
 const fn key(key: Usage) -> Sends {
     keys(Modifiers::NONE, key)
@@ -136,7 +139,8 @@ impl Pad {
         Self { remote, layer: Layer::First, pressed: None, going: Going::Nothing, is_on: false, is_centered: false }
     }
 
-    fn plan(&self, (program, system): (Program, System)) -> Plan {
+    fn plan(&self, (program, system): (Program, System), turn: Turn) -> Plan {
+        let is_upright = turn == Turn::Portrait;
         let each = |one, other| Arrows::Each([Some(one), Some(other)]);
         let pointer = |ok, held| Plan {
             vertical: each((UP, Act::Moves(0, -1)), (DOWN, Act::Moves(0, 1))),
@@ -195,12 +199,16 @@ impl Pad {
                 let one = |words, keys| program.press(keys, system).map(|_| (words, Act::Sends(Sends::Meeting(keys))));
                 let sides = [one(Both("Hand", "Mão"), Keys::Hand), one(Both("Camera", "Câmera"), Keys::Camera)];
                 let ok = match self.is_on {
-                    true => (Both("Mute", "Mudo"), Act::Sends(Sends::Meeting(Keys::Microphone))),
+                    // Never a word that could be how the microphone is.
+                    true => (Both("Mute", "Mutar"), Act::Sends(Sends::Meeting(Keys::Microphone))),
                     false => (Both("Talk", "Falar"), Act::Talks),
                 };
                 Plan {
                     vertical: Arrows::Each([
-                        one(Both("Mic", "Microfone"), Keys::Microphone),
+                        one(
+                            if self.is_on { Both("Turn off", "Desligar") } else { Both("Turn on", "Ligar") },
+                            Keys::Microphone,
+                        ),
                         Some((Both("More", "Mais"), Act::Shows(Layer::More))),
                     ]),
                     horizontal: if sides == [None; 2] { COMPUTER_VOLUME } else { Arrows::Each(sides) },
@@ -209,7 +217,7 @@ impl Pad {
                 }
             }
             (Remote::Meeting, _) => {
-                let is = if self.is_on { Both("Mic is off", "Está mudo") } else { Both("Mic is on", "Está ligado") };
+                let is = Both("It is not", "Não está");
                 Plan {
                     vertical: COMPUTER_VOLUME,
                     horizontal: Arrows::Each([Some((is, Act::Corrects)), None]),
@@ -222,13 +230,13 @@ impl Pad {
                 vertical: each((UP, Act::Repeats(key(Usage::UP))), (DOWN, Act::Repeats(key(Usage::DOWN)))),
                 horizontal: Arrows::Adjusts(Both("Slide", "Slide"), key(Usage::RIGHT), key(Usage::LEFT)),
                 ok: (Both("Space", "Espaço"), Act::Sends(key(Usage::SPACE))),
-                held: Some((Both("Page back", "Página ant."), Act::Sends(media(Media::BACK)))),
+                held: Some((if is_upright { LEAVE_SITE } else { LEAVE_PAGE }, Act::Sends(media(Media::BACK)))),
             },
         }
     }
 
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>, meeting: (Program, System)) {
-        let plan = self.plan(meeting);
+        let plan = self.plan(meeting, sight.settings.turn);
         let axis = |arrows| match arrows {
             Arrows::Adjusts(words, ..) => Axis::Adjust(sight.say(words)),
             Arrows::Each([one, other]) => {
@@ -260,7 +268,9 @@ impl Pad {
         let pad =
             Picture { vertical: axis(plan.vertical), horizontal: axis(plan.horizontal), center, pressed: self.pressed };
         let title = match self.remote {
-            Remote::Meeting => meeting.0.words(),
+            // The most expensive mistake here is to talk to nobody, or to everybody. The program is under More.
+            Remote::Meeting if self.is_on => Both("Mic on", "Mic ligado"),
+            Remote::Meeting => Both("Mic off", "Mic desligado"),
             remote => remote.words(),
         };
         to.view(self.remote.key(), &View { held, ..View::new(Name(sight.say(title)), Content::Pad(pad)) });
@@ -268,7 +278,8 @@ impl Pad {
 
     /// What this key does, and whether it does it again while it stays down.
     fn act(&self, key: Key, is_held: bool, meeting: (Program, System)) -> Option<Act> {
-        let plan = self.plan(meeting);
+        // What a key does is the same however the device is held, and only its words are not.
+        let plan = self.plan(meeting, Turn::Landscape);
         let of = |arrows, is_first: bool, is_more: bool| match arrows {
             Arrows::Adjusts(_, more, less) => Some(Act::Repeats(if is_more { more } else { less })),
             Arrows::Each([one, other]) => (if is_first { one } else { other }).map(|(_, act)| act),
