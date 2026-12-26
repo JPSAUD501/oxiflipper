@@ -95,5 +95,9 @@ oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
 oxiflipper-yatzee = { path = "../../apps/yatzee" }
 oxiflipper-zombiez = { path = "../../apps/zombiez" }
 
+[dev-dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-stage.workspace = true
+
 [lints]
 workspace = true

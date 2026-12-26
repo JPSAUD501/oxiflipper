@@ -14,7 +14,7 @@ mod words;
 use oxiflipper_cards::Deck;
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Change, Fault, Group, Language, License, OldFile, Origin, Scene, Step as Do, Trouble, With,
+    About, App, Both, Change, Deed, Fault, Group, Language, License, OldFile, Origin, Scene, Step as Do, Trouble, With,
 };
 
 use round::{Outcome, Play, Round, Turn};
@@ -145,6 +145,7 @@ impl Blackjack {
         // Momentum ends the game at once when the first round costs more than there is.
         self.play = Play { money: self.settings.money.max(self.settings.price), round: None };
         self.best = self.best.max(self.play.money);
+        with.device.did(Deed::Played);
         self.new_round(with);
         self.go_on(with)
     }
@@ -238,6 +239,9 @@ impl Blackjack {
     /// The money moves as soon as it is known where to, so that it is right wherever the person stops.
     fn end(&mut self, outcome: Outcome, with: &mut With<'_>) {
         self.play.end(outcome);
+        if outcome == Outcome::Won {
+            with.device.did(Deed::Won);
+        }
         self.best = self.best.max(self.play.money);
         self.begin(Step::Say(Notice::Outcome(outcome)), with);
     }

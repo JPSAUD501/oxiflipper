@@ -17,7 +17,7 @@ use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Question, Row, Scroll, Signal, Touch,
     View, step,
 };
-use oxiflipper_kit::{About, App, Both, Card, Change, Clock, Group, Language, Origin, Scene, Step, Trouble, With};
+use oxiflipper_kit::{About, App, Both, Card, Change, Clock, Group, Language, Origin, Rgb, Scene, Step, Trouble, With};
 use oxiflipper_timepiece::{Alarm, Elapsed, Face, minutes};
 
 use session::Session;
@@ -27,6 +27,11 @@ use words::{WORDS, Words};
 
 /// How long a hint stays, in milliseconds, as in Momentum.
 const HINT: u32 = 30_000;
+/// How long the light has the color of a stage, and how long the vibration of a round is, as in Momentum.
+const LIT: u16 = 1_000;
+const SHAKE: u16 = 250;
+/// How long the display is dark in each round of the call that is a light.
+const DARK: u32 = 1_000;
 
 pub struct Pomodoro {
     settings: Settings,
@@ -40,6 +45,8 @@ pub struct Pomodoro {
     /// The one of `finished`, in days since 1970.
     day: u32,
     alarm: Option<Alarm>,
+    /// The display is dark until then, to be seen as it is lit again.
+    dark: Option<u32>,
     /// Something is over the screen, since the last key, so only a call gets to the person.
     is_covered: bool,
     screen: Screen,
@@ -86,6 +93,14 @@ fn first(one: Option<u32>, other: Option<u32>) -> Option<u32> {
     match (one, other) {
         (Some(one), Some(other)) => Some(if one.wrapping_sub(other) as i32 <= 0 { one } else { other }),
         (one, other) => one.or(other),
+    }
+}
+
+const fn color(kind: Kind) -> Rgb {
+    match kind {
+        Kind::Focus => Rgb::GREEN,
+        Kind::ShortBreak => Rgb::RED,
+        Kind::LongBreak => Rgb::BLUE,
     }
 }
 
@@ -159,7 +174,8 @@ impl Pomodoro {
         self.alarm = Some(match call {
             Call::GoesOn | Call::Once => Alarm::new(with.now, 3000).times(1),
             Call::FourTimes => Alarm::new(with.now, 3000).times(4),
-            Call::Light | Call::Vibration => Alarm::new(with.now, 1000),
+            Call::Light => Alarm::new(with.now, 2 * DARK),
+            Call::Vibration => Alarm::new(with.now, 1000),
             Call::SoftBeep => Alarm::new(with.now, 2000),
             Call::LoudBeep => Alarm::new(with.now, 3000),
         });
@@ -179,16 +195,46 @@ impl Pomodoro {
             }
             // Behind the lock, or under the panel, nothing else gets to the person.
             _ if self.is_covered => Change::Says(Signal::Attention),
-            Call::Light => Change::Progress,
-            Call::Vibration => Change::Felt,
+            Call::Light => {
+                with.device.backlight(Some(0));
+                self.dark = Some(with.now.wrapping_add(DARK));
+                self.shine(with)
+            }
+            Call::Vibration => {
+                with.device.vibrate(&[SHAKE]);
+                self.shine(with)
+            }
             Call::SoftBeep => {
                 tunes::beep_softly(with.sound);
-                Change::Progress
+                self.shine(with)
             }
             Call::LoudBeep => {
                 tunes::beep_loudly(with.sound);
-                Change::Progress
+                self.shine(with)
             }
+        }
+    }
+
+    /// The light has the color of what comes next.
+    fn shine(&self, with: &mut With<'_>) -> Change {
+        with.device.blink(color(self.stage.next().kind()), LIT);
+        Change::Progress
+    }
+
+    /// Whether it was calling. Nothing of it goes on.
+    fn stop_calling(&mut self, with: &mut With<'_>) -> bool {
+        let was_calling = self.alarm.take().is_some();
+        if was_calling {
+            with.sound.stop();
+            with.device.vibrate(&[]);
+            self.lighten(with);
+        }
+        was_calling
+    }
+
+    fn lighten(&mut self, with: &mut With<'_>) {
+        if self.dark.take().is_some() {
+            with.device.backlight(None);
         }
     }
 
@@ -198,6 +244,7 @@ impl Pomodoro {
         self.run.start(with.now);
         self.screen = Screen::Time;
         tunes::play(with.sound, self.stage.kind());
+        with.device.blink(color(self.stage.kind()), LIT);
         Change::Opened
     }
 
@@ -443,6 +490,7 @@ impl App for Pomodoro {
             finished: session.finished,
             day: session.day,
             alarm: None,
+            dark: None,
             is_covered: false,
             screen: Screen::Time,
             menu: 0,
@@ -490,10 +538,7 @@ impl App for Pomodoro {
         };
         self.is_covered = false;
         self.run.settle(with.now);
-        let was_calling = self.alarm.take().is_some();
-        if was_calling {
-            with.sound.stop();
-        }
+        let was_calling = self.stop_calling(with);
         match &mut self.screen {
             // The other keys only say that the person is there.
             Screen::Time if was_calling && !is_ok => Change::Moved,
@@ -527,8 +572,7 @@ impl App for Pomodoro {
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
         self.is_covered = false;
         self.run.settle(with.now);
-        if self.alarm.take().is_some() {
-            with.sound.stop();
+        if self.stop_calling(with) {
             return Some(Change::Moved);
         }
         self.screen = match self.screen {
@@ -555,11 +599,15 @@ impl App for Pomodoro {
 
     fn wakes(&self) -> Option<u32> {
         let hint = if let Screen::Hint { until } = self.screen { Some(until) } else { None };
-        first(first(self.run.next_second(), hint), self.alarm.as_ref().and_then(Alarm::wakes))
+        let call = first(self.alarm.as_ref().and_then(Alarm::wakes), self.dark);
+        first(first(self.run.next_second(), hint), call)
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
         self.run.settle(with.now);
+        if self.dark.is_some_and(|until| with.now.wrapping_sub(until) as i32 >= 0) {
+            self.lighten(with);
+        }
         if self.run.is_running() && self.is_over() {
             return self.end(with);
         }

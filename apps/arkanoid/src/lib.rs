@@ -81,6 +81,7 @@ impl Game for Arkanoid {
     ];
     const BEST: Best = Best::Ours(&[Kind { name: "Oxiflipper Arkanoid Best", versions: 1..=1, kind: () }]);
     const HIT: Option<Note> = Some(Note::new(Pitch::key(72), 50));
+    const HAS_POINTS: bool = true;
     const PACE: u32 = PACE;
     const HOW: Both<&'static str> =
         Both { english: "OK throws the ball. Up makes it faster", portuguese: "OK lança a bola. Cima a acelera" };

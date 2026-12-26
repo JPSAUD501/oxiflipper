@@ -14,7 +14,7 @@ use oxiflipper_arcade::{Best, Record, number};
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, drawing, step};
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
 };
 
 use draw::draw;
@@ -63,6 +63,11 @@ impl Zombiez {
         let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
         let not_saved = self.trouble.map(Entry::NotSaved);
         go_on.into_iter().chain([Entry::NewGame, Entry::Zombies, Entry::Best]).chain(not_saved)
+    }
+
+    fn begin(&mut self, with: &mut With<'_>) -> Change {
+        with.device.did(Deed::Played);
+        self.go_on(with)
     }
 
     fn go_on(&mut self, with: &With<'_>) -> Change {
@@ -168,7 +173,7 @@ impl App for Zombiez {
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let count = self.entries().count();
         let at = match &mut self.state {
-            State::Ready if is_ok => return self.go_on(with),
+            State::Ready if is_ok => return self.begin(with),
             State::Ready => return Change::Stay,
             State::Playing => return self.play(touch),
             State::Paused { selected } | State::Over { selected } if !is_ok => {
@@ -183,7 +188,7 @@ impl App for Zombiez {
                 self.keep(with);
                 self.best.count(self.game.points.into());
                 self.game = Game::new();
-                self.go_on(with)
+                self.begin(with)
             }
             _ => Change::Stay,
         }

@@ -17,8 +17,8 @@ mod tests;
 use oxiflipper_arcade::{Arrows, Tilt, caught_up, number};
 use oxiflipper_design::{Action, Content, Detail, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Note, Origin, Pitch, Rgb, Scene, Step, Trouble,
-    With,
+    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, Note, Origin, Pitch, Rgb, Scene, Step,
+    Trouble, With,
 };
 
 use game::{Difficulty, Game, Went};
@@ -29,6 +29,8 @@ use words::{WORDS, Words};
 const PACE: u32 = 33;
 /// For how long the end is seen before the list comes.
 const LOOK: u32 = 800;
+/// With this many points a game is won for the dolphin, as in Momentum.
+const WIN: u32 = 15;
 
 pub struct Quadrastic {
     game: Game,
@@ -107,6 +109,7 @@ impl Quadrastic {
     fn start(&mut self, with: &mut With<'_>) -> Change {
         self.game = Game::new(self.save.difficulty, &mut |count| with.random.below(count));
         self.has_arrows = false;
+        with.device.did(Deed::Played);
         self.go_on(with)
     }
 
@@ -168,6 +171,9 @@ impl Quadrastic {
             Went::Point => self.tell(POINT, Rgb::GREEN, 50, with),
             Went::Over => {
                 let is_best = self.count_game(with);
+                if self.game.score >= WIN {
+                    with.device.did(Deed::Won);
+                }
                 self.state = State::Hit { since: with.now, is_best };
                 self.tell(END, Rgb::RED, 120, with)
             }
