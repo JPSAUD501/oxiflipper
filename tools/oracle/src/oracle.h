@@ -74,7 +74,7 @@ extern bool imperial_units;
 /** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
 extern int32_t counter_step;
 /** What `rand` gives, each time. */
-extern int32_t rand_answer;
+extern int32_t rand_gives;
 
 /** The device as the phone apps see it, for what needs Bluetooth to be on. */
 void bluetooth_start(void);

@@ -18,7 +18,7 @@ use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, serve};
 use oxiflipper_pretend::{Device as Hardware, Small, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent, SignalSend};
 use oxiflipper_storage::{Stamp, Storage};
-use oxiflipper_subghz::{Code, Preset, Protocol, Radio, Secret};
+use oxiflipper_subghz::{Code, Engine, Protocol, Secret};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
 
 mod device;
@@ -103,10 +103,12 @@ impl World {
                 told
             }
             Work::Subghz(subghz::Work::Open { .. }) => {
-                let radio = Radio { frequency: 433_920_000, preset: Preset::Am650, position: None };
                 let code = Code::new(Protocol::Princeton, 24, 0x5C_3F01).expect("it fits");
-                let kind = subghz::Kind::Code { code, secret: Secret::None, mode: 0 };
-                let opened = subghz::Opened { radio, kind, when: Stamp::EARLIEST };
+                let means = subghz::Meaning::read(&Engine::default(), &code, &Secret::None);
+                let kind = subghz::Kind::Code { code, means, mode: 0 };
+                let modulation = Some(subghz::Modulation::Am650);
+                let when = Stamp::EARLIEST;
+                let opened = subghz::Opened { frequency: 433_920_000, modulation, place: None, kind, when };
                 (vec![Found::Subghz(subghz::Found::Opened(opened))], Ending::Done)
             }
             Work::Subghz(subghz::Work::Send(sending)) => {

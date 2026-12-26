@@ -8,10 +8,10 @@ use oxiflipper_subghz::{
 };
 
 use super::harness::{Tested, find};
-use crate::support::{START, hear, joined, open};
+use crate::support::{START, codes, hear, joined, open, press};
 
 fn serial(facts: &[Fact]) -> Option<u64> {
-    find(facts, |fact| if let Fact::Serial(serial) = *fact { Some(serial) } else { None })
+    find(facts, |fact| if let Fact::Serial(serial) = *fact { Some(serial.get()) } else { None })
 }
 
 fn button(facts: &[Fact]) -> Option<u8> {
@@ -26,9 +26,9 @@ fn seed(facts: &[Fact]) -> Option<u32> {
     find(facts, |fact| if let Fact::Seed(seed) = *fact { seed } else { None })
 }
 
-fn maker(facts: &[Fact]) -> String {
-    let maker = find(facts, |fact| if let Fact::Maker(maker) = *fact { maker } else { None });
-    maker.map_or("Unknown".to_owned(), |maker| maker.as_str().to_owned())
+fn maker(code: &Code, facts: &[Fact]) -> String {
+    assert!(facts.contains(&Fact::Maker));
+    code.known_maker().map_or("Unknown".to_owned(), |maker| maker.as_str().to_owned())
 }
 
 /// The part that stays the same, and the one that does not.
@@ -46,7 +46,7 @@ fn keeloq(code: &Code, facts: &[Fact]) -> String {
         code.key(),
         counter(facts).map_or("????".to_owned(), |counter| format!("{counter:04X}")),
         button(facts).expect("it has one"),
-        maker(facts),
+        maker(code, facts),
         seed(facts).map_or(String::new(), |seed| format!(" Sd:{seed:08X}")),
     )
 }
@@ -60,7 +60,7 @@ fn star_line(code: &Code, facts: &[Fact]) -> String {
         // Upstream says 0 when it does not know.
         counter(facts).unwrap_or(0),
         button(facts).expect("it has one"),
-        maker(facts),
+        maker(code, facts),
     )
 }
 
@@ -218,7 +218,7 @@ fn a_code_of_bisecur_that_breaks_off_does_not_cost_the_next() {
     let Signal::Code(code) = open(&format!("{START}{file}")).expect("it is good").signal else {
         panic!("it has a code")
     };
-    let round = joined(code.press(&Press::of(Key::Ok), &Secret::None).expect("it can be sent").sender);
+    let round = joined(press(&code, &Press::of(Key::Ok), &Secret::None).expect("it can be sent").said);
     for broken in (0..round.len()).step_by(2) {
         assert_eq!(hear(round[..broken].iter().chain(&round).copied()), [code], "after {broken} pulses");
     }
@@ -228,10 +228,10 @@ fn a_code_of_bisecur_that_breaks_off_does_not_cost_the_next() {
 #[test]
 fn without_the_key_of_its_maker_a_code_is_only_said_again() {
     let code = Code::new(Protocol::KeeLoq, 64, 0x0123_4567_89AB_CDEF).expect("it has 64 bits");
-    let sending = code.press(&Press::of(Key::Ok), &Secret::None).expect("it can be sent");
+    let sending = press(&code, &Press::of(Key::Ok), &Secret::None).expect("it can be sent");
     assert_eq!((sending.sent, sending.kept), (code, code));
-    assert_eq!(hear(sending.sender).first().map(Code::key), Some(code.key()));
-    assert_eq!(code.press(&Press::of(Key::Up), &Secret::None).err(), Some(Refused::NoMaker));
+    assert_eq!(hear(sending.said).first().map(Code::key), Some(code.key()));
+    assert_eq!(press(&code, &Press::of(Key::Up), &Secret::None).err(), Some(Refused::NoMaker));
 }
 
 /// No key has such a name, so another one that seems to fit is not the right one. The code is still good.
@@ -255,15 +255,15 @@ fn faac_remote(counter: u32) -> (MakerKey, New) {
 fn a_master_remote_of_faac_says_the_seed_of_the_others() {
     let (maker, new) = faac_remote(0x2A41);
     let secret = Secret::Maker(Owner::of(&maker).expect("the key says how it is used"));
-    let code = new.code(&secret).expect("it can be made");
+    let code = codes().create(&new, &secret).expect("it can be made");
     // A code is over with the header of the next one.
     let hear = |key| {
-        let sender = code.press(&Press::of(key), &secret).expect("it can be sent").sender;
-        hear(sender.chain(sender))[0]
+        let said = press(&code, &Press::of(key), &secret).expect("it can be sent").said;
+        hear(said.clone().chain(said))[0]
     };
 
     let mut told = None;
-    hear(Key::Up).facts(&Secret::None, |fact| {
+    codes().facts(&hear(Key::Up), &Secret::None, &mut |fact| {
         if let Fact::Seed(seed) = fact {
             told = seed;
         }
@@ -271,11 +271,12 @@ fn a_master_remote_of_faac_says_the_seed_of_the_others() {
     assert_eq!(told, new.seed);
 
     let read = |seed| {
-        let mut search = Search::new(&hear(Key::Ok).with(Extra::Seed(seed)));
-        search.offer(&maker);
-        let (code, secret) = search.finish();
-        let counter = code.remote(&secret).and_then(|remote| remote.counter);
-        (counter, code.press(&Press::of(Key::Up), &secret).err())
+        let codes = codes();
+        let mut search = Search::new(&*codes, &hear(Key::Ok).with(Extra::Seed(seed)));
+        search.offer(&*codes, &maker);
+        let (code, secret) = search.finish(&*codes);
+        let counter = codes.remote(&code, &secret).and_then(|remote| remote.counter);
+        (counter, press(&code, &Press::of(Key::Up), &secret).err())
     };
     assert_eq!(read(told), (Some(0x2A42), None));
     assert_eq!(read(None), (None, Some(Refused::NoSeed)));
@@ -287,11 +288,11 @@ fn a_master_remote_of_faac_says_the_seed_of_the_others() {
 fn a_remote_of_faac_counts_back_as_far_as_a_person_chose() {
     let (maker, new) = faac_remote(0x12);
     let secret = Secret::Maker(Owner::of(&maker).expect("the key says how it is used"));
-    let press = Press { step: Step::By(-10), ..Press::of(Key::Ok) };
-    let mut code = new.code(&secret).expect("it can be made");
+    let back = Press { step: Step::By(-10), ..Press::of(Key::Ok) };
+    let mut code = codes().create(&new, &secret).expect("it can be made");
     let counters = [(); 3].map(|()| {
-        code = code.press(&press, &secret).expect("it can be sent").kept;
-        code.remote(&secret).and_then(|remote| remote.counter)
+        code = press(&code, &back, &secret).expect("it can be sent").kept;
+        codes().remote(&code, &secret).and_then(|remote| remote.counter)
     });
     assert_eq!(counters, [Some(8), Some(0), Some(0)]);
 }

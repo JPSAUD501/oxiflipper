@@ -10,7 +10,7 @@ use crate::{Code, Refused, Secret};
 /// It only knows where it is, and works out each pulse when it is asked for, so a long code takes no more memory than a
 /// short one.
 #[derive(Clone, Copy, Debug)]
-pub struct Sender {
+pub(crate) struct Sender {
     frame: Frame,
     at: u32,
 }

@@ -6,7 +6,7 @@
 
 use embassy_stm32::{
     Peri,
-    gpio::{Level, Output, OutputOpenDrain},
+    gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pull, Speed},
     pac,
     peripherals::*,
 };
@@ -22,6 +22,7 @@ pub struct Shared {
     pub bench: Turns<Bench>,
     pub serial: Turns<Serial>,
     pub low_power_serial: Turns<LowPowerSerial>,
+    pub probe: Turns<Probe>,
     pub speaker: Turns<Speaker>,
     pub supply: Turns<Supply>,
     pub display_and_card: Turns<DisplayAndCard>,
@@ -66,6 +67,25 @@ impl Rest for LowPowerSerial {
         reset(&mut self.port);
         reset(&mut self.i2c);
         close([0, 1]);
+    }
+}
+
+/// SWC and SIO of the header, which are a debug probe's while nobody has this. It loses the chip then, so this is only for
+/// a person who asked for these pins.
+pub struct Probe {
+    pub clock: Peri<'static, PA14>,
+    pub data: Peri<'static, PA13>,
+}
+
+impl Rest for Probe {
+    fn rest(&mut self) {
+        // As after a reset, and as upstream's debug mode has them.
+        const DEBUG: u8 = 0;
+        let mut clock = Flex::new(self.clock.reborrow());
+        clock.set_as_af_unchecked(DEBUG, AfType::input(Pull::Down));
+        let mut data = Flex::new(self.data.reborrow());
+        data.set_as_af_unchecked(DEBUG, AfType::output_pull(OutputType::PushPull, Speed::VeryHigh, Pull::Up));
+        core::mem::forget((clock, data));
     }
 }
 

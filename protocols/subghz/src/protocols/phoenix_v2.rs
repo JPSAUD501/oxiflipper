@@ -89,13 +89,9 @@ impl Kind for PhoenixV2 {
     type Listener = Ears;
     type Frame = u64;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let remote = read(code);
-        tell(Fact::Serial(remote.serial));
+        tell(Fact::serial(remote.serial));
         tell(Fact::Button(remote.button, None));
         remote.counter.map(Fact::Counter).into_iter().for_each(tell);
     }
@@ -133,7 +129,7 @@ impl Kind for PhoenixV2 {
     }
 
     fn blank(bits: u16) -> Option<Code> {
-        Self::fits(bits).then_some(Code::heard(Protocol::PhoenixV2, bits, 0))
+        Code::new(Protocol::PhoenixV2, bits, 0)
     }
 
     fn frame(code: &Code, _secret: &Secret) -> Result<u64, Refused> {

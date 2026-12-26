@@ -1400,6 +1400,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1683,15 +1689,20 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-arkanoid",
  "oxiflipper-barcode",
+ "oxiflipper-calculator",
  "oxiflipper-counter",
  "oxiflipper-flappy-bird",
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
+ "oxiflipper-multi-converter",
+ "oxiflipper-programmercalc",
  "oxiflipper-qrcode",
+ "oxiflipper-resistors",
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-voltcalc",
  "oxiflipper-yapinvaders",
 ]
 
@@ -1944,11 +1955,11 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-gps",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
- "oxiflipper-subghz",
  "oxiflipper-ui",
 ]
 
@@ -2022,6 +2033,18 @@ dependencies = [
  "object",
  "oxiflipper-rescue",
  "oxiflipper-update",
+]
+
+[[package]]
+name = "oxiflipper-calculator"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2111,6 +2134,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-codes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-signal",
+ "oxiflipper-stays",
+]
+
+[[package]]
 name = "oxiflipper-counter"
 version = "0.1.0"
 dependencies = [
@@ -2183,15 +2215,19 @@ dependencies = [
  "embassy-time",
  "embassy-time-driver",
  "embassy-time-queue-utils",
+ "heapless",
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
  "oxiflipper-design",
  "oxiflipper-edges",
+ "oxiflipper-expansion",
  "oxiflipper-files",
  "oxiflipper-firmware-modules",
+ "oxiflipper-header",
  "oxiflipper-infrared",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-rescue",
  "oxiflipper-signal",
  "oxiflipper-subghz",
@@ -2267,6 +2303,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2277,6 +2314,13 @@ dependencies = [
  "md5",
  "proptest",
  "sha2",
+]
+
+[[package]]
+name = "oxiflipper-header"
+version = "0.1.0"
+dependencies = [
+ "proptest",
 ]
 
 [[package]]
@@ -2329,6 +2373,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-keypad"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+]
+
+[[package]]
 name = "oxiflipper-kit"
 version = "0.1.0"
 dependencies = [
@@ -2371,6 +2424,17 @@ dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-multi-converter"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2460,6 +2524,7 @@ name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-codes",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hid",
@@ -2491,6 +2556,17 @@ dependencies = [
  "oxiflipper-ui",
  "prost",
  "serde_json",
+]
+
+[[package]]
+name = "oxiflipper-programmercalc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2547,6 +2623,17 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-storage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-resistors"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2655,10 +2742,10 @@ dependencies = [
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
- "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2757,6 +2844,17 @@ dependencies = [
  "oxiflipper-stays",
  "oxiflipper-storage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-voltcalc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]

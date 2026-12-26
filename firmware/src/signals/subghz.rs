@@ -11,8 +11,8 @@ use embassy_stm32::{
 };
 use oxiflipper_cc1101::{Board, Sending};
 use oxiflipper_edges::{Heard, Tick, Waves, Width};
+use oxiflipper_ports::codes::{Debounce, SILENCE};
 use oxiflipper_signal::{Level, Source};
-use oxiflipper_subghz::{Debounce, SILENCE};
 
 use super::{
     Clocked, Dma, Stopped,

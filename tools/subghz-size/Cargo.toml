@@ -20,5 +20,8 @@ codegen-units = 1
 [profile.release.package.oxiflipper-subghz]
 opt-level = "z"
 
+[profile.release.package.oxiflipper-codes]
+opt-level = "z"
+
 # It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
 [workspace]

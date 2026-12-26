@@ -4,9 +4,9 @@ use oxiflipper_signal::{Level, Pulse};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
 use super::{Kind, Listener};
+use crate::Lock;
+use crate::count::{around, next_up_to};
 use crate::keeloq::{decrypt, encrypt, key_of_remote};
-use crate::owner::Lock;
-use crate::remote::{around, next_up_to};
 use crate::sender::Find;
 use crate::{Code, Extra, Fact, Key, Learning, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Step};
 
@@ -114,17 +114,13 @@ impl Kind for FaacSlh {
     type Listener = Ears;
     type Frame = u64;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         if let Some((seed, counter)) = taught(code.key()) {
             tell(Fact::Programming);
             tell(Fact::Seed(Some(seed)));
             tell(Fact::Counter(counter));
         } else if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::Serial(remote.serial));
+            tell(Fact::serial(remote.serial));
             tell(Fact::Button(remote.button, None));
             remote.counter.map(Fact::Counter).into_iter().for_each(&mut *tell);
             tell(Fact::Seed(seed(code)));
@@ -180,7 +176,7 @@ impl Kind for FaacSlh {
     }
 
     fn blank(bits: u16) -> Option<Code> {
-        Self::fits(bits).then(|| Code::heard(Protocol::FaacSlh, bits, 0).with(Extra::Seed(None)))
+        Some(Code::new(Protocol::FaacSlh, bits, 0)?.with(Extra::Seed(None)))
     }
 
     /// Without the seed, any key of FAAC may be the one.

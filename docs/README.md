@@ -12,6 +12,7 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [Emulator](architecture/emulator.md): running the firmware without a device, and what that proves.
 - [Agents](architecture/agents.md): how agents, phones and computers talk to the device, and what they may do.
 - [External apps](architecture/apps.md): how one is built, tested and licensed, and how to begin another.
+- [The `.sub` file](formats/sub.md): what the description of upstream leaves out.
 - [Interface](design/interface.md): how a screen looks, behaves and speaks.
 - [Brand](design/brand.md): the name, the mark, the colors.
 

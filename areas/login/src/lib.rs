@@ -341,6 +341,7 @@ impl Area for Login {
                 _ => false,
             },
             stays_open: self.serves(),
+            ..Nature::STILL
         }
     }
 

@@ -151,8 +151,19 @@ not say what comes out, there is nothing to compare, and the run counts it.
 To see that a comparison sees something, break our code on purpose and run it. When it finds nothing, its inputs do not
 get there, or a difference on the list takes in too much.
 
-[Every night](../../.github/workflows/nightly.yml) CI does this with 50,000 other inputs for each comparison, and records
-everything again with another build. No pull request waits for it.
+[`live`](live) does that for what every NFC card stands on. It is a program of its own:
+
+```sh
+cargo run --release --package oxiflipper-live -- nfc-base 600 1
+```
+
+The area comes first, then how much to ask, and then a number to start chance from. The program knows each reason to differ
+and checks that it is the one. Most are below. Two are choices of ours: our reader asks again where Momentum's gives up, and
+we refuse an ATS with more than 64 bytes after its length. A difference without a reason is shown with its question, and the
+program fails.
+
+[Every night](../../.github/workflows/nightly.yml) CI runs `cargo oracle` with 50,000 other inputs for each comparison, and
+records everything again with another build. No pull request waits for it.
 
 ## Recorded files
 
@@ -342,7 +353,8 @@ The Sub-GHz chip is a pretend one, that writes down what it is told and has done
 A thread takes its turn when the one before it [waits](shim/worker.c), and the clock only goes by then. For Bad KB and U2F,
 [a computer](shim/computer.c) takes each report at once. So the times are those that the script asks for, and not how
 fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it. [The header](shim/header.c)
-gives each byte to the worker of the expansion modules and of the GPS as it comes, and a frame is out at once.
+gives each byte to the worker of the expansion modules or of the GPS as it comes, and a frame is out at once. A worker that
+starts a thread of its own gets [a second one](shim/worker.c), and the two run in turns.
 
 A made-up case has a number, and it is the same each time. `MANY=20000 make -C tools/oracle record AREAS=expansion` makes
 more of them, for a test to try once. They do not belong in git.
@@ -378,34 +390,23 @@ answer, and only a device can say. Each model is only as good as this:
   comparator of a Flipper sees a Cyfral or a Metakom is not in here.
 - **The sub-GHz app** ([`subghz_use.c`](src/subghz_use.c)) is what `subghz_scene_transmitter.c` and the menu of the signal
   settings do, in our words, around Momentum's encoders.
-- **The SD card** gives a file in no time. That matters for a raw file with more than 2,048 pulses in one line, where
-  `subghz play` loses number 2,049: Momentum waits 100 milliseconds for a free place, and as long before it sends the first
-  pulse. A Flipper takes a moment to read, so it may not lose it. Momentum itself writes 512 in a line.
+- **The SD card** gives a file in no time. Momentum has room for 2,048 pulses and starts to read a line when 512 places are
+  free, so a longer line may find no place. It waits 100 milliseconds for one, and as long before it sends the first pulse,
+  so `subghz play` then loses number 2,049 of the file. It does with 3,000 pulses in lines of 683, 750 or 1,500, and not in
+  lines of 600 or 1,000. A Flipper takes a moment to read, so it may not lose it. Momentum itself writes 512 in a line, and
+  no recorded case has more.
 - **The cipher of the Flipper** ([`hardware.c`](shim/hardware.c)) has made-up keys for U2F, and changes nothing for the
   keystore of sub-GHz.
 
 What it does not have: the other workers, the sensors that Momentum compiles and leaves out of its list (weather, TPMS,
-POCSAG), the way a plugin finds out what card it has and asks for its blocks with keys of its own (`verify` and `read`),
-and the radios themselves, but for what the Sub-GHz chip and the NFC chip are told. `nfc-base` calls the functions of the
-pollers and the listeners one by one, so the order is the one that the request gives, and not the one of their state
-machines. And `nfc-chip` has no time and no air: nothing is late, and nobody answers but the request.
+POCSAG), the way a plugin finds out what card it has and asks for its blocks with keys of its own (`verify` and `read`), a
+MIFARE Classic in `nfc read`, `emulate` and `describe`, and the radios but for what the Sub-GHz chip and the NFC chip are
+told. `nfc-base` calls the functions of the pollers and the listeners one by one, so the order is the one that the request
+gives, and not the one of their state machines: `nfc read` and `nfc emulate` have that. And `nfc-chip` has no time and no
+air: nothing is late, and nobody answers but the request.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
-
-## Ask both of us
-
-A recorded answer is one that somebody thought of. [`live`](live) makes up questions instead, asks the oracle and our own
-code, and says where they differ:
-
-```sh
-cargo run --release --package oxiflipper-live -- nfc-base 600 1
-```
-
-The area comes first, then how much to ask, and then a number to start chance from. The program knows each reason to differ
-and checks that it is the one. Most are below. Two are choices of ours: our reader asks again where Momentum's gives up, and
-we refuse an ATS with more than 64 bytes after its length. A difference without a reason is shown with its question, and the
-program fails.
 
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
 [`recorder`](recorder/src). A call to the hardware does not link until someone decides in [`shim`](shim) what it does.

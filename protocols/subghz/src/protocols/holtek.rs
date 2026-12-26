@@ -48,17 +48,13 @@ impl Kind for Holtek {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         const UNTOUCHED: u64 = 0xA;
         let key = code.key();
         if !has_start(key) {
             return;
         }
-        tell(Fact::Serial(bits::reversed(key >> 16 & 0xF_FFFF, 20)));
+        tell(Fact::serial(bits::reversed(key >> 16 & 0xF_FFFF, 20)));
         let state = |switch: &u8| key >> ((switch - 1) * 4) & 0xF;
         let Some(switch) = (1_u8..=4).find(|switch| state(switch) != UNTOUCHED) else { return };
         let action = match state(&switch) {

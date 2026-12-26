@@ -23,23 +23,29 @@ struct Stage {
     device: Device,
     memory: Small,
     going: Option<Order<Work>>,
+    jobs: u32,
     /// Every work that began, and whether a key had to allow it.
-    began: Vec<String>,
+    began: Vec<(String, bool)>,
 }
 
 impl Stage {
     fn new(system: System, language: Language) -> Self {
         let memory = system.memory().clone();
         memory.most_codes(1);
-        let mut stage =
-            Self { device: Device::new(system, Turn::Landscape, language), memory, going: None, began: vec![] };
+        let mut stage = Self {
+            device: Device::new(system, Turn::Landscape, language),
+            memory,
+            going: None,
+            jobs: 0,
+            began: vec![],
+        };
         stage.wait(SEEN);
         stage
     }
 
     /// Code comes, and works begin. None of them finds anything or ends by itself.
     fn wait_with(&mut self, milliseconds: u32, key: Option<Key>) {
-        let Self { device, memory, going, began } = self;
+        let Self { device, memory, going, jobs, began } = self;
         let mut meanwhile = |device: &mut Device| {
             if let Some(how) = memory.news(device.now) {
                 device.shell.arrived(how);
@@ -48,9 +54,16 @@ impl Stage {
                 device.shell.tell(order.number, Told::Over(Ending::Stopped));
             }
             if going.is_none()
-                && let Some(order) = device.next(|_| Some(began.len() as u32 + 1))
+                && let Some(order) = device.next(|_| {
+                    *jobs += 1;
+                    Some(*jobs)
+                })
             {
-                began.push(format!("{} {}", order.work.name(), order.permit.is_some()));
+                let (name, is_allowed) = (order.work.name().to_owned(), order.permit.is_some());
+                // What listens goes with its code, and begins again. What a key allowed is done once.
+                if is_allowed || began.last().is_none_or(|(last, _)| *last != name) {
+                    began.push((name, is_allowed));
+                }
                 *going = Some(order);
             }
         };
@@ -110,6 +123,10 @@ fn a_key_does_the_same_when_its_code_comes_late() {
             let before = soon.reads();
             late.memory.takes(LATE);
             [&mut soon, &mut late].into_iter().for_each(|stage| stage.press(key));
+            if late.is_opening() {
+                // One that ended by itself led on only now.
+                late.wait(2 * LATE);
+            }
             assert_eq!(late.reads(), soon.reads(), "{key:?} on {before}");
             assert_eq!(late.began, soon.began, "{key:?} on {before}");
         }

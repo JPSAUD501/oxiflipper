@@ -49,13 +49,9 @@ impl Kind for GangQi {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 34
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let Some(remote) = Self::remote(code, secret) else { return };
-        tell(Fact::Serial(remote.serial));
+        tell(Fact::serial(remote.serial));
         let sum = (code.key() >> 2) as u8;
         tell(Fact::Checksum(sum, Some(sums(remote.serial, remote.button).contains(&sum))));
         let action = match remote.button {

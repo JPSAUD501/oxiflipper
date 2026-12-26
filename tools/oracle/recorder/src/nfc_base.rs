@@ -4,10 +4,10 @@
 //! file.
 
 use oxiflipper_golden::{Case, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
 use crate::{Book, bytes};
-use oxiflipper_oracle::Oracle;
 
 #[derive(Deserialize)]
 struct Conversation {

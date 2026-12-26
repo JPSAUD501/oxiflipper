@@ -3,86 +3,319 @@
 //! Does the [`Work`] of the area over the ports of the device.
 //!
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
-//! - `card` is what only uses files.
+//! - `teach` is what a new remote needs from the old one.
+//! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
+//! - `settle` is what the card has to do with what was heard.
+//! - `parts` is which of them each part of the area does.
+//! - `card` is what only uses files, `secrets` is the keys of the makers, and `log` is the file of what was heard.
 
 use core::ops::ControlFlow;
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::Text;
+use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{self as files, Place, Update};
-use oxiflipper_ports::{Barred, Clock, Files, Folder, Path, Permit, Radio, Saving, Stop, Untuned};
+use oxiflipper_ports::codes::{
+    BinRaw, Cipher, Code, Codes, Needs, Owner, Radio as Tuned, Refused, Saved, Search, Secret, SecretReader, Secrets,
+    SubReader,
+};
+use oxiflipper_ports::{
+    Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Stopped, Untuned,
+};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File};
-use oxiflipper_subghz::{
-    BinRaw, Cipher, Code, Needs, Refused, Saved, Search, Secret, SecretReader, Secrets, SubReader,
-};
-use oxiflipper_ui::{Language, card_code};
+use oxiflipper_ui::{CardTrouble, Language, card_code};
 
-use crate::{Fault, Found, Held, What, Work, Wrong};
+use crate::{
+    Brand, Changes, Fault, Finding, Found, Given, Held, Learning, ListEdit, Listening, Model, Numbers, Recipe,
+    Recording, Repeating, Sending, Watching, What, Work, Wrong,
+};
 
 mod air;
 mod card;
+mod find;
+mod log;
+mod parts;
+mod repeat;
+mod secrets;
+mod settle;
+mod sky;
+mod teach;
+
+pub use parts::*;
+use settle::{Then, Under};
+pub(crate) use teach::said_seed;
 
 /// What the device lends to a work.
 pub struct Tools<'t, P> {
     pub files: Files<'t>,
     pub clock: &'t dyn Clock,
     pub radio: &'t mut dyn Radio,
+    pub gps: &'t mut dyn Gps,
     /// Reads the keys of the makers, which are on the card and only open with a key of the chip.
     pub cipher: &'t mut dyn Cipher,
+    /// How each protocol does it. It hears and says for one work at a time.
+    pub codes: &'t mut dyn Codes,
+    /// For the numbers of a new remote, which no other one should have.
+    pub random: &'t dyn Random,
     /// None for a work that sends nothing.
     pub permit: Option<&'t P>,
     /// In which the names that the device proposes are looked for.
     pub language: Language,
+    /// What the screen made of the work since this was asked the last time, if it is another value now.
+    pub change: &'t dyn Fn() -> Option<Work>,
 }
 
-/// Does it to its end, or until it is told to stop. What there is to say about a failure was told before this gives its
-/// code.
-pub async fn work<P: Permit>(
-    work: &Work,
-    tools: Tools<'_, P>,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
-    let Tools { mut files, clock, radio, cipher, permit, language } = tools;
-    let files = &mut files;
-    let done = match work {
-        Work::Listen(how) => stop.race(|| air::listen(how, files, clock, radio, cipher, held, tell)).await,
-        Work::Record(how) => Ok(air::record(how, crate::DRAFT, None, files, clock, radio, held, stop, tell).await),
-        Work::RecordTo { how, path, seconds } => {
-            Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, held, stop, tell).await)
-        }
-        Work::Decode { what, opens } => stop.race(|| air::decode(what, *opens, files, cipher, held, tell)).await,
-        Work::Send(how) => Ok(air::send(how, files, radio, cipher, permit, held, stop, tell).await),
-        Work::Open { what } => stop.race(|| card::open(what, files, cipher, held, tell)).await,
-        Work::LookForNames => stop.race(|| card::look_for_names(files, language, tell)).await,
-        Work::Save { what, name } => match stop.race(|| card::check_name(name.as_str(), files, tell)).await {
-            Ok(Ok(())) if *what == What::Draft => Ok(card::name_draft(name.as_str(), files).await),
-            Ok(Ok(())) => card::finish(stop.race(|| card::save(what, name.as_str(), files, held)).await).await,
-            other => other,
-        },
-        Work::Make { path, radio, code } => {
-            card::finish(stop.race(|| card::make(path.as_str(), radio, code, files)).await).await
-        }
-        Work::Change { path, to } => {
-            card::finish(stop.race(|| card::change(path.as_str(), *to, files, cipher)).await).await
-        }
-        Work::List { folder } => stop.race(|| card::list(folder.as_str(), files, tell)).await,
-        Work::ReadRegion => {
+/// A work that goes on, with all that it was lent.
+struct Doing<'w, 't, P> {
+    tools: Tools<'t, P>,
+    held: &'w mut Held,
+    stop: &'w Stop,
+    tell: &'w Tell<'w, Found>,
+}
+
+type Done = Result<Result<(), Trouble>, Stopped>;
+
+impl<P: Permit> Doing<'_, '_, P> {
+    async fn listen<T: Then>(&mut self, how: &Listening) -> Done {
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, .. }, held, stop, tell } = self;
+        let heard = stop.race(|| air::listen::<T>(how, files, *clock, *radio, *gps, *cipher, *codes, held, tell)).await;
+        heard.map(|heard| heard.map(|_| ()))
+    }
+
+    /// Until one comes, which it opens.
+    async fn catch(&mut self, how: &Listening) -> Done {
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, .. }, held, stop, tell } = self;
+        let caught = async || {
+            let at = air::listen::<Under>(how, files, *clock, *radio, *gps, *cipher, *codes, held, tell).await?;
+            match at {
+                Some(at) => card::open_heard(at, files, *cipher, *codes, held, tell).await,
+                None => Ok(()),
+            }
+        };
+        stop.race(caught).await
+    }
+
+    async fn catch_to(&mut self, path: &str, how: &Listening) -> Done {
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, .. }, held, stop, tell } = self;
+        card::finish(
+            stop.race(|| air::catch_to(path, how, files, *clock, *radio, *gps, *cipher, *codes, held, tell)).await,
+        )
+        .await
+    }
+
+    async fn keep_from(&mut self, to: &str, from: &str, which: u8) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
+        card::finish(stop.race(|| air::keep_from(to, from, which, files, *cipher, *codes, held, tell)).await).await
+    }
+
+    async fn settle(&mut self, saves_all: bool) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
+        stop.race(|| settle::settle(saves_all, files, *cipher, *codes, held, tell)).await
+    }
+
+    async fn recall(&mut self) -> Done {
+        let Self { tools: Tools { files, codes, .. }, held, stop, tell } = self;
+        stop.race(|| log::recall(files, *codes, held, tell)).await
+    }
+
+    async fn look_back(&mut self) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| log::look_back(files, tell)).await
+    }
+
+    async fn find(&mut self, how: &Finding) -> Done {
+        let Self { tools: Tools { files, clock, radio, .. }, stop, tell, .. } = self;
+        stop.race(|| find::find(how, files, *clock, *radio, tell)).await
+    }
+
+    async fn repeat(&mut self, how: &Repeating) -> Done {
+        let Self { tools: Tools { files, clock, radio, cipher, codes, permit, .. }, held, stop, tell } = self;
+        Ok(repeat::repeat(how, files, *clock, *radio, *cipher, *codes, *permit, held, stop, tell).await)
+    }
+
+    async fn watch(&mut self, how: &Watching) -> Done {
+        let Self { tools: Tools { clock, radio, gps, .. }, held, stop, tell } = self;
+        stop.race(|| sky::watch(how, *clock, *radio, *gps, held, tell)).await
+    }
+
+    /// The same for a program, which also hears what else the radio needs.
+    async fn say_all(&mut self, how: &Watching) -> Done {
+        let Self { tools: Tools { files, radio, cipher, .. }, stop, tell, .. } = self;
+        let first = async || {
             tell.fact(Found::Region(radio.region())).await;
-            Ok(Ok(()))
+            tell.fact(Found::Tables(secrets::tables(files, *cipher).await)).await;
+        };
+        stop.race(first).await?;
+        self.watch(how).await
+    }
+
+    async fn record(&mut self, how: &Recording, path: &str, seconds: Option<u32>) -> Done {
+        let Self { tools: Tools { files, clock, radio, codes, .. }, held, stop, tell } = self;
+        Ok(air::record(how, path, seconds, files, *clock, *radio, *codes, held, stop, tell).await)
+    }
+
+    async fn decode(&mut self, what: &What) -> Done {
+        let Self { tools: Tools { files, codes, .. }, held, stop, tell } = self;
+        let found = stop.race(|| air::decode(what, None, files, *codes, held, tell)).await;
+        found.map(|found| found.map(|_| ()))
+    }
+
+    async fn decode_and_open(&mut self, what: &What, which: Option<u8>) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
+        stop.race(|| air::decode_and_open(what, which, files, *cipher, *codes, held, tell))
+            .await
+            .map(|found| found.map(|_| ()))
+    }
+
+    async fn send_heard(&mut self, how: &Sending, at: u8) -> Done {
+        let Self { tools: Tools { files, radio, cipher, codes, permit, change, .. }, held, stop, tell } = self;
+        Ok(air::send_heard(how, at, *change, files, *radio, *cipher, *codes, *permit, held, stop, tell).await)
+    }
+
+    async fn send_file(&mut self, how: &Sending) -> Done {
+        let Self { tools: Tools { files, radio, cipher, codes, permit, change, .. }, stop, tell, .. } = self;
+        Ok(air::send_file(how, *change, files, *radio, *cipher, *codes, *permit, stop, tell).await)
+    }
+
+    async fn learn(&mut self, how: &Learning) -> Done {
+        let Self { tools: Tools { files, clock, radio, cipher, codes, .. }, held, stop, tell } = self;
+        stop.race(|| teach::learn(how, files, *clock, *radio, *cipher, *codes, held, tell)).await
+    }
+
+    async fn look_for_others(&mut self, maker: &str, path: &str) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, tell, .. } = self;
+        stop.race(|| teach::others(maker, path, files, *cipher, *codes, tell)).await
+    }
+
+    async fn open_heard(&mut self, at: u8) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
+        stop.race(|| card::open_heard(at, files, *cipher, *codes, held, tell)).await
+    }
+
+    async fn open_file(&mut self, what: &What) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, tell, .. } = self;
+        stop.race(|| card::open_file(path_of(what).unwrap_or_default(), files, *cipher, *codes, tell)).await
+    }
+
+    async fn roll(&mut self, model: Model, typed: Option<Numbers>) -> Done {
+        let Self { tools: Tools { files, cipher, codes, random, .. }, stop, tell, .. } = self;
+        stop.race(|| card::roll(model, typed, files, *cipher, *codes, *random, tell)).await
+    }
+
+    async fn look_for_names(&mut self) -> Done {
+        let Self { tools: Tools { files, language, .. }, stop, tell, .. } = self;
+        stop.race(|| card::look_for_names(files, *language, tell)).await
+    }
+
+    async fn check_name(&mut self, name: &str) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| card::check_name(name, files, tell)).await
+    }
+
+    async fn save_heard(&mut self, at: u8, name: &str) -> Done {
+        if let Err(trouble) = self.check_name(name).await? {
+            return Ok(Err(trouble));
         }
-        Work::ReadLists => stop.race(|| card::read_lists(files, tell)).await,
-        Work::ChangeLists(edit) => match card::finish(stop.race(|| card::change_lists(*edit, files)).await).await {
-            Ok(Ok(())) => stop.race(|| card::read_lists(files, tell)).await,
+        let Self { tools: Tools { files, .. }, held, stop, .. } = self;
+        let done = card::finish(stop.race(|| card::save_heard(at, name, files, held)).await).await;
+        if let Ok(Ok(())) = done {
+            held.saved(at);
+            // It is saved in any case, and at worst the list offers it once more.
+            let _ = log::keep(files, held, at, Some(name)).await;
+        }
+        done
+    }
+
+    /// The draft has all of it already, so it only gets its name.
+    async fn name_draft(&mut self, name: &str) -> Done {
+        if let Err(trouble) = self.check_name(name).await? {
+            return Ok(Err(trouble));
+        }
+        Ok(card::name_draft(name, &mut self.tools.files).await)
+    }
+
+    async fn save_new(&mut self, model: Model, numbers: &Numbers, name: &str) -> Done {
+        if let Err(trouble) = self.check_name(name).await? {
+            return Ok(Err(trouble));
+        }
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, .. } = self;
+        card::finish(stop.race(|| card::save_new(model, numbers, name, files, *cipher, *codes)).await).await
+    }
+
+    async fn make(&mut self, path: &str, radio: &Tuned, code: &Code) -> Done {
+        let Self { tools: Tools { files, .. }, stop, .. } = self;
+        card::finish(stop.race(|| card::make(path, radio, code, files)).await).await
+    }
+
+    async fn create(&mut self, path: &Line, model: Model, given: &Given, is_numbered: bool) -> Done {
+        let mut to = path.clone();
+        let Self { tools: Tools { files, cipher, codes, random, .. }, stop, tell, .. } = self;
+        let done = card::finish(
+            stop.race(|| card::create(&mut to, model, given, is_numbered, files, *cipher, *codes, *random, tell)).await,
+        )
+        .await;
+        self.look(done, to).await
+    }
+
+    async fn change(&mut self, path: &Line, to: &Changes) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, .. } = self;
+        let done = card::finish(stop.race(|| card::change(path.as_str(), to, files, *cipher, *codes)).await).await;
+        self.look(done, path.clone()).await
+    }
+
+    /// Says how a file is that was just written. It is there in any case, and at worst somebody has to read it again.
+    async fn look(&mut self, done: Done, path: Line) -> Done {
+        if let Ok(Ok(())) = done {
+            let _ = self.open_file(&What::File(path)).await;
+        }
+        done
+    }
+
+    async fn look_for_keys(&mut self, brand: Option<Brand>) -> Done {
+        let Self { tools: Tools { files, cipher, .. }, stop, tell, .. } = self;
+        stop.race(|| secrets::known(brand, files, *cipher, tell)).await
+    }
+
+    async fn encrypt(&mut self, path: &Line, from: &str, start: Option<[u8; 16]>, is_numbered: bool) -> Done {
+        let mut to = path.clone();
+        let Self { tools: Tools { files, cipher, random, .. }, stop, tell, .. } = self;
+        card::finish(
+            stop.race(|| secrets::encrypt(from, &mut to, start, is_numbered, files, *cipher, *random, tell)).await,
+        )
+        .await
+    }
+
+    async fn list(&mut self, folder: &str) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| card::list(folder, files, tell)).await
+    }
+
+    async fn read_region(&mut self) -> Done {
+        let Self { tools: Tools { radio, .. }, tell, .. } = self;
+        let region = radio.region();
+        tell.fact(Found::Region(region)).await;
+        if let Some(region) = region {
+            tell.fact(Found::Waits(sky::waits(&region, *radio))).await;
+        }
+        Ok(Ok(()))
+    }
+
+    async fn read_own(&mut self) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| card::read_own(files, tell)).await
+    }
+
+    async fn read_lists(&mut self) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| card::read_lists(files, tell)).await
+    }
+
+    async fn change_lists(&mut self, edit: ListEdit) -> Done {
+        let Self { tools: Tools { files, .. }, stop, .. } = self;
+        match card::finish(stop.race(|| card::change_lists(edit, files)).await).await {
+            Ok(Ok(())) => self.read_lists().await,
             other => other,
-        },
-    };
-    match done {
-        Ok(Err(trouble)) => Err(trouble.tell(tell).await),
-        // Stopped, or done.
-        _ => Ok(()),
+        }
     }
 }
 
@@ -96,10 +329,14 @@ enum Trouble {
     Refused(Refused),
     /// There is no such signal any more, or none that this can be done with.
     Gone,
+    /// The person does not have a modulation of this name.
+    NoModulation,
     /// Nobody who may send asked for it.
     Unasked,
     /// The card was slower than the signal.
     Late,
+    /// No remote of its kind can be so.
+    Invalid,
 }
 
 impl From<Error> for Trouble {
@@ -147,11 +384,13 @@ impl Trouble {
             Self::Radio(Untuned::NoModule) => (Some(Found::NoModule), ProblemCode::Unsupported),
             Self::Radio(Untuned::NoRadio) => (Some(Found::NoRadio), ProblemCode::Failed),
             Self::Radio(Untuned::OutOfReach) => (Some(Found::Barred(Barred::OutOfReach)), ProblemCode::Region),
+            Self::NoModulation => (Some(Found::NoModulation), ProblemCode::NotFound),
             Self::Barred(barred) => (Some(Found::Barred(barred)), ProblemCode::Region),
             Self::Refused(Refused::NoSuchButton) | Self::Gone => (None, ProblemCode::NotFound),
             Self::Refused(_) => (None, ProblemCode::Unsupported),
             Self::Unasked => (None, ProblemCode::Refused),
             Self::Late => (None, ProblemCode::Failed),
+            Self::Invalid => (None, ProblemCode::Invalid),
         };
         if let Some(found) = found {
             tell.fact(found).await;
@@ -174,6 +413,8 @@ fn fault(error: files::Error) -> Fault {
 const SIGNALS: Folder = Folder::new("subghz");
 /// What nobody gave a name.
 const AUTOSAVE: Folder = Folder::new("subghz/Autosave");
+/// The keys of the makers, those that come with the firmware and those of the person.
+const KEYS: [&str; 2] = ["/ext/subghz/assets/keeloq_mfcodes", "/ext/subghz/assets/keeloq_mfcodes_user"];
 const ASSETS: Folder = Folder::new("subghz/assets");
 
 /// A path as the screens and programs have it, in the innermost of our folders, so that this one is made when it is
@@ -189,8 +430,8 @@ fn place(path: &str) -> Result<Path<'_>, Error> {
 }
 
 /// All that a file says, and the file to read a recording on from. `bits` gets those of an unknown signal.
-async fn read(files: &mut Files<'_>, path: &str, bits: &mut BinRaw) -> Result<(Saved, File), Trouble> {
-    let mut file = files.open(place(path)?).await?;
+async fn read(files: &mut Files<'_>, path: Path<'_>, bits: &mut BinRaw) -> Result<(Saved, File), Trouble> {
+    let mut file = files.open(path).await?;
     let mut reader = SubReader::new(bits);
     let flow = files.read_text(&mut file, Place::START, |part| match reader.read(&part) {
         Ok(false) => ControlFlow::Continue(()),
@@ -203,11 +444,14 @@ async fn read(files: &mut Files<'_>, path: &str, bits: &mut BinRaw) -> Result<(S
     Ok((reader.finish()?, file))
 }
 
-/// Puts what changed in a code into its file. It is there once the answer is finished.
-async fn update<'f>(files: &'f mut Files<'_>, path: &str, code: &Code) -> Result<Saving<'f>, Trouble> {
+/// Puts what changed into a file. It is there once the answer is finished.
+async fn update<'f, const COUNT: usize>(
+    files: &'f mut Files<'_>,
+    path: &str,
+    mut update: Update<'_, COUNT>,
+) -> Result<Saving<'f>, Trouble> {
     let path = place(path)?;
     let mut file = files.open(path).await?;
-    let mut update: Update<'_, 2> = code.update();
     let _: ControlFlow<()> = files
         .read_text(&mut file, Place::START, |part| {
             update.scan(&part);
@@ -221,32 +465,86 @@ async fn update<'f>(files: &'f mut Files<'_>, path: &str, code: &Code) -> Result
 
 /// What a protocol needs to read or make its codes, and the code with the name of who made the remote. Without the file
 /// it is as if the card did not know that maker.
-async fn secret(files: &mut Files<'_>, cipher: &mut dyn Cipher, code: Code) -> (Code, Secret) {
-    let table = match code.protocol().needs() {
-        Needs::Nothing => return (code, Secret::None),
-        Needs::Maker => {
-            let mut search = Search::new(&code);
-            for path in ["/ext/subghz/assets/keeloq_mfcodes", "/ext/subghz/assets/keeloq_mfcodes_user"] {
-                if search.is_over() {
-                    break;
-                }
-                let offer = |secrets| matches!(secrets, Secrets::Key(key) if search.offer(&key));
-                read_secrets(files, cipher, path, offer).await;
-            }
-            return search.finish();
+async fn secret(files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &dyn Codes, code: Code) -> (Code, Secret) {
+    match code.protocol().needs() {
+        Needs::Maker => maker(files, cipher, codes, code).await,
+        needs => (code, table(files, cipher, needs).await),
+    }
+}
+
+/// The same for a protocol whose makers each have a key.
+async fn maker(files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &dyn Codes, code: Code) -> (Code, Secret) {
+    let mut search = Search::new(codes, &code);
+    for path in KEYS {
+        if search.is_over() {
+            break;
         }
+        let mut offer = |secrets| matches!(secrets, Secrets::Key(key) if search.offer(codes, &key));
+        read_secrets(files, cipher, path, &mut offer).await;
+    }
+    search.finish(codes)
+}
+
+/// What a remote of this kind needs, before there is one.
+async fn secret_of_new(files: &mut Files<'_>, cipher: &mut dyn Cipher, recipe: &Recipe) -> Result<Secret, Trouble> {
+    let Some(name) = recipe.key else {
+        let needs = recipe.protocol.needs();
+        return match table(files, cipher, needs).await {
+            Secret::None if needs != Needs::Nothing => Err(without(files, Refused::NoTable).await),
+            secret => Ok(secret),
+        };
+    };
+    match owner(files, cipher, name).await {
+        Some(owner) => Ok(Secret::Maker(owner)),
+        None => Err(without(files, Refused::NoMaker).await),
+    }
+}
+
+/// Why nobody found a key: the card does not have it, or there is no card.
+async fn without(files: &mut Files<'_>, refused: Refused) -> Trouble {
+    match files.stat(ASSETS.itself()).await {
+        Err(error) if CardTrouble::of(card_code(error)).is_some() => error.into(),
+        _ => refused.into(),
+    }
+}
+
+/// A maker, by the name that its key has on the card.
+async fn owner(files: &mut Files<'_>, cipher: &mut dyn Cipher, name: &str) -> Option<Owner> {
+    // Two of them encrypt nothing, and need no key.
+    let mut owner = [Owner::AN_MOTORS, Owner::HCS101].into_iter().find(|owner| owner.name().as_str() == name);
+    for path in KEYS {
+        if owner.is_some() {
+            break;
+        }
+        let mut offer = |secrets| {
+            if let Secrets::Key(key) = secrets
+                && key.name.as_str() == name
+            {
+                owner = Owner::of(&key);
+            }
+            owner.is_some()
+        };
+        read_secrets(files, cipher, path, &mut offer).await;
+    }
+    owner
+}
+
+/// The table that a protocol needs, if it needs one and the card has it.
+async fn table(files: &mut Files<'_>, cipher: &mut dyn Cipher, needs: Needs) -> Secret {
+    let table = match needs {
+        Needs::Nothing | Needs::Maker => return Secret::None,
         Needs::NiceFlorSTable => "/ext/subghz/assets/nice_flor_s",
         Needs::AlutechAt4nTable => "/ext/subghz/assets/alutech_at_4n",
     };
     let mut secret = Secret::None;
-    read_secrets(files, cipher, table, |secrets| {
+    read_secrets(files, cipher, table, &mut |secrets| {
         if let Secrets::Table(table) = secrets {
             secret = Secret::Table(table);
         }
         true
     })
     .await;
-    (code, secret)
+    secret
 }
 
 /// Gives each secret of a file, until one was the last that somebody needs.
@@ -254,15 +552,8 @@ async fn read_secrets(
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
     path: &str,
-    mut is_last: impl FnMut(Secrets) -> bool,
+    is_last: &mut dyn FnMut(Secrets) -> bool,
 ) {
-    struct Chip<'c>(&'c mut dyn Cipher);
-    impl Cipher for Chip<'_> {
-        fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
-            self.0.decrypt(block)
-        }
-    }
-
     let Ok(path) = place(path) else { return };
     let Ok(mut file) = files.open(path).await else { return };
     let mut reader = SecretReader::default();
@@ -276,10 +567,23 @@ async fn read_secrets(
         .await;
 }
 
+/// The chip, for whoever wants to know what it is.
+struct Chip<'c>(&'c mut dyn Cipher);
+
+impl Cipher for Chip<'_> {
+    fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        self.0.decrypt(block)
+    }
+
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        self.0.encrypt(block)
+    }
+}
+
 /// The file of something that is not only in memory.
 fn path_of(what: &What) -> Option<&str> {
     match what {
-        What::Heard(_) => None,
+        What::Heard(_) | What::New { .. } | What::Told { .. } => None,
         What::File(path) => Some(path.as_str()),
         What::Draft => Some(crate::DRAFT),
     }

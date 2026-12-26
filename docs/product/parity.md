@@ -4,7 +4,7 @@ The goal is that a person who uses Momentum can move to Oxiflipper and miss noth
 
 ## When an area is done
 
-1. **Everything a person could do, they can do here.** Every function, every feature and every option, also the ones we would not have made. A better default does not remove the choice: it moves it to where it does not get in the way. There are three exceptions. One is `ffi`: a script cannot call functions of the firmware by name, because that goes around everything that keeps the device safe. Another is Python, which Momentum has as an app: scripts here are JavaScript and TypeScript. The last is what an update never writes: the option bytes, the one-time memory and the secure keys. A package that wants other option bytes is told about, and nothing is corrected.
+1. **Everything a person could do, they can do here.** Every function, every feature and every option, also the ones we would not have made. A better default does not remove the choice: it moves it to where it does not get in the way. There are three exceptions. A script cannot call functions of the firmware by name (`ffi`), because that goes around everything that keeps the device safe. There is no Python, which Momentum has as an app: scripts here are JavaScript and TypeScript. And an update never writes the option bytes, the one-time memory and the secure keys: a package that wants other option bytes is told about, and nothing is corrected.
 2. **Their files open,** and what we save opens in the other firmware.
 3. **The same captures decode to the same values,** and what we send, upstream decodes.
 4. **It is better in a way a person can name.** Fewer steps, a clearer screen, a faster answer, or something that was not possible.
