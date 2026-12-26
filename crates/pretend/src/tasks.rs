@@ -91,12 +91,15 @@ impl<'a> Tasks<'a> {
     ///
     /// When it waits for something that none of them brings.
     pub fn finish<T>(&mut self, work: impl Future<Output = T>) -> T {
+        let alarm = Arc::new(Alarm(AtomicBool::new(false)));
+        let waker = Waker::from(alarm.clone());
         let mut work = pin!(work);
         loop {
-            if let Poll::Ready(value) = work.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            if let Poll::Ready(value) = work.as_mut().poll(&mut Context::from_waker(&waker)) {
                 return value;
             }
-            assert!(self.step(), "it waits for something that never comes");
+            let is_awake = alarm.0.swap(false, Ordering::Relaxed);
+            assert!(self.step() || is_awake, "it waits for something that never comes");
         }
     }
 
