@@ -3,7 +3,7 @@
 use oxiflipper_design::{Icon, Message, Picture};
 use oxiflipper_files::{Error, Fault as Wrong, Line, Part, Reader, Writer};
 
-use crate::{Both, Language};
+use crate::{Both, DateTime, Language};
 
 /// The files of an app. A name is from the folder of the app: `Home.txt`, or `old/Home.txt`. One that starts with `/ext`
 /// is from the top of the card: `/ext/subghz/Gate.sub`. Outside of its own folder an app may read the file that the
@@ -17,18 +17,29 @@ use crate::{Both, Language};
 /// The card may go away at any time, and the power too. What a call says that it did is on the card. After one that
 /// could not say so:
 ///
-/// - [`save`](Files::save), [`rename`](Files::rename), [`replace`](Files::replace), [`delete`](Files::delete) and
-///   [`make`](Files::make) are done or were never made. No file is lost, and none is there halfway.
+/// - [`save`](Files::save), [`rename`](Files::rename), [`replace`](Files::replace), [`delete`](Files::delete),
+///   [`shorten`](Files::shorten) and [`make`](Files::make) are done or were never made. No file is lost, and none is
+///   there halfway.
 /// - [`add`](Files::add) with up to 512 bytes is there whole or not at all. Of more than that the beginning may be.
-///   A file that it was to make may be there with nothing in it.
+///   A file that it was to make may be there with nothing in it. The same is so for [`add_from`](Files::add_from).
+/// - [`make_folder`](Files::make_folder) may have made only the first folders of its path.
 /// - [`write`](Files::write) changes a file in its place, so what was there before is gone. The file may have the
 ///   first of the new bytes and the last of the old ones, and changes from one to the other at a multiple of 512. One
 ///   that makes no sense like that is saved, or made anew with `add` under another name and then given its own with
 ///   `replace`.
+///
+/// To copy, to erase or to look through a folder with all that is in it, there are [`Copying`](crate::Copying),
+/// [`Erasing`](crate::Erasing) and [`Walk`](crate::Walk).
 pub trait Files {
     /// Gives what is in a folder, in any order, until `each` says that it is enough. The one of the app is "", and it
     /// is empty when it is not there.
     fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble>;
+
+    /// The same from an [`Entry::place`] on, or from 0, for a folder that is too long for one call. `each` says that it is
+    /// enough at the first entry that it does not take, and the next call begins with that one.
+    fn list_from(&mut self, folder: &str, from: u32, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        self.list(folder, &mut |entry| entry.place < from || each(entry))
+    }
 
     /// Fills `into` from this place on, and says how much there was. None is the end.
     fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble>;
@@ -46,6 +57,28 @@ pub trait Files {
     /// Puts this at the end of a file, and makes the file and its folder when they are not there.
     fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Trouble>;
 
+    /// Puts a part of another file at the end of this one: up to `most` bytes, from `at` on. It says how many there were,
+    /// and fewer are the end of the other file. They do not go through the app, so it is a lot faster than to read them
+    /// and add them.
+    fn add_from(&mut self, name: &str, from: &str, at: u32, most: u32) -> Result<u32, Trouble> {
+        let (mut piece, mut done) = ([0; 512], 0);
+        while done < most
+            && let Some(place) = at.checked_add(done)
+        {
+            let room = piece.len().min(usize::try_from(most - done).unwrap_or(usize::MAX));
+            let count = self.read(from, place, &mut piece[..room])?;
+            self.add(name, &piece[..count])?;
+            done += count as u32;
+            if count < room {
+                break;
+            }
+        }
+        Ok(done)
+    }
+
+    /// Takes away what a file has after this size. One that is no longer than that stays as it is.
+    fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble>;
+
     /// Makes a file that has this size from the start, however large, for an image of a disk or for pieces that come in any
     /// order. Nothing is written in it, so it has what the card had there before. A name that is taken is refused.
     fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble>;
@@ -53,10 +86,26 @@ pub trait Files {
     /// Gives a file the name of another one, and takes its place. When there is no other one it is `rename`.
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble>;
 
-    /// Refuses a name that another file has. One that only changes from "home" to "Home" is not another.
+    /// Refuses a name that another file has. One that only changes from "home" to "Home" is not another. A folder goes with
+    /// all that is in it.
     fn rename(&mut self, name: &str, to: &str) -> Result<(), Trouble>;
 
+    /// Deletes a file, or a folder that has nothing in it.
     fn delete(&mut self, name: &str) -> Result<(), Trouble>;
+
+    /// Makes a folder, and those that it is in. One that is there already is as good. Whoever saves a file needs no call
+    /// for its folder.
+    fn make_folder(&mut self, name: &str) -> Result<(), Trouble>;
+
+    /// How large the card is, and how much of it is free. The first time this can take seconds.
+    fn space(&mut self) -> Result<Space, Trouble>;
+}
+
+/// In bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Space {
+    pub total: u64,
+    pub free: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,6 +113,12 @@ pub struct Entry<'a> {
     pub name: &'a str,
     pub is_folder: bool,
     pub size: u32,
+    /// When it was changed last, by the clock of the device that did it, in steps of two seconds. None is that this
+    /// device did not know the time.
+    pub changed: Option<DateTime>,
+    /// Where it is in its folder, for [`Files::list_from`]. The number says nothing else, and holds until the folder
+    /// changes. After that some files can come twice or not at all.
+    pub place: u32,
 }
 
 /// What a save may take the place of.
@@ -84,7 +139,7 @@ pub enum Trouble {
     Taken,
     /// There is none with this name.
     Gone,
-    /// The file says that it is only for reading.
+    /// The file says that it is only for reading, or the folder that was to be deleted has something in it.
     Protected,
     /// The card cannot have this name, or it leads out of the folder.
     BadName,

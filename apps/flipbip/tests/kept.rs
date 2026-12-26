@@ -9,7 +9,7 @@ use oxiflipper_flipbip::{
     spell::{Choice, Spell},
     vault::{Lack, delete, load, save},
 };
-use oxiflipper_kit::{Card, Entry, Files, Language, Over, Trouble};
+use oxiflipper_kit::{Card, Entry, Files, Language, Over, Space, Trouble};
 use oxiflipper_stage::{Slot, Stage};
 
 const KNOWN: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -91,6 +91,18 @@ impl Files for Failing {
 
     fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         self.change(|slot| slot.delete(name))
+    }
+
+    fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.change(|slot| slot.shorten(name, size))
+    }
+
+    fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
+        self.change(|slot| slot.make_folder(name))
+    }
+
+    fn space(&mut self) -> Result<Space, Trouble> {
+        self.slot.space()
     }
 }
 

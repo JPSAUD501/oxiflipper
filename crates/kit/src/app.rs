@@ -3,8 +3,8 @@
 use oxiflipper_design::{Drawing, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
-    Typed, Units,
+    About, Battery, Clock, Device, Files, Hardware, Language, Naming, News, Random, Rights, Scene, Sound, Stroke,
+    Through, Typed, Units,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
@@ -124,6 +124,8 @@ pub struct With<'a> {
     pub turn: Turn,
     pub clock: Clock,
     pub battery: Battery,
+    /// For [`With::new_name`].
+    pub naming: Naming,
     pub random: &'a mut Random,
     pub files: &'a mut dyn Files,
     pub sound: &'a mut dyn Sound,

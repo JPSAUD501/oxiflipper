@@ -3,15 +3,15 @@
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
-    Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, NO_MORE, REQUEST, Reader, Request,
+    Said, Tune, Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
+use oxiflipper_design::{Content, Drawing, Icon, Line, Message, Picture, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Bytes, Change, Device, Files, Language, Note, OldFile, Over, Rights, SAMPLES, Scene,
-    Sound, Stroke, Trouble, With, file_named,
+    self as kit, About, Answer, App, Ask, Bytes, Change, Copying, Device, Entry, Erasing, Files, Language, NewDisk,
+    Note, OldFile, Over, Right, Rights, SAMPLES, Scene, Sound, Stroke, Trouble, Walk, With, file_named,
 };
-use oxiflipper_stage::Stage;
+use oxiflipper_stage::{Slot, Stage};
 
 /// An app behind the wall, for whoever takes an app.
 struct Crossed<A> {
@@ -48,19 +48,22 @@ impl Firmware for Outside<'_> {
         let to = &mut Writer::new(&mut answer);
         match Reader::new(&request).take().expect("a request") {
             Request::List { folder, from } => {
-                let mut entries = Vec::new();
-                let reply = self.files.list(folder, &mut |entry| {
-                    entries.push((entry.name.to_owned(), entry.is_folder, entry.size));
+                let (mut bytes, mut next, mut count) = ([0; REQUEST], NO_MORE, 0);
+                let mut entries = Writer::new(&mut bytes);
+                let reply = self.files.list_from(folder, from, &mut |entry| {
+                    // Two at a time, so that a list takes several answers.
+                    if count == 2 {
+                        next = entry.place;
+                        return false;
+                    }
+                    count += 1;
+                    assert!(put_entry(&mut entries, entry), "two names are short");
                     true
                 });
                 put_reply(to, reply);
-                // Two at a time, so that a list takes several answers.
-                let rest = entries.get(usize::from(from)..).unwrap_or_default();
-                to.put(rest.len() <= 2);
-                for (name, is_folder, size) in rest.iter().take(2) {
-                    let entry = oxiflipper_kit::Entry { name, is_folder: *is_folder, size: *size };
-                    assert!(put_entry(to, entry), "two names are short");
-                }
+                to.put(next);
+                let length = entries.length();
+                to.raw(&bytes[..length]);
             }
             Request::Read { name, from, most } => {
                 // An odd number, because an app has to go on until it has all.
@@ -96,6 +99,12 @@ impl Firmware for Outside<'_> {
             }
             Request::Add { name, bytes } => put_reply(to, self.files.add(name, bytes)),
             Request::Make { name, size } => put_reply(to, self.files.make(name, size)),
+            Request::MakeFolder { name } => put_reply(to, self.files.make_folder(name)),
+            Request::Shorten { name, size } => put_reply(to, self.files.shorten(name, size)),
+            Request::AddFrom { name, from, at, most } => {
+                put_found(to, self.files.add_from(name, from, at, most.into()).map(|count| count as u16));
+            }
+            Request::Space => put_found(to, self.files.space()),
             Request::Replace { name, to: new } => put_reply(to, self.files.replace(name, new)),
             Request::Play(tune) => put_found(to, Ok(self.sound.play(&notes(tune)) as u8)),
             Request::PlayNext(tune) => put_found(to, Ok(self.sound.add(&notes(tune)) as u8)),
@@ -152,6 +161,7 @@ impl<A: App> Crossed<A> {
             turn: with.turn,
             clock: with.clock,
             battery: with.battery,
+            naming: with.naming,
             reached: Some(self.scroll.reached()),
             event,
         };
@@ -321,6 +331,109 @@ impl<A: App> App for Crossed<A> {
     fn keeps_light(&self) -> bool {
         self.said().keeps_light
     }
+}
+
+const ABOUT: About = About {
+    id: "mover",
+    name: kit::Both { english: "Mover", portuguese: "Mover" },
+    purpose: kit::Both { english: "Moves", portuguese: "Move" },
+    group: kit::Group::Tools,
+    folder: "mover",
+    old_folder: None,
+    origin: kit::Origin::Behavior { source: "", authors: "" },
+};
+
+/// Does all that takes more than one call of the card, and writes down what it heard.
+struct Mover {
+    copying: Copying,
+    erasing: Erasing,
+    walk: Walk,
+    disk: NewDisk,
+    is_over: bool,
+}
+
+impl App for Mover {
+    const ABOUT: About = ABOUT;
+    const RIGHTS: Rights = Rights::NONE.with(Right::AllFiles);
+    const SCENES: &'static [Scene] = &[];
+
+    fn open(_: Option<&str>, with: &mut With<'_>) -> Self {
+        let name = with.new_name("Copy");
+        Self {
+            copying: Copying::new("/ext/shop", name.as_str()).expect("short names"),
+            erasing: Erasing::new("old").expect("a short name"),
+            walk: Walk::new("/ext").expect("a short name"),
+            disk: NewDisk::new("disk.img", 300_000, "", 1).expect("a size of a disk"),
+            is_over: false,
+        }
+    }
+
+    fn show(&self, _: Language, show: &mut dyn FnMut(&View<'_>)) {
+        show(&View::new(
+            "Mover",
+            Content::Message(Message {
+                picture: Picture::Icon(Icon::Info),
+                heading: "Moves",
+                body: "",
+                progress: None,
+            }),
+        ));
+    }
+
+    fn touch(&mut self, _: Touch, _: bool, _: &mut With<'_>) -> Change {
+        Change::Stay
+    }
+
+    fn back(&mut self, _: &mut With<'_>) -> Option<Change> {
+        None
+    }
+
+    fn wakes(&self) -> Option<u32> {
+        (!self.is_over).then_some(0)
+    }
+
+    fn wake(&mut self, with: &mut With<'_>) -> Change {
+        let files = &mut *with.files;
+        let mut found = String::new();
+        let mut each = |folder: &str, entry: Entry<'_>| {
+            found += &format!("{folder} {entry:?}\n");
+            true
+        };
+        let has_more = self.copying.step(files).expect("a card")
+            || self.erasing.step(files).expect("a card")
+            || self.disk.step(files).expect("a card")
+            || self.walk.step(files, 5, &mut each).expect("a card");
+        if !has_more {
+            found += &format!("{:?}", files.space());
+            self.is_over = true;
+        }
+        if !found.is_empty() {
+            files.shorten("log.txt", 100_000).or_else(|_| files.add("log.txt", b"")).expect("a card");
+            files.add("log.txt", found.as_bytes()).expect("a card");
+        }
+        Change::Progress
+    }
+}
+
+#[test]
+fn work_in_many_pieces_crosses_as_it_is() {
+    let mut slot = Slot::new(kit::Card::In(&[]));
+    for number in 0..9 {
+        slot.put(&format!("old/{number}.txt"), b"old");
+        slot.put(&format!("/ext/shop/{number}.txt"), &vec![number; 1000 * usize::from(number)]);
+    }
+    fn play<A: App>(slot: Slot) -> Slot {
+        let mut stage = Stage::<A>::new(slot, Language::English, Turn::Landscape);
+        while stage.app().wakes().is_some() {
+            stage.wait(100);
+        }
+        stage.slot().clone()
+    }
+    let (here, crossed) = (play::<Mover>(slot.clone()), play::<Crossed<Mover>>(slot));
+    // A folder of nine files, the disk and the log.
+    assert_eq!(here.names().count(), 11);
+    assert!(here.names().eq(crossed.names()));
+    here.names().for_each(|name| assert!(here.bytes(name) == crossed.bytes(name), "{name}"));
 }
 
 #[test]

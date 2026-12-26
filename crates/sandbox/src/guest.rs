@@ -3,12 +3,12 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request,
-    Said, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, NO_MORE, REQUEST, Reader,
+    Request, Said, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Scroll, Signal, Turn, View};
 use oxiflipper_kit::{
-    Battery, Clock, Device, Entry, Language, NOTES, Note, SAMPLES, STROKES, Sound, Stroke, Trouble, Units,
+    Battery, Clock, Device, Entry, Language, NOTES, Naming, Note, SAMPLES, STROKES, Sound, Stroke, Trouble, Units,
     bluetooth::Name,
 };
 
@@ -51,6 +51,7 @@ pub struct Now {
     /// As it is at that time.
     pub clock: Clock,
     pub battery: Battery,
+    pub naming: Naming,
 }
 
 /// What an app last said, which is all of its screen. Whoever draws has it, so the screen is there also while the app is at
@@ -232,14 +233,25 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     }
 
     async fn talk(&mut self, event: Event<'_>, now: Now) -> Result<usize, Quit> {
-        let Now { time, language, units, name, turn, clock, battery } = now;
+        let Now { time, language, units, name, turn, clock, battery, naming } = now;
         let reached = {
             let last = self.screen.0.borrow();
             let has_page = last.said().is_ok_and(|said| said.reached.is_some());
             has_page.then(|| last.scroll.reached())
         };
         let mut to = Writer::new(self.cage.desk());
-        to.put(Called { now: time, language, units, name: name.as_str(), turn, clock, battery, reached, event });
+        to.put(Called {
+            now: time,
+            language,
+            units,
+            name: name.as_str(),
+            turn,
+            clock,
+            battery,
+            naming,
+            reached,
+            event,
+        });
         // Only a name that is longer than the card can have would not fit.
         let length = to.finish().ok_or(End::Nonsense)?;
         let mut left = self.cage.call(length).await;
@@ -377,17 +389,19 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             let mut answer = [0; REQUEST];
             let mut to = Writer::new(&mut answer);
             put_reply(&mut to, Ok(()));
-            to.put(false);
-            let is_all_at = to.length() - 1;
-            let (mut at, mut is_all) = (0, true);
+            let next_at = to.length();
+            to.put(NO_MORE);
+            let mut next = NO_MORE;
             let mut each = |entry: Entry<'_>| {
-                at = u16::saturating_add(at, 1);
-                is_all = at <= from || put_entry(&mut to, entry);
-                is_all
+                let has_room = put_entry(&mut to, entry);
+                if !has_room {
+                    next = entry.place;
+                }
+                has_room
             };
-            let found = files.list(folder, &mut each).await;
+            let found = files.list(folder, from, &mut each).await;
             if found.is_ok() {
-                to.change(is_all_at, is_all.into());
+                next.to_le_bytes().into_iter().enumerate().for_each(|(at, byte)| to.change(next_at + at, byte));
                 let length = to.length();
                 return Ok(give(cage, &answer[..length]));
             }
@@ -442,6 +456,22 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         }
         Request::Add { name, bytes } => files.add(name, bytes).await,
         Request::Make { name, size } => files.make(name, size).await,
+        Request::MakeFolder { name } => files.make_folder(name).await,
+        Request::Shorten { name, size } => files.shorten(name, size).await,
+        Request::AddFrom { name, from, at, most } => {
+            let added = files.add_from(name, from, at, most).await;
+            if let Ok(count) = added {
+                return Ok(with_reply(cage, |to| to.put(count)));
+            }
+            added.map(drop)
+        }
+        Request::Space => {
+            let space = files.space().await;
+            if let Ok(space) = space {
+                return Ok(with_reply(cage, |to| to.put(space)));
+            }
+            space.map(drop)
+        }
         Request::Replace { name, to } => files.replace(name, to).await,
         Request::Rename { name, to } => files.rename(name, to).await,
         Request::Delete { name } => files.delete(name).await,

@@ -12,5 +12,9 @@ oxiflipper-design.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-ui.workspace = true
 
+[dev-dependencies]
+oxiflipper-archive.workspace = true
+oxiflipper-storage.workspace = true
+
 [lints]
 workspace = true

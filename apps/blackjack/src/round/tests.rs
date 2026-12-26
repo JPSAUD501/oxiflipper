@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Touch, Turn as Held};
-use oxiflipper_kit::{App, Battery, Card as Slotted, Language, NoHardware, Units, With};
+use oxiflipper_kit::{App, Battery, Card as Slotted, Language, Naming, NoHardware, Units, With};
 use oxiflipper_stage::{CLOCK, Silence, Slot, Still};
 
 use super::*;
@@ -42,6 +42,7 @@ fn a_game_goes_as_in_momentum() {
             turn: Held::Landscape,
             clock: CLOCK,
             battery: Battery::default(),
+            naming: Naming::default(),
             random: &mut random,
             files: &mut slot,
             sound: &mut Silence,

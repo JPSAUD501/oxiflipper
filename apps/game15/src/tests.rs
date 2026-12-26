@@ -2,7 +2,7 @@
 
 use oxiflipper_design::Turn;
 use oxiflipper_golden::Case;
-use oxiflipper_kit::{Battery, Files as _, NoHardware, Random, Units};
+use oxiflipper_kit::{Battery, Files as _, Naming, NoHardware, Random, Units};
 use oxiflipper_stage::{CLOCK, Silence, Slot, Still};
 
 use super::*;
@@ -36,6 +36,7 @@ impl Played {
                 turn: Turn::Landscape,
                 clock: CLOCK,
                 battery: Battery::default(),
+                naming: Naming::default(),
                 random,
                 files: slot,
                 sound: &mut Silence,
@@ -100,6 +101,7 @@ impl Played {
             turn,
             clock: CLOCK,
             battery: Battery::default(),
+            naming: Naming::default(),
             random: &mut random,
             files: &mut slot,
             sound: &mut Silence,

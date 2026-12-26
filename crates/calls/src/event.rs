@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Reached, Touch, Turn};
-use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Typed, Units};
+use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, NamedBy, Naming, Order, Typed, Units};
 
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
@@ -20,6 +20,7 @@ pub struct Called<'a> {
     pub turn: Turn,
     pub clock: Clock,
     pub battery: Battery,
+    pub naming: Naming,
     /// How far into the page of its last screen the person is. The firmware draws that page, so only it knows.
     pub reached: Option<Reached>,
     pub event: Event<'a>,
@@ -76,7 +77,7 @@ pub enum Answer<'a> {
     Typed(Typed),
 }
 
-crosses_whole!(Called<'a> { now, language, units, name, turn, clock, battery, reached, event });
+crosses_whole!(Called<'a> { now, language, units, name, turn, clock, battery, naming, reached, event });
 
 crosses_as!(Event<'a> {
     0 => Open { file, random },
@@ -127,6 +128,10 @@ impl Crosses<'_> for DateTime {
 crosses_as!(Language { 0 => English, 1 => Portuguese });
 
 crosses_as!(Units { 0 => Metric, 1 => Imperial });
+
+crosses_whole!(Naming { by, is_word_first });
+
+crosses_as!(NamedBy { 0 => Date, 1 => Words });
 
 crosses_as!(Turn { 0 => Landscape, 1 => LeftHanded, 2 => Portrait });
 
