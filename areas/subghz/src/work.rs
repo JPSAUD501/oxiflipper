@@ -12,6 +12,7 @@ use oxiflipper_ports::codes::{
 };
 use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
+use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Stamp;
 
 use crate::{
@@ -43,6 +44,11 @@ pub enum Work {
         how: Recording,
         path: Line,
         seconds: u32,
+    },
+    /// Gives what comes as it comes, for somebody who prints it, and keeps nothing.
+    Follow {
+        from: Stream,
+        gives: Gives,
     },
     /// Finds all that is in a file of recordings.
     Decode {
@@ -100,6 +106,8 @@ pub enum Work {
     /// Which kinds of this maker the card has what is needed for, as [`Found::Known`]. Without a maker there is nothing to
     /// look for.
     LookForKeys(Option<Brand>),
+    /// Which of the two files with keys of makers have any, as [`Found::Makers`].
+    LookForMakers,
     /// Makes an encrypted file from a plain one with keys or a table. The name is as in [`Work::Create`].
     Encrypt {
         path: Line,
@@ -150,6 +158,25 @@ pub struct Listening {
     pub gps: Option<Serial>,
     /// It is over with the first remote, which it also gives as [`Found::Opened`].
     pub ends_with_first: bool,
+}
+
+/// Where that comes from which a command prints.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put a path in")]
+pub enum Stream {
+    Air(Setting),
+    /// A recording, as if it came now.
+    File(Line),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Gives {
+    /// Each press of a remote, as [`Found::Opened`].
+    Codes,
+    /// As [`Found::Pulses`].
+    Pulses,
+    /// As [`Found::Louder`].
+    Strength,
 }
 
 /// Where a signal comes from that is kept.
@@ -268,6 +295,8 @@ pub enum What {
         modulation: Modulation,
         code: Code,
     },
+    /// Only the carrier, on this frequency, until it is stopped.
+    Wave(u32),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -398,12 +427,18 @@ impl oxiflipper_ui::Work for Work {
             | Self::Roll { .. }
             | Self::LookForNames
             | Self::LookForKeys(_)
+            | Self::LookForMakers
+            | Self::Follow { from: Stream::File(_), .. }
             | Self::List { .. }
             | Self::Others { .. }
             | Self::ReadRegion
             | Self::ReadOwn
             | Self::ReadLists => Effect::Reads,
-            Self::Listen(_) | Self::Record(_) | Self::Find(_) | Self::Learn(_) => Effect::Listens,
+            Self::Listen(_)
+            | Self::Record(_)
+            | Self::Find(_)
+            | Self::Learn(_)
+            | Self::Follow { from: Stream::Air(_), .. } => Effect::Listens,
             Self::Save { .. }
             | Self::Make { .. }
             | Self::Create { .. }
@@ -434,6 +469,8 @@ impl oxiflipper_ui::Work for Work {
             Self::Keep { .. } => "subghz.keep",
             Self::Create { .. } => "subghz.create",
             Self::LookForKeys(_) => "subghz.kinds",
+            Self::Follow { .. } => "subghz.follow",
+            Self::LookForMakers => "subghz.makers",
             Self::Encrypt { .. } => "subghz.encrypt",
             Self::Change { .. } => "subghz.edit",
             Self::List { .. } | Self::Others { .. } => "subghz.list",
@@ -489,6 +526,8 @@ pub enum Found {
         strength: Strength,
         tenths: u32,
     },
+    /// What came, in its order.
+    Pulses(Burst),
     /// The card was too slow for some of it.
     Lost,
     Opened(Opened),
@@ -519,10 +558,36 @@ pub enum Found {
     /// In so many minutes it may send again in each of these bands. Zero where it still may.
     Waits([u8; Region::BANDS]),
     Tables(Tables),
+    /// Of the keys that come with the firmware, and of those of the person.
+    Makers([bool; 2]),
     /// One bit for each kind of a maker, when the card has what it needs.
     Known(u8),
     Lists(Lists),
     Own(Name),
+}
+
+/// Some pulses in a row, as many as one piece of news has room for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Burst {
+    pulses: [Pulse; Self::MOST],
+    count: u8,
+}
+
+impl Burst {
+    const MOST: usize = 32;
+
+    pub(crate) fn of(pulses: &[Pulse]) -> Self {
+        let mut burst = Self { pulses: [Pulse::low(0); Self::MOST], count: 0 };
+        for (place, pulse) in burst.pulses.iter_mut().zip(pulses) {
+            *place = *pulse;
+            burst.count += 1;
+        }
+        burst
+    }
+
+    pub fn pulses(&self) -> &[Pulse] {
+        &self.pulses[..usize::from(self.count)]
+    }
 }
 
 /// A frequency, and how strong it was there.

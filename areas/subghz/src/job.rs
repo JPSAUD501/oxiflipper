@@ -3,6 +3,7 @@
 //! Does the [`Work`] of the area over the ports of the device.
 //!
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
+//! - `follow` gives what comes to a command, and keeps nothing.
 //! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
 //! - `report` is what is only about weather sensors, tires and pages.
@@ -27,6 +28,7 @@ use crate::{Fault, Found, Held, Recipe, What, Work, Wrong};
 mod air;
 mod card;
 mod find;
+mod follow;
 mod log;
 mod repeat;
 mod report;
@@ -136,6 +138,16 @@ pub async fn work<P: Permit>(
                 }
                 other => other,
             }
+        }
+        Work::Follow { from, gives } => {
+            stop.race(|| follow::follow(from, *gives, files, clock, radio, cipher, codes, tell)).await
+        }
+        Work::LookForMakers => {
+            stop.race(async || {
+                tell.fact(Found::Makers(secrets::makers(files, cipher).await)).await;
+                Ok(())
+            })
+            .await
         }
         Work::LookForKeys(brand) => stop.race(|| secrets::known(*brand, files, cipher, tell)).await,
         Work::Encrypt { path, from, start, is_numbered } => {
@@ -453,7 +465,7 @@ impl Cipher for Chip<'_> {
 /// The file of something that is not only in memory.
 fn path_of(what: &What) -> Option<&str> {
     match what {
-        What::Heard(_) | What::New { .. } | What::Told { .. } => None,
+        What::Heard(_) | What::New { .. } | What::Told { .. } | What::Wave(_) => None,
         What::File(path) => Some(path.as_str()),
         What::Draft => Some(crate::DRAFT),
     }

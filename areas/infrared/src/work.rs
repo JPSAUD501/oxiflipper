@@ -62,6 +62,14 @@ pub enum Work {
     Try { path: Line, name: Line, number: u32, to: Option<u32>, from: Through },
     /// Gives each remote that is saved as [`Found::Remote`].
     Remotes,
+    /// The same for the libraries that come with the firmware.
+    Packs,
+    /// For a program that reads along: each code as it comes, also those of a button that is held, as [`Found::Again`].
+    /// What no protocol knows comes whole, as [`Found::Lengths`]. Nothing of it is kept.
+    Follow { hear_as: HearAs },
+    /// Goes through the recordings of a file, and says what each of them is: [`Found::Recording`], and then the codes in
+    /// it. With another path all signals go there, each as what it is. One that says nothing goes as it was.
+    Decode { from: Line, to: Option<Line> },
     /// Saves what was learned: a new remote with this name, or in the remote at this path.
     Save { to: To, learned: Learned },
     /// A new remote with the signal of a library that worked, and the others of the same device.
@@ -154,6 +162,8 @@ pub enum What {
     Learned(Heard),
     /// It is nowhere.
     Given(Given),
+    /// The same, as somebody typed it in one line.
+    Typed(Carrier, Lengths<500>),
 }
 
 /// A signal that a program gave.
@@ -165,19 +175,29 @@ pub enum Given {
 }
 
 /// The lengths of a recording that a program gave. Seven bits to a byte, the lowest first, so that most of them take two.
+/// There is room for all that one request can say, and as text a length takes at least twice as many bytes.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Lengths {
-    bytes: [u8; Self::ROOM],
+pub struct Lengths<const ROOM: usize = 420> {
+    bytes: [u8; ROOM],
     end: u16,
 }
 
-impl Lengths {
-    /// For all that one request can say.
-    const ROOM: usize = 420;
+impl<const ROOM: usize> Lengths<ROOM> {
+    pub const EMPTY: Self = Self { bytes: [0; ROOM], end: 0 };
+
+    /// One more. It says whether there was room, and whether a signal can have it.
+    pub fn add(&mut self, length: u32) -> bool {
+        let before = self.end;
+        let is_added = (1..=Self::LONGEST).contains(&length) && self.push(length).is_some();
+        if !is_added {
+            self.end = before;
+        }
+        is_added
+    }
 
     /// Numbers with a space between.
     pub fn read(text: &str) -> Result<Self, ProblemCode> {
-        let mut all = Self { bytes: [0; Self::ROOM], end: 0 };
+        let mut all = Self::EMPTY;
         for word in text.split_ascii_whitespace() {
             let length = word.parse().ok().filter(|length| (1..=Self::LONGEST).contains(length));
             all.push(length.ok_or(ProblemCode::Invalid)?).ok_or(ProblemCode::TooLong)?;
@@ -268,13 +288,15 @@ impl oxiflipper_ui::Work for Work {
             | Self::List { .. }
             | Self::Libraries { .. }
             | Self::Remotes
+            | Self::Packs
+            | Self::Decode { to: None, .. }
             | Self::Waits
             | Self::Module
             | Self::Name { .. }
             | Self::Draft { .. } => Effect::Reads,
-            Self::Learn { .. } => Effect::Listens,
+            Self::Learn { .. } | Self::Follow { .. } => Effect::Listens,
             Self::Save { .. } | Self::Collect { .. } | Self::Edit { edit: Edit::Insert { .. }, .. } => Effect::Changes,
-            Self::Edit { .. } => Effect::Replaces,
+            Self::Edit { .. } | Self::Decode { to: Some(_), .. } => Effect::Replaces,
             Self::Send { .. } | Self::Try { .. } => Effect::Sends,
         }
     }
@@ -286,6 +308,9 @@ impl oxiflipper_ui::Work for Work {
             Self::List { .. } => "infrared.facts",
             Self::Libraries { .. } => "infrared.libraries",
             Self::Remotes => "infrared.remotes",
+            Self::Packs => "infrared.packs",
+            Self::Follow { .. } => "infrared.follow",
+            Self::Decode { .. } => "infrared.decode",
             Self::Waits => "infrared.waits",
             Self::Module => "infrared.module",
             Self::Name { .. } => "infrared.name",
@@ -329,6 +354,23 @@ pub enum Found {
     /// The name that was wanted has another remote. This one is free.
     Free(Line),
     Heard(Heard),
+    /// The code before it again, because the button is still down.
+    Again(Message),
+    /// Of a signal that no protocol knows, one piece after the other.
+    Lengths(Piece),
+    /// The file is one with signals.
+    Opened,
+    /// What is to be written has a place on the card, or nothing is.
+    Ready,
+    /// A signal of a file that is only lengths.
+    Recording {
+        name: Line,
+        lengths: u16,
+    },
+    /// The next one says already what it is.
+    Known,
+    /// This one could not be written, and that is why the work is about to fail.
+    Unsaved(Line),
     /// What a library calls it.
     Name(Line),
     /// The device that the signals from here on are of, as a library says it. Empty when it does not.
@@ -359,6 +401,32 @@ pub enum Found {
     Unknown,
     /// Why the work is about to fail.
     Trouble(Trouble),
+}
+
+/// Some of the lengths of a signal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Piece {
+    /// How many the whole signal has.
+    pub all: u16,
+    /// Where these start in it.
+    pub at: u16,
+    lengths: [u32; Self::MOST],
+}
+
+impl Piece {
+    const MOST: usize = 16;
+
+    pub(crate) fn all(signal: &[u32]) -> impl Iterator<Item = Self> {
+        signal.chunks(Self::MOST).enumerate().map(|(number, some)| {
+            let mut lengths = [0; Self::MOST];
+            lengths[..some.len()].copy_from_slice(some);
+            Self { all: signal.len() as u16, at: (number * Self::MOST) as u16, lengths }
+        })
+    }
+
+    pub fn lengths(&self) -> &[u32] {
+        &self.lengths[..usize::from(self.all - self.at).min(Self::MOST)]
+    }
 }
 
 /// What a signal is, to be read by a person.

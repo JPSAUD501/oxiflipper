@@ -118,6 +118,10 @@ pub struct Shell<C: Commands> {
     stopped_at: Option<u64>,
     /// The question is gone, and the display does not know it yet.
     is_withdrawn: bool,
+    /// What the last command left on, by the strongest thing that it can do.
+    kept: Option<Effect>,
+    /// It has to go off now.
+    is_releasing: bool,
     has_app: bool,
 }
 
@@ -142,6 +146,8 @@ impl<C: Commands> Shell<C> {
             is_by_person: false,
             stopped_at: None,
             is_withdrawn: false,
+            kept: None,
+            is_releasing: false,
             has_app: false,
         }
     }
@@ -168,7 +174,9 @@ impl<C: Commands> Shell<C> {
         {
             self.console.drop_output();
             self.work(commands, now).await;
-            while self.acts() > Some(Effect::Reads) {
+            while let Now::Runs(run) = &self.now
+                && C::effect(run) > Effect::Reads
+            {
                 self.console.drop_output();
                 if self.work(commands, now).await != Work::Again {
                     break;
@@ -180,9 +188,17 @@ impl<C: Commands> Shell<C> {
             Now::Asks { is_shown, .. } => self.is_withdrawn |= *is_shown,
             _ => {}
         }
+        self.release(commands).await;
         self.now = Now::Closed;
         self.console.clear();
         self.heard.clear();
+    }
+
+    async fn release(&mut self, commands: &mut C) {
+        if self.kept.is_some() {
+            commands.release().await;
+        }
+        (self.kept, self.is_releasing) = (None, false);
     }
 
     /// Takes bytes that came, and says how many. The rest has to come again after [`Shell::work`].
@@ -235,18 +251,21 @@ impl<C: Commands> Shell<C> {
         self.trust = answer;
     }
 
-    /// The strongest thing that the command that runs can do, for the display to show that someone acts.
+    /// The strongest thing that the command that runs can do, or the one that left something on, for the display to show
+    /// that someone acts.
     pub fn acts(&self) -> Option<Effect> {
-        match &self.now {
+        let runs = match &self.now {
             Now::Runs(run) => Some(C::effect(run)),
             _ => None,
-        }
+        };
+        runs.max(self.kept)
     }
 
     /// The person pressed Back on the device. What runs stops, and for ten seconds nothing starts that does more than read.
     /// Whoever sent it is told why.
     pub fn stop(&mut self, now: u64) {
         self.stopped_at = Some(now);
+        self.is_releasing = true;
         if let Now::Helps { .. } | Now::Asks { .. } | Now::Runs(_) = self.now {
             (self.is_stopping, self.is_by_person) = (true, true);
             self.heard.clear();
@@ -307,6 +326,9 @@ impl<C: Commands> Shell<C> {
     pub async fn work(&mut self, commands: &mut C, now: u64) -> Work {
         if mem::take(&mut self.is_withdrawn) {
             return Work::AskNoMore;
+        }
+        if self.is_releasing {
+            self.release(commands).await;
         }
         if let Now::Types = self.now {
             return self.read_keys(commands, now);
@@ -373,6 +395,9 @@ impl<C: Commands> Shell<C> {
         }
     }
 
+    /// Out of [`Shell::work`], so that the copies of the command that it makes are off the stack while one waits for the
+    /// card.
+    #[inline(never)]
     fn start(&mut self, commands: &mut C, now: u64) {
         let line = self.console.text();
         let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
@@ -402,15 +427,12 @@ impl<C: Commands> Shell<C> {
                 self.now = Now::Opens;
                 return;
             }
-            (_, Some(inner)) => {
-                self.console.within = Some(inner);
-                return self.done();
-            }
             ("exit", None) if command.within == Some(EVERY) => {
                 self.console.within = None;
+                self.is_releasing = true;
                 return self.done();
             }
-            (_, None) => match commands.start(command, &mut arguments) {
+            _ => match commands.start(command, &mut arguments) {
                 Ok(run) => run,
                 Err(wrong) => {
                     let left = arguments.rest().len();
@@ -422,6 +444,11 @@ impl<C: Commands> Shell<C> {
                 }
             },
         };
+        if let Some((inner, greeting)) = command.opens {
+            self.console.say_text(greeting);
+            self.console.within = Some(inner);
+            return self.done();
+        }
         let effect = C::effect(&run);
         if effect == Effect::Open {
             return self.run(run);
@@ -481,6 +508,7 @@ impl<C: Commands> Shell<C> {
         let Now::Runs(run) = &mut self.now else { return Work::Again };
         if self.is_stopping {
             commands.stop(run).await;
+            self.kept = None;
             if C::hears(run) == Hears::All {
                 self.heard.clear();
                 self.now = Now::Drops { until: None };
@@ -493,7 +521,7 @@ impl<C: Commands> Shell<C> {
         let until = match self.next {
             Next::At(at) if now < at => Some(at),
             Next::Listen => None,
-            Next::More | Next::At(_) | Next::Done => Some(now),
+            Next::More | Next::At(_) | Next::Done | Next::Keeps => Some(now),
         };
         if until != Some(now) && !has_news {
             return Work::Wait(until);
@@ -507,7 +535,8 @@ impl<C: Commands> Shell<C> {
         if length > 0 {
             self.console.say_page(length);
         }
-        if self.next == Next::Done {
+        if let Next::Done | Next::Keeps = self.next {
+            self.kept = if self.next == Next::Keeps { Some(C::effect(run)) } else { None };
             self.done();
         }
         Work::Again

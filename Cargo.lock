@@ -3096,6 +3096,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-operations"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-rfid",
+ "oxiflipper-area-subghz",
+ "oxiflipper-catalog",
+ "oxiflipper-cc1101",
+ "oxiflipper-console",
+ "oxiflipper-design",
+ "oxiflipper-device",
+ "oxiflipper-ears",
+ "oxiflipper-golden",
+ "oxiflipper-ibutton",
+ "oxiflipper-infrared",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-rfid",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-tags",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-oracle"
 version = "0.1.0"
 dependencies = [
@@ -3245,6 +3274,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-link",
  "oxiflipper-nfc",

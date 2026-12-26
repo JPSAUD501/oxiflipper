@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use oxiflipper_bluetooth::Beacon;
 use oxiflipper_design::Signal;
-use oxiflipper_ports::{self as ports, Charge, LastingYes, Silent, Unkept};
+use oxiflipper_ports::{self as ports, Charge, LastingYes, Silent, Tone, Unkept};
 
 /// The settings, for as long as the program runs.
 #[derive(Clone, Default)]
@@ -57,6 +57,30 @@ impl ports::Store for Store {
         }
         self.put(name, text);
         Ok(())
+    }
+}
+
+/// Keeps what was played, and the silence after it.
+#[derive(Clone, Default)]
+pub struct Speaker(Rc<RefCell<Vec<Option<Tone>>>>);
+
+impl Speaker {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn played(&self) -> Vec<Option<Tone>> {
+        self.0.borrow().clone()
+    }
+
+    pub fn is_sounding(&self) -> bool {
+        matches!(self.0.borrow().last(), Some(Some(_)))
+    }
+}
+
+impl ports::Speaker for Speaker {
+    fn play(&mut self, tone: Option<Tone>) {
+        self.0.borrow_mut().push(tone);
     }
 }
 

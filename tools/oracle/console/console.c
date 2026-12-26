@@ -11,8 +11,10 @@
 #include "device.h"
 #include "host.h"
 
-#define COMMANDS(each) \
-    each(clear) each(date) each(input) each(led) each(power) each(src) each(sysctl) each(top) each(uptime) each(vibro)
+#define COMMANDS(each)                                                                                             \
+    each(clear) each(date) each(input) each(led) each(power) each(src) each(sysctl) each(top) each(uptime)         \
+    each(vibro) each(gpio) each(i2c) each(buzzer) each(crypto) each(loader) each(bt) each(onewire) each(ikey)      \
+    each(rfid) each(ir) each(subghz) each(nfc)
 
 #define DECLARE(name) const FlipperAppPluginDescriptor* cli_##name##_ep(void);
 COMMANDS(DECLARE)
@@ -20,6 +22,7 @@ COMMANDS(DECLARE)
 void cli_on_system_start(void);
 void storage_on_system_start(void);
 void rpc_on_system_start(void* p);
+void updater_on_system_start(void);
 
 // On a Flipper these come from files on the card. Here they are in the program, and all else about them is the same.
 static void add_command(const FlipperAppPluginDescriptor* plugin) {
@@ -41,6 +44,7 @@ void answer_console(Words* words) {
     cli_on_system_start();
     storage_on_system_start();
     rpc_on_system_start(NULL);
+    updater_on_system_start();
 #define ADD(name) add_command(cli_##name##_ep());
     COMMANDS(ADD)
 

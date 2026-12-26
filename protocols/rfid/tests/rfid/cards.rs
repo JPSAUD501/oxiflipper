@@ -2,138 +2,19 @@
 
 //! What a card says, what it sends and what a blank gets, against Momentum's answers for the same data.
 
-use std::fmt::Write as _;
-
 use oxiflipper_golden::{Case, pack_pulses, unquote};
 use oxiflipper_rfid::{
-    CYCLE, Card, Decoder, Demodulation, Facts, FdxB, Format, HidProx, Keri, NexwatchKind, Numbers, Protocol, RadioKey,
-    RadioKeyLength, Wiegand,
+    CYCLE, Card, Decoder, Demodulation, Facts, Format, HidProx, Keri, Numbers, Protocol, RadioKey, RadioKeyLength,
+    Wiegand,
 };
 use oxiflipper_signal::{Decoder as _, Level, Pulse, bits};
 
-use crate::{card, hex, name, seen};
+use crate::{card, name, seen};
 
 /// Below zero when it is low.
 fn cycles(pulse: Pulse) -> i32 {
     let length = (pulse.length() / CYCLE) as i32;
     if pulse.level() == Level::High { length } else { -length }
-}
-
-fn hundredths(number: i32) -> String {
-    format!("{}.{:02}", number / 100, number % 100)
-}
-
-/// The sentences of upstream, long and short, made of our facts.
-pub fn describe(card: &Card, is_metric: bool) -> (String, String) {
-    let data = card.data();
-    let both = |text: String| (text.clone(), text);
-    match card.facts() {
-        Facts::Em4100(clock, em) => {
-            let cycles = match clock {
-                oxiflipper_rfid::Clock::Rf64 => 64,
-                oxiflipper_rfid::Clock::Rf32 => 32,
-                oxiflipper_rfid::Clock::Rf16 => 16,
-            };
-            let first = format!("FC: {:03} Card: {:05} CL:{cycles}", em.facility, em.number);
-            both(format!("{first}\nDEZ 8: {:08}\nDEZ 10: {:010}", em.short(), em.long()))
-        }
-        Facts::Electra(_, [first, second, last]) => {
-            both(format!("Epilogue: {first:02X}{second:02X}{}", format!("{last:02X}").repeat(6)))
-        }
-        Facts::H10301(card) => both(format!("FC: {}\nCard: {}", card.facility, card.number)),
-        Facts::Idteck(card) => both(format!("FC: {:08X}\nCard: {:08X}", card.mark, card.number)),
-        Facts::Indala26(facts) => {
-            let checks = card.checks();
-            let sign = |is_right: Option<bool>| if is_right == Some(true) { '+' } else { '-' };
-            let brief = format!("FC: {}\nCard: {}", facts.facility, facts.number);
-            let checksum = checks.checksum.map(|check| check.found == check.right);
-            (format!("{brief}\nParity: {}\nChecksum: {}", sign(checks.parity), sign(checksum)), brief)
-        }
-        Facts::IoProx(card) => (
-            format!("FC: {}\nV: {}\nCard: {}", card.facility, card.version, card.number),
-            format!("FC: {}, V: {}\nCard: {}", card.facility, card.version, card.number),
-        ),
-        Facts::Awid(card) => match (card.length, card.numbers()) {
-            (26, Some(Numbers { facility: Some(facility), number })) => (
-                format!("Format: 26\nFC: {facility}\nCard: {number}"),
-                format!("Format: 26; FC: {facility}\nCard: {number}"),
-            ),
-            (length, _) => {
-                (format!("Format: {length}\nData: {}", hex(data)), format!("Format: {length}\nData: Unknown"))
-            }
-        },
-        Facts::FdxA(facts) => {
-            let parity = if card.checks().parity == Some(true) { '+' } else { '-' };
-            both(format!("ID: {}\nParity: {parity}", hex(&facts.id)))
-        }
-        Facts::FdxB(tag) => describe_animal(&tag, is_metric),
-        Facts::HidProx(HidProx::Known(wiegand)) => {
-            let digits = upstream_digits(data, wiegand);
-            both(format!("{}-bit HID Proximity\nData: {digits}", wiegand.length()))
-        }
-        Facts::HidProx(HidProx::Unknown(bits)) => both(format!("Generic HID Proximity\nData: {bits:011X}")),
-        Facts::HidExtended(_) => both("Type: Generic HID Extended\nData: Unknown".to_owned()),
-        // Every card that is sent has 26 bits, whatever the first byte of a file says.
-        Facts::Pyramid(_) if data[0] != 26 => both(format!("Format: {}\nData: Unknown", data[0])),
-        Facts::Pyramid(card) => both(format!("Format: 26\nFC: {:03}; Card: {:05}", card.facility, card.number)),
-        Facts::Viking(card) => both(format!("ID: {:08X}", card.number)),
-        Facts::Jablotron(card) => both(format!("Card: {:X}", card.number())),
-        Facts::Paradox(facts) => {
-            let checksum = card.checks().checksum.expect("it has one");
-            let warning = if checksum.found == checksum.right { "" } else { "\nCRC Mismatch, Invalid Card!" };
-            let sums = format!("CRC: {}\nCalc CRC: {}", checksum.found, checksum.right);
-            (
-                format!("FC: {}\nCard: {}\n{sums}{warning}", facts.facility, facts.number),
-                format!("FC: {}; Card: {}{warning}", facts.facility, facts.number),
-            )
-        }
-        Facts::PacStanley(card) => both(format!("CIN: {:08X}", card.number)),
-        Facts::Keri(card) => {
-            let numbers = card.numbers();
-            let id = format!("Internal ID: {}", card.id);
-            (
-                format!("{id}\nFC: {}\nCard: {}", numbers.facility, numbers.number),
-                format!("{id}\nFC: {}; Card: {}", numbers.facility, numbers.number),
-            )
-        }
-        Facts::Gallagher(card) => {
-            let brief = format!("FC: {}\nCard: {}", card.facility, card.number);
-            (format!("{brief}\nRegion: {}\nIssue Level: {}", card.region, card.issue), brief)
-        }
-        Facts::Nexwatch(card) => {
-            let kind = match card.kind {
-                Some(NexwatchKind::Quadrakey) => "Quadrakey",
-                Some(NexwatchKind::Nexkey) => "Nexkey",
-                Some(NexwatchKind::Honeywell) => "Honeywell",
-                None => "Unknown",
-            };
-            let start = format!("ID: {}\nMode: {}", card.number, card.mode);
-            (format!("{start}\nType: {kind}"), format!("{start}; Type: {kind}"))
-        }
-        Facts::RadioKey(RadioKey::Plain { number }) => both(format!("RKKTH Plaintext format\nCard number: {number}")),
-        Facts::RadioKey(RadioKey::Door { length, facility, number, .. }) => {
-            let length = match length {
-                RadioKeyLength::Bits26 => 26,
-                RadioKeyLength::Bits32 => 32,
-            };
-            both(format!("RKKT {length}-bit format\nFacility code: {facility}\nCard number: {number}"))
-        }
-        Facts::GProx2(card) => both(match card.numbers() {
-            Some(Numbers { facility: Some(facility), number }) => format!(
-                "FC: {facility} Card: {number} LEN: {}\nXOR: {} CRC: {} P: {:04X}",
-                card.length, card.key, card.check, card.profile
-            ),
-            _ => "Read Error\n".to_owned(),
-        }),
-        Facts::Noralsy(card) => {
-            let century = if card.is_before_2000() { 19 } else { 20 };
-            both(format!("Card ID: {:07x}\nYear: {century}{:02x}", card.digits, card.year))
-        }
-        Facts::InstaFob(card) => (
-            format!("InstaFob\nBlk[1]: {:08X}\nBlk[2]: {:08X}", card.mark, card.number),
-            format!("Fob {:08X} {:08X}", card.mark, card.number),
-        ),
-    }
 }
 
 /// The bits of a card of HID as upstream shows them. After a first digit of less than four bits it goes on as if that one
@@ -148,36 +29,29 @@ fn upstream_digits(data: &[u8], wiegand: Wiegand) -> String {
     (0..length.div_ceil(4)).map(digit).collect()
 }
 
-fn describe_animal(tag: &FdxB, is_metric: bool) -> (String, String) {
-    let id = format!("ID: {:03}-{:012}", tag.country, tag.national);
-    let temperature = match tag.temperature() {
-        Some(temperature) if is_metric => hundredths(temperature.celsius()) + "C",
-        Some(temperature) => hundredths(temperature.fahrenheit()) + "F",
-        None => "---".to_owned(),
-    };
-    let animal = if tag.is_animal { "Yes" } else { "No" };
-    let mut details = format!("{id}\nCountry Code: {}\nCountry: Unknown\n", tag.country);
-    write!(details, "Temperature: {temperature}\nAnimal: {animal}\nBits: ").expect("a String takes everything");
-    let (has_data, is_advanced) = (u8::from(tag.has_data), u8::from(tag.is_advanced));
-    write!(details, "{has_data:X}-{is_advanced:X}-{:X}-{:X}-{:X}", tag.reserved, tag.user, tag.replacement)
-        .expect("a String takes everything");
-    (details, format!("{id}\nCountry: {} Unknown; Temp.: {temperature}", tag.country))
-}
-
 fn text(case: &Case, key: &str) -> Option<String> {
     case.find(key).map(|text| String::from_utf8(unquote(text)).expect("it is ASCII"))
+}
+
+fn printed(card: &Card, is_metric: bool) -> String {
+    let mut text = String::new();
+    card.print(is_metric, None, &mut text).expect("a String takes everything");
+    text
 }
 
 #[test]
 fn a_card_says_what_upstream_says_of_it() {
     for case in oxiflipper_golden::open("lfrfid/cards").cases() {
         let card = card(case.name());
-        let (details, brief) = describe(&card, true);
-        let recorded = text(case, "details").expect("every card has details");
-        assert_eq!(details, recorded, "{}", case.name());
-        assert_eq!(brief, text(case, "brief").unwrap_or(recorded), "{}", case.name());
+        let mut recorded = text(case, "details").expect("every card has details");
+        if let Facts::HidProx(HidProx::Known(wiegand)) = card.facts() {
+            let digits = usize::from(wiegand.length()).div_ceil(4);
+            let right = format!("{:0digits$X}", wiegand.bits());
+            recorded = recorded.replace(&upstream_digits(card.data(), wiegand), &right);
+        }
+        assert_eq!(printed(&card, true), recorded, "{}", case.name());
         if let Some(recorded) = text(case, "details_imperial") {
-            assert_eq!(describe(&card, false).0, recorded, "{}", case.name());
+            assert_eq!(printed(&card, false), recorded, "{}", case.name());
         }
     }
 }

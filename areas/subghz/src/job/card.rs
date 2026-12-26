@@ -231,7 +231,7 @@ pub async fn open(
             };
             (radio, signal, 0, when, None)
         }
-        (What::New { .. } | What::Told { .. }, _) => return Err(Trouble::Gone),
+        (What::New { .. } | What::Told { .. } | What::Wave(_), _) => return Err(Trouble::Gone),
         (_, path) => {
             let path = path.unwrap_or_default();
             let when = files.stat(place(path)?).await?.modified;
