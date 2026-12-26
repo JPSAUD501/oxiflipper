@@ -820,8 +820,8 @@ const BROKEN: &str = "\
     one\n\
     !\n";
 /// Pulses of a tag that `protocol_dict_decoders_feed` there knows, and of none. All of the bytes are letters too.
-const TAG: &str = "RIFL\x01\0\0\0\0\0\0G\0\0\0?@\0\0\0\x0a\0\0\02x<}Fddx2d";
-const NO_TAG: &str = "RIFL\x01\0\0\0\0\0\0G\0\0\0?@\0\0\0\x04\0\0\02x<<";
+const TAG: &str = "RIFL\x01\0\0\0\0\0\0G\0\0\0?@\0\0\0\x0a\0\0\x002x<}Fddx2d";
+const NO_TAG: &str = "RIFL\x01\0\0\0\0\0\0G\0\0\0?@\0\0\0\x04\0\0\x002x<<";
 
 const FILES: Typed = &[
     ("how to use it", &["storage\r", "storage none /ext\r"]),
