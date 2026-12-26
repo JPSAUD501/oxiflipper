@@ -36,6 +36,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-modules.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-second-core.workspace = true
@@ -57,7 +58,6 @@ oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-kit.workspace = true
-oxiflipper-modules.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-sandbox.workspace = true
 oxiflipper-tetris = { path = "../apps/tetris" }

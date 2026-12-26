@@ -9,6 +9,8 @@ use cortex_m::peripheral::SCB;
 use embassy_executor::InterruptExecutor;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 
+#[expect(dead_code, reason = "no module and no app is opened yet")]
+mod arena;
 mod bench;
 #[expect(dead_code, reason = "no screen and no setting for it yet")]
 mod bluetooth;
@@ -30,6 +32,9 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "no role is on the cable yet")]
+mod placed;
+mod platform;
 mod power;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
