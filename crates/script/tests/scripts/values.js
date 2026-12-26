@@ -70,6 +70,8 @@ load("three.js", 5);
 
 //--
 let s = Object.create({q: 5}); s.w = 1; show(load("three.js", s), s);
+//> 3 {"w": 1, "three": 3}
+//> = undefined
 
 //--
 show(global.print === print, typeof global, typeof global.global);
@@ -122,6 +124,8 @@ let a = Object.create({x: {y: 1}}); a.x.y = 2; show(a.x);
 
 //--
 let a = {}; a.__p = {z: 9}; print(a.z);
+//> undefined
+//> = undefined
 
 //--
 let a = Object.create([1, 2]); show(a.length, a[0]); a.push(3);
@@ -134,6 +138,8 @@ show({}.toString);
 
 //--
 show([1,2].join);
+//> function
+//> = undefined
 
 //--
 show([].foo);
@@ -152,12 +158,18 @@ let a = [3,4,5,6]; show(a.splice(-1), a); show(a.splice(-10, 1), a); show(a.spli
 
 //--
 let a = [3,4,5,6]; show(a.splice(), a);
+//> [] [3, 4, 5, 6]
+//> = undefined
 
 //--
 let a = [3,4,5,6]; show(a.splice("a"), a);
+//> [3, 4, 5, 6] []
+//> = undefined
 
 //--
 let a = [3,4,5,6]; show(a.splice(1, "a"), a);
+//> [] [3, 4, 5, 6]
+//> = undefined
 
 //--
 let a = [3,4,5,6]; show(a.splice(1.7, 1.7), a);
@@ -167,6 +179,8 @@ let a = []; a[3] = 1; show(a.length, a); a.push(2); show(a); a["7"] = 1; show(a.
 
 //--
 let a = [1]; a[1.5] = 2; show(a.length, a[1.5], a["1.5"], a[1]);
+//> 1 2 2 undefined
+//> = undefined
 
 //--
 let a = []; a[10000000000] = 1; show(a.length);
@@ -176,6 +190,9 @@ let a = [1]; let f = a.push; f(5);
 
 //--
 let a = [1]; let f = a.push; show(typeof f); f.apply(a, [5, 6]); show(a);
+//> "function"
+//> [1, 5, 6]
+//> = undefined
 
 //--
 show([1, [2, [3]], {a: [4]}]);
@@ -209,27 +226,42 @@ let a = 5; let b = a-- - --a; show(a, b);
 
 //--
 let o = {n: 1}; o.n += 5; o.n *= 2; o.n -= 1; show(o.n); o.s = "a"; o.s += "b"; show(o);
+//> 11
+//> {"n": 11, "s": "ab"}
+//> = undefined
 
 //--
 let a = {b: [1]}; a.b[0] = {c: 1}; a.b[0].c++; show(a);
 
 //--
 show("a" + ["b"]);
+//> "ab"
+//> = undefined
 
 //--
 show("a" + {});
+//> "a[object Object]"
+//> = undefined
 
 //--
 show([1] + 1);
+//> "11"
+//> = undefined
 
 //--
 show({} + 1);
+//> "[object Object]1"
+//> = undefined
 
 //--
 let o = {a: {b: {c: 1}}}; o.a.b.c = 2; o.a.b["d"] = 3; o["a"]["b"].e = 4; show(o);
+//> {"a": {"b": {"c": 2, "d": 3, "e": 4}}}
+//> = undefined
 
 //--
 let o = {}; o.a = o.b = 5; show(o);
+//> {"b": 5, "a": 5}
+//> = undefined
 
 //--
 let a = [1, 2]; show(a["1"], a["1.0"], a[1.0], a[0.9], a["length"], a["nope"]);
@@ -239,21 +271,35 @@ let a = []; a["3"] = 1; show(a.length, a);
 
 //--
 let a = [1]; show(a.map, a.filter, a.join, a.forEach, a.indexOf, a.slice, a.pop, a.shift, a.concat, a.sort);
+//> function function function function function function function function function function
+//> = undefined
 
 //--
 print(typeof 1, typeof "a", typeof true, typeof null, typeof undefined, typeof {}, typeof [], typeof print, typeof function() { }, typeof ArrayBuffer(4), typeof Uint8Array(4));
+//> number string boolean object undefined object object function function object object
+//> = undefined
 
 //--
 print(true, false, null, undefined);
 
 //--
 let o = {a: 1, "b c": 2, 'd': 3}; show(o, o["b c"]);
+//> {"a": 1, "b c": 2, "d": 3} 2
+//> = undefined
 
 //--
 let o = {a: 1, b: 2, c: 3}; for (let k in o) print(k, o[k]); print("end");
+//> a 1
+//> b 2
+//> c 3
+//> end
+//> = undefined
 
 //--
 let v = Uint16Array([1, 70000, -1, 2.9]); show(v, v.length, v.byteLength, v[1]);
 
 //--
 show(ArrayBuffer(3).byteLength);
+
+//--
+show(chr(200), "é", chr(200) + "é", (chr(200) + "é").slice(0, 1));

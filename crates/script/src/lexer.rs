@@ -359,7 +359,7 @@ enum State {
     LineEnd,
     /// After `\0`, which no digit follows.
     Zero,
-    /// `\x41`, which is a byte, or `A`, which is a letter, and the digits that are missing.
+    /// Behind a backslash and `x`, or `u`, which is a letter in any case, and the digits that are missing.
     Code {
         letter: bool,
         left: u8,
@@ -414,6 +414,9 @@ pub(crate) struct Lexer {
     /// The first half of a letter that takes two `\u`.
     half: u32,
     has_escape: bool,
+    /// Whether the text has a `\x80` to `\xff`, and any other letter outside of ASCII.
+    has_bytes: bool,
+    has_letters: bool,
     is_after_number: bool,
     /// Nothing of the file was read yet.
     is_first: bool,
@@ -481,6 +484,8 @@ impl Lexer {
             code: 0,
             half: 0,
             has_escape: false,
+            has_bytes: false,
+            has_letters: false,
             is_after_number: false,
             is_first,
             raw: NOWHERE,
@@ -503,7 +508,17 @@ impl Lexer {
     fn put(&mut self, memory: &mut Memory, writer: &mut Writer, byte: u8) -> Result<(), Raised> {
         writer.set_draft(memory, self.size, byte)?;
         self.size += 1;
+        self.has_letters |= !byte.is_ascii();
         Ok(())
+    }
+
+    /// The name of the text that is in the draft.
+    fn end_text(&self, memory: &mut Memory, writer: &mut Writer) -> Result<u16, Raised> {
+        if self.has_bytes && !self.has_letters && writer.has_bytes {
+            writer.name_of_bytes(memory, self.size)
+        } else {
+            writer.name(memory, self.size)
+        }
     }
 
     fn put_name(&mut self, memory: &mut Memory, writer: &mut Writer, byte: u8) -> Result<(), Raised> {
@@ -619,7 +634,7 @@ impl Lexer {
                 _ if is_line_end(byte) => return wrong(memory),
                 _ if byte == self.quote => {
                     self.state = State::Between;
-                    let text = if self.want == Want::Type { NOWHERE } else { writer.name(memory, self.size)? };
+                    let text = if self.want == Want::Type { NOWHERE } else { self.end_text(memory, writer)? };
                     return Ok(Lexed::Finished(Token::Text(text)));
                 }
                 _ => {
@@ -648,10 +663,11 @@ impl Lexer {
                     self.state = State::Code { letter, left: left - 1 };
                 } else {
                     self.state = self.after_escape();
-                    if letter {
-                        self.put_letter(memory, writer, self.code)?;
-                    } else {
-                        self.put(memory, writer, self.code as u8)?;
+                    let had_letters = self.has_letters;
+                    self.put_letter(memory, writer, self.code)?;
+                    if !letter {
+                        self.has_bytes |= self.has_letters;
+                        self.has_letters = had_letters;
                     }
                 }
             }
@@ -843,12 +859,13 @@ impl Lexer {
         if self.want == Want::TypeTemplate {
             return Ok(Lexed::Finished(Token::Template { text: NOWHERE, raw: NOWHERE, is_last }));
         }
-        let text = writer.name(memory, self.size)?;
+        let text = self.end_text(memory, writer)?;
         if self.want == (Want::Template { is_raw: true }) && self.has_escape && writer.is_on {
             // A text with a backslash is in the code.
             let first = text + TEXT_HEAD as u16;
             self.again = Some((first, first + self.size as u16));
             (self.raw, self.is_last, self.size) = (text, is_last, 0);
+            (self.has_bytes, self.has_letters) = (false, false);
             self.state = State::Template;
             return Ok(Lexed::Taken);
         }
@@ -873,7 +890,7 @@ impl Lexer {
                 Err(Raised) => {}
             }
         } else if matches!(self.state, State::Template | State::Zero) {
-            text = writer.name(memory, self.size)?;
+            text = self.end_text(memory, writer)?;
         }
         self.again = None;
         self.state = State::Between;
@@ -925,6 +942,7 @@ impl Lexer {
 
     fn start(&mut self, memory: &mut Memory, writer: &mut Writer, byte: u8) -> Result<Lexed, Raised> {
         (self.size, self.half, self.has_escape) = (0, 0, false);
+        (self.has_bytes, self.has_letters) = (false, false);
         let is_after_number = core::mem::take(&mut self.is_after_number);
         if let Want::Template { .. } | Want::TypeTemplate = self.want {
             self.quote = b'`';

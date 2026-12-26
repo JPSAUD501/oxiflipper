@@ -74,6 +74,11 @@ fn text(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// A file of the library.
+pub fn library(part: Part) -> String {
+    text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(part.file()))
+}
+
 /// The cases of a topic, such as `modern/values.js` or `types/table.ts`.
 pub fn cases(path: &str) -> Vec<Case> {
     cases::split(&text(&folder(path)))
@@ -161,7 +166,7 @@ impl Run {
                     }
                 }
                 Event::Needs(part) => {
-                    let source = text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(part.file()));
+                    let source = library(part);
                     script = turns::load_part(script, &classes, part, source.as_bytes(), SCRATCH, &mut Steps(STEPS));
                 }
                 Event::Returned(..) => return Ok(()),

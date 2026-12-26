@@ -13,7 +13,7 @@ output: "= invalid operand for ++\nat s.js:1\n"
 [Texts have an order.]
 output: "false false false false false false false\n= undefined\n"
 
-[There is one zero.]
+[Zero keeps its sign, and is the same number with it.]
 output: "false false -0 -0\n= undefined\n"
 
 [A number too large for any other one is infinite, and larger than all of them.]
@@ -22,10 +22,10 @@ output: "-9223372036854775808 -9223372036854775808 -2147483648 \ntrue false -9.2
 [A number that 32 bits do not hold has its own text.]
 output: "-2147483648 -2147483648 -2147483648 1.00000023200000e-1 -2147483648 \n= undefined\n"
 
-[`toString` gives 15 digits of a number, and all of them are right.]
+[A number is written with the fewest digits that give it back.]
 output: "1.23456731000000e+06 0.333333333 0.3 -1.23456705000000e+08 1.50000094800000e-07 \n= undefined\n"
 
-[A number that 64 bits do not hold has a text with a power of ten.]
+[Only a very large number is written with a power of ten.]
 output: "-9223372036854775808 -9223372036854775808 -9223372036854775808 \n= undefined\n"
 
 [`print` writes a large number with a fraction whole.]
@@ -39,9 +39,6 @@ output: "{\"-9223372036854775808\": 1} 1 1\n= undefined\n"
 
 [`true` and `"true"` are the same key.]
 output: "{\"true\": 2} {\"true\": 2} true\n= undefined\n"
-
-[What has no text is no key.]
-output: "= 1\n"
 
 [A number can start with its point.]
 output: "= parse error: [.5, .25e1)]\nat s.js:1\n"
@@ -61,7 +58,7 @@ output: "0 1073741824\n= undefined\n"
 [A letter by its number takes as many bytes as UTF-8 needs.]
 output: "\"\\xe9\\xac=\\x00\"\n= undefined\n"
 
-[`~` wants a number, like every other operation.]
+[`~` takes a text for the number that it is, like every other operation.]
 output: "9.2233720368547758e+18\n= undefined\n"
 
 [A line that ends is enough to end a statement.]
@@ -121,7 +118,7 @@ output: "foreign_ptr\n= undefined\n"
 [An argument that is `undefined` can be left out as well.]
 output: "= BAD_ARGUMENTS\nat s.js:1\n"
 
-[An error says what is wrong with an argument.]
+[An argument of another kind is turned into the one that is needed.]
 output: "= BAD_ARGUMENTS\nat s.js:1\n"
 
 [A call through `apply` is one line of the way to an error, and not two.]
@@ -139,9 +136,6 @@ output: "= TYPE_ERROR\nat s.js:1\n"
 [Nothing is before the first element of a typed array.]
 output: "2\n= undefined\n"
 
-[Writing there is an error.]
-output: "= 5\n"
-
 [A size below zero is an error, and does not stop the device.]
 output: "= (crash)\n"
 
@@ -151,7 +145,7 @@ output: "view:buffer(000000)\n= Buffer len is not a multiple of element size\nat
 [A buffer is something, and so it is true.]
 output: "true\n= undefined\n"
 
-[What has no text is written as what it is.]
+[Every value has a text.]
 output: "TODO_typed_array TODO_typed_array TODO_foreign \n= undefined\n"
 
 [A text is written to its end, also after a byte that is 0.]
@@ -196,17 +190,17 @@ output: "= (too long)\n"
 [A script that ends with a `for ... in` has no value.]
 output: "= \"k\"\n"
 
-[The fields that a list has by name come before its elements, whenever they were added.]
+[The fields that a list has by name come after its elements, whenever they were added.]
 output: "\"4\" 2\n\"x\" 1\n\"1\" 6\n\"0\" 5\n= \"k\"\n"
 
-[The elements of a list are walked over from the last to the first one, also after `splice`.]
+[The elements of a list are walked over from the first to the last one, also after `splice`.]
 output: "\"2\" 8\n\"1\" 7\n\"3\" 2\n\"4\" 3\n\"0\" 1\n= \"k\"\n"
 
 [A list keeps its length when only its last elements are taken out, also when nothing is left in it.]
 output: "[]\n= undefined\n"
 
-[The parent comes after the other fields.]
-output: "{\"__p\": {\"b\": 2}, \"a\": 1}\n= undefined\n"
+[`__p` is a field like any other one.]
+output: "{\"__p\": {\"b\": 2}, \"a\": 1} 2\n= undefined\n"
 
 [The functions that the device gives take no memory of the script, and are not among its fields.]
 output: "2 \"foreign_ptr\"\n= undefined\n"
@@ -352,5 +346,5 @@ output: "h 6 \n= [set] is not defined\nat s.js:1\n"
 [Such a file writes to the names of its object first.]
 output: "h 7 \n{\"set\": 1, \"hidden\": 8} 6\n= [set] is not defined\nat s.js:1\n"
 
-[`typeof` gives the kinds that mJS has, and `undefined` for what is not there.]
+[`typeof` gives the kinds that the standard has, and `undefined` for what is not there.]
 output: "= [zork] is not defined\nat s.js:1\n"

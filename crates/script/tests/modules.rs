@@ -766,7 +766,7 @@ fn a_module_says_what_is_wrong_with_a_call() {
     fails(&serial("readBytes(1)"), NO_PORT, "");
     fails(&serial("nothing()"), Fault::NotCallable, "nothing");
     fails("let list = [1, 2];\nlist.map(function(x) { return x.y; });", Fault::NotCallable, "map");
-    fails("let text = 'a,b';\ntext.split(',');", Fault::NoMember, "split");
+    fails("let text = 'a,b';\ntext.split(',');", Fault::NotCallable, "split");
     let view = "let make = require('gui/dialog').make;\nmake();";
     fails(view, Fault::WrongThis { wanted: Kind::Object, given: Kind::Undefined }, "");
 }

@@ -83,3 +83,6 @@ print("a" + 1, 1 == "1", "5" * 2);
 
 //-- the value of an assignment with an operation
 let a = 5; print(a += 2, a);
+
+//-- a place in a text is that of a letter, and not of a byte
+const word = "ação"; print(word.length, word.indexOf("o"), word.slice(1, 3), word[1], word.charCodeAt(1), "😀".length);

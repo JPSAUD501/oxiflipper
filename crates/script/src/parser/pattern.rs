@@ -400,7 +400,7 @@ impl<G: Grammar> Parser<'_, G> {
                     }
                     _ => {
                         let name = match token {
-                            Token::Text(name) => name,
+                            Token::Text(name) => self.text_key(memory, name)?,
                             _ => self.any_name(memory, token)?,
                         };
                         self.hash = self.word;

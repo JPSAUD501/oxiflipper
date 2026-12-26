@@ -105,6 +105,13 @@ pub fn session_names() -> Vec<String> {
     names
 }
 
+/// The lines of a session that are others on purpose than the ones that mJS has there, in their order.
+#[allow(dead_code, reason = "only the sessions need it")]
+pub fn meant_in(name: &str) -> Vec<String> {
+    let session = text(&sessions().join(name).with_extension("session"));
+    session.lines().filter_map(|line| line.strip_prefix("#> ")).map(str::to_owned).collect()
+}
+
 /// Runs a session on our engine with so much memory, for so many steps at a time.
 #[allow(dead_code, reason = "who asks mJS does not need it")]
 pub fn run_session(name: &str, memory: usize, steps: u32) -> String {

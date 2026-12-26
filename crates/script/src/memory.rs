@@ -29,6 +29,7 @@ use crate::fault::{Fault, Raised};
 use crate::machine::NEW;
 use crate::state::Words;
 use crate::task::Task;
+use crate::text::Letters;
 use crate::value::Value;
 
 /// What a block holds.
@@ -98,6 +99,9 @@ pub(crate) struct Entry(u32);
 impl Entry {
     pub const MARK: u32 = 1 << 20;
     pub const OWNED: u32 = 1 << 21;
+    /// A text with letters outside of ASCII, and one of bytes: see [`Letters`].
+    const WIDE: u32 = 1 << 22;
+    const RAW: u32 = 1 << 23;
     pub const FREE: Self = Self(0);
 
     fn new(at: u16, shape: Shape, detail: u8) -> Self {
@@ -487,6 +491,26 @@ impl<'m> Memory<'m> {
     pub fn set_detail(&mut self, block: u16, detail: u8) {
         let entry = self.entry(block);
         self.set_entry(block, Entry(entry.0 & 0x00ff_ffff | (detail as u32) << 24));
+    }
+
+    pub fn letters(&self, block: u16) -> Letters {
+        let entry = self.entry(block);
+        match (entry.has(Entry::WIDE), entry.has(Entry::RAW)) {
+            (true, _) => Letters::Wide,
+            (_, true) => Letters::Raw,
+            _ => Letters::Ascii,
+        }
+    }
+
+    /// What a new text is.
+    pub fn set_letters(&mut self, block: u16, letters: Letters) {
+        let flag = match letters {
+            Letters::Ascii => return,
+            Letters::Wide => Entry::WIDE,
+            Letters::Raw => Entry::RAW,
+        };
+        let entry = self.entry(block);
+        self.set_entry(block, entry.with(flag));
     }
 
     /// Whoever made this object has to hear when nobody reaches it any more.

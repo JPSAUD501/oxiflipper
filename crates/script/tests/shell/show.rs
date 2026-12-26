@@ -31,10 +31,7 @@ pub fn print(values: &dyn Values, out: &mut String) -> Result<(), Fault> {
             break;
         }
         let mut text = Vec::new();
-        if let Err(fault) = values.show(value, &mut |piece| text.extend_from_slice(piece)) {
-            text = format!("err {}", no_text(values.kind(value) == Kind::Function)).into_bytes();
-            result = Err(fault);
-        }
+        result = result.and(values.show(value, &mut |piece| text.extend_from_slice(piece)));
         *out += &String::from_utf8_lossy(&text);
         out.push(' ');
     }
@@ -168,10 +165,6 @@ pub fn shortest(number: f64) -> String {
     }
 }
 
-pub fn no_text(is_function: bool) -> &'static str {
-    if is_function { "unknown type to convert to string" } else { "conversion from object to string is not supported" }
-}
-
 fn kind_word(kind: Kind) -> &'static str {
     match kind {
         Kind::Undefined => "undefined",
@@ -193,16 +186,12 @@ pub fn thrown(script: &mut Script) -> Option<String> {
     let value = script.thrown()?;
     let values = script.values()?;
     let mut text = Vec::new();
-    if values.show(value, &mut |piece| text.extend_from_slice(piece)).is_ok() {
-        return Some(format!("thrown: {}", String::from_utf8_lossy(&text)));
-    }
-    let mut text = "thrown: ".to_owned();
-    show(values, value, None, &mut text).ok()?;
-    Some(text)
+    values.show(value, &mut |piece| text.extend_from_slice(piece)).ok()?;
+    Some(format!("thrown: {}", String::from_utf8_lossy(&text)))
 }
 
 /// The words of mJS for an error. An argument has a number here, and not the name that mJS gives it.
-pub fn words(fault: &Fault, subject: &str, wrong: Option<Value>) -> String {
+pub fn words(fault: &Fault, subject: &str) -> String {
     match fault {
         Fault::Syntax => format!("parse error: [{subject}]"),
         Fault::Unsupported(_) => format!("[{subject}] is not implemented"),
@@ -220,10 +209,8 @@ pub fn words(fault: &Fault, subject: &str, wrong: Option<Value>) -> String {
         Fault::Thrown => "thrown".to_owned(),
         Fault::NoMember => "type error".to_owned(),
         Fault::NotWritable => "unsupported object type".to_owned(),
-        Fault::MixedKinds => "implicit type conversion is prohibited".to_owned(),
-        Fault::NoKeys => "can't iterate over non-object value".to_owned(),
-        Fault::LooseEqual => "Use ===, not ==".to_owned(),
-        Fault::LooseNotEqual => "Use !==, not !=".to_owned(),
+        Fault::NotPlain => "an object cannot be a number or a text".to_owned(),
+        Fault::NoObject => "no object".to_owned(),
         Fault::MisplacedBreak => "misplaced 'break'".to_owned(),
         Fault::MisplacedContinue => "misplaced 'continue'".to_owned(),
         Fault::MisplacedReturn => "cannot return".to_owned(),
@@ -240,7 +227,6 @@ pub fn words(fault: &Fault, subject: &str, wrong: Option<Value>) -> String {
             format!("{subject} should be a {}, {} given", kind_word(*wanted), kind_word(*given))
         }
         Fault::BadField => format!("bad {subject}"),
-        Fault::NoText => no_text(wrong.is_some()).to_owned(),
         Fault::Died => subject.to_owned(),
         Fault::Busy => "not at rest".to_owned(),
         Fault::Module(number) => format!("error {number} of a module"),

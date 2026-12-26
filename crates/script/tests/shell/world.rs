@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 
 use oxiflipper_script::{
-    Bytes, CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, Kind, List, Member, Object, PAGE, Part,
-    Script, Text, Value, Values,
+    Bytes, CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, List, Member, Object, PAGE, Part, Script,
+    Text, Value, Values,
 };
 
 use super::show::{self, MOST_TEXT, arguments, show};
@@ -349,7 +349,7 @@ pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], 
         Script::new(memory, &classes).and_then(|mut script| World::set_up(&mut script, &main).map(|()| script));
     let mut script = match started {
         Ok(script) => script,
-        Err(fault) => return Record { end: show::words(&fault, "", None), ..Record::default() },
+        Err(fault) => return Record { end: show::words(&fault, ""), ..Record::default() },
     };
     for part in Part::ALL {
         script.offer(part, library.is_some());
@@ -443,7 +443,7 @@ impl World {
                     None => {
                         let mut text = String::new();
                         let result = self.show(&mut script, value, &mut text);
-                        return (script, result.map_or_else(|fault| show::words(&fault, "", None), |()| text));
+                        return (script, result.map_or_else(|fault| show::words(&fault, ""), |()| text));
                     }
                 },
                 Event::Needs(part) => {
@@ -469,9 +469,6 @@ impl World {
 
     fn failed(&mut self, script: &mut Script, fault: Fault) -> String {
         self.has_failed = true;
-        let wrong = script.values().and_then(|values| {
-            arguments(values).into_iter().find(|value| matches!(values.kind(*value), Kind::Function))
-        });
         let mut text = String::new();
         for waiting in &self.waiting {
             if let Waiting::File(name, _) = waiting {
@@ -482,7 +479,7 @@ impl World {
             NO_FILE => "failed to read file".to_owned(),
             NO_MODULE => "no such module".to_owned(),
             NOT_AN_EVENT => "not an event".to_owned(),
-            fault => show::words(&fault, &String::from_utf8_lossy(script.subject()), wrong),
+            fault => show::words(&fault, &String::from_utf8_lossy(script.subject())),
         }
     }
 

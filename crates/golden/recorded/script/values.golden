@@ -255,3 +255,6 @@ output: "view:buffer(01007011ffff0200) 4 8 4464\n= undefined\n"
 
 [85]
 output: "3\n= undefined\n"
+
+[86]
+output: "\"\\xc8\" \"\\xc3\\xa9\" \"\\xc8\\xc3\\xa9\" \"\\xc8\"\n= undefined\n"

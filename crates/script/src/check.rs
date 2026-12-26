@@ -166,7 +166,7 @@ fn steps(code: &[u8]) -> Vec<String> {
             break;
         }
     }
-    let is_silent = |step| matches!(step, Step::Text | Step::Line | Step::Lines);
+    let is_silent = |step| matches!(step, Step::Text | Step::WideText | Step::RawText | Step::Line | Step::Lines);
     let index = |place: u16| {
         let before = places.iter().filter(|other| other.0 < place as usize && !is_silent(other.2)).count();
         format!("->{before}")

@@ -25,8 +25,9 @@
 //!
 //! # What it promises
 //!
-//! A script that runs to its end on Momentum does the same here, but for what is in `tests/scripts/differences.js`. What
-//! stops there with an error may work here, so a script that was written here is not sure to run there.
+//! A script that runs to its end on Momentum does the same here, but for two lists: what the standard says otherwise, which
+//! is in `tests/modern/noticed.js`, and the rest in `tests/scripts/differences.js`. What stops there with an error may work
+//! here, so a script that was written here is not sure to run there.
 //!
 //! The behavior comes from watching what scripts do on mJS, the engine of Momentum, and from the descriptions for people
 //! who write scripts. Nobody who wrote this read the source of mJS, whose license does not fit ours. `tools/mjs` runs the
@@ -61,6 +62,7 @@ mod script;
 mod state;
 mod table;
 mod task;
+mod text;
 mod value;
 mod word;
 

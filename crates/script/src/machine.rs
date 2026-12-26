@@ -19,14 +19,18 @@
 //! What a step does that takes long is cut in [tasks](crate::task), and so is what goes on between two steps. So a turn of
 //! the machine is always short, and in between the script is its block and nothing else.
 
+use core::cell::Cell;
 use core::cmp::Ordering;
 
+use crate::builtin::hint;
 use crate::code::{Count, FILE_NAME, IS_CONSTANT, IS_HIDDEN, NAME, NAMES_HEAD, Step, TEXT_HEAD, name_value};
 use crate::door::Classes;
 use crate::fault::{Fault, Missing, Raised};
 use crate::library::Part;
 use crate::memory::{End, HEADROOM, Memory, PIECE, Root, Shape, UnitWord, WORD};
-use crate::object::{FUNCTION_WORDS, Search};
+use crate::number::{self, Digits};
+use crate::object::{FUNCTION_WORDS, Search, Walked};
+use crate::text::Mark;
 use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
 
@@ -61,16 +65,17 @@ const TRAP_WORDS: usize = 3;
 const FROM_HOST: i32 = 1 << 24;
 /// It makes an object, which is its `this`.
 const IS_NEW: i32 = 1 << 25;
-/// It turns an operand into a value without fields, for the step that begins again after it. Below `this` is a note: which
-/// operand it is, and how many ways were tried.
+/// It turns an operand into a value without fields. Below `this` is a note: which operand it is, how many ways were tried,
+/// and whether a text is wanted. Below that is the call that goes on after it, or `undefined` when a step begins again.
 const CONVERTS: i32 = 1 << 26;
 /// Nothing is called yet: the next way to do that has to be found for the object on the stack, which is above the note.
 const SEEKS: i32 = 1 << 27;
 /// It is a part of the library, which runs below the step that needs it. Nobody hears that it is done.
 const IS_PART: i32 = 1 << 28;
 const FLAGS: i32 = FROM_HOST | IS_NEW | CONVERTS | SEEKS | IS_PART;
-/// The first way that was tried, in a note.
-const TRIED: i32 = 1 << 8;
+/// The first way that was tried, in a note, and that a text is wanted.
+const TRIED: i32 = 1 << 16;
+const WANTS_TEXT: i32 = 1 << 18;
 /// What a step takes by itself, in the measure of [`Memory::add_work`].
 pub(crate) const STEP: u32 = 8;
 /// More arguments than the word of a frame has room for.
@@ -87,8 +92,16 @@ struct Call {
     flags: i32,
 }
 
+/// What an object is asked for first, where a value without fields is needed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hint {
+    Number,
+    Text,
+}
+
 /// What [`Machine::carry`] writes for one that did nothing yet.
-pub(crate) const NEW: [u32; 10] = [0, 0, 0, Value::UNDEFINED.to_bits(), 0, 0, 0, 0, 0, 0];
+pub(crate) const NEW: [u32; 14] =
+    [0, 0, 0, Value::UNDEFINED.to_bits(), 0, 0, 0, 0, 0, 0, Value::EMPTY.to_bits(), 0, 0, 0];
 
 impl Call {
     fn to_value(call: Option<Self>) -> Value {
@@ -126,6 +139,8 @@ pub(crate) struct Machine<'m> {
     /// Some members of the classes that were met: the key, the class, and the place there. It is empty after a collection,
     /// because then a key can be another one.
     pub met: [(Value, u8, u8); 8],
+    /// The last place that was found in a text. It is forgotten in the same way.
+    pub mark: Cell<Mark>,
 }
 
 /// Where a name was found.
@@ -171,6 +186,7 @@ impl<'m> Machine<'m> {
             needs: None,
             classes,
             met: [NOT_MET; 8],
+            mark: Cell::new(Mark::NONE),
         }
     }
 
@@ -188,6 +204,7 @@ impl<'m> Machine<'m> {
         words.word(&mut thrown);
         words.size(&mut self.look);
         words.is(&mut self.is_over);
+        self.mark.get_mut().carry(&mut words);
         (self.unit, self.next) = (unit as u8, Call::from_value(next));
         (self.fault, self.thrown) = (Fault::unpack(fault), Fault::unpack(thrown));
         self.stand_on(self.frame);
@@ -291,6 +308,8 @@ impl<'m> Machine<'m> {
 
     /// Runs a part of the library where the script stands. Whoever reads a file leaves the room for this.
     pub fn enter_part(&mut self, file: Value) {
+        // A step that calls something, or looks for a method to call, goes on with that.
+        self.memory.push(Call::to_value(self.next.take()));
         self.memory.push(Value::UNDEFINED);
         self.memory.push(file);
         // No other file has this in the place of its scope.
@@ -460,6 +479,7 @@ impl<'m> Machine<'m> {
             return Some(self.give(value));
         }
         if flags & IS_PART != 0 {
+            self.next = Call::from_value(self.memory.pop());
             return None;
         }
         if flags & CONVERTS == 0 {
@@ -470,10 +490,11 @@ impl<'m> Machine<'m> {
         let operand = (note & (TRIED - 1)) as usize;
         if self.is_plain(value) {
             self.memory.pop();
+            self.next = Call::from_value(self.memory.pop());
             self.set_below(operand, value);
         } else {
             self.set_below(0, Value::int(note + TRIED));
-            self.memory.push(self.below(operand + 1));
+            self.memory.push(self.below(operand + 2));
             self.next = Some(Call { count: 0, flags: SEEKS });
         }
         None
@@ -547,11 +568,18 @@ impl<'m> Machine<'m> {
             // What it calls is a step of its own, because that can be `apply` again, without an end.
             Tag::Native(Word::Apply) => self.next = Some(Call { count: self.spread(count)?, flags }),
             Tag::Native(word) => {
+                for (index, operand) in (0..count).rev().enumerate().take(2) {
+                    if let Some(hint) = hint(word, index)
+                        && self.converts(operand, hint, Some(Call { count, flags }))
+                    {
+                        return Ok(None);
+                    }
+                }
                 let value = self.call_native(word, count)?;
                 self.memory.depth -= count + 2;
                 return Ok(self.hand(value, flags));
             }
-            _ => return Err(self.memory.raise(Fault::NotCallable)),
+            _ => return Err(self.unknown(self.memory.root(Root::Subject), Fault::NotCallable)),
         }
         Ok(None)
     }
@@ -588,8 +616,12 @@ impl<'m> Machine<'m> {
                 (self.new_object(parent)?, IS_NEW)
             }
             // These make a new object in any case.
-            Tag::Native(Word::Object | Word::ArrayBuffer) => (Value::UNDEFINED, 0),
+            Tag::Native(Word::Object | Word::Array | Word::ArrayBuffer) => (Value::UNDEFINED, 0),
             Tag::Native(word) if word.is_error() || word.view().is_some() => (Value::UNDEFINED, 0),
+            Tag::Native(Word::ToNumber | Word::ToText | Word::ToBoolean) => {
+                self.memory.set_root(Root::Subject, function);
+                return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet)));
+            }
             _ => {
                 self.memory.set_root(Root::Subject, Value::UNDEFINED);
                 return Err(self.memory.raise(Fault::NotConstructor));
@@ -620,42 +652,58 @@ impl<'m> Machine<'m> {
                 Ok(matches!(above.tag(), Tag::Prototype(kind) if is_one(kind)) && !is_itself)
             }
             Tag::Native(Word::Object) => Ok(!self.is_plain(value)),
+            Tag::Native(Word::Array) => Ok(self.kind(value) == Kind::Array),
             Tag::Native(Word::ArrayBuffer) => Ok(self.kind(value) == Kind::Buffer),
             Tag::Native(word) if word.view().is_some() => Ok(self.is_view(value, word)),
             _ => Err(self.memory.raise(Fault::NotCallable)),
         }
     }
 
-    /// Has the first operand of a step that is an object turned into a plain value, by a function that can be one of the
-    /// script. The step begins again after that. It says whether there is one.
-    fn converts(&mut self, operands: usize) -> bool {
-        let is_object = |operand: &usize| self.kind(self.below(*operand)) == Kind::Object;
-        let Some(operand) = (0..operands).rev().find(is_object) else { return false };
+    /// Has an operand that is an object of any kind turned into a plain value, by a function that can be one of the script.
+    /// After that this call goes on, or the step begins again if there is none. It says whether the operand is one.
+    fn converts(&mut self, operand: usize, hint: Hint, again: Option<Call>) -> bool {
         let object = self.below(operand);
-        self.memory.push(Value::int(operand as i32));
+        if self.is_plain(object) {
+            return false;
+        }
+        self.memory.push(Call::to_value(again));
+        self.memory.push(Value::int(operand as i32 | if hint == Hint::Text { WANTS_TEXT } else { 0 }));
         self.memory.push(object);
         self.next = Some(Call { count: 0, flags: SEEKS });
         true
     }
 
-    /// Finds what turns the object on the stack into a plain value: `valueOf`, and then `toString`.
-    fn seek(&mut self) -> Result<(), Raised> {
+    /// The same for the first one of so many operands, for a step that begins again.
+    fn converts_some(&mut self, operands: usize, hint: Hint) -> bool {
+        self.memory.add_work(operands / 4);
+        (0..operands).rev().any(|operand| self.converts(operand, hint, None))
+    }
+
+    /// Finds what turns the object on the stack into a plain value: `valueOf` and `toString`, the one that is wanted first.
+    fn seek(&mut self) -> Result<Option<Stop>, Raised> {
         let (note, object) = (self.below(1).as_int().unwrap_or(0), self.below(0));
-        let name = match note / TRIED {
-            0 => Word::ValueOf,
-            1 => Word::ToString,
-            _ => return Err(self.memory.raise(Fault::MixedKinds)),
+        let name = match ((note / TRIED) & 3, note & WANTS_TEXT != 0) {
+            (0, false) | (1, true) => Word::ValueOf,
+            (0, true) | (1, false) => Word::ToString,
+            _ => return Err(self.memory.raise(Fault::NotPlain)),
         };
-        let method = self.get(object, Value::known(name))?;
-        let flags = if matches!(self.kind(method), Kind::Function | Kind::Foreign) {
+        let method = match self.kind(object) {
+            Kind::Object | Kind::Array | Kind::Function => self.get(object, Value::known(name))?,
+            _ => Value::UNDEFINED,
+        };
+        let flags = if self.type_word(method) == Word::Function {
             self.memory.push(method);
             CONVERTS
+        } else if name == Word::ToString && method == Value::UNDEFINED {
+            let text = self.text_from(object)?;
+            self.memory.pop();
+            return Ok(self.hand(text, CONVERTS));
         } else {
             self.set_below(1, Value::int(note + TRIED));
             SEEKS
         };
         self.next = Some(Call { count: 0, flags });
-        Ok(())
+        Ok(None)
     }
 
     /// `f.apply(object, list)`: puts `object`, `f` and the elements of the list in the place of the call.
@@ -755,7 +803,10 @@ impl<'m> Machine<'m> {
 
     /// What a part of the library has under a name.
     pub fn exported(&self, unit: u8, name: Value) -> Result<Option<Value>, Raised> {
-        let found = self.memory.task.once(|| self.look_in_file(unit, 0, &self.search(name), IS_CONSTANT))?;
+        let found = self.memory.task.once(|| {
+            let first = self.memory.task.at() & 0xffff;
+            self.look_in_file(unit, first, &self.search(name), IS_CONSTANT)
+        })?;
         Ok(found.as_int().map(|place| self.top_value(unit, (place & 0xffff) as usize)))
     }
 
@@ -820,6 +871,7 @@ impl<'m> Machine<'m> {
         match name.tag() {
             Tag::Known(Word::Global) => Ok(Some(self.memory.root(Root::Global))),
             Tag::Known(Word::NaN) => self.new_number(f64::NAN).map(Some),
+            Tag::Known(Word::Infinity) => self.new_number(f64::INFINITY).map(Some),
             Tag::Known(word) if word.is_global() => Ok(Some(Value::native(word))),
             _ => self.host_member(0, name),
         }
@@ -926,17 +978,16 @@ impl<'m> Machine<'m> {
             return Ok(Some(Stop::Left(core::mem::take(&mut self.file))));
         }
         if let Some(Call { count, flags }) = self.next.take() {
-            // It did not get a frame yet. If the host started it, its number is below `this`.
-            let id = self.below(count + 2);
-            return Ok((flags & FROM_HOST != 0).then(|| Stop::Left(number_of(id) as u32)));
+            // It did not get a frame yet. What is looked for has only its object there.
+            return Ok(self.left_call(flags, if flags & SEEKS != 0 { 1 } else { count + 2 }));
         }
         if self.frame != self.look {
             if let Some(id) = self.waits(self.frame) {
                 self.memory.set_stack(self.frame + SCOPE, Value::EMPTY);
                 return Ok(Some(Stop::Left(id)));
             }
-            let is_from_host = self.drop_frame() & FROM_HOST != 0;
-            return Ok(is_from_host.then(|| Stop::Left(number_of(self.memory.pop()) as u32)));
+            let flags = self.drop_frame();
+            return Ok(self.left_call(flags, 0));
         }
 
         let trap = self.frame + self.trap(self.frame);
@@ -954,6 +1005,16 @@ impl<'m> Machine<'m> {
             self.memory.set_root(Root::Trace, Value::UNDEFINED);
         }
         Ok(None)
+    }
+
+    /// The call of the host that ends with one that has these flags and so many words on the stack: that one itself, or the
+    /// one that waits for it to turn an argument into a plain value.
+    fn left_call(&self, flags: i32, words: usize) -> Option<Stop> {
+        let (flags, words) = match Call::from_value(self.below(words + 1)) {
+            Some(call) if flags & (CONVERTS | SEEKS) != 0 => (call.flags, words + 2 + call.count + 2),
+            _ => (flags, words),
+        };
+        (flags & FROM_HOST != 0).then(|| Stop::Left(number_of(self.below(words)) as u32))
     }
 
     /// Nobody catches it. What became an object on its way through a `finally` is what it was before.
@@ -1042,6 +1103,7 @@ impl<'m> Machine<'m> {
             return Ok(false);
         }
         self.met = [NOT_MET; 8];
+        self.mark.set(Mark::NONE);
         if self.memory.collection.is_asked || self.memory.has_room() {
             Ok(self.memory.collection.is_asked)
         } else {
@@ -1084,7 +1146,7 @@ impl<'m> Machine<'m> {
         self.memory.need(HEADROOM)?;
         if let Some(call) = self.next.take() {
             if call.flags & SEEKS != 0 {
-                return self.seek().map(|()| None);
+                return self.seek();
             }
             return self.call(call);
         }
@@ -1100,7 +1162,7 @@ impl<'m> Machine<'m> {
                 let result = self.memory.root(Root::Result);
                 return Ok(self.leave(result));
             }
-            Step::Text => self.pc += self.memory.code_half(at + 2) as usize,
+            Step::Text | Step::WideText | Step::RawText => self.pc += self.memory.code_half(at + 2) as usize,
             Step::Line | Step::Lines => {}
             Step::Body => {
                 let count = (half >> 8) as usize;
@@ -1261,8 +1323,38 @@ impl<'m> Machine<'m> {
                 self.set(self.below(1), name, value)?;
                 self.replace(2, value);
             }
+            Step::In if self.is_plain(self.below(0)) => return Err(self.no_object(self.below(0))),
+            // What has no members is told before its key is asked for a text.
+            Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete
+                if self.below(1).is_nothing() && !self.is_plain(self.below(0)) =>
+            {
+                return Err(self.unknown(Value::UNDEFINED, Fault::NoMember));
+            }
+            // The key is a text or a number, whatever becomes of the rest.
+            Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete if self.converts(0, Hint::Text, None) => {
+                self.pc = at - 1;
+            }
+            Step::SetIndex | Step::FieldIndex | Step::In if self.converts(1, Hint::Text, None) => self.pc = at - 1,
+            Step::SetIndex if self.kind(self.below(2)) == Kind::View && self.converts(0, Hint::Number, None) => {
+                self.pc = at - 1;
+            }
+            Step::Delete => {
+                let key = self.key(self.below(0))?;
+                self.delete(self.below(1), key)?;
+                self.replace(2, Value::TRUE);
+            }
+            Step::In => {
+                let key = self.key(self.below(1))?;
+                let value = Value::bool(self.has(self.below(0), key)?);
+                self.replace(2, value);
+            }
+            Step::FieldIndex => {
+                let key = self.key(self.below(1))?;
+                self.set(self.below(2), key, self.below(0))?;
+                self.memory.depth -= 2;
+            }
             Step::Index | Step::IndexKeep | Step::MethodIndex => {
-                let key = self.key_for(self.below(1), self.below(0))?;
+                let key = self.key(self.below(0))?;
                 let value = self.get(self.below(1), key)?;
                 match step {
                     Step::Index => self.replace(2, value),
@@ -1277,15 +1369,17 @@ impl<'m> Machine<'m> {
                 }
             }
             Step::SetIndex => {
-                let key = self.key_for(self.below(2), self.below(1))?;
+                let key = self.key(self.below(1))?;
                 let value = self.below(0);
                 self.set(self.below(2), key, value)?;
                 self.replace(3, value);
             }
-            Step::Count | Step::BitNot if self.converts(1) => self.pc = at - 1,
+            Step::Count | Step::Plus | Step::Negate | Step::BitNot if self.converts(0, Hint::Number, None) => {
+                self.pc = at - 1;
+            }
             Step::Count => {
                 let count = Count::from_byte(byte);
-                let old = self.below(0);
+                let old = self.number_value(self.below(0))?;
                 let new = self.calculate(if count.down { Step::Subtract } else { Step::Add }, old, Value::int(1))?;
                 self.memory.push(new);
                 for index in 1..=count.below as usize {
@@ -1294,18 +1388,19 @@ impl<'m> Machine<'m> {
                 self.set_below(count.below as usize + 1, if count.gives_old { old } else { new });
             }
 
+            Step::Plus => {
+                let value = self.number_value(self.below(0))?;
+                self.set_below(0, value);
+            }
             Step::Negate => {
-                let number = self.number(self.below(0)).unwrap_or(f64::NAN);
+                let number = self.to_number(self.below(0))?;
                 let value = self.new_number(-number)?;
                 self.set_below(0, value);
             }
             Step::Not => self.set_below(0, Value::bool(!self.is_true(self.below(0)))),
             Step::BitNot => {
-                let value = self.below(0);
-                if self.kind(value) != Kind::Number {
-                    return Err(self.memory.raise(Fault::MixedKinds));
-                }
-                let value = self.new_whole(!self.whole(value))?;
+                let bits = self.bits(self.below(0))?;
+                let value = self.new_whole(!bits as i32 as i64)?;
                 self.set_below(0, value);
             }
             Step::Typeof => self.set_below(0, Value::known(self.type_word(self.below(0)))),
@@ -1321,26 +1416,53 @@ impl<'m> Machine<'m> {
             | Step::ShiftRightZero
             | Step::BitAnd
             | Step::BitXor
-            | Step::BitOr => {
-                if self.converts(2) {
+            | Step::BitOr
+            | Step::Power => {
+                let (left, right) = (self.below(1), self.below(0));
+                if self.converts_some(2, Hint::Number) {
                     self.pc = at - 1;
+                } else if step == Step::Add && [left, right].iter().any(|value| self.kind(*value) == Kind::Text) {
+                    self.join_operands(2, at - 1)?;
                 } else {
-                    let value = self.calculate(step, self.below(1), self.below(0))?;
+                    let value = self.calculate(step, left, right)?;
                     self.replace(2, value);
                 }
             }
-            Step::Less | Step::LessEqual | Step::Greater | Step::GreaterEqual | Step::Equal | Step::NotEqual => {
-                let value = Value::bool(self.compare(step, self.below(1), self.below(0))?);
-                self.replace(2, value);
+            Step::Join => {
+                if self.converts_some(byte as usize, Hint::Text) {
+                    self.pc = at - 1;
+                } else {
+                    self.join_operands(byte as usize, at - 1)?;
+                }
+            }
+            Step::Less | Step::LessEqual | Step::Greater | Step::GreaterEqual => {
+                if self.converts_some(2, Hint::Number) {
+                    self.pc = at - 1;
+                } else {
+                    let value = Value::bool(self.compare(step, self.below(1), self.below(0))?);
+                    self.replace(2, value);
+                }
+            }
+            Step::Equal | Step::NotEqual => {
+                let is_same = self.is_same(self.below(1), self.below(0))?;
+                self.replace(2, Value::bool(is_same == (step == Step::Equal)));
+            }
+            Step::LooseEqual | Step::LooseNotEqual => {
+                let (left, right) = (self.below(1), self.below(0));
+                // An object is only turned into something else next to what is none.
+                let is_mixed = self.is_plain(left) != self.is_plain(right);
+                if is_mixed && !left.is_nothing() && !right.is_nothing() {
+                    self.converts_some(2, Hint::Number);
+                    self.pc = at - 1;
+                } else {
+                    let is_same = self.is_nearly_same(left, right)?;
+                    self.replace(2, Value::bool(is_same == (step == Step::LooseEqual)));
+                }
             }
             Step::InstanceOf => {
                 let value = Value::bool(self.is_made_by(self.below(1), self.below(0))?);
                 self.replace(2, value);
             }
-            // It does nothing to a number, and a script gives it nothing else until there are conversions.
-            Step::Plus => {}
-            Step::LooseEqual => return Err(self.memory.raise(Fault::LooseEqual)),
-            Step::LooseNotEqual => return Err(self.memory.raise(Fault::LooseNotEqual)),
 
             Step::Jump => self.pc = half as usize,
             Step::JumpUnless => {
@@ -1354,6 +1476,26 @@ impl<'m> Machine<'m> {
                     self.pc = half as usize;
                 } else {
                     self.memory.pop();
+                }
+            }
+            Step::Nullish | Step::Defined => {
+                let value = self.below(0);
+                if value == Value::UNDEFINED || step == Step::Nullish && value == Value::NULL {
+                    self.memory.pop();
+                } else {
+                    self.pc = half as usize;
+                }
+            }
+            Step::Optional | Step::OptionalCall => {
+                if self.below(0).is_nothing() {
+                    self.replace(if step == Step::Optional { 1 } else { 2 }, Value::UNDEFINED);
+                    self.pc = half as usize;
+                }
+            }
+            Step::Some => {
+                let value = self.below(0);
+                if value.is_nothing() {
+                    return Err(self.no_object(value));
                 }
             }
 
@@ -1397,22 +1539,46 @@ impl<'m> Machine<'m> {
                 self.memory.pop();
             }
 
+            // The cursor, and how many keys there are now: a loop that adds some does not come to them.
             Step::Walk => {
-                let cursor = self.first_key(self.below(0))?.ok_or_else(|| self.memory.raise(Fault::NoKeys))?;
-                self.memory.push(cursor);
-            }
-            Step::NextKey => match self.next_key(self.below(1), self.below(0))? {
-                Some((key, _, cursor)) => {
-                    let key = self.key_text(key)?;
-                    self.set_below(0, cursor);
-                    self.memory.push(key);
+                let walk = self.memory.allocate(Shape::Scope, 3 * WORD)?;
+                let Walked { elements, fields } = self.walked(self.below(0));
+                for (index, count) in [0, elements, fields].into_iter().enumerate() {
+                    self.memory.set(walk, index, Value::int(count as i32));
                 }
-                None => self.pc = half as usize,
-            },
+                self.memory.push(Value::block(walk));
+            }
+            Step::NextKey => {
+                let walk = self.below(0).as_block().unwrap_or_default();
+                let [elements, fields] = [1, 2].map(|index| number_of(self.memory.get(walk, index)));
+                let next = self.next_key(self.below(1), self.memory.get(walk, 0), Walked { elements, fields })?;
+                match next {
+                    Some((key, _, cursor)) => {
+                        let key = self.key_text(key)?;
+                        self.memory.set(walk, 0, cursor);
+                        self.memory.push(key);
+                    }
+                    None => self.pc = half as usize,
+                }
+            }
 
             Step::Drop => {
                 self.memory.pop();
             }
+            Step::Copy => self.memory.push(self.below(0)),
+            Step::Reach => self.memory.push(self.below(byte as usize)),
+            Step::Swap => {
+                let value = self.below(0);
+                self.set_below(0, self.below(1));
+                self.set_below(1, value);
+            }
+            Step::Turn => {
+                let value = self.below(0);
+                self.set_below(0, self.below(1));
+                self.set_below(1, self.below(2));
+                self.set_below(2, value);
+            }
+            Step::Nothing => self.memory.push(Value::EMPTY),
             Step::Result => {
                 let value = self.memory.pop();
                 self.memory.set_root(Root::Result, value);
@@ -1471,6 +1637,13 @@ impl<'m> Machine<'m> {
         self.memory.raise(Fault::Thrown)
     }
 
+    /// Something that is no object stands where one has to be.
+    fn no_object(&mut self, value: Value) -> Raised {
+        let name = if let Tag::Constant(word) = value.tag() { Value::known(word) } else { Value::UNDEFINED };
+        self.memory.set_root(Root::Subject, name);
+        self.memory.raise(Fault::NoObject)
+    }
+
     /// A member is about to be called. When that cannot be, the script ends there, and its name is what the error is about.
     fn expect_call(&mut self, member: Value, name: Value) {
         if !matches!(self.kind(member), Kind::Function | Kind::Foreign) {
@@ -1503,61 +1676,142 @@ impl<'m> Machine<'m> {
         }
     }
 
-    fn calculate(&mut self, step: Step, left: Value, right: Value) -> Result<Value, Raised> {
-        if step == Step::Add && self.text(left).is_some() && self.text(right).is_some() {
-            return self.join(left, right);
+    /// The number that a plain value is, as a value.
+    pub fn number_value(&mut self, value: Value) -> Result<Value, Raised> {
+        if self.kind(value) == Kind::Number {
+            return Ok(value);
         }
+        let number = self.to_number(value)?;
+        self.new_number(number)
+    }
+
+    /// An operation on two plain values that are no texts to be joined.
+    fn calculate(&mut self, step: Step, left: Value, right: Value) -> Result<Value, Raised> {
         // This core has no `f64` in hardware, so two whole numbers go without the library for it where they can.
-        if step == Step::Divide || left.as_int().is_none() || right.as_int().is_none() {
-            let (Some(left), Some(right)) = (self.number(left), self.number(right)) else {
-                return Err(self.memory.raise(Fault::MixedKinds));
-            };
-            let number = match step {
+        if let (Some(left), Some(right)) = (left.as_int(), right.as_int()) {
+            let (left, right) = (left as i64, right as i64);
+            let whole = match step {
                 Step::Add => Some(left + right),
                 Step::Subtract => Some(left - right),
-                Step::Multiply => Some(left * right),
-                Step::Divide => Some(if right == 0.0 { f64::NAN } else { left / right }),
+                // What is -0 is no whole number.
+                Step::Multiply => Some(left * right).filter(|whole| *whole != 0 || left | right >= 0),
+                Step::Remainder => left.checked_rem(right).filter(|rest| *rest != 0 || left >= 0),
                 _ => None,
             };
-            if let Some(number) = number {
-                return self.new_number(number);
+            if let Some(whole) = whole {
+                return self.new_whole(whole);
             }
         }
-        let (left, right) = (self.whole(left), self.whole(right));
+        if matches!(step, Step::Add | Step::Subtract | Step::Multiply | Step::Divide | Step::Remainder | Step::Power) {
+            let (left, right) = (self.to_number(left)?, self.to_number(right)?);
+            let number = match step {
+                Step::Add => left + right,
+                Step::Subtract => left - right,
+                Step::Multiply => left * right,
+                Step::Divide => left / right,
+                Step::Remainder => {
+                    // It goes a bit at a time over the distance of the two powers.
+                    self.memory.add_work(Digits::WORK);
+                    left % right
+                }
+                _ => self.power(left, right)?,
+            };
+            return self.new_number(number);
+        }
+        let (left, right) = (self.bits(left)?, self.bits(right)?);
         self.new_whole(match step {
-            Step::Add => left + right,
-            Step::Subtract => left - right,
-            Step::Multiply => left * right,
-            Step::Remainder if right == 0 => return self.new_number(f64::NAN),
-            Step::Remainder => left.wrapping_rem(right),
-            Step::ShiftLeft => left.wrapping_shl(right as u32),
-            Step::ShiftRight => left.wrapping_shr(right as u32),
-            Step::ShiftRightZero => (left as u32).wrapping_shr(right as u32) as i64,
-            Step::BitAnd => left & right,
-            Step::BitXor => left ^ right,
-            _ => left | right,
+            Step::ShiftLeft => left.wrapping_shl(right) as i32 as i64,
+            Step::ShiftRight => (left as i32).wrapping_shr(right) as i64,
+            Step::ShiftRightZero => left.wrapping_shr(right) as i64,
+            Step::BitAnd => (left & right) as i32 as i64,
+            Step::BitXor => (left ^ right) as i32 as i64,
+            _ => (left | right) as i32 as i64,
         })
     }
 
-    fn compare(&self, step: Step, left: Value, right: Value) -> Result<bool, Raised> {
+    fn power(&mut self, base: f64, power: f64) -> Result<f64, Raised> {
+        let whole = number::whole(power);
+        if power.is_nan() || power.abs() == f64::INFINITY && base.abs() == 1.0 {
+            return Ok(f64::NAN);
+        }
+        if power.abs() < 1e18 && whole as f64 != power {
+            self.memory.set_root(Root::Subject, Value::UNDEFINED);
+            return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet)));
+        }
+        self.memory.add_work(Digits::WORK);
+        // A number as large as this is even.
+        let base = if power.abs() >= 9_007_199_254_740_992.0 { base.abs() } else { base };
+        let times = |mut base: f64| {
+            let (mut left, mut all) = (whole.unsigned_abs(), 1.0);
+            while left > 0 {
+                if left & 1 == 1 {
+                    all *= base;
+                }
+                base *= base;
+                left >>= 1;
+            }
+            all
+        };
+        let all = times(base);
+        Ok(match power < 0.0 {
+            false => all,
+            // The result can still be a number, though a very small one.
+            true if all.abs() == f64::INFINITY => times(1.0 / base),
+            true => 1.0 / all,
+        })
+    }
+
+    /// Joins so many plain operands. Those that are no texts become some first, one at a time: the step begins again then.
+    fn join_operands(&mut self, count: usize, start: usize) -> Result<(), Raised> {
+        self.memory.add_work(count / 4);
+        let other = (0..count).rev().find(|operand| self.kind(self.below(*operand)) != Kind::Text);
+        if let Some(operand) = other {
+            let text = self.text_from(self.below(operand))?;
+            self.set_below(operand, text);
+            self.pc = start;
+        } else {
+            let text = self.join(self.memory.depth - count, count)?;
+            self.replace(count, text);
+        }
+        Ok(())
+    }
+
+    /// Whether one of two plain values comes before the other, or is the same.
+    fn compare(&mut self, step: Step, left: Value, right: Value) -> Result<bool, Raised> {
         let order = if let (Some(left), Some(right)) = (left.as_int(), right.as_int()) {
             Some(left.cmp(&right))
-        } else if let (Some(left), Some(right)) = (self.number(left), self.number(right)) {
-            left.partial_cmp(&right)
-        } else if left == right && matches!(step, Step::Equal | Step::NotEqual) {
-            Some(Ordering::Equal)
         } else if self.kind(left) == Kind::Text && self.kind(right) == Kind::Text {
             Some(self.compare_texts(left, right)?)
         } else {
-            None
+            self.to_number(left)?.partial_cmp(&self.to_number(right)?)
         };
         Ok(match step {
             Step::Less => order == Some(Ordering::Less),
             Step::LessEqual => matches!(order, Some(Ordering::Less | Ordering::Equal)),
             Step::Greater => order == Some(Ordering::Greater),
-            Step::GreaterEqual => matches!(order, Some(Ordering::Greater | Ordering::Equal)),
-            Step::Equal => order == Some(Ordering::Equal),
-            _ => order != Some(Ordering::Equal),
+            _ => matches!(order, Some(Ordering::Greater | Ordering::Equal)),
         })
+    }
+
+    /// `left === right`
+    fn is_same(&mut self, left: Value, right: Value) -> Result<bool, Raised> {
+        if let (Some(left), Some(right)) = (self.number(left), self.number(right)) {
+            return Ok(left == right);
+        }
+        if left == right {
+            return Ok(true);
+        }
+        Ok(self.kind(left) == Kind::Text && self.kind(right) == Kind::Text && self.is_same_text(left, right)?)
+    }
+
+    /// `left == right`, once an object is not beside something that is none.
+    fn is_nearly_same(&mut self, left: Value, right: Value) -> Result<bool, Raised> {
+        if left.is_nothing() || right.is_nothing() {
+            return Ok(left.is_nothing() && right.is_nothing());
+        }
+        if self.kind(left) == self.kind(right) || !self.is_plain(left) {
+            return self.is_same(left, right);
+        }
+        Ok(self.to_number(left)? == self.to_number(right)?)
     }
 }

@@ -40,13 +40,19 @@ fn every_example_does_what_it_does_on_mjs() {
     let golden = oxiflipper_golden::open("script/sessions");
     let names: Vec<&str> = golden.cases().iter().map(|case| case.name()).collect();
     assert_eq!(cases::session_names(), names, "a session was added and not recorded");
+    let mut wrong = String::new();
     for case in golden.cases() {
-        let ours = cases::run_session(case.name(), 48 * 1024, 97);
-        let mut ours = ours.lines();
-        for theirs in case.all("line").map(oxiflipper_golden::unquote) {
-            let theirs = String::from_utf8_lossy(&theirs).into_owned();
-            assert_eq!(ours.next(), Some(theirs.as_str()), "{}", case.name());
+        let name = case.name();
+        let ours = cases::run_session(name, 48 * 1024, 97);
+        let lines: Vec<_> = case.all("line").map(oxiflipper_golden::unquote).collect();
+        let mut meant = cases::meant_in(name).into_iter();
+        for (theirs, ours) in lines.iter().map(|line| String::from_utf8_lossy(line)).zip(ours.lines()) {
+            if theirs != ours && meant.next().as_deref() != Some(ours.trim_end()) {
+                wrong += &format!("{name}\nmJS:  {theirs}\nours: {ours}\n");
+            }
         }
-        assert_eq!(ours.next(), None, "{}", case.name());
+        assert_eq!(ours.lines().count(), lines.len(), "{name}\n{ours}");
+        assert_eq!(meant.next(), None, "{name}");
     }
+    assert!(wrong.is_empty(), "{wrong}");
 }

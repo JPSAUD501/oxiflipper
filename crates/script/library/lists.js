@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // What a list can do. A script gets the functions, and what is `const` is only for this file.
 
-const isList = (value) => typeof value === "array";
-const text = (value) => (value === undefined || value === null ? "" : typeof value === "string" ? value : isList(value) ? value.join() : value.toString());
+const isList = Array.isArray;
+// The lists that are being joined: one that is in itself is empty there.
+const joined = [];
 // A place counted from the end when it is negative, and never outside.
 const place = (at, length) => (at < 0 ? (at + length < 0 ? 0 : at + length) : at > length ? length : at | 0);
 const bound = (act, self) => (self === undefined ? act : (a, b, c) => act.apply(self, [a, b, c]));
@@ -91,12 +92,28 @@ function indexOf(item, start = 0) {
 }
 
 function join(between = ",") {
-  let all = "";
-  for (let i = 0; i < this.length; i++) all = all + (i > 0 ? between : "") + text(this[i]);
-  return all;
+  if (joined.indexOf(this) >= 0) return "";
+  joined.push(this);
+  try {
+    let all = "";
+    for (let i = 0; i < this.length; i++) all = `${all}${i > 0 ? between : ""}${this[i] ?? ""}`;
+    return all;
+  } finally {
+    joined.pop();
+  }
+}
+
+function toString() {
+  return this.join();
+}
+
+function toLocaleString() {
+  return this.join();
 }
 
 function lastIndexOf(item, start = this.length - 1) {
+  if (this.length === 0) return -1;
+  start = +start || 0;
   for (let i = start < 0 ? start + this.length : start; i >= 0; i--) if (this[i] === item) return i;
   return -1;
 }
@@ -156,7 +173,7 @@ function some(act, self) {
 // function of the script never sees it.
 function sort(order) {
   if (order !== undefined && typeof order !== "function") throw new TypeError("sort takes a function");
-  if (order === undefined) order = (a, b) => (text(a) > text(b) ? 1 : 0);
+  if (order === undefined) order = (a, b) => (`${a}` > `${b}` ? 1 : 0);
   let count = 0;
   for (let i = 0; i < this.length; i++) if (this[i] !== undefined) this[count++] = this[i];
   this.fill(undefined, count);

@@ -113,6 +113,8 @@ let n = null; if (n === null) { print("null"); } if (!n) print("not");
 
 //--
 let a = 10; let b = 3; print(a / b, a % b, a * b, a - b, a + b, a & b, a | b, a ^ b, a << b, a >> 1, -a >>> 28);
+//> 3.3333333333333335 1 30 7 13 2 11 9 80 5 15
+//> = undefined
 
 //--
 let x = 3; let y = x > 2 && x < 5 && "yes" || "no"; print(y);

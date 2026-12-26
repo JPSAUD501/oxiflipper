@@ -288,7 +288,7 @@ impl<G: Grammar> Parser<'_, G> {
                 self.open(memory, Open::Key, flags, 0)?;
                 self.state = State::Operand;
             }
-            Token::Text(name) => self.member.name = name,
+            Token::Text(name) => self.member.name = self.text_key(memory, name)?,
             _ => {
                 self.member.name = self.any_name(memory, token)?;
                 self.member.is_short = flags == 0 && matches!(token, Token::Name(_));

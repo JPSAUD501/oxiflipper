@@ -185,7 +185,6 @@ fn what_takes_long_uses_up_a_run() {
         (list, "for (let key in a) { }"),
         (list, "gc()"),
         ("let a = {}; for (let i = 0; i < 1000; i++) { a = Object.create(a); }", "a.nobody"),
-        ("let a = {}; for (let i = 0; i < 1000; i++) { a = Object.create(a); }", "({}).__p = a"),
         ("let a = {}; for (let i = 0; i < 2000; i++) { a[i] = i; }", "a.nobody"),
         (
             "let p = print.apply; let a = [print, [1]]; a = [isNaN, a]; for (let i = 0; i < 200; i++) { a = [p, a]; }",

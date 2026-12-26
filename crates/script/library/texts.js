@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // What a text can do. A script gets the functions, and what is `const` is only for this file.
 
-const isSpace = (code) => code === 32 || (code >= 9 && code <= 13);
-const text = (value) => (typeof value === "string" ? value : value === undefined || value === null ? "" + typeof value : value.toString());
+const isSpace = (code) =>
+  code === 32 || (code >= 9 && code <= 13) || code === 0xa0 || code === 0x1680 || (code >= 0x2000 && code <= 0x200a) ||
+  code === 0x2028 || code === 0x2029 || code === 0x202f || code === 0x205f || code === 0x3000 || code === 0xfeff;
 // The first place from `at` on, in steps of `by`, that has no space.
 const pass = (all, at, by) => {
   while (at >= 0 && at < all.length && isSpace(all.charCodeAt(at))) at += by;
@@ -17,7 +18,7 @@ function charAt(at = 0) {
 
 function concat(...others) {
   let all = this;
-  for (let i = 0; i < others.length; i++) all = all + text(others[i]);
+  for (let i = 0; i < others.length; i++) all = `${all}${others[i]}`;
   return all;
 }
 
@@ -56,7 +57,7 @@ function repeat(count) {
 
 function replace(part, by) {
   const at = this.indexOf(part);
-  return at < 0 ? this : this.slice(0, at) + (typeof by === "function" ? text(by(part, at, this)) : by) + this.slice(at + part.length);
+  return at < 0 ? this : `${this.slice(0, at)}${typeof by === "function" ? by(part, at, this) : by}${this.slice(at + part.length)}`;
 }
 
 function replaceAll(part, by) {
@@ -64,7 +65,7 @@ function replaceAll(part, by) {
   let all = pieces[0];
   let at = all.length;
   for (let i = 1; i < pieces.length; i++) {
-    all = all + (typeof by === "function" ? text(by(part, at, this)) : by) + pieces[i];
+    all = `${all}${typeof by === "function" ? by(part, at, this) : by}${pieces[i]}`;
     at += part.length + pieces[i].length;
   }
   return all;

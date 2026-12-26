@@ -78,3 +78,6 @@ node: "a1 true 10\n"
 
 [the value of an assignment with an operation]
 node: "7 7\n"
+
+[a place in a text is that of a letter, and not of a byte]
+node: "4 3 \xC3\xA7\xC3\xA3 \xC3\xA7 231 2\n"

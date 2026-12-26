@@ -28,6 +28,8 @@ print(
   f(),
   3
 );
+//> 1 undefined 3
+//> = undefined
 
 //--
 let o = {
@@ -64,30 +66,39 @@ o.f
 
 //--
 "a".slice();
+//> = "a"
 
 //--
 "a".slice("b");
+//> = "a"
 
 //--
 "a".slice(1, "b");
+//> = ""
 
 //--
 "a".at();
+//> = "a"
 
 //--
 "a".at("b");
+//> = "a"
 
 //--
 "a".charCodeAt();
+//> = 97
 
 //--
 "a".indexOf();
+//> = -1
 
 //--
 "a".indexOf(5);
+//> = -1
 
 //--
 "a".indexOf("a", "b");
+//> = 0
 
 //--
 show("abcabc".indexOf(""), "abc".indexOf("c", 5), "abc".indexOf("c", -1), "abc".indexOf("b", -5), "abc".indexOf("", 2), "abcabc".indexOf("abc", 1), "ab".indexOf("abc"), "abcabc".indexOf("a", 1.7));
@@ -97,21 +108,33 @@ show("hello".slice(0, -1), "hello".slice(-3, -1), "hello".slice(-1, -3), "hello"
 
 //--
 show("hello".toUpperCase(1, 2), "a".charCodeAt(-1));
+//> "HELLO" nan
+//> = undefined
 
 //--
 let s = "abc"; show(s["1"], s["length"], s[true]);
+//> "b" 3 undefined
+//> = undefined
 
 //--
 let s = "abc"; show(s[NaN], s[1e10]);
+//> undefined undefined
+//> = undefined
 
 //--
 show(5.7.toString, (5).length);
+//> foreign_ptr undefined
+//> = undefined
 
 //--
 "abc".toString();
+//> = "abc"
 
 //--
 let f = function(a, b) { show(this, a, b); }; f.apply({}, [1, 2, 3]); show(typeof f.apply);
+//> {} 1 2
+//> "function"
+//> = undefined
 
 //--
 print.apply(null, [1, 2]);
@@ -183,9 +206,13 @@ show(undefined.x);
 
 //--
 show("x" + null);
+//> "xnull"
+//> = undefined
 
 //--
 show(1 + 2 + "a");
+//> "3a"
+//> = undefined
 
 //--
 let s = ""; s += "a" + 1.5.toString(); show(s);

@@ -11,7 +11,7 @@
 
 use crate::fault::{Fault, Raised};
 use crate::memory::{Memory, UNIT_HEAD};
-use crate::object::COMPARED;
+use crate::text::{COMPARED, Letters, bytes_of};
 use crate::value::{Spot, Value};
 use crate::word::Word;
 
@@ -54,6 +54,9 @@ steps! {
     End 0 0 0
     /// A text, which the machine steps over: the text before it with the same hash, how long it is, and its bytes.
     Text 4 0 0
+    /// The same for one that has [letters](crate::text::Letters) outside of ASCII, and for one that is bytes.
+    WideText 4 0 0
+    RawText 4 0 0
     /// The code from here on is so many lines further down.
     Line 1 0 0
     /// The same, for more lines than a byte can say.
@@ -324,7 +327,7 @@ impl Step {
     /// The bytes that come after those, by the two halves behind the step.
     pub fn tail(self, first: u16, second: u16) -> usize {
         match self {
-            Self::Text => second as usize,
+            Self::Text | Self::WideText | Self::RawText => second as usize,
             Self::Names => first as usize * NAME,
             Self::Texts => (first & 0xff) as usize * 4,
             _ => 0,
@@ -436,16 +439,20 @@ pub(crate) struct Writer {
     last: [u16; 32],
     /// How long the draft is, if it is a name that nobody has asked for yet. It stays ahead of the code.
     pub waiting: usize,
+    /// Whether `\x80` to `\xff` are bytes, if a text has no other letters outside of ASCII. In a module and in TypeScript
+    /// they are always letters.
+    pub has_bytes: bool,
 }
 
 impl Writer {
     pub fn new(memory: &mut Memory, file: &[u8]) -> Result<Self, Raised> {
-        let mut writer = Self { is_on: true, length: FILE_NAME, line: 1, last: [NOWHERE; 32], waiting: 0 };
+        let mut writer =
+            Self { is_on: true, length: FILE_NAME, line: 1, last: [NOWHERE; 32], waiting: 0, has_bytes: false };
         if file.len() >= BYTE_NAMES as usize - UNIT_HEAD - TEXT_HEAD {
             return Err(memory.raise(Fault::TooLarge));
         }
         memory.extend_code(UNIT_HEAD + TEXT_HEAD, file)?;
-        writer.keep_draft(memory, file.len(), NOWHERE)?;
+        writer.keep_draft(memory, Letters::of(file), file.len(), NOWHERE)?;
         writer.is_on = false;
         Ok(writer)
     }
@@ -526,11 +533,11 @@ impl Writer {
         memory.code(self.length as usize + TEXT_HEAD, size)
     }
 
-    fn keep_draft(&mut self, memory: &mut Memory, size: usize, before: u16) -> Result<u16, Raised> {
+    fn keep_draft(&mut self, memory: &mut Memory, letters: Letters, size: usize, before: u16) -> Result<u16, Raised> {
         let place = self.length;
         let [a, b] = before.to_le_bytes();
         let [c, d] = (size as u16).to_le_bytes();
-        self.put(memory, &[Step::Text as u8, a, b, c, d])?;
+        self.put(memory, &[letters.step() as u8, a, b, c, d])?;
         self.length += size as u16;
         Ok(place)
     }
@@ -540,6 +547,53 @@ impl Writer {
         if !self.is_on {
             return Ok(NOWHERE);
         }
+        memory.add_work(size / COMPARED);
+        let letters = Letters::of(self.draft(memory, size));
+        self.name_as(memory, letters, size)
+    }
+
+    /// The same for a draft whose letters are all in ASCII or bytes. They were written as letters of two bytes, because
+    /// nobody knew that yet, and are one byte each from here on.
+    pub fn name_of_bytes(&mut self, memory: &mut Memory, size: usize) -> Result<u16, Raised> {
+        if !self.is_on {
+            return Ok(NOWHERE);
+        }
+        let start = self.length as usize + TEXT_HEAD;
+        let (mut from, mut to) = (0, 0);
+        while from < size {
+            let first = memory.code_byte(start + from);
+            let is_two = first >= 0x80;
+            let byte = if is_two { first << 6 | memory.code_byte(start + from + 1) & 0x3f } else { first };
+            memory.set_code(start + to, &[byte]);
+            (from, to) = (from + 1 + is_two as usize, to + 1);
+        }
+        memory.add_work(size / 4);
+        self.name_as(memory, Letters::Raw, to)
+    }
+
+    /// The name of a key, which is always one of letters. Here a text of bytes becomes that.
+    pub fn key(&mut self, memory: &mut Memory, name: u16) -> Result<u16, Raised> {
+        let at = name as usize;
+        let size = match name {
+            KNOWN_NAMES.. => return Ok(name),
+            BYTE_NAMES.. => 1,
+            _ if memory.code_byte(at) == Step::RawText as u8 => memory.code_half(at + 3) as usize,
+            _ => return Ok(name),
+        };
+        let mut length = 0;
+        for index in 0..size {
+            let byte = if name >= BYTE_NAMES { name as u8 } else { memory.code_byte(at + TEXT_HEAD + index) };
+            let (bytes, count) = bytes_of(byte as u16);
+            for byte in bytes.into_iter().take(count) {
+                self.set_draft(memory, length, byte)?;
+                length += 1;
+            }
+        }
+        memory.add_work(size);
+        self.name(memory, length)
+    }
+
+    fn name_as(&mut self, memory: &mut Memory, letters: Letters, size: usize) -> Result<u16, Raised> {
         self.waiting = 0;
         let text = self.draft(memory, size);
         if let [byte] = text {
@@ -554,7 +608,7 @@ impl Writer {
         while place != NOWHERE {
             let at = place as usize;
             memory.add_work(1);
-            if memory.code_half(at + 3) as usize == size {
+            if memory.code_half(at + 3) as usize == size && memory.code_byte(at) == letters.step() as u8 {
                 // All the texts of the same size are together no longer than the code.
                 memory.add_work(1 + size / COMPARED);
                 if memory.code(at + TEXT_HEAD, size) == text {
@@ -563,7 +617,7 @@ impl Writer {
             }
             place = memory.code_half(at + 1);
         }
-        self.last[hash] = self.keep_draft(memory, size, self.last[hash])?;
+        self.last[hash] = self.keep_draft(memory, letters, size, self.last[hash])?;
         Ok(self.last[hash])
     }
 }

@@ -16,6 +16,7 @@ use crate::machine::Machine;
 use crate::memory::{Root, Shape, WORD};
 use crate::number::Digits;
 use crate::reader::Wrong;
+use crate::text::Letters;
 use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
 
@@ -165,7 +166,7 @@ impl Machine<'_> {
             Word::Name => Value::known(kind),
             Word::Message => Value::known(Word::Empty),
             Word::Constructor => Value::native(kind),
-            Word::ToString => Value::native(Word::ToString),
+            Word::ToString | Word::ToLocaleString => Value::native(key),
             Word::Stack => match self.find_above(error, TRACE)? {
                 (holder, Some(_)) => match self.trace_of(holder) {
                     Some(trace) => self.stack_text(trace)?,
@@ -195,11 +196,16 @@ impl Machine<'_> {
 
     /// `name: message`, as a new text.
     pub fn error_text(&mut self, name: Value, message: Value) -> Result<Value, Raised> {
-        let (first, second) = (self.text_length(name), self.text_length(message));
+        let (first, second) = (self.text_size(name), self.text_size(message));
         if first == 0 || second == 0 {
             return Ok(if first == 0 { message } else { name });
         }
-        let block = self.memory.allocate(Shape::Text, first + 2 + second)?;
+        let letters = match (self.letters(name), self.letters(message)) {
+            (Letters::Ascii, letters) | (letters, Letters::Ascii) => letters,
+            (Letters::Wide, Letters::Wide) => Letters::Wide,
+            _ => Letters::Raw,
+        };
+        let block = self.new_letters(letters, first + 2 + second)?;
         let start = self.memory.span(block).start;
         self.put_text(name, 0..first, start)?;
         self.memory.write(start + first, b": ");
@@ -212,14 +218,19 @@ impl Machine<'_> {
         self.find_lines(trace)?;
         let parts = |machine: &Self, index| -> Option<(Range<usize>, Digits)> {
             let (unit, line) = machine.place_in(trace, index)?;
-            Some((machine.text_span(Value::text(Spot { unit, at: FILE_NAME })), Digits::whole(line as i64, 10)))
+            Some((machine.text_span(Value::text(Spot { unit, at: FILE_NAME })), Digits::whole(line as i64)))
         };
         let mut length = 0;
+        let mut letters = Letters::Ascii;
         for index in 0..MOST_PLACES {
-            length += parts(self, index).map_or(0, |(file, line)| file.len() + line.text().len() + 4);
+            if let Some((file, line)) = parts(self, index) {
+                length += file.len() + line.text().len() + 4;
+                // The names of files are letters, all of them.
+                letters = if self.memory.at(file).is_ascii() { letters } else { Letters::Wide };
+            }
         }
         // There is no end of a line behind the last one.
-        let block = self.memory.allocate(Shape::Text, length.saturating_sub(1).max(2))?;
+        let block = self.new_letters(letters, length.saturating_sub(1).max(2))?;
         let mut to = self.memory.span(block).start;
         let mut end: &[u8] = b"(";
         for index in 0..MOST_PLACES {
@@ -261,18 +272,5 @@ impl Machine<'_> {
         }
         self.memory.task.finish(Value::EMPTY);
         Ok(())
-    }
-
-    /// A value as a text, if it is no object.
-    pub fn text_from(&mut self, value: Value) -> Result<Value, Raised> {
-        if let Some(number) = self.number(value) {
-            self.memory.add_work(Digits::WORK);
-            return self.new_text(Digits::exact(number).text());
-        }
-        match value.tag() {
-            Tag::Constant(word) => Ok(Value::known(word)),
-            _ if self.kind(value) == Kind::Text => Ok(value),
-            _ => Err(self.memory.raise(Fault::NoText)),
-        }
     }
 }

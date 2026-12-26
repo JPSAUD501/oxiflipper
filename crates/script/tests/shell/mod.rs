@@ -14,7 +14,7 @@ pub mod world;
 use std::fmt::{self, Write};
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, Kind, Member, Object, PAGE, Script, Text, Value,
+    CallId, Class, ClassId, Classes, Event, Fault, Member, Object, PAGE, Part, Script, Text, Value,
 };
 use show::{MOST_TEXT, arguments, show};
 use turns::{Names, Source, Steps};
@@ -182,7 +182,11 @@ fn set_up(script: &mut Script, name: &str) -> Result<(), Fault> {
     let global = values.global();
     values.set(global, "__filename", filename)?;
     values.set(global, "__dirname", folder)?;
-    values.set(global, "console", console().into())
+    values.set(global, "console", console().into())?;
+    for part in Part::ALL {
+        script.offer(part, true);
+    }
+    Ok(())
 }
 
 /// Puts a script down, and takes it up again in the spare memory. Nothing is left where it was.
@@ -201,7 +205,7 @@ impl Run<'_> {
         let started = Script::new(memory, &classes).and_then(|mut script| set_up(&mut script, name).map(|()| script));
         let script = match started {
             Ok(script) => script,
-            Err(fault) => return Outcome { end: words(fault, "", None), ..Outcome::default() },
+            Err(fault) => return Outcome { end: words(fault, ""), ..Outcome::default() },
         };
         let script = self.read(script, &classes, name, source, Names::Global);
         let (script, end) = self.go(script, &classes, spare);
@@ -235,6 +239,11 @@ impl Run<'_> {
             match event {
                 Event::Paused { .. } => {}
                 Event::Left(call) => self.loading.retain(|loading| loading.1 != call),
+                Event::Needs(part) => {
+                    let Pieces { steps, scratch, .. } = self.pieces;
+                    let source = judged::library(part);
+                    script = turns::load_part(script, classes, part, source.as_bytes(), scratch, &mut Steps(steps));
+                }
                 Event::Call(call, class, item) => {
                     let result = match turns::name_of(CLASSES, class, item) {
                         ("", "load") => self.load(&mut script, call),
@@ -261,22 +270,19 @@ impl Run<'_> {
                     let mut text = String::new();
                     let result = script.values().ok_or(Fault::Busy).and_then(|it| show(it, value, None, &mut text));
                     let end = match result {
-                        Err(fault) => words(fault, "", None),
+                        Err(fault) => words(fault, ""),
                         Ok(()) if text.len() >= MOST_TEXT => TOO_LONG.to_owned(),
                         Ok(()) => text,
                     };
                     return (script, end);
                 }
                 Event::Failed(fault) => {
-                    let wrong = script.values().and_then(|values| {
-                        arguments(values).into_iter().find(|value| matches!(values.kind(*value), Kind::Function))
-                    });
                     let subject = String::from_utf8_lossy(script.subject()).into_owned();
                     let mut text = String::new();
                     for (name, _) in &self.loading {
                         let _ = write!(text, "failed to exec file \"{name}\": ");
                     }
-                    let words = show::thrown(&mut script).unwrap_or_else(|| words(fault, &subject, wrong));
+                    let words = show::thrown(&mut script).unwrap_or_else(|| words(fault, &subject));
                     return (script, text + &words);
                 }
                 event => panic!("{event:?} without a reason"),
@@ -324,10 +330,10 @@ impl Run<'_> {
     }
 }
 
-fn words(fault: Fault, subject: &str, wrong: Option<Value>) -> String {
+fn words(fault: Fault, subject: &str) -> String {
     match fault {
         NO_FILE => "failed to read file".to_owned(),
         NO_MODULE => "module load fail".to_owned(),
-        fault => show::words(&fault, subject, wrong),
+        fault => show::words(&fault, subject),
     }
 }

@@ -694,6 +694,7 @@ impl<'r, G: Grammar> Parser<'r, G> {
         self.state = State::Statement;
         // Nobody else sees the names of a module.
         self.is_apart &= !self.is_module;
+        self.writer.has_bytes = !G::HAS_TYPES && !self.is_module;
         self.answer = NO_ANSWER;
         let kind = self.frame.kind;
         (self.flow, self.class, self.frame) = (0, 0, Frame { kind, name: NOWHERE, ..Frame::default() });
@@ -1195,6 +1196,11 @@ impl<'r, G: Grammar> Parser<'r, G> {
             self.writer.set_draft(memory, index, byte)?;
         }
         self.writer.name(memory, text.len())
+    }
+
+    /// The same for a key that is written as a text.
+    fn text_key(&mut self, memory: &mut Memory, name: u16) -> Result<u16, Raised> {
+        if G::HAS_TYPES { Ok(name) } else { self.writer.key(memory, name) }
     }
 
     /// The name that a token is where any word can be one, such as after a dot.

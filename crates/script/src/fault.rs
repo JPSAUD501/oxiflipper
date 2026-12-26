@@ -44,14 +44,10 @@ pub enum Fault {
     NoMember,
     /// The value does not take a member, or not there.
     NotWritable,
-    /// A text and a number do not add up, and nothing but numbers can be multiplied. A script uses `toString` first.
-    MixedKinds,
-    /// `for (... in ...)` of something that has no keys.
-    NoKeys,
-    /// `==` instead of `===`.
-    LooseEqual,
-    /// `!=` instead of `!==`.
-    LooseNotEqual,
+    /// An object is needed as a number or a text, and what the script says about that gives another object.
+    NotPlain,
+    /// Something that is no object stands where one has to be. The subject is its name, if it is `undefined` or `null`.
+    NoObject,
     MisplacedBreak,
     MisplacedContinue,
     MisplacedReturn,
@@ -77,8 +73,6 @@ pub enum Fault {
         given: Kind,
     },
     BadField,
-    /// An object, a list or a function has no text.
-    NoText,
     /// The script called `die`, with the subject.
     Died,
 
@@ -127,7 +121,7 @@ const MISSING: [Missing; 11] = [
 ];
 
 /// The faults that are nothing but their name.
-const PLAIN: [Fault; 26] = [
+const PLAIN: [Fault; 23] = [
     Fault::Syntax,
     Fault::TooLarge,
     Fault::TooManyFiles,
@@ -143,16 +137,13 @@ const PLAIN: [Fault; 26] = [
     Fault::Thrown,
     Fault::NoMember,
     Fault::NotWritable,
-    Fault::MixedKinds,
-    Fault::NoKeys,
-    Fault::LooseEqual,
-    Fault::LooseNotEqual,
+    Fault::NotPlain,
+    Fault::NoObject,
     Fault::MisplacedBreak,
     Fault::MisplacedContinue,
     Fault::MisplacedReturn,
     Fault::MissingField,
     Fault::BadField,
-    Fault::NoText,
     Fault::Died,
 ];
 /// The code of the first one of them, behind [`Fault::Busy`].
@@ -241,10 +232,8 @@ impl Fault {
             Self::Thrown => "thrown",
             Self::NoMember => "Cannot read property '$'",
             Self::NotWritable => "Cannot write here",
-            Self::MixedKinds => "a text and a number do not go together",
-            Self::NoKeys => "it has no keys",
-            Self::LooseEqual => "== is not supported, use ===",
-            Self::LooseNotEqual => "!= is not supported, use !==",
+            Self::NotPlain => "Cannot convert object to primitive value",
+            Self::NoObject => "$ is not an object",
             Self::MisplacedBreak => "break outside of a loop",
             Self::MisplacedContinue => "continue outside of a loop",
             Self::MisplacedReturn => "return outside of a function",
@@ -255,7 +244,6 @@ impl Fault {
             Self::MissingField => "field '$' is missing",
             Self::WrongField { .. } => "field '$' has to be < and is >",
             Self::BadField => "field '$' is out of range",
-            Self::NoText => "it has no text",
             Self::Died => "$",
             Self::Busy => "busy",
             Self::Module(_) if subject.is_empty() => "error # of a module",
@@ -273,8 +261,13 @@ impl Fault {
             write(words);
             match mark {
                 b"$" if subject.is_empty() => write(Self::NAMELESS),
-                b"$" => write(subject.get(..SUBJECT).unwrap_or(subject)),
-                b"#" => write(Digits::whole(number, 10).text()),
+                b"$" => {
+                    // At most three bytes back, where a letter starts.
+                    let ends = (SUBJECT - 3..=SUBJECT).rev();
+                    let mut ends = ends.filter(|end| subject.get(*end).is_some_and(|byte| byte & 0xc0 != 0x80));
+                    write(ends.next().and_then(|end| subject.get(..end)).unwrap_or(subject));
+                }
+                b"#" => write(Digits::whole(number).text()),
                 b"<" => write(wanted.name().as_bytes()),
                 b">" => write(given.name().as_bytes()),
                 last => write(last),

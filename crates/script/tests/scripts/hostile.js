@@ -25,7 +25,7 @@ let o = {}; for (let i = 0; i < 4000; i++) { o[i] = i; o.nobody; }
 //-- a chain that grows
 let o = {}; while (true) { o = Object.create(o); }
 //-- the end of a chain
-let o = {}; for (let i = 0; i < 9000; i++) { o = Object.create(o); if (i % 500 === 0) { o.nobody; ({}).__p = o; } }
+let o = {}; for (let i = 0; i < 9000; i++) { o = Object.create(o); if (i % 500 === 0) { o.nobody; } }
 //-- objects in objects
 let a = null; while (true) { a = {a: a, b: [a]}; }
 //-- objects that reach each other

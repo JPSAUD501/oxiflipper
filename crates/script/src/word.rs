@@ -43,16 +43,23 @@ words! {
     String "string"
     Boolean "boolean"
     ObjectType "object"
-    Array "array"
     Function "function"
-    ForeignPtr "foreign_ptr"
-    ArrayBuf "array_buf"
-    DataView "data_view"
 
-    // From here to `Parent`, what a script finds without an object.
+    // What every object of a kind is as a text.
+    ObjectText "[object Object]"
+    BufferText "[object ArrayBuffer]"
+
+    // From here to `Value`, what a script finds without an object.
     Global "global"
     NaN "NaN"
+    Infinity "Infinity"
     Object "Object"
+    Array "Array"
+    ToNumber "Number"
+    ToText "String"
+    ToBoolean "Boolean"
+    IsFinite "isFinite"
+    ParseFloat "parseFloat"
     Chr "chr"
     Die "die"
     Gc "gc"
@@ -74,12 +81,16 @@ words! {
     UriError "URIError"
     AggregateError "AggregateError"
 
-    Parent "__p"
     Value "value"
     Create "create"
     DefineProperty "defineProperty"
     Apply "apply"
     ToString "toString"
+    ToLocaleString "toLocaleString"
+    ToFixed "toFixed"
+    ToPrecision "toPrecision"
+    ToExponential "toExponential"
+    IsArray "isArray"
     Length "length"
     At "at"
     CharCodeAt "charCodeAt"
@@ -121,7 +132,7 @@ impl Word {
 
     /// Whether a script finds it without an object.
     pub fn is_global(self) -> bool {
-        self >= Self::Global && self < Self::Parent
+        self >= Self::Global && self < Self::Value
     }
 
     /// Whether it makes errors of a kind.

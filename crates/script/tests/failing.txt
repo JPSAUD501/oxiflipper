@@ -1,11 +1,8 @@
 modern/errors: whatever is thrown is caught
-modern/errors: an error from a function that a list calls
 modern/errors: the errors of the language
 modern/errors: the kinds of errors
 modern/errors: an error without new, and without a message
-modern/errors: the cause of an error
 modern/errors: an error of ours
-modern/errors: a pattern in catch
 modern/errors: new, and what a plain function makes
 modern/iteration: an iterator of ours
 modern/iteration: an iterator is closed when it is left early
@@ -76,15 +73,11 @@ modern/jobs: async generators ask in order
 modern/jobs: a long chain of async calls
 modern/jobs: arguments of an async function are worked out at once
 modern/jobs: microtasks from microtasks come before timers
-modern/library: what goes over a list
-modern/library: sort
 modern/library: sort keeps the order of what is equal
 modern/library: the ones that make a new list
-modern/library: flat, flatMap, concat, fill, copyWithin
 modern/library: making lists
 modern/library: the length of a list
 modern/library: holes
-modern/library: join of what is inside itself, and of nothing
 modern/library: a list and another base of its methods
 modern/library: pieces of a text
 modern/library: looking in a text
@@ -114,24 +107,9 @@ modern/library: structuredClone
 modern/library: names and lengths of the library
 modern/library: a method on what it is not made for
 modern/names: two functions share one name
-modern/names: default values
-modern/names: a default value sees the parameters before it, and no name of the body
-modern/names: the rest of the arguments
-modern/names: arguments are apart from the parameters
 modern/names: the length and the name of a function
-modern/names: void and delete
-modern/noticed: at gives a letter
-modern/noticed: sums of bits
-modern/noticed: a checksum
-modern/noticed: remainders of fractions, and a division by nothing
-modern/noticed: texts that are no numbers
-modern/noticed: minus in another base, and a fraction
-modern/noticed: the oldest field is first
-modern/noticed: typeof of a list, of nothing, of a buffer and of a function of the device
 modern/noticed: __p is a field like any other
 modern/noticed: letters and not bytes
-modern/noticed: numbers print as they are
-modern/noticed: a text and a number
 modern/objects: the order of fields
 modern/objects: assign, fromEntries, groupBy
 modern/objects: a frozen object
@@ -173,13 +151,8 @@ modern/objects: super in static methods, getters and arrows
 modern/objects: getOwnPropertyNames of a class
 modern/objects: globalThis does not have the names of a file
 modern/ours: letters are counted, and not bytes
-modern/ours: bytes and letters are the same text when their numbers are
 modern/ours: an encoder makes bytes of letters, whatever the text is made of
-modern/ours: the name of a field is always held as letters
 modern/ours: a buffer without new
-modern/ours: arguments are a list
-modern/ours: a function does not keep its text
-modern/ours: toLocaleString is toString
 modern/ours: symbols that are not there
 modern/ours: the lines of an error have the name of the file
 modern/ours: names of the script are not fields of globalThis, and are fields of global
@@ -209,86 +182,37 @@ modern/parts: dates from texts
 modern/parts: months that go over their end
 modern/parts: dates before 1970, and no date
 modern/parts: a date as a text
-modern/syntax: switch
-modern/syntax: switch falls through, and default is anywhere
-modern/syntax: switch works its cases out one after the other
-modern/syntax: a name in a switch belongs to all of it
-modern/syntax: a label
-modern/syntax: for in
 modern/syntax: for in goes over what is inherited
-modern/syntax: for in of nothing
 modern/syntax: for of
-modern/syntax: template texts
 modern/syntax: a tag gets the pieces
 modern/syntax: a tag gets the same pieces each time
-modern/syntax: numbers
-modern/syntax: texts with signs
-modern/syntax: short names and methods
 modern/syntax: get and set
 modern/syntax: spread in calls, lists and objects
 modern/syntax: patterns
 modern/syntax: patterns that assign
 modern/syntax: patterns in parameters
 modern/syntax: patterns in a loop
-modern/syntax: a pattern with a name that is worked out
 modern/syntax: a pattern of nothing
-modern/syntax: a question before a dot
-modern/syntax: a question keeps this
-modern/syntax: a question before a number is a choice
-modern/syntax: two questions
-modern/syntax: assignments that may not happen
-modern/syntax: power
-modern/syntax: the order of operators
 modern/syntax: an arrow with a bracket around everything
 modern/syntax: in and instanceof
-modern/syntax: in in the head of a for
 modern/syntax: a division and a regular expression
 modern/syntax: a class, and all that is in one
 modern/syntax: with
 modern/values: typeof
-modern/values: loose equality
-modern/values: what counts as true
-modern/values: plus
-modern/values: the other operators make numbers
-modern/values: comparing
-modern/values: divisions and remainders
-modern/values: bits have 32
-modern/values: up and down
-modern/values: numbers as texts
-modern/values: numbers in another base
-modern/values: toFixed
-modern/values: toPrecision and toExponential
 modern/values: a digit too many
-modern/values: texts as numbers
-modern/values: parseInt and parseFloat
 modern/values: questions about numbers
 modern/values: the borders of numbers
 modern/values: values as texts
 modern/values: values as objects
-modern/values: Boolean
-modern/values: valueOf and toString are asked
-modern/values: valueOf that gives an object leaves it to toString
 modern/values: Symbol.toPrimitive says what is wanted
 modern/values: a symbol is no number and no text
 modern/values: fields of simple values
-modern/values: large numbers stay whole
-modern/values: numbers that are hard to write
-modern/values: numbers that are hard to read
-types: parameters with types
-types: the type of what an arrow gives
-types: choices with arrows that have types
-types: cases with brackets
-types: a case and an arrow after it, which TypeScript reads as the type of the arrow
 types: a call with types
 types: types without a call after them
 types: a tagged template with types
-types: types before a sign are two comparisons
-types: types after ?.
 types: signs that close more than one type
 types: async and types
-types: satisfies
 types: not nothing
-types: not, and not equal
 types: words of types on a line of their own
 types: fields and methods called like words
 types: functions with more than one form
@@ -304,29 +228,21 @@ types: this as a parameter
 types: an index in a class
 types: a division and an expression after a type
 types: an enum
-types: an enum with values that are worked out
-types: an enum of constants
 types: a namespace
-types: namespaces with one name, and one inside another
 types: a namespace that belongs to a function and to a class
 types: a namespace that exports a pattern, and changes what it exports
-types: one namespace inside another, in several blocks
-types: enums in functions and in loops
 types: parameters called like the words that make them fields
 types: fields from the parameters of a constructor
 types: fields from parameters after super
 types: a field without a value
-types: a short name for something in a namespace
 types: export as a whole
 types: catch, loops and patterns with types
 types: functions and methods with types
 types/ts-blank-space: a.ts
 types/ts-blank-space: asi.ts
-types/ts-blank-space: b.ts
 types/ts-blank-space: modules.ts
 types/ts-blank-space: namespaces.ts
 types/ts-blank-space: parenthetised-types.ts
-programs: 01-greeting.js
 programs: 02-shopping.js
 programs: 03-cards.js
 programs: 04-first-card.js

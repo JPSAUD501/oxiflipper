@@ -11,3 +11,4 @@ answer subghz.getFrequency 0 433920000
 answer subghz.getFrequency 0 315000000
 answer subghz.isExternal 0 false
 answer subghz.transmitFile 640 true
+#> 0 > rssi:  -92.5 dBm @ 433920000 MHz ext:  false

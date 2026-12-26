@@ -11,6 +11,7 @@ use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::{Root, Shape, WORD};
 use crate::number;
+use crate::object::Walked;
 use crate::value::{Kind, Tag, Value};
 
 /// The members of a module or of an object. They are part of the program, so a script pays no memory for them.
@@ -133,7 +134,7 @@ pub trait Values {
     /// A field of an object, or `undefined`.
     fn get(&mut self, object: Object, name: &str) -> Result<Value, Fault>;
     fn set(&mut self, object: Object, name: &str, value: Value) -> Result<(), Fault>;
-    /// The fields of an object that are its own, from the newest to the oldest one, for [`Self::next_field`].
+    /// The fields of an object that are its own: whole numbers first, and then the others from the oldest one on, for [`Self::next_field`].
     fn fields(&self, object: Object) -> Fields;
     /// The next field and its value.
     fn next_field(&mut self, fields: &mut Fields) -> Result<Option<(Text, Value)>, Fault>;
@@ -156,7 +157,8 @@ pub trait Values {
     /// Lets go of a value, also of the one that [`Self::kept`] gave.
     fn release(&mut self, kept: Kept);
 
-    /// Writes a value as `print` shows it. An object has no text, but for an error: `name: message`.
+    /// Writes a value as `print` shows it. It asks no function of the script, so every object is `[object Object]`, but for
+    /// an error: `name: message`.
     fn show(&self, value: Value, write: &mut dyn FnMut(&[u8])) -> Result<(), Fault>;
     /// Says what the error is about with which the module ends the script: its [subject](crate::Script::subject).
     fn blame(&mut self, name: &str);
@@ -426,12 +428,13 @@ impl Values for Machine<'_> {
     }
 
     fn fields(&self, object: Object) -> Fields {
-        Fields { object, cursor: self.look(|machine| machine.first_key(object.0)) }
+        Fields { object, cursor: Some(Value::int(0)) }
     }
 
     fn next_field(&mut self, fields: &mut Fields) -> Result<Option<(Text, Value)>, Fault> {
         let Some(cursor) = fields.cursor else { return Ok(None) };
-        let Some((key, value, next)) = self.look(|machine| machine.next_key(fields.object.0, cursor)) else {
+        let Some((key, value, next)) = self.look(|machine| machine.next_key(fields.object.0, cursor, Walked::ALL))
+        else {
             return Ok(None);
         };
         let key = self.make(|machine| {
