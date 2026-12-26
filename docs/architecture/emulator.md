@@ -57,6 +57,10 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 9. **A reader of iButton can go by the clock.** The one of the model waits until the firmware looks at the pin, which one that answers in an interrupt never does. This one pulls the wire when it is told to and notes when the firmware did. It says nothing about the chip.
 10. **Where instructions are counted, the time of this computer does not count.** The emulator leaves out of the cycle counter what the host kept it waiting, and its iButton key measured a reader by the same. With `-icount`, as our trials run, that made both wrong on a busy computer, and right numbers of keys came out as wrong ones. The key now also lets go after 30 µs, looked at or not, which is stricter. It says nothing about the chip.
 
+The numbers between are free.
+
+30. **The radio chips hear pins that a program moves by hand.** They only heard SPI1. The CC1101 takes a bit when the clock rises and the ST25R3916 when it falls (**Read** in their data sheets, SWRS061I and DS12484), and `/machine/radio-wires` has what each heard, with the shortest times on the wires. The answer of a chip is not on the wire, except that the CC1101 is ready, and `silent` takes that away too. Its model is ready at once, where a real one needs 150 µs after its sleep. **If an edge is the wrong one, the resident part stops no radio on a device, and the trial says that it does.** To know, let a CC1101 send, restart the chip, and listen.
+
 ## The header
 
 [`run.py`](../../scripts/header-test/run.py) plugs things into the header and tells [an example of the firmware](../../firmware/examples/header_console.rs) what to do with them, over the serial port that is on trial itself. Run it when a file in `firmware/src/header`, the board or the revision of Embassy changes. What it cannot say:
