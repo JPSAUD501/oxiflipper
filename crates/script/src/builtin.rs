@@ -24,9 +24,12 @@ struct Call {
 pub(crate) fn hint(word: Word, index: usize) -> Option<Hint> {
     let (number, text) = (Some(Hint::Number), Some(Hint::Text));
     let hints = match word {
-        Word::ToText | Word::ParseFloat | Word::Symbol | Word::For | Word::HasOwnProperty | Word::PropertyIsEnumerable => {
-            [text, None, None]
-        }
+        Word::ToText
+        | Word::ParseFloat
+        | Word::Symbol
+        | Word::For
+        | Word::HasOwnProperty
+        | Word::PropertyIsEnumerable => [text, None, None],
         Word::ParseInt | Word::IndexOf => [text, number, None],
         Word::Slice | Word::Splice => [number, number, None],
         Word::ToNumber

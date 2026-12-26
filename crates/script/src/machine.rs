@@ -9,8 +9,8 @@
 //! ```
 //!
 //! What the host started has one word more below `this`: the number of that call. So has what `new` started: the function
-//! that its object is for. A function of the host has no scope: see [`SCOPE`]. A `try` puts a trap among the values, which says where an error goes from there. See [`Machine::throw_on`] for
-//! how it gets there.
+//! that its object is for. A function of the host has no scope: see [`SCOPE`]. A `try` puts a trap among the values, which
+//! says where an error goes from there. See [`Machine::throw_on`] for how it gets there.
 //!
 //! The reader has worked out where each name is, so a step finds it by its place. A name that a function inside uses is not
 //! in the frame but in a [scope](crate::memory::Shape::Scope), which lives for as long as something reaches it. Only what a
@@ -570,7 +570,7 @@ impl<'m> Machine<'m> {
                     self.memory.pop();
                     self.next = Call::from_value(self.memory.pop());
                     self.set_below(operand, value);
-                } else if note / TRIED & 3 == 0 {
+                } else if (note / TRIED) & 3 == 0 {
                     return Err(self.memory.raise(Fault::NotPlain));
                 } else {
                     let object = self.below(operand + 2);
@@ -1036,7 +1036,7 @@ impl<'m> Machine<'m> {
     /// the one that is wanted first.
     fn seek(&mut self, count: usize) -> Result<Option<Stop>, Raised> {
         let (note, object) = (self.below(count + 1).as_int().unwrap_or(0), self.below(count));
-        let way = note / TRIED & 3;
+        let way = (note / TRIED) & 3;
         let name = match (way, note & WANTS_TEXT != 0) {
             (0, _) => Value::symbol(Word::ToPrimitive),
             (1, false) | (2, true) => Value::known(Word::ValueOf),
@@ -1161,7 +1161,9 @@ impl<'m> Machine<'m> {
     /// nothing.
     pub fn exported_name(&self, unit: u8, index: usize) -> Option<Value> {
         let is_there = index < self.tops(unit).1;
-        is_there.then(|| self.top(unit, index)).map(|top| if top.flags & IS_CONSTANT == 0 { top.name } else { Value::UNDEFINED })
+        is_there
+            .then(|| self.top(unit, index))
+            .map(|top| if top.flags & IS_CONSTANT == 0 { top.name } else { Value::UNDEFINED })
     }
 
     fn find_name(&self, name: Value) -> Result<Option<Named>, Raised> {
@@ -1244,7 +1246,8 @@ impl<'m> Machine<'m> {
         match self.find_name(name)? {
             Some(Named::Top(top)) => return self.write_top(top, value),
             Some(Named::Field(object, place)) => {
-                if self.block_of(self.memory.get(object, place), Shape::Slot).is_none() && self.memory.level(object) < 3 {
+                if self.block_of(self.memory.get(object, place), Shape::Slot).is_none() && self.memory.level(object) < 3
+                {
                     self.memory.set(object, place, value);
                     return Ok(());
                 }
@@ -1990,7 +1993,8 @@ impl<'m> Machine<'m> {
                 let function = self.function(self.frame);
                 let has_cell = self.block_of(function, Shape::Function).is_some_and(|block| {
                     self.memory.detail(block) == Kin::PLAIN
-                        && (self.new_target() != Value::UNDEFINED || self.memory.get(block, FUNCTION_HOME) != Value::EMPTY)
+                        && (self.new_target() != Value::UNDEFINED
+                            || self.memory.get(block, FUNCTION_HOME) != Value::EMPTY)
                 });
                 let is_new = has_cell && self.cell().is_none();
                 if self.memory.task.keep(Value::bool(is_new)) == Value::TRUE {

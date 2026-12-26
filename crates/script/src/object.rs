@@ -419,7 +419,10 @@ impl Machine<'_> {
         let changed = self.memory.root(Root::Changed).as_block()?;
         let (fields, _) = self.memory.values(changed).get(OBJECT_HEAD..)?.as_chunks::<2>();
         self.memory.add_work(fields.len() / 8);
-        fields.iter().find(|field| Value::from_word(field[0]) == value).and_then(|field| Value::from_word(field[1]).as_block())
+        fields
+            .iter()
+            .find(|field| Value::from_word(field[0]) == value)
+            .and_then(|field| Value::from_word(field[1]).as_block())
     }
 
     /// The same, which is made if there is none. The step begins again after that.
@@ -531,9 +534,7 @@ impl Machine<'_> {
             Ok(holder)
         })?;
         Ok(match found.as_int() {
-            Some(place) => {
-                Found::Field((place as u32 >> 15) as u16, OBJECT_HEAD + 2 * (place as usize & 0x7fff) + 1)
-            }
+            Some(place) => Found::Field((place as u32 >> 15) as u16, OBJECT_HEAD + 2 * (place as usize & 0x7fff) + 1),
             None if found == Value::NULL => Found::Nowhere,
             None => Found::Member(found),
         })
@@ -1006,13 +1007,7 @@ impl Machine<'_> {
     }
 
     /// The same for one value that begins to look at another one, as `super` does.
-    pub fn set_from(
-        &mut self,
-        from: Value,
-        target: Value,
-        key: Value,
-        value: Value,
-    ) -> Result<Option<Value>, Raised> {
+    pub fn set_from(&mut self, from: Value, target: Value, key: Value, value: Value) -> Result<Option<Value>, Raised> {
         let kind = self.kind(target);
         let index = key.as_int().and_then(|index| usize::try_from(index).ok());
         if target == self.memory.root(Root::Global) && self.put_top(key, value)? {
@@ -1050,7 +1045,9 @@ impl Machine<'_> {
                 }
             }
             // It gets one that nobody has seen yet, so this is the first.
-            Found::Member(holder) if holder == target && key == Value::known(Word::Prototype) && kind == Kind::Function => {
+            Found::Member(holder)
+                if holder == target && key == Value::known(Word::Prototype) && kind == Kind::Function =>
+            {
                 self.expect_open(target)?;
                 self.add(target, key, value, Lets::WRITE)?;
                 return Ok(None);
@@ -1597,7 +1594,11 @@ impl Machine<'_> {
             (None, _) => None,
             (Some(place @ 1..), Some(fields)) => {
                 let at = OBJECT_HEAD + 2 * (place as usize - 1);
-                Some((self.memory.get(fields, at), self.settled(self.memory.get(fields, at + 1)), Value::int(place + 1)))
+                Some((
+                    self.memory.get(fields, at),
+                    self.settled(self.memory.get(fields, at + 1)),
+                    Value::int(place + 1),
+                ))
             }
             (Some(number), _) => {
                 let key = Value::int(-1 - number);
@@ -1619,7 +1620,8 @@ impl Machine<'_> {
         let array = self.block_of(value, Shape::Array);
         let mut index = from.max(self.memory.task.at());
         while index < count {
-            if array.is_none_or(|array| !self.is_hole(array, index) && self.is_walked(array, ARRAY_HEAD + index, keys)) {
+            if array.is_none_or(|array| !self.is_hole(array, index) && self.is_walked(array, ARRAY_HEAD + index, keys))
+            {
                 return Ok(Some(index as i32));
             }
             index += 1;
@@ -1703,7 +1705,8 @@ impl Machine<'_> {
         let keys = self.walk_number(walk, WALK_KEYS) as u8;
         let Walked { elements, fields, .. } = self.walked(holder, keys);
         let is_first = keys & (Keys::HIDDEN | Keys::SYMBOLS) == Keys::HIDDEN && self.is_function(holder);
-        for (index, number) in [if is_first { MEMBERS } else { 0 }, elements as i32, fields as i32].into_iter().enumerate()
+        for (index, number) in
+            [if is_first { MEMBERS } else { 0 }, elements as i32, fields as i32].into_iter().enumerate()
         {
             self.memory.set(walk, index, Value::int(number));
         }

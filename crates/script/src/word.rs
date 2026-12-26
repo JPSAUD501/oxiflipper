@@ -184,14 +184,8 @@ impl Word {
     }
 
     /// What makes the typed arrays.
-    pub const VIEWS: [Self; 6] = [
-        Self::Uint8Array,
-        Self::Int8Array,
-        Self::Uint16Array,
-        Self::Int16Array,
-        Self::Uint32Array,
-        Self::Int32Array,
-    ];
+    pub const VIEWS: [Self; 6] =
+        [Self::Uint8Array, Self::Int8Array, Self::Uint16Array, Self::Int16Array, Self::Uint32Array, Self::Int32Array];
 
     /// The bytes of an element, and whether it has a sign, if it makes typed arrays.
     pub fn view(self) -> Option<(u8, bool)> {

@@ -818,13 +818,7 @@ impl<'m> Memory<'m> {
         };
         let is_values = matches!(
             shape,
-            Shape::Object
-                | Shape::Array
-                | Shape::Scope
-                | Shape::Function
-                | Shape::Slot
-                | Shape::Symbol
-                | Shape::Boxed
+            Shape::Object | Shape::Array | Shape::Scope | Shape::Function | Shape::Slot | Shape::Symbol | Shape::Boxed
         );
         let filler = if is_values { Value::EMPTY.to_bits() } else { 0 };
         while let Some(piece) = self.task.piece(words, PIECE)? {
