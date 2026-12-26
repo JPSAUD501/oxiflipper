@@ -2,6 +2,7 @@
 
 use oxiflipper_files::Reader;
 use oxiflipper_rescue::{Crc, Marked, PAGE, Package, PackageReader, Page, Path, Program, Vectors};
+use oxiflipper_storage::split_path;
 
 use crate::{Desk, Event, Files, Image, LIST, Part, Problem, Reason, Sink, Step, Workspace, read_archive};
 
@@ -52,7 +53,7 @@ pub async fn check<F: Files>(
     desk: &mut Desk<'_>,
 ) -> Result<Checked, Problem> {
     let unread = |reason| Step::Package.problem(reason).with(Part::Description);
-    let (folder, _) = path.rsplit_once('/').unwrap_or_default();
+    let (folder, _) = split_path(path).unwrap_or_default();
     let folder = Path::of(&[folder, if folder.is_empty() { "" } else { "/" }]).ok_or(unread(Reason::NotWhole))?;
     let (package, has_other_options) = describe(files, path, device, desk.input).await.map_err(unread)?;
     if device.target != 0 && package.target != device.target {

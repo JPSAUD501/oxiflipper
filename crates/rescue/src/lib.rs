@@ -44,5 +44,5 @@ pub const PACKAGES: &str = "update";
 pub const DESCRIPTION: &str = "update.fuf";
 /// Where the last updater left itself on the card, for a package that has none of ours.
 pub const SPARE: &str = "update/.updater";
-/// The most that an updater can have. Upstream takes up to 128 KB, and starts ours too.
-pub const LARGEST_UPDATER: usize = 144 * 1024;
+/// The most that an updater can have. Upstream starts ours too, and first takes as much memory in one piece.
+pub const LARGEST_UPDATER: usize = 128 * 1024;

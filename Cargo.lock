@@ -2889,6 +2889,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-kept"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-rescue",
+]
+
+[[package]]
 name = "oxiflipper-key-copier"
 version = "0.1.0"
 dependencies = [

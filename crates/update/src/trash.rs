@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_rescue::{Digits, Path, Text};
-use oxiflipper_storage::{Error, Info, Place, Stamp};
+use oxiflipper_storage::{Error, Info, Place, Stamp, split_path};
 
 use crate::{Files, Reason, files::make_folder, settings::append};
 
@@ -37,7 +37,7 @@ impl<'a> Trash<'a> {
         make_folder(files, FOLDER).await?;
 
         // The record goes first. One whose thing never came is swept away by whoever empties the trash.
-        let (folder, own) = name.rsplit_once('/').unwrap_or(("", name));
+        let (folder, own) = split_path(name).ok_or(Reason::CardWrite)?;
         let record = self.record(folder, own).ok_or(Reason::CardWrite)?;
         let (id_digits, bytes) = (Digits::of(id), Digits::of(bytes.try_into().unwrap_or(u32::MAX)));
         let path = Path::of(&[FOLDER, "/", &id_digits, "-", &bytes, ".txt"]).ok_or(Reason::CardWrite)?;

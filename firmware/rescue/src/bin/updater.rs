@@ -15,7 +15,7 @@ use oxiflipper_firmware_rescue::{
     clock::{self, wait},
     has_card, jump, kept,
     light::{self, Light},
-    open_slot, options,
+    open_slot, options, radios,
 };
 use oxiflipper_rescue::{Flash, Mode, Notes, finish};
 use oxiflipper_storage::{Storage, sd::Card};
@@ -49,6 +49,8 @@ fn main() -> ! {
     static mut FRAME: MaybeUninit<Frame> = MaybeUninit::uninit();
 
     clock::run_at_64();
+    // Another firmware can have started this without it.
+    radios::stop();
     clock::count_beats();
     // What the firmware of before said does not count for the next one. And whatever comes now, it is not asked for again.
     kept::set_notes(Notes::default());

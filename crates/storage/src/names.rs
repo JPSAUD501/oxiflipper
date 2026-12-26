@@ -64,9 +64,12 @@ pub(crate) fn is_plan(name: &str) -> bool {
 }
 
 /// The folder that a path is in, and its own name. `None` is the root, which is in nothing.
-pub(crate) fn split(path: &str) -> Option<(&str, &str)> {
+// Bytes and not letters, because what looks for a letter from the end takes 400 bytes of the updater.
+#[inline(never)]
+pub fn split_path(path: &str) -> Option<(&str, &str)> {
     let path = path.trim_end_matches('/');
-    (!path.is_empty()).then(|| path.rsplit_once('/').unwrap_or(("", path)))
+    let slash = path.bytes().rposition(|byte| byte == b'/');
+    (!path.is_empty()).then(|| slash.map_or(("", path), |at| (&path[..at], &path[at + 1..])))
 }
 
 /// The large form of a letter, as the exFAT specification recommends it and as Windows uses it for both systems.
@@ -277,7 +280,7 @@ pub(crate) const NUMBERED: u8 = 4;
 impl Short {
     pub fn new(name: &str) -> Self {
         // A name that starts with a dot has no ending.
-        let (stem, ending) = match name.rfind('.') {
+        let (stem, ending) = match name.bytes().rposition(|byte| byte == b'.') {
             Some(dot) if dot > 0 => (&name[..dot], &name[dot + 1..]),
             _ => (name, ""),
         };

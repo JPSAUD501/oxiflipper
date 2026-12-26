@@ -328,7 +328,7 @@ impl<B: Blocks> Storage<B> {
     pub(crate) async fn recall(&mut self, shape: &Shape, note: u32) -> Result<(), Error> {
         let slot = self.cache.load(&mut self.card, note).await?;
         let here = self.cache.get(slot);
-        if !here.starts_with(MARK) && *here != [0; BLOCK] {
+        if !here.starts_with(MARK) && here.iter().any(|byte| *byte != 0) {
             return Ok(());
         }
         self.note = Ok(note);

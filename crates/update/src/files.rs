@@ -5,7 +5,7 @@ use core::ops::ControlFlow;
 use oxiflipper_hash::Sha256;
 use oxiflipper_modules::{FOLDER as PARTS, Listed};
 use oxiflipper_rescue::Path;
-use oxiflipper_storage::{Error, File, Info, Place};
+use oxiflipper_storage::{Error, File, Info, Place, split_path};
 
 use crate::{
     Event, Files, LIST, Line, Lines, Md5, Problem, Reason, Sink, Step, Trash, Workspace,
@@ -338,7 +338,10 @@ async fn delete_empty<F: Files>(files: &mut F, path: &str) -> Result<(), Reason>
             Err(Error::NotFound | Error::NotEmpty | Error::NotAFolder) => return Ok(()),
             Err(error) => return Err(Reason::writing(error)),
         }
-        let Some((outer, _)) = path.rsplit_once('/') else { return Ok(()) };
+        let (outer, _) = split_path(path).unwrap_or_default();
+        if outer.is_empty() {
+            return Ok(());
+        }
         path = outer;
     }
 }
@@ -359,7 +362,7 @@ async fn delete_all<F: Files>(files: &mut F, folder: &str) -> Result<(), Reason>
                 if *path == *folder {
                     return Ok(());
                 }
-                let outer = path.rsplit_once('/').map_or("", |(outer, _)| outer);
+                let (outer, _) = split_path(&path).unwrap_or_default();
                 path = Path::of(&[outer]).ok_or(Reason::CardWrite)?;
             }
             Ok(_) => match inside.ok_or(Reason::CardWrite)? {

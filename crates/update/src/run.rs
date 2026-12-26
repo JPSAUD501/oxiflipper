@@ -5,7 +5,7 @@ use core::{ops::ControlFlow, pin::pin, str};
 use oxiflipper_rescue::{
     DESCRIPTION, Digits, Flash, Journal, PACKAGES, POINTER, Page, Path, Program, SPARE, State, Text, finish, on_card,
 };
-use oxiflipper_storage::{Blocks, Error, File, Info, Place, Storage};
+use oxiflipper_storage::{Blocks, Error, File, Info, Place, Storage, split_path};
 
 use crate::{
     BACKUP, Checked, Device, Files, Install, Part, Problem, Reason, Step, Way, Workspace, check, check_files,
@@ -265,7 +265,7 @@ fn look<B: Blocks>(
 /// firmware is read for its sum and then for what each page gets.
 #[inline(never)]
 fn size<B: Blocks>(files: &mut Storage<B>, path: &str) -> u64 {
-    let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let (folder, _) = split_path(path).unwrap_or_default();
     let (mut all, mut largest, mut next) = (0, 0, Some(Place::START));
     while let Some(place) = next {
         let mut each = |found: oxiflipper_storage::Entry<'_>| {
