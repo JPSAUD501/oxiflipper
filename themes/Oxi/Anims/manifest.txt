@@ -1,0 +1,100 @@
+Filetype: Flipper Animation Manifest
+Version: 1
+
+Name: Bubble
+Min butthurt: 0
+Max butthurt: 9
+Min level: 1
+Max level: 30
+Weight: 4
+
+Name: Ball
+Min butthurt: 0
+Max butthurt: 4
+Min level: 1
+Max level: 30
+Weight: 4
+
+Name: Fish
+Min butthurt: 0
+Max butthurt: 9
+Min level: 1
+Max level: 30
+Weight: 4
+
+Name: Nap
+Min butthurt: 0
+Max butthurt: 14
+Min level: 1
+Max level: 30
+Weight: 3
+
+Name: Leap
+Min butthurt: 0
+Max butthurt: 6
+Min level: 2
+Max level: 30
+Weight: 4
+
+Name: Boat
+Min butthurt: 0
+Max butthurt: 9
+Min level: 4
+Max level: 30
+Weight: 3
+
+Name: Letter
+Min butthurt: 0
+Max butthurt: 9
+Min level: 7
+Max level: 30
+Weight: 3
+
+Name: Music
+Min butthurt: 0
+Max butthurt: 9
+Min level: 10
+Max level: 30
+Weight: 3
+
+Name: Chest
+Min butthurt: 0
+Max butthurt: 9
+Min level: 13
+Max level: 30
+Weight: 3
+
+Name: Lighthouse
+Min butthurt: 0
+Max butthurt: 9
+Min level: 16
+Max level: 30
+Weight: 3
+
+Name: Moonlight
+Min butthurt: 0
+Max butthurt: 6
+Min level: 20
+Max level: 30
+Weight: 3
+
+Name: Stars
+Min butthurt: 0
+Max butthurt: 6
+Min level: 25
+Max level: 30
+Weight: 4
+
+Name: Rain
+Min butthurt: 8
+Max butthurt: 14
+Min level: 1
+Max level: 30
+Weight: 4
+
+Name: Sulk
+Min butthurt: 10
+Max butthurt: 14
+Min level: 1
+Max level: 30
+Weight: 4

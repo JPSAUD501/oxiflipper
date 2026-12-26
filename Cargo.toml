@@ -4,11 +4,11 @@ resolver = "3"
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/modules", "firmware/rescue", "tools/bundle",
-    "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "tools/dolphin", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/bundle", "tools/modules",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/bundle", "tools/dolphin", "tools/modules",
     "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
 ]
 

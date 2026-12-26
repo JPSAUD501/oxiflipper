@@ -12,6 +12,8 @@ use crate::{bus::Bus, gauge};
 pub struct Battery {
     /// From 0 to 100.
     pub level: u8,
+    /// The same, of what it held when it was new.
+    pub health: u8,
     pub is_charging: bool,
 }
 
@@ -63,7 +65,7 @@ async fn start_charger(bus: &Bus) -> Result<(), Error> {
 }
 
 async fn read(bus: &Bus) -> Result<Battery, Error> {
-    let level = gauge::level(bus).await?;
+    let (level, health) = (gauge::level(bus).await?, gauge::health(bus).await?);
     let [status] = bus.read(ADDRESS, charger::STATUS).await?;
-    Ok(Battery { level, is_charging: charger::is_charging(status) })
+    Ok(Battery { level, health, is_charging: charger::is_charging(status) })
 }

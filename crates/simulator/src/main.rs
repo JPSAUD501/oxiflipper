@@ -83,7 +83,9 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 16] = [
+const POSES: [Pose; 18] = [
+    ("at-rest", false, |hand| hand.leaves_dolphin(18_000)),
+    ("asleep", false, |hand| hand.leaves_dolphin(31_000)),
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -185,6 +187,12 @@ impl Hand {
     fn wait(&mut self, milliseconds: u32) {
         self.now += milliseconds;
         self.shell.tick(self.now);
+    }
+
+    /// Nobody touches a key while the dolphin is there.
+    fn leaves_dolphin(&mut self, milliseconds: u32) {
+        _ = self.shell.open("home.dolphin", None);
+        self.wait(milliseconds);
     }
 
     /// The beacon goes on, and there is no card.

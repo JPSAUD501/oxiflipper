@@ -254,7 +254,7 @@ impl Room {
                         if let News::Fact(piece) = news {
                             plays = match piece {
                                 Piece::Shows { .. } => true,
-                                Piece::Stands => false,
+                                Piece::Stands { .. } => false,
                                 _ => plays,
                             };
                             shell.tell(number, Told::Found(Found::Home(piece.into())));

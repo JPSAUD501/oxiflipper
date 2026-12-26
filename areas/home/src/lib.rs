@@ -333,7 +333,7 @@ impl Home {
             Touch::Hold(key) => (key, true),
             Touch::Repeat(_) | Touch::Release(_) => return Change::Stay.into(),
         };
-        self.stage.press();
+        self.stage.press(around.now);
         // The dolphin says so on the screen.
         if (key, is_held) == (Key::Right, false) && around.home().dolphin.go_up() {
             return self.goes(Screen::Level { from: Under::Dolphin });

@@ -1965,6 +1965,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "object",
  "oxiflipper-rescue",
+ "oxiflipper-themes",
  "oxiflipper-update",
 ]
 
@@ -2056,6 +2057,13 @@ dependencies = [
 [[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-dolphin"
+version = "0.1.0"
+dependencies = [
+ "png",
+]
 
 [[package]]
 name = "oxiflipper-edges"

@@ -3,7 +3,7 @@
 //! Makes a whole update: the part that stays, the updater, the firmware behind it, and the files for the card.
 //!
 //!     cargo bundle                    what is in the flash
-//!     cargo bundle --files FOLDER     also these, for the root of the card
+//!     cargo bundle --files FOLDER     also these, for the root of the card, and the themes of ours
 //!
 //! The package ends up in `target/bundle/oxiflipper-VERSION`. Its folder goes to `update` on the card, and its
 //! `firmware.dfu` is also what a computer writes to a device that has no way on by itself.
@@ -32,7 +32,14 @@ fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/bundle")?;
     let resources = match &env::args().skip(1).collect::<Vec<_>>()[..] {
         [] => None,
-        [flag, folder] if flag == "--files" => Some(read_folder(Path::new(folder))?),
+        [flag, folder] if flag == "--files" => {
+            let mut files = read_folder(Path::new(folder))?;
+            for theme in oxiflipper_themes::find(&root.join("themes"))? {
+                let packed = theme.pack()?.files.into_iter();
+                files.extend(packed.map(|(path, file)| (format!("asset_packs/{}/{path}", theme.name), file.bytes)));
+            }
+            Some(files)
+        }
         _ => return Err("cargo bundle [--files FOLDER]".into()),
     };
 

@@ -12,6 +12,8 @@ pub const NUMBER: u16 = 0x0220;
 pub const CONTROL: u8 = 0x00;
 /// How full the battery is, in percent.
 pub const CHARGE: u8 = 0x2c;
+/// How much it still holds of what it held when it was new, in percent.
+pub const HEALTH: u8 = 0x2e;
 /// An [`Operation`].
 pub const OPERATION: u8 = 0x3a;
 /// The address of what to read or write in its memory.

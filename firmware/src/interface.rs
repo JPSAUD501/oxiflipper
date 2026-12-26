@@ -16,7 +16,7 @@ use crate::{
     feedback,
     keys::{self, Keys},
     light::{self, Wish},
-    power,
+    power::{self, Battery},
     shared::DisplayAndCard,
     trial,
     turns::Turns,
@@ -75,16 +75,17 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
         if let Some(battery) = power::news() {
-            shell.condition = Some(condition(battery.map(|battery| (battery.level, battery.is_charging))));
+            shell.condition = Some(condition(battery.as_ref()));
         }
     }
 }
 
 /// What is known of the device so far. Nothing keeps the time yet.
-fn condition(battery: Option<(u8, bool)>) -> Condition {
+fn condition(battery: Option<&Battery>) -> Condition {
     Condition {
-        battery: battery.map(|(level, _)| level),
-        charging: battery.is_some_and(|(_, is_charging)| is_charging),
+        battery: battery.map(|battery| battery.level),
+        battery_health: battery.map(|battery| battery.health),
+        charging: battery.is_some_and(|battery| battery.is_charging),
         ..Condition::default()
     }
 }

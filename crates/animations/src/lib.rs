@@ -6,6 +6,7 @@
 //! - [`play`] does it: it picks an animation, reads its pictures ahead and knows when each is due.
 //! - [`Act`] is what the screen has of it: the picture that shows, the next one, and what the dolphin says. It hears of
 //!   both in a [`Piece`] at a time.
+//! - [`Ours`] is the dolphin of the firmware, for when nothing plays.
 //!
 //! What the files say and which animation may play is in `oxiflipper-packs`.
 
@@ -13,12 +14,14 @@
 #![forbid(unsafe_code)]
 
 mod act;
+mod ours;
 mod play;
 
 use oxiflipper_design::Text;
 use oxiflipper_packs::{Bubble, Conditions, Entry, LONGEST_PACK_NAME, Pace, Size, Stood};
 
 pub use act::{Act, balloon, balloon_size};
+pub use ours::Ours;
 pub use play::{Bench, Tools, play};
 
 /// The name of an animation, which is its folder.
@@ -62,7 +65,10 @@ pub enum Piece {
     /// This one plays from now on.
     Begins(Name),
     /// None can be read, so the dolphin of the firmware shows.
-    Stands,
+    Stands {
+        /// The card has a list of animations. Without one, the files of the firmware are not on it.
+        has_list: bool,
+    },
     /// How large the next picture is. Its dots come after this.
     Size(Size),
     /// A part of the next picture, as a [`Drawing`](oxiflipper_design::Drawing) has it. `at` is counted in parts.
