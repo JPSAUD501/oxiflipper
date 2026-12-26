@@ -122,10 +122,16 @@ pub enum Request<'a> {
     KeepSending(Part),
     /// It has an [`NfcRequest`](crate::NfcRequest).
     Nfc(Rest<'a>),
+    /// It has an [`RfidUse`](crate::RfidUse).
+    Rfid(Rest<'a>),
+    /// It has a [`KeyUse`](crate::KeyUse).
+    ContactKey(Rest<'a>),
     /// It has an [`OnBluetooth`](crate::OnBluetooth).
     Bluetooth(Rest<'a>),
     /// It has a [`Wired`](crate::Wired).
     Wired(Rest<'a>),
+    /// It has a [`WireUse`](crate::WireUse).
+    OneWire(Rest<'a>),
     /// The answer has nothing.
     Log {
         level: LogLevel,
@@ -178,6 +184,9 @@ crosses_as!(Request<'a> {
     34 => Log { level, text },
     35 => LogLevel,
     36 => Micros,
+    37 => Rfid(ask),
+    38 => ContactKey(ask),
+    39 => OneWire(ask),
 });
 
 crosses_whole!(Space { total, free });

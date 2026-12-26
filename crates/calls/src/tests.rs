@@ -28,6 +28,7 @@ use crate::{
     wire::Crosses,
 };
 
+mod cards;
 mod nfc;
 
 const TURNS: [Turn; 3] = [Turn::Landscape, Turn::LeftHanded, Turn::Portrait];
@@ -322,7 +323,7 @@ fn each_news() -> Vec<Vec<u8>> {
     ];
     let lost = refusals.map(|refusal| News::Lost(Part::I2c, refusal));
     let common = news.iter().chain(&lost).map(news_as_bytes);
-    common.chain(nfc::each_news()).chain(crate::wires::tests::each_news()).collect()
+    common.chain(nfc::each_news()).chain(cards::each_news()).chain(crate::wires::tests::each_news()).collect()
 }
 
 /// They are read as an app hears them that has every right.
@@ -420,7 +421,11 @@ fn each_request() -> Vec<Vec<u8>> {
     let deeds = [Deed::FoundFrequency, Deed::Bridged, Deed::LoggedIn, Deed::Typed, Deed::Ran, Deed::Played, Deed::Won];
     let deeds = kinds.map(Deed::Looked).into_iter().chain(with_kind.map(|deed| deed(Kind::Nfc))).chain(deeds);
     let all = requests.map(as_bytes).into_iter().chain(deeds.map(|deed| as_bytes(Request::Tell(deed))));
-    all.chain(bluetooth).chain(nfc::each_request()).chain(crate::wires::tests::each_request()).collect()
+    all.chain(bluetooth)
+        .chain(nfc::each_request())
+        .chain(cards::each_request())
+        .chain(crate::wires::tests::each_request())
+        .collect()
 }
 
 fn each_did() -> Vec<Vec<u8>> {
@@ -488,7 +493,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["7e431fa4", "7c0b4a5e", "af2346ca", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
+        ["7e431fa4", "315712f3", "d0d8429c", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

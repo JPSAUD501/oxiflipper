@@ -61,11 +61,11 @@ impl<A: App> Hardware for Outer<'_, '_, A> {
     }
 
     fn rfid(&mut self) -> &mut dyn Rfid {
-        &mut self.none
+        if const { has::<A>(Part::Rfid) } { &mut self.far } else { &mut self.none }
     }
 
     fn contact_keys(&mut self) -> &mut dyn ContactKeys {
-        &mut self.none
+        if const { has::<A>(Part::ContactKey) } { &mut self.far } else { &mut self.none }
     }
 
     fn usb(&mut self) -> &mut dyn Usb {

@@ -3,7 +3,8 @@
 use oxiflipper_kit::{
     Ban, BitShape, By, Drive, I2C_STEPS, I2c, I2cAddress, I2cStep, Lasts, Missing, Nature, News, ON_BUS, OneWire,
     PULSES, Parity, Part, Pin, Pins, Power, Pull, Refusal, Right, Serial, SerialPort, SerialSettings, Shift, Spi,
-    SpiSettings,
+    SpiSettings, Which, WireChip, WireTalk,
+    ibutton::{Chip, Rom, Speed},
     signal::{Level, Pulse},
 };
 
@@ -399,7 +400,7 @@ impl Serial for Tools<'_> {
 
 impl OneWire for Tools<'_> {
     fn open(&mut self, pin: Pin) -> Result<(), Refusal> {
-        self.open_bus(Part::OneWire, &[pin], None)
+        self.open_wire(pin, None)
     }
 
     fn exchange(&mut self, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
@@ -416,6 +417,68 @@ impl OneWire for Tools<'_> {
         }
         let at = after.and_then(|after| self.bench.chips.iter().position(|chip| *chip == after));
         Ok(self.bench.chips.get(at.map_or(0, |at| at + 1)).copied())
+    }
+
+    fn talk(&mut self, how: WireTalk, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
+        if how.pause > WireTalk::LONGEST_PAUSE {
+            return Err(Refusal::NotPossible);
+        }
+        if how != WireTalk::default() {
+            self.bench.log(self.now, Act::TalksOnWire(how));
+        }
+        match self.ask_bus(Part::OneWire, write, read) {
+            Err(Refusal::Missing(Missing::Chip)) if !how.has_reset => Ok(()),
+            done => done,
+        }
+    }
+
+    fn bit(&mut self, bit: bool, speed: Speed) -> Result<bool, Refusal> {
+        self.bench.log(self.now, Act::Bit(bit, speed));
+        let mut seen = [1];
+        match self.ask_bus(Part::OneWire, &[bit.into()], &mut seen) {
+            Ok(()) | Err(Refusal::Missing(Missing::Chip)) => Ok(bit && seen[0] & 1 == 1),
+            Err(refusal) => Err(refusal),
+        }
+    }
+
+    fn next_of(&mut self, which: Which, after: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal> {
+        let first = OneWire::next(self, None)?;
+        let after = after.filter(|after| self.bench.chips.contains(after));
+        let is_wanted = |chip: &[u8; 8]| match which {
+            Which::All => true,
+            Which::Family(family) => chip[0] == family,
+            Which::Alarmed => self.bench.alarmed.contains(chip),
+        };
+        let rest = self.bench.chips.iter().skip_while(|chip| **chip != after.or(first).unwrap_or_default());
+        Ok(rest.skip(after.is_some().into()).copied().find(is_wanted))
+    }
+
+    fn be(&mut self, pin: Pin, chip: WireChip<'_>) -> Result<(), Refusal> {
+        let WireChip { number, knows_overdrive, commands } = chip;
+        let chip = Chip::new(Rom(number), knows_overdrive, commands).ok_or(Refusal::NotPossible)?;
+        self.open_wire(pin, Some(chip))
+    }
+
+    fn answer(&mut self, code: u8, says: &[u8]) -> Result<(), Refusal> {
+        let chip = self.bench.chip.as_mut().ok_or(Refusal::NotAllowed(Ban::Key))?;
+        if !chip.say(code, says) {
+            return Err(Refusal::NotPossible);
+        }
+        self.bench.log(self.now, Act::AnswersCommand(code, says.to_vec()));
+        Ok(())
+    }
+}
+
+impl Tools<'_> {
+    /// Takes the place of what was on the wire before, once it is known that it can.
+    fn open_wire(&mut self, pin: Pin, chip: Option<Chip>) -> Result<(), Refusal> {
+        let nature = if chip.is_some() { Nature::Serves } else { Nature::Listens };
+        self.check(Part::OneWire, Right::Pins, nature)?;
+        self.check_pin(pin, Part::OneWire)?;
+        self.bench.drop(Part::OneWire, self.now);
+        self.open_bus(Part::OneWire, &[pin], chip.is_some().then_some(Does::Own))?;
+        self.bench.chip = chip;
+        Ok(())
     }
 }
 

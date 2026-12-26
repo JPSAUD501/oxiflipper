@@ -4,8 +4,8 @@ use std::cell::Cell;
 
 use oxiflipper_design::{
     Action, Alphabet, Canvas, Commands, Content, Detail, Dial, Dialing, Frame, Icon, Key, Keyboard, LONGEST, Line,
-    List, Message, Moment, Name, Picture, Progress, Row, Signal, Touch, Turn, Typing, View, free_name, is_same_name,
-    leap, within,
+    List, Meaning, Message, Moment, Name, Picture, Progress, Row, Signal, Touch, Turn, Typing, View, free_name,
+    is_same_name, leap, within,
 };
 use oxiflipper_kit::{
     Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, MOST_FACTS,
@@ -595,7 +595,7 @@ impl<A: App> Host<A> {
     }
 
     /// Whether the picture says that this touch makes the device act on something else.
-    fn sends(&self, touch: Touch, is_ok: bool) -> bool {
+    fn meaning(&self, touch: Touch, is_ok: bool) -> Option<Meaning> {
         let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
         // The shell already waited for a long name to go by.
         let moment = Moment { age: 1_000_000, ..Moment::default() };
@@ -604,8 +604,7 @@ impl<A: App> Host<A> {
         self.app.show(self.world.language, &mut |view| view.draw(canvas));
         // Where a held OK does nothing of its own, a slow press is still a press.
         let held = frame.held().filter(|_| touch == Touch::Hold(Key::Ok));
-        let meaning = held.or_else(|| frame.meaning(key));
-        (is_ok || key != Key::Ok) && meaning.is_some_and(|meaning| meaning.sends)
+        held.or_else(|| frame.meaning(key)).filter(|_| is_ok || key != Key::Ok)
     }
 
     fn answer(&mut self, answer: Answer<'_>) -> Shown {
@@ -1049,10 +1048,12 @@ impl<A: App> Screen for Host<A> {
                 None => return self.leave(),
             }
         } else {
-            let sends = A::RIGHTS != Rights::NONE && self.sends(touch, is_ok);
+            let meaning = if A::RIGHTS == Rights::NONE { None } else { self.meaning(touch, is_ok) };
+            let sends = meaning.is_some_and(|meaning| meaning.sends);
             self.world.bench.has_key = sends;
+            self.world.bench.is_final = sends && meaning.is_some_and(|meaning| meaning.commits);
             let change = self.call(|app, with| app.touch(touch, is_ok, with));
-            self.world.bench.has_key = false;
+            (self.world.bench.has_key, self.world.bench.is_final) = (false, false);
             match change {
                 Change::Ask(ask @ Ask::Type { through, count, .. })
                     if sends && A::RIGHTS.and(self.world.rights).has(Right::Keyboard) =>

@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{Icon, Message, Picture};
 
-use crate::{Both, Language, Part, Right, nfc::Trouble};
+use crate::{Both, Language, Part, Right, files, nfc::Trouble};
 
 /// Why the hardware does not do it, or stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,6 +20,8 @@ pub enum Refusal {
     Card(Trouble),
     /// A part of the device itself does not answer, or not as it should.
     Broken,
+    /// The file that this part was to write or to read has this.
+    File(files::Trouble),
 }
 
 /// Who has it.
@@ -68,6 +70,7 @@ impl Refusal {
     /// What to tell the person, so that it is said in the same way in every app.
     pub fn message(self, language: Language) -> Message<'static> {
         let words = match self {
+            Self::File(trouble) => return trouble.message(language),
             Self::InUse(By::App(_)) => Both {
                 english: message(Icon::Warning, "Already in use", "Stop the other part first"),
                 portuguese: message(Icon::Warning, "Já está em uso", "Pare a outra parte antes"),

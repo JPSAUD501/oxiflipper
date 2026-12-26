@@ -28,9 +28,6 @@ impl Rules for Wired<'_> {
             Wired::OpenSerial(_, Ways::Hears, _) => (Part::Serial, Nature::Listens, Needs::Start),
             Wired::OpenSerial(_, Ways::Talks | Ways::Both, _) => (Part::Serial, Nature::Serves, Needs::Start),
             Wired::Write(..) => (Part::Serial, Nature::Serves, Needs::Begun),
-            Wired::OpenOneWire(_) | Wired::OneWire { .. } | Wired::Next(_) => {
-                (Part::OneWire, Nature::Listens, Needs::Start)
-            }
             Wired::PowerOn | Wired::RestartPower { .. } => (Part::Power, Nature::Powers, Needs::Start),
             // To let go is always right.
             Wired::Release(_) | Wired::Close(_) | Wired::IsPowerOn => return None,
@@ -70,7 +67,6 @@ impl Rules for Wired<'_> {
             Wired::Spi { write, read, .. } => write.len().max((*read).into()) <= ROW,
             Wired::Transfer { bytes, .. } => bytes.len() <= ROW,
             Wired::OpenSerial(port, _, settings) => settings.is_possible(*port),
-            Wired::OneWire { write, read } => write.len().max((*read).into()) <= ON_BUS,
             Wired::Watch { .. }
             | Wired::Listen { .. }
             | Wired::Level(_)
@@ -83,8 +79,6 @@ impl Rules for Wired<'_> {
             | Wired::Reply(_)
             | Wired::Write(..)
             | Wired::Close(_)
-            | Wired::OpenOneWire(_)
-            | Wired::Next(_)
             | Wired::PowerOn
             | Wired::RestartPower { .. }
             | Wired::IsPowerOn => true,

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    ContactKeys, KeyRole, Lasts, Nature, PULSES, Part, Refusal, Rfid, Right,
-    rfid::{Card, t5577},
-    signal::Pulse,
+    Ban, ContactKeys, KeyRole, Lasts, Nature, PULSES, Part, Refusal, Rfid, Right,
+    rfid::{Card, Demodulation, em4305, t5577},
+    signal::{Carrier, Pulse},
 };
 
-use super::{Act, Does, Hears, Tools, length};
+use super::{A_WHILE, Act, Does, Hears, Tools, length};
 
 impl Rfid for Tools<'_> {
     fn read(&mut self) -> Result<(), Refusal> {
@@ -45,6 +45,74 @@ impl Rfid for Tools<'_> {
         self.begin(Part::Rfid, Does::Works, length(pulses.iter().copied()), lasts, act);
         Ok(())
     }
+
+    fn read_only(&mut self, how: Demodulation) -> Result<(), Refusal> {
+        self.listen(Part::Rfid, Right::Card, Hears::CardsBy(how))
+    }
+
+    fn record(&mut self, file: &str, field: Carrier) -> Result<(), Refusal> {
+        is_field(field)?;
+        self.listen(Part::Rfid, Right::Card, Hears::Records)?;
+        self.bench.log(self.now, Act::Saves(Part::Rfid, file.to_owned()));
+        Ok(())
+    }
+
+    fn play(&mut self, file: &str, lasts: Lasts) -> Result<(), Refusal> {
+        self.check(Part::Rfid, Right::Card, Nature::Sends)?;
+        self.begin(Part::Rfid, Does::Works, A_WHILE, lasts, Act::File(Part::Rfid, file.to_owned()));
+        Ok(())
+    }
+
+    fn listen(&mut self, field: Carrier) -> Result<(), Refusal> {
+        is_field(field)?;
+        self.listen(Part::Rfid, Right::Card, Hears::Raw)
+    }
+
+    fn ask(&mut self, field: Carrier, pulses: &[Pulse]) -> Result<(), Refusal> {
+        is_field(field)?;
+        if pulses.len() > PULSES {
+            return Err(Refusal::NotPossible);
+        }
+        let act = Act::Raw(Part::Rfid, field, pulses.to_vec(), Lasts::Once);
+        self.work(Part::Rfid, Right::Card, Does::Asks, act)
+    }
+
+    fn be_pulses(&mut self, pulses: &[Pulse], lasts: Lasts) -> Result<(), Refusal> {
+        self.check(Part::Rfid, Right::Card, Nature::Sends)?;
+        if pulses.len() > PULSES {
+            return Err(Refusal::NotPossible);
+        }
+        let act = Act::LoadsField(pulses.to_vec(), lasts);
+        self.begin(Part::Rfid, Does::Works, length(pulses.iter().copied()), lasts, act);
+        Ok(())
+    }
+
+    fn write_em4305(&mut self, image: &em4305::Image) -> Result<(), Refusal> {
+        self.work(Part::Rfid, Right::Card, Does::Works, Act::WritesWords(image.words().collect()))
+    }
+
+    fn write_blocks(&mut self, blocks: &[t5577::Block], password: t5577::Password) -> Result<(), Refusal> {
+        let write = t5577::write_blocks(blocks, password).ok_or(Refusal::NotPossible)?;
+        self.check(Part::Rfid, Right::Card, Nature::Sends)?;
+        self.begin(Part::Rfid, Does::Works, length(write), Lasts::Once, Act::WritesSome(blocks.to_vec()));
+        Ok(())
+    }
+
+    fn lock_block(&mut self, block: t5577::Block, password: t5577::Password) -> Result<(), Refusal> {
+        let write = t5577::write_block(block.page, block.at, block.data, true, password).ok_or(Refusal::NotPossible)?;
+        self.check(Part::Rfid, Right::Card, Nature::Sends)?;
+        if !self.bench.is_final {
+            return Err(Refusal::NotAllowed(Ban::Key));
+        }
+        self.begin(Part::Rfid, Does::Works, length(write), Lasts::Once, Act::Locks(block));
+        Ok(())
+    }
+}
+
+/// Whether the device can make a field like this.
+fn is_field(Carrier { frequency, duty }: Carrier) -> Result<(), Refusal> {
+    let is_right = (10_000..=1_000_000).contains(&frequency) && (1..=1_000_000).contains(&duty);
+    if is_right { Ok(()) } else { Err(Refusal::NotPossible) }
 }
 
 impl ContactKeys for Tools<'_> {

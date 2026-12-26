@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod bluetooth;
+mod cards;
 mod hardware;
 mod nfc;
+mod one_wire;
 mod wires;
 
 use core::{cell::RefCell, fmt::Write as _};

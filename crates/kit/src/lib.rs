@@ -46,7 +46,8 @@ pub use hardware::{
     Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, KeyRole, LONGEST_COMMAND, Lasts, Layer, Leaves, Missing,
     Nature, News, Nfc, NfcCard, NoHardware, ON_BUS, OnBus, OneWire, PULSES, Parity, Part, Pin, Pins, Power, Pull,
     Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiMode, SpiSettings,
-    Stops, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
+    Stops, SubGhz, Technology, Terminal, Try, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way, Which, WireChip,
+    WireTalk,
 };
 pub use known::{BatteryDetails, Fact, Modules};
 pub use log::{LONGEST_LOG, LogLevel};
@@ -56,6 +57,8 @@ pub use next::Next;
 pub use oxiflipper_bluetooth as bluetooth;
 /// The keys of a computer, for [`Stroke`], and what is pressed, for [`Usb`] and [`Bluetooth`].
 pub use oxiflipper_hid as hid;
+/// The keys that are held to a reader and all that is on 1-Wire, for [`ContactKeys`] and [`OneWire`].
+pub use oxiflipper_ibutton as ibutton;
 /// The signals of remotes, for [`Infrared`].
 pub use oxiflipper_infrared as infrared;
 /// Frames, readers and cards of 13.56 MHz, for an app that talks to them in its own way: [`Nfc::be_reader`] and

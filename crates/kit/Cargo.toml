@@ -13,6 +13,7 @@ oxiflipper-design.workspace = true
 oxiflipper-felica = { path = "../../protocols/felica" }
 oxiflipper-files.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }

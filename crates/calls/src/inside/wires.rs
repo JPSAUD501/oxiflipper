@@ -3,15 +3,15 @@
 //! The pins on top, what is on them, and the 5 V, on the side of the app.
 
 use oxiflipper_kit::{
-    BitShape, Drive, I2C_STEPS, I2c, I2cAddress, I2cStep, Lasts, ON_BUS, OneWire, PULSES, Pin, Pins, Power, Pull,
-    Refusal, Serial, SerialPort, SerialSettings, Shift, Spi, SpiSettings,
+    BitShape, Drive, I2C_STEPS, I2c, I2cAddress, I2cStep, Lasts, ON_BUS, PULSES, Pin, Pins, Power, Pull, Refusal,
+    Serial, SerialPort, SerialSettings, Shift, Spi, SpiSettings,
     signal::{Level, Pulse},
 };
 
 use super::hardware::{Far, odd};
 use crate::{
     Request,
-    hardware::{Item, ROW, Rest, Row, pieces},
+    hardware::{Item, ROW, Rest, pieces, row},
     wire::Crosses,
     wires::{I2cAsk, Steps, Ways, Wired},
 };
@@ -46,10 +46,6 @@ impl Far<'_, '_> {
         }
         Ok(given)
     }
-}
-
-fn row<T: Item>(values: &[T]) -> Result<Row<'_, T>, Refusal> {
-    Row::new(values).ok_or(Refusal::NotPossible)
 }
 
 impl Pins for Far<'_, '_> {
@@ -235,23 +231,6 @@ impl Serial for Far<'_, '_> {
 
     fn close(&mut self, port: SerialPort) {
         self.wire(Wired::Close(port)).ok();
-    }
-}
-
-impl OneWire for Far<'_, '_> {
-    fn open(&mut self, pin: Pin) -> Result<(), Refusal> {
-        self.wire(Wired::OpenOneWire(pin))
-    }
-
-    fn exchange(&mut self, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
-        if write.len().max(read.len()) > ON_BUS {
-            return Err(Refusal::NotPossible);
-        }
-        self.read_wire(Wired::OneWire { write, read: read.len() as u16 }, read)
-    }
-
-    fn next(&mut self, after: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal> {
-        self.find_wire(Wired::Next(after))
     }
 }
 

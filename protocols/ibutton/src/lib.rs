@@ -15,6 +15,7 @@
 //! - **To be a key**, it asks a [`Slave`], which is an [`oxiflipper_edges::Key`], ahead of time what to do when the wire falls, and does that at once: a reader
 //!   may look 15 us after the fall, or 2 us at overdrive speed. When the wire rises it says for how long it was low, and
 //!   it has the next answer in place before the wire falls again, which may be 1 us later.
+//!   A [`Chip`] is the same for a chip that somebody makes up.
 //! - **To hear Cyfral and Metakom**, it gives the pulses of the comparator that also hears 125 kHz cards. **To be one of
 //!   them**, it plays the pulses, and a high one lets go of the wire.
 //!
@@ -27,12 +28,14 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod chip;
 mod copying;
 mod decoder;
 mod encoder;
 mod exchange;
 mod file;
 mod key;
+mod picking;
 mod reading;
 mod rom;
 mod search;
@@ -42,6 +45,7 @@ mod writing;
 
 pub use oxiflipper_edges::{Hold, Slot};
 
+pub use chip::{Chip, Command, Told};
 pub use copying::{Copied, Copying};
 pub use decoder::Decoder;
 pub use encoder::Encoder;

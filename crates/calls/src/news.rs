@@ -2,10 +2,11 @@
 
 //! What comes of the hardware, as it crosses.
 
-use oxiflipper_kit::{App, Ending, News, Part, Refusal, Right, hid::Lamps};
+use oxiflipper_kit::{App, Ending, News, Part, Refusal, Right, Rights, Try, hid::Lamps, signal::Pulse};
 
 use crate::{
-    hardware::{ROW, Rest},
+    cards::CardNews,
+    hardware::{Item, ROW, Rest, Row},
     nfc::NfcNews,
     wire::{Bad, Writer, crosses_as},
     wires::PinNews,
@@ -27,8 +28,15 @@ pub enum Told<'a> {
     Progress(Part, u8),
     Gone(Part),
     Field(Part, Option<u32>),
+    /// At most as many as one [`Row`] has.
+    Pulses(Part, Row<'a, Pulse>),
+    Silence(Part),
+    Tried(Part, Try),
+    Served(Part),
     /// It has a [`NfcNews`].
     Nfc(Rest<'a>),
+    /// It has a [`CardNews`].
+    Cards(Rest<'a>),
     /// It has a [`PinNews`].
     Pins(Rest<'a>),
 }
@@ -45,7 +53,15 @@ crosses_as!(Told<'a> {
     8 => Field(part, field),
     9 => Nfc(news),
     10 => Pins(news),
+    11 => Pulses(part, pulses),
+    12 => Silence(part),
+    13 => Tried(part, how),
+    14 => Served(part),
+    15 => Cards(news),
 });
+
+/// With one of these an app hears pulses that no protocol made.
+const PULSES: Rights = Rights::NONE.with(Right::Radio).with(Right::Card);
 
 /// Writes what an app is told. False is that it does not cross, or is longer than one row.
 pub fn put_news(news: &News<'_>, to: &mut Writer<'_>) -> bool {
@@ -59,9 +75,21 @@ pub fn put_news(news: &News<'_>, to: &mut Writer<'_>) -> bool {
         News::Progress(part, percent) => Told::Progress(part, percent),
         News::Gone(part) => Told::Gone(part),
         News::Field(part, field) => Told::Field(part, field),
+        News::Pulses(part, pulses) => match Row::new(pulses) {
+            Some(pulses) => Told::Pulses(part, pulses),
+            None => return false,
+        },
+        News::Silence(part) => Told::Silence(part),
+        News::Tried(part, how) => Told::Tried(part, how),
+        News::Served(part) => Told::Served(part),
         news => {
             if let Some(news) = NfcNews::of(news) {
                 to.put(Told::Nfc(Rest::FOLLOWS));
+                to.put(news);
+                return true;
+            }
+            if let Some(news) = CardNews::of(news) {
+                to.put(Told::Cards(Rest::FOLLOWS));
                 to.put(news);
                 return true;
             }
@@ -89,9 +117,16 @@ impl<'a> Told<'a> {
             Self::Progress(part, percent) => hear(News::Progress(part, percent)),
             Self::Gone(part) => hear(News::Gone(part)),
             Self::Field(part, field) => hear(News::Field(part, field)),
+            Self::Pulses(part, pulses) if const { A::RIGHTS.and(PULSES).bits() != 0 } => {
+                hear(News::Pulses(part, pulses.copy_to(&mut [Pulse::low(0); Pulse::MOST])))
+            }
+            Self::Silence(part) => hear(News::Silence(part)),
+            Self::Tried(part, how) => hear(News::Tried(part, how)),
+            Self::Served(part) => hear(News::Served(part)),
             Self::Nfc(news) if const { A::RIGHTS.has(Right::Card) } => news.open::<NfcNews<'_>>()?.tell(hear),
             Self::Pins(news) if const { A::RIGHTS.has(Right::Pins) } => news.open::<PinNews<'_>>()?.tell(hear),
-            Self::Nfc(_) | Self::Pins(_) => return Ok(None),
+            Self::Cards(news) if const { A::RIGHTS.has(Right::Card) } => news.open::<CardNews>()?.tell(hear),
+            Self::Pulses(..) | Self::Nfc(_) | Self::Cards(_) | Self::Pins(_) => return Ok(None),
         }))
     }
 }

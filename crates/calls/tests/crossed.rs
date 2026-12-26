@@ -4,6 +4,8 @@
 
 #[path = "crossed/bluetooth.rs"]
 mod bluetooth;
+#[path = "crossed/cards.rs"]
+mod cards;
 #[path = "crossed/device.rs"]
 mod device;
 #[path = "crossed/files.rs"]
@@ -63,6 +65,9 @@ impl Outside<'_> {
             }
             Request::KeepSending(part) => self.hardware.keep_sending(part),
             Request::Nfc(ask) => nfc::act(ask.open().ok()?, self.hardware.nfc(), &mut more),
+            Request::Rfid(ask) => cards::rfid(ask.open().ok()?, &mut self.begun.pulses, self.hardware.rfid()),
+            Request::ContactKey(ask) => cards::contact_key(ask.open().ok()?, self.hardware.contact_keys()),
+            Request::OneWire(ask) => cards::one_wire(ask.open().ok()?, self.hardware.one_wire(), &mut more),
             Request::Wired(ask) => wires::act(ask.open().ok()?, self.begun, self.hardware, &mut more),
             Request::Bluetooth(ask) => answer_bluetooth(self.hardware.bluetooth(), ask.open().ok()?, &mut more),
             _ => return None,
@@ -172,6 +177,9 @@ impl Firmware for Outside<'_> {
             request @ (Request::Stop(_)
             | Request::KeepSending(_)
             | Request::Nfc(_)
+            | Request::Rfid(_)
+            | Request::ContactKey(_)
+            | Request::OneWire(_)
             | Request::Wired(_)
             | Request::Bluetooth(_)) => {
                 self.act(request, to).expect("the app follows the rules");

@@ -163,7 +163,7 @@ impl Last {
         // Where a held OK does nothing of its own, a slow press is still a press.
         let held = frame.held().filter(|_| touch == Touch::Hold(Key::Ok));
         let meaning = held.or_else(|| frame.meaning(key)).filter(|_| is_ok || key != Key::Ok);
-        meaning.map_or(Press::default(), |meaning| Press { sends: meaning.sends })
+        meaning.map_or(Press::default(), |meaning| Press { sends: meaning.sends, commits: meaning.commits })
     }
 }
 
@@ -357,8 +357,10 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
                 Wants::Answer(length) => {
                     let request = asked(copy(&mut self.cage, &mut request, length)?)?;
                     let length = if let Some(asks) = Asks::of(request)? {
-                        let press = || self.screen.0.borrow().press(event, turn);
-                        hardware::act(&mut self.cage, &mut self.drivers, &mut self.guard, press, asks).await
+                        let screen = self.screen;
+                        let press = || screen.0.borrow().press(event, turn);
+                        let Self { cage, files, drivers, guard, .. } = self;
+                        hardware::act(cage, files, drivers, guard, press, asks).await
                     } else if let Some(heard) = hear(&mut self.sound, request) {
                         heard.answer(&mut self.cage)
                     } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
@@ -593,6 +595,9 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::Stop(_)
         | Request::KeepSending(_)
         | Request::Nfc(_)
+        | Request::Rfid(_)
+        | Request::ContactKey(_)
+        | Request::OneWire(_)
         | Request::Wired(_)
         | Request::Bluetooth(_) => return Err(End::Nonsense.into()),
         Request::Size { name } => {

@@ -19,7 +19,7 @@ use super::Crossed;
 /// The pieces of something long that is not whole yet.
 #[derive(Default)]
 pub struct Begun {
-    pulses: Vec<Pulse>,
+    pub pulses: Vec<Pulse>,
     bytes: Vec<u8>,
 }
 
@@ -110,15 +110,6 @@ fn answer(wired: Wired<'_>, begun: &mut Begun, hardware: &mut dyn Hardware, more
             hardware.serial().close(port);
             Ok(())
         }
-        Wired::OpenOneWire(pin) => hardware.one_wire().open(pin),
-        Wired::OneWire { write, read } => {
-            more.resize(read.into(), 0);
-            hardware.one_wire().exchange(write, more)
-        }
-        Wired::Next(after) => hardware.one_wire().next(after).map(|next| {
-            more.push(next.is_some().into());
-            more.extend(next.into_iter().flatten());
-        }),
         Wired::PowerOn => hardware.power().turn_on(),
         Wired::RestartPower { off } => hardware.power().restart(off),
         Wired::IsPowerOn => {

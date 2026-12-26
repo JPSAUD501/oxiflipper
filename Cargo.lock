@@ -2883,6 +2883,7 @@ dependencies = [
  "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
  "oxiflipper-nfc",

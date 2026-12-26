@@ -2,7 +2,7 @@
 
 use core::future::Future;
 
-use oxiflipper_calls::{NfcRequest, OnBluetooth, Wired, Writer};
+use oxiflipper_calls::{KeyUse, NfcRequest, OnBluetooth, RfidUse, WireUse, Wired, Writer};
 use oxiflipper_kit::{
     Came, Layer, Part, Refusal,
     nfc::{Frame, Step},
@@ -14,6 +14,9 @@ use oxiflipper_kit::{
 /// Whether something else has the part is for whoever is here to know, and so are the limits of the place and of the time.
 /// Whoever is here also ends what goes on when the person leaves it, as [`Nature`](oxiflipper_kit::Nature) says, and says
 /// so with [`Guest::leaves`](crate::Guest::leaves). When this is dropped, all that the app did is over.
+///
+/// A file in a message is a whole path from the root of the card, as [`Files::place`](crate::Files::place) gives it, and one
+/// that the app may have.
 ///
 /// What an answer has besides, as each message says, goes into `to`, which has room for the longest.
 pub trait Drivers {
@@ -49,8 +52,24 @@ pub trait Drivers {
         async { Err(Refusal::NotPossible) }
     }
 
+    /// The cards of 125 kHz. What `goes_on` is kept here, up to [`PULSES`](oxiflipper_kit::PULSES), and goes out with the
+    /// last piece.
+    fn rfid(&mut self, _ask: RfidUse<'_>) -> impl Future<Output = Result<(), Refusal>> {
+        async { Err(Refusal::NotPossible) }
+    }
+
+    /// The keys that are held to a reader.
+    fn contact_key(&mut self, _ask: KeyUse<'_>) -> impl Future<Output = Result<(), Refusal>> {
+        async { Err(Refusal::NotPossible) }
+    }
+
     /// The pins on top, the buses on them and the 5 V.
     fn wired(&mut self, _ask: Wired<'_>, _to: &mut Writer<'_>) -> impl Future<Output = Result<(), Refusal>> {
+        async { Err(Refusal::NotPossible) }
+    }
+
+    /// The chips on one wire, and the one that the device is.
+    fn one_wire(&mut self, _ask: WireUse<'_>, _to: &mut Writer<'_>) -> impl Future<Output = Result<(), Refusal>> {
         async { Err(Refusal::NotPossible) }
     }
 
