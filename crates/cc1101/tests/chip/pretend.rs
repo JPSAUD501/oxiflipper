@@ -103,7 +103,11 @@ pub struct Chip {
     pub late: u64,
     /// The same before each transfer, because an interrupt came.
     pub interrupted: u64,
-    now: u64,
+    /// A packet that is on its way, and comes in as soon as the chip listens.
+    pub coming: Option<&'static [u8]>,
+    /// How strong the signal is at each frequency word, where it is not `strength`.
+    pub around: fn(u32) -> Option<u8>,
+    pub now: u64,
     ready_at: u64,
     /// MARCSTATE, and what it will be when.
     state: u8,
@@ -143,6 +147,8 @@ impl Chip {
             sent: Vec::new(),
             late: 0,
             interrupted: 0,
+            coming: None,
+            around: |_| None,
             now: 0,
             ready_at: 0,
             state: IDLE,
@@ -219,8 +225,19 @@ impl Chip {
             if state == SENDING {
                 self.begin_to_send();
             }
+            if state == RECEIVING
+                && let Some(payload) = self.coming.take()
+            {
+                self.hear(payload, 0, 0x80);
+            }
         }
-        self.now = end;
+        self.now = self.now.max(end);
+    }
+
+    /// What it is tuned to, in its own steps.
+    fn word(&self) -> u32 {
+        let [high, middle, low] = [FREQ2, FREQ2 + 1, FREQ0].map(|address| self.registers[address]);
+        u32::from_be_bytes([0, high, middle, low])
     }
 
     fn begin_to_send(&mut self) {
@@ -339,7 +356,8 @@ impl Chip {
                 let (fault, now, ready_at) = (self.fault, self.now, self.now + 200);
                 let outside = (self.switch, self.amplifier, self.strength, self.late, self.interrupted);
                 let (air, sent) = (std::mem::take(&mut self.air), std::mem::take(&mut self.sent));
-                *self = Self { now, ready_at, selected: true, air, sent, ..Self::new(fault) };
+                let (coming, around) = (self.coming, self.around);
+                *self = Self { now, ready_at, selected: true, air, sent, coming, around, ..Self::new(fault) };
                 (self.switch, self.amplifier, self.strength, self.late, self.interrupted) = outside;
             }
             0x33 => {
@@ -356,8 +374,7 @@ impl Chip {
                 }
                 assert_eq!(self.state, IDLE, "a signal starts from idle");
                 if end == SENDING {
-                    let [high, middle, low] = [FREQ2, FREQ2 + 1, FREQ0].map(|address| self.registers[address]);
-                    self.air.push(u32::from_be_bytes([0, high, middle, low]));
+                    self.air.push(self.word());
                 }
                 if calibrates {
                     self.calibrate();
@@ -400,7 +417,7 @@ impl Chip {
             0x30 => 0,
             0x31 => 0x14,
             0x33 => 0x80 | 0x2A,
-            0x34 => self.strength,
+            0x34 => (self.around)(self.word()).unwrap_or(self.strength),
             0x35 => self.state,
             0x3A if self.now < self.empty_at => 1,
             0x3A => self.to_send.len() as u8 | u8::from(self.state == UNDERFLOW) << 7,
@@ -573,9 +590,7 @@ impl embedded_hal::delay::DelayNs for Clock {
 impl embedded_hal_async::delay::DelayNs for Clock {
     /// Gives way once, so that the job can be dropped here.
     async fn delay_ns(&mut self, ns: u32) {
-        let mut gave_way = false;
-        std::future::poll_fn(|_| if std::mem::replace(&mut gave_way, true) { Poll::Ready(()) } else { Poll::Pending })
-            .await;
+        give_way().await;
         let mut chip = self.0.chip();
         let late = chip.late;
         chip.wait(u64::from(ns.div_ceil(1_000)) + late);
@@ -593,6 +608,12 @@ impl DataPin for Bench {
             other => panic!("the data pin has {other:#x} on it"),
         }
     }
+}
+
+pub async fn give_way() {
+    let mut gave_way = false;
+    std::future::poll_fn(|_| if std::mem::replace(&mut gave_way, true) { Poll::Ready(()) } else { Poll::Pending })
+        .await;
 }
 
 /// Polls a job so many times. `None` means that it is not done, and it was dropped.
