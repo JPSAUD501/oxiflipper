@@ -18,7 +18,7 @@ const KEY: &str = "Best";
 
 impl Best {
     /// Zero when there is none yet, or when what the file says is not one.
-    pub(crate) fn read(self, files: &mut dyn Files) -> Result<u32, Trouble> {
+    pub fn read(self, files: &mut dyn Files) -> Result<u32, Trouble> {
         let result = match self {
             Self::Ours(kinds) => read_text(files, kinds),
             Self::Number(file) => read_number(files, file),
@@ -28,7 +28,7 @@ impl Best {
 
     /// Saves it when it is more than what the card has, and gives the one that is there then. The card is asked again,
     /// because the one that was in when the app opened may be another one.
-    pub(crate) fn keep(self, files: &mut dyn Files, score: u32) -> Result<u32, Trouble> {
+    pub fn keep(self, files: &mut dyn Files, score: u32) -> Result<u32, Trouble> {
         let best = self.read(files)?;
         if score <= best {
             return Ok(best);

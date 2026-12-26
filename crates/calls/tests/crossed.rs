@@ -2,14 +2,17 @@
 
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
+#[path = "crossed/air.rs"]
+mod air;
+
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
-    Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Heard, Inside, REQUEST, Reader, Request, Rest,
+    Said, Tune, Wish, Writer, put_answer, put_entry, put_reply, read_pulses, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Bytes, Change, Device, Files, Language, Note, OldFile, Over, Rights, SAMPLES, Scene,
-    Sound, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Bytes, Change, Device, Files, Hardware, Language, News, Note, OldFile, Over, Part, Rights,
+    SAMPLES, Scene, Sound, Stroke, Trouble, With, file_named, signal::Pulse,
 };
 use oxiflipper_stage::Stage;
 
@@ -28,6 +31,8 @@ struct Outside<'a> {
     files: &'a mut dyn Files,
     sound: &'a mut dyn Sound,
     device: &'a mut dyn Device,
+    hardware: &'a mut dyn Hardware,
+    air: air::Gathered,
     saving: Option<(String, Over, Vec<u8>)>,
 }
 
@@ -95,6 +100,7 @@ impl Firmware for Outside<'_> {
                 put_found(to, self.files.write(name, at, bytes).map(|count| count as u16));
             }
             Request::Add { name, bytes } => put_reply(to, self.files.add(name, bytes)),
+            Request::Make { name, size } => put_reply(to, self.files.make(name, size)),
             Request::Replace { name, to: new } => put_reply(to, self.files.replace(name, new)),
             Request::Play(tune) => put_found(to, Ok(self.sound.play(&notes(tune)) as u8)),
             Request::PlayNext(tune) => put_found(to, Ok(self.sound.add(&notes(tune)) as u8)),
@@ -114,6 +120,14 @@ impl Firmware for Outside<'_> {
                 to.put(given.ok().map(|()| &bytes[..]));
             }
             Request::Tell(deed) => put_done(to, || self.device.did(deed)),
+            Request::Stop(part) => {
+                self.hardware.stop(part);
+                put_answer(to, Ok(()));
+            }
+            Request::KeepSending(part) => put_answer(to, self.hardware.keep_sending(part)),
+            Request::OnAir(Rest(ask)) => {
+                self.air.answer(Reader::new(ask).take().expect("something to do"), self.hardware, to);
+            }
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
@@ -142,10 +156,18 @@ fn put_found<T: for<'a> Crosses<'a>>(to: &mut Writer<'_>, found: Result<T, Troub
 
 impl<A: App> Crossed<A> {
     /// Gives what the app hears on this desk, and says how long its answer is there.
-    fn send(&mut self, event: Event<'_>, with: &mut With<'_>, desk: &mut [u8; DESK]) -> usize {
+    fn send(
+        &mut self,
+        event: Event<'_>,
+        heard: Option<Heard<'_>>,
+        with: &mut With<'_>,
+        desk: &mut [u8; DESK],
+    ) -> usize {
         let called = Called {
             now: with.now,
             language: with.language,
+            units: with.units,
+            name: with.name,
             turn: with.turn,
             clock: with.clock,
             battery: with.battery,
@@ -154,14 +176,27 @@ impl<A: App> Crossed<A> {
         };
         let mut to = Writer::new(desk);
         to.put(called);
+        heard.into_iter().for_each(|heard| to.put(heard));
         let length = to.finish().expect("an event is short");
-        let mut outside = Outside { desk, files: with.files, sound: with.sound, device: with.device, saving: None };
+        let mut outside = Outside {
+            desk,
+            files: with.files,
+            sound: with.sound,
+            device: with.device,
+            hardware: with.hardware,
+            air: air::Gathered::default(),
+            saving: None,
+        };
         self.inside.answer(length, &mut outside).expect("it crosses")
     }
 
     fn call(&mut self, event: Event<'_>, with: &mut With<'_>) -> Option<Change> {
+        self.hear(event, None, with)
+    }
+
+    fn hear(&mut self, event: Event<'_>, heard: Option<Heard<'_>>, with: &mut With<'_>) -> Option<Change> {
         let mut desk = [0; DESK];
-        self.length = self.send(event, with, &mut desk);
+        self.length = self.send(event, heard, with, &mut desk);
         self.desk = desk;
         let said = Said::read(&self.desk[..self.length]).expect("it was just written");
         self.scroll = Scroll::default();
@@ -288,7 +323,7 @@ impl<A: App> App for Crossed<A> {
     fn samples(&mut self, into: &mut [i16], with: &mut With<'_>) -> usize {
         // What the app said last stays.
         let mut desk = [0; DESK];
-        let length = self.send(Event::Samples, with, &mut desk);
+        let length = self.send(Event::Samples, None, with, &mut desk);
         let mut samples = [0; SAMPLES];
         let count = read_samples(&desk[..length], &mut samples).expect("samples");
         into[..count].copy_from_slice(&samples[..count]);
@@ -297,8 +332,19 @@ impl<A: App> App for Crossed<A> {
 
     fn strokes(&mut self, from: u32, into: &mut [Stroke], with: &mut With<'_>) -> usize {
         let mut desk = [0; DESK];
-        let length = self.send(Event::Strokes { from, most: into.len() as u8 }, with, &mut desk);
+        let length = self.send(Event::Strokes { from, most: into.len() as u8 }, None, with, &mut desk);
         read_strokes(&desk[..length], into).expect("strokes").len()
+    }
+
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
+        let heard = Heard::of(news).expect("news that cross");
+        self.hear(Event::Heard(Rest(&[])), Some(heard), with).expect("only Back closes it")
+    }
+
+    fn pulses(&mut self, part: Part, into: &mut [Pulse], with: &mut With<'_>) -> usize {
+        let mut desk = [0; DESK];
+        let length = self.send(Event::Pulses { part, most: into.len() as u8 }, None, with, &mut desk);
+        read_pulses(&desk[..length], into).expect("pulses").len()
     }
 
     fn clock_set(&mut self, with: &mut With<'_>) -> Change {

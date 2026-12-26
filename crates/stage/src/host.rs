@@ -8,8 +8,9 @@ use oxiflipper_design::{
     leap, within,
 };
 use oxiflipper_kit::{
-    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, OldFile, Random, Right,
-    Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named, name_of,
+    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, MADE, News,
+    OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named, name_of,
+    signal::Pulse,
 };
 use oxiflipper_ui::{
     App as Screen, Change as Shown, Device, End, Favorites, Language as Spoken, Nature, NoWork, Says, Settings,
@@ -17,6 +18,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
+    bench::{Bench, Tools},
     body::{Body, Hands},
     computer::{Computer, Tick, Work},
     slot::{Reach, Slot, is_name},
@@ -49,6 +51,7 @@ pub struct World {
     pub rights: Rights,
     pub speaker: Speaker,
     pub body: Body,
+    pub bench: Bench,
     pub computer: Computer,
     /// The file that the person chose last.
     chosen: Option<Line>,
@@ -188,6 +191,7 @@ impl World {
             rights: Rights::NONE,
             speaker: Speaker::default(),
             body,
+            bench: Bench::default(),
             computer: Computer::default(),
             chosen: None,
             clock,
@@ -213,6 +217,8 @@ impl World {
         act(&mut With {
             now: self.now,
             language: self.language,
+            units: self.body.units,
+            name: self.body.name,
             turn: self.turn,
             clock,
             battery: self.body.battery,
@@ -220,6 +226,7 @@ impl World {
             files: &mut Reach { slot: &mut self.slot, rights: self.rights, chosen: self.chosen.as_ref() },
             sound: &mut Mouth { speaker: &mut self.speaker, now, is_on },
             device: &mut Hands { body: &mut self.body, now, is_on },
+            hardware: &mut Tools { bench: &mut self.bench, given: self.rights, now },
         })
     }
 
@@ -228,6 +235,7 @@ impl World {
         let now = self.age();
         self.speaker.stop(now);
         self.body.rest(now);
+        self.bench.leave(Leaves::Panel, now);
     }
 
     /// The folders first. `folder` is as the app takes it.
@@ -272,6 +280,7 @@ impl World {
 impl<A: App> Host<A> {
     pub fn new(mut world: World, file: Option<&str>) -> Self {
         world.rights = A::RIGHTS;
+        world.bench.named = A::RIGHTS;
         world.slot.give_to(A::ABOUT.folder);
         if let Some(OldFile { from, to }) = A::OLD_FILE {
             // It refuses a name that is taken. Whatever else goes wrong, the next time is another chance.
@@ -322,6 +331,29 @@ impl<A: App> Host<A> {
         }
     }
 
+    /// Time goes by for the hardware, and the app hears of one thing that came of it.
+    pub fn work_on(&mut self, is_locked: bool) -> Shown {
+        let now = self.world.age();
+        self.world.bench.go_on(is_locked, now);
+        self.world.bench.next().map_or(Shown::Stay, |news| self.tell(news))
+    }
+
+    /// Something came from outside. False is that the app does not listen to it.
+    pub fn hear(&mut self, news: News<'_>) -> (bool, Shown) {
+        if self.has_left || !self.world.bench.takes(&news, self.world.age()) {
+            return (false, Shown::Stay);
+        }
+        (true, self.tell(news))
+    }
+
+    fn tell(&mut self, news: News<'_>) -> Shown {
+        if self.has_left {
+            return Shown::Stay;
+        }
+        let change = self.call(|app, with| app.news(news, with));
+        self.follow_unseen(change)
+    }
+
     pub fn set_clock(&mut self, change: impl FnOnce(&mut Clock)) -> Shown {
         let mut clock = self.world.clock();
         change(&mut clock);
@@ -339,6 +371,18 @@ impl<A: App> Host<A> {
             let mut samples = [0; SAMPLES];
             let count = self.call(|app, with| app.samples(&mut samples, with));
             self.world.speaker.feed(stream, &samples[..count], now);
+        }
+    }
+
+    /// Asks for the pulses of a signal that goes out while the app makes it.
+    pub fn make(&mut self) {
+        let now = self.world.age();
+        // An app that begins again each time that it is asked is asked again later.
+        for _ in 0..64 {
+            let Some((part, room)) = self.world.bench.hungry(now) else { return };
+            let mut pulses = [Pulse::low(0); MADE];
+            let count = self.call(|app, with| app.pulses(part, &mut pulses[..room], with));
+            self.world.bench.feed(part, &pulses[..count.min(room)]);
         }
     }
 
@@ -394,6 +438,7 @@ impl<A: App> Host<A> {
             self.call(A::leave);
             self.world.cover();
             self.world.body.give_back();
+            self.world.bench.give_back(self.world.age());
         }
         Shown::Returned
     }
@@ -419,6 +464,11 @@ impl<A: App> Host<A> {
     fn follow(&mut self, change: Change) -> Shown {
         match change {
             Change::Stay => Shown::Stay,
+            // The shell takes any other change on the same screen for the end of what the person allowed.
+            Change::Moved | Change::Felt if self.world.bench.sending().is_some() => {
+                self.felt += u32::from(change == Change::Felt);
+                Shown::Progress
+            }
             Change::Progress => Shown::Progress,
             Change::Moved => Shown::Moved,
             // The shell has no vibration without a light and a sound yet.
@@ -492,7 +542,9 @@ impl<A: App> Host<A> {
         let mut frame = Frame::new();
         let canvas = &mut Canvas::new(&mut frame, self.world.turn, moment);
         self.app.show(self.world.language, &mut |view| view.draw(canvas));
-        let meaning = if touch == Touch::Hold(Key::Ok) { frame.held() } else { frame.meaning(key) };
+        // Where a held OK does nothing of its own, a slow press is still a press.
+        let held = frame.held().filter(|_| touch == Touch::Hold(Key::Ok));
+        let meaning = held.or_else(|| frame.meaning(key));
         (is_ok || key != Key::Ok) && meaning.is_some_and(|meaning| meaning.sends)
     }
 
@@ -854,8 +906,14 @@ impl<A: App> Screen for Host<A> {
         // The shell ends what has an end when it covers the screen, and this is how it says that it does.
         let end = (!self.is_covered.get()).then_some(End::Screen(u32::MAX));
         // Also while it waits for a computer: nothing but the key that began it lets it type.
-        let types = matches!(&self.asking, Some(Asking { way: Way::Typing(_), .. })).then_some(Signal::Sending);
-        Nature { says: types.or(self.unheard.get()).map_or(Says::Nothing, Says::Signal), end, ..Nature::STILL }
+        let types = matches!(&self.asking, Some(Asking { way: Way::Typing(_), .. }));
+        let says = match self.world.bench.sending() {
+            Some(Lasts::WhileHeld) => Says::SendingWhileHeld,
+            Some(_) => Says::Signal(Signal::Sending),
+            None if types => Says::Signal(Signal::Sending),
+            None => self.unheard.get().map_or(Says::Nothing, Says::Signal),
+        };
+        Nature { says, end, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Display<'_>, settings: &Settings, _: &Favorites) {
@@ -892,10 +950,13 @@ impl<A: App> Screen for Host<A> {
                 None => return self.leave(),
             }
         } else {
-            let sends = A::RIGHTS.has(Right::Keyboard) && self.sends(touch, is_ok);
-            match self.call(|app, with| app.touch(touch, is_ok, with)) {
+            let sends = A::RIGHTS != Rights::NONE && self.sends(touch, is_ok);
+            self.world.bench.has_key = sends;
+            let change = self.call(|app, with| app.touch(touch, is_ok, with));
+            self.world.bench.has_key = false;
+            match change {
                 Change::Ask(ask @ Ask::Type { through, count, .. })
-                    if sends && self.world.rights.has(Right::Keyboard) =>
+                    if sends && A::RIGHTS.and(self.world.rights).has(Right::Keyboard) =>
                 {
                     let work = Work::new(through, count, device.now);
                     self.is_refused = false;
@@ -921,7 +982,11 @@ impl<A: App> Screen for Host<A> {
                 let typed = work.over(Ends::Stopped);
                 self.answer(Answer::Typed(typed))
             }
-            _ => Shown::Stay,
+            _ => {
+                let now = self.world.age();
+                self.world.bench.leave(Leaves::Back, now);
+                self.world.bench.next().map_or(Shown::Stay, |news| self.tell(news))
+            }
         }
     }
 

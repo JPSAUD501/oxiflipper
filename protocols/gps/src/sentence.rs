@@ -2,6 +2,8 @@
 
 use oxiflipper_files::Decimal;
 
+use crate::checksum;
+
 /// A place on Earth, in degrees. North and east are positive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Position {
@@ -19,8 +21,8 @@ pub struct Time {
 
 /// What one line says. RMC, GGA and GLL say where the receiver is, each in its own order.
 ///
-/// An RMC has the date too. It has to look right like every field, and it is not given out: Momentum shows it nowhere, and
-/// next to a time that came in another line it would be a day off at midnight.
+/// An RMC has the date too. It has to look right like every field, and it is not here: next to a time that came in another
+/// line it would be a day off at midnight. [`Moment`](crate::Moment) reads both from the same line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sentence {
     /// None when the receiver does not know it. Some then repeat the last one, and say that it does not count.
@@ -32,7 +34,7 @@ pub struct Sentence {
 
 /// What a field looks like. All but a letter can be empty.
 #[derive(Clone, Copy)]
-enum Shape {
+pub(crate) enum Shape {
     Time,
     Date,
     Letter,
@@ -46,7 +48,8 @@ enum Shape {
 
 use Shape::{Count, Date, Letter, Number, Side, Time as Clock};
 
-const RMC: &[Shape] = &[Clock, Letter, Number, Side, Number, Side, Number, Number, Date, Number, Side];
+pub(crate) const RMC: &[Shape] = &[Clock, Letter, Number, Side, Number, Side, Number, Number, Date, Number, Side];
+pub(crate) const ZDA: &[Shape] = &[Clock, Count, Count, Count, Count, Count];
 const GGA: &[Shape] =
     &[Clock, Number, Side, Number, Side, Count, Count, Number, Number, Letter, Number, Letter, Number, Letter];
 const GLL: &[Shape] = &[Number, Side, Number, Side, Clock, Letter];
@@ -61,7 +64,7 @@ impl Sentence {
         // The first two letters say which satellites: GP, GL, GA, GN and more.
         match head.get(2..5)? {
             b"RMC" => {
-                let field = fields(body, RMC)?;
+                let field = fields(body, RMC, RMC.len())?;
                 Some(Self {
                     position: if field(1) == b"V" { None } else { position(field(2), field(3), field(4), field(5)) },
                     time: time(field(0)),
@@ -69,7 +72,7 @@ impl Sentence {
                 })
             }
             b"GGA" => {
-                let field = fields(body, GGA)?;
+                let field = fields(body, GGA, GGA.len())?;
                 Some(Self {
                     position: match count(field(5)) {
                         Some(0) | None => None,
@@ -80,7 +83,7 @@ impl Sentence {
                 })
             }
             b"GLL" => {
-                let field = fields(body, GLL)?;
+                let field = fields(body, GLL, GLL.len())?;
                 Some(Self {
                     position: if field(5) == b"V" { None } else { position(field(0), field(1), field(2), field(3)) },
                     time: time(field(4)),
@@ -93,7 +96,7 @@ impl Sentence {
 }
 
 /// What is between the `$` and the `*`, if the checksum after it is right or missing.
-fn sound(line: &[u8]) -> Option<&[u8]> {
+pub(crate) fn sound(line: &[u8]) -> Option<&[u8]> {
     let line = &line[..line.iter().rposition(|&byte| byte != b'\r')? + 1];
     let line = line.strip_prefix(b"$")?;
     let end = line.iter().position(|&byte| byte == b'*').unwrap_or(line.len());
@@ -105,8 +108,7 @@ fn sound(line: &[u8]) -> Option<&[u8]> {
         [] => true,
         [_, high, low] => {
             let digit = |byte| char::from(byte).to_digit(16);
-            let sum = body.iter().fold(0, |sum, byte| sum ^ byte);
-            digit(high)? << 4 | digit(low)? == u32::from(sum)
+            digit(high)? << 4 | digit(low)? == u32::from(checksum(body))
         }
         _ => false,
     };
@@ -121,11 +123,17 @@ fn split(body: &[u8]) -> (&[u8], Option<&[u8]>) {
     }
 }
 
-/// The fields after the name, if all are there and look right.
-fn fields<'a>(body: &'a [u8], shapes: &[Shape]) -> Option<impl Fn(usize) -> &'a [u8]> {
+/// The fields after the name, if so many are there and all of them look right.
+pub(crate) fn fields<'a>(body: &'a [u8], shapes: &[Shape], least: usize) -> Option<impl Fn(usize) -> &'a [u8]> {
     let (_, mut rest) = split(body);
-    for shape in shapes {
-        let (field, others) = split(rest?);
+    for (place, shape) in shapes.iter().enumerate() {
+        let Some(here) = rest else {
+            if place < least {
+                return None;
+            }
+            break;
+        };
+        let (field, others) = split(here);
         if !shape.fits(field) {
             return None;
         }
@@ -135,7 +143,7 @@ fn fields<'a>(body: &'a [u8], shapes: &[Shape]) -> Option<impl Fn(usize) -> &'a 
 }
 
 impl Shape {
-    fn fits(self, field: &[u8]) -> bool {
+    pub(crate) fn fits(self, field: &[u8]) -> bool {
         match self {
             Self::Letter => true,
             _ if field.is_empty() => true,
@@ -152,12 +160,12 @@ impl Shape {
     }
 }
 
-fn are_digits(field: &[u8]) -> bool {
+pub(crate) fn are_digits(field: &[u8]) -> bool {
     field.iter().all(u8::is_ascii_digit)
 }
 
 /// Without the spaces that some receivers put before a number, and without its sign.
-fn unsigned(field: &[u8]) -> &[u8] {
+pub(crate) fn unsigned(field: &[u8]) -> &[u8] {
     match field.trim_ascii_start() {
         [b'+' | b'-', number @ ..] => number,
         number => number,
@@ -173,7 +181,7 @@ fn halves(number: &[u8]) -> (&[u8], &[u8]) {
 }
 
 /// None when it does not fit. An empty one is zero.
-fn whole(digits: &[u8]) -> Option<u32> {
+pub(crate) fn whole(digits: &[u8]) -> Option<u32> {
     digits.iter().try_fold(0u32, |number, digit| number.checked_mul(10)?.checked_add(u32::from(digit - b'0')))
 }
 
@@ -181,7 +189,7 @@ fn count(field: &[u8]) -> Option<u8> {
     whole(unsigned(field)).and_then(|number| number.try_into().ok())
 }
 
-fn time(field: &[u8]) -> Option<Time> {
+pub(crate) fn time(field: &[u8]) -> Option<Time> {
     let two = |place| whole(field.get(place..place + 2)?)?.try_into().ok();
     let time = Time { hour: two(0)?, minute: two(2)?, second: two(4)? };
     // A second can be the 60th, a few times in a lifetime.

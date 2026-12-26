@@ -9,15 +9,18 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    With, hid,
+    About, App, Ban, Battery, Both, By, Change, Clock, DateTime, Deed, End, Ending, Glow, Group, Hours, Kind, Language,
+    Lasts, License, Missing, NOTES, News, Note, OldFile, Order, Origin, Over, Part, Pin, Pitch, Radio, Refusal, Rgb,
+    Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Tuning, Typed, Units, With, hid,
+    infrared::{self, Raw},
+    signal::{Carrier, Pulse},
+    subghz::{self, Code, Extra, Maker, Pace, Preset, Protocol, Quality, Step, Strength},
 };
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Beats, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written,
-    read_samples, read_strokes,
+    Answer, Beats, Called, Card, DESK, Did, Ends, Event, Heard, OnAir, Reader, Request, Rest, Said, Tune, Wish, Writer,
+    Written, read_samples, read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
@@ -264,6 +267,8 @@ fn each_event() -> Vec<Vec<u8>> {
         Event::ClockSet,
         Event::Samples,
         Event::Strokes { from: 70_000, most: 32 },
+        Event::Pulses { part: Part::SubGhz, most: 32 },
+        Event::Heard(Rest(b"heard")),
     ];
     for end in [End::Whole, End::Stopped, End::Lost, End::NotAllowed] {
         events.push(Event::Answered(Answer::Typed(Typed { end, count: 70_000, left_out: 2 })));
@@ -279,8 +284,8 @@ fn each_event() -> Vec<Vec<u8>> {
     ];
     let battery = Battery { percent: Some(80), is_charging: true };
     let called = |event, clock| {
-        let (language, turn) = (Language::Portuguese, Turn::Portrait);
-        Called { now: 77, language, turn, clock, battery, reached, event }
+        let (language, units, turn) = (Language::Portuguese, Units::Imperial, Turn::Portrait);
+        Called { now: 77, language, units, name: "Flipper", turn, clock, battery, reached, event }
     };
     let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
     events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
@@ -302,6 +307,7 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Write { name: "a", at: 70_000, bytes: b"novo" },
         Request::Add { name: "a", bytes: b"fim" },
         Request::Replace { name: "a", to: "b" },
+        Request::Make { name: "a", size: 70_000 },
         Request::Play(Tune::new(&notes, one)),
         Request::PlayNext(Tune::new(&notes[..1], other)),
         Request::Stream { rate: 44_100 },
@@ -312,6 +318,9 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Vibrate(Beats::new(&[300, 50])),
         Request::Backlight(Some(40)),
         Request::RandomBytes { most: 256 },
+        Request::Stop(Part::Infrared),
+        Request::KeepSending(Part::SubGhz),
+        Request::OnAir(Rest(b"asked")),
     ];
     let kinds = [Kind::SubGhz, Kind::Rfid, Kind::Nfc, Kind::Infrared, Kind::ContactKey];
     let with_kind = [
@@ -368,6 +377,98 @@ fn each_did() -> Vec<Vec<u8>> {
     all.map(as_bytes).collect()
 }
 
+fn each_on_air() -> Vec<Vec<u8>> {
+    let (carrier, lasts) = (Carrier { frequency: 38_000, duty: 330_000 }, Lasts::Times(3));
+    let message = infrared::Message::new(infrared::Protocol::Nec42Ext, 0x0123_4567 >> 1, 0x89AB).expect("a button");
+    let on = Tuning::new(433_920_000, Preset::Am650);
+    let packets = Tuning { radio: Radio::Outside, ..Tuning::new(868_350_000, Preset::MSK_99K) };
+    let (radio, file) = (Radio::Inside, "/ext/subghz/Gate.sub");
+    let code = Code::new(Protocol::Princeton, 24, 0x0012_3456).expect("a code");
+    let extras = [
+        Extra::None,
+        Extra::Pace(Pace { pulse: 390, guard: Some(30) }),
+        Extra::Maker(Maker { name: subghz::Name::new("BFT"), seed: Some(5) }),
+        Extra::Seed(None),
+        Extra::Checksum(9),
+        Extra::More(70_000),
+        Extra::FirstHalf(u64::MAX),
+        Extra::Rest(1),
+        Extra::Held(70_000),
+        Extra::Long([7; 14]),
+    ];
+    let codes = extras.map(|extra| OnAir::SendCode { code: code.with(extra), on, lasts });
+    let lengths = crate::Row::new(&[9000, 4500, 560]).expect("three are few");
+    let pulses = [Pulse::high(350), Pulse::low(Pulse::LONGEST)];
+    let pulses = crate::Row::new(&pulses).expect("two are few");
+    let keys = [subghz::Key::Ok, subghz::Key::Up, subghz::Key::Down, subghz::Key::Left, subghz::Key::Right];
+    let presses = keys.map(|key| OnAir::PressFile { file, key, step: Step::By(-2), radio, lasts });
+    let others = [
+        OnAir::SendInfrared { message, lasts: Lasts::WhileHeld },
+        OnAir::SendRaw { carrier, lengths, lasts, goes_on: true },
+        OnAir::MakeInfrared { carrier, lasts: Lasts::UntilStopped },
+        OnAir::ListenInfrared,
+        OnAir::ListenInfraredRaw { silence: 150_000 },
+        OnAir::SendPulses { pulses, on, lasts, goes_on: false },
+        OnAir::SendPacket { bytes: b"hello", on: packets, lasts: Lasts::Once },
+        OnAir::MakeRadio { on: Tuning { preset: Preset::Fm476, ..on }, lasts },
+        OnAir::SendFile { file, radio: Radio::Chosen, lasts },
+        OnAir::PressFile { file, key: subghz::Key::Ok, step: Step::AroundZero, radio, lasts },
+        OnAir::Buttons { file },
+        OnAir::Listen { on: Tuning { preset: Preset::Am270, ..on } },
+        OnAir::ListenRaw { on: Tuning { preset: Preset::Fm238, ..on }, silence: 10_000 },
+        OnAir::ListenForPackets { on: packets },
+        OnAir::Strength { on },
+        OnAir::MaySend { frequency: 433_920_000 },
+        OnAir::Region,
+        OnAir::Frequency { at: 300 },
+        OnAir::Preset { at: 3 },
+        OnAir::Has(Radio::Outside),
+        OnAir::Mirror(Some(Pin::C3)),
+        OnAir::Mirror(None),
+    ];
+    codes.into_iter().chain(presses).chain(others).map(as_bytes).collect()
+}
+
+fn each_heard() -> Vec<Vec<u8>> {
+    let message = infrared::Message::new(infrared::Protocol::Sirc20, 5, 6).expect("a button");
+    let lengths = [9000, 4500, 0, 127, 128, u32::MAX];
+    let raw = Raw::new(Carrier { frequency: 56_000, duty: 500_000 }, &lengths).expect("a signal");
+    let code = Code::new(Protocol::KeeLoq, 64, 5).expect("a code");
+    let part = Part::SubGhz;
+    let refusals = [
+        Refusal::InUse(By::App(Part::Spi)),
+        Refusal::InUse(By::Module),
+        Refusal::InUse(By::Other),
+        Refusal::Missing(Missing::Radio),
+        Refusal::Missing(Missing::File),
+        Refusal::NotAllowed(Ban::Right(Right::Radio)),
+        Refusal::NotAllowed(Ban::Key),
+        Refusal::NotAllowed(Ban::Person),
+        Refusal::NotAllowed(Ban::Region),
+        Refusal::NotAllowed(Ban::Locked),
+        Refusal::NotAllowed(Ban::Airtime { minutes: 12 }),
+        Refusal::NotPossible,
+        Refusal::Damaged,
+        Refusal::Overloaded,
+    ];
+    let news = [
+        News::Ended(part, Ending::Whole),
+        News::Ended(part, Ending::Stopped),
+        News::Progress(part, 40),
+        News::Infrared(infrared::Signal::Known(message)),
+        News::Infrared(infrared::Signal::Raw(raw)),
+        News::Pulses(part, &[Pulse::high(5)]),
+        News::Silence(Part::Infrared),
+        News::Code(&code, Strength(-512)),
+        News::Packet(b"hello", Strength(-900), Quality(12)),
+        News::Broken(part, 0),
+    ];
+    let refused = refusals
+        .into_iter()
+        .flat_map(|refusal| [News::Ended(part, Ending::Refused(refusal)), News::Lost(part, refusal)]);
+    news.into_iter().chain(refused).map(|news| as_bytes(Heard::of(news).expect("it crosses"))).collect()
+}
+
 fn card() -> Vec<u8> {
     let card = const { Written::of::<Sample>("2.1", "Someone else") };
     card.bytes[..card.length.into()].to_vec()
@@ -388,11 +489,11 @@ fn what_version_1_says_stays_as_it_is() {
         let messages: Vec<&[u8]> = messages.iter().map(Vec::as_slice).collect();
         sha256(&messages)[..4].iter().map(|byte| format!("{byte:02x}")).collect::<String>()
     };
-    let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
+    let found = [each_event(), each_request(), each_did(), screens, vec![card], each_on_air(), each_heard()].map(hash);
     assert_eq!(
         found,
-        ["1caeb8fb", "6993a1c0", "df50ab35", "17a5090f", "69a84cce"],
-        "what it hears, asks for, did and shows, and its card"
+        ["8b97ed1b", "c3a5eb89", "df50ab35", "ba388f5a", "69a84cce", "5867de49", "7f8eeee4"],
+        "what it hears, asks for, did and shows, its card, and what it asks and hears of the radio"
     );
 }
 
@@ -494,7 +595,7 @@ fn a_card_with_a_name_that_lies_is_none() {
 fn no_bytes_from_an_app_stop_the_firmware() {
     let mut screens = Vec::new();
     each_screen(&ICONS, &mut |view| screens.push(written(view, Turn::Landscape)));
-    let messages = [each_did(), each_request(), vec![card()]].concat();
+    let messages = [each_did(), each_request(), vec![card()], each_on_air(), each_heard()].concat();
     // Most of what decides something is at the start of a message.
     let place = prop_oneof![(0_usize..40), (0_usize..DESK)];
     let changes = prop::collection::vec((place, prop_oneof![any::<u8>(), Just(0), Just(0xFF)]), 0..6);
@@ -531,5 +632,7 @@ fn no_bytes_from_an_app_stop_the_firmware() {
         let _ = Said::read(&message).map(|said| format!("{said:?}"));
         let _ = Reader::new(&message).take::<Request<'_>>();
         let _ = Card::read(&message);
+        let _ = Reader::new(&message).take::<OnAir<'_>>().map(|ask| format!("{ask:?}"));
+        let _ = Reader::new(&message).take::<Heard<'_>>().map(|heard| format!("{heard:?}"));
     });
 }

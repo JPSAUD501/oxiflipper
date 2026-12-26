@@ -7,7 +7,7 @@ use oxiflipper_iso15693::Card;
 use oxiflipper_nfc::air::{Harm, meet};
 use oxiflipper_nfc::file::{load, save};
 use oxiflipper_nfc::{Card as _, Checksum, Frame, Protocol, Reply, Technology};
-use oxiflipper_slix::{Chip, Loading, Model, Nxp, Opening, Reader, Reading, Saving, Slix};
+use oxiflipper_slix::{Chip, Loading, Model, Nxp, Opening, Password, Reader, Reading, Saving, Slix};
 
 type Tag = Card<[u8; 256]>;
 
@@ -180,5 +180,20 @@ fn our_reader_finds_what_momentums_finds() {
             text(&card, &slix).split_once("\nDevice type:").map(|(_, rest)| rest),
             saved.strip_prefix("Device type:")
         );
+    }
+}
+
+#[test]
+fn a_model_can_do_what_momentum_says() {
+    let passwords = ["read", "write", "privacy", "destroy", "eas"].into_iter().zip(Password::ALL);
+    for case in open("nfc/slix").cases() {
+        let models = [Model::Slix, Model::SlixS, Model::SlixL, Model::Slix2];
+        let model = models.into_iter().find(|model| model.name() == case.name()).expect("a model");
+        let features = passwords.clone().filter(|(_, password)| model.has(*password)).map(|(name, _)| name);
+        let others =
+            [("signature", model.has_signature()), ("protection", model.has_parts()), ("info", model.has_info())];
+        let others = others.into_iter().filter(|(_, has)| *has).map(|(name, _)| name);
+        let ours: Vec<&str> = features.chain(others).collect();
+        assert_eq!(ours.join(" "), case.get("features"), "{}", case.name());
     }
 }

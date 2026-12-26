@@ -11,7 +11,6 @@
 pub mod album;
 mod draw;
 mod inflate;
-mod packed;
 pub mod pen;
 pub mod png;
 pub mod read;

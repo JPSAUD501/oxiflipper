@@ -2,7 +2,8 @@
 
 use core::{fmt::Write as _, future::Future, ops::ControlFlow};
 
-use oxiflipper_design::{Line, is_same_name};
+use oxiflipper_calls::REQUEST;
+use oxiflipper_design::{Line, inside, is_same_name};
 use oxiflipper_kit::{Entry, Over, Right, Rights, Trouble};
 use oxiflipper_ports::{Files as Card, Folder, Path};
 use oxiflipper_storage::{Error, Place};
@@ -30,11 +31,20 @@ pub trait Files {
     /// Up to 512 bytes, which are there whole or not at all. It makes the file when there is none.
     fn add(&mut self, name: &str, bytes: &[u8]) -> impl Future<Output = Result<(), Trouble>>;
 
+    /// Makes a file of this size, whatever is in it. A name that is taken is refused.
+    fn make(&mut self, name: &str, size: u32) -> impl Future<Output = Result<(), Trouble>>;
+
     fn replace(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
 
     fn rename(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
 
     fn delete(&mut self, name: &str) -> impl Future<Output = Result<(), Trouble>>;
+
+    /// The name of a file from the root of the card, such as `nfc/Casa.nfc`, for a part of the firmware that opens it
+    /// itself. The app has to have the right to read it. Files that are not on the card have none.
+    fn whole<'n>(&self, _name: &str, _whole: &'n mut Line) -> Result<&'n str, Trouble> {
+        Err(Trouble::NotAllowed)
+    }
 }
 
 /// What is saved comes from the app, a piece at a time.
@@ -107,9 +117,7 @@ impl<'c> Home<'c> {
 
     /// Whether this is the folder of the app, or something in it.
     fn is_own(&self, path: &str) -> bool {
-        let own = self.folder.as_str();
-        let parts = path.split_at_checked(own.len());
-        parts.is_some_and(|(start, rest)| is_same_name(start, own) && (rest.is_empty() || rest.starts_with('/')))
+        inside(path, self.folder.as_str()).is_some()
     }
 
     /// The same for something that is read, which the person may have chosen.
@@ -128,6 +136,14 @@ impl<'c> Home<'c> {
         let path = self.place(name, Right::Write, whole)?;
         let is_itself = path.rest().is_empty() || is_same_name(path.rest(), self.folder.as_str());
         if is_itself { Err(Trouble::BadName) } else { Ok(path) }
+    }
+
+    async fn is_free(&mut self, place: Path<'_>) -> Result<(), Trouble> {
+        match self.card.stat(place).await {
+            Ok(_) => Err(Trouble::Taken),
+            Err(Error::NotFound) => Ok(()),
+            Err(error) => Err(trouble(error)),
+        }
     }
 
     /// Makes the folders that this file is in, as far as they are not there.
@@ -177,11 +193,7 @@ impl Files for Home<'_> {
         let mut whole = Line::default();
         let place = self.place_to_change(name, &mut whole)?;
         if over == Over::Nothing {
-            match self.card.stat(place).await {
-                Ok(_) => return Err(Trouble::Taken),
-                Err(Error::NotFound) => {}
-                Err(error) => return Err(trouble(error)),
-            }
+            self.is_free(place).await?;
         }
         self.make_way_to(place).await?;
         let mut saving = self.card.save(place).await.map_err(trouble)?;
@@ -225,6 +237,22 @@ impl Files for Home<'_> {
         self.card.write(&mut file, end, bytes).await.map_err(trouble)
     }
 
+    async fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        let place = self.place_to_change(name, &mut whole)?;
+        self.is_free(place).await?;
+        self.make_way_to(place).await?;
+        let mut saving = self.card.save(place).await.map_err(trouble)?;
+        // The card gives no room without writing in it yet, so a large file takes a while.
+        let (zeros, mut left) = ([0; REQUEST], size);
+        while left > 0 {
+            let count = zeros.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+            saving.write(&zeros[..count]).await.map_err(trouble)?;
+            left -= count as u32;
+        }
+        saving.finish().await.map_err(trouble)
+    }
+
     async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
         let (mut from, mut into) = (Line::default(), Line::default());
         let (from, to) = (self.place_to_change(name, &mut from)?, self.place_to_change(to, &mut into)?);
@@ -241,6 +269,10 @@ impl Files for Home<'_> {
         let mut whole = Line::default();
         let place = self.place_to_change(name, &mut whole)?;
         self.card.delete(place).await.map_err(trouble)
+    }
+
+    fn whole<'n>(&self, name: &str, whole: &'n mut Line) -> Result<&'n str, Trouble> {
+        self.place_to_read(name, whole).map(|path| path.rest())
     }
 }
 

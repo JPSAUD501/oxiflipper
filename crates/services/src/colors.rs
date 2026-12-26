@@ -3,38 +3,12 @@
 //! The light behind the display of a person who put three LEDs of any color in its place. How bright it is comes from
 //! [`glow`](crate::glow), as for the light that the Flipper has.
 
+pub use oxiflipper_design::Rgb;
+
+use oxiflipper_design::Hsv;
+
 /// How many LEDs there are, from one side of the display to the other.
 pub const LIGHTS: usize = 3;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Rgb {
-    pub red: u8,
-    pub green: u8,
-    pub blue: u8,
-}
-
-impl Rgb {
-    /// What upstream starts with, close to the light that the Flipper has.
-    pub const ORANGE: Self = Self { red: 255, green: 69, blue: 0 };
-
-    /// `level` is how much is left of it, from 0 to 255.
-    pub fn dimmed(self, level: u8) -> Self {
-        let part = |full: u8| (u16::from(full) * u16::from(level) / 255) as u8;
-        Self { red: part(self.red), green: part(self.green), blue: part(self.blue) }
-    }
-}
-
-impl From<[u8; 3]> for Rgb {
-    fn from([red, green, blue]: [u8; 3]) -> Self {
-        Self { red, green, blue }
-    }
-}
-
-impl From<Rgb> for [u8; 3] {
-    fn from(Rgb { red, green, blue }: Rgb) -> Self {
-        [red, green, blue]
-    }
-}
 
 /// What the three of them show.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -80,31 +54,10 @@ impl Look {
             Self::Still(lights) => lights.map(|light| light.dimmed(level)),
             Self::Moves(rainbow) => Rainbow::AHEAD.map(|ahead| {
                 let ahead = if rainbow.is_wave { ahead } else { 0 };
-                mix(hue.wrapping_add(ahead), rainbow.strength, level)
+                Hsv { hue: hue.wrapping_add(ahead), strength: rainbow.strength, level }.into()
             }),
         }
     }
-}
-
-/// The color at this place of the round, with the whole numbers of upstream's `lib/toolbox/colors.c`.
-fn mix(hue: u8, strength: u8, level: u8) -> Rgb {
-    /// Six parts, and in each one color comes or goes.
-    const PART: u8 = 43;
-    let times = |one: u8, other: u8| ((u16::from(one) * u16::from(other)) >> 8) as u8;
-    let (which, along) = (hue / PART, hue % PART * 6);
-    let least = times(level, 255 - strength);
-    let goes = times(level, 255 - times(strength, along));
-    let comes = times(level, 255 - times(strength, 255 - along));
-    let (red, green, blue) = match which {
-        _ if strength == 0 => (level, level, level),
-        0 => (level, comes, least),
-        1 => (goes, level, least),
-        2 => (least, level, comes),
-        3 => (least, goes, level),
-        4 => (comes, least, level),
-        _ => (level, least, goes),
-    };
-    Rgb { red, green, blue }
 }
 
 /// What the LEDs were told last. They keep it by themselves, also while the device starts again.

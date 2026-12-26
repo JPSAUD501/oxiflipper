@@ -1,0 +1,74 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[8 152 62 E3E27042A85C]
+sum: 254
+
+[8 152 241 29D30C33]
+sum: 156
+
+[8 49 244 AE814FBE]
+sum: 197
+
+[8 105 204 61]
+sum: 82
+
+[8 12 185 B01ED340]
+sum: 132
+
+[8 169 127 92F76F]
+sum: 129
+
+[8 30 142 9741]
+sum: 142
+
+[8 220 81 F5415A759318D11BB4]
+sum: 239
+
+[8-reflected 152 62 7917A5B1437E0201]
+sum: 238
+
+[8-reflected 152 241 0D5A897EF2B0D1]
+sum: 153
+
+[8-reflected 49 244 3DF4F0]
+sum: 10
+
+[8-reflected 59 43 0590]
+sum: 132
+
+[8-reflected 232 243 CB]
+sum: 189
+
+[8-reflected 96 213 F866498138284AA0]
+sum: 64
+
+[8-reflected 25 218 7039]
+sum: 157
+
+[8-reflected 106 46 D8813488C37A]
+sum: 162
+
+[16 152 62 79D3DAC685DB]
+sum: 66
+
+[16 152 241 90CEA2AD55A044]
+sum: 174
+
+[16 49 244 DC26F71AB5768A3A]
+sum: 137
+
+[16 32729 27064 EEA4A162823C7676]
+sum: 15145
+
+[16 54059 43491 A71BA935686FBE7930]
+sum: 296
+
+[16 9863 57282 AF4CB3]
+sum: 63173
+
+[16 27824 30341 D4A4]
+sum: 17134
+
+[16 49466 4802 E35E01ED58E6]
+sum: 12601

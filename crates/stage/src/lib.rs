@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod bench;
 mod body;
 mod computer;
 mod host;
@@ -17,10 +18,12 @@ mod speaker;
 
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
-    App, Card, Clock, DateTime, Deed, Hours, Language, Order, Rgb, Rights, Scene, Step, Stroke, Through,
+    App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
+    signal::Pulse,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
+pub use bench::{Act, Bench, Done};
 pub use body::{Body, Shaken, Still};
 use host::{Host, World};
 pub use slot::Slot;
@@ -33,6 +36,8 @@ const TAP: u32 = 60;
 const APART: u32 = 60;
 /// After this the shell takes any key again, also for what cannot be taken back: the person had the time to read it.
 const LOOK: u32 = 700;
+/// Nobody reads one screen for longer than this: the light goes off.
+const READ: u32 = 30_000;
 /// The light goes off 30 seconds after the last thing that happened.
 const LIGHT: u32 = 10_000;
 /// When every app opens: 25/12/2026, 14:32.
@@ -79,6 +84,12 @@ impl<A: App> Stage<A> {
                 Step::Hold(key) => stage.hold(key, HOLD + TICK),
                 Step::Wait(time) => stage.wait(time),
                 Step::Type(text) => stage.type_text(text),
+                Step::News(news) => assert!(stage.news(news), "the app does not listen to {news:?}"),
+                Step::Answers(replies) => stage.change_bench(|bench| bench.answers = bench::answers_of(replies)),
+                Step::Level(pin, level) => stage.change_bench(|bench| bench.set_level(pin, level)),
+                Step::Millivolts(pin, millivolts) => stage.change_bench(|bench| {
+                    bench.millivolts.insert(pin, millivolts);
+                }),
                 Step::PullCard => stage.change_slot(|slot| *slot = Slot::new(Card::Out)),
             }
         }
@@ -95,7 +106,8 @@ impl<A: App> Stage<A> {
         // Not at zero, because no app may count on it.
         let now = u32::MAX - 3_000;
         let host = Host::new(World::new(slot, body, CLOCK, now, language, turn), file);
-        let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new(), said: Vec::new() };
+        let mut stage =
+            Self { shell: Shell::begun(host, settings, now), now, lit: now, held: Vec::new(), said: Vec::new() };
         stage.shell.tick(now);
         stage.shell.went_on(|_| Change::Opened);
         stage.wait(LOOK);
@@ -122,16 +134,30 @@ impl<A: App> Stage<A> {
                     Change::Stay
                 });
             }
+            if self.shell.app().world.bench.is_making() {
+                self.shell.went_on(|host| {
+                    host.world.now = now;
+                    host.make();
+                    Change::Stay
+                });
+            }
             let may_send = self.shell.may_send();
             self.shell.went_on(|host| {
                 host.world.now = now;
                 host.type_on(may_send)
+            });
+            let is_locked = self.shell.is_locked();
+            self.shell.went_on(|host| {
+                host.world.now = now;
+                host.work_on(is_locked)
             });
             if self.app().keeps_light() && now.wrapping_sub(self.lit) >= LIGHT {
                 self.lit = now;
                 self.shell.went_on(|_| Change::Progress);
             }
             self.said.extend(self.shell.started());
+            // The display shows it, and what the person saw there decides what the next key does.
+            self.shell.picture();
         }
     }
 
@@ -207,6 +233,16 @@ impl<A: App> Stage<A> {
         self.wait(LOOK);
     }
 
+    /// Waits until all that OK is for went by, as who reads a long text before saving it.
+    pub fn read(&mut self) {
+        let end = self.now.wrapping_add(READ);
+        while self.draw().is_too_soon(Touch::Press(Key::Ok)) && self.now != end {
+            self.wait(TICK);
+        }
+        // The last line is only there now.
+        self.wait(LOOK);
+    }
+
     /// Puts this in the keyboard that is there, or in the place of the number, and saves it.
     pub fn type_text(&mut self, text: &str) {
         self.shell.went_on(|host| {
@@ -214,8 +250,10 @@ impl<A: App> Stage<A> {
             Change::Opened
         });
         self.wait(LOOK);
-        let way = self.shell.app().way_to_save();
+        let [way @ .., save] = self.shell.app().way_to_save() else { return };
         way.iter().for_each(|key| self.press(*key));
+        self.read();
+        self.press(*save);
     }
 
     /// Somebody sets the clock, or the person writes the time in another way.
@@ -250,6 +288,43 @@ impl<A: App> Stage<A> {
             change(&mut host.world.body);
             Change::Stay
         });
+    }
+
+    /// Gives the app what came from outside: a signal, a card, a pin that changed. False is that the app does not listen
+    /// to it right now, and then it hears nothing.
+    pub fn news(&mut self, news: News<'_>) -> bool {
+        let now = self.now;
+        let mut is_heard = false;
+        self.shell.went_on(|host| {
+            host.world.now = now;
+            let (heard, change) = host.hear(news);
+            is_heard = heard;
+            change
+        });
+        is_heard
+    }
+
+    /// Lets a test plug something in, or change what is there.
+    pub fn change_bench(&mut self, change: impl FnOnce(&mut Bench)) {
+        self.shell.went_on(|host| {
+            change(&mut host.world.bench);
+            Change::Stay
+        });
+    }
+
+    /// All that the app did with the hardware, and when.
+    pub fn done(&self) -> &[Done] {
+        self.shell.app().world.bench.done()
+    }
+
+    /// Whether the app has something to do with this part right now.
+    pub fn uses(&self, part: Part) -> bool {
+        self.shell.app().world.bench.uses(part)
+    }
+
+    /// Somebody locks the device.
+    pub fn lock(&mut self) {
+        self.shell.lock();
     }
 
     /// Whether there is a computer to type on. The app opens without one.
@@ -323,6 +398,11 @@ impl<A: App> Stage<A> {
     /// All samples that the app gave.
     pub fn samples(&self) -> &[i16] {
         self.shell.app().world.speaker.samples()
+    }
+
+    /// All pulses of the signals that the app made while they went out.
+    pub fn made(&self) -> &[Pulse] {
+        self.shell.app().world.bench.pulses()
     }
 
     /// Whether a note or a stream goes on.

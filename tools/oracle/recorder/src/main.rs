@@ -19,6 +19,7 @@ mod infrared;
 mod lfrfid;
 mod lfrfid_blank;
 mod lfrfid_tools;
+mod library;
 mod nfc;
 mod nfc_base;
 mod nfc_cards;
@@ -34,6 +35,7 @@ mod subghz;
 mod subghz_engine;
 mod subghz_raw;
 mod subghz_use;
+mod toolbox;
 mod u2f;
 
 use std::path::{Path, PathBuf};
@@ -55,6 +57,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("infrared", &[infrared::record]),
     ("lfrfid", &[lfrfid::record, lfrfid_blank::record]),
     ("lfrfid_tools", &[lfrfid_tools::record]),
+    ("library", &[library::record]),
     ("subghz", &[subghz::record, subghz_raw::record, subghz_use::record]),
     ("subghz-engine", &[subghz_engine::record]),
     ("nfc", &[nfc::record, nfc_talk::record, nfc_describe::record]),
@@ -68,6 +71,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("u2f", &[u2f::record]),
     ("packs", &[packs::record]),
     ("old-settings", &[old_settings::record]),
+    ("toolbox", &[toolbox::record]),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
