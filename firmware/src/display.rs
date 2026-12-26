@@ -52,6 +52,8 @@ pub struct Display {
     panel: Panel,
     /// What it has.
     voltages: Voltages,
+    /// It is dark until the first picture, because its memory comes up with anything in it.
+    is_on: bool,
 }
 
 struct Wanted {
@@ -94,14 +96,20 @@ impl Display {
         )?;
         link.adjust(voltages)?;
         link.send(Level::Low, &[command::POWER_ON])?;
-        link.draw(&Frame::new())?;
-        link.send(Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
         drop(link);
-        Ok(Self { wires, panel, voltages })
+        Ok(Self { wires, panel, voltages, is_on: false })
     }
 
     pub fn show(&mut self, mut turn: Turn<'_>, frame: &Frame) -> Result<(), Error> {
-        self.catch_up(&mut turn)?.draw(frame)
+        let is_on = self.is_on;
+        let mut link = self.catch_up(&mut turn)?;
+        link.draw(frame)?;
+        if !is_on {
+            link.send(Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
+        }
+        drop(link);
+        self.is_on = true;
+        Ok(())
     }
 
     /// Whether it does not have the contrast that is wanted, and no new picture brings it.
@@ -147,6 +155,8 @@ impl<'t> Link<'t> {
         self.send(Level::Low, &[bias, ratio, command::CONTRAST, contrast.min(Voltages::MOST)])
     }
 
+    /// By itself in the program, because scripts/platform-test counts the pictures by it.
+    #[inline(never)]
     fn draw(&mut self, frame: &Frame) -> Result<(), Error> {
         for (strip, pixels) in (command::STRIP..).zip(frame.strips()) {
             self.send(Level::Low, &[strip, command::COLUMN_0[0], command::COLUMN_0[1]])?;

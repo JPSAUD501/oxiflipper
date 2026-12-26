@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The owner of the cable. It is the only one that has the wires, and it plays one role at a time: the one that
+//! [`Users`] says.
+
+use embassy_futures::select::{Either, select};
+use embassy_time::{Duration, Timer};
+use oxiflipper_usb::{ENDS_WITHIN, GAP};
+
+use crate::{arena::Arena, placed::Placed, usb::Cable};
+
+/// Who has the cable, and for which role.
+pub type Users = oxiflipper_usb::Users<&'static dyn Role>;
+#[allow(dead_code, reason = "no job wants the cable yet, but the example has one of each")]
+pub type Claim<'u> = oxiflipper_usb::Claim<'u, &'static dyn Role>;
+/// A program on the command line.
+#[allow(dead_code, reason = "as above")]
+pub type Guest<'u> = oxiflipper_usb::Guest<'u, &'static dyn Role>;
+pub type Stage<'s> = crate::usb::Stage<'s, &'static dyn Role>;
+
+/// Something that the device can be on the cable. Whoever wants that has one of these for good, with what goes from the
+/// job to the role and back, and [claims](Users::claim) the cable for it.
+pub trait Role {
+    /// The device is this until the work ends by itself or is dropped, and all that it needs for that is in the arena.
+    /// None when there is no room.
+    ///
+    /// When it is [recalled](Users::recalled) it lets go of what it holds, such as keys, and ends. After
+    /// [`ENDS_WITHIN`](oxiflipper_usb::ENDS_WITHIN), or without a cable, it is dropped wherever it is. When a cable goes in
+    /// again it starts anew.
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>>;
+}
+
+/// How long after there was no memory for a role to look again. Nobody says when some is free.
+const TRIES_AGAIN: Duration = Duration::from_secs(1);
+
+/// The usual role is there whenever nobody claimed the cable for another one.
+#[embassy_executor::task]
+pub async fn run(users: &'static Users, wires: &'static Cable, arena: &'static Arena, usual: &'static dyn Role) {
+    // For good. The clocks go on only while a role is there, so this turn does not hold them.
+    let mut wires = wires.take_asleep().await;
+    loop {
+        // Before it asks, so that what was wanted only meanwhile takes no memory.
+        Timer::at(wires.quiet_since + GAP).await;
+        let part = users.next().await;
+        let role = part.role.unwrap_or(usual);
+        let mut playing = role.play(Stage { wires: &mut wires, users }, arena);
+        part.has_room(playing.is_some());
+        let Some(role) = &mut playing else {
+            select(Timer::after(TRIES_AGAIN), users.recalled()).await;
+            continue;
+        };
+        // Whether it is recalled comes first, so that a role without a cable does nothing any more.
+        match select(users.recalled(), &mut *role).await {
+            Either::First(()) if users.look().plug.is_some() => _ = select(role, Timer::after(ENDS_WITHIN)).await,
+            Either::First(()) => {}
+            Either::Second(()) => {
+                drop(playing);
+                part.is_over();
+            }
+        }
+    }
+}

@@ -3,10 +3,13 @@
 //! The parts of the firmware that come from the card, and how large each may be. A part is a group of screens with their
 //! work, and one program in `firmware/modules`.
 //!
-//! The arena has 136 KB. With a program connected, the session takes 16,794 bytes of them, the room of Home 5,148,
+//! The arena is to have 136 KB. With a program connected, the session takes 16,794 bytes of them, the room of Home 5,148,
 //! the room of the area that is open 9,216, and its job 10,240. The 97,866 that are left are for the code of one part,
 //! with its tables and its data. What a part asks for while it runs, such as the workspace of an update, is not in the
 //! program and not counted.
+//!
+//! Today `firmware/memory.x` gives it 124 KB, because what is always there needs the rest. Until that is smaller, a part of
+//! more than 85,578 bytes only fits while no program is connected.
 
 #[derive(Clone, Copy)]
 pub enum Kind {

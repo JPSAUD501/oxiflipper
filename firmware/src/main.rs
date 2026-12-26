@@ -5,9 +5,9 @@
 
 use defmt_rtt as _;
 
+mod areas;
 #[expect(dead_code, reason = "no module and no app is opened yet")]
 mod arena;
-mod areas;
 mod bench;
 #[expect(dead_code, reason = "no screen and no setting for it yet")]
 mod bluetooth;
@@ -30,6 +30,8 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "no job wants the cable yet")]
+mod placed;
 mod platform;
 mod ports;
 mod power;

@@ -20,6 +20,7 @@ flowchart LR
     storage["crates/storage<br>the SD card and its files"]
     card["crates/card<br>who keeps the card of the device"]
     app["crates/app<br>runs the jobs"]
+    foreman["crates/foreman<br>joins the shell and the jobs"]
     ports["crates/ports<br>what a job may ask of the device"]
     pretend["crates/pretend<br>a device in memory, for tests"]
     apps["apps/*<br>one crate per external app"]
@@ -60,7 +61,9 @@ flowchart LR
   ports --> storage
   ports --> signal
   ports --> files
-  fw -. to come .-> app
+  fw --> foreman
+  foreman --> app
+  foreman --> ui
 ```
 
 The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet and knows nothing of the [apps](apps.md).

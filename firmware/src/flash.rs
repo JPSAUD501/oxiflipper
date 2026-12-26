@@ -54,7 +54,7 @@ pub struct Page(u8);
 
 impl Page {
     /// All that nobody has, from the first: after this firmware, and before what the person keeps.
-    #[expect(dead_code, reason = "nobody asks how much is free")]
+    #[allow(dead_code, reason = "only a trial asks how much is free")]
     pub fn free() -> impl DoubleEndedIterator<Item = Self> + Clone {
         unsafe extern "C" {
             /// The end of all that `cortex-m-rt` puts in the flash.
@@ -73,7 +73,7 @@ impl Page {
     }
 
     /// From this byte of the page on. It never waits.
-    #[expect(dead_code, reason = "nobody reads a page of its own")]
+    #[allow(dead_code, reason = "only a trial reads a page of its own")]
     pub fn read(self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
         read(self.address() - START + from as u32, into)
     }

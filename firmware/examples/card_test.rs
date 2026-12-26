@@ -7,6 +7,7 @@
 
 #![no_std]
 #![no_main]
+#![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
 use core::{
     ops::ControlFlow,
@@ -15,45 +16,46 @@ use core::{
 
 use cortex_m::asm;
 use defmt_rtt as _;
-use embassy_executor::InterruptExecutor;
+use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, peripherals::PC10};
 use embassy_time::{Instant, Timer};
 use oxiflipper_card::Seen;
+use oxiflipper_parts::identity::Identity;
 use oxiflipper_storage::{Error, Place, sd::Slot};
-use panic_probe as _;
 
+#[path = "../src/areas.rs"]
+mod areas;
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
-#[allow(dead_code, reason = "it has no job here")]
 mod bluetooth;
-#[allow(dead_code, reason = "this needs only some of it")]
 #[path = "../src/board.rs"]
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/cage.rs"]
+mod cage;
 #[path = "../src/calendar.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod calendar;
 #[path = "../src/card.rs"]
 mod card;
 #[path = "../src/clock.rs"]
 mod clock;
+#[path = "../src/crash.rs"]
+mod crash;
 #[path = "../src/display.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod display;
 #[path = "../src/feedback.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod feedback;
 #[path = "../src/flash.rs"]
-#[allow(dead_code, reason = "it has no job here")]
 mod flash;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
 mod header;
 #[path = "../src/held.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod held;
 #[path = "../src/interface.rs"]
 mod interface;
@@ -61,43 +63,39 @@ mod interface;
 mod interrupts;
 #[path = "../src/keys.rs"]
 mod keys;
-#[allow(dead_code, reason = "this needs only some of it")]
 #[path = "../src/light.rs"]
 mod light;
 #[path = "../src/log.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod log;
-#[path = "../src/platform"]
-mod platform {
-    pub mod condition;
-}
+#[path = "../src/placed.rs"]
+mod placed;
+#[path = "../src/platform/mod.rs"]
+mod platform;
+#[path = "../src/ports/mod.rs"]
+mod ports;
 #[path = "../src/power.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod power;
+#[path = "../src/radios/mod.rs"]
+mod radios;
 #[path = "../src/random.rs"]
-#[allow(dead_code, reason = "it has no job here")]
 mod random;
 #[path = "../src/restart.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod restart;
 #[path = "../src/second_core.rs"]
-#[allow(dead_code, reason = "it has no job here")]
 mod second_core;
 #[path = "../src/secrets.rs"]
-#[allow(dead_code, reason = "it has no job here")]
 mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
 mod shared;
+#[path = "../src/signals/mod.rs"]
+mod signals;
 #[path = "../src/sleep.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod sleep;
 #[path = "../src/speaker.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
 #[path = "../src/strip.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod strip;
 #[path = "../src/time.rs"]
 mod time;
@@ -106,13 +104,16 @@ mod trial;
 #[path = "../src/turns.rs"]
 mod turns;
 #[path = "../src/usb.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod usb;
+#[path = "../src/voice.rs"]
+mod voice;
 #[path = "../src/watch.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
 use board::Board;
+use interface::Around;
+use platform::{jobs::Foreman, presence};
+use ports::store::Store;
 use shared::Shared;
 
 /// Each job has so many files of its own.
@@ -173,6 +174,17 @@ static REPORT: Report = Report {
     found: [const { AtomicU32::new(0) }; FILES * JOBS],
 };
 
+/// Whom the interface tells what the person does. Nobody does a job here, and nothing is written.
+#[inline(never)]
+fn around(shared: &'static Shared, keeper: &'static card::Keeper, identity: &Identity) -> Around {
+    Around {
+        foreman: defmt::unwrap!(cortex_m::singleton!(: Foreman = Foreman::new())),
+        store: defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core))),
+        keeper,
+        roles: presence::roles(shared, identity),
+    }
+}
+
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
 #[interrupt]
@@ -204,11 +216,25 @@ fn start() {
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     // Not Bluetooth and the modules on the header: the files here take their room, and what they leave is for the stack.
-    let panel = board.identity.panel;
-    tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
+    tasks.spawn(defmt::unwrap!(begin(shared, keeper, board.identity, board.display, board.keys)));
 
     tasks.spawn(defmt::unwrap!(count(keeper)));
     tasks.spawn(defmt::unwrap!(go_through(keeper, shared)));
+}
+
+/// The interface shares things that are only made for one executor.
+#[embassy_executor::task]
+async fn begin(
+    shared: &'static Shared,
+    keeper: &'static card::Keeper,
+    identity: Identity,
+    display: display::Wires,
+    keys: keys::Wires,
+) {
+    // SAFETY: this is a task, so who asks is its executor.
+    let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let (around, panel) = (around(shared, keeper, &identity), identity.panel);
+    tasks.spawn(defmt::unwrap!(interface::run(display, panel, &shared.display_and_card, keys, around)));
 }
 
 #[embassy_executor::task]

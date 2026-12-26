@@ -1,0 +1,1858 @@
+CC1101: its states take their time, and packets go through its memory.
+
+The model changed state at once, had no FIFO, and took everything that was said to it. Now it has what a driver needs to
+be proved: CHIP_RDYn on SO, the way through calibration and settling to RX and TX and back, both FIFOs with overflow and
+underflow, the packet handler, the signals of GDO0 and GDO2, what sleep forgets, and RSSI and LQI. "misuse" says what a
+firmware did that the data sheet forbids, and "fault" has a chip that is missing or broken. A test drives it by properties
+of /machine/subghz, which docs/architecture/emulator.md lists. Nothing starts by itself.
+
+It hears GDO0 as the pin is, and not as TIM2 would have it, so what a firmware does with the pin before and after a signal
+goes out too. For that, the output of a timer has its second edge only once the timer runs. It came too early, by the time
+between the update that was asked for and the start.
+
+The numbers are from TI's data sheet, SWRS061I, and each has its place beside it. Assumed, and marked so there: from FSTXON
+to TX in no time, SRES starts the crystal anew, SIDLE halfway to a state gives IDLE at once, and carrier sense is always at
+-90 dBm. The checksum and its start are from TI's design note DN502, because the data sheet only says CRC-16.
+
+diff --git a/qemu/hw/arm/flipper/flipper.h b/qemu/hw/arm/flipper/flipper.h
+--- a/qemu/hw/arm/flipper/flipper.h
++++ b/qemu/hw/arm/flipper/flipper.h
+@@ -45,6 +45,18 @@
+                        void (*on_open)(void *opaque, bool open), void *opaque);
+ void flipper_link_send(FlipperLink *l, const char *fmt, ...) G_GNUC_PRINTF(2, 3);
+ 
++/*
++ * What a firmware did with a chip that its data sheet forbids, a line for
++ * each kind and once: the properties "misuse".  The model goes on as well as
++ * it can.  (flipper_rf.c)
++ */
++void flipper_misuse(GString **said, const char *fmt, ...) G_GNUC_PRINTF(2, 3);
++/* The port that a chip on SPI1 is spoken to through: the mode is CPOL << 1 |
++ * CPHA, and the clock is the fastest that it takes, in Hz. */
++struct WB55SpiState;
++void flipper_spi_check(struct WB55SpiState *port, int mode, uint32_t fastest,
++                       GString **said);
++
+ /* ---------------------------------------------------------- ST7567 LCD */
+ #define TYPE_ST7567 "st7567"
+ OBJECT_DECLARE_SIMPLE_TYPE(St7567State, ST7567)
+@@ -160,10 +172,50 @@
+     bool read, burst;
+     int pa_idx;
+     qemu_irq gdo0, gdo2;
+-    /* what is on the air: +high / -low µs at air_freq (0: any frequency) */
++    /* a wire of the chip inside: its level, or -1 when the chip lets go */
++    void (*wire)(void *opaque, int wire, int level);
++    void *wire_opaque;
++    int wired[2];                /* CC1101_SO and CC1101_GDO0, as last told */
++    struct WB55SpiState *port;   /* SPI1, whose set-up is checked */
++    GString *misuse;
++    /* CSn, and the crystal */
++    bool selected, asleep;
++    uint8_t doze;                /* SPWD, SXOFF: what CSn going high does */
++    int64_t ready_ns;            /* CHIP_RDYn goes low */
++    QEMUTimer *ready_timer;
++    /* the states that it is on its way through, with when each begins */
++    struct { uint8_t state; int64_t at; } plan[8];
++    int plan_n;
++    QEMUTimer *plan_timer;
++    uint8_t autocal;             /* for FS_AUTOCAL = 3: every fourth time */
++    GString *states;             /* "NS STATE", a line for each */
++    int fault;
++    /* the FIFOs, and the packet that is on its way */
++    uint8_t rx_fifo[64], tx_fifo[64];
++    int rx_n, tx_n;
++    QEMUTimer *bit_timer;
++    double bit_at;               /* ns: the next bit */
++    int stage;                   /* what of the packet (PKT_*) */
++    int left;                    /* bits of `shift` to send, or to come */
++    uint32_t shift;
++    int count, length;           /* bytes after the sync word: so far, all */
++    int start;                   /* rx_n before the packet */
++    uint16_t crc, crc_got, pn9;
++    bool sfd, crc_ok, got_one;   /* sync word seen; the last CRC; GDO 0x07 */
++    bool thr_rx, thr_tx;         /* GDO 0x01 and 0x03, which have a memory */
++    int pqi;
++    bool last_bit, tx_pin;       /* ... received; what TIM2 has on GDO0 */
++    GByteArray *packet;          /* the one that is being sent */
++    GString *sent;               /* "@freq,HEX", a line for each */
++    double strength;             /* dBm of the one-shot air */
++    uint8_t quality;             /* LQI of it */
++    bool rssi_held;              /* the sync word froze RSSI */
++    uint8_t rssi;
++    int gdo2_level, path;        /* what joins the antenna: GDO2 and PC4 */
++    /* what is on the air: +high / -low ns at air_freq (0: any frequency) */
+     struct WB55TimState *tim;    /* TIM2: GDO0 is its TI2 input */
+     QEMUTimer *air_timer;
+-    int32_t *air;
++    int64_t *air;
+     int air_len, air_pos;
+     int64_t air_next_ns;
+     uint32_t air_freq;
+@@ -195,6 +247,10 @@
+     double spec_f0, spec_step;   /* bin 0's frequency, the bin spacing (Hz) */
+     int64_t spec_ns;             /* when it came */
+ };
++enum { CC1101_SO, CC1101_GDO0 };
++/* the MCU was reset, and its pins have forgotten what is on them */
++void cc1101_wires(Cc1101State *s);
++bool cc1101_awake(Cc1101State *s);
+ void cc1101_tx_data(Cc1101State *s, bool level, int64_t when);
+ /* a loaded machine runs for the first time: GDO0, a transmission's capture */
+ void cc1101_loaded(Cc1101State *s);
+diff --git a/qemu/hw/arm/flipper/flipper_rf.c b/qemu/hw/arm/flipper/flipper_rf.c
+--- a/qemu/hw/arm/flipper/flipper_rf.c
++++ b/qemu/hw/arm/flipper/flipper_rf.c
+@@ -2,8 +2,12 @@
+  * Flipper Zero radio front-ends on SPI1: TI CC1101 (sub-GHz, CS=PD0,
+  * GDO0=PA1).  The ST25R3916 (NFC, CS=PE4, IRQ=PA2) is in st25r3916.c.
+  *
+- * Register-level model: enough for the firmware's own bring-up
+- * (furi_hal_subghz_init()'s GDO0 self-test) and for apps to configure it.
++ * The numbers are those of TI's data sheet, SWRS061I; a section or a table
++ * below is one of it.  Its radio control states and their times (table 34),
++ * the crystal (CHIP_RDYn), the FIFOs and the packet handler are here.  Not
++ * here: FEC, Manchester coding, 4-FSK, wake on radio, the RX termination
++ * timer, the clock of the synchronous mode, and what makes a real signal
++ * hard to hear.  "misuse" tells a firmware that asks for one of those.
+  *
+  * Sub-GHz receive: a signal can be put "on the air" through the CC1101's
+  * "rx" property (+high/-low µs, optionally at a frequency).  While the chip
+@@ -21,6 +25,8 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ #include "qemu/osdep.h"
++#include "qemu/units.h"
++#include "exec/icount.h"
+ #include <math.h>
+ #include "qemu/log.h"
+ #include "qemu/timer.h"
+@@ -43,19 +49,98 @@
+     0x0A, 0x20, 0x0D, 0x41, 0x00, 0x59, 0x7F, 0x3F, 0x88, 0x31, 0x0B,
+ };
+ 
++/* MARCSTATE (register 0x35, section 29.3) */
+ #define MARC_SLEEP  0x00
+ #define MARC_IDLE   0x01
++#define MARC_XOFF   0x02
++#define MARC_MANCAL 0x05
++#define MARC_CAL    0x08
++#define MARC_SETTLE 0x0A
+ #define MARC_RX     0x0D
++#define MARC_TX_RX  0x10
++#define MARC_OVER   0x11
+ #define MARC_FSTXON 0x12
+ #define MARC_TX     0x13
++#define MARC_TX_END 0x14
++#define MARC_RX_TX  0x15
++#define MARC_UNDER  0x16
++
++static const char *const marc_names[] = {
++    "SLEEP", "IDLE", "XOFF", "VCOON_MC", "REGON_MC", "MANCAL", "VCOON",
++    "REGON", "STARTCAL", "BWBOOST", "FS_LOCK", "IFADCON", "ENDCAL", "RX",
++    "RX_END", "RX_RST", "TXRX_SWITCH", "RXFIFO_OVERFLOW", "FSTXON", "TX",
++    "TX_END", "RXTX_SWITCH", "TXFIFO_UNDERFLOW",
++};
++
++/* cycles of the 26 MHz crystal, in ns */
++#define XOSC_NS(n) ((int64_t)(n) * 1000 / 26)
++#define XOSC_START_NS (150 * SCALE_US)  /* the crystal's start (table 13) */
++
++enum { FAULT_NONE, FAULT_ABSENT, FAULT_NO_LOCK, FAULT_MUTE, FAULT_STUCK };
++static const char *const cc1101_faults[] = {
++    "none", "absent", "no-lock", "mute", "stuck", NULL
++};
++
++/* what of a packet is on its way */
++enum { PKT_OFF, PKT_PREAMBLE, PKT_SYNC, PKT_DATA, PKT_CRC, PKT_SEARCH };
++
++#define LINES_MAX (256 * KiB)           /* of "states" and "sent" */
+ 
+ #define AIR_MAX 65536
+ 
++void flipper_misuse(GString **said, const char *fmt, ...)
++{
++    g_autofree char *line = NULL;
++    va_list args;
++
++    va_start(args, fmt);
++    line = g_strdup_vprintf(fmt, args);
++    va_end(args);
++    if (!*said) {
++        *said = g_string_new(NULL);
++    }
++    if (!strstr((*said)->str, line)) {
++        g_string_append_printf(*said, "%s\n", line);
++    }
++}
++
++void flipper_spi_check(WB55SpiState *port, int mode, uint32_t fastest,
++                       GString **said)
++{
++    int is = (port->cr1 >> 1 & 1) << 1 | (port->cr1 & 1);
++    uint32_t hz = 64000000u >> ((port->cr1 >> 3 & 7) + 1);
++
++    if (is != mode) {
++        flipper_misuse(said, "the bus is in mode %d, and not %d", is, mode);
++    }
++    if (hz > fastest) {
++        flipper_misuse(said, "the bus is at %u Hz, and %u is the most", hz,
++                       fastest);
++    }
++}
++
++/* Section 21: the channel moves it, and so does the offset (FSCTRL0), in
++ * steps of fxosc / 2^14, which are four of the frequency word's. */
+ static uint32_t cc1101_freq_hz(Cc1101State *s)
+ {
+-    uint32_t f = s->regs[0x0D] << 16 | s->regs[0x0E] << 8 | s->regs[0x0F];
++    int64_t f = s->regs[0x0D] << 16 | s->regs[0x0E] << 8 | s->regs[0x0F];
++
++    f += (int64_t)s->regs[0x0A] * ((256 + s->regs[0x14]) <<
++                                   (s->regs[0x13] & 3)) / 4;
++    f += 4 * (int8_t)s->regs[0x0C];
++    return MAX(f, 0) * 26000000 / 65536;
++}
++
++static uint8_t cc1101_format(Cc1101State *s)    /* PKTCTRL0.PKT_FORMAT */
++{
++    return s->regs[0x08] >> 4 & 3;
++}
+ 
+-    return (uint64_t)f * 26000000 / 65536;
++/* one bit of the packet handler, in ns (MDMCFG4 and 3) */
++static double cc1101_bit_ns(Cc1101State *s)
++{
++    return 268435456e9 / 26e6 /
++           ((uint64_t)(256 + s->regs[0x11]) << (s->regs[0x10] & 15));
+ }
+ 
+ /* in RX and tuned to what is on the air */
+@@ -66,21 +151,78 @@
+             ABS((int64_t)cc1101_freq_hz(s) - (int64_t)s->air_freq) < 500000);
+ }
+ 
+-static int cc1101_gdo_level(Cc1101State *s, uint8_t cfg)
++static double cc1101_rssi_dbm(Cc1101State *s);
++static void cc1101_rx_edge(Cc1101State *s, int64_t when);
++
++bool cc1101_awake(Cc1101State *s)
+ {
+-    int lvl;
++    return !s->asleep && qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) >= s->ready_ns;
++}
+ 
+-    switch (cfg & 0x3F) {
+-    case 0x2F: lvl = 0; break;          /* HW to 0 */
+-    case 0x2E: lvl = 1; break;          /* high-Z: released (pull-up) */
+-    case 0x29: lvl = 0; break;          /* CHIP_RDYn */
+-    case 0x0D:                          /* async data: the air, or a bridge's */
+-        lvl = (cc1101_hears(s) && s->carrier) ||
+-              (s->state == MARC_RX && s->live_carrier);
+-        break;
+-    default:   lvl = 0; break;          /* no RF activity */
++/* Carrier sense.  The real threshold is set in AGCCTRL and depends on the
++ * gain (section 17.4).  Assumed: always -90 dBm, near table 33's lowest. */
++static bool cc1101_carrier(Cc1101State *s)
++{
++    return s->state == MARC_RX && cc1101_rssi_dbm(s) > -90;
++}
++
++/* FIFO_THR (table 36) */
++static bool cc1101_rx_full(Cc1101State *s)
++{
++    return s->rx_n >= 4 * ((s->regs[0x03] & 15) + 1);
++}
++
++static bool cc1101_tx_full(Cc1101State *s)
++{
++    return s->tx_n >= 61 - 4 * (s->regs[0x03] & 15);
++}
++
++/* MCSM1.CCA_MODE */
++static bool cc1101_clear(Cc1101State *s)
++{
++    uint8_t mode = s->regs[0x17] >> 4 & 3;
++
++    return !((mode & 1) && cc1101_carrier(s)) && !((mode & 2) && s->sfd);
++}
++
++/* table 41, before the bit that turns it around */
++static int cc1101_gdo_signal(Cc1101State *s, uint8_t cfg)
++{
++    switch (cfg) {
++    case 0x00: return cc1101_rx_full(s);
++    case 0x01: return s->thr_rx;
++    case 0x02: return cc1101_tx_full(s);
++    case 0x03: return s->thr_tx;
++    case 0x04: return s->state == MARC_OVER;
++    case 0x05: return s->state == MARC_UNDER;
++    case 0x06: return s->sfd;
++    case 0x07: return s->got_one;
++    case 0x08: return s->state == MARC_RX && s->pqi >= 4 * (s->regs[0x07] >> 5);
++    case 0x09: return cc1101_clear(s);
++    case 0x0A: return s->fault != FAULT_NO_LOCK &&
++                      (s->state == MARC_RX || s->state == MARC_TX ||
++                       s->state == MARC_FSTXON);
++    case 0x0C:                          /* synchronous data (without 0x0B, */
++    case 0x0D:                          /* its clock), and asynchronous: */
++        return (cc1101_hears(s) && s->carrier) ||   /* the air, or a bridge's */
++               (s->state == MARC_RX && s->live_carrier);
++    case 0x0E: return cc1101_carrier(s);
++    case 0x0F: return s->crc_ok;
++    case 0x1B: return s->state != MARC_TX;      /* PA_PD: powered down */
++    case 0x1C: return s->state != MARC_RX;      /* LNA_PD */
++    case 0x29: return !cc1101_awake(s);
++    case 0x2B: return cc1101_awake(s);
++    case 0x2E: return 1;                /* open: see cc1101_update_gdo() */
++    default:   return 0;                /* 0x2F, and the clocks */
+     }
+-    return (cfg & 0x40) ? !lvl : lvl;
++}
++
++static int cc1101_gdo_level(Cc1101State *s, uint8_t cfg)
++{
++    /* hardwired in SLEEP, until the chip is ready again (section 26) */
++    bool off = (cfg & 0x3F) < 0x20 && !cc1101_awake(s);
++
++    return (off ? 0 : cc1101_gdo_signal(s, cfg & 0x3F)) ^ (cfg >> 6 & 1);
+ }
+ 
+ static void cc1101_drive_gdo0(Cc1101State *s, bool level, int64_t when)
+@@ -95,17 +237,59 @@
+     }
+ }
+ 
++/* what the board does with SO and GDO0: -1 when the chip lets go of them */
++static void cc1101_tell(Cc1101State *s, int wire, int level)
++{
++    if (s->wire && level != s->wired[wire]) {
++        s->wired[wire] = level;
++        s->wire(s->wire_opaque, wire, level);
++    }
++}
++
++/* SO shows CHIP_RDYn from CSn's fall to the first bit, and is let go of when
++ * CSn is high (sections 10 and 11.2). */
++static void cc1101_update_so(Cc1101State *s)
++{
++    cc1101_tell(s, CC1101_SO, !s->selected || s->fault == FAULT_ABSENT ? -1 :
++                !cc1101_awake(s));
++}
++
+ static void cc1101_update_gdo(Cc1101State *s)
+ {
+-    cc1101_drive_gdo0(s, cc1101_gdo_level(s, s->regs[0x02]),
+-                      qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+-    qemu_set_irq(s->gdo2, cc1101_gdo_level(s, s->regs[0x00]));
++    int level = cc1101_gdo_level(s, s->regs[0x02]);
++    int other = cc1101_gdo_level(s, s->regs[0x00]);
++    /* in TX with serial data, GDO0 is an input (section 27) */
++    bool open = (s->regs[0x02] & 0x3F) == 0x2E || s->fault == FAULT_ABSENT ||
++                (s->state == MARC_TX && (cc1101_format(s) & 1));
++
++    cc1101_drive_gdo0(s, level, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++    cc1101_tell(s, CC1101_GDO0, open ? -1 : level);
++    if (other != s->gdo2_level) {
++        s->gdo2_level = other;
++        qemu_set_irq(s->gdo2, other);
++    }
++}
++
++void cc1101_wires(Cc1101State *s)
++{
++    s->wired[CC1101_SO] = s->wired[CC1101_GDO0] = -2;
++    cc1101_update_so(s);
++    cc1101_update_gdo(s);
++}
++
++/* a byte went in or out of a FIFO, or a packet ended */
++static void cc1101_update_fifos(Cc1101State *s, bool packet_over)
++{
++    s->thr_rx = s->rx_n && (s->thr_rx || packet_over || cc1101_rx_full(s));
++    s->thr_tx = cc1101_tx_full(s) && (s->thr_tx || s->tx_n == 64);
++    cc1101_update_gdo(s);
+ }
+ 
+ /*
+  * One edge of the air signal.  Like the IR receiver, an edge that would
+  * reach the capture timer waits (up to 250 ms) until the firmware has read
+  * the previous capture; the timestamp keeps the measured duration exact.
++ * Where instructions are counted it waits for nobody, as the real one.
+  */
+ static void cc1101_air_edge(void *opaque)
+ {
+@@ -114,8 +298,8 @@
+     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+     bool level;
+ 
+-    if (s->tim && cc1101_hears(s) && wb55_tim_capture_pending(s->tim) &&
+-        now < when + 250 * SCALE_MS) {
++    if (s->tim && !icount_enabled() && cc1101_hears(s) &&
++        wb55_tim_capture_pending(s->tim) && now < when + 250 * SCALE_MS) {
+         timer_mod(s->air_timer, now + 20 * SCALE_US);
+         return;
+     }
+@@ -125,14 +309,29 @@
+         s->air = NULL;
+         s->air_len = s->air_pos = 0;
+     } else {
+-        int32_t d = s->air[s->air_pos++];
++        int64_t d = s->air[s->air_pos++];
+ 
+         level = d > 0;
+-        s->air_next_ns = when + (int64_t)ABS(d) * 1000;
++        s->air_next_ns = when + ABS(d);
+         timer_mod(s->air_timer, s->air_next_ns);
+     }
+     s->carrier = level;
+     cc1101_drive_gdo0(s, cc1101_gdo_level(s, s->regs[0x02]), when);
++    cc1101_update_gdo(s);
++    cc1101_rx_edge(s, when);
++}
++
++/* from 2 ms from now on */
++static void cc1101_put_on_air(Cc1101State *s, int64_t *air, int n, uint32_t freq)
++{
++    timer_del(s->air_timer);
++    g_free(s->air);
++    s->air = air;
++    s->air_len = n;
++    s->air_pos = 0;
++    s->air_freq = freq;
++    s->air_next_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 2 * SCALE_MS;
++    timer_mod(s->air_timer, s->air_next_ns);
+ }
+ 
+ static char *cc1101_get_rx(Object *obj, Error **errp)
+@@ -145,7 +344,7 @@
+ {
+     Cc1101State *s = CC1101(obj);
+     g_autofree char *text = NULL;
+-    g_autofree int32_t *air = g_new0(int32_t, AIR_MAX);
++    g_autofree int64_t *air = g_new0(int64_t, AIR_MAX);
+     g_auto(GStrv) parts = NULL;
+     uint32_t freq = 0;
+     int n = 0;
+@@ -182,6 +381,7 @@
+             error_setg(errp, "subghz rx: bad duration '%s'", p);
+             return;
+         }
++        v *= 1000;
+         if (n && (air[n - 1] > 0) == (v > 0)) {
+             air[n - 1] += v;            /* merge runs of one level */
+         } else if (n < AIR_MAX) {
+@@ -194,14 +394,7 @@
+     if (!n) {
+         return;
+     }
+-    timer_del(s->air_timer);
+-    g_free(s->air);
+-    s->air = g_steal_pointer(&air);
+-    s->air_len = n;
+-    s->air_pos = 0;
+-    s->air_freq = freq;
+-    s->air_next_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 2 * SCALE_MS;
+-    timer_mod(s->air_timer, s->air_next_ns);
++    cc1101_put_on_air(s, g_steal_pointer(&air), n, freq);
+ }
+ 
+ /*
+@@ -369,8 +562,8 @@
+     int64_t us;
+     int32_t d;
+ 
+-    if (s->tim && s->state == MARC_RX && wb55_tim_capture_pending(s->tim) &&
+-        now < when + 250 * SCALE_MS) {
++    if (s->tim && !icount_enabled() && s->state == MARC_RX &&
++        wb55_tim_capture_pending(s->tim) && now < when + 250 * SCALE_MS) {
+         timer_mod(s->live_timer, now + 20 * SCALE_US);
+         return;
+     }
+@@ -395,6 +588,8 @@
+     }
+     s->live_carrier = d > 0;
+     cc1101_drive_gdo0(s, cc1101_gdo_level(s, s->regs[0x02]), when);
++    cc1101_update_gdo(s);
++    cc1101_rx_edge(s, when);
+     s->live_next_ns = when + us * 1000;
+     timer_mod(s->live_timer, s->live_next_ns);
+ }
+@@ -511,7 +706,7 @@
+     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+ 
+     if (cc1101_hears(s) && s->air) {
+-        return -40;                     /* the one-shot air: strong */
++        return s->strength;             /* the one-shot air */
+     }
+     if (s->spec_n && now - s->spec_ns < SPEC_FRESH_NS) {
+         double f = cc1101_freq_hz(s), bw = cc1101_bw_hz(s), p = 0;
+@@ -540,23 +735,48 @@
+     return -100;
+ }
+ 
++/* RSSI (section 17.3): halves of a dB, 74 more than there are.  A sync word
++ * freezes it until RX is entered again, and so does leaving RX. */
++static uint8_t cc1101_rssi(Cc1101State *s)
++{
++    if (s->state == MARC_RX && !s->rssi_held) {
++        long v = lround((cc1101_rssi_dbm(s) + 74) * 2);
++
++        s->rssi = (int8_t)MIN(MAX(v, -128), 127);
++    }
++    return s->rssi;
++}
++
+ /* ---- transmit capture */
+ 
+-void cc1101_tx_data(Cc1101State *s, bool level, int64_t when)
++static void cc1101_tx_mark(Cc1101State *s, bool level, int64_t when)
+ {
+     if (s->tx_active && level != s->tx_level) {
+-        int64_t us = (when - s->tx_edge_ns) / 1000;
+-
+-        if (us > 0) {
+-            int32_t d = s->tx_level ? us : -us;
+-
++        /* rounded from the start on, so that no edge is off by more than
++         * half a µs, however many came before it */
++        int64_t us = MAX(when - s->tx_edge_ns + 500, 0) / 1000;
++        int32_t d = s->tx_level ? us : -us;
++
++        if (us > 0 && s->tx->len &&
++            (g_array_index(s->tx, int32_t, s->tx->len - 1) > 0) == (d > 0)) {
++            g_array_index(s->tx, int32_t, s->tx->len - 1) += d;
++        } else if (us > 0) {
+             g_array_append_val(s->tx, d);
+         }
+-        s->tx_edge_ns = when;
++        s->tx_edge_ns += us * 1000;
+     }
+     s->tx_level = level;
+ }
+ 
++/* GDO0 as the MCU has it, which only counts with serial data */
++void cc1101_tx_data(Cc1101State *s, bool level, int64_t when)
++{
++    s->tx_pin = level;
++    if (cc1101_format(s) & 1) {
++        cc1101_tx_mark(s, level, when);
++    }
++}
++
+ static void cc1101_tx_begin(Cc1101State *s)
+ {
+     if (s->tx_active) {
+@@ -600,7 +820,7 @@
+     /* (the last level's time, as if an edge ended it; the pin stays as it
+      * is, or the next transmission's first pulse would begin with a level
+      * that is not there) */
+-    cc1101_tx_data(s, !level, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++    cc1101_tx_mark(s, !level, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+     s->tx_level = level;
+     s->tx_active = false;
+     d = (int32_t *)s->tx->data;
+@@ -656,61 +876,757 @@
+     s->tx = NULL;
+ }
+ 
++/* ---- the packet handler (section 15) */
++
++/* CRC-16 with x^16 + x^15 + x^2 + 1 from all ones, highest bit first (TI's
++ * design note DN502; the data sheet does not name it) */
++static uint16_t cc1101_crc(uint16_t crc, uint8_t b)
++{
++    crc ^= b << 8;
++    for (int i = 0; i < 8; i++) {
++        crc = crc & 0x8000 ? crc << 1 ^ 0x8005 : crc << 1;
++    }
++    return crc;
++}
++
++/* The next byte of PN9 (figure 18: bits 0 and 5 make the new bit 8), or
++ * nothing with PKTCTRL0.WHITE_DATA off. */
++static uint8_t cc1101_white(Cc1101State *s)
++{
++    uint8_t key = s->pn9;
++
++    for (int i = 0; i < 8; i++) {
++        s->pn9 = s->pn9 >> 1 | ((s->pn9 ^ s->pn9 >> 5) & 1) << 8;
++    }
++    return s->regs[0x08] & 0x40 ? key : 0;
++}
++
++/* the start of what comes after the sync word */
++static void cc1101_pkt_data(Cc1101State *s)
++{
++    s->stage = PKT_DATA;
++    s->count = 0;
++    s->crc = 0xFFFF;
++    s->pn9 = 0x1FF;
++}
++
++/*
++ * Was this byte, already counted, the last before the checksum?  The length
++ * is looked at as it is now: section 15.2 has a firmware change it halfway.
++ */
++static bool cc1101_pkt_whole(Cc1101State *s)
++{
++    switch (s->regs[0x08] & 3) {        /* PKTCTRL0.LENGTH_CONFIG */
++    case 0: return (s->count & 0xFF) == s->regs[0x06];
++    case 1: return s->count == s->length + 1;
++    default: return false;
++    }
++}
++
++static int cc1101_sync_len(Cc1101State *s)  /* MDMCFG2.SYNC_MODE: bytes */
++{
++    static const uint8_t len[4] = { 0, 2, 2, 4 };
++
++    return len[s->regs[0x12] & 3];
++}
++
++static uint8_t cc1101_sync_byte(Cc1101State *s, int i)
++{
++    return s->regs[i & 1 ? 0x05 : 0x04];
++}
++
++static int cc1101_preamble_len(Cc1101State *s)  /* MDMCFG1.NUM_PREAMBLE */
++{
++    static const uint8_t len[8] = { 2, 3, 4, 6, 8, 12, 16, 24 };
++
++    return len[s->regs[0x13] >> 4 & 7];
++}
++
++/* what a firmware asks of the packet handler, and this has not */
++static void cc1101_pkt_check(Cc1101State *s)
++{
++    if (s->regs[0x13] & 0x80) {
++        flipper_misuse(&s->misuse, "not in this model: FEC");
++    }
++    if (s->regs[0x12] & 0x08) {
++        flipper_misuse(&s->misuse, "not in this model: Manchester coding");
++    }
++    if ((s->regs[0x12] >> 4 & 7) == 4) {
++        flipper_misuse(&s->misuse, "not in this model: packets in 4-FSK");
++    }
++    if (!s->regs[0x06] && (s->regs[0x08] & 3) < 2) {
++        flipper_misuse(&s->misuse, "PKTLEN is 0");
++    }
++}
++
++static void cc1101_pkt_off(Cc1101State *s)
++{
++    timer_del(s->bit_timer);
++    s->stage = PKT_OFF;
++    s->sfd = false;
++}
++
++static void cc1101_enter(Cc1101State *s, uint8_t state);
++static void cc1101_go(Cc1101State *s, uint8_t to);
++
++/* a packet ended: MCSM1.TXOFF_MODE or RXOFF_MODE */
++static void cc1101_pkt_done(Cc1101State *s, int off)
++{
++    static const uint8_t next[] = { MARC_IDLE, MARC_FSTXON, MARC_TX, MARC_RX };
++    uint8_t to = next[off & 3];
++    uint8_t cal = s->regs[0x18] >> 4 & 3;
++
++    cc1101_pkt_off(s);
++    cc1101_update_gdo(s);
++    if (to == s->state) {
++        cc1101_enter(s, to);
++        return;
++    }
++    cc1101_go(s, to);
++    /* FS_AUTOCAL: on the way back to IDLE, each time or every fourth */
++    if (to == MARC_IDLE && (cal == 2 || (cal == 3 && !(++s->autocal & 3)))) {
++        cc1101_go(s, MARC_CAL);
++    }
++}
++
++/* ---- sending */
++
++static bool cc1101_tx_byte(Cc1101State *s)
++{
++    uint8_t b;
++
++    switch (s->stage) {
++    case PKT_PREAMBLE:
++        if (s->count < cc1101_preamble_len(s) || !s->tx_n) {
++            s->count++;
++            s->shift = 0xAA;            /* 1010..., and on while there is no */
++            break;                      /* data (section 15.2) */
++        }
++        s->stage = PKT_SYNC;
++        s->count = 0;
++        /* fall through */
++    case PKT_SYNC:
++        if (s->count < cc1101_sync_len(s)) {
++            s->shift = cc1101_sync_byte(s, s->count++);
++            break;
++        }
++        s->sfd = true;
++        cc1101_pkt_data(s);
++        g_byte_array_set_size(s->packet, 0);
++        /* fall through */
++    case PKT_DATA:
++        if (!s->count || !cc1101_pkt_whole(s)) {
++            if (!s->tx_n) {
++                cc1101_pkt_off(s);
++                cc1101_enter(s, MARC_UNDER);
++                return false;
++            }
++            b = s->tx_fifo[0];
++            memmove(s->tx_fifo, s->tx_fifo + 1, --s->tx_n);
++            if (!s->count) {
++                s->length = b;
++                if (!b && (s->regs[0x08] & 3) == 1) {
++                    flipper_misuse(&s->misuse, "it sends a packet of length 0");
++                }
++            }
++            s->count++;
++            s->crc = cc1101_crc(s->crc, b);
++            g_byte_array_append(s->packet, &b, 1);
++            s->shift = b ^ cc1101_white(s);
++            cc1101_update_fifos(s, false);
++            break;
++        }
++        s->stage = PKT_CRC;
++        s->count = s->regs[0x08] & 4 ? 2 : 0;   /* PKTCTRL0.CRC_EN */
++        /* fall through */
++    default:
++        if (s->count) {
++            s->shift = (uint8_t)(s->crc >> (8 * --s->count)) ^ cc1101_white(s);
++            break;
++        }
++        if (s->sent->len < LINES_MAX) {
++            g_string_append_printf(s->sent, "@%u,", cc1101_freq_hz(s));
++            for (guint i = 0; i < s->packet->len; i++) {
++                g_string_append_printf(s->sent, "%02X", s->packet->data[i]);
++            }
++            g_string_append_c(s->sent, '\n');
++        }
++        cc1101_pkt_done(s, s->regs[0x17]);
++        return false;
++    }
++    s->left = 8;
++    return true;
++}
++
++/* TX was entered: the packet begins now */
++static void cc1101_tx_packet(Cc1101State *s)
++{
++    cc1101_pkt_check(s);
++    s->count = 0;
++    s->left = 0;
++    if (s->regs[0x12] & 3) {
++        s->stage = PKT_PREAMBLE;
++    } else {                            /* no preamble and no sync word */
++        s->stage = PKT_SYNC;
++    }
++    s->bit_at = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    timer_mod(s->bit_timer, s->bit_at);
++}
++
++/* ---- receiving */
++
++static void cc1101_rx_push(Cc1101State *s, uint8_t b)
++{
++    if (s->state != MARC_RX) {
++        return;                         /* it was full before this one */
++    }
++    if (s->rx_n == sizeof(s->rx_fifo)) {
++        cc1101_pkt_off(s);
++        cc1101_enter(s, MARC_OVER);
++        return;
++    }
++    s->rx_fifo[s->rx_n++] = b;
++    cc1101_update_fifos(s, false);
++}
++
++static void cc1101_rx_search(Cc1101State *s)
++{
++    s->stage = PKT_SEARCH;
++    s->sfd = false;
++    s->shift = 0;
++    s->pqi = 0;
++    cc1101_update_gdo(s);
++}
++
++/* sections 15.3 and 15.5 */
++static void cc1101_rx_byte(Cc1101State *s, uint8_t b)
++{
++    uint8_t ctrl1 = s->regs[0x07], ctrl0 = s->regs[0x08];
++    bool variable = (ctrl0 & 3) == 1;
++
++    b ^= cc1101_white(s);
++    if (s->stage == PKT_CRC) {
++        s->crc_got = s->crc_got << 8 | b;
++        if (--s->count) {
++            return;
++        }
++    } else {
++        s->crc = cc1101_crc(s->crc, b);
++        s->count++;
++        if (variable && s->count == 1) {
++            s->length = b;
++            if (!b || b > s->regs[0x06]) {
++                cc1101_rx_search(s);    /* too long, or nothing: discarded */
++                return;
++            }
++        } else if (s->count == 1 + variable && (ctrl1 & 3)) {
++            if (b != s->regs[0x09] && !((ctrl1 & 2) && b == 0x00) &&
++                !((ctrl1 & 3) == 3 && b == 0xFF)) {
++                s->rx_n = MIN(s->rx_n, s->start);
++                cc1101_update_fifos(s, false);
++                cc1101_rx_search(s);    /* for somebody else */
++                return;
++            }
++            if ((ctrl0 & 3) == 2) {
++                cc1101_rx_push(s, 0xFF);
++            }
++        }
++        cc1101_rx_push(s, b);
++        if (s->state != MARC_RX || !cc1101_pkt_whole(s)) {
++            return;
++        }
++        if (ctrl0 & 4) {
++            s->stage = PKT_CRC;
++            s->count = 2;
++            return;
++        }
++        s->crc_got = s->crc;            /* "or CRC disabled" (table 28) */
++    }
++    s->crc_ok = s->crc_got == s->crc;
++    if (!s->crc_ok && (ctrl1 & 8)) {    /* CRC_AUTOFLUSH */
++        s->rx_n = 0;
++    } else if (ctrl1 & 4) {             /* APPEND_STATUS (tables 27 and 28) */
++        cc1101_rx_push(s, s->rssi);
++        cc1101_rx_push(s, s->crc_ok << 7 | s->quality);
++    }
++    if (s->state == MARC_RX) {
++        s->got_one = s->crc_ok;
++        cc1101_update_fifos(s, true);
++        cc1101_pkt_done(s, s->regs[0x17] >> 2);
++    }
++}
++
++static void cc1101_rx_bit(Cc1101State *s, bool bit)
++{
++    /* the preamble quality estimator (section 17.2) */
++    s->pqi = bit != s->last_bit ? s->pqi + 1 : MAX(s->pqi - 8, 0);
++    s->last_bit = bit;
++    s->shift = s->shift << 1 | bit;
++    if (s->stage == PKT_SEARCH) {
++        uint8_t mode = s->regs[0x12] & 7;
++        int bytes = cc1101_sync_len(s);
++        uint32_t word = 0, mask = bytes == 4 ? ~0u : 0xFFFF;
++
++        for (int i = 0; i < bytes; i++) {
++            word = word << 8 | cc1101_sync_byte(s, i);
++        }
++        /* table 30: 15 of 16 bits, 16 of 16, or 30 of 32 */
++        if ((bytes && ctpop32((s->shift ^ word) & mask) >
++                      ((mode & 3) == 2 ? 0 : (mode & 3) == 1 ? 1 : 2)) ||
++            (bytes && s->pqi < 4 * (s->regs[0x07] >> 5)) ||
++            ((mode & 4) && !cc1101_carrier(s))) {
++            return;
++        }
++        cc1101_rssi(s);
++        s->rssi_held = true;
++        s->sfd = bytes;
++        s->start = s->rx_n;
++        cc1101_pkt_data(s);
++        cc1101_update_gdo(s);
++        s->left = 8;
++        if (bytes) {
++            return;
++        }
++    }
++    if (--s->left == 0) {
++        s->left = 8;
++        cc1101_rx_byte(s, s->shift);
++    }
++}
++
++/* PKT_FORMAT 0, and in RX also 2: the FIFO */
++static bool cc1101_hears_packets(Cc1101State *s)
++{
++    return s->state == MARC_RX && !(cc1101_format(s) & 1);
++}
++
++/* The air changed: that is where a bit begins, so the next looks are half a
++ * bit from here. */
++static void cc1101_rx_edge(Cc1101State *s, int64_t when)
++{
++    if (cc1101_hears_packets(s) && (cc1101_hears(s) || s->live_playing)) {
++        s->bit_at = when + cc1101_bit_ns(s) / 2;
++        timer_mod(s->bit_timer, s->bit_at);
++    }
++}
++
++static void cc1101_bit(void *opaque)
++{
++    Cc1101State *s = opaque;
++
++    if (s->state == MARC_TX) {
++        if (!s->left && !cc1101_tx_byte(s)) {
++            return;
++        }
++        s->left--;
++        cc1101_tx_mark(s, s->shift >> s->left & 1, s->bit_at);
++    } else if (cc1101_hears_packets(s)) {
++        cc1101_rx_bit(s, (cc1101_hears(s) && s->carrier) || s->live_carrier);
++        /* silence is no bits, but a packet under way takes it for them */
++        if (!cc1101_hears_packets(s) ||
++            (!s->air && !s->live_playing && s->stage == PKT_SEARCH)) {
++            return;
++        }
++    } else {
++        return;
++    }
++    s->bit_at += cc1101_bit_ns(s);
++    timer_mod(s->bit_timer, s->bit_at);
++}
++
++/* the FIFO through the bus (sections 10.5 and 20) */
++static uint8_t cc1101_fifo_read(Cc1101State *s)
++{
++    uint8_t b;
++
++    if (!s->rx_n) {
++        flipper_misuse(&s->misuse, "the RX FIFO is read past its end");
++        return 0;
++    }
++    if (s->rx_n == 1 && s->state == MARC_RX &&
++        (s->stage == PKT_DATA || s->stage == PKT_CRC)) {
++        flipper_misuse(&s->misuse, "the RX FIFO is emptied in the middle of a "
++                       "packet, and the last byte can come twice");
++    }
++    b = s->rx_fifo[0];
++    memmove(s->rx_fifo, s->rx_fifo + 1, --s->rx_n);
++    s->start = MAX(s->start - 1, 0);
++    s->got_one = false;
++    cc1101_update_fifos(s, false);
++    return b;
++}
++
++static void cc1101_fifo_write(Cc1101State *s, uint8_t b)
++{
++    if (s->tx_n == sizeof(s->tx_fifo)) {
++        flipper_misuse(&s->misuse, "more is written than the TX FIFO holds");
++        return;
++    }
++    s->tx_fifo[s->tx_n++] = b;
++    cc1101_update_fifos(s, false);
++}
++
++/* ---- the states and their times (section 19) */
++
+ static uint8_t cc1101_status(Cc1101State *s)
+ {
+     uint8_t st;
+ 
+-    switch (s->state) {
++    switch (s->state) {                 /* table 23 */
+     case MARC_RX:     st = 1; break;
++    case MARC_TX_END:
+     case MARC_TX:     st = 2; break;
+     case MARC_FSTXON: st = 3; break;
++    case MARC_MANCAL:
++    case MARC_CAL:    st = 4; break;
++    case MARC_SETTLE:
++    case MARC_TX_RX:
++    case MARC_RX_TX:  st = 5; break;
++    case MARC_OVER:   st = 6; break;
++    case MARC_UNDER:  st = 7; break;
+     default:          st = 0; break;
+     }
+-    return st << 4 | (s->read ? 0 : 0x0F);  /* CHIP_RDYn = 0 */
++    return st << 4 | MIN(s->read ? s->rx_n : (int)sizeof(s->tx_fifo) - s->tx_n,
++                         15);
+ }
+ 
+-static void cc1101_set_state(Cc1101State *s, uint8_t state)
++/* what joins the chip to its antenna.  Read in Momentum, which has it as
++ * the board's: GDO2 and PC4 choose one of three filters, or none. */
++static const struct { const char *name; uint32_t from, to; } cc1101_paths[] = {
++    { "isolated", 0, 0 },
++    { "315", 281000000, 361000000 },
++    { "433", 378000000, 481000000 },
++    { "868", 749000000, 962000000 },
++};
++
++static int cc1101_antenna(Cc1101State *s)
+ {
++    return s->gdo2_level << 1 | s->path;
++}
++
++static void cc1101_path(void *opaque, int n, int level)
++{
++    CC1101(opaque)->path = level;
++}
++
++static void cc1101_enter(Cc1101State *s, uint8_t state)
++{
++    if (s->states->len < LINES_MAX) {
++        g_string_append_printf(s->states, "%" PRId64 " %s\n",
++                               qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
++                               marc_names[state]);
++    }
++    if (s->state == MARC_RX) {
++        cc1101_rssi(s);                 /* the last one stays */
++    }
+     if (state == MARC_TX) {
++        int at = cc1101_antenna(s);
++        uint32_t freq = cc1101_freq_hz(s);
++
++        if (s->port && (freq < cc1101_paths[at].from || freq > cc1101_paths[at].to)) {
++            flipper_misuse(&s->misuse, "it sends at %u Hz with the antenna at "
++                           "\"%s\"", freq, cc1101_paths[at].name);
++        }
++        s->state = state;
++        s->tx_level = cc1101_format(s) & 1 ? s->tx_pin : false;
+         cc1101_tx_begin(s);
++        if (!(cc1101_format(s) & 1)) {
++            cc1101_tx_packet(s);
++        }
++        if (cc1101_format(s) == 2) {
++            flipper_misuse(&s->misuse, "not in this model: random data in TX");
++        }
+     } else if (s->state == MARC_TX) {
+         cc1101_tx_end(s);
+     }
++    if (state == MARC_RX) {
++        s->state = state;
++        s->crc_ok = s->got_one = s->rssi_held = false;
++        if (!(cc1101_format(s) & 1)) {
++            cc1101_pkt_check(s);
++            cc1101_rx_search(s);
++            if (s->air || s->live_playing) {
++                cc1101_rx_edge(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++            }
++        }
++        if ((s->regs[0x16] & 7) != 7) { /* MCSM2.RX_TIME */
++            flipper_misuse(&s->misuse, "not in this model: the end of RX "
++                           "after a time");
++        }
++    }
+     s->state = state;
+     cc1101_link_check(s);
++    cc1101_update_gdo(s);
++}
++
++static void cc1101_plan_step(void *opaque)
++{
++    Cc1101State *s = opaque;
++    uint8_t state = s->plan[0].state;
++
++    if (!s->plan_n) {
++        return;
++    }
++    memmove(s->plan, s->plan + 1, --s->plan_n * sizeof(s->plan[0]));
++    if (s->state == MARC_MANCAL || s->state == MARC_CAL) {
++        /* Errata: all ones in FSCAL1 are a synthesizer that found no lock.
++         * Another number stands for one that did. */
++        s->regs[0x25] = s->fault == FAULT_NO_LOCK ? 0x3F : 0x12;
++    }
++    if (s->plan_n) {
++        timer_mod(s->plan_timer, s->plan[0].at);
++    }
++    cc1101_enter(s, state);
++}
++
++static void cc1101_plan(Cc1101State *s, int64_t after, uint8_t state)
++{
++    int64_t from = s->plan_n ? s->plan[s->plan_n - 1].at :
++                   qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++
++    if (s->plan_n < ARRAY_SIZE(s->plan)) {
++        s->plan[s->plan_n].state = state;
++        s->plan[s->plan_n++].at = from + after;
++        timer_mod(s->plan_timer, s->plan[0].at);
++    }
++}
++
++/* table 35: the calibration of the synthesizer */
++static int64_t cc1101_cal_ns(Cc1101State *s)
++{
++    bool pump = s->regs[0x23] & 0x30;   /* FSCAL3.CHP_CURR_CAL_EN */
++
++    if (s->regs[0x2E] == 0x09) {        /* TEST0 */
++        return XOSC_NS(pump ? 18506 : 3764);
++    }
++    return XOSC_NS(pump ? 18815 : 4073);
++}
++
++/* nothing under way goes on */
++static void cc1101_halt(Cc1101State *s)
++{
++    s->plan_n = 0;
++    timer_del(s->plan_timer);
++    cc1101_pkt_off(s);
++}
++
++/* on its way to another state, in the time of table 34 */
++static void cc1101_go(Cc1101State *s, uint8_t to)
++{
++    /* where it is, or will be when what is under way is over */
++    uint8_t from = s->plan_n ? s->plan[s->plan_n - 1].state : s->state;
++    int64_t quarter = cc1101_bit_ns(s) / 4;
++
++    if (to == MARC_CAL) {               /* only on the way back to IDLE */
++        s->plan[s->plan_n - 1].state = MARC_CAL;
++        cc1101_plan(s, cc1101_cal_ns(s), MARC_IDLE);
++        return;
++    }
++    if (from == to) {
++        return;
++    }
++    if (to == MARC_IDLE) {
++        if (from == MARC_TX) {          /* the PA goes down in steps */
++            quarter += cc1101_bit_ns(s) * (s->regs[0x22] & 7) / 8;
++            cc1101_pkt_off(s);
++            cc1101_enter(s, MARC_TX_END);
++            cc1101_plan(s, quarter, MARC_IDLE);
++        } else {
++            cc1101_plan(s, XOSC_NS(2), MARC_IDLE);
++        }
++        return;
++    }
++    if (s->fault == FAULT_MUTE) {
++        return;
++    }
++    switch (from) {
++    case MARC_IDLE:
++        if ((s->regs[0x18] >> 4 & 3) == 1) {    /* MCSM0.FS_AUTOCAL */
++            cc1101_plan(s, 0, MARC_CAL);
++            cc1101_plan(s, cc1101_cal_ns(s), MARC_SETTLE);
++        } else {
++            cc1101_plan(s, 0, MARC_SETTLE);
++        }
++        cc1101_plan(s, XOSC_NS(1953 + (to != MARC_RX)), to);
++        break;
++    case MARC_TX:
++    case MARC_FSTXON:
++        if (to == MARC_RX) {
++            cc1101_pkt_off(s);
++            cc1101_plan(s, 0, MARC_TX_RX);
++            cc1101_plan(s, XOSC_NS(782) + quarter, to);
++        } else {
++            cc1101_plan(s, 0, to);      /* Assumed: the synthesizer is on */
++        }
++        break;
++    case MARC_RX:
++        cc1101_pkt_off(s);
++        cc1101_plan(s, 0, MARC_RX_TX);
++        cc1101_plan(s, XOSC_NS(782), to);
++        break;
++    default:
++        break;                          /* overflow and underflow: a flush */
++    }
++}
++
++/* CHIP_RDYn: the crystal, and MCSM0.PO_TIMEOUT after it */
++static void cc1101_start_xosc(Cc1101State *s)
++{
++    static const int64_t more[] = {
++        2400, 39 * SCALE_US, 155 * SCALE_US, 620 * SCALE_US
++    };
++
++    s->ready_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
++                  (s->regs[0x18] & 1 ? 0 : XOSC_START_NS) +
++                  more[s->regs[0x18] >> 2 & 3];
++    timer_mod(s->ready_timer, s->ready_ns);
++    cc1101_update_so(s);
++}
++
++static void cc1101_ready(void *opaque)
++{
++    cc1101_update_so(opaque);
++    cc1101_update_gdo(opaque);
++}
++
++/* what the power does, and SRES */
++static void cc1101_forget(Cc1101State *s)
++{
++    cc1101_halt(s);
++    cc1101_enter(s, MARC_IDLE);
++    memcpy(s->regs, cc1101_defaults, sizeof(s->regs));
++    memset(s->patable, 0, sizeof(s->patable));
++    s->patable[0] = 0xC6;
++    s->rx_n = s->tx_n = 0;
++    s->asleep = false;
++    s->doze = 0;
++    s->autocal = 0;
++    s->rssi = 0x80;                     /* Assumed: nothing was heard yet */
++    s->crc_ok = s->got_one = s->rssi_held = false;
++    cc1101_link_check(s);
++    cc1101_update_fifos(s, false);
++}
++
++/* CSn went high after SPWD or SXOFF */
++static void cc1101_fall_asleep(Cc1101State *s)
++{
++    uint8_t state = s->doze == 1 ? MARC_SLEEP : MARC_XOFF;
++
++    s->doze = 0;
++    if (s->state != MARC_IDLE) {
++        flipper_misuse(&s->misuse, "it is sent to sleep in the state %s, and "
++                       "not from IDLE", marc_names[s->state]);
++    }
++    cc1101_halt(s);
++    s->asleep = true;
++    if (state == MARC_SLEEP) {          /* section 28.3's note and 10.6: */
++        memcpy(s->regs + 0x29, cc1101_defaults + 0x29, 0x2F - 0x29);
++        memset(s->patable + 1, 0, sizeof(s->patable) - 1);
++        s->rx_n = s->tx_n = 0;
++    }
++    cc1101_enter(s, state);
++    cc1101_update_fifos(s, false);
++}
++
++static void cc1101_flush(Cc1101State *s, bool rx)
++{
++    if (s->state != MARC_IDLE && s->state != (rx ? MARC_OVER : MARC_UNDER)) {
++        flipper_misuse(&s->misuse, "%s in the state %s", rx ? "SFRX" : "SFTX",
++                       marc_names[s->state]);
++    }
++    if (rx) {
++        s->rx_n = 0;
++    } else {
++        s->tx_n = 0;
++    }
++    if (s->state == (rx ? MARC_OVER : MARC_UNDER)) {
++        cc1101_enter(s, MARC_IDLE);
++    }
++    cc1101_update_fifos(s, false);
+ }
+ 
+ static void cc1101_strobe(Cc1101State *s, uint8_t cmd)
+ {
+-    switch (cmd) {
++    switch (cmd) {                      /* table 42 */
+     case 0x30:                          /* SRES */
+-        cc1101_set_state(s, MARC_IDLE);
+-        memcpy(s->regs, cc1101_defaults, sizeof(s->regs));
++        cc1101_forget(s);
++        cc1101_start_xosc(s);           /* Assumed: the crystal starts anew */
++        break;
++    case 0x31: cc1101_go(s, MARC_FSTXON); break;
++    case 0x32: s->doze = 2; break;
++    case 0x33:
++        if (s->state != MARC_IDLE || s->plan_n) {
++            flipper_misuse(&s->misuse, "SCAL in the state %s",
++                           marc_names[s->state]);
++            break;
++        }
++        cc1101_enter(s, MARC_MANCAL);
++        cc1101_plan(s, XOSC_NS(283) + cc1101_cal_ns(s), MARC_IDLE);
++        break;
++    case 0x34: cc1101_go(s, MARC_RX); break;
++    case 0x35:
++        /* from RX, only into a clear channel (section 19.4) */
++        if (s->state != MARC_RX || cc1101_clear(s)) {
++            cc1101_go(s, MARC_TX);
++        }
+         break;
+-    case 0x31: cc1101_set_state(s, MARC_FSTXON); break;
+-    case 0x32: case 0x33: case 0x36: cc1101_set_state(s, MARC_IDLE); break;
+-    case 0x34: case 0x38: cc1101_set_state(s, MARC_RX); break;
+-    case 0x35: cc1101_set_state(s, MARC_TX); break;
+-    case 0x39: cc1101_set_state(s, MARC_SLEEP); break;
+-    default: break;                     /* SFRX SFTX SWORRST SNOP */
++    case 0x36:                          /* SIDLE */
++        /* Only a flush ends these two (figure 25, section 15.4). */
++        if (s->state == MARC_OVER || s->state == MARC_UNDER ||
++            s->state == MARC_TX_END ||
++            (s->fault == FAULT_STUCK && s->state != MARC_IDLE)) {
++            break;
++        }
++        s->plan_n = 0;                  /* what was asked for is ignored */
++        timer_del(s->plan_timer);
++        if (s->state == MARC_RX || s->state == MARC_TX || s->state == MARC_FSTXON) {
++            cc1101_go(s, MARC_IDLE);
++        } else if (s->state != MARC_IDLE) {
++            cc1101_enter(s, MARC_IDLE); /* Assumed: from a change, at once */
++        }
++        break;
++    case 0x38:
++        flipper_misuse(&s->misuse, "not in this model: wake on radio");
++        /* fall through */
++    case 0x39: s->doze = 1; break;
++    case 0x3A: cc1101_flush(s, true); break;
++    case 0x3B: cc1101_flush(s, false); break;
++    default: break;                     /* SWORRST SNOP */
+     }
+-    cc1101_link_check(s);               /* SRES: the defaults' set-up */
+-    cc1101_update_gdo(s);
++}
++
++static void cc1101_reg_write(Cc1101State *s, uint8_t addr, uint8_t b)
++{
++    /* sections 10.1 and 15: the frequency, and how packets are handled, but
++     * for the length, which section 15.2 has changed on the way */
++    bool still = (addr >= 0x0A && addr <= 0x15) || addr == 0x04 || addr == 0x05;
++
++    if (still && s->regs[addr] != b && (s->state != MARC_IDLE || s->plan_n)) {
++        flipper_misuse(&s->misuse, "the register 0x%02X changes in the state "
++                       "%s", addr, marc_names[s->state]);
++    }
++    s->regs[addr] = b;
+ }
+ 
+ static uint8_t cc1101_status_reg(Cc1101State *s, uint8_t addr)
+ {
++    uint8_t v = 0;
++
+     switch (addr) {
+     case 0x30: return 0x00;             /* PARTNUM */
+     case 0x31: return 0x14;             /* VERSION */
+-    case 0x34: {                        /* RSSI: dBm = value/2 - 74 */
+-        long v = lround((cc1101_rssi_dbm(s) + 74) * 2);
+-
+-        return (uint8_t)(int8_t)MIN(MAX(v, -128), 127);
+-    }
++    case 0x33: return s->crc_ok << 7 | s->quality;      /* LQI */
++    case 0x34: return cc1101_rssi(s);
+     case 0x35: return s->state;         /* MARCSTATE */
+-    case 0x38: return 0x00;             /* PKTSTATUS */
++    case 0x38:                          /* PKTSTATUS */
++        v |= s->crc_ok << 7 | cc1101_carrier(s) << 6;
++        v |= (s->state == MARC_RX && s->pqi >= 4 * (s->regs[0x07] >> 5)) << 5;
++        v |= cc1101_clear(s) << 4 | (s->state == MARC_RX && s->sfd) << 3;
++        v |= cc1101_gdo_signal(s, s->regs[0x00] & 0x3F) << 2;
++        return v | cc1101_gdo_signal(s, s->regs[0x02] & 0x3F);
+     case 0x39: return 0x94;             /* VCO_VC_DAC */
++    case 0x3A: return (s->state == MARC_UNDER) << 7 | s->tx_n;
++    case 0x3B: return (s->state == MARC_OVER) << 7 | s->rx_n;
+     default:   return 0x00;
+     }
+ }
+@@ -720,6 +1636,17 @@
+     Cc1101State *s = CC1101(dev);
+     uint8_t b = val;
+ 
++    if (s->fault == FAULT_ABSENT) {
++        return 0xFF;
++    }
++    if (qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->ready_ns) {
++        flipper_misuse(&s->misuse, "it was spoken to before CHIP_RDYn");
++        return 0xFF;                    /* CHIP_RDYn, and nothing taken */
++    }
++    if (s->port) {                      /* table 22: 9 MHz for one byte */
++        flipper_spi_check(s->port, 0, s->phase && s->burst ? 6500000 : 9000000,
++                          &s->misuse);
++    }
+     if (s->phase == 0) {
+         s->read = b & 0x80;
+         s->burst = b & 0x40;
+@@ -739,11 +1666,19 @@
+         if (s->read) {
+             ret = s->patable[s->pa_idx & 7];
+         } else {
++            if (b >= 0x61 && b <= 0x6F) {       /* section 24 */
++                flipper_misuse(&s->misuse, "PATABLE has 0x%02X, which is not "
++                               "to be used", b);
++            }
+             s->patable[s->pa_idx & 7] = b;
+         }
+         s->pa_idx++;
+-    } else if (s->addr == 0x3F) {       /* FIFO: nothing in, everything lost */
+-        ret = s->read ? 0 : ret;
++    } else if (s->addr == 0x3F) {
++        if (s->read) {
++            ret = cc1101_fifo_read(s);
++        } else {
++            cc1101_fifo_write(s, b);
++        }
+     } else if (s->addr >= 0x2F) {       /* status register (burst read) */
+         /*
+          * The burst bit only picks the status registers over the strobes
+@@ -760,7 +1695,7 @@
+         if (s->read) {
+             ret = s->regs[s->addr];
+         } else {
+-            s->regs[s->addr] = b;
++            cc1101_reg_write(s, s->addr, b);
+             if (s->addr == 0x00 || s->addr == 0x02) {
+                 cc1101_update_gdo(s);
+             }
+@@ -784,9 +1719,18 @@
+     Cc1101State *s = CC1101(dev);
+ 
+     s->phase = 0;
+-    if (s->state == MARC_SLEEP && !level) {
+-        s->state = MARC_IDLE;           /* CS low wakes the chip */
++    if (s->selected == !level) {
++        return 0;
+     }
++    s->selected = !level;
++    if (s->selected && s->asleep) {     /* CSn wakes it (sections 19.2, 19.3) */
++        s->asleep = false;
++        cc1101_start_xosc(s);
++        cc1101_enter(s, MARC_IDLE);
++    } else if (!s->selected && s->doze) {
++        cc1101_fall_asleep(s);
++    }
++    cc1101_update_so(s);
+     return 0;
+ }
+ 
+@@ -796,6 +1740,10 @@
+ 
+     qdev_init_gpio_out_named(DEVICE(d), &s->gdo0, "gdo0", 1);
+     qdev_init_gpio_out_named(DEVICE(d), &s->gdo2, "gdo2", 1);
++    qdev_init_gpio_in_named(DEVICE(d), cc1101_path, "path", 1);
++    s->ready_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cc1101_ready, s);
++    s->plan_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cc1101_plan_step, s);
++    s->bit_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cc1101_bit, s);
+     s->air_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cc1101_air_edge, s);
+     s->live_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cc1101_live_edge, s);
+     s->link_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cc1101_link_announce, s);
+@@ -826,8 +1774,206 @@
+     return g_strdup(s->link_cfg);
+ }
+ 
++/* ---- a packet that somebody else sends */
++
++typedef struct {
++    int64_t *d;                         /* +high/-low ns */
++    int n;
++    double at;                          /* ns: the end of the last bit */
++    int64_t given;                      /* ... and of the last duration */
++} Cc1101Pulses;
++
++static void cc1101_pulse_byte(Cc1101Pulses *p, uint8_t b, double bit_ns)
++{
++    for (int i = 7; i >= 0; i--) {
++        bool one = b >> i & 1;
++        int64_t d;
++
++        p->at += bit_ns;
++        d = (int64_t)p->at - p->given;
++        p->given += d;
++        if (p->n && (p->d[p->n - 1] > 0) == one) {
++            p->d[p->n - 1] += one ? d : -d;
++        } else {
++            p->d[p->n++] = one ? d : -d;
++        }
++    }
++}
++
++/*
++ * "[@FREQ_HZ,][bad,]HEX": what comes between the sync word and the checksum,
++ * so with the length byte where there is one.  The sender is set as this
++ * chip is now: the rate, the preamble, the sync word, whitening and CRC.
++ * With "bad" the checksum is wrong.
++ */
++static void cc1101_set_packet(Object *obj, const char *value, Error **errp)
++{
++    Cc1101State *s = CC1101(obj);
++    g_auto(GStrv) parts = g_strsplit(value, ",", -1);
++    double bit_ns = cc1101_bit_ns(s);
++    uint16_t crc = 0xFFFF, pn9 = s->pn9;
++    Cc1101Pulses p = { 0 };
++    const char *hex = "";
++    uint64_t freq = 0;
++    bool bad = false;
++    size_t n;
++
++    for (int i = 0; parts[i]; i++) {
++        if (parts[i][0] == '@') {
++            if (qemu_strtou64(parts[i] + 1, NULL, 10, &freq) < 0) {
++                error_setg(errp, "subghz packet: bad frequency '%s'", parts[i]);
++                return;
++            }
++        } else if (!strcmp(parts[i], "bad")) {
++            bad = true;
++        } else {
++            hex = parts[i];
++        }
++    }
++    n = strlen(hex);
++    if (!n || n % 2 || n > 1024 || strspn(hex, "0123456789abcdefABCDEF") != n) {
++        error_setg(errp, "subghz packet: '%s' is not 1 to 512 bytes in hex", hex);
++        return;
++    }
++    if (!s->regs[0x04] && !s->regs[0x05]) {
++        error_setg(errp, "subghz packet: the chip has no sync word");
++        return;
++    }
++    p.d = g_new0(int64_t, (n / 2 + 30) * 8);
++    for (int i = 0; i < cc1101_preamble_len(s); i++) {
++        cc1101_pulse_byte(&p, 0xAA, bit_ns);
++    }
++    for (int i = 0; i < cc1101_sync_len(s); i++) {
++        cc1101_pulse_byte(&p, cc1101_sync_byte(s, i), bit_ns);
++    }
++    s->pn9 = 0x1FF;                     /* (borrowed from a packet under way) */
++    for (size_t i = 0; i < n; i += 2) {
++        uint8_t b = g_ascii_xdigit_value(hex[i]) << 4 |
++                    g_ascii_xdigit_value(hex[i + 1]);
++
++        crc = cc1101_crc(crc, b);
++        cc1101_pulse_byte(&p, b ^ cc1101_white(s), bit_ns);
++    }
++    if (s->regs[0x08] & 4) {
++        crc ^= bad;
++        cc1101_pulse_byte(&p, (crc >> 8) ^ cc1101_white(s), bit_ns);
++        cc1101_pulse_byte(&p, (crc & 0xFF) ^ cc1101_white(s), bit_ns);
++    }
++    s->pn9 = pn9;
++    cc1101_put_on_air(s, p.d, p.n, freq);
++}
++
++static char *cc1101_get_sent(Object *obj, Error **errp)
++{
++    return g_strdup(CC1101(obj)->sent->str);
++}
++
++static void cc1101_set_sent(Object *obj, const char *value, Error **errp)
++{
++    g_string_truncate(CC1101(obj)->sent, 0);
++}
++
++static char *cc1101_get_states(Object *obj, Error **errp)
++{
++    return g_strdup(CC1101(obj)->states->str);
++}
++
++static void cc1101_set_states(Object *obj, const char *value, Error **errp)
++{
++    g_string_truncate(CC1101(obj)->states, 0);
++}
++
++static char *cc1101_get_misuse(Object *obj, Error **errp)
++{
++    return g_strdup(CC1101(obj)->misuse->str);
++}
++
++static void cc1101_set_misuse(Object *obj, const char *value, Error **errp)
++{
++    g_string_truncate(CC1101(obj)->misuse, 0);
++}
++
++static char *cc1101_get_fault(Object *obj, Error **errp)
++{
++    return g_strdup(cc1101_faults[CC1101(obj)->fault]);
++}
++
++static void cc1101_set_fault(Object *obj, const char *value, Error **errp)
++{
++    Cc1101State *s = CC1101(obj);
++
++    for (int i = 0; cc1101_faults[i]; i++) {
++        if (!strcmp(value, cc1101_faults[i])) {
++            s->fault = i;
++            cc1101_wires(s);
++            return;
++        }
++    }
++    error_setg(errp, "subghz fault: none, absent, no-lock, mute or stuck");
++}
++
++static char *cc1101_get_antenna(Object *obj, Error **errp)
++{
++    return g_strdup(cc1101_paths[cc1101_antenna(CC1101(obj))].name);
++}
++
++static char *cc1101_get_signal(Object *obj, Error **errp)
++{
++    Cc1101State *s = CC1101(obj);
++
++    return g_strdup_printf("%.1f %u", s->strength, s->quality);
++}
++
++/* "DBM [LQI]" */
++static void cc1101_set_signal(Object *obj, const char *value, Error **errp)
++{
++    Cc1101State *s = CC1101(obj);
++    char *end;
++    double dbm = g_ascii_strtod(value, &end);
++    long lqi = *end ? strtol(end, &end, 10) : s->quality;
++
++    if (end == value || *end || dbm < -138 || dbm > 0 || lqi < 0 || lqi > 127) {
++        error_setg(errp, "subghz signal: '%s' is not \"DBM [LQI]\"", value);
++        return;
++    }
++    s->strength = dbm;
++    s->quality = lqi;
++    cc1101_update_gdo(s);
++}
++
+ static void cc1101_init(Object *obj)
+ {
++    CC1101(obj)->states = g_string_new(NULL);
++    CC1101(obj)->sent = g_string_new(NULL);
++    CC1101(obj)->misuse = g_string_new(NULL);
++    CC1101(obj)->packet = g_byte_array_new();
++    CC1101(obj)->strength = -40;
++    CC1101(obj)->quality = 20;
++    object_property_add_str(obj, "packet", cc1101_get_rx, cc1101_set_packet);
++    object_property_set_description(obj, "packet",
++        "Put a packet on the air, from a sender that is set as this chip is "
++        "now: [@freq_hz,][bad,]HEX, from after the sync word to before the CRC");
++    object_property_add_str(obj, "sent", cc1101_get_sent, cc1101_set_sent);
++    object_property_set_description(obj, "sent",
++        "The packets that it sent, @freq_hz,HEX, a line for each; a write "
++        "empties it");
++    object_property_add_str(obj, "states", cc1101_get_states, cc1101_set_states);
++    object_property_set_description(obj, "states",
++        "The states that it was in, NS NAME, a line for each; a write empties it");
++    object_property_add_str(obj, "misuse", cc1101_get_misuse, cc1101_set_misuse);
++    object_property_set_description(obj, "misuse",
++        "What was done with it that its data sheet forbids, or that this "
++        "model has not; a write empties it");
++    object_property_add_str(obj, "fault", cc1101_get_fault, cc1101_set_fault);
++    object_property_set_description(obj, "fault",
++        "none, absent, no-lock (no calibration succeeds), mute (it never gets "
++        "to RX or TX) or stuck (only SRES ends RX and TX)");
++    object_property_add_str(obj, "signal", cc1101_get_signal, cc1101_set_signal);
++    object_property_set_description(obj, "signal",
++        "How rx and packet are heard: \"DBM [LQI]\"");
++    object_property_add_str(obj, "antenna", cc1101_get_antenna, NULL);
++    object_property_set_description(obj, "antenna",
++        "The filter that GDO2 and PC4 join: isolated, 315, 433 or 868");
+     object_property_add_str(obj, "tx", cc1101_get_tx, NULL);
+     object_property_set_description(obj, "tx",
+         "The last transmission: @freq_hz,+high,-low,... in µs");
+@@ -851,12 +1997,11 @@
+     if (flipper_board_keeps()) {
+         return;         /* it goes on with what it does, until an SRES */
+     }
+-    cc1101_tx_end(s);
+-    memcpy(s->regs, cc1101_defaults, sizeof(s->regs));
+-    memset(s->patable, 0, sizeof(s->patable));
+-    s->patable[0] = 0xC6;
+-    s->state = MARC_IDLE;
+-    s->phase = 0;
++    if (s->bit_timer) {
++        cc1101_forget(s);
++        s->selected = false;            /* (its CSn has a pull-up) */
++        s->ready_ns = 0;
++    }
+     if (s->live) {
+         cc1101_link_check(s);           /* idle again: the bridge's air stops */
+     }
+@@ -885,6 +2030,13 @@
+ {
+     Cc1101State *s = opaque;
+ 
++    /* a change under way is over, and a packet under way is lost */
++    cc1101_halt(s);
++    if (s->state != MARC_RX && s->state != MARC_TX && s->state != MARC_FSTXON &&
++        s->state != MARC_OVER && s->state != MARC_UNDER && !s->asleep) {
++        s->state = MARC_IDLE;
++    }
++    s->ready_ns = 0;
+     /* what the loading machine itself had on the air, or was capturing */
+     timer_del(s->air_timer);
+     g_free(s->air);
+@@ -905,7 +2057,7 @@
+ 
+ void cc1101_loaded(Cc1101State *s)
+ {
+-    cc1101_update_gdo(s);               /* no carrier now */
++    cc1101_wires(s);                    /* no carrier now */
+     if (s->state == MARC_TX) {
+         cc1101_tx_begin(s);
+     }
+@@ -913,8 +2065,8 @@
+ 
+ static const VMStateDescription vmstate_cc1101 = {
+     .name = "cc1101",
+-    .version_id = 1,
+-    .minimum_version_id = 1,
++    .version_id = 2,
++    .minimum_version_id = 2,
+     .post_load = cc1101_post_load,
+     .fields = (const VMStateField[]) {
+         VMSTATE_SSI_PERIPHERAL(parent_obj, Cc1101State),
+@@ -928,6 +2080,13 @@
+         VMSTATE_INT32(pa_idx, Cc1101State),
+         VMSTATE_BOOL(gdo0_level, Cc1101State),
+         VMSTATE_BOOL(tx_level, Cc1101State),
++        VMSTATE_BOOL(selected, Cc1101State),
++        VMSTATE_BOOL(asleep, Cc1101State),
++        VMSTATE_UINT8(doze, Cc1101State),
++        VMSTATE_UINT8_ARRAY(rx_fifo, Cc1101State, 64),
++        VMSTATE_UINT8_ARRAY(tx_fifo, Cc1101State, 64),
++        VMSTATE_INT32(rx_n, Cc1101State),
++        VMSTATE_INT32(tx_n, Cc1101State),
+         VMSTATE_END_OF_LIST()
+     }
+ };
+diff --git a/qemu/hw/arm/flipper/flipper_zero.c b/qemu/hw/arm/flipper/flipper_zero.c
+--- a/qemu/hw/arm/flipper/flipper_zero.c
++++ b/qemu/hw/arm/flipper/flipper_zero.c
+@@ -201,6 +201,7 @@
+     FlipperRfidState *rfid;
+     FlipperIbuttonState *ibutton;
+     Cc1101State *cc1101;
++    bool tim2_ch2;               /* what TIM2 has for PA1 */
+     St25r3916State *nfc;
+     bool tim1_running;
+     Bq27220State *gauge;
+@@ -981,13 +982,15 @@
+  * CHIP_RDYn.  The firmwares' cc1101 driver waits for that before each
+  * transfer (cc1101_strobe), and an external radio's drivers make the pin an
+  * input with a pull-up to see it.  Not selected, the chip lets go of SO,
+- * and the pin has what holds it, or its pull, again.
++ * and the pin has what holds it, or its pull, again.  So it has while the
++ * chip is not ready, which on a module is high.
+  */
+ static void flipper_hdr_cc1101_so(FlipperZeroState *s)
+ {
+     int i = header_index(HDR_SPI_MISO);
+     bool low = s->hdr_cc1101 &&
+-               header_spi_selected(SSI_PERIPHERAL(s->hdr_cc1101));
++               header_spi_selected(SSI_PERIPHERAL(s->hdr_cc1101)) &&
++               cc1101_awake(s->hdr_cc1101);
+ 
+     if (low == s->hdr_so_low) {
+         return;
+@@ -1005,6 +1008,13 @@
+     flipper_header_look(s, header[i].port - 'A');
+ }
+ 
++static void flipper_hdr_cc1101_wire(void *opaque, int wire, int level)
++{
++    if (wire == CC1101_SO) {
++        flipper_hdr_cc1101_so(opaque);
++    }
++}
++
+ /*
+  * The level of a device's chip select on the header's SPI bus.  A device is
+  * selected while its pin is low (or high, for one whose select is that
+@@ -1326,6 +1336,8 @@
+                 exit(1);
+             }
+             s->hdr_cc1101 = CC1101(p);
++            s->hdr_cc1101->wire = flipper_hdr_cc1101_wire;
++            s->hdr_cc1101->wire_opaque = s;
+             qdev_connect_gpio_out_named(DEVICE(p), "gdo0", 0,
+                                         qemu_allocate_irq(flipper_hdr_gdo0,
+                                                           s, 0));
+@@ -2219,7 +2231,7 @@
+      * its reset handler, shows its last screen.  (The PWR model keeps no
+      * pull over a reset: this one is the board's.) */
+     qemu_set_irq(soc_in(s, 'B', 0), 1);
+-    qemu_set_irq(soc_in(s, 'B', 4), 0);     /* SPI1 MISO: CC1101 CHIP_RDYn */
++    cc1101_wires(s->cc1101);                /* SPI1 MISO: CHIP_RDYn; GDO0 */
+     flipper_ir_idle(s->ir);                 /* IR receiver output idles high */
+     flipper_ibutton_reset(s->ibutton);      /* iButton line pulled up */
+     for (int b = 0; b < BTN_NUM; b++) {     /* buttons: as they are held */
+@@ -2257,6 +2269,21 @@
+     return ((s->soc.gpio[1].moder >> 28) & 3) == 1;
+ }
+ 
++/* PA1 as the MCU has it, for the CC1101 while it sends: a plain output, TIM2
++ * CH2, or nobody, and then its pull */
++static void flipper_gdo0_in(FlipperZeroState *s, int64_t when)
++{
++    Stm32l4x5GpioState *g = &s->soc.gpio[0];
++    bool level;
++
++    switch (extract32(g->moder, 2, 2)) {
++    case 1: level = extract32(g->odr, 1, 1); break;
++    case 2: level = extract32(g->afrl, 4, 4) == 1 && s->tim2_ch2; break;
++    default: level = extract32(g->pupdr, 2, 2) == 1; break;
++    }
++    cc1101_tx_data(s->cc1101, level, when);
++}
++
+ /* a write to a GPIO register that a pin's level may change with.  For the
+  * header: what is held shows again, and the record has the change.  For
+  * GPIOB's MODER/ODR/BSRR/BRR that may concern PB14: what the firmware
+@@ -2272,6 +2299,9 @@
+     }
+     flipper_header_spi_selects(s, port);
+     flipper_header_look(s, port);
++    if (port == 0) {
++        flipper_gdo0_in(s, wb55_tim_now(&s->soc.tim2));
++    }
+     if (reg == 0x04 || reg == 0x0c) {
+         return;                         /* OTYPER, PUPDR: the header's only */
+     }
+@@ -2441,6 +2471,22 @@
+     wb55_soc_sync_pins(&s->soc);
+ }
+ 
++/* The CC1101 inside on its SO (PB4) and GDO0 (PA1).  When it lets go, the
++ * pin has its pull. */
++static void flipper_cc1101_wire(void *opaque, int wire, int level)
++{
++    FlipperZeroState *s = opaque;
++    char port = wire == CC1101_SO ? 'B' : 'A';
++    int pin = wire == CC1101_SO ? 4 : 1;
++
++    if (level >= 0) {
++        qemu_set_irq(soc_in(s, port, pin), level);
++    } else {
++        object_property_set_uint(OBJECT(&s->soc.gpio[port - 'A']),
++                                 "disconnected-pins", 1u << pin, &error_abort);
++    }
++}
++
+ /*
+  * TIM2 outputs: CH2 drives PA1, the CC1101's GDO0 data input (Sub-GHz
+  * transmit); CH3 drives PA2, RFID_PULL, the 125 kHz antenna load (emulation).
+@@ -2450,7 +2496,8 @@
+     FlipperZeroState *s = opaque;
+ 
+     if (ch == 1) {
+-        cc1101_tx_data(s->cc1101, level, when);
++        s->tim2_ch2 = level;
++        flipper_gdo0_in(s, when);
+     } else if (ch == 2) {
+         flipper_rfid_load(s->rfid, level, when);
+     }
+@@ -2751,9 +2798,12 @@
+     object_property_add_child(OBJECT(machine), "subghz", OBJECT(dev));
+     ssi_realize_and_unref(dev, spi1, &error_fatal);
+     soc_out(s, 'D', 0, qdev_get_gpio_in_named(dev, SSI_GPIO_CS, 0));
+-    qdev_connect_gpio_out_named(dev, "gdo0", 0, soc_in(s, 'A', 1));
+     CC1101(dev)->tim = &s->soc.tim2;    /* GDO0 is also TIM2 TI2 */
+     s->cc1101 = CC1101(dev);
++    s->cc1101->wire = flipper_cc1101_wire;
++    s->cc1101->wire_opaque = s;
++    s->cc1101->port = &s->soc.spi[0];
++    soc_out(s, 'C', 4, qdev_get_gpio_in_named(dev, "path", 0));
+     s->soc.tim2.oc_changed = flipper_tim2_oc;   /* TX: TIM2 CH2 -> GDO0 */
+     s->soc.tim2.oc_opaque = s;
+     dev = spi_named(machine, spi1, TYPE_ST25R3916, 1, "nfc");
+diff --git a/qemu/hw/arm/flipper/stm32wb55_tim.c b/qemu/hw/arm/flipper/stm32wb55_tim.c
+--- a/qemu/hw/arm/flipper/stm32wb55_tim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_tim.c
+@@ -361,7 +361,8 @@
+  * A PWM period starts at t (CNT = 0, with this period's ARR and CCRx, as
+  * the update DMA has just written them): report both edges of each enabled
+  * PWM channel.  Mode 1 is active while CNT < CCRx, mode 2 inactive; CCxP
+- * inverts the pin.
++ * inverts the pin.  A timer that does not run yet has no second edge: that
++ * comes once it counts.
+  */
+ static void tim_pwm_period(WB55TimState *s, int64_t t)
+ {
+@@ -380,7 +381,7 @@
+         pol = REG(s, R_CCER) & (1u << (4 * ch + 1));
+         lead = (first > 0) == (m == 6);     /* level while CNT < CCRx */
+         tim_oc_set(s, ch, lead != pol, t);
+-        if (first > 0 && first < period && tim_hz(s)) {
++        if (first > 0 && first < period && tim_hz(s) && s->running) {
+             tim_oc_set(s, ch, !lead != pol,
+                        t + muldiv64_round_up(first, NANOSECONDS_PER_SECOND,
+                                              tim_hz(s)));
+@@ -753,6 +754,9 @@
+         if ((val & CR1_CEN) && !s->running) {
+             s->running = true;
+             tim_rebase(s, cnt, now);
++            if (!cnt) {
++                tim_pwm_period(s, now);
++            }
+         } else if (!(val & CR1_CEN) && s->running) {
+             s->running = false;
+             tim_rebase(s, cnt, now);

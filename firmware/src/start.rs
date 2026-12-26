@@ -11,6 +11,7 @@ use oxiflipper_ports::{KeyDesk, Pool};
 use oxiflipper_services::{kept::LogPort, log::Level};
 
 use crate::{
+    arena::Arena,
     bluetooth,
     board::{self, Board},
     cage::{self, Seat},
@@ -18,7 +19,7 @@ use crate::{
     header::{modules, serial::Which},
     interface::{self, Around},
     interrupts, keys, light, log,
-    platform::{self, beacon::Finder, jobs, presence, roles::Roles},
+    platform::{self, beacon::Finder, cable::Users, jobs, presence, roles::Roles},
     ports::{
         self,
         given::{Absent, Given},
@@ -105,6 +106,9 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
 
     // And one for each owner of what the drivers are for.
+    let Outside { cable, arena } = outside();
+    tasks.spawn(defmt::unwrap!(platform::cable::run(cable, &shared.cable, arena, &Absent)));
+    tasks.spawn(defmt::unwrap!(platform::plugged::run(cable)));
     let Owners { store, pool, cipher, foreman } = owners(shared);
     tasks.spawn(defmt::unwrap!(ports::store::run(store)));
     tasks.spawn(defmt::unwrap!(ports::random::run(pool, &shared.random)));
@@ -123,12 +127,27 @@ async fn begin(parts: Parts) {
         cipher,
         card: desks.front,
         links,
+        cable,
         roles,
         finder,
     };
     tasks.spawn(defmt::unwrap!(jobs::front(foreman, store, given)));
     let around = Around { foreman, store, keeper, roles };
     tasks.spawn(defmt::unwrap!(interface::run(display, identity.panel, &shared.display_and_card, keys, around)));
+}
+
+struct Outside {
+    cable: &'static Users,
+    arena: &'static Arena,
+}
+
+/// Who has the cable, and the memory for what it is there.
+#[inline(never)]
+fn outside() -> Outside {
+    let cable = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
+    // Until there is a command line, a computer sees something only when a job asked for that.
+    cable.close(true);
+    Outside { cable, arena: defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take()))) }
 }
 
 struct Owners {
@@ -149,7 +168,7 @@ fn owners(shared: &'static Shared) -> Owners {
     }
 }
 
-/// As above.
+/// As the owners.
 #[inline(never)]
 fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
     defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))

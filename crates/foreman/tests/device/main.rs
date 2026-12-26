@@ -10,13 +10,13 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+use made_up::{System, Work, jobs};
 use oxiflipper_app::Needs;
 use oxiflipper_design::Key;
 use oxiflipper_foreman::{Foreman, Spot};
 use oxiflipper_pretend::{Clock, Device, Tasks};
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
 use oxiflipper_ui::{By, Ending, Order, Place, Settings, Shell, Told};
-use made_up::{System, Work, jobs};
 
 type Jobs = Foreman<System, 4, 1>;
 

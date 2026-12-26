@@ -61,6 +61,9 @@ mod light;
 mod log;
 #[path = "../../crates/foreman/tests/device/made_up.rs"]
 mod made_up;
+#[path = "../src/placed.rs"]
+#[expect(dead_code, reason = "no job wants the cable here")]
+mod placed;
 #[path = "../src/platform/mod.rs"]
 mod platform;
 #[path = "../src/ports/mod.rs"]

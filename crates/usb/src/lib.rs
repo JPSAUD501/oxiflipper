@@ -7,8 +7,8 @@
 //! is a program. Each starts from the hardware's driver and a [`Room`], and gives a [`Device`] that somebody has to run
 //! while the role lasts. Without any of them the computer sees nothing.
 //!
-//! [`Cable`] says whose turn it is: a job borrows the cable for its role, and when it ends or is dropped the command line
-//! gets it back.
+//! [`Users`] says who has the cable, and so which of these the device is. A job claims it for its role, and when that ends
+//! the command line is back.
 //!
 //! A computer reads the same of each role as from Momentum, byte by byte, because programs find the Flipper by that.
 //! These are on purpose not as there:
@@ -25,7 +25,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod cable;
 mod card_reader;
 mod device;
 mod disk;
@@ -34,8 +33,8 @@ mod keyboard;
 mod line;
 mod security_key;
 mod serial;
+mod users;
 
-pub use cable::{Cable, Loan};
 pub use card_reader::{CardReader, CardReaderState, READER, Slot, SmartCard};
 pub use device::{Device, Room};
 pub use disk::{Disk, DiskState, Ended};
@@ -50,13 +49,23 @@ pub use keyboard::{Keyboard, KeyboardState, Unsent};
 pub use line::Line;
 pub use security_key::{SecurityKey, SecurityKeyState};
 pub use serial::{Reader, Serial, SerialState, Signals, Visit, Wanted, Writer};
+pub use users::{By, Claim, Guest, Look, Part, Plug, State, User, Users, Who};
+
+use embassy_time::Duration;
 
 /// The computer is not there: the cable is out, the computer sleeps, or it has not set the device up yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Gone;
 
 /// How long the computer has to see nothing before the next role, to notice that it is another device.
-pub const GAP: embassy_time::Duration = embassy_time::Duration::from_millis(500);
+pub const GAP: Duration = Duration::from_millis(500);
+
+/// How long a role has to end when somebody else gets the cable: to let go of the keys, or to finish a block of a disk.
+pub const ENDS_WITHIN: Duration = Duration::from_secs(1);
+
+/// How long what was written last has to reach the computer. It is for one that stopped reading: any other takes a packet
+/// about every millisecond.
+pub const LAST_WORDS: Duration = Duration::from_millis(100);
 
 /// Who made it, for every role that is a Flipper to the computer.
 const MANUFACTURER: &str = "Flipper Devices Inc.";

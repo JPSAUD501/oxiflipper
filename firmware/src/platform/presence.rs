@@ -51,13 +51,7 @@ pub fn start(
 }
 
 #[embassy_executor::task]
-async fn run(
-    roles: &'static Roles,
-    giver: Giver,
-    store: &'static Store,
-    mut desk: OwnDesk,
-    clock: &'static dyn Clock,
-) {
+async fn run(roles: &'static Roles, giver: Giver, store: &'static Store, mut desk: OwnDesk, clock: &'static dyn Clock) {
     roles.run(giver, Shelf::new(store, desk.card()), || clock.date()).await
 }
 
@@ -89,9 +83,8 @@ impl Presence {
             self.roles.set_card(card.is_some());
         }
         let known = power::known();
-        let battery = known
-            .battery
-            .map(|(reading, does)| (reading.level, battery::state(does == Use::Charging, known.is_low)));
+        let battery =
+            known.battery.map(|(reading, does)| (reading.level, battery::state(does == Use::Charging, known.is_low)));
         if let Some((level, state)) = battery
             && battery != self.battery
         {

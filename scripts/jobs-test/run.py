@@ -41,6 +41,11 @@ class Device(Trial):
     is_right = True
     row = 0
 
+    def __init__(self, firmware: Path, emulator: Path):
+        # It counts instructions, because the drivers wait for the chips by them, and it sleeps as long as it says. In no
+        # time at all, the display would be dark before the next key.
+        super().__init__(firmware, emulator, counts=False, parts=("-icount", "shift=4,sleep=on"))
+
     def tell(self, what: str, is_right: bool, more: str = "") -> None:
         self.is_right &= is_right
         print(f"  {'ok ' if is_right else 'BAD'} {what}{f': {more}' if more else ''}", flush=True)
@@ -60,23 +65,21 @@ class Device(Trial):
             time.sleep(0.05)
         raise Stuck(f"{what} did not come. {self.fault()} {self.report()}")
 
-    def press(self, *keys: str, long: bool = False) -> None:
+    def press_all(self, *keys: str, long: bool = False) -> None:
         for key in keys:
             self.ask(f"sendkey {key} {800 if long else 60}")
             # Longer than it is down, or the emulator takes two for one.
             time.sleep(1.2 if long else 0.25)
 
     def is_up(self) -> None:
-        """After a start, when the first screen came."""
+        """After a start, when the picture of it is over."""
         self.until("the start", lambda report: report["volume"] != NOT_YET)
-        time.sleep(1.5)
-        # The first key only ends the picture of the start.
-        self.press("down")
+        time.sleep(4)
         self.row = 0
 
     def choose(self, row: int) -> None:
-        self.press(*["down"] * (row - self.row))
-        self.press(*["up"] * (self.row - row))
+        self.press_all(*["down"] * (row - self.row))
+        self.press_all(*["up"] * (self.row - row))
         self.row = row
 
     def chips(self) -> dict[str, str]:
@@ -90,18 +93,23 @@ class Device(Trial):
     def go_round(self, row: int, chip: str) -> None:
         before = self.until("the report", lambda _: True)
         self.choose(row)
-        self.press("ret")
+        self.press_all("ret")
         on = self.until("what it says", lambda report: report["said"] > before["said"] + 3 * FACTS)
         self.tell("it began once, and the screen hears it", on["began"] == before["began"] + 1)
         self.tell("its chip works", self.is_on(chip), str(self.chips()[chip]))
         self.until("the charger that is still", lambda report: not report["charges"])
         self.tell("the charger is still meanwhile", True)
-        self.press("esc")
+        self.press_all("backspace")
         self.until("the end", lambda report: report["ended"] == report["began"])
         self.tell("Back ends it", True)
         self.are_at_rest("both chips rest after it")
         self.until("the charger", lambda report: bool(report["charges"]))
         self.tell("and the battery charges again", True)
+
+    def was_right(self) -> None:
+        """Whether the data sheets allow all that was done, as far as the emulator knows."""
+        misuse = {chip: self.look_at(chip, "misuse") for chip in ("subghz", "nfc")}
+        self.tell("nothing that the data sheets forbid", not any(misuse.values()), str(misuse))
 
     def is_on(self, chip: str) -> bool:
         state = self.chips()[chip]
@@ -109,7 +117,7 @@ class Device(Trial):
 
     def crash(self, row: int, chip: str) -> None:
         self.choose(row)
-        self.press("ret")
+        self.press_all("ret")
         self.until("a job that is on its way", lambda report: report["said"] > 1)
         self.tell("its chip works", self.is_on(chip), str(self.chips()[chip]))
         # What the report counts starts again with the firmware.
@@ -127,19 +135,22 @@ class Device(Trial):
             self.go_round(row, chip)
         print("one that fails at once", flush=True)
         self.choose(FAIL)
-        self.press("ret")
+        self.press_all("ret")
         self.until("its end", lambda report: report["ended"] == report["began"] == 3)
-        self.tell("it is not begun again", True)
+        # The screen changed by itself, and does not take a key for a moment.
+        time.sleep(1)
+        self.tell("it is not begun again", self.until("the report", lambda _: True)["began"] == 3)
         self.go_round(LISTEN, "subghz")
         for row, chip in ((BREAK_LISTENING, "subghz"), (BREAK_READING, "nfc")):
             print(f"a panic with {chip} on", flush=True)
             self.crash(row, chip)
+        self.was_right()
 
         print("what the person chose", flush=True)
         before = self.until("the volume", lambda report: report["volume"] > 0)["volume"]
         # The quick panel, and its third row.
-        self.press("esc", long=True)
-        self.press("down", "down", "left", "left")
+        self.press_all("backspace", long=True)
+        self.press_all("down", "down", "left", "left")
         after = self.until("less volume", lambda report: report["volume"] < before)["volume"]
         self.tell("it counts at once", True, f"{before} to {after}")
         # It is kept a while after the last key.

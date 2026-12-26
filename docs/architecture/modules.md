@@ -35,7 +35,7 @@ Until every byte is right, nothing of the file runs, and after a refusal its mem
 
 ## Memory
 
-[`memory.x`](../../firmware/memory.x) gives the first 56 KB of RAM to what is always there, with the stack at their end. The other 136 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 30 KB without the stack.
+[`memory.x`](../../firmware/memory.x) gives the first 68 KB of RAM to what is always there, with the stack at their end. The other 124 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 49 KB without the stack, and the stack gets 13 KB deep in the emulator. The arena is to have 136 KB again once both are smaller: the limits of [`cargo budget`](../../tools/budget/src/parts.rs) for a module count on that.
 
 **The last 3 KB of the arena are the stack of who writes down a crash.** Nothing goes on after that, so it costs no memory of its own, and whatever was there is lost. An app can have closed that memory with the protection, and DMA can still write a signal there, so [`crash.rs`](../../firmware/src/crash.rs) turns off the protection and every channel of DMA before it puts anything on that stack.
 
@@ -43,8 +43,8 @@ The arena is where it is so that the memory protection of the chip can cover it 
 
 | Region | Size | Eighths that are left out | What it covers |
 | --- | --- | --- | --- |
-| `0x2000C000` | 16 KB | the first four | 8 KB, from `0x2000E000` |
-| `0x20010000` | 64 KB | none | 64 KB |
+| `0x20010000` | 16 KB | the first two | 12 KB, from `0x20011000` |
+| `0x20010000` | 64 KB | the first two | 48 KB, from `0x20014000` |
 | `0x20020000` | 128 KB | the last four, which are the second core's | 64 KB, to `0x20030000` |
 
 With the same three, the arena can start at any multiple of 2 KB from `0x2000C000` on.

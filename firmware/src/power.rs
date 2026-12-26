@@ -62,11 +62,14 @@ const WAITING: usize = 4;
 
 struct Watched {
     known: Known,
+    /// The charger does not answer.
+    is_silent: bool,
     waiting: MultiWakerRegistration<WAITING>,
 }
 
 static KNOWN: CriticalSectionMutex<Watched> = CriticalSectionMutex::new(Watched {
     known: Known { battery: None, has_cable: false, is_limited: false, is_low: false, empty: Notice::None },
+    is_silent: false,
     waiting: MultiWakerRegistration::new(),
 });
 static CHOICE: CriticalSectionMutex<Choice> =
@@ -84,22 +87,37 @@ pub fn known() -> Known {
 }
 
 fn learn(change: impl FnOnce(&mut Known)) {
+    change_what_is_known(|watched| change(&mut watched.known));
+}
+
+fn change_what_is_known(change: impl FnOnce(&mut Watched)) {
     KNOWN.lock(|state| {
-        let had_cable = state.known.has_cable;
-        change(&mut state.known);
-        if state.known.has_cable != had_cable {
+        let could_have_cable = state.can_have_cable();
+        change(state);
+        if state.can_have_cable() != could_have_cable {
             state.waiting.wake();
         }
     });
 }
 
+impl Watched {
+    const fn can_have_cable(&self) -> bool {
+        self.known.has_cable || self.is_silent
+    }
+}
+
+/// Asks the charger at once, in the place of within two seconds.
+pub fn look() {
+    ASKED.signal(());
+}
+
 /// Waits until a cable is there, or until none is. The charger is only asked now and then, so this can come two seconds
-/// late.
-#[expect(dead_code, reason = "nobody has the cable yet")]
+/// late. While it does not answer there is one: a device that is ready for a computer that is not there only takes energy,
+/// and one that is not does nothing at a cable.
 pub async fn cable(is_there: bool) {
     poll_fn(|context| {
         KNOWN.lock(|state| {
-            if state.known.has_cable == is_there {
+            if state.can_have_cable() == is_there {
                 return Poll::Ready(());
             }
             state.waiting.register(context.waker());
@@ -233,7 +251,9 @@ impl Keeper {
     async fn read(&mut self, bus: &Bus) -> Result<Option<(Reading, Use)>, Error> {
         // Until it says something else, nobody knows how the 5 V are.
         self.is_unsure = !five_volts::is_done();
-        let state = charger(bus).await.inspect_err(|_| {
+        let state = charger(bus).await;
+        change_what_is_known(|watched| watched.is_silent = state.is_err());
+        let state = state.inspect_err(|_| {
             if self.is_unsure {
                 five_volts::look(None);
             }

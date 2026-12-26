@@ -24,7 +24,13 @@ use oxiflipper_ports::{Battery, Clock, Deed, KeyDesk, LinkTrouble, Links, Log, P
 
 use super::{files::OwnDesk, links::Programs};
 use crate::{
-    platform::{beacon::Finder, roles::Roles},
+    arena::Arena,
+    placed::Placed,
+    platform::{
+        beacon::Finder,
+        cable::{Role, Stage, Users},
+        roles::Roles,
+    },
     shared::Shared,
 };
 
@@ -44,6 +50,8 @@ pub struct Given {
     /// The files, by the desk of the job in front.
     pub card: OwnDesk,
     pub links: &'static dyn Links,
+    /// Whoever wants to be something on the cable claims it here.
+    pub cable: &'static Users,
     /// For whoever takes the radio of the second core.
     pub roles: &'static Roles,
     /// The beacon by which the person finds the device.
@@ -78,5 +86,12 @@ impl Programs for Absent {
 
     fn poll_free(&self, _: &mut Context<'_>, _: &str) -> Poll<Result<(), LinkTrouble>> {
         Poll::Ready(Err(LinkTrouble::NotFound))
+    }
+}
+
+/// There is no command line yet, so the cable is closed while no job wants it, and nobody asks for this.
+impl Role for Absent {
+    fn play<'s>(&'s self, _: Stage<'s>, _: &'s Arena) -> Option<Placed<'s>> {
+        None
     }
 }
