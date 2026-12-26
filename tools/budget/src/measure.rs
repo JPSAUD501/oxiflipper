@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use oxiflipper_pack::{TARGET, Workspace, run};
+use oxiflipper_services::record::guard;
 use serde::{Deserialize, Serialize};
 
 use crate::program::{Function, MEMORY, Program};
@@ -23,8 +24,6 @@ const FIRST_HANDLER: usize = 10;
 /// How many urgencies there are in `firmware/src/interrupts.rs` and `watch.rs`: signals, drivers, the watch and the tasks.
 /// An interrupt is only on top of what is less urgent, so there is one of each at the most.
 const URGENCIES: usize = 4;
-/// What `firmware/src/crash.rs` keeps empty below the stack. It starts at a multiple of its own size.
-const GUARD: u64 = 1024;
 
 /// How many bytes of code each crate has in a program.
 pub type Crates = BTreeMap<String, u64>;
@@ -139,7 +138,7 @@ fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
         flash: program.flash,
         memory: free.start.saturating_sub(MEMORY),
         stack: layers(program),
-        room: free.end.saturating_sub(free.start.next_multiple_of(GUARD) + GUARD),
+        room: free.end.saturating_sub(guard(free.start.try_into()?).end.into()),
         future: program.largest_future,
     })
 }

@@ -6,8 +6,8 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 
 ## Memory
 
-- **Flash: 860 KB for us, out of 1 MB, and 828 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has 828 KB, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
-- **RAM: 192 KB for us.** It is in two parts: 52 KB for what is always there, and 140 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
+- **Flash: 860 KB for us, out of 1 MB, and 792 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The last 36 are for a theme, 20 KB at `0x080CE000`, and for what has to outlive an update, 16 KB at `0x080D3000`. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has all of these places, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
+- **RAM: 192 KB for us.** It is in two parts: 56 KB for what is always there, and 136 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
 ## Clocks
@@ -115,7 +115,7 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 
 **A new driver is one file.** It has the driver, its interrupts and its task. Then `main.rs` starts the task in one line, and `board.rs` stops saying that the part has no driver. What others want from it goes through functions of that file, such as `light::wish`, so no other driver changes.
 
-**The loop at the end of `main` is where the chip sleeps.** The core gets there when no task has anything to do, and calls `sleep::rest` again and again.
+**The loop at the end of `main` is where the chip sleeps.** The core gets there when no task has anything to do. It runs the app that wants to run, or calls `sleep::rest`, again and again.
 
 ## Who takes turns
 
@@ -287,7 +287,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
-- **It has a stack of its own,** because the other one may be what broke.
+- **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
 - **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.
 - **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.

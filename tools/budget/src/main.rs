@@ -26,14 +26,16 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use measure::{Measure, Programs};
+use oxiflipper_rescue::{PAGE, Page};
 use table::number;
 
 /// What happens when the firmware is larger than its limits. The first one that has the skeleton of the platform in it is
-/// not linked yet, and until then the start alone takes more stack than there is. After that this is `Gate::Fails`.
+/// not linked yet, and after that this is `Gate::Fails`. Until then the stack is over its limit on paper: the start of
+/// `main` counts below the deepest task, and it ends before any task runs.
 const FIRMWARE: Gate = Gate::Warns;
 
-/// Flash for the firmware: the 828 KB of `firmware/memory.x` without 16 for the settings that it keeps and 20 for a theme.
-const FLASH: u64 = (828 - 16 - 20) * 1024;
+/// Flash for the firmware: from behind the part that starts it to before what it keeps, as in `firmware/memory.x`.
+const FLASH: u64 = (Page::THEME.start - Page::FIRMWARE) as u64 * PAGE as u64;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Gate {
