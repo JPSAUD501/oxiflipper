@@ -314,9 +314,8 @@ impl Talk for Reading {
     }
 
     fn told(&mut self, message: Result<&[u8], Trouble>) {
-        let (data, status) = match message.map(answer) {
-            Ok(Some(answer)) => answer,
-            Ok(None) => (&[][..], Status(0)),
+        let (data, status) = match message.and_then(|message| answer(message).ok_or(Trouble::Unexpected)) {
+            Ok(answer) => answer,
             Err(trouble) => {
                 self.trouble = Some(trouble);
                 // Without the list there is nothing to go on with, and it is asked until the card is given up.

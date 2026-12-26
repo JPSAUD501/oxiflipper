@@ -148,6 +148,17 @@ fn an_application_that_there_is_no_room_for_is_missing() {
     }
 }
 
+/// Without a status it does not say no.
+#[test]
+fn an_answer_that_was_cut_is_a_loss() {
+    for (last, is_whole) in [(&REFUSED[..], true), (&REFUSED[..1], false)] {
+        let answers = [vec![vec![0x90, 0]; 2], vec![last.to_vec(); 60]].concat();
+        let mut card = chip(NUMBER, listed(&answers));
+        let read = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
+        assert_eq!(read.card.is_whole(), is_whole);
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
