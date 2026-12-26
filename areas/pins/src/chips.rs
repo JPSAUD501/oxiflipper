@@ -2,19 +2,18 @@
 
 //! The chips on two wires: which addresses answer, what they may be, and what is in one of them.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Bytes, Content, Detail, Details, Fact, Icon, Line, List, Message, Name, Page as Sheet, Picture, Reading,
     Row, Scroll, Signal, Text, Touch, View, leap,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Change, Ending, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Ending, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     options::Options,
     tool::{Near, Tool, Went, is_back, is_move, message},
     words,
-    work::{ChipPart, Does, Few, Found, Keep, Register},
+    work::{ChipPart, Does, Found, Keep, Many, Register},
 };
 
 const DISPLAY: Both = Both("Display", "Tela");
@@ -119,6 +118,7 @@ pub(crate) struct Chips {
 #[derive(Stays)]
 pub(crate) struct Chip {
     part: ChipPart,
+    /// What it has, or what a program gives it.
     registers: [u8; 256],
     /// How many of them are there. They come from the first on.
     count: usize,
@@ -132,9 +132,9 @@ enum State {
     Reading,
     /// It answered before, and does not any more.
     Gone,
-    /// A program gave this for the register where the part begins.
-    Writing(Few),
-    Written(Few),
+    /// A program gave it the bytes of the part.
+    Writing,
+    Written,
     NotWritten,
 }
 
@@ -152,7 +152,7 @@ impl Chip {
     }
 
     const fn is_working(&self) -> bool {
-        matches!(self.state, State::Reading | State::Writing(_))
+        matches!(self.state, State::Reading | State::Writing)
     }
 
     /// The bytes that are there.
@@ -162,7 +162,7 @@ impl Chip {
 
     /// How many bytes it took from a program.
     pub fn written(&self) -> usize {
-        if let State::Written(bytes) = &self.state { bytes.bytes().len() } else { 0 }
+        if self.state == State::Written { self.part.count.into() } else { 0 }
     }
 
     pub fn models(&self) -> &'static str {
@@ -187,11 +187,11 @@ impl Chip {
                 let content = Content::Loading(sight.say(READING));
                 return to.view("chip.reading", &View { back, ..View::new(title, content) });
             }
-            State::Writing(_) => {
+            State::Writing => {
                 let content = Content::Loading(sight.say(WRITING));
                 return to.view("chip.writing", &View { back, ..View::new(title, content) });
             }
-            State::Written(_) => {
+            State::Written => {
                 return to.view(
                     "chip.written",
                     &View::new(title, message(Picture::Icon(Icon::Check), sight.say(WRITTEN), "")),
@@ -244,8 +244,11 @@ impl Chips {
     }
 
     /// The same, for bytes that it takes.
-    pub fn writing(address: u8, from: Register, bytes: Few) -> Self {
-        Self::with(Chip { state: State::Writing(bytes), ..Chip::part(ChipPart { from, ..ChipPart::first(address) }) })
+    pub fn writing(address: u8, from: Register, bytes: &[u8]) -> Self {
+        let mut chip = Chip::part(ChipPart { address, from, count: 0 });
+        let bytes = chip.registers.iter_mut().zip(bytes);
+        chip.part.count = bytes.map(|(place, byte)| *place = *byte).count() as u16;
+        Self::with(Chip { state: State::Writing, ..chip })
     }
 
     fn with(chip: Chip) -> Self {
@@ -288,7 +291,7 @@ impl Chips {
 impl Tool for Chips {
     fn nature(&self) -> Nature {
         let says = match &self.chip {
-            Some(Chip { state: State::Writing(_), .. }) => Says::Signal(Signal::Sending),
+            Some(Chip { state: State::Writing, .. }) => Says::Signal(Signal::Sending),
             Some(Chip { state: State::Reading, .. }) => Says::Signal(Signal::Working),
             None if self.is_on => Says::Signal(Signal::Working),
             _ => Says::Nothing,
@@ -370,8 +373,9 @@ impl Tool for Chips {
     fn does(&self) -> Option<Does> {
         match &self.chip {
             Some(Chip { part, state: State::Reading, .. }) => Some(Does::ReadChip(*part)),
-            Some(Chip { part, state: State::Writing(bytes), .. }) => {
-                Some(Does::WriteChip { address: part.address, at: part.from, bytes: *bytes })
+            Some(Chip { part, registers, state: State::Writing, .. }) => {
+                let (bytes, _) = Many::new(registers.get(..part.count.into()).unwrap_or(registers));
+                Some(Does::WriteChip { address: part.address, at: part.from, bytes })
             }
             Some(_) => None,
             None => self.is_on.then_some(Does::FindChips),
@@ -408,8 +412,8 @@ impl Tool for Chips {
             (Told::Over(ending), Some(chip)) => {
                 let is_done = ending == Ending::Done;
                 chip.state = match chip.state {
-                    State::Writing(bytes) if is_done => State::Written(bytes),
-                    State::Writing(_) => State::NotWritten,
+                    State::Writing if is_done => State::Written,
+                    State::Writing => State::NotWritten,
                     _ if ending == Ending::Failed(ProblemCode::NotFound) => State::Gone,
                     _ => State::Still,
                 };
@@ -446,8 +450,8 @@ impl Chips {
             *register = (at * 37 % 251) as u8;
         }
         give("", chip(Chip { count: 256, ..read }));
-        // The one that writes is not here, because it only comes from a program that asks for it.
-        give("", chip(Chip { state: State::Written(Few::new(&[0; 4]).0), ..Chip::new(0x50) }));
+        give("", chip(Chip { state: State::Writing, ..Chip::new(0x50) }));
+        give("", chip(Chip { state: State::Written, ..Chip::new(0x50) }));
         give("not", chip(Chip { state: State::NotWritten, ..Chip::new(0x50) }));
     }
 }

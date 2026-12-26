@@ -2,9 +2,9 @@
 
 //! What comes over any tool: something else has the pins, or 5 V does not start.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Icon, Name, Picture, Question, View};
-use oxiflipper_ui::{Both, Shown, Sight, words::common};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ui::{Both, Shown, Sight, Stays, words::common};
 
 use crate::{
     naming::Naming,
@@ -23,11 +23,19 @@ const TOO_MUCH: Both =
 const BATTERY_LOW: Both = Both("The battery is too low", "A bateria está fraca");
 const CHARGING: Both = Both("USB is charging. Unplug the cable", "O USB está carregando. Tire o cabo");
 
+const NOT_OPENED: Both = Both("It does not open", "Não abre");
+
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
 #[derive(Stays)]
 pub(crate) enum Over {
     InUse(InUse),
-    NoPower(Fault),
+    NoPower {
+        fault: Fault,
+        /// It is the switch of the device that failed, and not what one tool gives.
+        is_switch: bool,
+    },
+    /// The screen of another area.
+    NotOpened(ProblemCode),
     Naming(Naming),
 }
 
@@ -52,6 +60,12 @@ impl InUse {
         let name = if *is_cable { "serial.taken" } else { "taken" };
         to.view(name, &View::new(sight.say(IN_USE), Content::Question(question)));
     }
+}
+
+pub(crate) fn show_not_opened(why: ProblemCode, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    let why = if why == ProblemCode::TooManyOpen { sight.say(common::TOO_MANY) } else { "" };
+    let content = message(Picture::Icon(Icon::Warning), sight.say(NOT_OPENED), why);
+    to.view("not-opened", &View::new(sight.say(words::MODULES), content));
 }
 
 /// So the same fault is told in the same way as when it comes later, over any other screen.

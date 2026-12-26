@@ -2,13 +2,14 @@
 
 //! Saves what was read, under the name that the device made for it or under one that the person types.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Alphabet, Content, Icon, Keyboard, LONGEST, Line, List, Name, Picture, Row, Signal, Touch, Typing, View,
     step,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, CardTrouble, Change, End, Ending, Nature, Says, Shown, Sight, Title, Told, words::common};
+use oxiflipper_ui::{
+    Both, CardTrouble, Change, End, Ending, Nature, Says, Shown, Sight, Stays, Title, Told, words::common,
+};
 
 use crate::{
     modules::commands,

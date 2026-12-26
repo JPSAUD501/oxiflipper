@@ -3,7 +3,7 @@
 //! Does what the screens want done, over the ports. Whoever has the drivers runs it, and it knows none of them.
 
 use core::cell::Cell;
-use core::future::poll_fn;
+use core::future::{Future, poll_fn};
 use core::pin::pin;
 use core::task::Poll;
 
@@ -11,7 +11,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text, free_name};
 use oxiflipper_ports::{
     AtDoor, BridgeNews, Bridging, Bus, Clock, DoorReader, Drives, Files, Folder, HeardByte, HeldPins, Modules,
-    NoAnswer, Path, Permit, Pins, Power, Saving, SerialBridge, SerialEar, SerialListening, Stop, Wires,
+    NoAnswer, Path, Permit, PinSet, Pins, Power, Saving, SerialBridge, SerialEar, SerialListening, Slot, Stop, Wires,
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
@@ -23,8 +23,8 @@ use crate::{
     door::{Code, Way},
     sfp::Module,
     work::{
-        Bridge, ChipPart, Does, Drive, Few, Found, Keep, Look, NoModule, Pin, Reading, Register, SerialLine, Supply,
-        Taken, Until, Wave, Work,
+        Bridge, Broken, ChipPart, Connected, Does, Drive, Expansion, Few, Found, Keep, Lengths, Look, NoModule, Pin,
+        Reading, Register, SerialLine, Supply, Taken, Talk, Until, Wave, Work,
     },
 };
 
@@ -37,6 +37,10 @@ const NEXT_COUNT: u64 = 50;
 const NEXT_ROUND: u64 = 1000;
 /// How long a pin has to get to its level. What is longer than that is not a slow wire, but something that holds it.
 const SETTLES: u64 = 10;
+/// How long a card has to wake up once it has power again. SD needs a millisecond, and the voltage takes a while to rise.
+const CARD_WAKES: u64 = 50;
+/// A reader that says the same again in less than this still has the same card.
+const SAME_CARD: u64 = 1000;
 
 const FOLDER: Folder = Folder::new("pins");
 
@@ -50,6 +54,8 @@ pub struct Parts<'p> {
     pub reader: &'p mut dyn DoorReader,
     pub modules: &'p dyn Modules,
     pub files: Files<'p>,
+    /// The card itself, which has no other power than pin 9.
+    pub slot: Slot<'p>,
     pub clock: &'p dyn Clock,
 }
 
@@ -64,6 +70,10 @@ pub async fn perform(
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
     let clock = parts.clock;
+    if let Does::LowRail { .. } = work.does {
+        // It is over in a moment, and half of it would leave a card that has power without its files.
+        return go_on(work, parts, held, permit, tell).await;
+    }
     // A pin that is held has no code to send to its end, so it goes back with the key. The shortest tap still counts.
     let least = clock.now() + SETTLES;
     let is_let_go = || work.effect() == Effect::Sends && !stop.is_wanted();
@@ -72,7 +82,7 @@ pub async fn perform(
             let go_on = || go_on(work, parts, held, permit, tell);
             match work.until {
                 Until::After(milliseconds) => clock.within(milliseconds.into(), go_on).await.unwrap_or(Ok(())),
-                Until::Stopped | Until::Once => go_on().await,
+                Until::Stopped | Until::Once | Until::Found(_) => go_on().await,
             }
         });
         poll_fn(|cx| match goes_on.as_mut().poll(cx) {
@@ -84,6 +94,18 @@ pub async fn perform(
     done.await.unwrap_or(Ok(()))
 }
 
+/// Does [`Does::FiveVolts`], which goes on whatever is open. So it has nothing that a work keeps.
+pub async fn keep_five_volts(
+    power: &mut dyn Power,
+    permit: Option<&dyn Permit>,
+    stop: &Stop,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let permit = permit.ok_or(ProblemCode::Refused)?;
+    stop.race(async || give_power(power, permit, clock, tell).await).await.unwrap_or(Ok(()))
+}
+
 async fn go_on(
     work: &Work,
     parts: Parts<'_>,
@@ -91,22 +113,30 @@ async fn go_on(
     permit: Option<&dyn Permit>,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let Parts { pins, power, wires, bridge, ear, reader, modules, files, clock } = parts;
+    let Parts { pins, power, wires, bridge, ear, reader, modules, files, slot, clock } = parts;
     // The shell gives one with all that needs it.
     let permit = permit.ok_or(ProblemCode::Refused);
     let (takes_over, is_once) = (work.takes_over, work.until == Until::Once);
     let bus = |wires| Bus::take(wires, takes_over);
     match &work.does {
         Does::Look => {
-            let look = || Found::Header(Look { supply: power.supply(), uses: pins.uses() });
+            let look = || Found::Header(Look { supply: power.supply(), uses: pins.uses(), user: pins.user() });
             watch(look, is_once, clock, tell).await;
             Ok(())
         }
         Does::LookForModules => {
-            watch(|| Found::Modules { is_connected: modules.is_connected() }, is_once, clock, tell).await;
+            let since = |since| u32::try_from(clock.now().saturating_sub(since) / 1000).unwrap_or(u32::MAX);
+            let look = || {
+                let connected = modules.connected();
+                let connected = connected.map(|one| Connected { speed: one.speed, seconds: since(one.since) });
+                Found::Modules(Expansion { connected, last_end: modules.last_end() })
+            };
+            watch(look, is_once, clock, tell).await;
             Ok(())
         }
         Does::Power { is_on } => turn(power, *is_on, permit?, tell).await,
+        Does::FiveVolts => give_power(power, permit?, clock, tell).await,
+        Does::LowRail { is_on } => turn_low_rail(power, slot, *is_on, permit?, clock, tell).await,
         Does::Drive(drive) => {
             let permit = if drive.is_driving() { Some(permit?) } else { None };
             match HeldPins::take(pins, drive.pins(), takes_over) {
@@ -119,6 +149,10 @@ async fn go_on(
             let echoes = if *echoes { Some(permit?) } else { None };
             hear(ear, line, takes_over, echoes, tell).await
         }
+        Does::Talk(what) => {
+            let permit = if what.says.bytes().is_empty() { None } else { Some(permit?) };
+            talk(ear, what, takes_over, permit, clock, tell).await
+        }
         Does::FindChips => match bus(wires) {
             Ok(bus) => find_chips(bus, is_once, clock, tell).await,
             Err(taken) => in_use(taken, tell).await,
@@ -130,7 +164,7 @@ async fn go_on(
         Does::WriteChip { address, at, bytes } => {
             let permit = permit?;
             match bus(wires) {
-                Ok(bus) => write_chip(bus, *address, *at, bytes, permit).await,
+                Ok(bus) => write_chip(bus, *address, *at, bytes.bytes(), permit).await,
                 Err(taken) => in_use(taken, tell).await,
             }
         }
@@ -140,8 +174,13 @@ async fn go_on(
         },
         Does::HearDoor { gives_power } => {
             let permit = if *gives_power { Some(permit?) } else { None };
+            let most = match work.until {
+                Until::Once => Some(1),
+                Until::Found(count) => Some(count),
+                Until::Stopped | Until::After(_) => None,
+            };
             match AtDoor::begin(reader, takes_over) {
-                Ok(reader) => hear_door(reader, power, permit, is_once, clock, tell).await,
+                Ok(reader) => hear_door(reader, power, permit, most, clock, tell).await,
                 Err(taken) => in_use(taken, tell).await,
             }
         }
@@ -194,12 +233,64 @@ async fn turn(
         (Supply::Off, Ok(()))
     };
     tell.fact(Found::Supply(supply)).await;
+    if supply == Supply::On
+        && let Some(volts) = power.volts().await
+    {
+        tell.fact(Found::Volts(volts)).await;
+    }
     done
+}
+
+/// Until nobody wants it any more, or until it goes away by itself.
+async fn give_power(
+    power: &mut dyn Power,
+    permit: &dyn Permit,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    if let Err(fault) = power.turn_on(permit).await {
+        tell.fact(Found::Supply(Supply::Failed(fault))).await;
+        return Err(ProblemCode::Failed);
+    }
+    let given = Given(power);
+    loop {
+        clock.sleep(NEXT_LOOK).await;
+        let supply = given.0.supply();
+        if supply != Supply::On {
+            tell.fact(Found::Supply(supply)).await;
+            return Err(ProblemCode::Failed);
+        }
+    }
+}
+
+async fn turn_low_rail(
+    power: &mut dyn Power,
+    mut slot: Slot<'_>,
+    is_on: bool,
+    permit: &dyn Permit,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    if !is_on {
+        match slot.unmount().await {
+            // What is not there loses nothing.
+            Ok(()) | Err(Error::Gone | Error::Unknown | Error::Corrupt | Error::Damaged) => {}
+            Err(error) => return Err(card_code(error)),
+        }
+    }
+    power.turn_low_rail(is_on, permit);
+    tell.fact(Found::LowRail(is_on)).await;
+    if is_on {
+        clock.sleep(CARD_WAKES).await;
+        // Whoever looks after the card says how it is.
+        let _ = slot.mount().await;
+    }
+    Ok(())
 }
 
 impl Drive {
     /// All that it needs, as a set of [`Pin::bit`].
-    fn pins(&self) -> u8 {
+    fn pins(&self) -> PinSet {
         let of = |pin: Option<Pin>| pin.map_or(0, Pin::bit);
         self.high | self.low | of(self.wave.map(|wave| wave.pin)) | of(self.reads.map(|input| input.pin))
     }
@@ -222,8 +313,9 @@ async fn drive(
     clock: &dyn Clock,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
+    let every = || Pin::ALL.into_iter().chain(Pin::RESERVED);
     if let Some(permit) = permit {
-        for pin in Pin::ALL {
+        for pin in every() {
             if let Some(is_high) = drive.level(pin) {
                 pins.drive(pin, if is_high { Drives::High } else { Drives::Low }, permit);
             }
@@ -239,11 +331,21 @@ async fn drive(
     let mut told = None;
     loop {
         let is_shorted = |pin: &Pin| drive.level(*pin).is_some_and(|is_high| pins.is_high(*pin) != is_high);
-        if let Some(pin) = Pin::ALL.into_iter().find(is_shorted) {
+        if let Some(pin) = every().find(is_shorted) {
             tell.fact(Found::Shorted(pin)).await;
             return Err(ProblemCode::Failed);
         }
         if let Some(input) = drive.reads {
+            if input.times {
+                loop {
+                    let mut stays = [0; Lengths::MOST];
+                    let count = pins.stays(input.pin, &mut stays);
+                    if count == 0 {
+                        break;
+                    }
+                    tell.fact(Found::Stays(Lengths { us: stays, count })).await;
+                }
+            }
             let volts = if input.pin.measures() { pins.volts(input.pin).await } else { None };
             let now = Reading { is_high: pins.is_high(input.pin), changes: pins.changes(input.pin), volts };
             // The graph of a voltage goes on while nothing changes.
@@ -308,6 +410,79 @@ async fn hear(
     }
 }
 
+/// What is ready now, and nothing that has to be waited for.
+async fn ready<T>(does: impl Future<Output = T>) -> Option<T> {
+    let mut does = pin!(does);
+    poll_fn(|cx| match does.as_mut().poll(cx) {
+        Poll::Ready(value) => Poll::Ready(Some(value)),
+        Poll::Pending => Poll::Ready(None),
+    })
+    .await
+}
+
+async fn talk(
+    ear: &mut dyn SerialEar,
+    Talk { line, says, waits, quiet }: &Talk,
+    takes_over: bool,
+    permit: Option<&dyn Permit>,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let mut listening = match SerialListening::begin(ear, line, takes_over) {
+        Ok(listening) => listening,
+        Err(taken) => return in_use(taken, tell).await,
+    };
+    let mut room = [0; Few::MOST];
+    let mut left = Talk::MOST;
+    if let Some(permit) = permit {
+        for piece in says.bytes().chunks(Few::MOST) {
+            listening.send(piece, permit).await;
+            // The other side may answer while it hears the rest.
+            while left > 0
+                && let Some(heard) =
+                    ready(listening.hear(room.get_mut(..left.min(Few::MOST)).unwrap_or_default())).await
+            {
+                left -= say_heard(heard, &room, tell).await;
+            }
+        }
+        tell.fact(Found::SaidAll).await;
+    }
+    let end = waits.map(|waits| clock.now().saturating_add(waits.into()));
+    let mut last = (left < Talk::MOST).then(|| clock.now());
+    while left > 0 {
+        let is_quiet = quiet.zip(last).map(|(quiet, last)| last.saturating_add(quiet.into()));
+        let until = end.into_iter().chain(is_quiet).min();
+        let into = room.get_mut(..left.min(Few::MOST)).unwrap_or_default();
+        let heard = match until {
+            None => Some(listening.hear(into).await),
+            Some(until) => clock.within(until.saturating_sub(clock.now()), || listening.hear(into)).await,
+        };
+        let Some(heard) = heard else { break };
+        let count = say_heard(heard, &room, tell).await;
+        if count > 0 {
+            (left, last) = (left - count, Some(clock.now()));
+        }
+    }
+    Ok(())
+}
+
+/// Tells of what came, and says how many bytes that was.
+async fn say_heard(heard: HeardByte, room: &[u8], tell: &Tell<'_, Found>) -> usize {
+    match heard {
+        HeardByte::Bytes(count) => {
+            let (said, count) = Few::new(room.get(..count).unwrap_or(room));
+            tell.fact(Found::Said(said)).await;
+            count
+        }
+        // A line that goes quiet says nothing new to a program.
+        HeardByte::Broken(Broken::Quiet) => 0,
+        HeardByte::Broken(broken) => {
+            tell.fact(Found::Broken(broken)).await;
+            0
+        }
+    }
+}
+
 async fn find_chips(
     mut bus: Bus<'_>,
     is_once: bool,
@@ -367,12 +542,11 @@ async fn write_chip(
     mut bus: Bus<'_>,
     address: u8,
     at: Register,
-    bytes: &Few,
+    bytes: &[u8],
     permit: &dyn Permit,
 ) -> Result<(), ProblemCode> {
-    let mut all = [0; 2 + Few::MOST];
+    let mut all = [0; 2 + 256];
     let start = at.write(&mut all);
-    let bytes = bytes.bytes();
     let end = start + bytes.len();
     all.get_mut(start..end).unwrap_or_default().copy_from_slice(bytes);
     bus.write(address, all.get(..end).unwrap_or_default(), permit).await.map_err(of_chip)
@@ -417,12 +591,14 @@ async fn read_module(bus: &mut Bus<'_>) -> Result<Module, NoModule> {
     Ok(module)
 }
 
-/// 5 V for a reader that has no power of its own, until this is dropped.
+/// 5 V until this is dropped. What went off by itself still says why.
 struct Given<'p>(&'p mut dyn Power);
 
 impl Drop for Given<'_> {
     fn drop(&mut self) {
-        self.0.turn_off();
+        if self.0.supply() == Supply::On {
+            self.0.turn_off();
+        }
     }
 }
 
@@ -430,7 +606,7 @@ async fn hear_door(
     mut reader: AtDoor<'_>,
     power: &mut dyn Power,
     permit: Option<&dyn Permit>,
-    is_once: bool,
+    most: Option<u8>,
     clock: &dyn Clock,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
@@ -446,6 +622,7 @@ async fn hear_door(
         _ => Err(power),
     };
     let mut told = None;
+    let (mut count, mut last) = (0, None);
     loop {
         let supply = match &given {
             Ok(Given(power)) => power.supply(),
@@ -459,8 +636,15 @@ async fn hear_door(
             return Err(ProblemCode::Failed);
         }
         if let Some(code) = clock.within(NEXT_LOOK, || reader.code()).await {
-            tell.fact(Found::Code(code.into())).await;
-            if is_once {
+            let code = Code::from(code);
+            let is_again = last.is_some_and(|(before, at)| before == code && clock.now() < at + SAME_CARD);
+            last = Some((code, clock.now()));
+            if is_again {
+                continue;
+            }
+            tell.fact(Found::Code(code)).await;
+            count += 1;
+            if Some(count) == most {
                 return Ok(());
             }
         }

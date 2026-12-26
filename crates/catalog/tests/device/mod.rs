@@ -7,10 +7,13 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_pretend::Heap;
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_ui::{Condition, Date, Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Yes};
+use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Yes};
 
 pub type System = oxiflipper_catalog::System<Heap>;
-#[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them do work that keeps things")]
+#[allow(
+    dead_code,
+    reason = "each file of tests is a program of its own, and not all of them do work that keeps things"
+)]
 pub type Held = oxiflipper_catalog::Held<Heap>;
 
 pub struct Device {
@@ -77,6 +80,13 @@ impl Device {
     fn whole(&mut self, order: Order<Ticket>) -> Order<Work> {
         self.part = order.work.part.part;
         self.shell.whole(order).expect("its screen is on")
+    }
+
+    /// What is to go on beside the screen.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn order_beside(&mut self, begin: impl FnMut(Beside, &Ticket) -> Option<u32>) -> Option<Order<Work>> {
+        let order = self.shell.order_beside(begin)?;
+        Some(self.whole(order))
     }
 
     /// Another value for a work that goes on.
