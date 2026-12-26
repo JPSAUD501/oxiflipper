@@ -67,6 +67,28 @@ impl Rows {
         (self.is_stale, self.asked, self.waits) = (true, None, false);
     }
 
+    /// The person put one more at the end, which is in sight at once.
+    pub fn add(&mut self, entry: Entry) {
+        self.count = Some(entry.index + 1);
+        self.put(entry);
+        self.read_again();
+    }
+
+    /// The person carried this row to another place. It and those in between are in sight there at once.
+    pub fn shift(&mut self, from: usize, to: usize) {
+        let entries = core::mem::replace(&mut self.entries, [const { None }; WINDOW]);
+        for mut entry in entries.into_iter().flatten() {
+            entry.index = match entry.index {
+                index if index == from => to,
+                index if from < index && index <= to => index - 1,
+                index if to <= index && index < from => index + 1,
+                index => index,
+            };
+            self.put(entry);
+        }
+        self.read_again();
+    }
+
     pub fn begins(&mut self, work: &Work) {
         self.asked = Some(work.clone());
     }
@@ -108,22 +130,19 @@ impl Rows {
         if from + WINDOW >= count {
             return Edge::Last;
         }
-        let path = |entry: &Entry| match &entry.target {
-            Target::Thing(path) => Some(path.clone()),
-            _ => None,
-        };
+        let target = |entry: &Entry| entry.target.clone();
         let entries = || self.entries.iter().flatten();
         let within = entries().filter(|entry| (from..from + WINDOW).contains(&entry.index));
         if self.is_stale
-            && let Some(path) = within.min_by_key(|entry| entry.index).and_then(path)
+            && let Some(first) = within.min_by_key(|entry| entry.index).map(target)
         {
-            return Edge::From(path);
+            return Edge::From(first);
         }
         let before = entries().filter(|entry| entry.index < from).max_by_key(|entry| entry.index);
         let after = entries().filter(|entry| entry.index >= from + WINDOW).min_by_key(|entry| entry.index);
-        match (before.and_then(path), after.and_then(path)) {
-            (Some(path), _) => Edge::After(path),
-            (None, Some(path)) => Edge::Before(path),
+        match (before.map(target), after.map(target)) {
+            (Some(target), _) => Edge::After(target),
+            (None, Some(target)) => Edge::Before(target),
             (None, None) => Edge::First,
         }
     }

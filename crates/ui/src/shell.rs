@@ -34,6 +34,7 @@ use crate::{
 };
 
 mod agent;
+mod home;
 mod kept;
 mod locked;
 mod over;
@@ -752,6 +753,11 @@ impl<A: App> Shell<A> {
             && nature.says != Says::Critical
             && nature.goes_on()
             && self.fingers.guards.is_down(Key::Back)
+    }
+
+    /// The time that it was told last.
+    pub const fn now(&self) -> u32 {
+        self.now
     }
 
     /// What it runs. Only [`Shell::happened`] changes it from outside.

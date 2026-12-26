@@ -2752,6 +2752,9 @@ pub struct Arrow {
     pub kind: i32,
     #[prost(string, tag = "4")]
     pub to: ::prost::alloc::string::String,
+    /// `to` is longer than what fits here, so it is no path to use.
+    #[prost(bool, tag = "5")]
+    pub is_cut: bool,
 }
 /// Nested message and enum types in `Arrow`.
 pub mod arrow {
@@ -2813,7 +2816,7 @@ pub struct ArrowsSet {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ArrowsReset {}
 /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is
-/// an operation of its own.
+/// an operation of its own. An action that opens no page, such as "lock", is INVALID.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HomeOpen {
     #[prost(enumeration = "shortcut::Kind", tag = "1")]
@@ -3171,7 +3174,7 @@ pub struct NoticeListResult {
 pub mod notice_list_result {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Waiting {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         #[prost(string, tag = "1")]
         pub name: ::prost::alloc::string::String,
         #[prost(uint32, tag = "2")]
@@ -3214,6 +3217,7 @@ pub struct CrashRead {
 pub struct CrashReadResult {
     #[prost(message, optional, tag = "1")]
     pub crash: ::core::option::Option<Crash>,
+    /// What does not fit in one is in more than one, with the same name.
     #[prost(message, repeated, tag = "2")]
     pub facts: ::prost::alloc::vec::Vec<crash_read_result::Fact>,
 }
@@ -6719,7 +6723,7 @@ pub mod event {
     }
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct NoticeChanged {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         #[prost(string, tag = "1")]
         pub name: ::prost::alloc::string::String,
         #[prost(bool, tag = "2")]

@@ -146,7 +146,7 @@ impl<A: App> Shell<A> {
         self.app.answer(request, self.now, give)
     }
 
-    fn begin_for_program(
+    pub(super) fn begin_for_program(
         &mut self,
         effect: Effect,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,

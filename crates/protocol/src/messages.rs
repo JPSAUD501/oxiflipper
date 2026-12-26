@@ -4685,6 +4685,8 @@ pub mod oxi {
         pub is_held: bool,
         pub kind: ShortcutKind,
         pub to: &'a str,
+        /// `to` is longer than what fits here, so it is no path to use.
+        pub is_cut: bool,
     }
 
     impl Write for Arrow<'_> {
@@ -4692,7 +4694,8 @@ pub mod oxi {
             to.number(1, self.key as u64);
             to.number(2, u64::from(self.is_held));
             to.number(3, self.kind as u64);
-            to.text(4, self.to, 64);
+            to.text(4, self.to, 112);
+            to.number(5, u64::from(self.is_cut));
         }
     }
 
@@ -4748,14 +4751,14 @@ pub mod oxi {
                 1 => self.key = value.try_into()?,
                 2 => self.is_held = value.number()? != 0,
                 3 => self.kind = value.try_into()?,
-                4 => self.to = value.text(64)?,
+                4 => self.to = value.text(255)?,
                 _ => {}
             }
             Ok(())
         }
     }
 
-    /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own.
+    /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own. An action that opens no page, such as "lock", is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HomeOpen<'a> {
         pub kind: ShortcutKind,
@@ -5226,6 +5229,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CrashReadResult<'a> {
         pub crash: Option<Crash<'a>>,
+        /// What does not fit in one is in more than one, with the same name.
         pub facts: &'a [CrashReadResultFact<'a>],
     }
 
@@ -5234,7 +5238,7 @@ pub mod oxi {
             if let Some(message) = &self.crash {
                 to.message(1, message);
             }
-            for item in self.facts.iter().take(8) {
+            for item in self.facts.iter().take(10) {
                 to.message(2, item);
             }
         }
@@ -5294,7 +5298,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NoticeListResultWaiting<'a> {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         pub name: &'a str,
         pub since_ms: u32,
     }
@@ -5315,8 +5319,8 @@ pub mod oxi {
 
     impl Write for CrashReadResultFact<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 32);
-            to.text(2, self.value, 72);
+            to.text(1, self.name, 24);
+            to.text(2, self.value, 64);
         }
     }
 
@@ -9531,7 +9535,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventNoticeChanged<'a> {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         pub name: &'a str,
         pub is_there: bool,
     }

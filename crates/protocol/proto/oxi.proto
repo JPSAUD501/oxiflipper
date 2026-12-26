@@ -584,7 +584,7 @@ message Event {
     AppStatusResult.State state = 2;
   }
   message NoticeChanged {
-    // The name of its screen, such as "notice.crash".
+    // The name of its screen, such as "home.notice.crash".
     string name = 1 [(size) = {bytes: 32}];
     bool is_there = 2;
   }

@@ -82,6 +82,7 @@ pub trait Screens<R: Registry> {
     /// Whether this kind of work is of this area.
     fn has(&self, work: &R::Work) -> bool;
     fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step;
+    fn lists_changed(&mut self, with: &mut With<'_, '_, R>) -> Step;
     fn again(&mut self, with: &mut With<'_, '_, R>) -> Step;
 }
 
@@ -238,6 +239,26 @@ impl<R: Registry> System<R> {
             here
         };
         Some((here, &mut self.options))
+    }
+
+    /// Tells something to every area that is open, and gives what the one that is on wants after it.
+    fn tell_all(
+        &mut self,
+        device: &mut Device<'_>,
+        mut tell: impl FnMut(&mut dyn Screens<R>, &mut With<'_, '_, R>) -> Step,
+    ) -> Step {
+        let on = self.place();
+        let mut step = Step::Here(Change::Stay);
+        let mut places = [None; OPEN + 1];
+        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
+        for place in places.into_iter().flatten() {
+            let Some((here, options)) = self.at_mut(place) else { continue };
+            let own = tell(here, &mut With { options, device });
+            if place == on {
+                step = own;
+            }
+        }
+        step
     }
 
     /// What stands in for the screen that is on.
@@ -601,17 +622,7 @@ impl<R: Registry> App for System<R> {
 
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
         let before = self.card.replace(card);
-        let on = self.place();
-        let mut step = Step::Here(Change::Stay);
-        let mut places = [None; OPEN + 1];
-        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
-        for place in places.into_iter().flatten() {
-            let Some((here, options)) = self.at_mut(place) else { continue };
-            let own = here.sd_card(card, &mut With { options, device });
-            if place == on {
-                step = own;
-            }
-        }
+        let step = self.tell_all(device, |here, with| here.sd_card(card, with));
         let began_with = self.began_with;
         let Some(stand) = self.stand_mut() else { return self.follow_here(step, device) };
         let is_other = stand.hear(before, card);
@@ -626,6 +637,11 @@ impl<R: Registry> App for System<R> {
             _ if is_other => Change::Opened,
             _ => Change::Stay,
         }
+    }
+
+    fn lists_changed(&mut self, device: &mut Device<'_>) -> Change {
+        let step = self.tell_all(device, |here, with| here.lists_changed(with));
+        self.follow_here(step, device)
     }
 
     fn lacks(&mut self, bytes: u64) {
@@ -666,6 +682,11 @@ impl<R: Registry> App for System<R> {
         self.open_in(area, to, true, device)
     }
 
+    fn open_spot(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        let (area, entry) = parts(spot.screen);
+        self.open_in(area, To::Screen(At { entry, about: spot.about.as_str(), row: spot.row }), true, device)
+    }
+
     fn go(&mut self, Spot { screen, about, row }: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let (area, entry) = parts(screen);
         self.open_in(area, To::Screen(At { entry, about: about.as_str(), row: *row }), false, device)
@@ -685,6 +706,10 @@ impl<R: Registry> App for System<R> {
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         Some(&mut self.options)
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.rooms.iter().flatten().any(|(_, here)| here.is_unsaved())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -1080,6 +1105,14 @@ macro_rules! areas {
                 match self {
                     $(Self::$Name(area) => {
                         $crate::Area::sd_card(area, card, &mut with.around(|options| &mut options.$field))
+                    })*
+                }
+            }
+
+            fn lists_changed(&mut self, with: &mut $crate::With<'_, '_, Areas>) -> $crate::Step {
+                match self {
+                    $(Self::$Name(area) => {
+                        $crate::Area::lists_changed(area, &mut with.around(|options| &mut options.$field))
                     })*
                 }
             }
