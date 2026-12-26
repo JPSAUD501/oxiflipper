@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Reached, Touch, Turn};
-use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Typed, Units};
+use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Part, Typed, Units};
 
-use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
+use crate::wire::{Bad, Crosses, Reader, Rest, Writer, crosses_as, crosses_whole};
 
 /// How long the name of a device can be. All of ours are shorter.
 pub const LONGEST_NAME: usize = 32;
@@ -56,6 +56,15 @@ pub enum Event<'a> {
         from: u32,
         most: u8,
     },
+    /// The bytes of a [`Heard`](crate::Heard), for [`App::news`](oxiflipper_kit::App::news). What an app does not know is
+    /// nothing to it, so a newer firmware may have more of them.
+    Heard(Rest<'a>),
+    /// The next pulses of the signal that the app makes with this part, at most so many. The answer is what
+    /// [`read_pulses`](crate::read_pulses) reads.
+    Pulses {
+        part: Part,
+        most: u8,
+    },
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -90,6 +99,8 @@ crosses_as!(Event<'a> {
     8 => ClockSet,
     9 => Samples,
     10 => Strokes { from, most },
+    12 => Heard(heard),
+    13 => Pulses { part, most },
 });
 
 crosses_as!(Answer<'a> {

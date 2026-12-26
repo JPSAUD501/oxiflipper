@@ -5,15 +5,20 @@
 use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending};
 
 use embassy_futures::select::select;
-use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
+use oxiflipper_calls::{
+    Call, Crosses, DESK, Did, Event, Heard, OnAir, REQUEST, Reader, Request, Rest, Row, Tune, Writer, entries,
+    read_answer, read_reply,
+};
 use oxiflipper_design::{Signal, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
+    self as kit, Ban, Battery, Clock, DateTime, Deed, Ending, Glow, Hours, Language, Lasts, NoRandom, Note, Order,
+    Over, Part, Pin, Pitch, Radio, Refusal, Rgb, Right, Rights, SAMPLES, Sound, Stroke, Trouble, Units,
+    bluetooth::Name,
+    signal::{Carrier, Pulse},
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, Now, Screen};
+use oxiflipper_sandbox::{Air, Cage, End, Fault, Guest, Home, Left, Now, Screen};
 use oxiflipper_storage::Storage;
 
 /// One thing that the app does when it gets its turn. It sees the answer to the one before on the desk.
@@ -630,4 +635,152 @@ fn an_app_gives_strokes_and_its_screen_stays() {
         assert_eq!(screen.wakes(), Some(9000));
         assert_eq!(guest.strokes(NOW, 9, &mut into).await, Err(End::Nonsense), "more than it was asked for");
     });
+}
+
+/// A radio that does all that gets to it, and writes it down.
+struct Aerial<'a>(&'a RefCell<Vec<String>>);
+
+impl Air for Aerial<'_> {
+    async fn act(&mut self, ask: OnAir<'_>, to: &mut Writer<'_>) -> Result<(), Refusal> {
+        self.0.borrow_mut().push(match ask {
+            OnAir::SendFile { file, .. } => format!("sends {file}"),
+            OnAir::ListenInfrared => "listens".to_owned(),
+            OnAir::MakeInfrared { .. } => "makes".to_owned(),
+            OnAir::MaySend { .. } => {
+                to.raw(&[0; REQUEST]);
+                "says too much".to_owned()
+            }
+            _ => "something else".to_owned(),
+        });
+        Ok(())
+    }
+
+    async fn stop(&mut self, part: Part) {
+        self.0.borrow_mut().push(format!("stops {part:?}"));
+    }
+}
+
+/// One thing that an app asks of the radio, and the answer.
+type Asked = (Request<'static>, Option<OnAir<'static>>, Result<(), Refusal>);
+
+/// It asks for one after the other while it hears of one thing.
+fn all_of(asked: Vec<Asked>) -> Vec<Step> {
+    let mut answers = vec![None];
+    answers.extend(asked.iter().map(|(.., answer)| Some(*answer)));
+    let mut then: Vec<Step> = Vec::new();
+    for (request, ask, _) in asked {
+        then.push(Box::new(move |desk, _| {
+            let length = write(desk, |to| {
+                to.put(request);
+                ask.into_iter().for_each(|ask| to.put(ask));
+            });
+            left(Call::Ask, length)
+        }));
+    }
+    then.push(says(Did::Stay, None));
+    let steps = answers.into_iter().zip(then).enumerate().map(|(at, (before, mut then))| -> Step {
+        Box::new(move |desk, length| {
+            if let Some(expected) = before {
+                assert_eq!(read_answer(&mut Reader::new(&desk[..length])), Ok(expected), "number {at}");
+            }
+            then(desk, length)
+        })
+    });
+    steps.collect()
+}
+
+#[test]
+fn a_radio_takes_a_right_and_a_key_whatever_the_app_says() {
+    const CARRIER: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
+    const NO_KEY: Result<(), Refusal> = Err(Refusal::NotAllowed(Ban::Key));
+    const LOCKED: Result<(), Refusal> = Err(Refusal::NotAllowed(Ban::Locked));
+    let no = |right| Err(Refusal::NotAllowed(Ban::Right(right)));
+    let on = |ask, answer| (Request::OnAir(Rest(&[])), Some(ask), answer);
+    let send = |file, answer| on(OnAir::SendFile { file, radio: Radio::Chosen, lasts: Lasts::Once }, answer);
+    let make = |answer| on(OnAir::MakeInfrared { carrier: CARRIER, lasts: Lasts::UntilStopped }, answer);
+    let listen = |answer| on(OnAir::ListenInfrared, answer);
+    let mirror = |answer| on(OnAir::Mirror(Some(Pin::C3)), answer);
+    let may_send = |frequency, answer| on(OnAir::MaySend { frequency }, answer);
+    let keep = |answer| (Request::KeepSending(Part::Infrared), None, answer);
+    let radio = Rights::NONE.with(Right::Radio);
+    let casa = "/ext/nfc/Casa.nfc";
+
+    let room = Room::new();
+    let (screen, done) = (Screen::new(), RefCell::new(Vec::new()));
+    let steps = [
+        // Without a key it only listens.
+        all_of(vec![listen(Ok(())), make(NO_KEY), send(casa, NO_KEY), mirror(no(Right::Pins)), keep(NO_KEY)]),
+        // With one it sends, but no file that it could not read.
+        all_of(vec![
+            send(casa, Ok(())),
+            send("old.txt", Ok(())),
+            send("/ext/apps_data/other/secret.txt", no(Right::AllFiles)),
+            keep(Ok(())),
+            may_send(1, Err(Refusal::NotPossible)),
+            may_send(433_920_000, Err(Refusal::Damaged)),
+        ]),
+        // From now on infrared goes out without one, and nothing else does.
+        all_of(vec![make(Ok(())), send(casa, NO_KEY)]),
+        // One signal of many is over, and then all of them are.
+        all_of(vec![make(Ok(()))]),
+        all_of(vec![make(NO_KEY)]),
+        all_of(vec![listen(LOCKED), make(LOCKED), (Request::Stop(Part::Infrared), None, Ok(()))]),
+    ];
+    let guest = Guest::new(script(steps.into_iter().flatten().collect()), room.home(), Mute, Mute, &screen);
+    let mut guest = guest.with_air(Aerial(&done), radio, radio);
+    room.run(async {
+        guest.tell(Event::Wake, NOW, |_| ()).await.expect("it only asks");
+        guest.key_sends();
+        guest.tell(Event::Wake, NOW, |_| ()).await.expect("it sends");
+        guest.tell(Event::Wake, NOW, |_| ()).await.expect("it goes on");
+        guest.news(Heard::Ended(Part::Infrared, Ending::Whole), NOW, |_| ()).await.expect("it sends again");
+        guest.news(Heard::Ended(Part::Infrared, Ending::Stopped), NOW, |_| ()).await.expect("it only asks");
+        guest.key_sends();
+        guest.lock(true);
+        guest.tell(Event::Wake, NOW, |_| ()).await.expect("nothing works");
+    });
+    let expected = [
+        "listens",
+        "sends nfc/Casa.nfc",
+        "sends apps_data/mine/old.txt",
+        "says too much",
+        "makes",
+        "makes",
+        "stops Infrared",
+    ];
+    assert_eq!(done.take(), expected);
+
+    // The package names the right, and the person did not give it: it hears nothing, and a key still sends.
+    let steps = all_of(vec![listen(no(Right::Radio)), make(Ok(())), mirror(no(Right::Pins))]);
+    let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
+    let mut guest = guest.with_air(Aerial(&done), radio, Rights::NONE);
+    guest.key_sends();
+    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Ok(()));
+    assert_eq!(done.take(), ["makes"]);
+}
+
+#[test]
+fn an_app_gives_pulses_and_nothing_else_for_them() {
+    let given = |count: usize, more: &'static [u8]| -> Step {
+        Box::new(move |desk, _| {
+            let pulses = vec![Pulse::high(350); count];
+            let length = write(desk, |to| {
+                to.put(Row::new(&pulses).expect("it is short"));
+                to.raw(more);
+            });
+            left(Call::Next, length)
+        })
+    };
+    let room = Room::new();
+    let screen = Screen::new();
+    let play = |step| {
+        let mut guest = Guest::new(script(vec![step]), room.home(), Mute, Mute, &screen);
+        let mut into = [Pulse::low(0); 8];
+        room.run(async { guest.pulses(NOW, Part::SubGhz, &mut into).await.map(<[Pulse]>::to_vec) })
+    };
+    assert_eq!(play(given(8, &[])), Ok(vec![Pulse::high(350); 8]));
+    assert_eq!(play(given(0, &[])), Ok(vec![]));
+    assert_eq!(play(given(9, &[])), Err(End::Nonsense));
+    assert_eq!(play(given(3, &[1])), Err(End::Nonsense));
+    assert_eq!(play(asks(Request::OnAir(Rest(b"what no app asks")))), Err(End::Nonsense));
 }

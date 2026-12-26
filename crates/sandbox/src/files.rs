@@ -39,6 +39,12 @@ pub trait Files {
     fn rename(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
 
     fn delete(&mut self, name: &str) -> impl Future<Output = Result<(), Trouble>>;
+
+    /// The name of a file from the root of the card, such as `nfc/Casa.nfc`, for a part of the firmware that opens it
+    /// itself. The app has to have the right to read it. Files that are not on the card have none.
+    fn whole<'n>(&self, _name: &str, _whole: &'n mut Line) -> Result<&'n str, Trouble> {
+        Err(Trouble::NotAllowed)
+    }
 }
 
 /// What is saved comes from the app, a piece at a time.
@@ -263,6 +269,10 @@ impl Files for Home<'_> {
         let mut whole = Line::default();
         let place = self.place_to_change(name, &mut whole)?;
         self.card.delete(place).await.map_err(trouble)
+    }
+
+    fn whole<'n>(&self, name: &str, whole: &'n mut Line) -> Result<&'n str, Trouble> {
+        self.place_to_read(name, whole).map(|path| path.rest())
     }
 }
 

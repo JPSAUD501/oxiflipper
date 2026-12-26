@@ -14,9 +14,11 @@
 #[cfg(test)]
 extern crate std;
 
+mod air;
 mod card;
 mod device;
 mod event;
+mod hardware;
 mod inside;
 mod request;
 mod said;
@@ -26,15 +28,17 @@ mod tests;
 mod view;
 mod wire;
 
+pub use air::{Heard, LONGEST_MADE, Lengths, OnAir, read_pulses};
 pub use card::{Card, LONGEST_CARD, Written};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
 pub use event::{Answer, Called, Event, LONGEST_NAME};
+pub use hardware::{Item, ROW, Row, put_answer, read_answer};
 pub use inside::{Firmware, Inside, TooMuch};
 pub use request::{Reply, Request, entries, put_entry, put_reply, read_reply};
 pub use said::{Did, Ends, Said, Wish};
 pub use sound::{LONGEST_SAMPLES, Tune, read_samples};
 pub use view::show;
-pub use wire::{Bad, Crosses, Reader, Writer};
+pub use wire::{Bad, Crosses, Reader, Rest, Writer};
 
 /// The version of all that is in this crate. A message that changes, or a new one, makes it one more. The firmware goes on
 /// reading what the versions from [`OLDEST`] on say, so an app never has to be built again for a newer firmware. Until the

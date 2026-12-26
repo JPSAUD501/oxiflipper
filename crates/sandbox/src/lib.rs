@@ -9,6 +9,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod air;
 mod cage;
 mod cover;
 mod fault;
@@ -16,6 +17,7 @@ mod files;
 mod guest;
 mod package;
 
+pub use air::{Air, NoAir};
 pub use cage::{Access, Cage, Left, Placed};
 pub use cover::{REGIONS, Region, cover, grain};
 pub use fault::Fault;

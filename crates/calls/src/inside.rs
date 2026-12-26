@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod air;
+mod hardware;
+
 use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoHardware, NoRandom, Note,
-    Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoRandom, Note, Over, Part,
+    Random, Rgb, Right, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
@@ -72,8 +75,7 @@ impl<A: App> Inside<A> {
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
         let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
-        // Each part of it needs requests of its own, and a driver in the firmware that answers them.
-        let hardware = &mut NoHardware;
+        let hardware = &mut hardware::Outer::<A>::new(firmware);
         let name = name.as_str();
         let with =
             &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
@@ -84,6 +86,16 @@ impl<A: App> Inside<A> {
             (_, None) => return Err(TooMuch),
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
+            // None of these two is for an app that names no radio, and then they take no room in it.
+            (Kept::Heard, Some(app)) => {
+                let did =
+                    if A::RIGHTS.has(Right::Radio) { air::news(app, length, with, firmware) } else { Change::Stay };
+                (&*app, Some(did))
+            }
+            (Kept::Pulses { part, most }, Some(app)) => {
+                let most = if A::RIGHTS.has(Right::Radio) { most } else { return Err(TooMuch) };
+                return Ok(air::pulses(app, part, most, with, firmware));
+            }
             (event, Some(app)) => {
                 let did = act(app, event, &word, with);
                 if matches!(event, Kept::Secret) {
@@ -99,15 +111,23 @@ impl<A: App> Inside<A> {
 /// An [`Event`] with its text somewhere else.
 #[derive(Clone, Copy)]
 enum Kept {
-    Open { has_file: bool, random: u32 },
-    Touch { touch: oxiflipper_design::Touch, is_ok: bool },
+    Open {
+        has_file: bool,
+        random: u32,
+    },
+    Touch {
+        touch: oxiflipper_design::Touch,
+        is_ok: bool,
+    },
     Back,
     Text,
     Name,
     File,
     Hex(Bytes),
     Number(i32),
-    OneOf { left: usize },
+    OneOf {
+        left: usize,
+    },
     Secret,
     Typed(Typed),
     Nothing,
@@ -117,7 +137,16 @@ enum Kept {
     Leave,
     ClockSet,
     Samples,
-    Strokes { from: u32, most: u8 },
+    Strokes {
+        from: u32,
+        most: u8,
+    },
+    /// It is still on the desk.
+    Heard,
+    Pulses {
+        part: Part,
+        most: u8,
+    },
 }
 
 impl Event<'_> {
@@ -146,6 +175,8 @@ impl Event<'_> {
             Event::ClockSet => Kept::ClockSet,
             Event::Samples => Kept::Samples,
             Event::Strokes { from, most } => Kept::Strokes { from, most },
+            Event::Heard(_) => Kept::Heard,
+            Event::Pulses { part, most } => Kept::Pulses { part, most },
         })
     }
 }
@@ -153,8 +184,10 @@ impl Event<'_> {
 /// None when the app is over.
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
     Some(match event {
-        // It is open, and the samples and the strokes were given before.
-        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } => Change::Stay,
+        // It is open, and what is made or heard was before.
+        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::Heard | Kept::Pulses { .. } => {
+            Change::Stay
+        }
         Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
         Kept::Back => match app.back(with) {
             Some(change) => change,
