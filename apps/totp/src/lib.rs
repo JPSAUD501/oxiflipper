@@ -992,7 +992,7 @@ impl<D: Device> App for Totp<D> {
             Screen::Qr => {
                 let picture = |canvas: &mut Canvas<'_>| {
                     if let Some(code) = &self.qr {
-                        draw::draw_qr(canvas, code);
+                        code.draw(self.name(words), "", canvas);
                     }
                 };
                 show(&View::new(Name(self.name(words)), Content::Drawing(&picture)));

@@ -27,8 +27,8 @@ use core::{mem, ops::Range};
 
 use bytes::is_text;
 use oxiflipper_design::{
-    Action, Area, Canvas, Content, Detail, Icon, Ink, Key as Button, Line, List, Message, Name, Page, Picture,
-    Question, Row, Scroll, Touch, View, leap, step, within,
+    Action, Content, Detail, Icon, Key as Button, Line, List, Message, Name, Page, Picture, Question, Row, Scroll,
+    Touch, View, leap, step, within,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Change, Group as Kind, Language, License, Origin, Over, Scene, Trouble, With,
@@ -188,18 +188,6 @@ fn code_of(text: &[u8]) -> Option<oxiflipper_qr::Code> {
     let version = (1..=LAST).find(|version| Level::Low.fits(mode, *version, text.len()))?;
     let level = Level::ALL.into_iter().rfind(|level| level.fits(mode, version, text.len()))?;
     oxiflipper_qr::Code::new(text, mode, version, level)
-}
-
-fn draw(code: &oxiflipper_qr::Code, canvas: &mut Canvas<'_>) {
-    let area = canvas.area();
-    let side = code.side() as i32;
-    let dot = area.width.min(area.height) / side;
-    let place = area.center(dot * side, dot * side);
-    for (y, x) in (0..side).flat_map(|y| (0..side).map(move |x| (y, x))) {
-        if code.is_dark(x as usize, y as usize) {
-            canvas.fill(Area::new(place.x + x * dot, place.y + y * dot, dot, dot), Ink::Dark);
-        }
-    }
 }
 
 fn read(name: &str, text: &mut Bytes, with: &mut With<'_>) -> Result<(), Problem> {
@@ -638,7 +626,8 @@ impl App for FlipCrypt {
                 show(&View::new(job.method.name(language), Content::List(list)));
             }
             Screen::Code { job, code } => {
-                show(&View::new(job.method.name(language), Content::Drawing(&|canvas| draw(code, canvas))));
+                let name = job.method.name(language);
+                show(&View::new(name, Content::Drawing(&|canvas| code.draw(name, self.made.as_str(), canvas))));
             }
             Screen::Saved { name, .. } => {
                 let picture = Picture::Icon(Icon::Check);
