@@ -148,15 +148,19 @@ class Device(Flipper):
             assert time.monotonic() < end, f"this is not {name}:\n{fe_screen.to_text(now)}"
             time.sleep(0.05)
 
+    def finds_the_menu(self) -> None:
+        """Where the area is the first."""
+        if self.is_in_menu:
+            return
+        # The name of the device is there before.
+        rest(self, 5)
+        for _ in range(3):
+            self.press(RIGHT, 50)
+            time.sleep(0.3)
+        self.is_in_menu = True
+
     def opens(self) -> None:
-        """The person goes to the menu, where the area is the first."""
-        if not self.is_in_menu:
-            # The name of the device is there before.
-            rest(self, 5)
-            for _ in range(3):
-                self.press(RIGHT, 50)
-                time.sleep(0.3)
-            self.is_in_menu = True
+        self.finds_the_menu()
         self.press(OK)
 
     def ready(self) -> "Program":
@@ -605,6 +609,7 @@ def somebody_else(flipper: Device) -> None:
 
 def no_memory(flipper: Device) -> None:
     """Neither for the packets nor, after them, for the cable. It works when there is some again."""
+    flipper.finds_the_menu()
     for letter in (b"f", b"t"):
         assert flipper.tells(letter) == "yes"
         flipper.opens()

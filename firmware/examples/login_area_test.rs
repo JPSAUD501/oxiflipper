@@ -83,7 +83,6 @@ mod feedback;
 #[allow(dead_code, reason = "it has no job here")]
 mod flash;
 #[path = "../src/header/mod.rs"]
-#[allow(dead_code, reason = "it has no job here")]
 mod header;
 #[path = "../src/held.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
