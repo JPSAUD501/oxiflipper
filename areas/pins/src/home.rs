@@ -13,14 +13,14 @@ use crate::{
 };
 
 /// Where 5 V is in the list. It opens nothing.
-const POWER: usize = 2;
+const POWER: usize = 3;
 
 const PLACES: [(oxiflipper_ui::Both, Option<Place>); 9] = [
     (words::SERIAL, Some(Place::Serial)),
     (words::CONTROL, Some(Place::Control)),
+    (words::ALL_PINS, Some(Place::Header)),
     (words::POWER, None),
     (words::CHIPS, Some(Place::Chips)),
-    (words::ALL_PINS, Some(Place::Header)),
     (words::MONITOR, Some(Place::Monitor)),
     (words::DOOR, Some(Place::Door)),
     (words::SFP, Some(Place::Sfp)),

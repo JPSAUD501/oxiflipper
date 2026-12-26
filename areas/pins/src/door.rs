@@ -13,14 +13,16 @@ use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::commo
 
 use crate::{
     options::Options,
-    tool::{Near, Tool, Went, is_back, is_move, message, turn},
+    tool::{Near, Tool, Went, Wires, is_back, is_move, message, turn},
     words,
     work::{Does, Found, Keep, Supply},
 };
 
 const SHOW_CARD: Both = Both("Show it a card", "Mostre um cartão");
-const WIRES: Both =
-    Both("5 V: 1, ground: 8, D0: 4, D1: 2, one-wire: 17", "5 V no 1, terra no 8, D0 no 4, D1 no 2, um fio no 17");
+const CODES_COME: Both = Both("Its codes come here", "Os códigos aparecem aqui");
+/// As they are printed on a reader. The last is for one that pretends to be an iButton key.
+const WIRES: Wires<'static> = &[(1, "5V"), (2, "D1"), (4, "D0"), (8, "GND"), (17, "1-Wire")];
+const WIRING: Content<'static> = message(Picture::Pins(WIRES), "", "");
 const GIVE_5V: Both = Both("Give 5 V", "Ligar 5 V");
 const LISTEN_MORE: Both = Both("Listen more", "Ouvir mais");
 const LISTEN: Both = Both("Listen", "Ouvir");
@@ -254,13 +256,15 @@ impl Tool for Door {
         let title = Name(sight.say(words::DOOR));
         let back = self.is_on.then(|| sight.say(common::STOP));
         if self.count == 0 {
-            let picture = if self.is_on { Picture::Receiving(Icon::Badge) } else { Picture::Icon(Icon::Badge) };
-            let give = || Action::press(sight.say(GIVE_5V)).sends();
-            let action = match self.is_on {
-                true => (!self.has_power()).then(give),
-                false => Some(Action::press(sight.say(LISTEN))),
+            // It listens before it gives power too, for a reader that has its own.
+            let (action, content) = match (self.is_on, self.has_power()) {
+                (true, true) => {
+                    let picture = Picture::Receiving(Icon::Badge);
+                    (None, message(picture, sight.say(SHOW_CARD), sight.say(CODES_COME)))
+                }
+                (true, false) => (Some(Action::press(sight.say(GIVE_5V)).sends()), WIRING),
+                (false, _) => (Some(Action::press(sight.say(LISTEN))), WIRING),
             };
-            let content = message(picture, sight.say(SHOW_CARD), sight.say(WIRES));
             return to.view("door", &View { action, back, ..View::new(title, content) });
         }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {

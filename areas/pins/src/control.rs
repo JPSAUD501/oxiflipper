@@ -8,14 +8,14 @@ use oxiflipper_design::{
     Touch, View, step,
 };
 use oxiflipper_protocol::oxi::PinsWatchResultStay;
-use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Decimal, Ending, Language, Nature, Says, Shown, Sight, Told, words::common};
 
 use crate::{
-    header::{label, letters},
+    header::{CONTROLLED, label, letters, words_of},
     options::{Last, Options, around as turned_around},
     tool::{Near, Tool, Went, change, guarded, is_back, is_move, message, turn},
     words,
-    work::{Does, Drive, Found, Input, Pin, PinSet, Pull, Reading, Wave},
+    work::{Does, Drive, Found, Input, Pin, PinSet, Pull, Reading, Use, Wave},
 };
 
 const ALL_PINS: Both = Both("All pins", "Todos os pinos");
@@ -23,6 +23,9 @@ const ALL: Both = Both("All", "Todos");
 const STAY_HIGH: Both = Both("Stay high", "Fixar alto");
 const STAY_LOW: Both = Both("Stay low", "Fixar baixo");
 const LET_GO: Both = Both("Let go", "Soltar");
+const HOLD_HIGH: Both = Both("Hold: High", "Segure: Alto");
+/// Some of the pins are driven, and some are not.
+const MIXED: Both = Both("Mixed", "Misto");
 const MORE: Both = Both("More", "Mais");
 const SHORTED: Both = Both("This pin is shorted", "Pino em curto");
 const WAS_LET_GO: Both = Both("It was let go. Look at the wires", "Ele foi solto. Confira os fios");
@@ -38,11 +41,14 @@ const GO_ON: Both = Both("Go on", "Continuar");
 const FREQUENCY: Both = Both("Frequency", "Frequência");
 const PULSE: Both = Both("Pulse", "Pulso");
 const RANGE: Both = Both("From 1 to 200000", "De 1 a 200000");
+const AT_MOST: Both = Both("At most 200000", "No máximo 200000");
+const AT_LEAST: Both = Both("At least 1", "No mínimo 1");
 
 /// How many measures the graph has room for in landscape.
 const MEASURES: usize = 24;
 /// In hundredths of a volt, from where on the end of the scale is all that can be said.
 const END: u16 = 325;
+const OVER_THE_END: Both = Both("3.2+", "3,2+");
 /// How many times between two changes a program gets.
 const STAYS: usize = 64;
 pub(crate) const HERTZ: core::ops::RangeInclusive<u32> = 1..=200_000;
@@ -53,6 +59,9 @@ pub(crate) struct Control {
     drives: Drive,
     /// OK is down and nothing else is driven, so the pin goes back when it comes up.
     is_held: bool,
+    /// What the last look saw, while the keys drive nothing.
+    uses: [Use; Pin::PLACES],
+    is_blind: bool,
     /// The wave as it is, or as it will be.
     hertz: u32,
     pulse: u8,
@@ -167,14 +176,15 @@ impl Voltage {
 }
 
 /// `1.65`.
-pub(crate) fn volts(hundredths: u16) -> Text<8> {
-    Text::from_format(format_args!("{}.{:02}", hundredths / 100, hundredths % 100))
+fn volts(hundredths: u16, language: Language) -> Text<8> {
+    Text::from_format(format_args!("{}", Decimal::new(hundredths.into(), 2, language)))
 }
 
-fn hertz(hertz: u32) -> Text<16> {
+/// `1 kHz`, and `1.5 kHz`.
+fn hertz(hertz: u32, language: Language) -> Text<16> {
     match hertz {
         0..1000 => Text::from_format(format_args!("{hertz} Hz")),
-        _ => Text::from_format(format_args!("{}.{:03} kHz", hertz / 1000, hertz % 1000)),
+        _ => Text::from_format(format_args!("{} kHz", Decimal::new(hertz, 3, language).short())),
     }
 }
 
@@ -193,6 +203,8 @@ impl Control {
             page,
             drives: Drive::default(),
             is_held: false,
+            uses: [Use::Unknown; Pin::PLACES],
+            is_blind: false,
             hertz: 1000,
             pulse: 50,
             shorted: None,
@@ -297,6 +309,19 @@ impl Control {
         if is_high { self.drives.high |= bits } else { self.drives.low |= bits }
     }
 
+    /// What the pins do now: what the keys made them do, or else what the last look saw.
+    fn now(&self) -> Both {
+        let seen = |pin: Pin| self.uses.get(usize::from(pin.number()) - 1).copied().unwrap_or_default();
+        words_of(match self.at {
+            _ if self.is_high() => Use::High,
+            _ if self.is_low() => Use::Low,
+            At::One(_) if self.has_wave() => Use::Wave,
+            At::One(pin) => seen(pin),
+            At::All if self.is_in_use() => return MIXED,
+            At::All => Pin::ALL.into_iter().map(seen).find(|now| *now != Use::Free).unwrap_or(Use::Free),
+        })
+    }
+
     fn title(&self, sight: &Sight<'_, Options>) -> Text<16> {
         self.at.pin().map_or(Text::of(sight.say(ALL_PINS)), |pin| label(pin.number(), sight))
     }
@@ -327,14 +352,27 @@ impl Control {
         let up = if self.is_in_use() { LET_GO } else { STAY_HIGH };
         let more = sight.say(MORE);
         let down = if is_driving { Side::once(more) } else { Side::shows(more) };
-        let center = if self.is_high() { words::LOW } else { words::HIGH };
+        // What is driven stays so, and nothing else does.
+        let center = match (is_driving && !self.is_held, self.is_high()) {
+            (false, _) => HOLD_HIGH,
+            (true, false) => STAY_HIGH,
+            (true, true) => STAY_LOW,
+        };
         let pad = Pad {
             vertical: Axis::Pair(Some(Side::once(sight.say(up))), Some(down)),
             horizontal: Axis::Pair(near(-1), near(1)),
             center: Action::at_once(sight.say(center)).sends(),
             pressed: self.is_held.then_some(Key::Ok),
         };
-        to.view("pin", &View::new(Name(title), Content::Pad(pad)));
+        // What is inside of the device has no hole.
+        let one = self.number().map(|number| [number]);
+        let pins: &[u8] = match &one {
+            Some(one @ [1..=18]) => one,
+            Some(_) => &[],
+            None => CONTROLLED,
+        };
+        let now = Some(sight.say(self.now()));
+        to.view("pin", &View { now, pins, ..View::new(Name(title), Content::Pad(pad)) });
     }
 
     fn show_more(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>, title: &str) {
@@ -368,6 +406,7 @@ impl Control {
                 }
                 Shows::Voltage => {
                     let now = reading.and_then(|reading| reading.volts);
+                    let volts = |now| volts(now, sight.language());
                     let now = now.map(|now| Text::<12>::from_format(format_args!("{} V", volts(now).as_str())));
                     let open = guarded(Action::press(sight.say(common::OPEN)), is_driving);
                     let volts = now.unwrap_or_default();
@@ -402,7 +441,7 @@ impl Control {
                 show(Row::new(sight.say(words::WAVE), turn).detail(Detail::Switch(is_on)));
             }
             1 => {
-                let hertz = hertz(self.hertz);
+                let hertz = hertz(self.hertz, sight.language());
                 let open = guarded(Action::press(sight.say(common::OPEN)), is_driving);
                 show(Row::new(sight.say(FREQUENCY), open).detail(Detail::Text(hertz.as_str().into())));
             }
@@ -591,8 +630,8 @@ impl Tool for Control {
             Page::Voltage(voltage) => {
                 let number = match voltage.now {
                     None => Text::of("-"),
-                    Some(END..) => Text::of("3.2+"),
-                    Some(now) => volts(now),
+                    Some(END..) => Text::of(sight.say(OVER_THE_END)),
+                    Some(now) => volts(now, sight.language()),
                 };
                 let samples = voltage.samples.get(..voltage.count).unwrap_or_default();
                 let graph = Graph { number: number.as_str(), unit: "V", samples, threshold: 100, marks: None };
@@ -602,9 +641,15 @@ impl Tool for Control {
             }
             Page::Wave { selected } => self.show_wave(*selected, to, sight, title),
             Page::Frequency(dial) => {
-                let is_right = typed(dial).is_some_and(|hertz| HERTZ.contains(&hertz));
+                let typed = typed(dial).unwrap_or(0);
+                let is_right = HERTZ.contains(&typed);
                 let action = guarded(Action::press(sight.say(common::USE)), self.drives.is_driving());
-                let dialing = Dialing { dial, unit: "Hz", note: sight.say(RANGE) };
+                let note = match typed {
+                    _ if is_right => RANGE,
+                    0 => AT_LEAST,
+                    _ => AT_MOST,
+                };
+                let dialing = Dialing { dial, unit: "Hz", note: sight.say(note) };
                 let view = View::new(Name(sight.say(FREQUENCY)), Content::Dial(dialing));
                 to.view("pin.frequency", &View { action: is_right.then_some(action), ..view });
             }
@@ -654,6 +699,10 @@ impl Tool for Control {
             (self.drives, self.is_held) = (Drive::default(), false);
             return Change::Returned.into();
         }
+        if matches!(self.page, Page::Pad) && !self.is_blind {
+            self.is_blind = true;
+            return Change::Returned.into();
+        }
         self.up()
     }
 
@@ -664,7 +713,10 @@ impl Tool for Control {
             _ => None,
         };
         let drive = Drive { reads, ..self.drives };
-        (drive.is_driving() || reads.is_some()).then_some(Does::Drive(drive))
+        if drive.is_driving() || reads.is_some() {
+            return Some(Does::Drive(drive));
+        }
+        (matches!(self.page, Page::Pad) && !self.is_blind).then_some(Does::Look)
     }
 
     fn begins(&mut self, _: &Does) {
@@ -674,7 +726,15 @@ impl Tool for Control {
         self.stays_count = 0;
     }
 
-    fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
+    fn heard(&mut self, does: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
+        if *does == Does::Look {
+            match told {
+                Told::Found(Found::Header(look)) => self.uses = look.uses,
+                Told::Over(ending) => self.is_blind = ending != Ending::Done,
+                _ => {}
+            }
+            return Change::Stay.into();
+        }
         if let Told::Found(Found::Level(reading)) = &told {
             self.last = Some(*reading);
         }
@@ -721,13 +781,14 @@ fn typed(dial: &Dial) -> Option<u32> {
 
 impl Control {
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        let on = |at, page| Self::on(at, page);
+        let on = |at, page| Self { uses: [Use::Free; Pin::PLACES], ..Self::on(at, page) };
         let (two, three, five) = (At::One(Pin::A7), At::One(Pin::A6), At::One(Pin::B3));
         let level = |selected, reading| Page::Level { selected, pull: Pull::Up, reading: Some(reading), cleared: 0 };
 
         give("", on(two, Page::Pad));
         give("all", on(At::All, Page::Pad));
         give("reserved", on(At::One(Pin::B8), Page::Pad));
+        give("in-use", Self { uses: [Use::InUse; Pin::PLACES], ..on(five, Page::Pad) });
         give("driven", Self { drives: Drive { high: Pin::A7.bit(), ..Drive::default() }, ..on(two, Page::Pad) });
         give("", on(five, Page::Shorted(Pin::B3)));
         give("", on(two, Page::More { selected: 0 }));
@@ -746,5 +807,6 @@ impl Control {
         give("", on(two, Page::Wave { selected: 1 }));
         give("", on(two, Page::Frequency(Dial::new("001000"))));
         give("too-high", on(two, Page::Frequency(Dial::new("200001"))));
+        give("too-low", on(two, Page::Frequency(Dial::new("000000"))));
     }
 }

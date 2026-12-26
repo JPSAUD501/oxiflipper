@@ -2,11 +2,12 @@
 
 //! What each tool of the area is, and what several of them show in the same way.
 
-use oxiflipper_design::{Action, Content, Icon, Key, Line, Message, Name, Picture, Text, Touch, View};
-use oxiflipper_ui::{Around, CardTrouble, Change, Nature, Shown, Sight, Told, words::common};
+use oxiflipper_design::{Action, Content, Key, Line, Message, Picture, Progress, Text, Touch, Turn};
+use oxiflipper_ui::{Around, CardTrouble, Change, Decimal, Language, Nature, Shown, Sight, Told, words::common};
 
 use crate::{
     options::Options,
+    words,
     work::{Does, Fault, Found, Keep, Pin},
 };
 
@@ -55,7 +56,7 @@ pub(crate) enum Went {
     Save(Keep, Line),
 }
 
-/// The tools, in the order of the first list.
+/// The tools.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Place {
     /// It begins at once.
@@ -77,13 +78,26 @@ impl From<Change> for Went {
     }
 }
 
-pub(crate) fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Content<'a> {
+pub(crate) const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Content<'a> {
     Content::Message(Message { picture, heading, body, progress: None })
 }
 
-/// What a tool shows while it waits for something on the pins.
-pub(crate) fn waiting<'a>(title: &'a str, icon: Icon, heading: &'a str, body: &'a str) -> View<'a> {
-    View::new(Name(title), message(Picture::Receiving(icon), heading, body))
+/// The holes that wires go to, by their numbers, and what is printed beside them on the thing that is wired.
+pub(crate) type Wires<'a> = &'a [(u8, &'a str)];
+
+/// Power, data and clock, for whatever is on the two wires of I2C.
+pub(crate) const TWO_WIRES: Wires<'static> = &[(9, "3V3"), (15, "SDA"), (16, "SCL"), (18, "GND")];
+
+pub(crate) fn is_upright(sight: &Sight<'_, Options>) -> bool {
+    sight.settings.turn == Turn::Portrait
+}
+
+/// Where the wires go, while a tool looks for what is on them. When the display lies down there is no room for more, so
+/// there the title says that it looks.
+pub(crate) fn wires<'a>(wires: Wires<'a>, is_looking: bool, sight: &Sight<'_, Options>) -> Message<'a> {
+    let heading = if is_looking && is_upright(sight) { sight.say(words::LOOKING) } else { "" };
+    let progress = is_looking.then_some(Progress::Unknown);
+    Message { picture: Picture::Pins(wires), heading, body: "", progress }
 }
 
 pub(crate) fn change<'a>(sight: &Sight<'_, Options>, sends: bool) -> Action<'a> {
@@ -115,17 +129,15 @@ pub(crate) fn is_move(touch: Touch) -> bool {
 }
 
 /// `999 B`, `1.2 KB`, `3.4 MB`: never more than six letters.
-pub(crate) fn size(bytes: u32) -> Text<12> {
+pub(crate) fn size(bytes: u32, language: Language) -> Text<12> {
     let (unit, whole) = match bytes {
         0..1000 => return Text::from_format(format_args!("{bytes} B")),
         1000..1_000_000 => ("KB", 1000),
         1_000_000..1_000_000_000 => ("MB", 1_000_000),
         _ => ("GB", 1_000_000_000),
     };
-    let (many, tenths) = (bytes / whole, bytes % whole / (whole / 10));
-    if many < 100 {
-        Text::from_format(format_args!("{many}.{tenths} {unit}"))
-    } else {
-        Text::from_format(format_args!("{many} {unit}"))
-    }
+    let tenths = bytes / (whole / 10);
+    let digits = u32::from(tenths < 1000);
+    let many = Decimal::new(if digits == 0 { bytes / whole } else { tenths }, digits, language);
+    Text::from_format(format_args!("{many} {unit}"))
 }

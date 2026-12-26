@@ -25,6 +25,8 @@ const RADIO_AND_GPS: Both = same("Sub-GHz, GPS");
 const CONNECTED: Both = Both("Connected", "Conectado");
 const TV_COLORS: Both = Both("TV colors", "Cores da TV");
 const YES: Both = Both("Yes", "Sim");
+const NOT_FIRST: Both = Both("No, on 13 and 14", "Não, em 13 e 14");
+const NOT_SECOND: Both = Both("No, on 15 and 16", "Não, em 15 e 16");
 const OFF: Both = Both("Off", "Desligado");
 const DRAWING: Both = Both("Drawing", "Desenho");
 const BACKGROUND: Both = Both("Background", "Fundo");
@@ -60,15 +62,15 @@ enum Part {
 /// The rows of the first list. The radios on the header belong to the area that uses them, and are only there when it is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shows {
+    Connected,
     Listen,
     Wifi,
     Nrf24,
     Radio,
-    Connected,
     Tv,
 }
 
-const ROWS: [Shows; 6] = [Shows::Listen, Shows::Wifi, Shows::Nrf24, Shows::Radio, Shows::Connected, Shows::Tv];
+const ROWS: [Shows; 6] = [Shows::Connected, Shows::Listen, Shows::Wifi, Shows::Nrf24, Shows::Radio, Shows::Tv];
 const RADIO: &str = "subghz.radio";
 
 fn rows(has_radio: bool) -> impl Iterator<Item = Shows> + Clone {
@@ -107,10 +109,12 @@ impl Modules {
                 Shows::Nrf24 => choice(NRF24, options.modules_nrf24.words()),
                 Shows::Radio => open(RADIO_AND_GPS),
                 Shows::Connected => {
-                    let connected = match self.now {
-                        _ if options.modules_listen == Listen::Off => sight.say(OFF),
-                        Some(now) => sight.say(if now.connected.is_some() { YES } else { common::NO }),
-                        None => "",
+                    let connected = match (self.now, options.modules_listen) {
+                        (_, Listen::Off) => sight.say(OFF),
+                        (None, _) => "",
+                        (Some(now), _) if now.connected.is_some() => sight.say(YES),
+                        (_, Listen::First) => sight.say(NOT_FIRST),
+                        (_, Listen::Second) => sight.say(NOT_SECOND),
                     };
                     Row::fact(sight.say(CONNECTED), "").detail(Detail::News(connected.into()))
                 }
@@ -273,7 +277,7 @@ impl Modules {
         let none = Expansion::default();
         let one = Expansion { connected: Some(Connected { speed: 230_400, seconds: 12 }), ..none };
         give("", Self { now: Some(none), ..Self::new() });
-        give("connected", Self { now: Some(one), page: Page::List { selected: 4 }, ..Self::new() });
+        give("connected", Self { now: Some(one), ..Self::new() });
         give("", Self { page: Page::Tv { selected: 0 }, ..Self::new() });
         give("", Self::typing(Part::Drawing, &options));
         give("background", Self::typing(Part::Background, &options));

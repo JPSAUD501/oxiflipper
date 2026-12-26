@@ -12,6 +12,8 @@ use crate::{
 };
 
 const RANGE: Both = Both("From 100 to 4000000", "De 100 a 4000000");
+const AT_MOST: Both = Both("At most 4000000", "No máximo 4000000");
+const AT_LEAST: Both = Both("At least 100", "No mínimo 100");
 
 pub(crate) struct Typing(Dial<'static>);
 
@@ -22,7 +24,12 @@ impl Typing {
 
     pub fn show(&self, name: &'static str, sends: bool, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let action = self.speed().map(|_| guarded(Action::press(sight.say(common::USE)), sends));
-        let dialing = Dialing { dial: &self.0, unit: "baud", note: sight.say(RANGE) };
+        let note = match self.speed() {
+            Some(_) => RANGE,
+            None if self.typed() < 100 => AT_LEAST,
+            None => AT_MOST,
+        };
+        let dialing = Dialing { dial: &self.0, unit: "baud", note: sight.say(note) };
         to.view(name, &View { action, ..View::new(Name(sight.say(words::SPEED)), Content::Dial(dialing)) });
     }
 
@@ -36,8 +43,12 @@ impl Typing {
 
     /// There is none for a number that no port can do.
     pub fn speed(&self) -> Option<Speed> {
-        let typed = self.0.text().parse().ok()?;
+        let typed = self.typed();
         Some(Speed::near(typed)).filter(|speed| speed.get() == typed)
+    }
+
+    fn typed(&self) -> i32 {
+        self.0.text().parse().unwrap_or(0)
     }
 }
 
