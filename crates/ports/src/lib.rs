@@ -15,28 +15,38 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod backlight;
+mod beacon;
 mod card;
 mod cipher;
 mod clock;
 mod ear;
 mod emitter;
+mod header;
+mod links;
 pub mod log;
 mod near;
 mod person;
 mod random;
+mod reader;
 mod settings;
 mod stop;
 mod waker;
 
+pub use backlight::Backlight;
+pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, refuse_late, serve};
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
-pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use emitter::{Emitter, Late, Permit, Piece, Sender, Unsent};
+pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};
+pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
 pub use person::{Battery, Charge, Person};
 pub use random::{NoneLeft, Pool, Random};
+pub use reader::{AtDoor, DoorCode, DoorReader};
 pub use settings::{Settings, Store, Stored, Unkept};
 pub use stop::{Stop, Stopped};
 pub use waker::WakerSlot;

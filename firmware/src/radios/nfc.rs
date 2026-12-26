@@ -18,31 +18,25 @@ use embassy_stm32::{
     Peri,
     gpio::{Input, Level, Output, Pull},
     interrupt::typelevel as vector,
-    mode::Blocking,
     pac::{EXTI, GPIOA, SYSCFG, exti::regs::Lines},
-    peripherals::{EXTI2, PA2, PA5, PB4, PB5, SPI1},
-    spi::{self, Config, MODE_1, Spi, mode::Master},
-    time::Hertz,
+    peripherals::{EXTI2, PA2},
 };
 use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::{Duration, TICK_HZ, Timer};
-use embedded_hal::spi::{ErrorType, Operation, SpiBus, SpiDevice};
 use oxiflipper_header::Moment as Time;
 use oxiflipper_nfc::Cycles;
 use oxiflipper_st25r3916::{Line, Moment, Radio};
 
+use super::spi::{Selected, Wires};
 use crate::{
     header::edges,
     interrupts::{Direct, Running},
-    turns::{hold, reset},
+    turns::hold,
 };
 
 /// What the chip takes of the bench.
 pub struct Parts<'b> {
-    pub spi: Peri<'b, SPI1>,
-    pub spi_clock: Peri<'b, PA5>,
-    pub spi_in: Peri<'b, PB4>,
-    pub spi_out: Peri<'b, PB5>,
+    pub wires: Wires<'b>,
     pub select: &'b mut Output<'static>,
     pub interrupt: Peri<'b, PA2>,
     pub line: Peri<'b, EXTI2>,
@@ -50,47 +44,11 @@ pub struct Parts<'b> {
 }
 
 /// The chip. Its first job sets it up, and it rests after each one.
-pub type Nfc<'b> = Radio<Bus<'b>, Rises<'b>>;
+pub type Nfc<'b> = Radio<Selected<'b>, Rises<'b>>;
 
 pub fn nfc(parts: Parts<'_>) -> Nfc<'_> {
-    let Parts { spi: mut port, spi_clock, spi_in, spi_out, select, interrupt, line, line_interrupt } = parts;
-    // Whoever had it before may have left it on.
-    reset(&mut port);
-    let mut config = Config::default();
-    config.mode = MODE_1;
-    // The chip takes 10 MHz, and this is the next lower one that comes out of 64 MHz.
-    config.frequency = Hertz::mhz(8);
-    let spi = Spi::new_blocking(port, spi_clock, spi_out, spi_in, config);
-    Radio::new(Bus { spi, select }, Rises::new(interrupt, line, line_interrupt))
-}
-
-/// The SPI, while the chip has it for itself.
-pub struct Bus<'b> {
-    spi: Spi<'b, Blocking, Master>,
-    select: &'b mut Output<'static>,
-}
-
-impl ErrorType for Bus<'_> {
-    type Error = spi::Error;
-}
-
-impl SpiDevice for Bus<'_> {
-    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), spi::Error> {
-        self.select.set_low();
-        // Each of these ends when its last bit is over.
-        let done = operations.iter_mut().try_for_each(|operation| match operation {
-            Operation::Read(bytes) => self.spi.read(bytes),
-            Operation::Write(bytes) => self.spi.write(bytes),
-            Operation::Transfer(read, write) => self.spi.transfer(read, write),
-            Operation::TransferInPlace(bytes) => self.spi.transfer_in_place(bytes),
-            Operation::DelayNs(nanoseconds) => {
-                cortex_m::asm::delay(nanoseconds.div_ceil(15));
-                Ok(())
-            }
-        });
-        self.select.set_high();
-        done
-    }
+    let Parts { wires, select, interrupt, line, line_interrupt } = parts;
+    Radio::new(Selected { bus: wires.for_nfc(), select }, Rises::new(interrupt, line, line_interrupt))
 }
 
 const LINE: usize = 2;

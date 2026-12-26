@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{
-    Align, Area, Canvas, Drawing, Ink, LINE, Line, NUMERAL_HEIGHT, Weight, drawing, numerals_width,
-};
+use oxiflipper_design::{Align, Area, Canvas, Ink, Key, LINE, Line, NUMERAL_HEIGHT, Weight, numerals_width};
 use oxiflipper_keypad::{width, write};
 use oxiflipper_kit::Language;
 
@@ -28,11 +26,6 @@ pub struct Resistor<'a> {
     pub band: usize,
     pub reading: &'a Reading,
 }
-
-const UP: Drawing = drawing!("..#.." ".###." "#####");
-const DOWN: Drawing = drawing!("#####" ".###." "..#..");
-const LEFT: Drawing = drawing!("..#" ".##" "###" ".##" "..#");
-const RIGHT: Drawing = drawing!("#.." "##." "###" "##." "#..");
 
 /// A band that lies on its side has two letters in it.
 const BAND: i32 = 14;
@@ -86,8 +79,8 @@ fn draw_wide(canvas: &mut Canvas<'_>, resistor: &Resistor<'_>, words: &Words, la
         canvas.write(color.short().of(language), x + BAND / 2, middle - 3, Align::Center, Weight::Regular);
         if at == resistor.band as i32 {
             canvas.fill(Area::new(x, body.y, BAND, BODY), Ink::Flip);
-            canvas.draw(&UP, x + BAND / 2 - 2, body.y - 5);
-            canvas.draw(&DOWN, x + BAND / 2 - 2, body.bottom() + 2);
+            canvas.draw(Key::Up.mark(), x + BAND / 2 - 2, body.y - 5);
+            canvas.draw(Key::Down.mark(), x + BAND / 2 - 2, body.bottom() + 2);
         }
     }
     let role = roles[resistor.band];
@@ -123,8 +116,8 @@ fn draw_tall(canvas: &mut Canvas<'_>, resistor: &Resistor<'_>, words: &Words, la
         }
         if at == resistor.band as i32 {
             canvas.select(place);
-            canvas.draw(&LEFT, 1, place.y + 3);
-            canvas.draw(&RIGHT, wide - 4, place.y + 3);
+            canvas.draw(Key::Left.mark(), 1, place.y + 3);
+            canvas.draw(Key::Right.mark(), wide - 4, place.y + 3);
         }
     }
     canvas.write(words.role(role_at(resistor)), wide / 2, foot + 1, Align::Center, Weight::Regular);

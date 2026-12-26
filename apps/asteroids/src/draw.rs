@@ -163,33 +163,12 @@ impl Space {
     fn line(self, middle: Point, from: Point, to: Point, canvas: &mut Canvas<'_>) {
         let (x, y) = self.place(middle);
         let ((x1, y1), (x2, y2)) = (self.offset(from), self.offset(to));
-        draw_line((x + x1, y + y1), (x + x2, y + y2), canvas);
+        canvas.line((x + x1, y + y1), (x + x2, y + y2), Ink::Dark);
     }
 }
 
 fn nearest(place: f32) -> i32 {
     (if place < 0.0 { place - 0.5 } else { place + 0.5 }) as i32
-}
-
-/// Bresenham's, with both ends.
-fn draw_line((mut x, mut y): (i32, i32), to: (i32, i32), canvas: &mut Canvas<'_>) {
-    let (wide, high) = ((to.0 - x).abs(), (to.1 - y).abs());
-    let mut error = wide - high;
-    loop {
-        canvas.dot(x, y, Ink::Dark);
-        if (x, y) == to {
-            return;
-        }
-        let twice = 2 * error;
-        if twice > -high {
-            error -= high;
-            x += (to.0 - x).signum();
-        }
-        if twice < wide {
-            error += wide;
-            y += (to.1 - y).signum();
-        }
-    }
 }
 
 /// From a thing that looks down to one that looks where `heading` points to.
@@ -207,7 +186,8 @@ fn draw_ship(game: &Game, space: Space, canvas: &mut Canvas<'_>) {
             space.shape(middle, &FLAME.map(|point| turn(point, game.ship.heading())), canvas);
         }
         if game.uses(Kind::Shield) {
-            draw_circle(space.place(middle), 8, canvas);
+            let (x, y) = space.place(middle);
+            canvas.circle(x, y, 8, Ink::Dark);
         }
         return;
     };
@@ -215,21 +195,6 @@ fn draw_ship(game: &Game, space: Space, canvas: &mut Canvas<'_>) {
     for (from, to) in points.iter().zip(points.iter().cycle().skip(1)) {
         let (dx, dy) = ((from.0 + to.0) * wreck * 2.0, (from.1 + to.1) * wreck * 2.0);
         space.line(middle, (from.0 + dx, from.1 + dy), (to.0 + dx, to.1 + dy), canvas);
-    }
-}
-
-/// As Bresenham draws one: an eighth, and the others are like it.
-fn draw_circle((x, y): (i32, i32), size: i32, canvas: &mut Canvas<'_>) {
-    let (mut across, mut down, mut error) = (size, 0, 1 - size);
-    while across >= down {
-        for (dx, dy) in [(across, down), (down, across)] {
-            for (dx, dy) in [(dx, dy), (-dx, dy), (dx, -dy), (-dx, -dy)] {
-                canvas.dot(x + dx, y + dy, Ink::Dark);
-            }
-        }
-        down += 1;
-        across -= i32::from(error >= 0);
-        error += 2 * down + 1 - if error < 0 { 0 } else { 2 * across };
     }
 }
 

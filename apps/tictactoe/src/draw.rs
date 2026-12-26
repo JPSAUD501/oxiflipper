@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, drawing};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, LINE, Line, Weight, drawing};
 
 use crate::game::{End, Game, Mark, SIDE};
 
@@ -8,7 +8,6 @@ use crate::game::{End, Game, Mark, SIDE};
 const STEP: i32 = 21;
 const BOARD: i32 = STEP * SIDE as i32 - 1;
 
-const OK: Drawing = drawing!(".###." "#####" "#####" "#####" ".###.");
 const X: Drawing = drawing!(
     "##.........##"
     "###.......###"
@@ -73,10 +72,11 @@ pub fn draw(game: &Game, cursor: u8, side: &Side<'_>, canvas: &mut Canvas<'_>) {
     canvas.write(side.state, rest.x, rest.y, Align::Left, weight);
 
     if let Some(ok) = side.ok {
-        let room = OK.width() + 3 + Weight::Regular.width(ok);
+        let mark = Key::Ok.mark();
+        let room = mark.width() + 3 + Weight::Regular.width(ok);
         let x = if canvas.is_portrait() { (width - room) / 2 } else { foot.right() - room };
-        canvas.draw(&OK, x, foot.y + 3);
-        canvas.write(ok, x + OK.width() + 3, foot.y + 2, Align::Left, Weight::Regular);
+        canvas.draw(mark, x, foot.y + 3);
+        canvas.write(ok, x + mark.width() + 3, foot.y + 2, Align::Left, Weight::Regular);
     }
 }
 
