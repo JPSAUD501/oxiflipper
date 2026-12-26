@@ -63,7 +63,7 @@ impl BluetoothIdentity {
     pub fn of(flipper: Address, flipper_name: &str, address: Option<Address>, name: Name<19>) -> Self {
         let mut usual = next_to(flipper);
         usual.0[5] ^= 2;
-        let mut usual_name = Name::new("BadKB ");
+        let mut usual_name = Name::new("Keyboard ");
         usual_name.push(flipper_name);
         Self {
             address: address.filter(|address| ![flipper, OF_NOBODY].contains(address)).unwrap_or(usual),

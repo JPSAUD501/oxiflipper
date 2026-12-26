@@ -513,7 +513,8 @@ impl Battery {
 impl Page for Battery {
     fn nature(&self) -> Nature {
         // The display stays lit, so a battery can be watched to its end.
-        Nature { is_awaited: true, ..Nature::STILL }
+        // It says how much is left itself.
+        Nature { is_awaited: true, keeps_notices: true, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

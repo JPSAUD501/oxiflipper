@@ -13,7 +13,10 @@ use crate::{
 };
 
 /// How many places of a script are kept that a person should know of.
-pub const TROUBLES: usize = 16;
+pub const TROUBLES: usize = 50;
+
+/// How many of them a program gets.
+pub const TOLD: usize = 16;
 
 /// How much of a script comes at once.
 pub const PIECE: usize = 128;
@@ -21,6 +24,15 @@ pub const PIECE: usize = 128;
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the order in")]
 pub enum Work {
+    /// Says which folders have scripts.
+    Look,
+    /// Takes all that is in the old folder to the one of today.
+    Move,
+    /// Keeps a keyboard for one script alone. Without a name it is as usual again.
+    Assign {
+        path: Line,
+        layout: LayoutName,
+    },
     /// Gives the first part of a script, what is wrong in it, and at last [`Found::Checked`].
     Open {
         what: What,
@@ -41,7 +53,7 @@ pub enum Work {
 /// Where a script is.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum What {
-    /// The path, in [`FOLDER`](crate::FOLDER).
+    /// The path, in [`FOLDER`](crate::FOLDER) or in the [old one](crate::OLD_FOLDER).
     File(Line),
     /// It is here, whole.
     Text(Line),
@@ -53,7 +65,8 @@ impl Default for What {
     }
 }
 
-/// Which keyboard the computer has. The first one that is said counts: by hand, by the script, and the usual one.
+/// Which keyboard the computer has. The first one that is said counts: by hand, the one that is kept for this script
+/// alone, the one that the script says, and the usual one.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Keys {
     pub by_hand: LayoutName,
@@ -89,13 +102,17 @@ pub enum Begins {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
-            Self::Open { .. } | Self::Read { .. } | Self::Layouts | Self::Shuffle => Effect::Reads,
+            Self::Look | Self::Open { .. } | Self::Read { .. } | Self::Layouts | Self::Shuffle => Effect::Reads,
+            Self::Move | Self::Assign { .. } => Effect::Changes,
             Self::Type(_) => Effect::Sends,
         }
     }
 
     fn name(&self) -> &'static str {
         match self {
+            Self::Look => "badusb.look",
+            Self::Move => "badusb.move",
+            Self::Assign { .. } => "badusb.assign",
             Self::Open { .. } => "badusb.open",
             Self::Read { .. } => "badusb.read",
             Self::Layouts => "badusb.layouts",
@@ -103,18 +120,31 @@ impl oxiflipper_ui::Work for Work {
             Self::Type(_) => "badusb.type",
         }
     }
+
+    /// The key that a script waits for is part of the same work, so what a program asked for goes on to its end.
+    fn becomes(&self, next: &Self) -> bool {
+        let (Self::Type(now), Self::Type(next)) = (self, next) else { return false };
+        next.begins == Begins::Key && Order { begins: now.begins, turn: now.turn, ..next.clone() } == *now
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the names in")]
 pub enum Found {
+    Folders(Folders),
+    /// So many scripts got a number, because there was one with that name.
+    Moved {
+        renamed: u32,
+    },
+    /// This one is kept for the script now.
+    Kept(LayoutName),
     /// A piece of the script. The bytes after its length are nothing.
     Piece {
         at: u32,
         bytes: [u8; PIECE],
         length: usize,
     },
-    /// The first [`TROUBLES`] ones.
+    /// The first [`TROUBLES`] ones, and then the first that stops the script when it is none of those.
     Trouble(BadusbTrouble),
     Checked(Checked),
     Layout {
@@ -129,6 +159,13 @@ pub enum Found {
     Ended(End),
 }
 
+/// Whether there are scripts, here and in the folder that BadKB had.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Folders {
+    pub has_scripts: bool,
+    pub has_old: bool,
+}
+
 /// What there is to know about a script before it runs.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Checked {
@@ -137,13 +174,17 @@ pub struct Checked {
     pub lines: u32,
     pub length: Length,
     pub can_finish: bool,
+    /// The first line that stops it. There is none when it can finish.
+    pub stops_at: u32,
     /// Of the troubles, all of them.
     pub count: u32,
     pub identity: Option<Identity>,
     /// The one that it is typed with.
     pub layout: LayoutName,
-    /// The usual keyboard is not there, so [`Self::layout`] is the American one.
-    pub without: Option<Without>,
+    /// The one that is kept for this script alone, if there is one.
+    pub own: LayoutName,
+    /// This one should be [`Self::layout`], and cannot.
+    pub gone: Option<Gone>,
     /// Letters of ASCII that this keyboard does not have.
     pub missing: Letters,
     /// Letters that no layout has.
@@ -159,6 +200,14 @@ impl Checked {
             None => "",
         }
     }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Gone {
+    pub name: LayoutName,
+    /// It was kept for this script, and is not the usual one.
+    pub is_own: bool,
+    pub why: Without,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

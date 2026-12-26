@@ -5,28 +5,33 @@
 
 use std::collections::VecDeque;
 
-use oxiflipper_catalog::System;
+use oxiflipper_area_connection as connection;
+use oxiflipper_catalog::{System, Work};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
     Ticket,
 };
+use oxiflipper_ports::Permit;
 use oxiflipper_protocol::{
     oxi::{
-        ActorWay, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
+        ActorWay, ConnectionForget, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
         ScreenImageResultTurn, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
     },
     pb::{CommandStatus as Status, HeardMainContent as Heard, SaidMainContent as Said},
     storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
     system::DeviceInfoResponse,
 };
-use oxiflipper_ui::{Condition, Settings, Shell, settings::LockAfter};
+use oxiflipper_ui::{Condition, Ending, Reply as Answered, Settings, Shell, Told, settings::LockAfter};
 
-use super::card::{Card, Entry};
+use super::{
+    card::{Card, Entry},
+    people::People,
+};
 use crate::picture::Picture;
 
 /// Programs that can be connected at once.
-const SESSIONS: usize = 2;
+pub const SESSIONS: usize = 2;
 const MANNERS: Manners = Manners { asks: true, works_locked: false };
 /// As upstream cuts a file and a list.
 const PART: usize = 512;
@@ -106,6 +111,7 @@ pub struct Flipper {
     /// The file that a program is sending.
     writing: Option<(Ticket, String, Vec<u8>)>,
     job: Option<Job>,
+    asks: Option<Asks>,
     held: Option<(Key, u64)>,
     picture: Picture,
     revision: u32,
@@ -128,7 +134,16 @@ enum Kind {
     Signal,
 }
 
-/// What an answer carries. The last three are in our words, which have no status and no parts.
+/// A program wants some of those forgotten that the person let in, and waits for their answer on the display.
+struct Asks {
+    job: u32,
+    guest: u32,
+    thing: u32,
+    name: String,
+    all: bool,
+}
+
+/// What an answer carries. The last four are in our words, which have no status and no parts.
 struct Answer {
     status: Status,
     content: Content,
@@ -140,11 +155,24 @@ enum Content {
     Info(&'static str, String),
     Files(Vec<Entry>),
     Found(Entry),
-    Part { data: Vec<u8>, size: u32 },
+    Part {
+        data: Vec<u8>,
+        size: u32,
+    },
     Md5(String),
-    Space { total: u64, free: u64 },
-    Status { has_card: bool },
-    Image { revision: u32, picture: Picture },
+    Space {
+        total: u64,
+        free: u64,
+    },
+    Status {
+        has_card: bool,
+    },
+    Image {
+        revision: u32,
+        picture: Picture,
+    },
+    /// From this one on.
+    People(u32),
     Unsupported,
 }
 
@@ -161,6 +189,7 @@ impl Flipper {
             answers: VecDeque::new(),
             writing: None,
             job: None,
+            asks: None,
             held: None,
             picture: Picture::default(),
             revision: 0,
@@ -204,8 +233,9 @@ impl Flipper {
                 let decision = if act == Act::Yes { Decision::Yes(token()) } else { Decision::No };
                 self.link.decide(question, decision);
             }
-            // One press of Back does one thing: it stops a program, or it is a key of the screen.
-            Act::Press(Key::Back) if self.stops() => {}
+            // One press of Back does one thing: it stops a program, or it is a key of the screen. For what a program asks
+            // it is a no.
+            Act::Press(Key::Back) if self.asks.is_none() && self.stops() => {}
             Act::Press(key) => {
                 self.shell.down(key, now);
                 self.shell.up(key, now);
@@ -255,8 +285,9 @@ impl Flipper {
                 self.shell.up(key, self.now as u32);
             }
         }
-        self.link.set_locked(self.shell.is_locked());
+        self.keep_lock();
         self.work();
+        self.hear();
         let over = self.obey();
         self.answer();
         self.look();
@@ -266,6 +297,19 @@ impl Flipper {
             self.notices.push(Notice::Acts(self.acting.clone()));
         }
         over
+    }
+
+    /// What it keeps is gone with the program, and it has no way to erase anything.
+    fn keep_lock(&mut self) {
+        if let Some(record) = self.shell.lock_to_keep() {
+            self.shell.lock_is_kept(&record, true);
+        }
+        if self.shell.is_erasing() {
+            self.shell.erase_is_over(None);
+        }
+        if let Some(is_locked) = self.shell.lock_news() {
+            self.link.set_locked(is_locked);
+        }
     }
 
     fn obey(&mut self) -> Vec<SessionId> {
@@ -289,10 +333,15 @@ impl Flipper {
                         Request::ScreenImage => {
                             Content::Image { revision: self.revision, picture: self.picture.clone() }
                         }
+                        Request::ConnectionList(asked) => Content::People(asked.first),
                         // The shell can do these, and nothing here asks it to yet.
                         _ => Content::Unsupported,
                     };
                     self.answers.push_back((ticket, Answer::with(content)));
+                }
+                Order::Start { job, who, asked: Request::ConnectionForget(ConnectionForget { thing, name, all }) } => {
+                    let (who, name) = (who.program, name.to_owned());
+                    self.ask(job, who.as_str(), Asks { job, guest: 0, thing, name, all });
                 }
                 Order::Start { job, asked, .. } => {
                     let (kind, parts) = match asked {
@@ -303,7 +352,13 @@ impl Flipper {
                     self.notices.push(Notice::Started { job, operation });
                     self.job = Some(Job { number: job, kind, began: self.now, told: 0, parts });
                 }
-                Order::Stop { .. } => self.end_job(End::Stopped),
+                Order::Stop { .. } => {
+                    self.end_job(End::Stopped);
+                    if let Some(asks) = self.asks.take() {
+                        self.shell.withdraw(asks.guest);
+                        self.has_asked(asks.job, End::Stopped);
+                    }
+                }
                 Order::Abandon(ticket) => {
                     self.answers.retain(|(of, _)| *of != ticket);
                     self.writing.take_if(|(of, ..)| *of == ticket);
@@ -322,6 +377,50 @@ impl Flipper {
                 Order::Release(_) | Order::LeaveApp | Order::Draw(_) | Order::EndDisplay => {}
             }
         }
+    }
+
+    fn ask(&mut self, job: u32, who: &str, asks: Asks) {
+        let operation = Request::ConnectionForget(asks.request()).operation().map_or("", |operation| operation.name());
+        self.notices.push(Notice::Started { job, operation });
+        let arrival = connection::question(&asks.request(), who, &People::new(&mut self.link, self.now));
+        match arrival.and_then(|arrival| self.shell.come(arrival)) {
+            Ok(guest) => self.asks = Some(Asks { guest, ..asks }),
+            Err(code) => self.has_asked(job, End::Failed(code)),
+        }
+    }
+
+    /// What the person said to a program that waits, and does it when that is a yes.
+    fn hear(&mut self) {
+        let Some(asks) = self.asks.take() else { return };
+        let end = match self.shell.reply(|guest| guest == asks.guest) {
+            None => return self.asks = Some(asks),
+            Some((_, Answered::Yes(yes))) => {
+                match self.shell.ask(asks.job, &Request::ConnectionForget(asks.request()), Some(yes)) {
+                    Ok(order) => {
+                        let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
+                        let Work::Connection(work) = &order.work else { unreachable!("it asked for that") };
+                        let ending = People::new(&mut self.link, self.now).work(work, permit);
+                        self.shell.tell(order.number, Told::Over(ending));
+                        match ending {
+                            Ending::Done => End::Done,
+                            Ending::Stopped => End::Stopped,
+                            Ending::Failed(code) => End::Failed(code),
+                        }
+                    }
+                    Err(code) => End::Failed(code),
+                }
+            }
+            Some((_, Answered::No)) => End::Failed(ProblemCode::Refused),
+            Some((_, Answered::NotAnswered)) => End::Failed(ProblemCode::NotAnswered),
+            Some((_, Answered::Locked)) => End::Failed(ProblemCode::Locked),
+            Some((_, Answered::NotDone(code))) => End::Failed(code),
+        };
+        self.has_asked(asks.job, end);
+    }
+
+    fn has_asked(&mut self, job: u32, end: End) {
+        self.link.end(job, end, JobFound::ConnectionForget);
+        self.notices.push(Notice::Ended { job });
     }
 
     fn write(&mut self, ticket: Ticket, path: String, data: &[u8], has_more: bool) {
@@ -343,7 +442,7 @@ impl Flipper {
 
     fn answer(&mut self) {
         while let Some((ticket, answer)) = self.answers.front() {
-            if answer.say(&mut self.link, *ticket) == Err(NotSaid::Full) {
+            if answer.say(&mut self.link, *ticket, self.now) == Err(NotSaid::Full) {
                 return;
             }
             self.answers.pop_front();
@@ -396,7 +495,7 @@ impl Flipper {
 
 fn areas(is_planned: bool) -> Areas {
     let areas = Areas::NONE.with(Area::Device).with(Area::Storage).with(Area::Screen);
-    if is_planned { areas.with(Area::Tags).with(Area::Signals) } else { areas }
+    if is_planned { areas.with(Area::Tags).with(Area::Signals).with(Area::Connection) } else { areas }
 }
 
 fn shell() -> Shell<System> {
@@ -451,6 +550,12 @@ fn in_parts(parts: Vec<Content>) -> Vec<Answer> {
     parts.into_iter().enumerate().map(answer).collect()
 }
 
+impl Asks {
+    fn request(&self) -> ConnectionForget<'_> {
+        ConnectionForget { thing: self.thing, name: &self.name, all: self.all }
+    }
+}
+
 impl Answer {
     const fn of(status: Status) -> Self {
         Self { status, content: Content::Nothing, has_more: false }
@@ -460,7 +565,7 @@ impl Answer {
         Self { status: Status::Ok, content, has_more: false }
     }
 
-    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket) -> Result<(), NotSaid> {
+    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket, now: u64) -> Result<(), NotSaid> {
         let mut files = Vec::new();
         let content = match &self.content {
             Content::Nothing => Said::Empty,
@@ -498,6 +603,7 @@ impl Answer {
                 let image = ScreenImageResult { revision: *revision, turn, picture: &picture.dots };
                 return link.reply(ticket, Reply::ScreenImage(image));
             }
+            Content::People(first) => return People::new(link, now).list(ticket, *first),
             Content::Unsupported => {
                 let (code, retry) = (ProblemCode::Unsupported, ProblemRetry::Never);
                 return link.reply(ticket, Reply::Problem(Problem { code, retry, ..Problem::default() }));

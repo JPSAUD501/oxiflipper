@@ -80,12 +80,12 @@ pub(crate) fn screen(
             let lamp = if asked.blinks { Lamp::Blinks(light) } else { Lamp::With(light, byte(asked.display)?) };
             (Place::Light, Screen::Light(Light::asked(lamp)), lasts(asked.lasts_ms, 1000, MINUTE)?)
         }
-        Request::VibrationSet(_) if is_silent(around.settings()) => return Err(ProblemCode::Refused),
+        Request::VibrationSet(_) if is_silent(around.settings()) => return Err(ProblemCode::Silent),
         Request::VibrationSet(asked) => {
             let lasts = lasts(asked.lasts_ms, 500, 5000)?;
             (Place::Vibration, Screen::Vibration(Vibration { is_on: true }), lasts)
         }
-        Request::SoundPlay(_) if Sound::is_silent(around.settings()) => return Err(ProblemCode::Refused),
+        Request::SoundPlay(_) if Sound::is_silent(around.settings()) => return Err(ProblemCode::Silent),
         Request::SoundPlay(asked) => {
             let volume = match asked.volume {
                 0 => Sound::how_loud(around.settings()),

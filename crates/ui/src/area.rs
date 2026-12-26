@@ -16,7 +16,7 @@ use crate::{
     condition::Condition,
     dolphin::Deed,
     favorites::{Favorites, Target},
-    guests::Guest,
+    guests::{Arrival, Guest},
     options::{NoOptions, Options},
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
@@ -162,7 +162,8 @@ pub struct Pick {
     pub files: Kinds,
     /// Whether it can be a folder.
     pub takes_folder: bool,
-    /// Where to begin.
+    /// Where to begin: a folder, which Back leaves, or one of these files. That one is selected in its folder, and Back
+    /// goes up to the folder of its area, such as `/ext/infrared`.
     pub folder: Line,
 }
 
@@ -570,6 +571,12 @@ pub trait Area: Sized {
     /// The last thing that such a work found, for the program.
     fn gave(_: &Self::Found) -> JobFound<'_> {
         JobFound::Unknown
+    }
+
+    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when the area is not open: that it
+    /// went off by itself, and why.
+    fn unheard(_: &Self::Found) -> Option<Arrival> {
+        None
     }
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,

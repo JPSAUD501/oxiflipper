@@ -110,9 +110,10 @@
               "CARD_LOCKED",
               "IN_THE_WAY",
               "DAMAGED",
-              "PROTECTED"
+              "PROTECTED",
+              "SILENT"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading. SILENT: A setting of the person keeps the device silent. Only they change it."
           },
           "retry": {
             "type": "string",
@@ -718,7 +719,7 @@
                         "CARD",
                         "INTERNET"
                       ],
-                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Sending is asked for each time. CARD: Reads cards."
+                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards."
                     },
                     "is_allowed": {
                       "type": "boolean"
@@ -753,6 +754,10 @@
                   "STOPPED"
                 ],
                 "description": "NO_MANIFEST: Its file does not say what it is. MISSING: It needs something that this version of the firmware does not have. NEEDS_FILES: It needs files that are not on the card. NOT_ALONE: It is a part of another app. STOPPED: It broke, or did not answer."
+              },
+              "transmits": {
+                "type": "boolean",
+                "description": "It sends: by radio, by infrared, over Bluetooth, or as a card. The display says so each time before it opens, and it sends only on a key that is pressed in it."
               }
             },
             "required": [
@@ -769,7 +774,8 @@
               "file_bytes",
               "rights",
               "pins",
-              "refusal"
+              "refusal",
+              "transmits"
             ]
           },
           "app_install": {
@@ -1189,6 +1195,12 @@
                 "type": "string",
                 "maxLength": 31,
                 "description": "The name that the script gives the device, as the computer sees it."
+              },
+              "stops_at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The first line that stops it, or 0."
               }
             },
             "required": [
@@ -1199,7 +1211,8 @@
               "count",
               "missing",
               "never_typed",
-              "shown_as"
+              "shown_as",
+              "stops_at"
             ]
           },
           "badusb_type": {
@@ -1239,6 +1252,32 @@
             "required": [
               "on_card",
               "damaged"
+            ]
+          },
+          "badusb_assign": {
+            "type": "object",
+            "properties": {
+              "layout": {
+                "type": "string",
+                "maxLength": 48,
+                "description": "The one that is kept now, or nothing."
+              }
+            },
+            "required": [
+              "layout"
+            ]
+          },
+          "badusb_shuffle": {
+            "type": "object",
+            "properties": {
+              "now": {
+                "type": "string",
+                "maxLength": 12,
+                "description": "The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth."
+              }
+            },
+            "required": [
+              "now"
             ]
           },
           "computer_connect": {
@@ -1325,12 +1364,76 @@
             "type": "object",
             "properties": {}
           },
+          "computer_read": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "NOTHING",
+                  "WAITS",
+                  "CONNECTED",
+                  "IN_USE",
+                  "NO_BLUETOOTH"
+                ],
+                "description": "NOTHING: The device is no keyboard right now. WAITS: It waits for somebody who chooses it, or for the cable. IN_USE: Something else in the device has the cable or the radio."
+              },
+              "way": {
+                "type": "string",
+                "enum": [
+                  "AS_SET",
+                  "CABLE",
+                  "BLUETOOTH"
+                ],
+                "description": "How it is connected, or how it waits. AS_SET: As the person set it: usually the cable when a computer is there, and Bluetooth if not."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "The name that has to be chosen in the Bluetooth of the computer or the phone."
+              },
+              "num_lock": {
+                "type": "boolean",
+                "description": "Only while it is connected. By Bluetooth many computers never say these two."
+              },
+              "caps_lock": {
+                "type": "boolean"
+              },
+              "program": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "The program for meetings that the person chose, by the names of \"meeting.press\". Empty is none yet."
+              },
+              "system": {
+                "type": "string",
+                "enum": [
+                  "AS_SET",
+                  "WINDOWS_OR_LINUX",
+                  "MACOS"
+                ],
+                "description": "What the person says that the computer is."
+              }
+            },
+            "required": [
+              "state",
+              "way",
+              "name",
+              "num_lock",
+              "caps_lock",
+              "program",
+              "system"
+            ]
+          },
+          "computer_leave": {
+            "type": "object",
+            "properties": {}
+          },
           "pins_look": {
             "type": "object",
             "properties": {
               "holes": {
                 "type": "array",
-                "maxItems": 18,
+                "maxItems": 20,
                 "items": {
                   "type": "object",
                   "properties": {
@@ -1353,11 +1456,36 @@
                         "GROUND"
                       ],
                       "description": "FREE: Nothing uses it, and it drives nothing. IN_USE: A module, a tool or a program has it."
+                    },
+                    "printed": {
+                      "type": "string",
+                      "maxLength": 4,
+                      "description": "As on the case, such as \"A7\"."
+                    },
+                    "chip": {
+                      "type": "string",
+                      "maxLength": 4,
+                      "description": "The pin of the chip, such as \"PA7\". Power and ground have none."
+                    },
+                    "can_control": {
+                      "type": "boolean",
+                      "description": "\"pins.set\" and \"pins.watch\" take it now."
+                    },
+                    "can_measure": {
+                      "type": "boolean"
+                    },
+                    "can_make_a_wave": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "number",
-                    "does"
+                    "does",
+                    "printed",
+                    "chip",
+                    "can_control",
+                    "can_measure",
+                    "can_make_a_wave"
                   ]
                 }
               },
@@ -1370,11 +1498,17 @@
                   "CHARGING"
                 ],
                 "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+              },
+              "used_by": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Who has those that are in use, where it gave a name."
               }
             },
             "required": [
               "holes",
-              "last_fault"
+              "last_fault",
+              "used_by"
             ]
           },
           "pins_set": {
@@ -1406,11 +1540,18 @@
                   "CHARGING"
                 ],
                 "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+              },
+              "millivolts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What is on pin 1, once 5 V is on. 0 when it cannot be measured."
               }
             },
             "required": [
               "is_on",
-              "fault"
+              "fault",
+              "millivolts"
             ]
           },
           "pins_watch": {
@@ -1429,12 +1570,31 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "0 also when this pin cannot be measured."
+              },
+              "stays": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "us"
+                  ]
+                },
+                "description": "Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There are fewer than `changes` when some came too fast, or when there were more."
               }
             },
             "required": [
               "is_high",
               "changes",
-              "millivolts"
+              "millivolts",
+              "stays"
             ]
           },
           "serial_open": {
@@ -1564,6 +1724,11 @@
                 "contentEncoding": "base64",
                 "maxLength": 128,
                 "description": "Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there."
+              },
+              "facts": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "All that it says about itself, a fact on each line, such as \"Wavelength: 1310 nm\"."
               }
             },
             "required": [
@@ -1574,7 +1739,8 @@
               "connector",
               "is_right",
               "measured",
-              "raw"
+              "raw",
+              "facts"
             ]
           },
           "door_read": {
@@ -1583,7 +1749,7 @@
               "code": {
                 "type": "string",
                 "maxLength": 16,
-                "description": "In hexadecimal."
+                "description": "The last one, in hexadecimal."
               },
               "bits": {
                 "type": "integer",
@@ -1617,6 +1783,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "all": {
+                "type": "string",
+                "maxLength": 336,
+                "description": "The last 16, the oldest first, each with how many bits it has, such as \"216611E/26 4B/8\"."
               }
             },
             "required": [
@@ -1625,7 +1796,8 @@
               "way",
               "check",
               "facility",
-              "card"
+              "card",
+              "all"
             ]
           },
           "modules_look": {
@@ -1641,11 +1813,84 @@
                   "PINS_13_14",
                   "PINS_15_16"
                 ]
+              },
+              "speed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In baud, as the module asked for. 0 while there is none."
+              },
+              "connected_for_s": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "last_end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "QUIET",
+                  "GARBLED",
+                  "LET_GO"
+                ],
+                "description": "Why the last one before is not here any more. NONE: None was here since the Flipper started. QUIET: It said nothing for too long, as when somebody pulls it out. GARBLED: What it said made no sense. LET_GO: The person or a tool took its pins."
               }
             },
             "required": [
               "is_connected",
-              "listens"
+              "listens",
+              "speed",
+              "connected_for_s",
+              "last_end"
+            ]
+          },
+          "serial_write": {
+            "type": "object",
+            "properties": {
+              "written": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes went out."
+              },
+              "data": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 684,
+                "description": "What came back, up to 512 bytes. It ends when there is no more room."
+              },
+              "broken": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often something was wrong on the line. The speed or the format may be another one."
+              }
+            },
+            "required": [
+              "written",
+              "data",
+              "broken"
+            ]
+          },
+          "serial_read": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 684,
+                "description": "Up to 512 bytes. It ends when there is no more room."
+              },
+              "broken": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often something was wrong on the line. The speed or the format may be another one."
+              }
+            },
+            "required": [
+              "data",
+              "broken"
             ]
           },
           "battery_read": {
@@ -2139,7 +2384,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "How often a reader asked for the number and got it. Not every kind can know."
+                "description": "How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near."
               }
             },
             "required": [
@@ -2183,6 +2428,10 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "is_locked": {
+                "type": "boolean",
+                "description": "For 125 kHz: whether the copy has a password now."
               }
             },
             "required": [
@@ -2190,7 +2439,8 @@
               "had",
               "blank",
               "written",
-              "total"
+              "total",
+              "is_locked"
             ]
           },
           "ibutton_kinds": {
@@ -2261,6 +2511,244 @@
             "required": [
               "numbers",
               "wrong"
+            ]
+          },
+          "rfid_kinds": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "kinds": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "Such as \"EM4100\"."
+                    },
+                    "maker": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many bytes it has."
+                    },
+                    "numbers": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none when nobody knows how it keeps them, so that only its bytes can be typed."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "maker",
+                    "bytes",
+                    "numbers"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "numbers": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "Such as \"Facility\" or \"Number\"."
+                    },
+                    "most": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes."
+                    },
+                    "most_high": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "most",
+                    "most_high"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "from",
+              "kinds",
+              "total",
+              "numbers"
+            ]
+          },
+          "rfid_unlock": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "COPIED",
+                  "SAME",
+                  "NO_CARD_THERE",
+                  "OTHER_CARD",
+                  "OTHER_KIND",
+                  "NO_CHANGE"
+                ],
+                "description": "The same list as `tag.copy`, where COPIED means that it was opened. NONE: It did not come to an end. COPIED: It was read back, and is the same. SAME: It was the same before, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says, or another one came. That one was not written. OTHER_KIND: This kind does not take it. NO_CHANGE: It is locked, or was not made for it."
+              },
+              "password": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 8,
+                "description": "The one that opened it. Four bytes, or empty."
+              },
+              "kept_number": {
+                "type": "boolean",
+                "description": "Whether the card still says the number it had before. It is an empty card otherwise."
+              },
+              "skipped": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over."
+              }
+            },
+            "required": [
+              "end",
+              "password",
+              "kept_number",
+              "skipped"
+            ]
+          },
+          "rfid_record": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it was saved, without the end of its name."
+              },
+              "pulses": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept and the answer is TOO_LONG."
+              }
+            },
+            "required": [
+              "path",
+              "pulses"
+            ]
+          },
+          "rfid_send": {
+            "type": "object",
+            "properties": {
+              "played": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it."
+              },
+              "holes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often there was a hole in it, because the SD card was slow."
+              }
+            },
+            "required": [
+              "played",
+              "holes"
+            ]
+          },
+          "rfid_analyze": {
+            "type": "object",
+            "properties": {
+              "frequency": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The field it was recorded in: waves in a second, and which part of each is high, in millionths."
+              },
+              "duty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "warnings": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Waves with nothing in one of their two parts: it was recorded badly or is noise."
+              },
+              "high_sum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The sum of the highs, and of the periods, in microseconds."
+              },
+              "period_sum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The card that was found, empty when there is none."
+              },
+              "number": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many waves came before it was known."
+              },
+              "waves": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "is_cut": {
+                "type": "boolean",
+                "description": "The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that."
+              }
+            },
+            "required": [
+              "frequency",
+              "duty",
+              "warnings",
+              "high_sum",
+              "period_sum",
+              "kind",
+              "number",
+              "at",
+              "waves",
+              "is_cut"
             ]
           },
           "subghz_listen": {
@@ -3173,6 +3661,154 @@
             },
             "required": [
               "refusal"
+            ]
+          },
+          "infrared_facts": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
+              }
+            },
+            "required": [
+              "rows",
+              "next",
+              "revision"
+            ]
+          },
+          "infrared_send": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "infrared_try": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The last one that went out, counted from 1 among those with this name. What the person saw may be of the one before."
+              }
+            },
+            "required": [
+              "last"
+            ]
+          },
+          "infrared_listen": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
+              }
+            },
+            "required": [
+              "rows",
+              "next",
+              "revision"
+            ]
+          },
+          "infrared_save": {
+            "type": "object",
+            "properties": {
+              "button": {
+                "type": "string",
+                "maxLength": 80,
+                "description": "The name that it got."
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Its place, from 1."
+              }
+            },
+            "required": [
+              "button",
+              "position"
+            ]
+          },
+          "infrared_edit": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
+              }
+            },
+            "required": [
+              "rows",
+              "next",
+              "revision"
+            ]
+          },
+          "infrared_libraries": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "A line with the path of a library and its name, as in \"/ext/infrared/assets/tv.ir TV\", and then one for each of its buttons, with how many different signals it has, as in \"324 Power\"."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for the others. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
             ]
           }
         },

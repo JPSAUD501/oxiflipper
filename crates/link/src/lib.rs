@@ -266,6 +266,7 @@ impl Actor {
 }
 
 /// What comes of hearing a session.
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum Heard {
     /// There is nothing to hear, or it cannot be done yet.
     Waits,
@@ -284,6 +285,7 @@ enum Step {
     Other(Order<'static>),
 }
 
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum May {
     Go,
     /// Not before the person answered.
@@ -620,6 +622,12 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     /// The programs that are paired, to show them and to keep them.
     pub const fn pairings(&self) -> &[Option<Pairing>; MOST_PAIRINGS] {
         self.state.pairings.list()
+    }
+
+    /// Whether this one is paired and connected now.
+    pub fn is_here(&self, program: &Program) -> bool {
+        let is_it = |paired| self.state.pairings.get(paired).is_some_and(|pairing| pairing.program == *program);
+        self.state.sessions.iter().any(|session| session.is_open && session.paired.is_some_and(is_it))
     }
 
     /// The person took a pairing back. What that program does stops now, and it sees nothing more.
@@ -1356,6 +1364,14 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 session.reply(command_id, Reply::EventsLeave)?;
                 session.follows = None;
             }
+            Request::ConnectionLeave => {
+                let paired = self.sessions[index].paired.and_then(|paired| self.pairings.get(paired));
+                let Some(pairing) = paired else { return self.refuse(index, command_id, ProblemCode::NotPaired) };
+                self.write_down(index, &meaning);
+                // Before the pairing goes, as all that waits for an answer goes with it.
+                self.sessions[index].reply(command_id, Reply::ConnectionLeave)?;
+                self.forget(&pairing.program);
+            }
             Request::HistoryRead(asked) => {
                 let mut entries = [HistoryReadResultEntry::default(); PAGE];
                 let mut older = self.history.before(asked.before);
@@ -1380,7 +1396,6 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::AppInstall(_)
             | Request::AppDelete(_)
             | Request::ConnectionList(_)
-            | Request::ConnectionLeave
             | Request::ConnectionForget(_)
             | Request::LoginRead
             | Request::LoginOpen
@@ -1420,11 +1435,15 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ChipsRead(_)
             | Request::ChipsWrite(_)
             | Request::SfpRead
-            | Request::DoorRead
+            | Request::DoorRead(_)
             | Request::ModulesLook
+            | Request::SerialWrite(_)
+            | Request::SerialRead(_)
             | Request::BadusbCheck(_)
             | Request::BadusbType(_)
             | Request::BadusbLayouts
+            | Request::BadusbAssign(_)
+            | Request::BadusbShuffle
             | Request::RegistersRead(_)
             | Request::MemoryRead
             | Request::TasksRead(_)
@@ -1489,6 +1508,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ComputerClick(_)
             | Request::ComputerKeepAwake(_)
             | Request::MeetingPress(_)
+            | Request::ComputerRead
+            | Request::ComputerLeave
             | Request::TagFacts(_)
             | Request::TagSave(_)
             | Request::TagEdit(_)
@@ -1497,13 +1518,25 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TagCopy(_)
             | Request::IbuttonKinds
             | Request::IbuttonSearch(_)
+            | Request::RfidKinds(_)
+            | Request::RfidUnlock(_)
+            | Request::RfidRecord(_)
+            | Request::RfidSend(_)
+            | Request::RfidAnalyze(_)
             | Request::SubghzListen(_)
             | Request::SubghzFacts(_)
             | Request::SubghzSave(_)
             | Request::SubghzEdit(_)
             | Request::SubghzRecord(_)
             | Request::SubghzDecode(_)
-            | Request::SubghzFrequencies(_) => {
+            | Request::SubghzFrequencies(_)
+            | Request::InfraredFacts(_)
+            | Request::InfraredSend(_)
+            | Request::InfraredTry(_)
+            | Request::InfraredListen(_)
+            | Request::InfraredSave(_)
+            | Request::InfraredEdit(_)
+            | Request::InfraredLibraries(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };
@@ -1697,7 +1730,8 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Protected
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
-        | ProblemCode::Damaged => ProblemRetry::AfterChange,
+        | ProblemCode::Damaged
+        | ProblemCode::Silent => ProblemRetry::AfterChange,
     };
     Problem { code, retry, job: 0, again_after_ms: 0, missing_kb: 0 }
 }

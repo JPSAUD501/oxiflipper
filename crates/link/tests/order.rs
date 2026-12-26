@@ -626,6 +626,27 @@ fn a_pairing_that_is_taken_back_ends_what_the_program_does() {
 }
 
 #[test]
+fn a_program_that_leaves_is_a_stranger_and_the_others_stay() {
+    let mut device = Device::new();
+    let claude = device.paired();
+    let codex = device.paired_as("codex", [8; 16], ASKS);
+    device.does(claude, key(2, 4, 0));
+    let ticket = device.starts_file(claude, 3);
+    let did = device.ask(claude, 4, "connection.leave", json!({}));
+    assert_eq!(did, [Did::Abandon(ticket), Did::Release(InputKey::Ok)]);
+    device.received(claude);
+    device.ask(claude, 5, "tag.read", json!({}));
+    device.ask(claude, 6, "connection.leave", json!({}));
+    let codes: Vec<_> = device.replies(claude).into_iter().map(|(_, said)| said["code"].clone()).collect();
+    assert_eq!(codes, ["NOT_PAIRED", "NOT_PAIRED"]);
+    let names: Vec<_> = device.link.pairings().iter().flatten().map(|pairing| pairing.program).collect();
+    assert_eq!(names.iter().map(|name| name.as_str()).collect::<Vec<_>>(), ["codex"]);
+    assert_eq!(device.ask(codex, 2, "tag.read", json!({})), [Did::Start(1)]);
+    let left = device.link.history(0).find(|entry| entry.operation == "connection.leave").expect("it is written down");
+    assert_eq!(left.who.program.as_str(), "claude");
+}
+
+#[test]
 fn back_ends_what_is_being_done_and_not_what_is_read() {
     let mut device = Device::new();
     let id = device.paired();

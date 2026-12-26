@@ -1,0 +1,40 @@
+{
+  "name": "badusb.assign",
+  "description": "Keeps a keyboard for one script alone, whoever runs it. What \"badusb.type\" says by itself still comes first.",
+  "effect": "CHANGES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Of the script, which has to be there."
+      },
+      "layout": {
+        "type": "string",
+        "maxLength": 48,
+        "description": "As in \"badusb.check\". Without one the script has the usual keyboard again."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "layout": {
+        "type": "string",
+        "maxLength": 48,
+        "description": "The one that is kept now, or nothing."
+      }
+    },
+    "required": [
+      "layout"
+    ]
+  }
+}

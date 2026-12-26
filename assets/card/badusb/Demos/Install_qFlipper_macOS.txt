@@ -1,0 +1,8 @@
+REM Opens the page of qFlipper, from the makers of the Flipper. Whether to install it is for you to choose there.
+DEFAULT_STRING_DELAY 20
+DELAY 500
+GUI SPACE
+DELAY 700
+STRING https://flipperzero.one/update
+DELAY 700
+ENTER

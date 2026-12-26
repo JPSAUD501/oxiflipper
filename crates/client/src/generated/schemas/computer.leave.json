@@ -1,0 +1,17 @@
+{
+  "name": "computer.leave",
+  "description": "Ends the connection that a program made, and does not wait for its minute to be over. The cable and the radio are again what they were before. It takes up to 6 seconds.",
+  "effect": "SENDS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "computer",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

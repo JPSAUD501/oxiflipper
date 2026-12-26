@@ -63,6 +63,11 @@ impl<const BYTES: usize> Default for Text<BYTES> {
 }
 
 impl<const BYTES: usize> Text<BYTES> {
+    /// An empty one, for a `const`.
+    pub const fn new() -> Self {
+        Self { bytes: [0; BYTES], length: 0 }
+    }
+
     /// For numbers and names together: `Line::from_format(format_args!("{at}/{of}"))`.
     pub fn from_format(text: fmt::Arguments<'_>) -> Self {
         let mut line = Self::default();

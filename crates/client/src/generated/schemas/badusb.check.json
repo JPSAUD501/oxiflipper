@@ -20,7 +20,7 @@
       "layout": {
         "type": "string",
         "maxLength": 48,
-        "description": "The keyboard of the computer, such as \"pt-BR\": see \"badusb.layouts\". Without one it is the one in the settings."
+        "description": "The keyboard of the computer, such as \"pt-BR\": see \"badusb.layouts\". Without one it is the one that is kept for this script, see \"badusb.assign\", or the one that the script says, or the one in the settings."
       }
     },
     "required": [
@@ -122,6 +122,12 @@
         "type": "string",
         "maxLength": 31,
         "description": "The name that the script gives the device, as the computer sees it."
+      },
+      "stops_at": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The first line that stops it, or 0."
       }
     },
     "required": [
@@ -132,7 +138,8 @@
       "count",
       "missing",
       "never_typed",
-      "shown_as"
+      "shown_as",
+      "stops_at"
     ]
   }
 }
