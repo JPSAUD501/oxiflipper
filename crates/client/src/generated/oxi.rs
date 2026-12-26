@@ -2872,7 +2872,8 @@ pub struct LockNow {
     #[prost(bool, tag = "2")]
     pub turn_off: bool,
 }
-/// Opens the lock. It is refused with LOCKED, unless the person lets this way work while the device is locked.
+/// Says whether the device is open. Only the person opens the lock, on the device, so on a locked one this is always refused
+/// with LOCKED, also where the person lets this way work while the device is locked.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LockOpen {}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

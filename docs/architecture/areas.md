@@ -55,7 +55,7 @@ What goes on while the person looks at something else is one of a [closed list](
 
 - **What a switch does is `Area::lasting`,** of one area, from its options and not from its screen, because the area may not be open. `around.is_on` and `sight.is_on` say whether it is on. When it fails it is off, and nothing says otherwise.
 - **What one finds comes to `heard`** of the area that wanted it, also while that is under another one.
-- **All that a program has there ends with Back and with the lock,** as what it has in front. A switch that the person turned on as well is theirs.
+- **All that a program has there ends with Back,** as what it has in front, and with the lock unless the person [lets programs work there](agents.md#who-may-act). A switch that the person turned on as well is theirs.
 - **The one in front comes first.** When both need the same radio, whoever runs the jobs ends the one beside and says `Shell::gave_way`, not `tell`. It begins again as soon as it can.
 
 ## Without a screen
@@ -92,7 +92,7 @@ When the quick panel, the lock or something of an agent comes over a screen, wha
 The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart, and it is older than what goes on [beside the screen](#beside-the-screen). So it does not go through there yet: it has no mark in the status line and no row in the quick panel, and neither have the 5 V of `areas/pins`, which last as long as the work that gives them. What the beacon has is a keeper, a value that the device has one of for as long as it is on, and that knows the ports and no screen. The area only turns it on and off, with works that are over at once, and sees how it is with a work that reads for as long as the screen is there.
 
 - A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file.
-- What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device.
+- What an agent turned on is over with its link, with Back, and with the lock when no program may work there. To make it last takes a key of the device.
 - Whoever has the keeper calls it from time to time. It waits for nothing by itself, so a test moves the clock and asks.
 
 ## What a work keeps
