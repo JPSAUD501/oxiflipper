@@ -172,9 +172,7 @@ fn back_leads_out_of_every_screen() {
         for _ in 0..MOST {
             press(&mut device, Key::Back);
         }
-        // There is nothing behind the first thing that a new device asks.
-        let is_first = name.starts_with("home.start.") && device.screen() == "home.start.language";
-        assert!(is_first || device.screen() == "home.dolphin", "{name} ends at {}", device.screen());
+        assert_eq!(device.screen(), "home.dolphin", "{name}");
     });
 }
 

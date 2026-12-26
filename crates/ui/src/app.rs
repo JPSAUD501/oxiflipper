@@ -206,12 +206,21 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
+    /// It came by itself and may be there for nobody. Without a key for so long, in milliseconds, the device turns off,
+    /// also when it locked before that.
+    pub off_after: Option<u32>,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self =
-        Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false, stays_open: false };
+    pub const STILL: Self = Self {
+        says: Says::Nothing,
+        end: None,
+        is_awaited: false,
+        is_only_for_person: false,
+        stays_open: false,
+        off_after: None,
+    };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {

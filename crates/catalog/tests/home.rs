@@ -13,7 +13,7 @@ use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::ScreenContent;
 use oxiflipper_shortcuts::{List, OLD_MENU, each, edit};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Favorites, Language, Order, SdCard, Target, Told};
+use oxiflipper_ui::{Ending, Favorites, Language, Order, SdCard, Target, Told, options::Number};
 
 mod device;
 
@@ -93,6 +93,35 @@ impl Card {
 
     fn press(&mut self, device: &mut Device, keys: &[Key]) {
         keys.iter().for_each(|key| device.press_for(*key, 50, &mut |device| self.serve(device)));
+    }
+}
+
+/// A file with pictures of eight dots by one, each with the number of its place.
+fn slides(count: u8) -> Vec<u8> {
+    let mut file = vec![b'h', b'd', b'g', b'r', 1, 8, 1, count];
+    (0..count).for_each(|number| file.extend([2, 0, 0, number]));
+    file
+}
+
+const PICTURES: &str = ".int/.slideshow";
+const UNTOLD: &str = "update/.untold";
+
+impl Card {
+    /// The device starts, and the first start was over long ago.
+    fn start(&mut self) -> Device {
+        let mut device = self.device();
+        device.shell.settings.home.start = Number::near(i32::MAX);
+        device.shell.welcome();
+        device.wait_and(500, &mut |device| self.serve(device));
+        device
+    }
+
+    fn updated(&self, result: &str) {
+        let last = format!(
+            "Filetype: Oxiflipper last update\nVersion: 1\nPackage: Oxiflipper 0.2\nFolder: update/new\nResult: {result}\n"
+        );
+        self.chip.card.put("update/.last", last.as_bytes());
+        self.chip.card.put(UNTOLD, b"");
     }
 }
 
@@ -223,4 +252,88 @@ fn favorites_that_need_no_card_are_there_without_one() {
     assert_eq!((device.screen().as_str(), rows), ("home.favorites", vec!["Clock".into(), "Files".into()]));
     device.press_for(Key::Ok, 50, &mut |_| {});
     assert_eq!(device.screen(), "home.clock");
+}
+
+#[test]
+fn what_an_update_brought_comes_once() {
+    let mut card = Card::with([].into_iter());
+    card.updated("done");
+    card.chip.card.put("update/new/news.en.txt", b"A new snake.\n");
+    card.chip.card.put(PICTURES, &slides(3));
+    let mut device = card.start();
+    assert_eq!(device.screen(), "home.news");
+    // It is there for whoever turned the device off before the end.
+    assert!(card.chip.card.file(UNTOLD).is_some());
+
+    card.press(&mut device, &[Key::Ok]);
+    assert_eq!(device.screen(), "home.news.picture");
+    let first = device.shell.draw().clone();
+    card.press(&mut device, &[Key::Right]);
+    assert!(device.shell.draw().clone() != first);
+    card.press(&mut device, &[Key::Left]);
+    assert!(device.shell.draw().clone() == first);
+    card.press(&mut device, &[Key::Ok, Key::Right]);
+    assert_eq!(device.screen(), "home.news.picture");
+    card.press(&mut device, &[Key::Ok]);
+    assert_eq!(device.screen(), "home.favorites");
+
+    device.wait_and(500, &mut |device| card.serve(device));
+    assert!([UNTOLD, PICTURES].iter().all(|path| card.chip.card.file(path).is_none()));
+    assert_eq!(card.start().screen(), "home.favorites");
+}
+
+#[test]
+fn a_file_of_pictures_that_is_broken_is_nothing_to_show() {
+    let whole = slides(2);
+    let short = whole[..whole.len() - 1].to_vec();
+    for file in [b"something else".to_vec(), whole[..7].to_vec(), slides(0), whole[..8].to_vec()] {
+        let mut card = Card::with([].into_iter());
+        card.chip.card.put(PICTURES, &file);
+        assert_eq!(card.start().screen(), "home.favorites");
+        assert_eq!(card.chip.card.file(PICTURES), None);
+    }
+    // It ends where the file does.
+    let mut card = Card::with([].into_iter());
+    card.chip.card.put(PICTURES, &short);
+    let mut device = card.start();
+    assert_eq!(device.screen(), "home.news.picture");
+    card.press(&mut device, &[Key::Ok]);
+    assert_eq!(device.screen(), "home.favorites");
+}
+
+#[test]
+fn the_pictures_of_the_introduction_of_momentum_go_by_and_the_device_turns_off_for_nobody() {
+    let mut card = Card::with([].into_iter());
+    card.chip.card.put(PICTURES, &slides(7));
+    let mut device = card.start();
+    device.shell.has.turn_off = true;
+    let number = |device: &mut Device| {
+        let frame = device.shell.draw();
+        (0..8).filter(|bit| frame.is_dark(60 + bit, 31) || frame.is_dark(60 + bit, 32)).map(|bit| 1 << bit).sum::<u32>()
+    };
+    assert_eq!(number(&mut device), 0);
+    card.press(&mut device, &[Key::Right, Key::Up]);
+    assert_eq!(number(&mut device), 2);
+    device.wait_and(10_000, &mut |device| card.serve(device));
+    assert_eq!(number(&mut device), 5);
+    device.wait_and(59 * 60_000, &mut |device| card.serve(device));
+    assert!(!device.shell.is_off());
+    device.wait_and(2 * 60_000, &mut |device| card.serve(device));
+    assert!(device.shell.is_off());
+    // Nobody saw the end of it.
+    assert!(card.chip.card.file(PICTURES).is_some());
+}
+
+#[test]
+fn an_update_that_did_not_work_is_told_after_the_first_start_and_one_that_did_is_not() {
+    for (result, screen) in [("done", "home.favorites"), ("failed", "home.news.failed")] {
+        let mut card = Card::with([].into_iter());
+        card.updated(result);
+        let mut device = card.device();
+        device.shell.welcome();
+        assert_eq!(device.screen(), "home.start.language");
+        card.press(&mut device, &[Key::Back]);
+        device.wait_and(500, &mut |device| card.serve(device));
+        assert_eq!(device.screen(), screen);
+    }
 }

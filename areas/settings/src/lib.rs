@@ -34,6 +34,9 @@ use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Note, Page, RESET, SP
 use say::short;
 pub use work::{Found, Topic, Work, run};
 
+/// The pages of the first start, once more.
+const INTRO_PAGE: &str = "home.start.language";
+
 type Around<'a, 'b> = oxiflipper_ui::Around<'a, 'b, NoOptions>;
 
 pub struct Settings {
@@ -648,6 +651,7 @@ impl Settings {
                 }
             }
             Screen::Speeds(..) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
+            Screen::About(_) if is_ok && around.has(INTRO_PAGE) => Step::Go(Route::to(INTRO_PAGE)),
             Screen::Battery(scroll) | Screen::Card(scroll) | Screen::About(scroll) | Screen::Speeds(_, scroll) => {
                 scroll.touch(touch);
                 stay

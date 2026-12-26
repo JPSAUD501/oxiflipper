@@ -61,7 +61,7 @@ The updater notes in the journal that the firmware is not whole, writes page aft
 
 Files are unpacked to `update/.new`, compared with their list, and moved into place, and the list comes last. Files that came with the version before and are not in the new one are taken away. If the person changed one, it goes to `.trash`, and no other file of theirs is touched.
 
-The settings are saved to `backup.tar` beside the package, in the shape that Momentum has. `update/.last` says how the last update ended: the package, whether it worked, the step, the reason and the file that it is about, and the number that Momentum shows for the same. It also says how many files of the person went to the trash.
+The settings are saved to `backup.tar` beside the package, in the shape that Momentum has. `update/.last` says how the last update ended: the package, whether it worked, the step, the reason and the file that it is about, and the number that Momentum shows for the same. It also says how many files of the person went to the trash. `update/.untold` is beside it until the person was told, and the firmware takes it away.
 
 ## How a firmware asks for an update
 
@@ -75,7 +75,15 @@ It writes the path of the package to `.fupdate` in the root of the card, puts th
 - **It writes `update/.asked`:** which package, from which version, when, and whether a person or a program wanted it. The updater does not know these and `update/.last` does not have them, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
 - **It takes `.fupdate` away** when the device is still there five seconds after it was told to restart, so that no update begins later that nobody expects.
 
-What is new in a version is in `news.en.txt` and `news.pt.txt` beside the description. They are plain text, and a package without them has no such screen. `cargo bundle` does not write them yet.
+## What the person sees after it
+
+`Shell::welcome` opens it at the first start after an update, over the first screen, which stays as it is while the card is looked at.
+
+- **What is new** is in `news.en.txt` and `news.pt.txt` beside the description. They are plain text of at most 1024 bytes, and `cargo bundle` takes them from `assets/news`. Without them the person only reads that the update is there.
+- **An update that did not work** says so there, and OK opens the whole story in `update.done`.
+- **The pictures of a package** come after that, when it has any. They are in the format of Momentum, under the name in `Splashscreen`, or in `firstboot.bin` for a device that comes from another firmware. The updater copies them to `.int/.slideshow`, where Momentum has them too (**Read** in `applications/system/updater/util/update_task_worker_backup.c`), so pictures that one firmware leaves can be shown by the other. Our packages have none, because words can be read in both languages and in portrait.
+- **Each comes once.** Both files are deleted when the person is at the end or leaves with Back. A file that is broken is deleted too, and nothing is said about it.
+- **After the very first start** an update that worked is not told again, because the pages of the first start just said what this is.
 
 **Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once. What is different asks first, because it may be the person's, and then theirs goes to `.trash`.
 

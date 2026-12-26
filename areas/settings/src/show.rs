@@ -15,7 +15,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Asks, Does, Known, Lack, Screen, Settings, What,
+    Asks, Does, INTRO_PAGE, Known, Lack, Screen, Settings, What,
     rows::{
         ABOUT, BATTERY, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, PASSCODE, POINTS, Page, RESET, Rows, SAVE,
         SPEED, Seen, TIME, USE_IT, name,
@@ -380,7 +380,9 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
         Fact::new(say(Both("Address", "Endereço")), "Suite B #551, 2803 Philadelphia Pike, Claymont, DE, USA 19703"),
         Fact::new(say(Both("On the web", "Na web")), "www.flipp.dev/compliance"),
     ];
-    details("about", say(ABOUT), &facts, scroll, to);
+    let action = sight.has(INTRO_PAGE).then(|| Action::press(say(Both("Intro", "Abertura"))));
+    let content = Content::Details(Details { facts: &facts, scroll });
+    to.view("about", &View { action, ..View::new(say(ABOUT), content) });
 }
 
 fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {

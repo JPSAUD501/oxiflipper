@@ -49,6 +49,8 @@ use whose::Askers;
 const SETTINGS: &str = "settings";
 /// The one that [`Shell::welcome`] opens.
 const FIRST_START: &str = "home.start";
+/// What an update brought, over the first screen. It is as that one while there is nothing.
+const NEWS: &str = "home.news";
 /// The place of the second use of OK in what the keys do.
 const HELD: usize = Key::ALL.len();
 /// How loud it is now.
@@ -366,11 +368,16 @@ impl<A: App> Shell<A> {
         self.scene = Some((Scene::Start, self.now));
     }
 
-    /// The first start goes on where the person left it. Whoever keeps the settings says it once they are back.
+    /// The first start goes on where the person left it, and after that this is where they hear of an update. Whoever
+    /// keeps the settings says it once they are back.
     pub fn welcome(&mut self) {
-        if self.settings.home.start != Number::near(i32::MAX)
-            && self.with(|app, device| app.go(&Spot::new(FIRST_START), device)).is_ok()
-        {
+        let is_over = self.settings.home.start == Number::near(i32::MAX);
+        // Whoever opened something already did not wait for news.
+        if is_over && self.app.place() != Place::default() {
+            return;
+        }
+        let screen = if is_over { NEWS } else { FIRST_START };
+        if self.with(|app, device| app.go(&Spot::new(screen), device)).is_ok() {
             self.follow(Change::Opened);
         }
     }
@@ -733,6 +740,9 @@ impl<A: App> Shell<A> {
             }
         } else if is_late {
             self.lock_by_itself();
+        }
+        if self.scene.is_none() && nature.off_after.is_some_and(|after| now.wrapping_sub(self.used) >= after) {
+            self.turn_off();
         }
     }
 

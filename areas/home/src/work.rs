@@ -6,13 +6,18 @@ use core::{cmp::Ordering, ops::ControlFlow};
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Place as TextPlace;
+use oxiflipper_packs::Slides;
 use oxiflipper_ports::{Files, Folder, Listed};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_shortcuts::{KINDS, List, Reading, find};
 use oxiflipper_storage::{Error, Place};
-use oxiflipper_ui::{Target, card_code};
+use oxiflipper_ui::{Language, Target, card_code};
 
-use crate::{record::Fact, rows::WINDOW};
+use crate::{
+    fresh::{self, Outcome, PART},
+    record::Fact,
+    rows::WINDOW,
+};
 
 /// What a path on the card begins with.
 const CARD: &str = "/ext/";
@@ -34,6 +39,12 @@ pub enum Work {
     Things,
     /// What is in the last record of a problem.
     Record,
+    /// What the last update brought, while nobody told the person.
+    Fresh(Language),
+    /// One of the pictures that came with it.
+    Slide(u8),
+    /// Takes away what was shown of that.
+    Sweep,
 }
 
 /// A file where an area keeps what was read or heard until the person saves it. It is there for as long as something waits.
@@ -116,9 +127,27 @@ pub enum Found {
     Waits(Waits),
     Things(bool),
     Fact(Fact, Text<{ Fact::LONGEST }>),
+    /// A part of a text or of a picture. What it is comes after all of them.
+    Part {
+        at: usize,
+        bytes: [u8; PART],
+    },
+    Update {
+        outcome: Outcome,
+        /// Of the package: "Oxiflipper 1.3.0".
+        name: Text<40>,
+        /// How many bytes its words have.
+        length: usize,
+    },
+    Slide {
+        at: u8,
+        slides: Slides,
+    },
+    BrokenSlide,
 }
 
 impl oxiflipper_ui::Work for Work {
+    /// What [`Self::Sweep`] takes away is only there for this, and nothing of the person's.
     fn effect(&self) -> Effect {
         Effect::Reads
     }
@@ -130,6 +159,9 @@ impl oxiflipper_ui::Work for Work {
             Self::Waits => "home.waits",
             Self::Things => "home.things",
             Self::Record => "home.record",
+            Self::Fresh(_) => "home.fresh",
+            Self::Slide(_) => "home.slide",
+            Self::Sweep => "home.sweep",
         }
     }
 }
@@ -192,6 +224,9 @@ pub async fn run(
         Work::Waits => waits(files, tell).await,
         Work::Things => things(files, tell).await,
         Work::Record => record(files, tell).await,
+        Work::Fresh(language) => fresh::look(files, *language, tell).await,
+        Work::Slide(at) => fresh::slide(files, *at, tell).await,
+        Work::Sweep => fresh::sweep(files).await,
     }
     .map_err(card_code)
 }
