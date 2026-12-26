@@ -24,8 +24,9 @@ use core::cmp::Ordering;
 use crate::code::{Count, FILE_NAME, IS_CONSTANT, IS_HIDDEN, NAME, NAMES_HEAD, Step, TEXT_HEAD, name_value};
 use crate::door::Classes;
 use crate::fault::{Fault, Missing, Raised};
+use crate::library::Part;
 use crate::memory::{End, HEADROOM, Memory, PIECE, Root, Shape, UnitWord, WORD};
-use crate::object::FUNCTION_WORDS;
+use crate::object::{FUNCTION_WORDS, Search};
 use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
 
@@ -38,6 +39,8 @@ pub(crate) enum Stop {
     Returned(u32, Value),
     /// An error went past this call.
     Left(u32),
+    /// The step waits for a part of the library.
+    Needs(Part),
     /// There is nothing to do until the host does something.
     Idle,
 }
@@ -63,7 +66,9 @@ const IS_NEW: i32 = 1 << 25;
 const CONVERTS: i32 = 1 << 26;
 /// Nothing is called yet: the next way to do that has to be found for the object on the stack, which is above the note.
 const SEEKS: i32 = 1 << 27;
-const FLAGS: i32 = FROM_HOST | IS_NEW | CONVERTS | SEEKS;
+/// It is a part of the library, which runs below the step that needs it. Nobody hears that it is done.
+const IS_PART: i32 = 1 << 28;
+const FLAGS: i32 = FROM_HOST | IS_NEW | CONVERTS | SEEKS | IS_PART;
 /// The first way that was tried, in a note.
 const TRIED: i32 = 1 << 8;
 /// What a step takes by itself, in the measure of [`Memory::add_work`].
@@ -114,6 +119,8 @@ pub(crate) struct Machine<'m> {
     pub thrown: Option<Fault>,
     look: usize,
     pub is_over: bool,
+    /// What the last step gave up for.
+    pub needs: Option<Part>,
 
     pub classes: &'m Classes,
     /// Some members of the classes that were met: the key, the class, and the place there. It is empty after a collection,
@@ -161,6 +168,7 @@ impl<'m> Machine<'m> {
             thrown: None,
             look: 0,
             is_over: false,
+            needs: None,
             classes,
             met: [NOT_MET; 8],
         }
@@ -279,6 +287,22 @@ impl<'m> Machine<'m> {
         self.push_frame(0, FROM_HOST, Value::UNDEFINED);
         self.go(start);
         Ok(())
+    }
+
+    /// Runs a part of the library where the script stands. Whoever reads a file leaves the room for this.
+    pub fn enter_part(&mut self, file: Value) {
+        self.memory.push(Value::UNDEFINED);
+        self.memory.push(file);
+        // No other file has this in the place of its scope.
+        self.push_frame(0, IS_PART, Value::NULL);
+        if let Some(start) = file.as_spot() {
+            self.go(start);
+        }
+    }
+
+    /// Whether what runs is the top of a part of the library.
+    fn is_part(&self) -> bool {
+        self.scope() == Value::NULL
     }
 
     /// Whether a file is to start, or could not be read.
@@ -435,6 +459,9 @@ impl<'m> Machine<'m> {
         if flags & FROM_HOST != 0 {
             return Some(self.give(value));
         }
+        if flags & IS_PART != 0 {
+            return None;
+        }
         if flags & CONVERTS == 0 {
             self.memory.push(value);
             return None;
@@ -500,8 +527,14 @@ impl<'m> Machine<'m> {
     fn call(&mut self, Call { count, flags }: Call) -> Result<Option<Stop>, Raised> {
         match self.below(count).tag() {
             Tag::Block(block) if self.memory.shape(block) == Shape::Function => {
-                self.call_function(block, count, flags)?
+                let [code, scope, this] = [0, 1, 2].map(|index| self.memory.get(block, index));
+                if this != Value::EMPTY {
+                    self.set_below(count + 1, this);
+                }
+                self.call_function(code.as_spot().unwrap_or(Spot { unit: 0, at: 0 }), scope, count, flags)?
             }
+            // One of the library, which is nothing but its code.
+            Tag::Function(spot) => self.call_function(spot, Value::UNDEFINED, count, flags)?,
             Tag::Host(class, item) => {
                 self.memory.need_places()?;
                 self.memory.need(SMALL + HEADROOM)?;
@@ -523,19 +556,14 @@ impl<'m> Machine<'m> {
         Ok(None)
     }
 
-    fn call_function(&mut self, function: u16, count: usize, flags: i32) -> Result<(), Raised> {
-        let spot = self.memory.get(function, 0).as_spot().ok_or_else(|| self.memory.raise(Fault::NotCallable))?;
+    fn call_function(&mut self, spot: Spot, scope: Value, count: usize, flags: i32) -> Result<(), Raised> {
         let body = self.memory.unit_start(spot.unit) + spot.at as usize;
         let wanted = self.memory.at(body + 1..body + 2).first().copied().unwrap_or(0) as usize;
         self.memory.need(wanted + HEADROOM)?;
-        let this = self.memory.get(function, 2);
-        if this != Value::EMPTY {
-            self.set_below(count + 1, this);
-        }
         for _ in count..wanted {
             self.memory.push(Value::EMPTY);
         }
-        self.push_frame(count.max(wanted), flags, self.memory.get(function, 1));
+        self.push_frame(count.max(wanted), flags, scope);
         self.go(spot);
         Ok(())
     }
@@ -544,7 +572,7 @@ impl<'m> Machine<'m> {
     fn new_function(&mut self, at: u16, this: Value) -> Result<(), Raised> {
         let block = self.memory.allocate(Shape::Function, FUNCTION_WORDS * WORD)?;
         self.memory.set(block, 0, Value::function(Spot { unit: self.unit, at }));
-        self.memory.set(block, 1, self.scope());
+        self.memory.set(block, 1, if self.is_part() { Value::UNDEFINED } else { self.scope() });
         self.memory.set(block, 2, this);
         self.memory.push(Value::block(block));
         Ok(())
@@ -700,19 +728,35 @@ impl<'m> Machine<'m> {
         while let Some(unit) = self.memory.next_unit(first) {
             self.memory.add_work(1);
             let seen = self.memory.unit_word(unit, UnitWord::Seen).as_int().unwrap_or(0);
-            let count = if seen == 0 || but == Some(unit) { 0 } else { self.tops(unit).1 };
-            for index in if unit == first { start } else { 0 }..count {
-                self.memory.add_work(1);
-                let place = (unit as usize) << 16 | index;
-                task.go_to(place)?;
-                let top = self.top(unit, index);
-                if top.flags & IS_HIDDEN == 0 && self.is_it(&search, top.name)? {
-                    return Ok(Value::int(place as i32));
+            if seen > 0 && but != Some(unit) {
+                let place = self.look_in_file(unit, if unit == first { start } else { 0 }, &search, IS_HIDDEN)?;
+                if place != Value::EMPTY {
+                    return Ok(place);
                 }
             }
             (first, start) = (unit + 1, 0);
         }
         Ok(Value::EMPTY)
+    }
+
+    /// Goes through the names at the top of a file, but for those of a kind.
+    fn look_in_file(&self, unit: u8, first: usize, search: &Search, but: u8) -> Result<Value, Raised> {
+        for index in first..self.tops(unit).1 {
+            self.memory.add_work(1);
+            let place = (unit as usize) << 16 | index;
+            self.memory.task.go_to(place)?;
+            let top = self.top(unit, index);
+            if top.flags & but == 0 && self.is_it(search, top.name)? {
+                return Ok(Value::int(place as i32));
+            }
+        }
+        Ok(Value::EMPTY)
+    }
+
+    /// What a part of the library has under a name.
+    pub fn exported(&self, unit: u8, name: Value) -> Result<Option<Value>, Raised> {
+        let found = self.memory.task.once(|| self.look_in_file(unit, 0, &self.search(name), IS_CONSTANT))?;
+        Ok(found.as_int().map(|place| self.top_value(unit, (place & 0xffff) as usize)))
     }
 
     fn find(&self, name: Value) -> Result<Option<Found>, Raised> {
@@ -962,6 +1006,10 @@ impl<'m> Machine<'m> {
                             End::Again => {}
                             End::Lack(words) => self.memory.start_collection(words, 0, false),
                             End::Wrong(fault) => {
+                                if let Some(part) = self.needs {
+                                    self.memory.task.end();
+                                    return Ok(Stop::Needs(part));
+                                }
                                 // An error is where the step ends.
                                 self.pc = end;
                                 if self.thrown.is_some() {
@@ -1065,8 +1113,10 @@ impl<'m> Machine<'m> {
                 let count = half as usize;
                 let names = self.memory.allocate(Shape::Scope, (1 + count) * WORD)?;
                 self.memory.set_unit_word(self.unit, UnitWord::Names, Value::block(names));
-                self.memory.set_unit_word(self.unit, UnitWord::Seen, Value::int(count as i32));
-                self.memory.push(Value::int(count as i32));
+                // No script sees those of the library, and they hide none of its own.
+                let seen = if self.is_part() { 0 } else { count };
+                self.memory.set_unit_word(self.unit, UnitWord::Seen, Value::int(seen as i32));
+                self.memory.push(Value::int(seen as i32));
                 self.pc += count * NAME;
             }
             Step::Publish => match number_of(self.below(0)) {
@@ -1323,6 +1373,9 @@ impl<'m> Machine<'m> {
                 let this = if step == Step::Arrow { self.this() } else { Value::EMPTY };
                 self.new_function(self.pc as u16, this)?;
                 self.pc = half as usize;
+            }
+            Step::Closure if self.is_part() => {
+                self.memory.push(Value::function(Spot { unit: self.unit, at: half }));
             }
             Step::Closure => self.new_function(half, Value::EMPTY)?,
 

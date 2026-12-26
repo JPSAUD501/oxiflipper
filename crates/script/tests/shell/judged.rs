@@ -7,7 +7,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use oxiflipper_golden::{Golden, unquote};
-use oxiflipper_script::{CallId, Classes, Event, Fault, Object, PAGE, Script, Value};
+use oxiflipper_script::{CallId, Classes, Event, Fault, Object, PAGE, Part, Script, Value};
 
 use super::cases::{self, Case};
 use super::turns::{self, Names, Source, Steps};
@@ -143,6 +143,9 @@ impl Run {
         let values = script.values().ok_or(Fault::Busy)?;
         let global = values.global();
         values.set(global, "console", console().into())?;
+        for part in Part::ALL {
+            script.offer(part, true);
+        }
         let source = Source { name, bytes: source, names: Names::Global, page: PAGE, scratch: SCRATCH };
         let (mut script, _) = turns::load(script, &classes, &source, &mut Steps(STEPS));
         for _ in 0..MOST_STEPS / STEPS {
@@ -156,6 +159,10 @@ impl Run {
                     if let Err(fault) = self.call(&mut script, call, class, member) {
                         script.fail(call, fault);
                     }
+                }
+                Event::Needs(part) => {
+                    let source = text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(part.file()));
+                    script = turns::load_part(script, &classes, part, source.as_bytes(), SCRATCH, &mut Steps(STEPS));
                 }
                 Event::Returned(..) => return Ok(()),
                 Event::Failed(fault) => {

@@ -218,7 +218,7 @@ impl<'m> Bench<'m> {
                     Some(index) => drop(self.waiting.remove(index)),
                     None => self.running = None,
                 },
-                event @ Event::Failed(_) => return event,
+                event @ (Event::Failed(_) | Event::Needs(_)) => return event,
             }
         }
         Event::Idle

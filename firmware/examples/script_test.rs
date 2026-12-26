@@ -24,7 +24,7 @@ use embassy_stm32::{
 };
 use embassy_time::{Duration, Instant};
 use oxiflipper_modules::{Bytes, Refusal};
-use oxiflipper_script::{CallId, Classes, Object, PAGE, Reading};
+use oxiflipper_script::{CallId, Classes, Object, PAGE, Part, Reading};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -68,6 +68,9 @@ pub const SCRIPTS: &[(&str, &str)] = &[
     ("gui.js", include_str!("../../crates/script/tests/scripts/modules/gui.js")),
     ("loads.js", include_str!("script_test/loads.js")),
     ("part.js", include_str!("script_test/part.js")),
+    ("library.js", include_str!("script_test/library.js")),
+    ("lists.js", include_str!("../../crates/script/library/lists.js")),
+    ("texts.js", include_str!("../../crates/script/library/texts.js")),
 ];
 
 /// The steps of the engine before everything else gets a turn.
@@ -101,6 +104,7 @@ async fn run() {
     let area = block(&arena, AREA);
     gui(&arena, &mut found).await;
     loads(&arena, &mut found).await;
+    library(&arena, &mut found).await;
     drop(area);
     found.check("bytes free after all of it", arena.free() as u32, all as u32);
     found.end();
@@ -151,6 +155,19 @@ async fn loads(arena: &Arena, found: &mut Findings) {
     found.is("the script is still there after that", runner.resume(&classes).is_some());
 }
 
+/// A script uses methods that are in files of our own, which come when it needs them.
+async fn library(arena: &Arena, found: &mut Findings) {
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST));
+    let mut times = Times::default();
+    times.read(&mut engine, Read { name: "library.js", names: None, is_first: true }).await;
+    found.is("the block gets smaller", engine.shrink(LEAST));
+    let mut host = Host::new(&[]);
+    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
+    found.is("library.js comes to its end", is_over);
+    found.is("the methods do what they say", host.text() == b"1,4,9 007");
+    note(found, "ms for a part of the library, the longest", times.part.as_millis() as usize);
+}
+
 /// A file that a script wants.
 struct Read<'n> {
     name: &'n str,
@@ -164,7 +181,14 @@ struct Times {
     runner: Duration,
     longest: Duration,
     swap: Duration,
+    part: Duration,
     loads: u32,
+}
+
+/// What the runner begins with.
+enum Next {
+    File(Option<CallId>),
+    Part(Part),
 }
 
 impl Times {
@@ -191,17 +215,30 @@ impl Times {
 /// Runs the script whose first file was read. It says whether it came to its end without an error.
 async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times) -> bool {
     let classes = Classes::new(host::CLASSES);
-    let mut load: Option<(CallId, Instant)> = None;
+    let mut next = Next::File(None);
+    let mut since = Instant::now();
     loop {
         let start = Instant::now();
         let mut runner = defmt::unwrap!(engine.runner(&mut Stored::new("script_runner")).await.ok());
         times.runner = times.runner.max(start.elapsed());
         let mut opened = defmt::unwrap!(runner.resume(&classes));
         let script = opened.door();
-        let file = script.start();
-        if let Some((call, since)) = load.take() {
-            host.loads(file, call);
-            times.swap = times.swap.max(since.elapsed());
+        match next {
+            Next::File(None) => {
+                for part in Part::ALL {
+                    script.offer(part, true);
+                }
+                script.start();
+            }
+            Next::File(Some(call)) => {
+                let file = script.start();
+                host.loads(file, call);
+                times.swap = times.swap.max(since.elapsed());
+            }
+            Next::Part(part) => {
+                script.start_part(part);
+                times.part = times.part.max(since.elapsed());
+            }
         }
         let stop = loop {
             let start = Instant::now();
@@ -212,17 +249,27 @@ async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times)
                 stop => break stop,
             }
         };
-        let (name, call) = match stop {
-            Stop::Load(name, call) => (name, call),
+        let name = match stop {
+            Stop::Load(name, call) => {
+                next = Next::File(Some(call));
+                times.loads += 1;
+                name
+            }
+            Stop::Needs(part) => {
+                next = Next::Part(part);
+                part.file()
+            }
             stop => return matches!(stop, Stop::Over),
         };
         while !script.ready_to_read() {
             script.run(STEPS);
         }
-        let names = script.values().and_then(|values| values.argument(1).ok());
+        let names = match next {
+            Next::File(_) => script.values().and_then(|values| values.argument(1).ok()),
+            Next::Part(_) => None,
+        };
         drop(opened);
-        load = Some((call, Instant::now()));
-        times.loads += 1;
+        since = Instant::now();
         times.read(engine, Read { name, names, is_first: false }).await;
     }
 }

@@ -199,9 +199,12 @@ pub(crate) enum Root {
     Thrown,
     /// Where that was, for what is no error and so does not know it itself.
     Trace,
+    /// The parts of the [library](crate::library).
+    Lists,
+    Texts,
 }
 
-pub(crate) const ROOT_COUNT: usize = 11;
+pub(crate) const ROOT_COUNT: usize = 13;
 
 /// Why something did not come to its end.
 pub(crate) enum End {

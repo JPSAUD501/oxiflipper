@@ -11,6 +11,7 @@ use core::ops::Range;
 use crate::code::TEXT_HEAD;
 use crate::door::Member;
 use crate::fault::{Fault, Raised};
+use crate::library::Part;
 use crate::machine::Machine;
 use crate::memory::{OBJECT_HEAD, Root, Shape};
 use crate::number::{self, Digits};
@@ -622,7 +623,10 @@ impl Machine<'_> {
                 }
                 const METHODS: [Word; 6] =
                     [Word::At, Word::CharCodeAt, Word::IndexOf, Word::Slice, Word::ToUpperCase, Word::ToLowerCase];
-                native(&METHODS).ok_or_else(|| self.no_member(key))
+                match native(&METHODS) {
+                    Some(method) => Ok(method),
+                    None => self.method(Part::Texts, key)?.ok_or_else(|| self.no_member(key)),
+                }
             }
             Kind::Number => native(&[Word::ToString]).ok_or_else(|| self.no_member(key)),
             Kind::Function => {
@@ -659,9 +663,13 @@ impl Machine<'_> {
                     return Ok(method);
                 }
                 let extra = value.as_block().and_then(|array| self.memory.get(array, 1).as_block());
-                Ok(match extra {
-                    Some(extra) => self.own_field(extra, key)?.unwrap_or(Value::UNDEFINED),
-                    None => Value::UNDEFINED,
+                let own = match extra {
+                    Some(extra) => self.own_field(extra, key)?,
+                    None => None,
+                };
+                Ok(match own {
+                    Some(own) => own,
+                    None => self.method(Part::Lists, key)?.unwrap_or(Value::UNDEFINED),
                 })
             }
             Kind::Buffer => match word {

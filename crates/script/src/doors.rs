@@ -6,6 +6,7 @@
 
 use crate::door::{Function, Values};
 use crate::fault::Fault;
+use crate::library::Part;
 use crate::reader::{File, Reading};
 use crate::script::{CallId, Event, Place, Script};
 use crate::value::Value;
@@ -20,6 +21,8 @@ pub trait FileDoor {
 pub trait ScriptDoor {
     fn ready_to_read(&mut self) -> bool;
     fn start(&mut self) -> CallId;
+    fn offer(&mut self, part: Part, is_there: bool);
+    fn start_part(&mut self, part: Part);
 
     fn run(&mut self, steps: u32) -> Event;
     fn values(&mut self) -> Option<&mut dyn Values>;
@@ -54,6 +57,14 @@ impl ScriptDoor for Script<'_> {
 
     fn start(&mut self) -> CallId {
         self.start()
+    }
+
+    fn offer(&mut self, part: Part, is_there: bool) {
+        self.offer(part, is_there);
+    }
+
+    fn start_part(&mut self, part: Part) {
+        self.start_part(part);
     }
 
     fn run(&mut self, steps: u32) -> Event {

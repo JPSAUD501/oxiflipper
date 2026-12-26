@@ -4,7 +4,7 @@
 //! has nothing to do.
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, List, Member, Object, ScriptDoor, Text, Value,
+    CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, List, Member, Object, Part, ScriptDoor, Text, Value,
     Values,
 };
 
@@ -155,6 +155,7 @@ pub enum Stop {
     Paused,
     /// The script waits for this file.
     Load(&'static str, CallId),
+    Needs(Part),
     Over,
     Failed,
 }
@@ -253,6 +254,7 @@ impl Host {
                 }
             }
             Event::Idle => self.next(script),
+            Event::Needs(part) => return Stop::Needs(part),
             Event::Failed(_) => return Stop::Failed,
         };
         if let Err(fault) = result {

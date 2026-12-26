@@ -1,4 +1,4 @@
-# 1595 of 16552 pass.
+# 1600 of 16552 pass.
 language/arguments-object/10.5-7-b-4-s
 language/arguments-object/10.6-11-b-1
 language/arguments-object/10.6-13-c-1-s
@@ -275,7 +275,6 @@ language/expressions/array/spread-sngl-iter
 language/expressions/array/spread-sngl-literal
 language/expressions/array/spread-sngl-obj-ident
 language/expressions/arrow-function/ArrowFunction_restricted-properties
-language/expressions/arrow-function/cannot-override-this-with-thisArg
 language/expressions/arrow-function/dflt-params-template-literal-division
 language/expressions/arrow-function/dflt-params-trailing-comma
 language/expressions/arrow-function/dstr/*
@@ -1980,10 +1979,6 @@ language/expressions/void/S11.4.2_A4_T3
 language/expressions/void/S11.4.2_A4_T4
 language/expressions/void/S11.4.2_A4_T5
 language/expressions/yield/*
-language/function-code/10.4.3-1-100-s
-language/function-code/10.4.3-1-100gs
-language/function-code/10.4.3-1-102-s
-language/function-code/10.4.3-1-102gs
 language/function-code/10.4.3-1-103
 language/function-code/10.4.3-1-104
 language/function-code/10.4.3-1-106

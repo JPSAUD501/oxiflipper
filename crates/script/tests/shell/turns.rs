@@ -4,7 +4,7 @@
 
 use alloc::vec;
 
-use oxiflipper_script::{CallId, Class, ClassId, Classes, Event, Fault, File, Reading, Script};
+use oxiflipper_script::{CallId, Class, ClassId, Classes, Event, Fault, File, PAGE, Part, Reading, Script};
 
 /// Who gives the turns. A test only does it, and `tools/script-count` counts what each one takes.
 pub trait Pace {
@@ -46,14 +46,35 @@ pub struct Source<'s> {
 
 /// Reads a file, which runs next. No code of the script may be running.
 pub fn load<'m>(
-    mut script: Script<'m>,
+    script: Script<'m>,
     classes: &'m Classes,
     source: &Source,
     pace: &mut dyn Pace,
 ) -> (Script<'m>, CallId) {
+    let mut script = read_in(script, classes, source, pace);
+    let call = script.start();
+    (script, call)
+}
+
+/// Reads a part of the library that the script needs.
+pub fn load_part<'m>(
+    script: Script<'m>,
+    classes: &'m Classes,
+    part: Part,
+    bytes: &[u8],
+    scratch: usize,
+    pace: &mut dyn Pace,
+) -> Script<'m> {
+    let source = Source { name: part.file(), bytes, names: Names::Global, page: PAGE, scratch };
+    let mut script = read_in(script, classes, &source, pace);
+    script.start_part(part);
+    script
+}
+
+fn read_in<'m>(mut script: Script<'m>, classes: &'m Classes, source: &Source, pace: &mut dyn Pace) -> Script<'m> {
     while !script.ready_to_read() {
         let event = pace.run(&mut script);
-        assert!(matches!(event, Event::Paused { .. }), "{event:?} instead of a file");
+        assert!(matches!(event, Event::Paused { .. } | Event::Needs(_)), "{event:?} instead of a file");
     }
     let names = match source.names {
         Names::Global => None,
@@ -63,9 +84,7 @@ pub fn load<'m>(
     let file = File::open(script.pause(), source.name.as_bytes(), &mut scratch, names);
     let mut file = file.expect("the script was put down");
     while read(&mut file, source, pace) != Reading::Done {}
-    let mut script = Script::resume(file.close(), classes).expect("the script was put down");
-    let call = script.start();
-    (script, call)
+    Script::resume(file.close(), classes).expect("the script was put down")
 }
 
 /// One turn of a reader, which gets some bytes of the file if it wants them.

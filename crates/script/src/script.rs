@@ -3,6 +3,7 @@
 use crate::code::FILE_NAME;
 use crate::door::{ClassId, Classes, Function, Values};
 use crate::fault::Fault;
+use crate::library::Part;
 use crate::machine::{Machine, SMALL, Stop};
 use crate::memory::{FEWEST_FREE, Memory, Root, WORD};
 use crate::reader::Wrong;
@@ -28,6 +29,9 @@ pub enum Event {
     Left(CallId),
     /// No script reaches an object of the host any more: its class, and its number there.
     Dropped(ClassId, u32),
+    /// The script uses a method of this part of the library. The host reads that file as any other, and then
+    /// [starts](Script::start_part) it, or [says](Script::offer) that it has none.
+    Needs(Part),
     /// The script is over. [`Script::place`] and [`Script::subject`] say where and what.
     Failed(Fault),
     /// There is nothing to run until the host answers, or calls a function.
@@ -83,7 +87,17 @@ impl<'m> Script<'m> {
     /// Whether a [`File`](crate::File) can be read now: no code of the script runs, and what it does not reach any more was
     /// thrown away, because the reader cannot do that. If it is not so, a [run](Self::run) gets nearer to it.
     pub fn ready_to_read(&mut self) -> bool {
-        self.machine.is_still() && self.is_tidy()
+        (self.machine.is_still() || self.machine.needs.is_some()) && self.is_tidy()
+    }
+
+    /// Whether there is a file for a part of the library. A new script has none, and then its methods are not there.
+    pub fn offer(&mut self, part: Part, is_there: bool) {
+        self.machine.offer(part, is_there);
+    }
+
+    /// Goes on with a script that [needs](Event::Needs) this part, which is the file that was read last.
+    pub fn start_part(&mut self, part: Part) {
+        self.machine.start_part(part);
     }
 
     /// Runs the file that was read last, before anything else that waits. If something was wrong with it, that is an error
@@ -125,6 +139,7 @@ impl<'m> Script<'m> {
             Ok(Stop::Call(id, class, item)) => Event::Call(CallId(id), ClassId(class), item),
             Ok(Stop::Returned(id, value)) => Event::Returned(CallId(id), value),
             Ok(Stop::Left(id)) => Event::Left(CallId(id)),
+            Ok(Stop::Needs(part)) => Event::Needs(part),
             Ok(Stop::Idle) => Event::Idle,
             Err(fault) => {
                 // What the last step was at is given up.

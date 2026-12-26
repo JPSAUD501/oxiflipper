@@ -82,6 +82,11 @@ impl Task {
         self.begin_with(u32::MAX);
     }
 
+    /// Whether what goes on is that, and cannot wait for anything.
+    pub fn is_whole(&self) -> bool {
+        self.most.get() == u32::MAX
+    }
+
     #[inline(always)]
     fn begin_with(&self, most: u32) {
         self.next.set(0);

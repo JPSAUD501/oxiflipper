@@ -135,6 +135,10 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 script.end(Fault::Busy);
             }
             Event::Paused { .. } => {}
+            Event::Needs(part) => {
+                script.offer(part, black_box(false));
+                script.start_part(part);
+            }
             Event::Idle => return Some(()),
         }
     }

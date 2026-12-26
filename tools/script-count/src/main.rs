@@ -81,7 +81,7 @@ fn count(path: &str, memory: usize, steps: u32) -> (Count, String) {
     let text = if path.ends_with(".session") {
         String::from_utf8_lossy(&emulator::file(path)).into_owned()
     } else {
-        format!("script {path}\n")
+        format!("script {path}\nlibrary crates/script/library\n")
     };
     let folder = if path.ends_with(".session") { SCRIPTS } else { "" };
     let mut count = Count { steps, read: Tally::default(), run: Tally::default() };

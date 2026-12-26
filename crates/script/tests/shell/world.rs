@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 
 use oxiflipper_script::{
-    Bytes, CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, Kind, List, Member, Object, PAGE, Script,
-    Text, Value, Values,
+    Bytes, CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, Kind, List, Member, Object, PAGE, Part,
+    Script, Text, Value, Values,
 };
 
 use super::show::{self, MOST_TEXT, arguments, show};
@@ -34,6 +34,8 @@ pub struct Session {
     events: VecDeque<(u32, String, Data)>,
     /// When the person stops the script.
     stop: Option<u32>,
+    /// The folder of the library, if the script has it.
+    library: Option<String>,
 }
 
 struct Answer {
@@ -84,6 +86,7 @@ impl Session {
                 }),
                 "event" => session.events.push_back((number(word()), word().to_owned(), data(word()))),
                 "stop" => session.stop = Some(number(word())),
+                "library" => session.library = Some(word().to_owned()),
                 _ => panic!("what is this? {line}"),
             }
         }
@@ -334,8 +337,13 @@ pub struct World {
 pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], pace: &mut dyn Pace) -> Record {
     let main = session.files.first().map(|file| file.0.clone()).expect("a session has a script");
     let files = session.files.into_iter().map(|(path, real)| (path, open(&real))).chain(session.texts).collect();
-    let Session { answers, events, stop, .. } = session;
+    let Session { answers, events, stop, library, .. } = session;
     let mut world = World { files, answers, events, stop, ..World::default() };
+    let parts = if library.is_some() { &Part::ALL[..] } else { &[] };
+    let parts = parts.iter().zip(library.iter().cycle());
+    world
+        .files
+        .extend(parts.map(|(part, folder)| (part.file().to_owned(), open(&format!("{folder}/{}", part.file())))));
     let classes = Classes::new(CLASSES);
     let started =
         Script::new(memory, &classes).and_then(|mut script| World::set_up(&mut script, &main).map(|()| script));
@@ -343,6 +351,9 @@ pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], 
         Ok(script) => script,
         Err(fault) => return Record { end: show::words(&fault, "", None), ..Record::default() },
     };
+    for part in Part::ALL {
+        script.offer(part, library.is_some());
+    }
     let source = world.file(&main).cloned().unwrap_or_default();
     script = world.read(script, &classes, &main, &source, Names::Global, pace);
     let (script, end) = world.go(script, &classes, pace);
@@ -435,6 +446,11 @@ impl World {
                         return (script, result.map_or_else(|fault| show::words(&fault, "", None), |()| text));
                     }
                 },
+                Event::Needs(part) => {
+                    let source = self.file(part.file()).cloned().unwrap_or_default();
+                    script = turns::load_part(script, classes, part, &source, SCRATCH, pace);
+                    Ok(())
+                }
                 Event::Idle => match self.next(&mut script, pace) {
                     Ok(true) => Ok(()),
                     Ok(false) => return (script, "(waits)".to_owned()),

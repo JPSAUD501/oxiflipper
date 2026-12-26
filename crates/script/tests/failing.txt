@@ -77,13 +77,8 @@ modern/jobs: a long chain of async calls
 modern/jobs: arguments of an async function are worked out at once
 modern/jobs: microtasks from microtasks come before timers
 modern/library: what goes over a list
-modern/library: reduce of nothing
-modern/library: push, pop and their kin
-modern/library: slice and splice
-modern/library: looking in a list
 modern/library: sort
 modern/library: sort keeps the order of what is equal
-modern/library: sort with a function that makes no sense
 modern/library: the ones that make a new list
 modern/library: flat, flatMap, concat, fill, copyWithin
 modern/library: making lists
@@ -119,16 +114,11 @@ modern/library: structuredClone
 modern/library: names and lengths of the library
 modern/library: a method on what it is not made for
 modern/names: two functions share one name
-modern/names: each turn of a loop has its own name
-modern/names: a turn of a loop starts with the value that the one before left
-modern/names: var in a loop is one name
 modern/names: default values
 modern/names: a default value sees the parameters before it, and no name of the body
 modern/names: the rest of the arguments
 modern/names: arguments are apart from the parameters
 modern/names: the length and the name of a function
-modern/names: a closure in a parameter and one in the body
-modern/names: a line that goes on
 modern/names: void and delete
 modern/noticed: at gives a letter
 modern/noticed: sums of bits
@@ -279,9 +269,7 @@ modern/values: Boolean
 modern/values: valueOf and toString are asked
 modern/values: valueOf that gives an object leaves it to toString
 modern/values: Symbol.toPrimitive says what is wanted
-modern/values: operands go from left to right
 modern/values: a symbol is no number and no text
-modern/values: names of nothing
 modern/values: fields of simple values
 modern/values: large numbers stay whole
 modern/values: numbers that are hard to write
