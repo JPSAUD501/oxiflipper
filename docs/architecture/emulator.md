@@ -38,13 +38,14 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
 | Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10. It counts 16 ns for each instruction there, and access to a device takes no more. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
-| Other limits in microseconds, noise, a radio in the air, contrast of the display | No. |
+| The Sub-GHz and the NFC chip | Their registers, their states and how long each takes, their memories, interrupts and packets, with patches 11 and 12: [how to drive them](#the-radios). Not imitated is the air: no reach, no noise, and no shape of a wave. |
+| Other limits in microseconds, contrast of the display | No. A byte on SPI takes no time either, so a driver has more of it here than on the chip. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
 
 ## What our patches assume
 
-They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The second, the sixth and the seventh assume how the chip behaves. `setup.sh --unassumed` builds a second emulator without the second, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
+They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The second, the sixth, the seventh and the last two assume how a chip behaves. `setup.sh --unassumed` builds a second emulator without the second, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
 
 1. **Build only this board,** and ask no key server on the way. It changes how it is built, and not what the chip does.
 2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. ST's errata says that the flag comes one clock late, and draws it there (**Read** in ES0394 Rev 18, 2.11.3 and its figure 2). Nobody has looked at a chip. Embassy's driver counts a whole period as soon as it sees the flag, so without this patch its time jumps 2 s ahead for one tick, every 2 s. **If the patch is wrong, a firmware that keeps time that way has a wrong clock on every device.** To know, read the flag on one while the counter is at `0xFFFF`. Our clock only reads the counter, and does not need the answer.
@@ -56,6 +57,8 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 8. **The timers can say what they do.** With `OXIFLIPPER_TIMER_TRACE` they write each round to a file, with the registers as DMA left them. The pin follows from that and from the manual, which `run.py` puts together, so our reading of the manual is in it. **If that reading is wrong, a signal that we call exact is not,** and an oscilloscope on the pin says so.
 9. **A reader of iButton can go by the clock.** The one of the model waits until the firmware looks at the pin, which one that answers in an interrupt never does. This one pulls the wire when it is told to and notes when the firmware did. It says nothing about the chip.
 10. **Where instructions are counted, the time of this computer does not count.** The emulator leaves out of the cycle counter what the host kept it waiting, and its iButton key measured a reader by the same. With `-icount`, as our trials run, that made both wrong on a busy computer, and right numbers of keys came out as wrong ones. The key now also lets go after 30 µs, looked at or not, which is stricter. It says nothing about the chip.
+11. **The CC1101 takes its time, and has its memory.** It is made from TI's data sheet, SWRS061I, with the place of each number beside it. Assumed are four things: from `FSTXON` to `TX` takes no time, `SRES` starts the crystal anew, `SIDLE` halfway to a state gives `IDLE` at once, and carrier sense is at -90 dBm whatever the registers say. **If they are wrong, a driver waits a little too short after one of them,** and `MARCSTATE` on a device says so. What has edges on an output of a timer now also has the second one only when the timer runs.
+12. **The ST25R3916 takes its time, and has somebody to talk to.** It is made from ST's data sheet, DS12484 revision 8, and from the standards. Assumed are the crystal's 0.7 ms, that the chip says 200 cycles late that a frame starts or is over, that an answer takes 5 cycles through the chip, that a question of type A is sent when the zero after it is, and that in transparent mode the interrupt pin is high for as long as a pause. Where the data sheet says two things about what clears the FIFO, 4.4.3 was taken: the interrupts stay. **If the 200 cycles are more, a card has less time to answer than here,** and a logic analyzer on the interrupt pin says so.
 
 ## The header
 
@@ -65,6 +68,75 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 - **The reader of 1-Wire keys only moves when somebody looks at the pin,** because upstream's key does nothing else. Ours sleeps, so the example looks for it. That proves the order of the bits and nothing about their time.
 - **An emulated key loses a bit now and then** when the computer is busy, also when each slot of the firmware is right to the third of a microsecond.
 - **Nobody draws too much from the 5 V,** and no wire has noise that nobody asked for.
+
+## The radios
+
+A test drives both chips over the monitor of the emulator, and is all that is around them. Nothing is on the air by itself, and nothing goes out of the computer. There is an example for each, a program of the firmware and the script that is its other side. Start from those:
+
+| | The firmware | The other side |
+| --- | --- | --- |
+| CC1101 | [`subghz_radio_test.rs`](../../firmware/examples/subghz_radio_test.rs) | [`subghz.py`](../../scripts/radios-test/subghz.py) |
+| ST25R3916 | [`nfc_radio_test.rs`](../../firmware/examples/nfc_radio_test.rs) | [`nfc.py`](../../scripts/radios-test/nfc.py) |
+
+[`trial.py`](../../scripts/emulator/trial.py) starts the program and reads what it found. `trial.give(part, name, value)` sets a property and `trial.look_at(part, name)` reads one, where the part is `subghz` or `nfc`. By hand it is `qom-set /machine/nfc fault mute` on the monitor, without quotes. A value of more than one line comes from a file, as `file:PATH`, and `give` does that by itself.
+
+These are the same for both:
+
+- **`states`** says what the chip did, a line for each state with the nanosecond that it began. Writing it empties it. Wait for a state in it, and not for a time: a program there is much faster than this computer.
+- **`misuse`** says what the firmware did that the data sheet forbids, such as a wrong mode of the SPI, a FIFO read past its end or a command that the chip is not on for. It also says when the firmware asks for something that the model has not. A driver is not done while there is anything in it.
+- **`fault`** breaks the chip: `none`, `absent`, `mute`, and those of each. Give it while the program waits, for a key for example. The start of a program is over before the monitor answers.
+
+### What is on the air around the CC1101
+
+| Property | |
+| --- | --- |
+| `rx` | Pulses for the data pin, in microseconds, the lows negative: `@433920000,500,-1000,300`. They begin after 2 ms, and it reads `busy` until they are over. Without a frequency they are on all of them. |
+| `packet` | What comes after the sync word and before the checksum, in hexadecimal: `@433920000,0548656C6C6F`. With `bad,` before it the checksum is wrong. It waits until the chip listens there. |
+| `signal` | How strong it comes and how good, `-62 33` for dBm and LQI. |
+| `tx`, `sent` | The last pulses that went out, and all packets, each with its frequency. |
+| `antenna` | Which way the switch of the board has it: `isolated`, `315`, `433` or `868`. |
+| `fault` | Also `no-lock`, where the calibration fails, and `stuck`, where it never leaves a state. |
+
+Not there are the error correction, Manchester, packets with 4-FSK, waking on radio, the timer that ends listening, the clock of the synchronous mode, clocks on the GDO pins, and the thresholds of the gain.
+
+### Who talks to the ST25R3916
+
+**`cards`** are the cards in its field, as a list of questions and answers, a line for each:
+
+```text
+a 7 26 > 16 0400
+a 16 9320 > 40 0812345678 + 40 08123C5670
+b 40 05000071FF > 112 500102030400000000007185D9D5 @5000
+v 40 260100F60A > 88 0000785634120104E078FF bad
+```
+
+- First is the technology, `a`, `b`, `f` or `v`. A frame is how many bits it has and their bytes, with the checksum, as they go over the air. [`frames.py`](../../scripts/emulator/frames.py) writes them, and also all that cards of type A say until one is chosen. Where the parity of type A is not the odd one, `p` and its bits in hexadecimal come after the bytes.
+- Answers with a `+` between them come at once, and collide where they differ. `-` is silence, which is also what a question gets that is not there.
+- `@` is when the answer starts, in cycles of the field after the end of the question. Without it, it comes as the standards have it. `bad` damages it.
+- The same question can be there more than once. Then each time takes the next one, and after the last comes the first.
+
+**`asks`** is a reader for when the chip is a card. It does one line after the other, and reads `busy` until it is done:
+
+```text
+field on
+wait 6000
+a 7 26
+a 16 9320 @40000
+v256 40 260100F60A
+field off
+```
+
+A wait is in microseconds, and `@` the cycles before the question. It waits 30 ms for an answer. ISO15693 comes as edges on the interrupt pin, in transparent mode, with one of 4 places for a pause or, as `v256`, one of 256. The chip is chosen by itself where the data sheet says so.
+
+**`talk`** is what was said, whoever asked: `NS flipper|reader TECHNOLOGY QUESTION > ANSWER @CYCLES`. An answer that the chip gave by itself has `itself` at its end. Writing it empties it.
+
+**`fault`** also has `no-crystal`, and `endless`, where it never says that a frame is over.
+
+Not there are the wake-up mode, the commands that look for another field before they turn on their own, the general purpose timer, type A above 106 kbit/s, tags of type 1, RSSI and gain, the active mode of NFCIP-1, and the detection of the rate. The emulator's own cards and readers, which its README tells about, are still there. Its cards all answer 40 µs after a question, and its readers know no times.
+
+### Build it anew after a change to the patches
+
+Run `scripts/emulator/setup.sh` again, and again with `--unassumed`, and with `OXIFLIPPER_EMULATOR` for a folder that is not the usual one. It puts the source back to the pinned revision, applies all patches and builds what changed. A folder that somebody else uses has to be at rest while it does. To know what a folder has, `git -C FOLDER diff --stat` names `st25r3916.c` when patch 12 is there, and `flipper_rf.c` when 11 is.
 
 ## Somebody else's code
 

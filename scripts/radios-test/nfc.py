@@ -114,7 +114,8 @@ def others(trial: Trial) -> Iterator[tuple[str, object, object] | None]:
             for got in lines:
                 line, moment = got.split(" @")
                 yield "what ISO15693's reader heard", line, CARDS[-1]
-                yield "how far that was from 4352 cycles", abs(int(moment) - 4352) <= 32, True
+                late = int(moment) - 4352
+                yield "how late, where a reader takes 32 cycles", late if abs(late) > 32 else 0, 0
 
     yield "what the data sheet forbids", trial.look_at("nfc", "misuse"), ""
 
