@@ -34,13 +34,20 @@ use card::{Acts, Does, Felica, Lacks, Second, Secrets, folder};
 pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid, Unread};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
-pub use job::{Ports, work};
+use job::raw::PATIENCE;
+pub use job::{Ports, converse, typed, work};
+
+/// Between a command that asks a card one thing at a time and the job that has it.
+pub mod line {
+    pub use crate::job::line::{Answer, Choose, Chosen, Line, Question};
+}
+
 pub use known::{About, Known, Missing};
 use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Then, Undoing, Way};
 pub use work::{
-    Answers, As, Commands, Copied, Data, Edit, Entry as Row, Exchange, Found, How, Level, Lines, LogWindow, Method,
-    Note, Opening, Opens, Paged, Part, Place as Where, Risk, Secret, Source, Talked, There, Told as Facts, Unlocked,
-    Wants, Window, Work, Written,
+    Answers, As, Chip, Commands, Copied, Data, Edit, Entry as Row, Exchange, Found, How, Level, Lines, LogWindow,
+    Method, Note, Opening, Opens, Paged, Part, Place as Where, Risk, Room, Secret, Source, Talked, There,
+    Told as Facts, Unlocked, Wants, Window, Work, Written,
 };
 
 /// Where cards are saved, here and in Momentum.
@@ -946,7 +953,7 @@ impl Nfc {
             {
                 if self.hand.card().is_some() { self.first_screen() } else { self.fail(Broken::Outside(code)) }
             }
-            (_, Told::Found(Found::Speaks(lines, text))) => {
+            (_, Told::Found(Found::Speaks(lines, text, _))) => {
                 if let Some(asked) = &mut self.asked {
                     asked.told.facts = text;
                 }
@@ -1520,7 +1527,7 @@ impl Area for Nfc {
                 Work::OpenIt { of: self.source(), method: *method, may_lock: *may_lock }
             }
             Screen::Talking { exchange, over: None } => Work::Talk(exchange.clone()),
-            Screen::Page { page, write, over: None } => Work::Page { page: *page, write: *write },
+            Screen::Page { page, write, over: None } => Work::Page { page: *page, write: *write, seconds: PATIENCE },
             Screen::Unlocking { with: Opening::Ready(secret, risk), .. } => {
                 let path = self.hand.path().filter(|_| self.wants == Wants::Hand).cloned();
                 Work::Unlock { secret: *secret, risk: *risk, of: self.wants, path }

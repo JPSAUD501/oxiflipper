@@ -93,6 +93,11 @@ pub trait App {
         Place::default()
     }
 
+    /// Whether the area of this name has something that nothing but the person may close, because it is saved nowhere.
+    fn is_unsaved(&self, _: &str) -> bool {
+        false
+    }
+
     /// See [`Area::begins`](crate::Area::begins).
     fn begins(&mut self, _: &Self::Work) {}
 

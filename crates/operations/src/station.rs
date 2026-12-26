@@ -5,12 +5,13 @@ use core::future::{Future, poll_fn};
 use core::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{InUse, Job, Loan, Needs, News, Progress, Runner, Runners, Running, Why};
+use oxiflipper_area_nfc::line::Line;
 use oxiflipper_console::Effect;
 use oxiflipper_ports::{Clock, Stop, Tone, WakerSlot};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{App, Ending, Permit, Shell};
 
-use crate::{Chat, Found, Settings, Work, chat::Texts};
+use crate::{Chat, Found, Settings, Work, chat::Texts, nfc::Nfc};
 
 /// How many things that a job found wait for the command.
 const FACTS: usize = 6;
@@ -28,6 +29,8 @@ pub(crate) enum Refused {
     By(&'static str),
     /// Something that goes on by itself has it.
     ByService,
+    /// The person has a card there that is saved nowhere, and it would be gone.
+    Unsaved,
     /// Because of the person, for this reason.
     Now(ProblemCode),
 }
@@ -77,6 +80,9 @@ pub struct Station {
     permit: Cell<Option<Permit>>,
     settings: Cell<Settings>,
     pub(crate) texts: Texts,
+    pub(crate) line: Line,
+    /// The command is over, and what it left on is for the next one.
+    is_kept: Cell<bool>,
     /// Something came that the person did not see yet.
     has_notice: Cell<bool>,
     /// Whoever waits for the turn, on both sides.
@@ -104,6 +110,8 @@ impl Station {
             permit: Cell::new(None),
             settings: Cell::new(Settings::default()),
             texts: Texts::new(),
+            line: Line::new(),
+            is_kept: Cell::new(false),
             has_notice: Cell::new(false),
             command: WakerSlot::new(),
             host: WakerSlot::new(),
@@ -165,12 +173,24 @@ impl Station {
     pub(crate) async fn end(&self) {
         self.finish().await;
         self.texts.clear();
+        self.line.clear();
+        self.is_kept.set(false);
         self.failure.set(None);
         self.is_news.set(false);
         self.permit.set(None);
         if self.turn.get() != Turn::Free {
             self.set(Turn::Over);
         }
+    }
+
+    /// The command is over, and its job goes on until the next one, which gets it or ends it.
+    pub(crate) fn keep(&self) {
+        self.is_kept.set(self.goes_on());
+    }
+
+    /// Whether the last command left something on, which the next one has from now on.
+    pub(crate) fn take_kept(&self) -> bool {
+        self.is_kept.take() && self.goes_on() && matches!(self.turn.get(), Turn::Given(_))
     }
 
     fn set(&self, turn: Turn) {
@@ -290,6 +310,7 @@ impl Station {
             Work::Subghz(work) => Due::Subghz(Doing { work, duty }),
             Work::Chat(work) => Due::Chat(Doing { work, duty }),
             Work::Tone(work) => Due::Tone(Doing { work, duty }),
+            Work::Nfc(work) => Due::Nfc(Doing { work, duty }),
         }
     }
 }
@@ -303,6 +324,7 @@ pub enum Due<'s> {
     Subghz(Doing<'s, oxiflipper_area_subghz::Work>),
     Chat(Doing<'s, Chat>),
     Tone(Doing<'s, Tone>),
+    Nfc(Doing<'s, Nfc>),
 }
 
 /// A work that began. When it is dropped it is over, and until then it needs the drivers.
@@ -340,6 +362,10 @@ impl<W> Doing<'_, W> {
 
     pub(crate) fn texts(&self) -> &Texts {
         &self.duty.station.texts
+    }
+
+    pub(crate) fn line(&self) -> &Line {
+        &self.duty.station.line
     }
 
     pub(crate) fn tell<F: Into<Found>>(&self) -> oxiflipper_app::Tell<'_, F> {
@@ -387,7 +413,10 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
         match station.turn.get() {
             Turn::Wanted(effect, needs) => {
                 self.loan.take();
+                // The memory for a card is there once, for the screens and for the commands.
+                let is_in_the_way = needs == Needs::NFC && shell.is_unsaved("nfc");
                 let answer = match self.runners.lend(needs) {
+                    _ if is_in_the_way => Err(Refused::Unsaved),
                     Err(InUse::ByJob(number)) => Err(Refused::By(shell.name_of(number).unwrap_or("another job"))),
                     Err(InUse::ByService) => Err(Refused::ByService),
                     Ok(loan) => shell.terminal(Some(effect)).map(|()| loan).map_err(Refused::Now),

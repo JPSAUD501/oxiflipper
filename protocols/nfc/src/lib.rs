@@ -29,6 +29,7 @@
 //!
 //! - Turn the field off for a [`Step::Reset`], each time and for at least as long as it says. Every reader starts with
 //!   one, because only that brings back a card that another reader talked to.
+//! - Leave the field on for a [`Step::Wait`], so that the card stays chosen until somebody knows the next question.
 //! - Start a [`Send`] right when the air was quiet for its `gap`, by a timer that starts with the end of the last frame.
 //!   What does not get ready in time goes out late, and that is always fine for the card. A family that needs the same
 //!   time before each question asks for a [`pause`](Question::pause) that is long enough to get ready.

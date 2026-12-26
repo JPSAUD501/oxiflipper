@@ -9,7 +9,7 @@ use crate::{
     buzzer::what_sounded,
     contacts,
     infrared::{hears_a_remote, what_went_out},
-    rfid, subghz,
+    nfc, rfid, subghz,
 };
 
 /// Where we chose another answer, and why.
@@ -63,6 +63,10 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
     // It names what is wrong, and not what comes after it.
     ("a note that is not there", "buzzer note x9 50\r", "option -- 50", "option -- x9 50"),
     ("a note that is not there", "buzzer note a4 x\r", "option -- ", "option -- x"),
+    // Each has a line of its own.
+    ("all that an Ultralight card says", "mfu info\r", "grantedAccess write", "granted\r\nAccess write"),
+    // This chip does not say it.
+    ("all that an Ultralight card says", "mfu info\r", "\r\nTearing [2]: [BD] (ok)", ""),
     // There the first wave comes once more at the end of a file.
     ("pulses of a tag are looked at", "rfid raw_analyze /ext/none.ask.raw\r", NONE_THERE, NONE_HERE),
 ];
@@ -138,6 +142,7 @@ const CASES: &[&str] = &[
     "tags are written",
     "pulses of a tag",
     "pulses of a tag are looked at",
+    "all that an Ultralight card says",
     "sounds",
     "a note that is not there",
 ];
@@ -163,6 +168,7 @@ fn play(case: &Case, differ: &mut Vec<String>) {
         rfid::is_near(&mut bench, &line);
         contacts::is_near(&bench, &line);
         subghz::is_near(&mut bench, &line);
+        nfc::is_near(&bench, &line);
         if line.starts_with("storage ") || line.starts_with("sysctl ") {
             continue;
         }

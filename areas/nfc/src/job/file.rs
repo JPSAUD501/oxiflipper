@@ -25,6 +25,7 @@ use crate::{
     card::{InHand, Kind},
     held::{BLOCKS, Dump, Held, Log, MESSAGE, ROOM},
     said,
+    work::Room,
 };
 
 /// Made when it is missing. Whatever is somewhere else has a folder already.
@@ -57,6 +58,16 @@ pub(super) async fn is_there(files: &mut Files<'_>, path: &str) -> Result<bool, 
     }
 }
 
+/// Whether a file can get this name. The folder of the cards is made when it is missing.
+pub(super) async fn room(files: &mut Files<'_>, path: &str) -> Result<Room, Trouble> {
+    if is_there(files, path).await? {
+        return Ok(Room::Taken);
+    }
+    let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let is_known = matches!(folder, "/ext" | FOLDER) || is_there(files, folder).await?;
+    Ok(if is_known { Room::Free } else { Room::NoFolder })
+}
+
 /// The first number from this one on whose name no card has.
 pub(super) async fn free(files: &mut Files<'_>, first: u8, name: impl Fn(u8) -> Line) -> Result<u8, Trouble> {
     for number in first..100 {
@@ -70,6 +81,7 @@ pub(super) async fn free(files: &mut Files<'_>, first: u8, name: impl Fn(u8) -> 
 /// Reads a card into the memory, with what was changed of it.
 pub(super) async fn open(files: &mut Files<'_>, path: &Line, held: &mut Held) -> Result<InHand, Trouble> {
     (held.log, held.is_unkept) = (Log::default(), false);
+    held.is_in(None);
     let mut changed = None;
     if let Some(changes) = changes_of(path.as_str()) {
         changed = match read(files, changes.as_str(), &mut held.dump).await {
@@ -90,6 +102,7 @@ pub(super) async fn open(files: &mut Files<'_>, path: &Line, held: &mut Held) ->
     let kind = kind.inspect_err(|_| held.dump = Dump::Nothing)?;
     let card = said::sum(&mut held.dump).ok_or(Trouble::Card(Error::NotFound))?;
     let revision = revision(&mut held.dump);
+    held.is_in(Some(path));
     Ok(InHand { is_changed, kind: kind.unwrap_or(card.kind), path: Some(path.clone()), revision, ..card })
 }
 

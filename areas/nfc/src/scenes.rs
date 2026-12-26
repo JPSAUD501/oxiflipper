@@ -336,7 +336,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", nothing(Screen::Speaks { lines: speaks, scroll: Scroll::default() }));
     give("", nothing(Screen::NoTag));
     if let Some(commands) = Commands::new("60 30A0 3000") {
-        let exchange = Exchange { how: How::FramesA, commands, within: 50, has_checksum: true };
+        let exchange = Exchange { how: Some(How::FramesA), commands, within: 50, has_checksum: true };
         for (words, count, talked) in [
             ("", 3, Talked::All),
             ("nobody", 0, Talked::Nobody),

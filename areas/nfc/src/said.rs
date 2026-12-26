@@ -24,7 +24,7 @@ use crate::{
     facts::{Style, Value, Word},
     held::{Dump, Held, Stayed},
     known::{About, each},
-    work::{Data, Entry, Level, Lines, Note, Opens, Part, Window},
+    work::{Chip, Data, Entry, Level, Lines, Note, Opens, Part, Window},
 };
 
 const STANDARD: Both = Both("Standard", "Padrão");
@@ -1108,4 +1108,23 @@ pub(crate) fn risk(dump: &Dump) -> crate::work::Risk {
         },
         _ => Risk::NoLimit,
     }
+}
+
+/// What the chip of an Ultralight or an NTAG says of itself.
+pub(crate) fn chip(dump: &Dump) -> Option<Chip> {
+    let Dump::Ultralight(card) = dump else { return None };
+    let model = card.model();
+    Some(Chip {
+        model,
+        uid: Uid::new(card.identity.uid.bytes()),
+        atqa: card.identity.atqa,
+        sak: card.identity.sak,
+        pages: core::array::from_fn(|at| card.page(at as u16).unwrap_or_default()),
+        read: card.known(),
+        total: card.total(),
+        counters: card.counters,
+        tearing: card.tearing,
+        version: model.has_version().then_some(card.version),
+        signature: (model.has_signature() && card.signature != [0; 32]).then_some(card.signature),
+    })
 }

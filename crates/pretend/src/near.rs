@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use oxiflipper_nfc::air::{Harm, meet};
-use oxiflipper_nfc::{Card, Heard, Reader, Step, Technology};
+use oxiflipper_nfc::{Card, Cycles, Heard, Reader, Step, Technology};
 use oxiflipper_ports::{Clock as Port, Guise, NearFault, Permit};
 
 use crate::Clock;
@@ -25,6 +25,7 @@ struct Inside {
     reader: Option<Box<dyn Reader>>,
     fault: Option<NearFault>,
     is_acting: bool,
+    is_field_on: bool,
 }
 
 impl Near {
@@ -51,31 +52,52 @@ impl Near {
         self.inside.borrow().is_acting
     }
 
+    /// Whether a card gets the field of the device now.
+    pub fn is_field_on(&self) -> bool {
+        self.inside.borrow().is_field_on
+    }
+
     /// The chip does not work any more, or works again.
     pub fn fail(&self, fault: Option<NearFault>) {
         self.inside.borrow_mut().fault = fault;
     }
 }
 
-/// One that somebody else owns.
-struct Lent<'a>(&'a mut dyn Reader);
+/// One that somebody else owns, until it has nothing to say for some time.
+struct Lent<'a> {
+    reader: &'a mut dyn Reader,
+    waits: Option<Cycles>,
+}
 
-impl Reader for Lent<'_> {
-    fn next(&mut self) -> Step<'_> {
-        self.0.next()
-    }
-
-    fn heard(&mut self, heard: Heard<'_>) {
-        self.0.heard(heard);
+impl<'a> Lent<'a> {
+    fn new(reader: &'a mut dyn Reader) -> Self {
+        Self { reader, waits: None }
     }
 }
 
-/// Says when the device is no card any more, also when the wait was dropped.
-struct Acting<'a>(&'a RefCell<Inside>);
+impl Reader for Lent<'_> {
+    fn next(&mut self) -> Step<'_> {
+        match self.reader.next() {
+            Step::Wait(time) => {
+                self.waits = Some(time);
+                Step::Over
+            }
+            step => step,
+        }
+    }
 
-impl Drop for Acting<'_> {
+    fn heard(&mut self, heard: Heard<'_>) {
+        self.reader.heard(heard);
+    }
+}
+
+/// Says when the device is no card and no reader any more, also when the wait was dropped.
+struct Busy<'a>(&'a RefCell<Inside>);
+
+impl Drop for Busy<'_> {
     fn drop(&mut self) {
-        self.0.borrow_mut().is_acting = false;
+        let mut inside = self.0.borrow_mut();
+        (inside.is_acting, inside.is_field_on) = (false, false);
     }
 }
 
@@ -84,20 +106,28 @@ impl oxiflipper_ports::Near for Near {
         // A real one takes its time, and others go on meanwhile.
         let clock: &dyn Port = &self.clock;
         clock.sleep(20).await;
-        let mut inside = self.inside.borrow_mut();
-        if let Some(fault) = inside.fault {
-            return Err(fault);
+        self.inside.borrow_mut().is_field_on = true;
+        let _busy = Busy(&self.inside);
+        if let Some((_, card)) = &mut self.inside.borrow_mut().card {
+            card.field_lost();
         }
-        let mut reader = Lent(reader);
-        let is_over = match &mut inside.card {
-            Some((technology, card)) => {
-                card.field_lost();
-                meet(&mut reader, &mut [(*technology, card.as_mut())], |_| Harm::None, STEPS)
+        loop {
+            let mut reader = Lent::new(reader);
+            let mut inside = self.inside.borrow_mut();
+            if let Some(fault) = inside.fault {
+                return Err(fault);
             }
-            None => meet(&mut reader, &mut [], |_| Harm::None, STEPS),
-        };
-        assert!(is_over, "it never ends");
-        Ok(())
+            let is_over = match &mut inside.card {
+                Some((technology, card)) => {
+                    meet(&mut reader, &mut [(*technology, card.as_mut())], |_| Harm::None, STEPS)
+                }
+                None => meet(&mut reader, &mut [], |_| Harm::None, STEPS),
+            };
+            assert!(is_over, "it never ends");
+            let Some(time) = reader.waits else { return Ok(()) };
+            drop(inside);
+            clock.sleep(u64::from(time.0 / Cycles::millis(1).0).max(1)).await;
+        }
     }
 
     async fn act(&mut self, _: &impl Permit, guise: &Guise, card: &mut dyn Card) -> NearFault {
@@ -107,7 +137,7 @@ impl oxiflipper_ports::Near for Near {
             Guise::V => Technology::V,
         };
         self.inside.borrow_mut().is_acting = true;
-        let _acting = Acting(&self.inside);
+        let _busy = Busy(&self.inside);
         let clock: &dyn Port = &self.clock;
         loop {
             clock.sleep(10).await;
@@ -116,7 +146,8 @@ impl oxiflipper_ports::Near for Near {
             }
             let reader = self.inside.borrow_mut().reader.take();
             if let Some(mut reader) = reader {
-                let is_over = meet(&mut Lent(reader.as_mut()), &mut [(technology, &mut *card)], |_| Harm::None, STEPS);
+                let is_over =
+                    meet(&mut Lent::new(reader.as_mut()), &mut [(technology, &mut *card)], |_| Harm::None, STEPS);
                 assert!(is_over, "it never ends");
                 card.field_lost();
             }

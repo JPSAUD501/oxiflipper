@@ -13,6 +13,7 @@ use oxiflipper_ui::Language;
 
 use super::{file::place, signature};
 use crate::{
+    card::common_maker,
     facts::{Fact, Style, Value, What},
     held::Dump,
     known::{About, Known, Missing, Said, each, name},
@@ -89,6 +90,12 @@ impl<'a, 'f> Names<'a, 'f> {
             at += count as u64;
         }
     }
+}
+
+/// Who makes the chips with this number, by the list or by what is known without it.
+pub(super) async fn maker(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, code: u8) -> Option<Text<48>> {
+    let listed = Names::new(files, dump, clock).find(Lookup::maker(code)).await;
+    listed.or_else(|| common_maker(code).map(Text::of))
 }
 
 /// The name of the card, its first facts and what else there is of it. `maker` is the number of one whose name only the

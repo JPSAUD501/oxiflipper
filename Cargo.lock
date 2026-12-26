@@ -3080,6 +3080,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-rfid",
  "oxiflipper-area-subghz",
  "oxiflipper-catalog",
@@ -3090,6 +3091,8 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -3099,6 +3102,7 @@ dependencies = [
  "oxiflipper-subghz",
  "oxiflipper-tags",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
 ]
 
 [[package]]

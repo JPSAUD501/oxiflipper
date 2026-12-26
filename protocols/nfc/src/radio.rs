@@ -31,6 +31,8 @@ pub enum Step<'a> {
     Send(Send<'a>),
     /// Turn the field off for at least this long, so that the card forgets everything, and on again.
     Reset(Cycles),
+    /// Have the field on, which goes on when it is not, and say nothing for about this long. Then the reader is asked again.
+    Wait(Cycles),
     Over,
 }
 

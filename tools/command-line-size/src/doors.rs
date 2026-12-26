@@ -135,6 +135,7 @@ mod nfc {
             fn is_busy(&self) -> bool;
             async fn start(&mut self, work: Work<'_>);
             fn ended(&mut self) -> Option<Result<(), CardTrouble>>;
+            fn why_late(&self) -> CardTrouble;
             async fn stop(&mut self);
             fn found(&self, number: usize) -> Option<Kind>;
             fn answer(&self) -> Answer<'_>;

@@ -81,7 +81,7 @@ pub(super) async fn copy_to<N: Near>(
     if is_cut || !matches!(held.dump, Dump::Ultralight(_) | Dump::Type4 { .. }) {
         return Err(Trouble::Code(ProblemCode::Unsupported));
     }
-    let until = air.clock.now() + PATIENCE;
+    let until = air.clock.now() + u64::from(PATIENCE) * 1000;
     let there = loop {
         if let Some(there) = seen(air, &held.dump).await? {
             break there;

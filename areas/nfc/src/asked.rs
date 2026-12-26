@@ -20,6 +20,7 @@ use crate::{
     Commands, Copied, Edit, Exchange, Facts, Hand, How, InHand, Kind, Method, New, Nfc, Opening, Paged, Risk, Secret,
     Source, Style, Talked, There, Uid, Unlocked, Unread, Where, Window, Written,
     card::stem,
+    job::line::WITHIN,
     screen::{Place, Screen, Undoing},
     view,
 };
@@ -133,19 +134,19 @@ fn exchange(request: &NfcSend<'_>) -> Option<Exchange> {
     /// A frame holds this much, with the checksum after it.
     const FRAME: usize = 254;
     let how = match request.how {
-        NfcSendHow::Commands => How::Blocks,
-        NfcSendHow::CommandsA => How::BlocksA,
-        NfcSendHow::CommandsB => How::BlocksB,
-        NfcSendHow::FramesA => How::FramesA,
-        NfcSendHow::FramesB => How::FramesB,
-        NfcSendHow::FramesV => How::FramesV,
-        NfcSendHow::FramesF => How::FramesF,
+        NfcSendHow::Commands => None,
+        NfcSendHow::CommandsA => Some(How::BlocksA),
+        NfcSendHow::CommandsB => Some(How::BlocksB),
+        NfcSendHow::FramesA => Some(How::FramesA),
+        NfcSendHow::FramesB => Some(How::FramesB),
+        NfcSendHow::FramesV => Some(How::FramesV),
+        NfcSendHow::FramesF => Some(How::FramesF),
     };
     let commands = Commands::new(request.commands)?;
-    let is_whole = matches!(how, How::Blocks | How::BlocksA | How::BlocksB);
+    let is_whole = how.is_none_or(|how| how.checksum().is_none());
     let is_short = (0..commands.count).all(|at| commands.get(at.into()).is_some_and(|it| it.len() <= FRAME));
     let within = match request.wait_ms {
-        0 => 50,
+        0 => WITHIN,
         wait @ 1..=1000 => wait as u16,
         _ => return None,
     };

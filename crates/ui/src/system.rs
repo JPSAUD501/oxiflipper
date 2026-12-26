@@ -570,6 +570,10 @@ impl<R: Registry> App for System<R> {
     type Work = R::Work;
     type Found = R::Found;
 
+    fn is_unsaved(&self, area: &str) -> bool {
+        self.rooms.iter().flatten().any(|(_, here)| here.card().name == area && here.is_unsaved())
+    }
+
     fn nature(&self) -> Nature {
         self.stand().map_or_else(|| self.top().nature(), |stand| stand.nature(self.card))
     }

@@ -5,7 +5,7 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::Text;
+use oxiflipper_design::{Line, Text};
 use oxiflipper_known_cards::{Money, calypso};
 use oxiflipper_nfc::blocks::{CardA, CardB};
 use oxiflipper_nfc::{Cycles, Frame, a, b};
@@ -31,6 +31,36 @@ pub struct Held {
     pub(crate) stayed: Stayed,
     /// The card has something that its file did not get, because the SD card was in the way.
     pub(crate) is_unkept: bool,
+    /// The file of the card that the screens have, once it has one.
+    path: Option<Line>,
+    /// A command of the cable has the rest of the memory.
+    is_lent: bool,
+}
+
+impl Held {
+    /// The next card is that of a command. That of the screens has a file, or a command does not begin.
+    pub(crate) fn lend(&mut self) {
+        if !self.is_lent {
+            *self = Self { path: self.path.take(), is_lent: true, ..Self::default() };
+        }
+    }
+
+    /// The screens want their card again. It says which file that is in when it has to be read once more.
+    pub(crate) fn give_back(&mut self) -> Option<Line> {
+        if !self.is_lent {
+            return None;
+        }
+        let path = self.path.take();
+        *self = Self::default();
+        path
+    }
+
+    /// The card in hand is this file now, or none.
+    pub(crate) fn is_in(&mut self, path: Option<&Line>) {
+        if !self.is_lent {
+            self.path = path.cloned();
+        }
+    }
 }
 
 /// A card, as it was read, opened or made.

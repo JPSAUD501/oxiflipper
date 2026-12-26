@@ -48,6 +48,14 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
                     self.turn_off(off).await?;
                     continue;
                 }
+                Step::Wait(time) => {
+                    // The field is the same for all of them.
+                    self.settle(self.technology.unwrap_or(Technology::A)).await?;
+                    let line = &mut self.job.0.line;
+                    let until = line.now().plus(time);
+                    line.wait(until).await;
+                    continue;
+                }
                 Step::Over => return Ok(()),
             };
             self.settle(send.technology).await?;

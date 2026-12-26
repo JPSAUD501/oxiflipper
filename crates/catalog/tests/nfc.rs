@@ -43,12 +43,20 @@ struct Room {
     desks: [Desk; 2],
     /// Of the last job that came to its end.
     result: Cell<Option<Ending>>,
+    /// What a command of the cable does before the next job.
+    typed: Cell<Option<nfc::Work>>,
 }
 
 impl Room {
     fn new() -> Self {
         let device = pretend::Device::new();
-        Self { device, jobs: Runner::new(), desks: [Desk::new(), Desk::new()], result: Cell::new(None) }
+        Self {
+            device,
+            jobs: Runner::new(),
+            desks: [Desk::new(), Desk::new()],
+            result: Cell::new(None),
+            typed: Cell::new(None),
+        }
     }
 
     fn put(&self, tag: Card) {
@@ -105,8 +113,15 @@ async fn works(room: &Room) {
         let (stop, tell, permit) = (running.stop(), running.tell(), permit);
         let pretend::Device { clock, random, near, .. } = &room.device;
         let mut near = near.clone();
-        let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, random };
         let held = rooms.of(place).nfc();
+        if let Some(work) = room.typed.take() {
+            let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, random };
+            let nobody = Runner::<(), nfc::Found, 9>::new();
+            nobody.start(Job { number: 1, effect: work.effect(), needs: Needs::NOTHING, work: () }).expect("it is new");
+            let (typing, ()) = nobody.next().await;
+            assert_eq!(nfc::typed(&work, None, ports, held, stop, &typing.tell()).await, Ending::Done);
+        }
+        let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, random };
         let ended = running.run(clock, || nfc::work(&work, permit.as_ref(), ports, held, stop, &tell)).await;
         room.result.set(ended);
     }
@@ -385,6 +400,8 @@ fn a_card_that_nobody_saved_waits_and_nothing_takes_its_place_without_a_question
     room.put(tag(3));
     let mut stage = Stage::new(&room, "nfc.read", None);
     stage.wait(3000);
+    // No command of the cable may have its place either.
+    assert!(stage.device.shell.is_unsaved("nfc"));
     stage.press(Key::Back);
     stage.is_on("nfc.home", "Unsaved");
     stage.press(Key::Ok);
@@ -736,6 +753,13 @@ fn a_program_goes_on_with_the_last_card_that_was_read() {
         panic!("it is still the last one")
     };
     assert_eq!(facts.path, FOX);
+
+    // A command has the memory for a while, and the card is there again after it.
+    room.put(tag(7));
+    let read = nfc::Work::Read { ways: nfc::As::Best, goes_on: false, language: Language::English };
+    room.typed.set(Some(read));
+    let Ok(JobFound::TagContents(part)) = stage.ask(&contents, 3000) else { panic!("it is read") };
+    assert_eq!((room.typed.take(), &part.contents[..4]), (None, &[5, 4, 7, 1][..]));
 }
 
 /// What a tag with a password does not give is named, as its number and with the reason.
