@@ -388,6 +388,7 @@ static _Noreturn void serve(char* line) {
         {"console", answer_console},
         {"findmy", answer_findmy},
         {"infrared", answer_infrared},
+        {"library", answer_library},
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},
         {"lfrfid_tools", answer_lfrfid_tools},

@@ -2,12 +2,13 @@
 
 use core::mem;
 
+use oxiflipper_terminal::Keys;
+
 use crate::{
     Effect,
     arguments::{Arguments, trim},
     console::{Console, EVERY, RED, RESET},
     heard::Heard,
-    keys::Keys,
     table::{Around, Command, Commands, Hears, List, Next, Wrong},
 };
 

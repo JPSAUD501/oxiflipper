@@ -2224,6 +2224,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "oxiflipper-protocol",
+ "oxiflipper-terminal",
 ]
 
 [[package]]
@@ -3257,6 +3258,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-rfid-words"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-rfid",
+]
+
+[[package]]
 name = "oxiflipper-roots-of-life"
 version = "0.1.0"
 dependencies = [
@@ -3554,6 +3563,13 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-terminal"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
 ]
 
 [[package]]

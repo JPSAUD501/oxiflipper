@@ -86,6 +86,12 @@ impl Card {
         }
     }
 
+    /// Whether a card that says this about itself can be one of the family. Other cards say it too, so it is worth a
+    /// question and no more.
+    pub fn may_be(identity: &a::Identity) -> bool {
+        identity.atqa == NOBODY.atqa && identity.sak == NOBODY.sak
+    }
+
     /// Forgets everything, in the memory that it has.
     pub fn clear(&mut self) {
         self.identity = NOBODY;
