@@ -29,9 +29,18 @@ impl Card {
     const COUNT: u32 = 32 * 1024;
 
     pub(crate) fn new() -> Self {
+        Self::with_blocks(Self::COUNT)
+    }
+
+    /// One of another size, with a file system and no files.
+    ///
+    /// # Panics
+    ///
+    /// When it is too small for a file system.
+    pub fn with_blocks(count: u32) -> Self {
         let card = Self(Rc::new(RefCell::new(Inside {
             blocks: BTreeMap::new(),
-            count: Self::COUNT,
+            count,
             is_out: false,
             left: None,
             broken: None,

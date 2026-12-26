@@ -2289,20 +2289,13 @@ dependencies = [
  "gethostname",
  "getrandom",
  "md-5",
- "oxiflipper-app",
- "oxiflipper-area-look",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
- "oxiflipper-files",
  "oxiflipper-findmy",
- "oxiflipper-golden",
  "oxiflipper-link",
- "oxiflipper-packs",
- "oxiflipper-ports",
- "oxiflipper-pretend",
  "oxiflipper-protocol",
- "oxiflipper-storage",
+ "oxiflipper-themes",
  "oxiflipper-ui",
  "p224",
  "png",
@@ -2522,6 +2515,27 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-themes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-animations",
+ "oxiflipper-app",
+ "oxiflipper-area-home",
+ "oxiflipper-area-look",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+ "png",
 ]
 
 [[package]]
