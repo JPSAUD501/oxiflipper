@@ -439,7 +439,8 @@ mod tests {
                         body: "",
                         progress: Some(progress),
                     };
-                    let moment = Moment { age: 10_000 + step * STEP, ..Moment::default() };
+                    let age = 10_000 + step * STEP;
+                    let moment = Moment { now: age, age, ..Moment::default() };
                     View::new("Card", Content::Message(message)).draw(&mut Canvas::new(&mut frame, turn, moment));
                     frame
                 };

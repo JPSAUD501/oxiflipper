@@ -11,6 +11,7 @@ use crate::{
     letters::Weight,
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
     passage::Stage,
+    scene::Past,
 };
 
 /// A rectangle, in dots.
@@ -116,6 +117,8 @@ pub struct Moment {
     /// The key that is down for what is done as it comes up.
     pub armed: Option<Key>,
     pub motion: Motion,
+    /// What the picture before this one showed, so that an end comes out of what went on: see [`Frame::past`].
+    pub past: Past,
 }
 
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
@@ -281,6 +284,17 @@ impl<'f> Canvas<'f> {
     /// A name that has to be told apart before OK does anything.
     pub(crate) fn add_name(&mut self, name: &str) {
         self.frame.add_name(name);
+    }
+
+    /// Something here looks different after this many milliseconds, whatever happens: see [`Frame::next_in`]. Whoever
+    /// draws by the time of the [`Moment`] says so for as long as it goes on, because nothing else brings the next picture.
+    pub fn moves(&mut self, every: u32) {
+        self.frame.moves(every);
+    }
+
+    /// What is shown here, for the next picture.
+    pub(crate) const fn pass_on(&mut self, past: Past) {
+        self.frame.pass_on(past);
     }
 
     /// All of a long name went by.
@@ -463,12 +477,6 @@ impl<'f> Canvas<'f> {
 
     pub(crate) const fn stage(&mut self) -> &mut Stage {
         self.frame.stage_mut()
-    }
-
-    /// Something here moves in steps of [`FRAME`](crate::FRAME), and is not at rest yet. Say it for as long as that is so,
-    /// and never with [`Motion::Less`].
-    pub const fn keep_moving(&mut self) {
-        self.frame.keep_moving();
     }
 
     /// Also just outside of this part.

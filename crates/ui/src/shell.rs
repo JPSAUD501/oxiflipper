@@ -1809,6 +1809,7 @@ impl<A: App> Shell<A> {
                 .tapped
                 .map(|tapped| self.now.wrapping_sub(tapped) / BLINK)
                 .is_some_and(|part| part < 4 && part % 2 == 0),
+            past: self.shown.as_ref().map(Frame::past).unwrap_or_default(),
         };
         let marks = if self.is_covered() { Marks::default() } else { Marks::default().goes(self.goes()) };
         self.paint(&mut frame, moment, marks, trail.as_deref_mut());

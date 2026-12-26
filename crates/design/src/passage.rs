@@ -482,6 +482,6 @@ pub(crate) fn close(canvas: &mut Canvas<'_>, age: u32) {
     canvas.fill(Area { height: 1, ..left }, Ink::Dark);
     canvas.fill(Area { y: left.bottom() - 1, height: 1, ..left }, Ink::Dark);
     if canvas.moment().motion == Motion::Full {
-        canvas.keep_moving();
+        canvas.moves(FRAME);
     }
 }

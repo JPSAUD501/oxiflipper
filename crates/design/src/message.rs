@@ -5,14 +5,14 @@ use crate::{
     action::{Action, ROW},
     brand::MARK,
     canvas::{Area, Canvas},
-    drawing,
     frame::{Fit, Ink},
     glide::{Part, RUNS},
     letters::{Align, LINE, Label, Name, Weight, count_lines},
     list::Row,
-    motion::{self, STEP},
+    motion,
     numerals::{NUMERAL_HEIGHT, Size, numerals_width},
     pins,
+    scene::{self, Ending, Scene},
 };
 
 /// One picture and what it means: a thing in use, what happened, what to do now. The words are ours. The thing they are
@@ -28,17 +28,27 @@ pub struct Message<'a> {
 
 #[derive(Clone, Copy)]
 pub enum Picture<'a> {
+    /// What it is about. Beside a [`Progress`] it is what the work is done to, so a card is read and a file is copied.
+    /// [`Icon::Check`], [`Icon::Warning`] and [`Icon::Stop`] say how something ended, and come out of what the picture
+    /// before them showed.
     Icon(Icon),
-    /// The device is sending, answering a reader or typing right now. Waves go out from it on both sides.
+    /// The device is sending, answering a reader or typing right now. The icon says what as, and that decides what is
+    /// seen: a card goes to a reader, a remote sends light, and from anything else go waves.
     Emitting(Icon),
-    /// It is listening, or waiting for something to come near. The waves come in.
+    /// It is listening, or waiting for this to come near.
     Receiving(Icon),
+    /// What goes on, when the icon alone does not say it.
+    Goes(Scene),
+    /// How this ended, for what is over in a moment, such as a file that went into the trash.
+    Ended(Ending, Scene),
     /// For the moments that are ours: the first start, an empty list, the end of a long job.
     Dolphin,
     Large(&'a Drawing<'a>),
     /// The one number that all of it is about, with the words under it: a code to type somewhere else, the time that an
     /// alarm is for. Unlike the others it does not give way to the words, because it is what the person came for.
     Number(&'a str),
+    /// The same, for the time that an alarm rings. It shakes with the light and the notes.
+    Rings(&'a str),
     /// The pins at the top of the device, and what goes to each: "9 Power". It goes first when there is little room, so
     /// the words say the same.
     Pins(&'a [(u8, &'a str)]),
@@ -69,85 +79,52 @@ pub struct Journey<'a> {
     pub percent: u8,
 }
 
-/// The ends of short lines around a check, and which way they go.
-const BURST: [(i32, i32, i32, i32); 6] =
-    [(1, 0, -1, -1), (8, -2, 0, -1), (20, 1, 1, -1), (-1, 15, -1, 1), (9, 20, 0, 1), (18, 15, 1, 1)];
-
-const WAVE: Drawing = drawing!(
-    "#.."
-    ".#."
-    ".##"
-    ".##"
-    ".##"
-    ".#."
-    "#.."
-);
+/// What moves in a picture.
+enum Act {
+    Goes(Scene),
+    Ended(Ending, Option<Scene>),
+}
 
 impl Picture<'_> {
     fn size(&self) -> (i32, i32) {
         match self {
-            Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) => (2 * Icon::SIZE, 2 * Icon::SIZE),
+            Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) | Self::Goes(_) | Self::Ended(..) => {
+                (2 * Icon::SIZE, 2 * Icon::SIZE)
+            }
             Self::Dolphin => (MARK.width(), MARK.height()),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
-            Self::Number(number) => (numerals_width(number), NUMERAL_HEIGHT),
+            Self::Number(number) | Self::Rings(number) => (numerals_width(number), NUMERAL_HEIGHT),
             Self::Pins(_) => (0, 0),
         }
     }
 
-    /// How far its waves go on each side of it, when its place is this wide. The far ones may not fit.
-    fn waves(&self, room: i32) -> i32 {
-        match self {
-            Self::Emitting(_) | Self::Receiving(_) if room >= self.size().0 + 2 * 10 => 10,
-            Self::Emitting(_) | Self::Receiving(_) => 5,
-            _ => 0,
-        }
+    /// What goes on, or how it ended, where the picture says so.
+    fn act(&self, progress: Option<Progress>) -> Option<Act> {
+        Some(match self {
+            Self::Icon(Icon::Check) => Act::Ended(Ending::Done, None),
+            Self::Icon(Icon::Warning) => Act::Ended(Ending::Failed, None),
+            Self::Icon(Icon::Stop) => Act::Ended(Ending::Stopped, None),
+            Self::Icon(icon) => Act::Goes(progress.and_then(|_| Scene::worked_on(*icon))?),
+            Self::Emitting(icon) => Act::Goes(Scene::sent_by(*icon)),
+            Self::Receiving(icon) => Act::Goes(Scene::heard_by(*icon)),
+            Self::Goes(scene) => Act::Goes(*scene),
+            Self::Ended(ending, scene) => Act::Ended(*ending, Some(*scene)),
+            _ => return None,
+        })
     }
 
-    /// `room` is how wide its place is.
-    fn draw(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, room: i32) {
-        match self {
-            Self::Icon(Icon::Check) => draw_check(canvas, x, y),
-            Self::Icon(Icon::Warning) => {
-                // It shakes its head.
-                let aside = [2, -2, 1].get((canvas.moment().age / STEP) as usize).copied().unwrap_or(0);
-                canvas.draw_large(Icon::Warning.drawing(), x + aside, y);
-            }
-            Self::Icon(icon) => canvas.draw_large(icon.drawing(), x, y),
-            Self::Dolphin => motion::draw_mark(canvas, x, y, canvas.moment().age),
-            Self::Large(drawing) => canvas.draw(drawing, x, y),
+    /// Its middle is in the middle of `place`, and in this row.
+    fn draw(&self, canvas: &mut Canvas<'_>, place: Area, middle: i32, progress: Option<Progress>) {
+        let (width, height) = self.size();
+        let (x, y) = (place.center(width, height).x, middle - height / 2);
+        match (self.act(progress), self) {
+            (Some(Act::Goes(what)), _) => scene::play(canvas, place, middle, what, progress),
+            (Some(Act::Ended(ending, of)), _) => scene::end(canvas, place, middle, ending, of),
+            (None, Self::Icon(icon)) => canvas.draw_large(icon.drawing(), x, y),
+            (None, Self::Dolphin) => motion::draw_mark(canvas, x, y),
+            (None, Self::Large(drawing)) => canvas.draw(drawing, x, y),
             // They are over their words, and not beside them: see `Message::draw_under`.
-            Self::Number(_) | Self::Pins(_) => {}
-            Self::Emitting(icon) | Self::Receiving(icon) => {
-                canvas.draw_large(icon.drawing(), x, y);
-                let comes_in = matches!(self, Self::Receiving(_));
-                let step = (canvas.moment().age / (3 * STEP) % 3) as i32;
-                // The one beside the picture, both, and the one far from it. It is the other way round when they come
-                // in, and so is the bow of each. So a still picture says it too.
-                let has_both = self.waves(room) == 10;
-                let near = if comes_in { step > 0 } else { step < 2 };
-                let far = has_both && if comes_in { step < 2 } else { step > 0 };
-                for (wave, _) in [(0, near), (1, far)].into_iter().filter(|(_, is_there)| *is_there) {
-                    for (column, row) in WAVE.dots() {
-                        let column = if comes_in { WAVE.width() - 1 - column } else { column };
-                        canvas.dot(x + 20 + 5 * wave + column, y + 6 + row, Ink::Dark);
-                        canvas.dot(x - 3 - 5 * wave - column, y + 6 + row, Ink::Dark);
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Written as a hand does it, from left to right, and then it shines for a moment.
-fn draw_check(canvas: &mut Canvas<'_>, x: i32, y: i32) {
-    let step = (canvas.moment().age / STEP) as i32;
-    let seen = [7, 13].get(step as usize).copied().unwrap_or(2 * Icon::SIZE);
-    canvas.part(Area::new(x, y, seen, 2 * Icon::SIZE)).draw_large(Icon::Check.drawing(), 0, 0);
-    if (2..5).contains(&step) {
-        for (left, top, dx, dy) in BURST {
-            for at in step - 2..step {
-                canvas.dot(x + left + dx * at, y + top + dy * at, Ink::Dark);
-            }
+            _ => {}
         }
     }
 }
@@ -157,8 +134,8 @@ impl Message<'_> {
         // "For 1 h" is not "for 8 h".
         [self.heading, self.body].into_iter().for_each(|words| canvas.aim_with_words(words));
         match self.picture {
-            Picture::Number(_) | Picture::Pins(_) => self.draw_under(canvas),
-            _ => self.draw_about(self.body.into(), canvas),
+            Picture::Number(_) | Picture::Rings(_) | Picture::Pins(_) => self.draw_under(canvas),
+            _ => self.draw_about(self.body.into(), false, canvas),
         }
     }
 
@@ -173,7 +150,7 @@ impl Message<'_> {
         let room = area.height - tall - if tall > 0 { AIR } else { 0 };
         let mut picture = 0;
         match self.picture {
-            Picture::Number(number) => {
+            Picture::Number(number) | Picture::Rings(number) => {
                 canvas.aim_with(number);
                 let size = Size::for_room(number, area.width, room);
                 let (wide, high) = size.of(number);
@@ -181,7 +158,10 @@ impl Message<'_> {
                     canvas.worsen(Fit::Broken);
                 }
                 picture = high;
-                canvas.write_number(number, size, area.width, area.y + ((room - high).max(0) + 1) / 2);
+                let aside = if let Picture::Rings(_) = self.picture { scene::shake(canvas) } else { 0 };
+                let place = Area { x: area.x + aside, ..area };
+                let y = area.y + ((room - high).max(0) + 1) / 2;
+                canvas.part(place).write_number(number, size, area.width, y);
             }
             Picture::Pins(pins) => {
                 let high = pins::height(pins, area.width);
@@ -216,7 +196,7 @@ impl Message<'_> {
     pub(crate) fn least_height(&self, width: i32, portrait: bool) -> i32 {
         let width = width - 2 * Self::edge(portrait);
         let words = count_lines(self.heading, width, Weight::Bold) + count_lines(self.body, width, Weight::Regular);
-        let number = if let Picture::Number(_) = self.picture { NUMERAL_HEIGHT + 4 } else { 0 };
+        let number = if let Picture::Number(_) | Picture::Rings(_) = self.picture { NUMERAL_HEIGHT + 4 } else { 0 };
         number + words * LINE + if self.progress.is_some() { ROW - 1 } else { 0 }
     }
 
@@ -224,9 +204,9 @@ impl Message<'_> {
         if portrait { 1 } else { 2 }
     }
 
-    /// With this in the place of its body.
-    fn draw_about(&self, body: Label<'_>, canvas: &mut Canvas<'_>) {
-        let (width, height) = self.picture.size();
+    /// With this in the place of its body. `is_found` is for what was found just now.
+    fn draw_about(&self, body: Label<'_>, is_found: bool, canvas: &mut Canvas<'_>) {
+        let (_, height) = self.picture.size();
         let lines = |width| count_lines(self.heading, width, Weight::Bold) + body.lines(width, Weight::Regular);
         // In landscape the words are in the middle of their height, beside the picture.
         let words = |canvas: &mut Canvas<'_>, mut area: Area, align| {
@@ -237,6 +217,14 @@ impl Message<'_> {
             area.take_top(heading * LINE);
             canvas.write_target(body, area, align, Weight::Regular);
         };
+        let draw = |canvas: &mut Canvas<'_>, place: Area, middle: i32| {
+            // Nothing that moves touches the words, or the edge of the display.
+            let place = place.inset(3, 0);
+            self.picture.draw(canvas, place, middle, self.progress);
+            if is_found {
+                scene::shine(canvas, place, middle);
+            }
+        };
         let mut area = canvas.area();
         self.draw_progress(canvas, &mut area);
         // The words matter more than the picture, so a long text gets its place.
@@ -245,26 +233,21 @@ impl Message<'_> {
             let left = area.height - height - 6 - lines(alone.width) * LINE;
             if left >= 0 {
                 let air = (left / 2).min(16);
-                self.picture.draw(canvas, (area.width - width) / 2, area.y + air, area.width);
-                area.take_top(air + height + 6);
+                let place = area.take_top(air + height + 6);
+                draw(canvas, Area { height: place.height - 1, ..place }, place.y + air + height / 2);
                 return words(canvas, Area { x: alone.x, width: alone.width, ..area }, Align::Center);
             }
         } else {
             let mut beside = area;
             let place = beside.take_left(match self.picture {
                 _ if area.height >= 36 => 44,
-                // With a wave on each side.
-                Picture::Emitting(_) | Picture::Receiving(_) => 32,
+                // What moves needs some room on each side.
+                Picture::Emitting(_) | Picture::Receiving(_) | Picture::Goes(_) => 32,
                 _ => 28,
             });
-            let room = place.width;
-            let left = place.x;
-            let place = place.center(width, height);
             beside.width -= 2;
             if height <= area.height && lines(beside.width) * LINE <= area.height {
-                // Close to the words, a wave would look like a bracket around them.
-                let x = if self.picture.waves(room) > 0 { left + self.picture.waves(room) } else { place.x };
-                self.picture.draw(canvas, x, place.y, room);
+                draw(canvas, place, place.y + place.height / 2);
                 return words(canvas, beside, Align::Left);
             }
         }
@@ -283,8 +266,11 @@ impl Progress {
         let done = Area { width: canvas.glide(Part::Percent, done, RUNS), ..inside };
         canvas.fill(done, Ink::Dark);
         if let Self::Known(_) = self {
+            /// How many milliseconds it takes for a dot.
+            const PACE: u32 = 20;
+            let age = canvas.moment().age;
             // From one end to the other, whatever is done, so that its pace is the same all along.
-            let glint = inside.x + (canvas.moment().age / STEP) as i32 * 4 % (inside.width + REST);
+            let glint = inside.x + (motion::moving(canvas, age) / PACE) as i32 % (inside.width + REST);
             if done.width >= NARROW && glint + 2 < done.right() {
                 canvas.fill(Area { x: glint, width: 2, ..inside }, Ink::Clear);
             } else {
@@ -350,7 +336,7 @@ pub struct Found<'a> {
 impl Question<'_> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Self { icon, thing, words, by, answers, selected } = *self;
-        let about = About { icon, thing, words, by };
+        let about = About { icon, thing, words, by, is_found: false };
         draw_choice(canvas, about, answers.len(), selected, &|at| {
             answers.get(at).map(|answer| if at == 0 { *answer } else { answer.commits() })
         });
@@ -360,7 +346,7 @@ impl Question<'_> {
 impl Found<'_> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Self { icon, thing, actions, selected } = *self;
-        let about = About { icon, thing, words: "", by: "" };
+        let about = About { icon, thing, words: "", by: "", is_found: true };
         draw_choice(canvas, about, actions.len(), selected, &|at| actions.get(at).copied());
     }
 }
@@ -371,6 +357,7 @@ struct About<'a> {
     thing: Name<'a>,
     words: &'a str,
     by: &'a str,
+    is_found: bool,
 }
 
 impl About<'_> {
@@ -380,7 +367,11 @@ impl About<'_> {
         canvas.aim_at_name(self.thing.0);
         if self.words.is_empty() && self.by.is_empty() {
             let picture = Picture::Icon(self.icon);
-            return Message { picture, heading: "", body: "", progress: None }.draw_about(self.thing.into(), canvas);
+            return Message { picture, heading: "", body: "", progress: None }.draw_about(
+                self.thing.into(),
+                self.is_found,
+                canvas,
+            );
         }
         canvas.aim_with_words(self.words);
         canvas.aim_with(self.by);

@@ -4,6 +4,7 @@ use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
     keys::{Key, Touch},
     passage::Stage,
+    scene::Past,
 };
 
 /// The display as it is built, whichever way it is held.
@@ -46,7 +47,8 @@ pub struct Frame {
     is_answered: bool,
     are_arrows_held: bool,
     stage: Stage,
-    is_moving: bool,
+    next_in: Option<u32>,
+    past: Past,
 }
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
@@ -115,7 +117,8 @@ pub(crate) struct Said {
     name_passed: Option<u8>,
     names_read: NamesRead,
     stage: Stage,
-    is_moving: bool,
+    next_in: Option<u32>,
+    past: Past,
 }
 
 impl Frame {
@@ -139,8 +142,28 @@ impl Frame {
             is_answered: false,
             are_arrows_held: false,
             stage: Stage::NONE,
-            is_moving: false,
+            next_in: None,
+            past: Past::NOTHING,
         }
+    }
+
+    /// When something on it looks different again, in milliseconds. Without one, nothing moves until something happens.
+    /// What a [`Trail`](crate::Trail) has on its way is not counted here.
+    pub const fn next_in(&self) -> Option<u32> {
+        self.next_in
+    }
+
+    pub(crate) fn moves(&mut self, every: u32) {
+        self.next_in = Some(self.next_in.map_or(every, |next| next.min(every)));
+    }
+
+    /// What it showed, for the next [`Moment`](crate::Moment).
+    pub const fn past(&self) -> Past {
+        self.past
+    }
+
+    pub(crate) const fn pass_on(&mut self, past: Past) {
+        self.past = past;
     }
 
     pub fn fit(&self) -> Fit {
@@ -417,15 +440,16 @@ impl Frame {
             is_answered,
             are_arrows_held,
             stage,
-            is_moving,
+            next_in,
+            past,
         } = *self;
         let marks = [is_name_cut, are_words_unclear, has_named_target, is_answered, are_arrows_held];
         let digests = [target, values, names, title];
-        Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, is_moving }
+        Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, next_in, past }
     }
 
     pub(crate) const fn say(&mut self, said: Said) {
-        let Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, is_moving } =
+        let Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, next_in, past } =
             said;
         (self.fit, self.offer, self.waiting) = (fit, offer, waiting);
         (self.held, self.arrows) = (held, arrows);
@@ -433,7 +457,7 @@ impl Frame {
         [self.is_name_cut, self.are_words_unclear, self.has_named_target, self.is_answered, self.are_arrows_held] =
             marks;
         (self.name_passed, self.names_read) = (name_passed, names_read);
-        (self.stage, self.is_moving) = (stage, is_moving);
+        (self.stage, self.next_in, self.past) = (stage, next_in, past);
     }
 
     /// The strips from top to bottom.
@@ -460,15 +484,6 @@ impl Frame {
 
     pub(crate) const fn stage_mut(&mut self) -> &mut Stage {
         &mut self.stage
-    }
-
-    /// Whether something on it moves in steps of [`FRAME`](crate::FRAME), so that it is drawn again that soon.
-    pub const fn is_moving(&self) -> bool {
-        self.is_moving
-    }
-
-    pub(crate) const fn keep_moving(&mut self) {
-        self.is_moving = true;
     }
 
     pub fn is_dark(&self, x: usize, y: usize) -> bool {

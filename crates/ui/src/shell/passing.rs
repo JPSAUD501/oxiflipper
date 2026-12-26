@@ -116,7 +116,8 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn next_drawing(&self) -> u32 {
-        let is_moving = self.shown.as_ref().is_some_and(Frame::is_moving) || self.trail.borrow().is_moving();
+        let is_moving =
+            self.shown.as_ref().is_some_and(|shown| shown.next_in() == Some(FRAME)) || self.trail.borrow().is_moving();
         if is_moving { FRAME } else { PAUSE }
     }
 }
