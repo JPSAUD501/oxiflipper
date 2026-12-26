@@ -292,12 +292,17 @@ impl Workspace {
         let script = format!("-T{}", self.root.join(script).display());
         let starts = starts.iter().map(|(name, start)| format!("--defsym={name}={start}"));
         let flags = [script, "--emit-relocs".to_owned()].into_iter().chain(starts);
-        let flags = flags.map(|flag| format!("-Clink-arg={flag}")).collect::<Vec<_>>().join("\x1f");
+        let flags = flags.map(|flag| format!("-Clink-arg={flag}")).chain(SMALL.map(|name| format!("--cfg={name}")));
+        let flags = flags.collect::<Vec<_>>().join("\x1f");
         let mut build = self.build(package);
         run(build.env("CARGO_ENCODED_RUSTFLAGS", flags).arg("--target-dir").arg(&target).args(more))?;
         Ok(target.join(TARGET).join("release"))
     }
 }
+
+/// The smaller one of the two ways in which these libraries are written. For SHA-2 the firmware has it too, from
+/// .cargo/config.toml. AES is only small here: an app has to fit, and nothing in one waits for it in the middle of a frame.
+const SMALL: [&str; 3] = ["sha2_backend=\"soft\"", "sha2_backend_soft=\"compact\"", "aes_backend_soft=\"compact\""];
 
 pub fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
     let status = command.status()?;
