@@ -43,6 +43,7 @@ device-lint = [
     "--package=oxiflipper-modules",
     "--package=oxiflipper-ndef",
     "--package=oxiflipper-nfc",
+    "--package=oxiflipper-old-settings",
     "--package=oxiflipper-packs",
     "--package=oxiflipper-parts",
     "--package=oxiflipper-player",
@@ -90,6 +91,7 @@ protocol = "run --quiet --package oxiflipper-protocol-gen"
 oxi = "run --quiet --package oxiflipper-oxi --"
 modules = "run --quiet --package oxiflipper-pack --bin oxiflipper-pack --"
 apps = "run --quiet --package oxiflipper-pack --bin apps --"
+budget = "run --quiet --package oxiflipper-budget --"
 bundle = "run --quiet --package oxiflipper-bundle --"
 
 [target.thumbv7em-none-eabihf]

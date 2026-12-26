@@ -124,6 +124,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `packs slides FILE` | the pictures of a slideshow |
 | `packs letters NAME FILE TEXT` | the display with that text in the letters of the file, and its measures. The name is that of the file in a pack, such as `Primary` |
 | `packs home file PATH BYTES... SETTINGS... start EVENTS...` | what the home screen shows, with the time of each change. A setting is a word and its value: `pack`, `speed`, `stay`, `all`, `butthurt`, `level`, `letter`, `tired`, `chance` or `card fine\|missing\|broken`. An event is `wait MS`, `key`, `right`, `check`, `next`, `leave`, `return`, or a setting again |
+| `old-settings KIND [FILE]` | what Momentum's settings are with that file on the card, by its own names, and the file that it saves of them. With no `FILE` there is none. A kind is `keys`, `bluetooth`, `modules`, `notification`, `desktop`, `power`, `infrared`, `backlight`, `momentum`, `name`, `radio-limits`, `badusb` or `remote` |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 A frame of NFC is hex with its CRC. `/7` after it says how many bits it has, and `:0110` is a parity bit for each byte, where
@@ -377,6 +378,8 @@ and one digit per pulse that says which value it is.
   there are.
 - **`packs/home`**: the files of a card, where `pictures` is a folder and how many it has, then the `script`. Each `shown` is what the home
   screen shows from that millisecond on: the animation, the picture, and the bubble if there is one.
+- **`old-settings/*`**: a `file` as it was on the card, in hex when it is not text, what each value `is` after Momentum read it, and
+  the file that it `saved` again. The files are made up, from those that it saves itself.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -947,6 +950,19 @@ Momentum's own packer, `scripts/asset_packer.py`, makes both folders out of its 
   `profont11_mr` is `Keyboard`, `profont22_tn` is `BigNumbers` and `5x7_tr` is `BatteryPercent`.
 
 With them it reads 1,562 good pictures, 720 scripts of 60 animations, 1,350 lists, 216 texts and 677 widths, whatever the seed.
+
+### Files of settings
+
+Our own code does otherwise in all of these. [Its test](../../crates/old-settings/tests/momentum.rs) has a list of the cases.
+
+- **An option before the one that was read last is lost.** Momentum looks for each option from there on. In `another order`, with
+  the lines of its own file turned around, about half of the options are as on a new device. In the file of the radio limits the second
+  choice does not count when the first is not there: `only the second`.
+- **It cannot read the colors that it writes.** A color with any blue comes back as another one: `the first colors, as it writes them`
+  and `a color with blue`.
+- **A switch that is neither `true` nor `false` is off,** also when it is on in a new device: `a switch that is neither`.
+- **Numbers that no screen offers are kept**, such as a pin that is not there or a brightness that is no number:
+  `values that it never writes`.
 
 ### Flipper Format
 

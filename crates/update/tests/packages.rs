@@ -222,6 +222,25 @@ fn a_radio_stack_that_begins_earlier_than_usual_is_never_reached() {
     assert_eq!((problem.reason, problem.part), (Reason::Outside, Some(Part::Firmware)));
 }
 
+#[test]
+fn an_update_of_ours_leaves_what_is_behind_the_firmware_alone() {
+    let room = usize::from(Page::THEME.start - Page::FIRMWARE) * PAGE;
+    let package = |length| package(Some(&ours(3, length)), &[]).files();
+    let outside = (Step::Check, Reason::Outside, Some(Part::Firmware));
+    assert_eq!(why(&package(room + 1)), outside);
+
+    let mut flipper = Flipper::new(&ours(2, PAGE));
+    let kept = usize::from(Page::THEME.start) * PAGE;
+    flipper.chip.bytes[kept..].fill(0x5a);
+    flipper.put("it", &package(room));
+    flipper.ask("it");
+    flipper.update().expect("the largest one that there can be");
+    assert!(flipper.chip.bytes[kept..].iter().all(|byte| *byte == 0x5a));
+    // Another firmware may have it all.
+    let whole = theirs(4, usize::from(Page::COUNT) * PAGE);
+    assert!(checked(&package_of_another(&whole).files(), &DEVICE).is_ok());
+}
+
 /// The end of a DFU file, with the right sizes and the right sum.
 fn close(mut file: Vec<u8>) -> Vec<u8> {
     let length = file.len() as u32;
