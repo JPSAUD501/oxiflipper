@@ -29,6 +29,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         Err(_) => describe(&[0; 16], "", ""),
     };
     fs::write(Path::new(&folder).join("modules.rs"), modules)?;
+
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_APPS");
+    let packages = env::var("OXIFLIPPER_APPS").map_or(Ok(String::new()), |folder| packages(Path::new(&folder)))?;
+    fs::write(Path::new(&folder).join("packages.rs"), format!("pub static FILES: &[(&str, &[u8])] = &[{packages}];"))?;
     Ok(())
 }
 
@@ -93,6 +97,19 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
         }
     }
     Ok(describe(&build, &listed, &files))
+}
+
+/// Of each app, for a test that has no card.
+fn packages(folder: &Path) -> Result<String, Box<dyn Error>> {
+    let mut files = String::new();
+    for file in fs::read_dir(folder)? {
+        let path = file?.path();
+        if let (Some("oxi"), Some(name)) = (path.extension().and_then(|end| end.to_str()), path.file_stem()) {
+            println!("cargo::rerun-if-changed={}", path.display());
+            write!(files, "({name:?}, include_bytes!({path:?})),")?;
+        }
+    }
+    Ok(files)
 }
 
 fn describe(build: &[u8], listed: &str, files: &str) -> String {

@@ -1173,7 +1173,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         }
         // The ones below hear of it when the person comes back to them.
         let change = match self.stood_mut().map(|stood| stood.is_back.take()) {
-            _ if is_between => Change::Stay,
+            None if is_between => Change::Stay,
             None => self.follow_here(step, device),
             Some(Some(serial)) => self.can_read(serial, device),
             Some(None) if is_other => Change::Opened,
