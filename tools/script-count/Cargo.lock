@@ -25,6 +25,13 @@ name = "oxiflipper-script"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-script-library"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-script",
+]
+
+[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -36,6 +43,7 @@ version = "0.0.0"
 dependencies = [
  "linked_list_allocator",
  "oxiflipper-script",
+ "oxiflipper-script-library",
 ]
 
 [[package]]

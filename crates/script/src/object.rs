@@ -13,14 +13,15 @@
 
 use core::ops::Range;
 
-use crate::code::{Function, GETTER, SETTER};
+use crate::code::{Function, GETTER, SETTER, UNDEFINED_NAME, name_value};
 use crate::door::Member;
 use crate::fault::{Fault, Missing, Raised};
+use crate::iteration::Help;
 use crate::library::Part;
 use crate::machine::{BOUND_HEAD, Machine};
 use crate::memory::{OBJECT_HEAD, Root, Shape};
 use crate::number::{self, Digits};
-use crate::value::{Kind, Tag, Value};
+use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
 
 /// A key that is looked for.
@@ -214,16 +215,17 @@ impl Machine<'_> {
                 let is_it = |word: &Word| word.view() == Some((detail & 7, detail & 8 != 0));
                 Word::VIEWS.into_iter().find(is_it).unwrap_or(Word::Object)
             }
-            _ => match self.block_of(value, Shape::Boxed) {
-                Some(boxed) => self.maker(self.memory.get(boxed, 0)),
-                None => Word::Object,
+            _ => match self.unboxed(value) {
+                inner if inner != value => self.maker(inner),
+                _ => Word::Object,
             },
         }
     }
 
     /// What is in a box, and any other value itself.
     pub fn unboxed(&self, value: Value) -> Value {
-        self.block_of(value, Shape::Boxed).map_or(value, |boxed| self.memory.get(boxed, 0))
+        let boxed = self.block_of(value, Shape::Boxed).filter(|boxed| self.memory.detail(*boxed) == 0);
+        boxed.map_or(value, |boxed| self.memory.get(boxed, 0))
     }
 
     pub fn block_of(&self, value: Value, shape: Shape) -> Option<u16> {
@@ -278,13 +280,18 @@ impl Machine<'_> {
     /// A list with some elements of another one, which has them.
     pub fn new_array_from(&mut self, list: u16, part: Range<usize>) -> Result<Value, Raised> {
         let block = self.new_array_for(part.len())?;
+        self.copy_elements(list, part, block, 0)?;
+        Ok(Value::block(block))
+    }
+
+    fn copy_elements(&mut self, list: u16, part: Range<usize>, to: u16, at: usize) -> Result<(), Raised> {
         while let Some(piece) = self.memory.task.piece(part.len(), PIECE)? {
             self.memory.add_work(piece.len());
             for index in piece {
-                self.memory.set(block, ARRAY_HEAD + index, self.element_at(list, part.start + index));
+                self.memory.set(to, ARRAY_HEAD + at + index, self.element_at(list, part.start + index));
             }
         }
-        Ok(Value::block(block))
+        Ok(())
     }
 
     pub fn new_buffer(&mut self, bytes: usize) -> Result<Value, Raised> {
@@ -482,6 +489,7 @@ impl Machine<'_> {
         match value.tag() {
             Tag::Native(kind) if kind.is_error() && kind != Word::Error => Value::native(Word::Error),
             Tag::Prototype(kind) if kind.is_error() && kind != Word::Error => Value::prototype(Word::Error),
+            Tag::Prototype(Word::Generator) => Value::prototype(Word::IteratorType),
             Tag::Prototype(Word::Object) => Value::NULL,
             _ => Value::prototype(self.maker(value)),
         }
@@ -576,7 +584,9 @@ impl Machine<'_> {
                     Word::ValueOf,
                 ],
                 Word::FunctionType => &[Word::Constructor, Word::Apply, Word::Bind, Word::Call, Word::ToString],
-                Word::Array => &[Word::Constructor, Word::Push, Word::Splice],
+                Word::Array => &[Word::Constructor, Word::Entries, Word::Keys, Word::Push, Word::Splice, Word::Values],
+                Word::IteratorType => &[],
+                Word::Generator | Word::AsyncGenerator => &[Word::Next, Word::Return, Word::Throw],
                 Word::ToText => &[
                     Word::Constructor,
                     Word::At,
@@ -644,7 +654,21 @@ impl Machine<'_> {
         if matches!(holder.tag(), Tag::Class(_)) || self.part_of(holder).is_some() && self.kind(key) == Kind::Text {
             return true;
         }
-        matches!(key.tag(), Tag::Known(word) if self.members(holder).contains(&word))
+        match (holder.tag(), key.tag()) {
+            (_, Tag::Known(word)) => self.members(holder).contains(&word),
+            (Tag::Prototype(kind), Tag::Symbol(symbol)) => Self::has_symbol(kind, symbol),
+            _ => false,
+        }
+    }
+
+    /// Whether the engine has something under a symbol on the prototype of a kind.
+    fn has_symbol(kind: Word, symbol: Word) -> bool {
+        match symbol {
+            Word::Iterator => matches!(kind, Word::Array | Word::ToText | Word::IteratorType) || kind.view().is_some(),
+            Word::AsyncIterator => kind == Word::AsyncGenerator,
+            Word::ToStringTag => matches!(kind, Word::Generator | Word::AsyncGenerator),
+            _ => false,
+        }
     }
 
     /// What something has under a key that is no field. Some of it depends on the value that was asked for it.
@@ -659,6 +683,15 @@ impl Machine<'_> {
                 return Ok(Some(letter).filter(|letter| *letter != Value::UNDEFINED));
             }
             (_, Tag::Known(word)) if self.members(holder).contains(&word) => word,
+            (Tag::Prototype(kind), Tag::Symbol(symbol)) if Self::has_symbol(kind, symbol) => {
+                return Ok(Some(match (symbol, kind) {
+                    (Word::ToStringTag, _) => Value::known(kind),
+                    // It gives `this`.
+                    (_, Word::IteratorType | Word::AsyncGenerator) => Value::native(Word::ValueOf),
+                    (_, Word::ToText) => self.help(Help::Letters)?,
+                    _ => self.help(Help::Values)?,
+                }));
+            }
             _ => {
                 return match self.part_of(holder) {
                     Some(part) => self.method(part, key),
@@ -696,6 +729,14 @@ impl Machine<'_> {
                 Value::int(length as i32)
             }
             word if kind == Word::Symbol && word.is_symbol() => Value::symbol(word),
+            Word::Next if kind == Word::AsyncGenerator => Value::native(Word::AsyncNext),
+            Word::Return if kind == Word::AsyncGenerator => Value::native(Word::AsyncReturn),
+            Word::Throw if kind == Word::AsyncGenerator => Value::native(Word::AsyncThrow),
+            // The host cannot wait for the file that these are in.
+            Word::Keys | Word::Values | Word::Entries if self.memory.task.is_whole() => return Ok(None),
+            Word::Keys => self.help(Help::Keys)?,
+            Word::Values => self.help(Help::Values)?,
+            Word::Entries => self.help(Help::Entries)?,
             // It does what the `toString` of the value does.
             Word::ToLocaleString => self.get(this, Value::known(Word::ToString))?,
             Word::ToString if kind == Word::Object => Value::native(Word::ObjectToString),
@@ -925,10 +966,16 @@ impl Machine<'_> {
         let fields = self.make_fields(function)?;
         let prototype = match self.is_maker(function) {
             true => self.new_prototype(Value::prototype(Word::Object), function)?,
-            false => self.new_object(Value::prototype(Word::Object))?,
+            false => self.new_object(self.generator_kind(function))?,
         };
         self.put_field(fields, Value::known(Word::Prototype), prototype, Lets::WRITE)?;
         Ok(prototype)
+    }
+
+    /// What is above everything that a generator function gives.
+    pub fn generator_kind(&self, function: Value) -> Value {
+        let is_async = self.code_part(function, BODY_KIND) & Function::ASYNC != 0;
+        Value::prototype(if is_async { Word::AsyncGenerator } else { Word::Generator })
     }
 
     fn new_prototype(&mut self, parent: Value, function: Value) -> Result<Value, Raised> {
@@ -1379,6 +1426,14 @@ impl Machine<'_> {
         }
     }
 
+    /// The same with the slot of a getter for whoever [can](Machine::put).
+    pub fn found_at(&self, list: Value, index: usize) -> Value {
+        match self.opened(self.memory.get(list.as_block().unwrap_or_default(), ARRAY_HEAD + index)) {
+            Value::EMPTY => Value::UNDEFINED,
+            value => value,
+        }
+    }
+
     fn is_hole(&self, array: u16, index: usize) -> bool {
         self.memory.get(array, ARRAY_HEAD + index) == Value::EMPTY
     }
@@ -1419,6 +1474,49 @@ impl Machine<'_> {
         self.put_all(array, old, first, count)?;
         self.memory.set(array, 0, Value::int((old + count) as i32));
         Ok(())
+    }
+
+    /// The same with the elements of another list.
+    pub fn append_list(&mut self, list: Value, other: Value) -> Result<(), Raised> {
+        let (Some(array), Some(from)) = (list.as_block(), other.as_block()) else { return Ok(()) };
+        let [old, count] = [list, other].map(|list| self.array_length(list).unwrap_or(0));
+        self.grow_array(array, old + count)?;
+        self.copy_elements(from, 0..count, array, old)?;
+        self.memory.set(array, 0, Value::int((old + count) as i32));
+        Ok(())
+    }
+
+    /// The list with the texts of a tagged template, which are at a place in the code. It is made once.
+    pub fn template(&mut self, place: u16) -> Result<Value, Raised> {
+        let key = Value::function(Spot { unit: self.unit, at: place });
+        if let Some(list) = self.changed(key) {
+            return Ok(Value::block(list));
+        }
+        let count = self.memory.code_byte(place as usize + 1) as usize;
+        let (list, raw) = (self.new_array_for(count)?, self.new_array_for(count)?);
+        self.memory.add_work(count / 2);
+        for index in 0..count {
+            let [text, written] = [2, 4].map(|at| self.memory.code_half(place as usize + 4 * index + at));
+            // One that means nothing has the name of `undefined`, which is also how that text is written.
+            let is_text = text != UNDEFINED_NAME || written == UNDEFINED_NAME;
+            let text = if is_text { name_value(text, self.unit) } else { Value::UNDEFINED };
+            self.memory.set(list, ARRAY_HEAD + index, text);
+            self.memory.set(raw, ARRAY_HEAD + index, name_value(written, self.unit));
+        }
+        for block in [raw, list] {
+            self.adopt(Value::block(block), Value::prototype(Word::Array))?;
+        }
+        if let Some(fields) = self.fields_of(Value::block(list)) {
+            self.put_field(fields, Value::known(Word::Raw), Value::block(raw), 0)?;
+        }
+        for block in [raw, list] {
+            if let Some(fields) = self.fields_of(Value::block(block)) {
+                self.memory.raise_level(fields, 3);
+            }
+        }
+        let all = self.root_object(Root::Changed)?;
+        self.add_field(all, key, Value::block(list))?;
+        Ok(Value::block(list))
     }
 
     /// Puts values of the stack in the places of a list from `to` on, which has room for them.

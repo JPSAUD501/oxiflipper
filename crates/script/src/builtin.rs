@@ -256,6 +256,20 @@ impl Machine<'_> {
                 }
                 Ok(Value::int(self.level(object) as i32))
             }
+            // `$job(function, up to four arguments)`
+            Word::Job => {
+                let arguments = [1, 2, 3, 4].map(|index| self.argument_of(call, index));
+                let count = count.saturating_sub(1).min(arguments.len());
+                self.add_job(self.argument_of(call, 0), arguments.get(..count).unwrap_or_default())?;
+                Ok(Value::UNDEFINED)
+            }
+            Word::Last => {
+                self.memory.set_root(Root::Last, self.argument_of(call, 0));
+                Ok(Value::UNDEFINED)
+            }
+            Word::State => Ok(self.body_state(self.argument_of(call, 0))),
+            // `$help(place)`: how one file of the library has a function of another one.
+            Word::Help => self.help_at(self.argument_of(call, 0).as_int().unwrap_or(0) as usize),
             Word::Parent => Ok(self.parent_of(self.argument_of(call, 0))),
             Word::Link => {
                 let object = self.argument_of(call, 0);

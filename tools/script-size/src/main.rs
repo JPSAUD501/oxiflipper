@@ -109,7 +109,9 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 }
                 Err(fault) => {
                     script.park(call);
-                    script.fail(call, fault);
+                    if script.promise(call) {
+                        script.settle(call, Err(fault)).ok()?;
+                    }
                 }
             },
             Event::Returned(call, value) => {
@@ -137,6 +139,7 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
             Event::Paused { .. } => {}
             Event::Needs(part) => {
                 script.offer(part, black_box(false));
+                script.room_for_part(black_box(1000)).ok()??.copy_from_slice(black_box(&[0; 1000]));
                 script.start_part(part);
             }
             Event::Idle => return Some(()),

@@ -789,7 +789,7 @@ impl<'r, G: Grammar> Tables<'r, G> {
                 return Ok(());
             }
             if name.kind == Kind::Use {
-                name.flags &= Name::CAPTURED;
+                name.flags &= Name::CAPTURED | Name::NAMED;
                 name.slot = 0;
             }
             if scope.region.is_function() {

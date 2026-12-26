@@ -11,6 +11,7 @@ publish.workspace = true
 object = { version = "0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
 oxiflipper-hash.workspace = true
 oxiflipper-modules.workspace = true
+oxiflipper-script-library = { path = "../../crates/script-library" }
 
 [lints]
 workspace = true

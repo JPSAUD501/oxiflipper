@@ -86,6 +86,8 @@ words! {
     EvalError "EvalError"
     UriError "URIError"
     AggregateError "AggregateError"
+    Promise "Promise"
+    QueueMicrotask "queueMicrotask"
 
     Value "value"
     Writable "writable"
@@ -135,6 +137,22 @@ words! {
     Errors "errors"
     Stack "stack"
     ValueOf "valueOf"
+    Next "next"
+    Return "return"
+    Throw "throw"
+    // Those of an `async` generator, which a script never finds by the name.
+    AsyncNext "next"
+    AsyncReturn "return"
+    AsyncThrow "throw"
+    Keys "keys"
+    Values "values"
+    Entries "entries"
+    Raw "raw"
+    Done "done"
+    // What is above every iterator of the engine, above the generators, and above the `async` ones.
+    IteratorType "Iterator"
+    Generator "Generator"
+    AsyncGenerator "AsyncGenerator"
 
     // What only the files of the [library](crate::library) find, up to `Ffi`.
     Own "$own"
@@ -143,6 +161,16 @@ words! {
     Level "$level"
     Parent "$parent"
     Link "$link"
+    // What no iterator gives, and is there when it has ended.
+    End "$end"
+    Job "$job"
+    Last "$last"
+    Resume "$resume"
+    State "$state"
+    Help "$help"
+    Give "$give"
+    // What a function of the host came to that had given a promise. Only the machine calls it.
+    Settle "$settle"
 
     // From here on, what reaches into the firmware on Momentum, and is not here.
     Ffi "ffi"
@@ -171,6 +199,11 @@ impl Word {
     /// Whether it makes errors of a kind.
     pub fn is_error(self) -> bool {
         self >= Self::Error && self <= Self::AggregateError
+    }
+
+    /// Whether it is in a file of the [library](crate::library) and has no object there that a script asks.
+    pub fn is_of_promises(self) -> bool {
+        matches!(self, Self::Promise | Self::QueueMicrotask)
     }
 
     /// Whether it makes values of a kind, and has a prototype for them.

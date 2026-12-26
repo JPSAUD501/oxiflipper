@@ -132,6 +132,13 @@ impl<'m, 'r, G: Grammar> File<'m, 'r, G> {
         Reader::new(memory, unit, scratch, name, names.is_some())
     }
 
+    /// The code is of the library, whose lines nobody sees.
+    pub(crate) fn leave_out_lines(&mut self) {
+        if let Ok(reader) = &mut self.reader {
+            reader.parser.writer.leave_out_lines();
+        }
+    }
+
     /// Reads for about as long as [`Script::run`](crate::Script::run) takes for so many steps, or up to where the reader
     /// needs more of the file. What is wrong with the file is told when it [starts](crate::Script::start).
     pub fn read(&mut self, steps: u32) -> Reading {

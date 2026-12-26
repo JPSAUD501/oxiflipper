@@ -209,6 +209,7 @@ pub fn words(fault: &Fault, subject: &str) -> String {
         Fault::NotCallable => "calling non-callable".to_owned(),
         Fault::NotConstructor => "calling non-constructor with new".to_owned(),
         Fault::NeedsNew => format!("class [{subject}] needs new"),
+        Fault::Running => "the generator runs already".to_owned(),
         Fault::Thrown => "thrown".to_owned(),
         Fault::NoMember => "type error".to_owned(),
         Fault::NotWritable => "unsupported object type".to_owned(),

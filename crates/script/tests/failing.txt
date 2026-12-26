@@ -1,75 +1,9 @@
-modern/errors: whatever is thrown is caught
-modern/errors: the errors of the language
-modern/errors: the kinds of errors
 modern/iteration: an iterator of ours
-modern/iteration: an iterator is closed when it is left early
-modern/iteration: an iterator that ends by itself is not closed
-modern/iteration: an error while closing
 modern/iteration: what is no iterator
-modern/iteration: a generator
-modern/iteration: a generator starts with the first next
-modern/iteration: return and throw in a generator
-modern/iteration: a generator that does not let itself be ended
-modern/iteration: one generator inside another
-modern/iteration: throw goes to the inner one
-modern/iteration: a generator without an end
-modern/iteration: generators as methods
-modern/iteration: a generator that runs cannot be asked again
-modern/iteration: a generator keeps its place in loops and trys
-modern/iteration: arguments and this in a generator
 modern/iteration: entries, keys and values
-modern/iteration: a list that changes under a loop
 modern/iteration: a map that changes under a loop
 modern/iteration: helpers of iterators
 modern/iteration: Iterator.from
-modern/iteration: a pattern takes only what it needs
-modern/iteration: spread leaves holes undefined
-modern/iteration: async is one at a time
-modern/iteration: for await over a plain list
-modern/iteration: an async generator that is left
-modern/iteration: an async iterator of ours
-modern/jobs: then runs after the file
-modern/jobs: jobs run in the order in which they were made
-modern/jobs: the function of a new promise runs at once
-modern/jobs: await gives way once
-modern/jobs: await of a promise and of a value take the same turns
-modern/jobs: return of a promise from then takes more turns
-modern/jobs: return of a promise from an async function
-modern/jobs: resolve with a promise
-modern/jobs: something that has then
-modern/jobs: a then that throws, and one that answers twice
-modern/jobs: errors go down the chain
-modern/jobs: an error in then
-modern/jobs: finally gives the value on
-modern/jobs: finally takes turns
-modern/jobs: a promise answers once
-modern/jobs: all
-modern/jobs: allSettled
-modern/jobs: any and race
-modern/jobs: the order of all, race and any
-modern/jobs: withResolvers
-modern/jobs: then without a function
-modern/jobs: try and await
-modern/jobs: return in try does not wait, and return await does
-modern/jobs: await in a loop
-modern/jobs: await in the middle of an expression
-modern/jobs: the left side is read before await
-modern/jobs: two async functions take turns
-modern/jobs: await at the top of a file
-modern/jobs: jobs before timers
-modern/jobs: timers in the order of their times
-modern/jobs: a timer that is taken back
-modern/jobs: an interval
-modern/jobs: a rejection that is taken later in the same turn
-modern/jobs: a rejection that nobody takes
-modern/jobs: an async function that fails and nobody takes it
-modern/jobs: an error at the top after await
-modern/jobs: a promise that never comes ends the file
-modern/jobs: async methods, arrows and this
-modern/jobs: async generators ask in order
-modern/jobs: a long chain of async calls
-modern/jobs: arguments of an async function are worked out at once
-modern/jobs: microtasks from microtasks come before timers
 modern/library: sort keeps the order of what is equal
 modern/library: the ones that make a new list
 modern/library: making lists
@@ -79,7 +13,6 @@ modern/library: looking in a text
 modern/library: a text in another form
 modern/library: split and replace with texts
 modern/library: texts from numbers, and halves of letters
-modern/library: the letters of a text
 modern/library: texts in order
 modern/library: JSON of values
 modern/library: JSON with spaces, a list of names, a function and toJSON
@@ -101,16 +34,9 @@ modern/library: addresses
 modern/library: structuredClone
 modern/library: names and lengths of the library
 modern/library: a method on what it is not made for
-modern/names: two functions share one name
-modern/noticed: letters and not bytes
-modern/objects: a frozen object
-modern/objects: a sealed object, and one that does not grow
-modern/objects: a frozen list
 modern/objects: defineProperties and create
-modern/objects: a getter runs once for each time that it is read
 modern/objects: an error and a map of ours
 modern/objects: globalThis does not have the names of a file
-modern/ours: letters are counted, and not bytes
 modern/ours: an encoder makes bytes of letters, whatever the text is made of
 modern/ours: a buffer without new
 modern/ours: the lines of an error have the name of the file
@@ -141,39 +67,21 @@ modern/parts: dates from texts
 modern/parts: months that go over their end
 modern/parts: dates before 1970, and no date
 modern/parts: a date as a text
-modern/syntax: for of
 modern/syntax: a tag gets the pieces
-modern/syntax: a tag gets the same pieces each time
-modern/syntax: spread in calls, lists and objects
-modern/syntax: patterns
-modern/syntax: patterns that assign
-modern/syntax: patterns in parameters
-modern/syntax: patterns in a loop
-modern/syntax: a pattern of nothing
-modern/syntax: an arrow with a bracket around everything
 modern/syntax: a division and a regular expression
-modern/syntax: a class, and all that is in one
 modern/syntax: with
-modern/values: a digit too many
 modern/values: questions about numbers
 modern/values: the borders of numbers
-modern/values: a symbol is no number and no text
 types: a call with types
 types: types without a call after them
-types: a tagged template with types
 types: signs that close more than one type
-types: async and types
-types: not nothing
 types: imports of types
 types: an import whose names are only types
 types: an import of something called type
 types: names that are called type and as
 types: a file that gives types away
 types: a division and an expression after a type
-types: a namespace that exports a pattern, and changes what it exports
 types: export as a whole
-types: catch, loops and patterns with types
-types: functions and methods with types
 types/ts-blank-space: a.ts
 types/ts-blank-space: asi.ts
 types/ts-blank-space: modules.ts
@@ -185,15 +93,11 @@ programs: 04-first-card.js
 programs: 05-menu.js
 programs: 06-counter.js
 programs: 07-shapes.js
-programs: 08-pipeline.js
-programs: 09-timer.js
 programs: 10-button.js
 programs: 11-settings.js
 programs: 12-frames.js
 programs: 13-words.js
-programs: 14-retry.js
 programs: 15-parallel.js
-programs: 16-matrix.js
 programs: 17-tree.js
 programs: 18-events.js
 programs: 19-calculator.js
@@ -201,9 +105,7 @@ programs: 20-log.js
 programs: 21-dates.js
 programs: 22-template.js
 programs: 23-cache.js
-programs: 24-remote.ts
 programs: 26-result.ts
-programs: 27-queue.ts
 programs: 28-units.ts
 programs: 29-frequencies.ts
 programs: 30-dump.ts

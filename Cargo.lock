@@ -1841,6 +1841,7 @@ dependencies = [
  "object",
  "oxiflipper-hash",
  "oxiflipper-modules",
+ "oxiflipper-script-library",
 ]
 
 [[package]]
@@ -1926,7 +1927,15 @@ name = "oxiflipper-script"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-script-library",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-script-library"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-script",
 ]
 
 [[package]]

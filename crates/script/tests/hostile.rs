@@ -169,7 +169,7 @@ fn turns(text: &str) -> Turns {
     loop {
         match turns.run(&mut script) {
             Event::Paused { .. } => {}
-            Event::Needs(part) => script = turns::load_part(script, &classes, part, 16 * 1024, &mut turns),
+            Event::Needs(part) => turns::load_part(&mut script, part, &mut turns).expect("there is room"),
             Event::Failed(fault) => panic!("{fault:?}: {text:.200}"),
             _ => return turns,
         }

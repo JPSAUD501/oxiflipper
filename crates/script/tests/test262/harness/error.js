@@ -2,3 +2,6 @@
 let Test262Error = function (message) {
   this.message = message;
 };
+Test262Error.thrower = function (message) {
+  throw new Test262Error(message);
+};

@@ -385,6 +385,8 @@ impl World {
     }
 
     fn go<'m>(&mut self, mut script: Script<'m>, classes: &'m Classes, pace: &mut dyn Pace) -> (Script<'m>, String) {
+        // What the script came to. After that there are only jobs.
+        let mut end = None;
         loop {
             if self.is_stopped {
                 return (script, "(stopped)".to_owned());
@@ -435,13 +437,12 @@ impl World {
                     None => {
                         let mut text = String::new();
                         let result = self.show(&mut script, value, &mut text);
-                        return (script, result.map_or_else(|fault| show::words(&fault, ""), |()| text));
+                        end = Some(result.map_or_else(|fault| show::words(&fault, ""), |()| text));
+                        Ok(())
                     }
                 },
-                Event::Needs(part) => {
-                    script = turns::load_part(script, classes, part, SCRATCH, pace);
-                    Ok(())
-                }
+                Event::Needs(part) => turns::load_part(&mut script, part, pace),
+                Event::Idle if end.is_some() => return (script, end.unwrap_or_default()),
                 Event::Idle => match self.next(&mut script, pace) {
                     Ok(true) => Ok(()),
                     Ok(false) => return (script, "(waits)".to_owned()),

@@ -5,7 +5,7 @@
 use alloc::vec;
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, File, FileDoor, Grammar, JavaScript, Language, Object, PAGE, Part,
+    CallId, Class, ClassId, Classes, Event, Fault, File, FileDoor, Grammar, JavaScript, Language, Object, Part,
     Reading, Script, TypeScript,
 };
 
@@ -59,29 +59,24 @@ pub fn load<'m>(
     (script, call)
 }
 
-/// Reads a part of the library that the script needs.
-pub fn load_part<'m>(
-    script: Script<'m>,
-    classes: &'m Classes,
-    part: Part,
-    scratch: usize,
-    pace: &mut dyn Pace,
-) -> Script<'m> {
-    let bytes: &[u8] = match part {
-        Part::Lists => include_bytes!("../../library/lists.js"),
-        Part::Texts => include_bytes!("../../library/texts.js"),
-        Part::Objects => include_bytes!("../../library/objects.js"),
-    };
-    let source = Source { name: part.file(), bytes, names: Names::Global, page: PAGE, scratch };
-    let mut script = read_in(script, classes, &source, pace);
-    script.start_part(part);
-    script
+/// Gives the script a part of the library that it needs.
+pub fn load_part(script: &mut Script, part: Part, pace: &mut dyn Pace) -> Result<(), Fault> {
+    let code = oxiflipper_script_library::code(part.file());
+    loop {
+        if let Some(place) = script.room_for_part(code.len())? {
+            place.copy_from_slice(code);
+            script.start_part(part);
+            return Ok(());
+        }
+        let event = pace.run(script);
+        assert!(matches!(event, Event::Paused { .. }), "{event:?} instead of room");
+    }
 }
 
 fn read_in<'m>(mut script: Script<'m>, classes: &'m Classes, source: &Source, pace: &mut dyn Pace) -> Script<'m> {
     while !script.ready_to_read() {
         let event = pace.run(&mut script);
-        assert!(matches!(event, Event::Paused { .. } | Event::Needs(_)), "{event:?} instead of a file");
+        assert!(matches!(event, Event::Paused { .. }), "{event:?} instead of a file");
     }
     let names = match source.names {
         Names::Global => None,

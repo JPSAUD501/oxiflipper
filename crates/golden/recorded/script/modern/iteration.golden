@@ -82,3 +82,31 @@ quickjs: "1\nafter\nclosed\n"
 
 [an async iterator of ours]
 node: "0\n1\n"
+
+[loops in loops close from the inside out]
+node: "a0,b0,b1,b closed,a closed\na0,b0,b1,b closed,a1,b0,b1,b closed,a2,b0,b1,b closed,a3\na0,b0,b closed,a closed,out\na0,finally,a closed,1\n"
+
+[an error of an iterator does not close it]
+node: "next,next\n"
+quickjs: "next,closed,next\n"
+
+[an error in a pattern closes the iterator]
+node: "closed,ReferenceError,closed 5 x\n"
+
+[a generator that nobody goes on with]
+node: "44850\n"
+
+[a generator that is ended before it starts]
+node: "4 true\nearly true\n"
+
+[what yield* hands on]
+node: "next undefined,next second,return third,finally,r,true\nTypeError\n"
+
+[yield in the middle of an expression]
+node: "tk,v,b,x,1,2\n"
+
+[arguments are worked out when the generator is made]
+node: "1\nReferenceError\n"
+
+[a function that a pattern makes has its name]
+node: "a b\n"
