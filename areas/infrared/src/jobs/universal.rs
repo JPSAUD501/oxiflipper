@@ -250,7 +250,7 @@ async fn go_through(
         let is_toggled = held.toggle();
         // One that is broken is not a reason to leave the others out.
         if let Some(signal) = entry.kept.ok().and_then(|kept| kept.signal(held)) {
-            play(&mut lit.sender, &signal, is_toggled, || false).await?;
+            play(&mut lit.sender, &signal, is_toggled, &mut || false).await?;
         }
         if !stop.is_wanted() {
             return Err(Failure::Stopped);

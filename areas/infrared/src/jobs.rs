@@ -338,16 +338,16 @@ async fn go_out(
     let mut lit = unlit.choose(tell).await?;
     let sender = &mut lit.sender;
     match how {
-        How::Held => play(sender, signal, is_toggled, || stop.is_wanted()).await,
+        How::Held => play(sender, signal, is_toggled, &mut || stop.is_wanted()).await,
         How::For(length) => {
             let end = clock.now() + u64::from(length);
-            play(sender, signal, is_toggled, || stop.is_wanted() && clock.now() < end).await?;
+            play(sender, signal, is_toggled, &mut || stop.is_wanted() && clock.now() < end).await?;
             tell.progress(1, 1);
             if stop.is_wanted() { Ok(()) } else { Err(Failure::Stopped) }
         }
         How::Times(times) => {
             for sent in 1..=times {
-                play(sender, signal, is_toggled ^ (sent % 2 == 0), || false).await?;
+                play(sender, signal, is_toggled ^ (sent % 2 == 0), &mut || false).await?;
                 tell.progress(sent, times);
                 if sent == times {
                     break;
@@ -366,7 +366,7 @@ async fn play(
     sender: &mut Sender<'_>,
     signal: &Signal<'_>,
     is_toggled: bool,
-    is_wanted: impl FnMut() -> bool,
+    is_wanted: &mut dyn FnMut() -> bool,
 ) -> Result<()> {
     let mut codes = Repeat::new(signal.play(is_toggled), signal.least_sends(), is_wanted);
     sender.play(signal.carrier(), &mut codes).await.map_err(|unsent| match unsent {
