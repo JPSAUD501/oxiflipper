@@ -4,6 +4,7 @@
 
 use core::num::NonZeroU32;
 
+use oxiflipper_app::Needs;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Decimal;
 use oxiflipper_gps::{self as gps, Time};
@@ -374,6 +375,59 @@ pub enum ListEdit {
     Ours(bool),
     /// Where listening begins, for the other firmware as well.
     First(u32),
+}
+
+impl Work {
+    /// Where the signals of the radio go as well. Whoever begins it gives the radio what that takes.
+    #[must_use]
+    pub const fn copies(&self) -> Copies {
+        match self {
+            Self::Listen(Listening { setting, .. })
+            | Self::Keep { from: Origin::Air(Listening { setting, .. }), .. }
+            | Self::Record(Recording { setting, .. })
+            | Self::RecordTo { how: Recording { setting, .. }, .. }
+            | Self::Repeat(Repeating { setting, .. })
+            | Self::Learn(Learning { setting, .. }) => setting.copies,
+            Self::Send(Sending { copies, .. }) => *copies,
+            _ => Copies { on_speaker: false, on_pin: false },
+        }
+    }
+
+    /// Where a GPS speaks meanwhile.
+    #[must_use]
+    pub const fn gps(&self) -> Option<Serial> {
+        match self {
+            Self::Listen(Listening { gps, .. })
+            | Self::Keep { from: Origin::Air(Listening { gps, .. }), .. }
+            | Self::Watch(Watching { gps, .. }) => *gps,
+            _ => None,
+        }
+    }
+
+    /// The parts of the device that it works with. All of them get the radio, which costs nothing until one turns it on.
+    /// What a radio on the header takes is not in it.
+    #[must_use]
+    pub fn needs(&self) -> Needs {
+        /// More than any of them has at once. It does not compile if two of these could not be there together.
+        const MOST: Needs = Needs::SUBGHZ_ON_SPEAKER
+            .and(Needs::SUBGHZ_COPY_ON_17)
+            .expect("they share nothing")
+            .and(Needs::SERIAL)
+            .expect("they share nothing")
+            .and(Needs::SERIAL_C)
+            .expect("they share nothing");
+
+        let Copies { on_speaker, on_pin } = self.copies();
+        let gps = self.gps().map(|Serial { pins, .. }| match pins {
+            SerialPins::Pins13And14 => Needs::SERIAL,
+            SerialPins::Pins15And16 => Needs::SERIAL_C,
+        });
+        [on_speaker.then_some(Needs::SPEAKER), on_pin.then_some(Needs::SUBGHZ_COPY_ON_17), gps]
+            .into_iter()
+            .flatten()
+            .try_fold(Needs::SUBGHZ, Needs::and)
+            .unwrap_or(MOST)
+    }
 }
 
 impl oxiflipper_ui::Work for Work {

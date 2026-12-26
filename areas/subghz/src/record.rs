@@ -175,7 +175,7 @@ impl Subghz {
         }
         let Some(code) = failure else { return self.end_record() };
         self.way.pop_to(|screen| screen == Screen::Record);
-        let problem = Problem::radio(self.why.as_ref());
+        let problem = Problem::radio(self.why.as_ref(), code);
         if self.samples.tenths == 0 {
             return match CardTrouble::of(code) {
                 Some(trouble) => Step::Card(trouble.saying(PUT_ONE_IN)),
@@ -250,7 +250,7 @@ impl Subghz {
                 }
                 let length = seconds(self.tenths(), sight.language());
                 let what = match self.samples.known {
-                    Some(_) => self.title_of(About::Heard, sight),
+                    Some(known) => self.name_of(known, sight),
                     None => Line::of(sight.say(words::RECORDING)),
                 };
                 let frequency = self.facts().map_or(self.radio.listening.setting.frequency, |opened| opened.frequency);
@@ -322,7 +322,7 @@ impl Subghz {
             threshold: threshold.map_or(0, level),
             marks: Some(Marks { every: 10, since: samples.came as usize % 10 }),
         };
-        let known = samples.known.filter(|_| !samples.is_cut).map(|_| self.title_of(About::Heard, sight));
+        let known = samples.known.filter(|_| !samples.is_cut).map(|known| self.name_of(known, sight));
         let view = match &known {
             Some(known) => View::new(Name(known.as_str()), Content::Graph(graph)),
             None => View::new(title.as_str(), Content::Graph(graph)),

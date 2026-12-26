@@ -11,8 +11,8 @@ use oxiflipper_ports::codes::{
     Recorder, Recording as Tape, SILENCE, Saying, Selection, Settings, SettingsReader, Signal, Strength,
 };
 use oxiflipper_ports::{
-    Antenna, Clock, Files, Gps, Heard, Limits, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning,
-    Unsent, Untuned, Used,
+    Clock, Files, Gps, Heard, Limits, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning, Unsent,
+    Untuned, Used,
 };
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
@@ -54,7 +54,7 @@ enum News {
     Silence,
     Lost,
     Loud(Strength),
-    /// The radio outside does not answer any more.
+    /// The radio does not answer any more.
     Gone,
 }
 
@@ -99,12 +99,6 @@ impl<'r> There<'r> {
     }
 }
 
-fn tune(radio: &mut dyn Radio, setting: &Setting, preset: &Preset, hertz: u32) -> Result<Used, Untuned> {
-    let registers = preset.registers().bytes();
-    let Setting { antenna: from, copies, .. } = *setting;
-    radio.tune(&Tuning { hertz, registers, from, is_isolated: false, copies })
-}
-
 /// The radio of one work, and which one the person was told that it is.
 pub struct Tuner<'a> {
     setting: &'a Setting,
@@ -127,8 +121,14 @@ impl<'a> Tuner<'a> {
         Ok(Self { setting, preset, modulation, tell, is_outside: false })
     }
 
+    pub fn tuning(&self, hertz: u32) -> Tuning<'_> {
+        let registers = self.preset.registers().bytes();
+        let Setting { antenna: from, copies, .. } = *self.setting;
+        Tuning { hertz, registers, from, is_isolated: false, copies }
+    }
+
     pub async fn go(&mut self, radio: &mut dyn Radio, hertz: u32) -> Result<(), Untuned> {
-        let is_outside = tune(radio, self.setting, &self.preset, hertz)? == Used::Outside;
+        let is_outside = radio.tune(&self.tuning(hertz))? == Used::Outside;
         if is_outside != self.is_outside {
             self.is_outside = is_outside;
             self.tell.fact(if is_outside { Found::IsOutside } else { Found::IsInside }).await;
@@ -156,6 +156,8 @@ pub struct Catcher<'p> {
     finds_unknown: bool,
     hops: [u32; HOPS],
     hopper: Option<Hopper>,
+    /// Whether the radio did not answer the last time.
+    is_gone: bool,
 }
 
 /// What came.
@@ -163,7 +165,7 @@ pub enum Caught {
     Code(Code),
     /// They are in [`Catcher::bits`].
     Bits,
-    /// The radio has to be tuned once more, because it is another frequency now or the one outside is gone.
+    /// The radio has to be tuned once more, because it is another frequency now or it did not answer.
     Elsewhere,
     /// Said ten times each second.
     Nothing,
@@ -185,6 +187,7 @@ impl<'p> Catcher<'p> {
             finds_unknown,
             hops: [0; HOPS],
             hopper: None,
+            is_gone: false,
         }
     }
 
@@ -205,36 +208,42 @@ impl<'p> Catcher<'p> {
         self.finder.reset();
     }
 
-    pub async fn next(&mut self, codes: &mut dyn Codes, there: &mut There<'_>) -> Caught {
+    pub async fn next(&mut self, codes: &mut dyn Codes, there: &mut There<'_>) -> Result<Caught, Untuned> {
         loop {
             for at in there.left.by_ref() {
                 let pulse = there.pulses[at];
                 self.finder.feed(pulse);
                 if let Some(code) = self.hearing.hear(codes, pulse, there.clock.now()) {
-                    return self.know(code);
+                    return Ok(self.know(code));
                 }
             }
             match there.news().await {
                 News::Pulses(count) => there.left = 0..count,
                 News::Silence => {
                     if let Some(code) = self.hearing.silence(codes, there.clock.now()) {
-                        return self.know(code);
+                        return Ok(self.know(code));
                     }
                 }
                 News::Lost => self.reset(codes),
                 News::Gone => {
+                    // Tuning it says when no radio is there. This one can be tuned, and does not listen.
+                    if self.is_gone {
+                        return Err(Untuned::NoRadio);
+                    }
+                    self.is_gone = true;
                     there.clock.sleep(TENTH).await;
-                    return Caught::Elsewhere;
+                    return Ok(Caught::Elsewhere);
                 }
                 News::Loud(strength) => {
+                    self.is_gone = false;
                     if self.finds_unknown && self.finder.hear(strength, &mut self.bits) {
-                        return Caught::Bits;
+                        return Ok(Caught::Bits);
                     }
                     let Some(at) = self.hopper.as_mut().and_then(|hopper| hopper.next(strength)) else {
-                        return Caught::Nothing;
+                        return Ok(Caught::Nothing);
                     };
                     self.frequency = self.hops[at];
-                    return Caught::Elsewhere;
+                    return Ok(Caught::Elsewhere);
                 }
             }
         }
@@ -307,7 +316,7 @@ pub async fn listen(
         tuner.go(radio, catcher.frequency).await?;
         let mut there = There::new(radio, clock);
         loop {
-            let caught = catcher.next(codes, &mut there).await;
+            let caught = catcher.next(codes, &mut there).await?;
             let now = clock.now();
             if let Some(watcher) = &mut watcher
                 && let Some(sky) = watcher.look(now)
@@ -501,7 +510,8 @@ impl<'p> Draft<'p> {
 
     async fn feed(&mut self, pulse: Pulse, files: &mut Files<'_>) -> Result<(), Error> {
         if self.length > 0 || pulse.level() == Level::High {
-            self.length += u64::from(pulse.length());
+            // As long as it is in the file.
+            self.length += u64::from(pulse.length().min(Recorder::LONGEST));
         }
         let text = self.recorder.feed(pulse);
         self.write(&text, files).await
@@ -557,6 +567,7 @@ pub async fn record(
     let mut tuner = tuner?;
     tuner.go(radio, how.setting.frequency).await?;
     let (preset, modulation) = (tuner.preset, tuner.modulation);
+    let gone = if tuner.is_outside { Untuned::NoModule } else { Untuned::NoRadio };
     let begin = async || {
         if let Some(tenths) = how.after
             && let Some(draft) = Draft::go_on(path, tenths, files).await?
@@ -568,7 +579,7 @@ pub async fn record(
     };
     let Ok(draft) = stop.race(begin).await else { return Ok(()) };
     let mut draft: Draft<'_> = draft?;
-    let recorded = stop.race(|| fill(&mut draft, how, modulation, files, clock, radio, codes, held, tell)).await;
+    let recorded = stop.race(|| fill(&mut draft, how, modulation, gone, files, clock, radio, codes, held, tell)).await;
     let ended = draft.end(files).await;
     recorded.unwrap_or(Ok(()))?;
     Ok(ended?)
@@ -579,6 +590,7 @@ async fn fill(
     draft: &mut Draft<'_>,
     how: &Recording,
     modulation: Option<Modulation>,
+    gone: Untuned,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -614,7 +626,7 @@ async fn fill(
                 None
             }
             // What it heard until then stays.
-            News::Gone => return Err(Untuned::NoModule.into()),
+            News::Gone => return Err(gone.into()),
             News::Loud(strength) => {
                 let was_open = is_open;
                 is_open = gate.is_open(strength);
@@ -871,18 +883,23 @@ pub async fn send(
     tell.fact(Found::Sent(sent.get())).await;
     match end {
         Ok(()) | Err(Unsent::Stopped) => Ok(()),
-        Err(Unsent::Late) => Err(late(tuned.frequency, how.limits, how.antenna, radio)),
+        Err(Unsent::Late) => {
+            let registers = tuned.preset.registers().bytes();
+            let Sending { antenna: from, copies, limits, .. } = *how;
+            let there = Tuning { hertz: tuned.frequency, registers, from, is_isolated: false, copies };
+            Err(late(&there, limits, radio))
+        }
         Err(Unsent::Source(trouble)) => Err(trouble),
     }
 }
 
-/// Why a signal ended too early. The time of a region that is up ends it as a slow card does, and so does a radio outside
-/// that was pulled out.
-pub fn late(hertz: u32, limits: Limits, antenna: Antenna, radio: &mut dyn Radio) -> Trouble {
-    if let Err(barred) = radio.may_send(hertz, limits) {
+/// Why a signal ended too early. The time of a region that is up ends it as a slow card does, and so does a radio that
+/// does not answer any more, which only says so when it is tuned again.
+pub fn late(there: &Tuning<'_>, limits: Limits, radio: &mut dyn Radio) -> Trouble {
+    if let Err(barred) = radio.may_send(there.hertz, limits) {
         return barred.into();
     }
-    if antenna == Antenna::Outside && !radio.has_module() { Untuned::NoModule.into() } else { Trouble::Late }
+    radio.tune(there).map_or_else(Trouble::from, |_| Trouble::Late)
 }
 
 pub async fn whole<E: Encoder>(

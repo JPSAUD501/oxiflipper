@@ -576,7 +576,7 @@ impl Subghz {
                         self.way.pop_to(|screen| matches!(screen, Screen::Listen { .. }));
                         self.way.pop();
                     }
-                    self.fail(Problem::radio(self.why.as_ref()))
+                    self.fail(Problem::radio(self.why.as_ref(), code))
                 }
                 _ => Change::Stay.into(),
             },
@@ -617,7 +617,7 @@ impl Subghz {
             }
             Work::Find(_) => match failure {
                 _ if self.screen() != (Screen::Analyzer { is_on: true }) => STAY,
-                Some(_) => self.fail_instead(Problem::radio(self.why.as_ref())),
+                Some(code) => self.fail_instead(Problem::radio(self.why.as_ref(), code)),
                 None => self.end_search(),
             },
             Work::Repeat(_) => self.repeated(failure),

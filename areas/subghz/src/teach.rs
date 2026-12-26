@@ -282,7 +282,7 @@ impl Subghz {
             (_, None) => return STAY,
             (Work::Others { .. }, Some(code)) => Problem::file(words::DOES_NOT_OPEN, code),
             (_, Some(ProblemCode::Unsupported)) if self.why.is_none() => Problem::new(NO_KEYS, NOT_ON_CARD),
-            (_, Some(_)) => Problem::radio(self.why.as_ref()),
+            (_, Some(code)) => Problem::radio(self.why.as_ref(), code),
         };
         self.stop_stage(stage);
         self.fail(problem)
