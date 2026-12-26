@@ -5,8 +5,9 @@
 use oxiflipper_design::{Key, Text};
 
 use crate::{
-    dolphin::Dolphin,
+    dolphin::{Dolphin, Group},
     favorites::{Favorites, Target},
+    look::Digest,
 };
 
 /// One of the eight.
@@ -80,6 +81,13 @@ impl Arrows {
         *self = Self { is_new: true, ..Self::default() };
     }
 
+    /// Another number whenever one of them opens something else, for whoever read them.
+    pub fn revision(&self) -> u32 {
+        let mut digest = Digest::new();
+        self.targets.iter().for_each(|target| digest.add(&target.as_ref().map_or(0, Target::id).to_le_bytes()));
+        digest.sum()
+    }
+
     /// Whether they are to be written, once.
     pub fn take_new(&mut self) -> bool {
         core::mem::take(&mut self.is_new)
@@ -93,4 +101,6 @@ pub struct AtHome {
     pub menu: Favorites,
     pub arrows: Arrows,
     pub dolphin: Dolphin,
+    /// Something of this group was saved, and nobody looked yet whether it is the first one.
+    pub saved: Option<Group>,
 }

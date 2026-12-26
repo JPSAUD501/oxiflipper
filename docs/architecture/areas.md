@@ -49,9 +49,11 @@ What goes on while the person looks at something else is one of a [closed list](
 | --- | --- | --- |
 | `FiveVolts`, `Beacon` | A switch: `around.turns`, from a key that `commits` or `sends` | The same switch, or its row in the panel. A restart ends the 5 V, and the beacon comes back |
 | `Listening`, `Gps` | An open area, with `Area::beside`, for as long as it gives a work. It at most listens | With the area. Behind the panel and the lock it pauses |
+| `Lock` | The dolphin behind the lock, while it is seen. Whoever does it reads from the card, as for the screen of home | With the light, or when something is over the lock. It has no mark: it is what the person is looking at |
 | `Asked` | A program, for an operation without a screen | By itself, or with Back |
 
 - **What a switch does is `Area::lasting`,** of one area, from its options and not from its screen, because the area may not be open. `around.is_on` and `sight.is_on` say whether it is on. When it fails it is off, and nothing says otherwise.
+- **What an area draws behind the lock is `Area::backdrop`,** of the first screen, which is always there. It gets a canvas and no keys.
 - **What one finds comes to `heard`** of the area that wanted it, also while that is under another one.
 - **All that a program has there ends with Back and with the lock,** as what it has in front. A switch that the person turned on as well is theirs.
 - **The one in front comes first.** When both need the same radio, whoever runs the jobs ends the one beside and says `Shell::gave_way`, not `tell`. It begins again as soon as it can.
@@ -136,10 +138,13 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 Some things belong to no area, because several go by them. They are in [`Settings`](../../crates/ui/src/settings.rs) and [`Favorites`](../../crates/ui/src/favorites.rs), and an area has them in what it gets with each call: `around.settings()` and `around.favorites()`, and `sight` to show them.
 
-**A setting is one line,** of the device as of an area: its key, its words, its first value, what it can be, on which page the person finds it, whether it counts at once, and whether only the person may change it. So the page, a program and the file have no list of their own. The keys are `lock.after`, `mods.send` and `connection.by_cable`, with the name of the group first. Only what is not as it came goes into the file, so a better first value in a later version gets to whoever never touched it. The passcode is no setting: no program reads it and it is in no file.
+**A setting is one line,** of the device as of an area: its key, its words, its first value, what it can be, on which page the person finds it, whether it counts at once, and whether only the person may change it. So the page, a program and the file have no list of their own. The keys are `lock.after`, `mods.send` and `connection.by_cable`, with the name of the group first. Only what is not as it came goes into the file, so a better first value in a later version gets to whoever never touched it. The passcode is no setting: no program reads it and it is in no file. It is in the record of the lock, below.
 
 - `Shell::each_setting` gives all of them, and `Shell::change_for_program` changes one. A program that may not hears the name of the page, to tell the person. [`answer`](../../areas/settings/src/agent.rs) of the area of the settings makes the replies to a program from these two, whatever screen is on.
 - `Shell::has_settings_to_keep` says when to write the file: two seconds after the last key, so that going through the values of one writes once, and at once when the device locks or turns off. `Shell::setting_to_keep` gives its lines and `Shell::bring_back` takes them. One that is damaged, or that this version does not know, changes nothing.
+- `Shell::lock_to_keep` gives the record of the lock, which has the passcode, the count of wrong ones, whether the device is locked and whether everything is being deleted. It is one value, because half of it is worth nothing. Whoever has the flash writes it at once, not with the settings, and answers with `Shell::lock_is_kept`: [no wrong passcode is said to be one before that](../design/shell.md#behind-the-panel-and-the-lock). It is asked for once more before the power goes. `Shell::bring_back_lock` takes it before `Shell::start_up`.
+- `Shell::is_erasing` says when to delete everything. The record stays until the last one, with what was deleted, takes its place: without it, a cut would open a device that is half erased. Then `Shell::starts_again` says so.
+- `Shell::lock_news` is the one place that the link hears from whether the device is locked, once at each change.
 
 **A favorite is a `Target`:** a thing, a mod, a file, a folder, a screen or something that the device does. The hundred paths stay on the card, because they would be 26 KB, and in RAM there are 4 bytes for each. With these an area knows at once whether something is one, and on which row. Each change is made there at once and waits as an `Edit` for whoever has the file. Whoever renames, moves or deletes something says so with `moved` or `remove`, which gives the row that it had, and nobody else has to. As one area does each of these for all, that is one place.
 
@@ -148,8 +153,9 @@ Some things belong to no area, because several go by them. They are in [`Setting
 A question of a pairing, a battery that is almost empty and an alarm come over any screen. Each is a `static` that has the trait [`Guest`](../../crates/ui/src/guests.rs), and is on the card of its area. It says what it shows, how much it matters and where a yes leads, and nothing of when it comes: that is [in the shell](../design/shell.md#what-comes-by-itself), once for all.
 
 - **`Shell::come`** lets one come and gives it a number. What is different each time is in the `Arrival`: who asks, what it is about and a number. A name that does not fit is no arrival, because nobody says yes to half of one. There is room for four at a time, in 1,056 bytes, and a fifth is `BUSY`.
-- **`Shell::reply`** gives what the person said, once, to whoever has the number: `Yes`, `No`, `NotAnswered`, `Locked`, or `NotDone` when what the yes leads to did not open.
+- **`Shell::reply`** gives what the person said, once, to whoever has the number: `Yes`, `No`, `Right` from a guest that says `takes_right`, `NotAnswered`, `Locked`, or `NotDone` when what the yes leads to did not open.
 - **`Shell::withdraw`** is for whoever does not wait any more.
+- **`Guest::left`** is for one that counts down: how much time it had as it came. The shell keeps the count and its screen gets the bar from `Shown::left`, so whoever let it come calls once, and not each second.
 
 **An operation that no program ever does alone** says `needs_yes` in the `.proto` files, and one guest says that it is the question for it. `Shell::come_for` lets that come, and `Shell::ask` takes the `Yes` that it gave, for that operation and no other. The link does not do this yet, so such an operation is still planned.
 

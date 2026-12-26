@@ -10,7 +10,9 @@ use std::{
 };
 
 use oxiflipper_animations::{Does, Hour, Ours, Says, Thing, World};
-use oxiflipper_design::{Canvas, Content, Frame, Journey, Key, Moment, Turn, View, system};
+use oxiflipper_design::{Canvas, Content, Frame, Journey, Key, Moment, Turn, View};
+use oxiflipper_gallery::ACTS;
+use oxiflipper_ui::Language;
 
 /// As far apart as what moves fast is drawn, in milliseconds.
 const APART: u32 = 33;
@@ -44,7 +46,7 @@ const fn looks(key: Key) -> Does {
     Does::Looks(key)
 }
 
-const SCENES: [Scene; 18] = [
+const SCENES: [Scene; 17] = [
     scene("a-visit", 32_000, DAY, &[]),
     Scene { begins: 700_000, ..scene("another-visit", 22_000, DAY, &[]) },
     Scene { begins: 1_300_000, ..scene("a-third-visit", 22_000, DAY, &[]) },
@@ -79,19 +81,14 @@ const SCENES: [Scene; 18] = [
     Scene { says: Some(WORRIED), ..scene("worried", 20_000, DAY, &[(6_000, looks(Key::Up))]) },
     Scene { says: Some(Says { words: "The card\nworks", thing: None, lasts: None }), ..scene("glad", 5_000, DAY, &[]) },
     scene("asleep-and-woken-by-a-leap", 32_000, DAY, &[(28_000, Does::Leaps)]),
-    scene("celebrates", 4_000, DAY, &[(0, Does::Celebrates)]),
 ];
 
-/// Where the design system draws it by itself, with the name of the film, how long it is, and what draws it at an age.
-type Piece = (&'static str, u32, fn(&mut Canvas<'_>, u32));
-const PIECES: [Piece; 2] = [
-    ("starts", system::START, system::draw_start),
-    ("takes-an-update", 12_000, |canvas, age| {
-        let percent = (age * 100 / 12_000) as u8;
-        let journey = Journey { heading: "Installing", body: "Do not turn it off", percent };
-        View::new("Update", Content::Journey(journey)).draw(canvas);
-    }),
-];
+/// The rest of what is drawn by its age alone, beside the acts of the gallery.
+const UPDATE: (&str, u32, fn(&mut Canvas<'_>, Language)) = ("takes-an-update", 12_000, |canvas, _| {
+    let percent = (canvas.moment().age * 100 / 12_000) as u8;
+    let journey = Journey { heading: "Installing", body: "Do not turn it off", percent };
+    View::new("Update", Content::Journey(journey)).draw(canvas);
+});
 
 /// Those with these names, or all of them.
 pub fn save(folder: &Path, names: &[&str]) -> io::Result<()> {
@@ -100,13 +97,14 @@ pub fn save(folder: &Path, names: &[&str]) -> io::Result<()> {
             save_one(&draw(scene, turn), turn, folder, &format!("{}.{held}", scene.name))?;
         }
     }
-    for (name, long, piece) in PIECES.iter().filter(|(name, ..)| names.is_empty() || names.contains(name)) {
+    for (name, long, act) in ACTS.iter().chain([&UPDATE]).filter(|(name, ..)| names.is_empty() || names.contains(name)) {
         for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
             let ages = (0..long / APART).map(|picture| picture * APART);
             let pictures: Vec<Frame> = ages
                 .map(|age| {
                     let mut frame = Frame::new();
-                    piece(&mut Canvas::new(&mut frame, turn, Moment { now: age, age, ..Moment::default() }), age);
+                    let moment = Moment { now: age, age, ..Moment::default() };
+                    act(&mut Canvas::new(&mut frame, turn, moment), Language::English);
                     frame
                 })
                 .collect();

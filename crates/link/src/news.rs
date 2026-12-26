@@ -5,9 +5,12 @@
 //! Only the last change of each thing is kept, as an older one says nothing that is still true. So nothing fills up, and
 //! a program that is slow gets fewer events, and not old ones.
 
+mod home;
+
 use oxiflipper_protocol::oxi::{Event, EventCardChanged, EventLockChanged, EventScreenChanged, EventWhat};
 
 use crate::{history::ago, jobs::Jobs};
+use home::HomeNews;
 
 #[derive(Clone, Copy)]
 struct Changed<T> {
@@ -22,7 +25,8 @@ pub(crate) struct News {
     screen: Changed<u32>,
     lock: Changed<bool>,
     card: Changed<bool>,
-    /// The last event of a job that is no longer kept.
+    pub home: HomeNews,
+    /// The last event of something that is no longer kept.
     lost: u32,
 }
 
@@ -33,6 +37,7 @@ impl News {
             screen: Changed { number: 0, at: 0, to: 0 },
             lock: Changed { number: 0, at: 0, to: false },
             card: Changed { number: 0, at: 0, to: false },
+            home: HomeNews::new(),
             lost: 0,
         }
     }
@@ -69,9 +74,9 @@ impl News {
     }
 
     /// The first event after a number.
-    pub fn after<'j>(&self, number: u32, jobs: &'j Jobs, now: u64) -> Option<Event<'j>> {
+    pub fn after<'n>(&'n self, number: u32, jobs: &'n Jobs, now: u64) -> Option<Event<'n>> {
         let Self { screen, lock, card, .. } = self;
-        let of_jobs = jobs.iter().map(|job| job.event);
+        let of_jobs = jobs.iter().map(|job| job.event).chain(self.home.numbers());
         let events = [screen.number, lock.number, card.number].into_iter().chain(of_jobs);
         let next = events.filter(|event| *event > number).min()?;
         let (at, what) = if next == screen.number {
@@ -80,6 +85,8 @@ impl News {
             (lock.at, EventWhat::Lock(EventLockChanged { is_locked: lock.to }))
         } else if next == card.number {
             (card.at, EventWhat::Card(EventCardChanged { has_card: card.to }))
+        } else if let Some(of_home) = self.home.event(next) {
+            of_home
         } else {
             let job = jobs.iter().find(|job| job.event == next)?;
             (job.changed_at, EventWhat::Job(job.as_event()))

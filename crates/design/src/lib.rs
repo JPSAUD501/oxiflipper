@@ -6,9 +6,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod act;
 mod action;
 pub mod brand;
 mod canvas;
+mod cover;
 pub mod dolphin;
 mod drawing;
 mod frame;
@@ -22,6 +24,7 @@ mod list;
 mod message;
 mod motion;
 mod numerals;
+mod opening;
 mod pad;
 mod page;
 mod panel;
@@ -35,6 +38,7 @@ mod typewriter;
 mod value;
 mod view;
 
+pub use act::{Act, Face, LevelUp, Portrait};
 pub use action::{Action, Meaning, Needs, ROW, Takes};
 pub use canvas::{Area, Canvas, Moment, Motion};
 pub use drawing::Drawing;

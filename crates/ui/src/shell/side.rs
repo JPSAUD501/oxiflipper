@@ -81,6 +81,11 @@ impl<A: App> Shell<A> {
             let by = self.sides[beside as usize].on.filter(|_| !is_off)?;
             return Some(Wanted { work: self.app.lasting(beside)?, place: Place::default(), by: Some(by) });
         }
+        if beside == Beside::Lock {
+            // The person chose it, and it is the picture of the lock that shows it, whatever is open behind that.
+            let (work, place) = self.app.beside(beside).filter(|_| self.moves_behind_the_lock())?;
+            return (!needs_permit(&work)).then_some(Wanted { work, place, by: Some(By::Person) });
+        }
         if beside == Beside::Asked || self.is_covered() || self.is_locked() {
             return None;
         }
@@ -156,7 +161,10 @@ impl<A: App> Shell<A> {
                 side.on = None;
             }
         }
-        if is_wanted {
+        if is_wanted && beside == Beside::Lock {
+            // It is no news: it neither lights the device nor calls anybody.
+            self.with(|app, device| app.heard_beside(&work, place, told, device));
+        } else if is_wanted {
             self.go_on_with(|app, device| app.heard_beside(&work, place, told, device));
         }
         Some(is_wanted)
@@ -192,8 +200,9 @@ impl<A: App> Shell<A> {
         on.is_some() || runs.as_ref().is_some_and(|runs| runs.is_wanted && runs.number.is_some())
     }
 
+    /// What there is to know of. The picture of the lock is not that.
     pub(super) fn goes(&self) -> Goes {
-        Goes::of(|beside| self.goes_on(beside))
+        Goes::of(|beside| beside != Beside::Lock && self.goes_on(beside))
     }
 
     /// Turns on again what was on before the restart. Whoever has the files keeps it, from [`Shell::goes_on`]. One that does

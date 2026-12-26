@@ -3,10 +3,10 @@
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
 use oxiflipper_animations::{Act, Does, Hour, Ours, Piece, Play, Says, Thing, World};
-use oxiflipper_design::{Action, Align, Area, Canvas, Content, Key, LINE, Text, View, Weight, brand::MARK};
+use oxiflipper_design::{Canvas, Content, Key, LevelUp, Text, View, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
-use oxiflipper_ui::{Around, Both, Mood, NoOptions, SdCard, Shown, Sight, settings::NextOne};
+use oxiflipper_ui::{Around, Backdrop, Both, Mood, NoOptions, SdCard, Shown, Sight, settings::NextOne};
 
 use crate::{DOLPHIN, say_level};
 
@@ -188,8 +188,16 @@ impl Stage {
 
     /// It goes on where it stood when the screen is there again.
     pub fn work(&self) -> Option<Play> {
-        let plays = self.has_card && !self.is_over && matches!(self.saying, None | Some(Saying::CardWorks));
-        plays.then(|| Play { goes_on: self.act.paused(), ..self.play.clone() })
+        self.plays().filter(|_| matches!(self.saying, None | Some(Saying::CardWorks)))
+    }
+
+    /// Behind the lock it says nothing of its own, so it plays there whatever it has to say here.
+    pub fn plays(&self) -> Option<Play> {
+        (self.has_card && !self.is_over).then(|| Play { goes_on: self.act.paused(), ..self.play.clone() })
+    }
+
+    pub fn has_picture(&self) -> bool {
+        self.act.has_picture()
     }
 
     /// The picture, and nothing to do. What the arrows open is for the person to know, who chose it.
@@ -266,16 +274,21 @@ fn world(sight: &Sight<'_, NoOptions>) -> World {
     }
 }
 
-/// The dolphin leaps, and the level is the one that it has by now.
+impl Backdrop for Stage {
+    fn draw(&self, canvas: &mut Canvas<'_>) {
+        self.act.draw(canvas);
+    }
+}
+
+/// The level is the one that it has by now.
 pub fn show_level(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let level = say_level(sight.language(), sight.home().dolphin.level());
-    let draw = |canvas: &mut Canvas<'_>| {
-        let (across, down) = (canvas.width(), canvas.height());
-        let words = Area::new(0, down - LINE - 2, across, LINE);
-        let ours = Ours::that(Does::Celebrates, canvas.moment().now.wrapping_sub(canvas.moment().age));
-        ours.draw(&mut canvas.part(Area::new(0, 0, across, words.y)), World::default(), None);
-        canvas.write_lines(level.as_str(), words, Align::Center, Weight::Bold);
+    let level = sight.home().dolphin.level();
+    let words = say_level(sight.language(), level);
+    let more = match level {
+        11 => sight.say(Both("It grew up", "Ele cresceu")),
+        21 => sight.say(Both("Old and wise", "Velho e sábio")),
+        _ => "",
     };
-    let view = View::new(level.as_str(), Content::Drawing(&draw));
-    to.view("level", &View { action: None::<Action<'_>>, ..view });
+    let draw = |canvas: &mut Canvas<'_>| LevelUp { level, words: words.as_str(), more }.draw(canvas);
+    to.view("level", &View::new(words.as_str(), Content::Drawing(&draw)));
 }

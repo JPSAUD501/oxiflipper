@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, Value, step, system::ASKING};
+use oxiflipper_design::{
+    Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, Value, step,
+    system::{ASKING, SLIDING},
+};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;
@@ -1379,4 +1382,50 @@ fn a_screen_has_a_new_number_when_it_says_something_else() {
     // To go back to it is one more change.
     open(&mut shell, Screen::Named);
     assert!(shell.revision() > second);
+}
+
+/// The cover is a picture over a device that is locked already. Its light goes with it, unless something else wants it.
+#[test]
+fn the_light_goes_off_once_the_cover_is_down() {
+    let covered = || {
+        let mut shell = shell(Screen::Home);
+        wait(&mut shell, 100);
+        shell.lock();
+        shell
+    };
+    let below = |shell: &mut Shell<Screen>| {
+        let frame = shell.draw();
+        core::array::from_fn::<_, 8, _>(|row| (0..128).filter(|x| frame.is_dark(*x, 50 + row)).count())
+    };
+    let mut down = covered();
+    let home = below(&mut shell(Screen::Home));
+    assert!(down.is_locked() && below(&mut down) == home);
+    wait(&mut down, SLIDING - 10);
+    assert!(down.is_lit() && below(&mut down) == home);
+    wait(&mut down, 10);
+    assert!(!down.is_lit() && below(&mut down) != home);
+
+    // It is there at once for who wants that, and for a key.
+    let mut still = shell(Screen::Home);
+    still.settings.lock_shows.slides = false;
+    wait(&mut still, 100);
+    still.lock();
+    assert!(!still.is_lit() && below(&mut still) == below(&mut down));
+    let mut held = covered();
+    held.down(Key::Back, held.now + 10);
+    assert!(below(&mut held) == below(&mut down));
+    wait(&mut held, HOLD);
+    assert!(!held.is_locked() && held.is_lit());
+
+    // Something that calls the person keeps the light.
+    let mut called = covered();
+    open(&mut called, Screen::Question);
+    wait(&mut called, 1000);
+    assert!(called.is_locked() && called.is_lit());
+
+    // One that locks in the dark does not light for it.
+    let mut dark = shell(Screen::Home);
+    wait(&mut dark, LIT + 100);
+    dark.lock();
+    assert!(!dark.is_lit());
 }

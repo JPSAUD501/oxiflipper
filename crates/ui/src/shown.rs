@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Battery, Canvas, Content, Gauge, Launcher, Mark, Status, Turn, View,
+    Battery, Canvas, Content, Gauge, Launcher, Mark, Progress, Status, Turn, View,
     system::{Lock, Passcode, Prompt},
 };
 
@@ -9,6 +9,7 @@ use crate::{
     arrows::AtHome,
     beside::{Goes, Marks},
     condition::Condition,
+    guests::Arrival,
     sdcard::SdCard,
     settings::Settings,
 };
@@ -78,6 +79,9 @@ pub(crate) enum Seen<'a> {
 /// Whoever looks at it.
 pub(crate) trait Eye {
     fn see(&mut self, area: &'static str, name: &'static str, seen: Seen<'_>);
+
+    /// Only who looks at the picture sees this.
+    fn draw_over(&mut self, _: &dyn Fn(&mut Canvas<'_>)) {}
 }
 
 /// Where a screen shows itself, with the name that programs, scripts and the pictures of the documentation know it by.
@@ -87,19 +91,31 @@ pub struct Shown<'a> {
     eye: &'a mut dyn Eye,
     area: &'static str,
     known: Known<'a>,
+    left: Option<u8>,
 }
 
 impl<'a> Shown<'a> {
     pub(crate) fn to(eye: &'a mut dyn Eye, known: Known<'a>) -> Self {
-        Self { eye, area: "", known }
+        Self { eye, area: "", known, left: None }
     }
 
     pub const fn known(&self) -> Known<'a> {
         self.known
     }
 
+    /// For a [`Guest`](crate::Guest) that counts down: how much of its time is left, as its picture shows it.
+    pub fn left(&self) -> Option<Progress> {
+        self.left.map(Progress::Left)
+    }
+
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
         self.eye.see(self.area, name, Seen::View(view));
+    }
+
+    /// Draws over the screen that was just shown, for as long as it comes in. It is no part of what the screen says, so a
+    /// program is told nothing of it, and its keys do what they do from the start.
+    pub fn over(&mut self, draw: &dyn Fn(&mut Canvas<'_>)) {
+        self.eye.draw_over(draw);
     }
 
     /// The main menu in the style of the person, who holds the device this way. A program reads it as a list, whatever
@@ -120,7 +136,12 @@ impl<'a> Shown<'a> {
 
     /// For a screen of this area. The registry gives it.
     pub fn of(&mut self, area: &'static str) -> Shown<'_> {
-        Shown { eye: self.eye, area, known: self.known }
+        Shown { eye: self.eye, area, known: self.known, left: None }
+    }
+
+    /// For a guest that came at `since`.
+    pub(crate) fn of_guest(&mut self, arrival: &Arrival, since: u32, now: u32) -> Shown<'_> {
+        Shown { left: arrival.percent_left(since, now), ..self.of(arrival.guest().area()) }
     }
 }
 
@@ -164,5 +185,9 @@ impl Eye for Painter<'_, '_> {
                 self.view(&View::new(title, Content::Drawing(&|canvas| launcher.draw(canvas))));
             }
         }
+    }
+
+    fn draw_over(&mut self, draw: &dyn Fn(&mut Canvas<'_>)) {
+        draw(self.canvas);
     }
 }

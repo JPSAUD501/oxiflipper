@@ -55,6 +55,12 @@ impl Leap {
         })
     }
 
+    /// The row that its middle is in when it is in this column, and when that is.
+    pub fn over(&self, column: f32) -> (f32, u32) {
+        let part = ((column - self.from) / (self.to - self.from)).clamp(0.0, 1.0);
+        (self.middle(part).1, self.at + (part * self.takes as f32) as u32)
+    }
+
     /// Where and when it goes through the surface, out of it and in again.
     pub fn splashes(&self) -> [Splash; 2] {
         // The part of its way at which its middle is about as high as the water.

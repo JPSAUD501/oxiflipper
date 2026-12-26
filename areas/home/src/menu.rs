@@ -105,20 +105,20 @@ impl Home {
 
     /// The row of the list that is selected in the menu. A tab is none.
     pub(crate) fn row_on_menu(&self, has: &dyn Fn(&str) -> bool) -> Option<usize> {
-        match place(within(self.on_menu, self.menu_count(has)), self.count(has)) {
+        match place(within(self.on_menu, self.menu_count(has)), self.count_menu(has)) {
             Place::Tab(_) => None,
             Place::Row(row) => Some(row),
         }
     }
 
     fn menu_count(&self, has: &dyn Fn(&str) -> bool) -> usize {
-        self.count(has) + PLACES.len()
+        self.count_menu(has) + PLACES.len()
     }
 
     pub(crate) fn show_menu(&self, style: Style, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let language = sight.language();
         let has = |screen: &str| sight.has(screen);
-        let rows = self.count(&has);
+        let rows = self.count_menu(&has);
         let launch = |at: usize, show: &mut dyn FnMut(Launch<'_>)| match place(at, rows) {
             Place::Tab(tab) => {
                 let known = TABS[tab as usize];
@@ -128,7 +128,7 @@ impl Home {
                     None => launch,
                 });
             }
-            Place::Row(row) => match self.target(row, &has) {
+            Place::Row(row) => match self.of_menu(row, &has) {
                 Some((target, is_there)) => {
                     let icon = if is_there { icon(&target) } else { Icon::Warning };
                     let launch = Launch::new(label(&target, language), icon);
@@ -203,7 +203,7 @@ impl Home {
 
     fn use_place(&mut self, at: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let has = |screen: &str| around.has(screen);
-        let row = match place(at, self.count(&has)) {
+        let row = match place(at, self.count_menu(&has)) {
             Place::Tab(tab) => {
                 self.tabs_from = Some(self.under());
                 self.go_to(tab);
@@ -211,7 +211,7 @@ impl Home {
             }
             Place::Row(row) => row,
         };
-        let Some((target, is_there)) = self.target(row, &has) else { return Change::Stay.into() };
+        let Some((target, is_there)) = self.of_menu(row, &has) else { return Change::Stay.into() };
         if !is_there {
             return self.goes(Screen::Gone { from: self.under(), list: List::Menu, target });
         }

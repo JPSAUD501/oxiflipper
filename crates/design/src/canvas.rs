@@ -79,6 +79,15 @@ impl Area {
     }
 }
 
+/// How much moves by itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Motion {
+    #[default]
+    Full,
+    /// Every picture is there at once, as it is at rest.
+    Less,
+}
+
 /// The time, as a picture needs it. All in milliseconds.
 #[derive(Clone, Copy, Default)]
 pub struct Moment {
@@ -89,6 +98,8 @@ pub struct Moment {
     pub name_late: u32,
     /// For how long OK is down, on its way to a hold.
     pub ok_down_for: u32,
+    /// For how long OK is held since then. There is none while it is not.
+    pub ok_held_for: Option<u32>,
     /// The long names that the person already read: see [`Frame::names_read`]. They rest at their end from the start.
     pub names_read: NamesRead,
     /// Whoever looks reads all of a name at once, as a program does. None has to go by first.
@@ -101,15 +112,6 @@ pub struct Moment {
     /// The key that is down for what is done as it comes up.
     pub armed: Option<Key>,
     pub motion: Motion,
-}
-
-/// How much moves of what nobody needs to understand a picture.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Motion {
-    #[default]
-    Full,
-    /// Every picture is as it is at rest.
-    Less,
 }
 
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
@@ -407,9 +409,22 @@ impl<'f> Canvas<'f> {
         // Only what is in sight, so that a wrong size costs nothing.
         let visible = Area { x: self.visible.x - self.part.x, y: self.visible.y - self.part.y, ..self.visible };
         let area = area.common(visible);
-        for y in area.y..area.bottom() {
-            for x in area.x..area.right() {
-                self.dot(x, y, ink);
+        if area.width <= 0 || area.height <= 0 {
+            return;
+        }
+        // It is as straight on the display, whichever way that is held.
+        let corner = |x: i32, y: i32| self.on_display(self.part.x + x, self.part.y + y);
+        let corners = (corner(area.x, area.y), corner(area.right() - 1, area.bottom() - 1));
+        if let (Some((x, y)), Some((other_x, other_y))) = corners {
+            self.frame.fill((x.min(other_x), x.max(other_x)), (y.min(other_y), y.max(other_y)), ink);
+        }
+    }
+
+    /// Makes this place look as it does in another picture, which is held the same way.
+    pub(crate) fn keep(&mut self, from: &Frame, area: Area) {
+        for (y, x) in (area.y..area.bottom()).flat_map(|y| (area.x..area.right()).map(move |x| (y, x))) {
+            if let Some((x, y)) = self.on_display(self.part.x + x, self.part.y + y) {
+                self.frame.dot(x, y, if from.is_dark(x, y) { Ink::Dark } else { Ink::Clear });
             }
         }
     }

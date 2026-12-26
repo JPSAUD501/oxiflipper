@@ -85,8 +85,10 @@ options! {
         pub hint: bool = true => Both("How to open it", "Como abrir"),
         /// It goes on behind the time.
         pub dolphin: bool = false => Both("Dolphin behind", "Golfinho atrás"),
-        /// A cover comes down.
-        pub motion: bool = true => Both("Motion", "Movimento"),
+        /// The dolphin behind does, for as long as somebody can see it. Without this it stands still.
+        pub motion: bool = true => Both("Dolphin moves", "Golfinho se move"),
+        /// It comes down as the device locks, and goes up as it opens. Without this it is simply there.
+        pub slides: bool = true => Both("Cover slides", "Capa desliza"),
     }
 }
 
@@ -118,6 +120,14 @@ options! {
         pub start: Number<0, 5> = Number::near(0) => Both("First start", "Primeiro início"),
         /// The person was told what the arrows do on the screen of the dolphin.
         pub knows_arrows: bool = false => Both("Arrows explained", "Setas explicadas"),
+        /// The dolphin was glad about the first one already.
+        pub had_card: bool = false => Both("First card", "Primeiro cartão"),
+        pub had_remote: bool = false => Both("First remote", "Primeiro controle"),
+        pub had_gate: bool = false => Both("First gate", "Primeiro portão"),
+        /// The day of the first start, in days since 1970. 0 until the clock is set.
+        pub born: Number<0, 100_000> = Number::near(0) => Both("Birthday", "Aniversário"),
+        /// How many birthdays it had with the person.
+        pub birthdays: Number<0, 100> = Number::near(0) => Both("Birthdays", "Aniversários"),
     }
 }
 

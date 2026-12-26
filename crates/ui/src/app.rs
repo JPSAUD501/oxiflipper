@@ -6,7 +6,7 @@ use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
-    area::Spot,
+    area::{Backdrop, Spot},
     arrows::AtHome,
     beside::{Beside, Goes},
     condition::Condition,
@@ -112,6 +112,12 @@ pub trait App {
         None
     }
 
+    /// What is behind the words of the lock, whatever is open. It moves for as long as [`App::beside`] has something for
+    /// [`Beside::Lock`]. Without one the lock has our mark beside them.
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        None
+    }
+
     /// What this does while it is on, with the settings as they are now. There is none when no area has it.
     fn lasting(&self, _: Beside) -> Option<Self::Work> {
         None
@@ -127,6 +133,11 @@ pub trait App {
 
     /// The card went in or out, or something else is known about it.
     fn sd_card(&mut self, _: SdCard, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    /// A program changed the favorites, the menu or the arrows. See [`Area::lists_changed`](crate::Area::lists_changed).
+    fn lists_changed(&mut self, _: &mut Device<'_>) -> Change {
         Change::Stay
     }
 
@@ -154,6 +165,11 @@ pub trait App {
         Err(ProblemCode::Unsupported)
     }
 
+    /// The same for a place with what it is about, such as a folder in the list of files.
+    fn open_spot(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        Err(ProblemCode::Unsupported)
+    }
+
     /// Opens a place over what is there, for a key of the person that is not of a screen.
     fn go(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
@@ -176,6 +192,11 @@ pub trait App {
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         None
+    }
+
+    /// Whether anything that is open would be lost with the device. See [`Area::is_unsaved`](crate::Area::is_unsaved).
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,

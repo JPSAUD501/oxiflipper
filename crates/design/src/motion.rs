@@ -5,11 +5,10 @@
 
 use crate::{
     Drawing,
-    brand::{MARK, WORDMARK},
     canvas::{Area, Canvas},
     dolphin::{
         leap::Leap,
-        water::{Sea, nearest},
+        water::Sea,
     },
     drawing,
     frame::Ink,
@@ -17,11 +16,6 @@ use crate::{
 
 /// How long one step of anything that moves takes, in milliseconds. The shell draws the picture again as often.
 pub(crate) const STEP: u32 = 80;
-
-/// How long the start takes, in milliseconds.
-pub const START: u32 = 19 * STEP;
-/// How long the picture takes to close when the device goes off, in milliseconds.
-pub const CLOSING: u32 = 6 * STEP;
 
 const FIN: Drawing<'static> = drawing!(
     "##......"
@@ -32,98 +26,8 @@ const FIN: Drawing<'static> = drawing!(
 );
 
 /// The surface of calm water, from its top.
-fn ripple(at: i32) -> i32 {
+pub(crate) fn ripple(at: i32) -> i32 {
     i32::from(at.rem_euclid(12) >= 6 && at.rem_euclid(12) < 10)
-}
-
-/// The device starts: the dolphin leaps over the sea, and leaves the name behind it.
-pub(crate) fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
-    let portrait = canvas.is_portrait();
-    let (width, sea_row) = (canvas.width(), canvas.height() - if portrait { 26 } else { 10 });
-    let leap = Leap {
-        from: -6.0,
-        to: (width + 6) as f32,
-        row: sea_row,
-        height: if portrait { 52.0 } else { 36.0 },
-        size: 34.0,
-        at: 0,
-        takes: 12 * STEP,
-        hits: [2, 3],
-    };
-    let dolphin = leap.dolphin(age);
-    let seen = dolphin.map_or(width, |dolphin| nearest(dolphin.at.0) - 16);
-    // In portrait it takes two lines: "Oxi" and "flipper".
-    const FIRST: i32 = 23;
-    let parts: &[(i32, i32, i32, i32)] = &if portrait {
-        [(0, FIRST, (width - FIRST) / 2, sea_row - 40), (FIRST + 1, WORDMARK.width(), 8, sea_row - 24)]
-    } else {
-        [(0, WORDMARK.width(), (width - WORDMARK.width()) / 2, sea_row - 17), (0, 0, 0, 0)]
-    };
-    for (first, end, x, y) in parts {
-        for (column, row) in WORDMARK.dots().filter(|(column, _)| (*first..*end).contains(column)) {
-            let x = x + column - first;
-            if x < seen {
-                canvas.dot(x, y + row, Ink::Dark);
-            }
-        }
-    }
-    if let Some(dolphin) = &dolphin {
-        dolphin.draw(canvas);
-    }
-    Sea::new(sea_row, age, &leap.splashes()).draw_around(canvas, dolphin.as_ref(), 0..width);
-}
-
-/// Takes the picture away: to a line, to a dot, and to nothing.
-pub(crate) fn close(canvas: &mut Canvas<'_>, age: u32) {
-    let (width, height) = (canvas.width(), canvas.height());
-    let step = (age / STEP) as i32;
-    let open = match step {
-        0..3 => height * (3 - step) / 4,
-        _ => 2,
-    };
-    let across = match step {
-        0..3 => width,
-        3 => width * 2 / 3,
-        4 => 6,
-        _ => 0,
-    };
-    let left = canvas.area().center(across, open);
-    canvas.fill(Area::new(0, 0, width, left.y), Ink::Clear);
-    canvas.fill(Area::new(0, left.bottom(), width, height - left.bottom()), Ink::Clear);
-    canvas.fill(Area::new(0, left.y, left.x, open), Ink::Clear);
-    canvas.fill(Area::new(left.right(), left.y, width - left.right(), open), Ink::Clear);
-    canvas.fill(Area { height: 1, ..left }, Ink::Dark);
-    canvas.fill(Area { y: left.bottom() - 1, height: 1, ..left }, Ink::Dark);
-}
-
-/// How much of a way around there is, whatever its length.
-const WHOLE: i32 = 1024;
-
-/// The dolphin of the brand goes around its circle once, from the tail to the nose.
-pub(crate) fn draw_mark(canvas: &mut Canvas<'_>, x: i32, y: i32, age: u32) {
-    const STEPS: i32 = 5;
-    let seen = 1 + (age / STEP).min(STEPS as u32) as i32;
-    for (column, row) in MARK.dots() {
-        if seen > STEPS || way_around(column - MARK.width() / 2, row - MARK.height() / 2) * (STEPS + 1) < seen * WHOLE {
-            canvas.dot(x + column, y + row, Ink::Dark);
-        }
-    }
-}
-
-/// How far around the circle this is, clockwise from the bottom, from 0 to [`WHOLE`]. It goes along a square standing
-/// on its corner, which is near enough and needs no table.
-fn way_around(x: i32, y: i32) -> i32 {
-    const SIDE: i32 = WHOLE / 4;
-    let far = x.abs() + y.abs();
-    if far == 0 {
-        return 0;
-    }
-    match (x < 0, y > 0) {
-        (true, true) => SIDE * -x / far,
-        (true, false) => SIDE + SIDE * -y / far,
-        (false, false) => 2 * SIDE + SIDE * x / far,
-        (false, true) => 3 * SIDE + SIDE * y / far,
-    }
 }
 
 /// A fin goes along the water in the lowest row, and under at its end. It says that something goes on, and not how far

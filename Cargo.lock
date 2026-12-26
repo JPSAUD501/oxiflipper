@@ -1784,6 +1784,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-shortcuts",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 
@@ -2064,6 +2065,8 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-animations",
  "oxiflipper-design",
+ "oxiflipper-gallery",
+ "oxiflipper-ui",
  "png",
 ]
 
@@ -2299,13 +2302,19 @@ dependencies = [
  "gethostname",
  "getrandom",
  "md-5",
+ "oxiflipper-area-home",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-findmy",
  "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
+ "oxiflipper-storage",
  "oxiflipper-themes",
+ "oxiflipper-trash",
  "oxiflipper-ui",
  "p224",
  "png",

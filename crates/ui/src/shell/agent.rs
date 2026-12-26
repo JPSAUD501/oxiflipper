@@ -6,7 +6,7 @@
 //! Whether the program is paired is for the link to know. A person always comes first: nothing here happens while a key
 //! is down, on a locked device, or in the place of an answer that only the person can give.
 
-use oxiflipper_design::{Key, Signal, Takes, Touch};
+use oxiflipper_design::{Key, Motion, Signal, Takes, Touch};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
 
 use super::{Digest, Does, Pending, Shell};
@@ -146,7 +146,7 @@ impl<A: App> Shell<A> {
         self.app.answer(request, self.now, give)
     }
 
-    fn begin_for_program(
+    pub(super) fn begin_for_program(
         &mut self,
         effect: Effect,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
@@ -189,7 +189,7 @@ impl<A: App> Shell<A> {
     }
 
     fn press_ok(&mut self, press: Press) -> Result<(), ProblemCode> {
-        let shown = self.draw_for(By::Agent);
+        let shown = self.draw_for(By::Agent, Motion::Less);
         match shown.takes().ok_or(ProblemCode::Invalid)? {
             Takes::Hold if press == Press::Short => Err(ProblemCode::Invalid),
             Takes::Press if press != Press::Held || shown.held().is_none() => {
@@ -200,7 +200,7 @@ impl<A: App> Shell<A> {
     }
 
     fn press_arrow(&mut self, key: Key, is_held: bool) -> Result<(), ProblemCode> {
-        let shown = self.draw_for(By::Agent);
+        let shown = self.draw_for(By::Agent, Motion::Less);
         let acts_while_down = shown.meaning(key).is_some_and(|meaning| meaning.takes == Takes::Down);
         if acts_while_down || is_held && shown.holds_arrows() {
             return self.hold_as_program(key);
@@ -219,7 +219,7 @@ impl<A: App> Shell<A> {
     }
 
     fn press_as_program(&mut self, touch: Touch) -> Result<(), ProblemCode> {
-        let shown = self.draw_for(By::Agent);
+        let shown = self.draw_for(By::Agent, Motion::Less);
         let does = Does::of(&shown, touch);
         let is_ok = matches!(touch, Touch::Press(Key::Ok) | Touch::Hold(Key::Ok));
         self.sends_with_arrows = !is_ok;

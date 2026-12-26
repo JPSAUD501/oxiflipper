@@ -2,7 +2,6 @@
   "name": "lock.read",
   "description": "Says how the lock is.",
   "effect": "OPEN",
-  "isPlanned": true,
   "tool": "status",
   "inputSchema": {
     "type": "object",

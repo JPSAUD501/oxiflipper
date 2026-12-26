@@ -14,7 +14,7 @@ mod things;
 use core::cell::Cell;
 
 use oxiflipper_design::{
-    Area, Canvas, Ink, Key, LINE, Moment, Motion,
+    Area, Canvas, Key, LINE, Moment, Motion,
     dolphin::{
         Dolphin, Eye, Mood, sine,
         water::{Sea, Splash, Wading, nearest, turns},
@@ -39,8 +39,6 @@ pub enum Does {
     Looks(Key),
     /// Once, out of the water and in again.
     Leaps,
-    /// The same, with sparks over it when it is back.
-    Celebrates,
 }
 
 /// How things are around it.
@@ -137,11 +135,6 @@ impl Ours {
         Self { does: Does::Rests, since: 0, from: None, seen: Cell::new(None) }
     }
 
-    /// One that begins with this, for a picture of its own.
-    pub const fn that(does: Does, since: u32) -> Self {
-        Self { does, since, ..Self::new() }
-    }
-
     pub fn turns_to(&mut self, does: Does, now: u32) {
         (self.does, self.since, self.from) = (does, now, self.seen.get());
     }
@@ -226,9 +219,6 @@ impl Ours {
             let (x, y) = dolphin.at;
             things::snores(canvas, (nearest(x) + AHEAD - 2, nearest(y) - 14), score.clock);
         }
-        if score.sparkles {
-            sparks(canvas, (nearest(layout.x), sea.row), if is_still { 400 } else { score.time });
-        }
         if let Some(says) = says.filter(|_| score.said >= 1.0) {
             layout.say(canvas, says.words);
         }
@@ -282,7 +272,6 @@ impl Ours {
             thing: 0.0,
             pushed: 0.0,
             is_asleep,
-            sparkles: false,
             seen: Seen {
                 at: now,
                 opened,
@@ -313,7 +302,7 @@ impl Ours {
             score.thing = quiet.map_or(here, |quiet| 1.0 - soft(quiet as f32 / 700.0));
         }
         if moment.motion == Motion::Less {
-            score.rest(says.is_some() && quiet.is_none(), is_glad_of_news, self.does);
+            score.rest(says.is_some() && quiet.is_none(), is_glad_of_news);
             return score;
         }
 
@@ -327,7 +316,7 @@ impl Ours {
         // What it does before it lives by itself again.
         let mut busy = 0;
         match does {
-            Does::Leaps | Does::Celebrates => {
+            Does::Leaps => {
                 // One that was not there leaps out of the water at once.
                 let dives = if comes || from.is_none() { 0 } else { DIVES.long };
                 let (lands, up) = (dives + FLIES, dives + FLIES + UNDER);
@@ -342,7 +331,6 @@ impl Ours {
                 // Its head goes in first, and its tail last.
                 score.hit(lives, lands - 280, 14, 2);
                 score.hit(lives, lands - 90, 21, 3);
-                score.sparkles = does == Does::Celebrates && lives > up + 400;
                 busy = up + COMES_UP.long;
             }
             Does::Rests | Does::Looks(_) if comes => {
@@ -411,7 +399,6 @@ struct Score {
     /// How far the thing is from its place, in dots.
     pushed: f32,
     is_asleep: bool,
-    sparkles: bool,
     seen: Seen,
 }
 
@@ -523,14 +510,13 @@ impl Score {
     }
 
     /// What there is to see of it when nothing moves.
-    fn rest(&mut self, is_said: bool, is_glad: bool, does: Does) {
+    fn rest(&mut self, is_said: bool, is_glad: bool) {
         self.clock = 0;
         self.from = None;
         self.splashes = [Splash::NONE; 4];
         let whole = |is_there: bool| if is_there { 1.0 } else { 0.0 };
         (self.said, self.thing) = (whole(is_said), whole(is_said && self.thing > 0.0));
-        self.sparkles = does == Does::Celebrates;
-        if is_glad || self.sparkles {
+        if is_glad {
             self.pose.glad = 1.0;
         } else if is_said {
             WORRIES.add(&mut self.pose, 0);
@@ -663,17 +649,4 @@ fn calf(canvas: &mut Canvas<'_>, layout: &Layout, part: f32) {
     let at = (layout.x - 1.0 + 104.0 * (part - 0.5), layout.row + 11.0 - rise * 4.0 * part * (1.0 - part));
     let heading = 58.0 - 116.0 * part;
     Dolphin { heading, bend: 44.0, tail: 14.0 * sine(part * 3.0), ..Dolphin::new(at.0, at.1, 23.0) }.draw(canvas);
-}
-
-/// One after the other over a dolphin that floats, and never all of them.
-fn sparks(canvas: &mut Canvas<'_>, (x, row): (i32, i32), time: u32) {
-    for ((dx, up), one) in [(-26, 24), (10, 29), (-4, 34), (24, 23), (-15, 30)].into_iter().zip(0..) {
-        let step = (time / 80 + 3 * one) % 15;
-        let long = [0, 1, 2, 3, 2, 1].get(step as usize).copied().unwrap_or(-1);
-        for far in 0..=long {
-            for (along, down) in [(far, 0), (-far, 0), (0, far), (0, -far)] {
-                canvas.dot(x + dx + along, row - up + down, Ink::Dark);
-            }
-        }
-    }
 }

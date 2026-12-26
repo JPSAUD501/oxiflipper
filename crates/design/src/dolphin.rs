@@ -31,8 +31,8 @@ pub struct Dolphin {
     /// 1 when it faces right, -1 when it faces left, and between them while it turns around.
     pub width: f32,
     pub eye: Eye,
-    /// An old one has a bite out of the fin on its back.
-    pub is_bitten: bool,
+    /// An old one has a bite out of the fin on its back, and two scars behind its eye.
+    pub is_old: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -66,6 +66,9 @@ impl Eye {
 /// The corners of the fin on its back that a bite moves, from this one on.
 const BITTEN: usize = 5;
 const BITE: [(i16, i16); 2] = [(508, 229), (547, 210)];
+/// How far behind the beak its scars begin, high on the back. Each is a line of as many dots as this.
+const SCARS: [f32; 2] = [0.313, 0.396];
+const SCAR: u8 = 5;
 
 /// Into how many pieces the line of the body is cut, and the one that stays where it is whatever the pose.
 const PIECES: usize = 40;
@@ -211,7 +214,7 @@ impl Dolphin {
             fin: 40.0,
             width: 1.0,
             eye: Eye::OPEN,
-            is_bitten: false,
+            is_old: false,
         }
     }
 
@@ -236,7 +239,7 @@ impl Dolphin {
         (0..=PIECES).rev().for_each(|piece| corners.add(spine.place(at(piece), -far(&BELLY_CUT, piece))));
         give(&mut corners);
         for (index, (at, up)) in BACK_FIN.into_iter().enumerate() {
-            let bite = if self.is_bitten { BITE.get(index.wrapping_sub(BITTEN)) } else { None };
+            let bite = if self.is_old { BITE.get(index.wrapping_sub(BITTEN)) } else { None };
             let (at, up) = bite.copied().unwrap_or((at, up));
             corners.add(spine.place(part(at), part(up)));
         }
@@ -276,6 +279,12 @@ impl Dolphin {
             corners.add(spine.moved(root, Some(((part(behind), part(up)), turn))));
         }
         corners.fill(canvas, Ink::Dark);
+        if self.is_old {
+            for (from, step) in SCARS.into_iter().flat_map(|from| (0..SCAR).map(move |step| (from, f32::from(step)))) {
+                let (x, y) = spine.place(from + 0.009 * step, 0.117 - 0.02 * step);
+                canvas.dot(water::nearest(x), water::nearest(y), Ink::Clear);
+            }
+        }
         self.eye.draw(canvas, spine.place(part(EYE.0), part(EYE.1)), self.size, self.width);
     }
 
@@ -297,7 +306,7 @@ impl Dolphin {
                 lid: mix(self.eye.lid, to.eye.lid),
                 mood: to.eye.mood,
             },
-            is_bitten: self.is_bitten,
+            is_old: self.is_old,
         }
     }
 }

@@ -6,7 +6,7 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{Icon, Label, Line, Name, Status, Text, Touch};
+use oxiflipper_design::{Canvas, Icon, Label, Line, Name, Status, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
@@ -267,6 +267,9 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     pub fn did(&mut self, deed: Deed) {
         let clock = self.device.condition.map_or(0, |condition| condition.clock);
         self.device.home.dolphin.did(deed, clock);
+        if let Deed::Saved(group) = deed {
+            self.device.home.saved = Some(group);
+        }
     }
 
     /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
@@ -300,6 +303,11 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
     }
+}
+
+/// A picture behind something else to read. It fills the canvas it gets, which upright is the part over the words.
+pub trait Backdrop {
+    fn draw(&self, canvas: &mut Canvas<'_>);
 }
 
 /// What an area has at hand when it is shown.
@@ -519,6 +527,12 @@ pub trait Area: Sized {
         None
     }
 
+    /// What is behind the words of the lock, when the person wants something there. Only the first screen is asked, because
+    /// it is always open. What makes it move is its work for [`Beside::Lock`].
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        None
+    }
+
     /// What a [`Beside`] that [lasts](Beside::lasts) does while it is on, whether the area is open or not. Another setting
     /// gives another value. One area has each of them.
     fn lasting(_: Beside, _: &Self::Options) -> Option<Self::Work> {
@@ -528,6 +542,12 @@ pub trait Area: Sized {
     /// The card went in or out, on every area that is open. The screens for that come by themselves with [`Step::Card`], so
     /// this is for what the area keeps, such as how much room there was. Under another area only its own state may change.
     fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// A program changed the favorites, the menu or the arrows, on every area that is open. Under another area only its own
+    /// state may change.
+    fn lists_changed(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 

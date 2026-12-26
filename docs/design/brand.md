@@ -37,10 +37,18 @@ A dolphin in the middle of a leap. Its body closes into the O of the name.
 
 The same animal as in the mark: a dark back, a light belly, a round eye and a short beak. Its body is written down once, as curves, in [`curves.rs`](../../crates/design/src/dolphin/curves.rs). A picture says how it bends, turns and looks, and the program places the dots. So it is the same dolphin in every picture, and a change to it reaches all of them.
 
-It lives in two places:
+It lives in three places:
 
-- **In the firmware,** which draws each picture from the curves just before it is shown, for a card without animations and for what is wrong. A move is a few numbers in [`moves.rs`](../../crates/animations/src/ours/moves.rs), not pictures, so it is smooth at any speed and takes next to no room.
+- **In the firmware, at home,** which draws each picture from the curves just before it is shown, for a card without animations and for what is wrong. A move is a few numbers in [`moves.rs`](../../crates/animations/src/ours/moves.rs), not pictures, so it is smooth at any speed and takes next to no room.
+- **In the firmware, in [the moments that are its own](interface.md#the-dolphin),** which are drawn in the same way, as large as their place.
 - **In [`themes/Oxi`](../../themes/Oxi),** as the PNG and the text files that makers of themes use, which `cargo dolphin` draws. Each animation is a small story without words, with a beginning, a turn and an end, and a short scene for a key. They are in [`stories`](../../tools/dolphin/src/stories.rs) by where they happen: at the surface, under it, at night, and in a bad mood. Some are there from the first level, more come as the dolphin grows, and three are for when nobody was there for long.
+
+All of them have [one sea](../../crates/design/src/dolphin/water.rs), and the dolphin lies in it:
+
+- **The surface cuts it.** Over the water are its back, its fin, its eye and its beak. What is under is not drawn. It is never a whole dolphin on top of a line.
+- **The water answers it.** It ends at the body and bends around it, heaps up before the chest and closes behind the fin. What moves leaves a wake, which goes away behind it. What floats beside it lies in the water in the same way.
+- **The body answers the water.** It goes up and down with the wave and leans as the wave does.
+- **A leap is a leap.** All of it is out of the water, drops fall off it, and where it goes in there is a splash and then rings. Under water, and where it lies on something, one sees all of it.
 
 How a story is made:
 
@@ -52,6 +60,10 @@ How a story is made:
 - **At night only its outline is light,** so that it stays a dark dolphin.
 
 To judge one, `cargo dolphin sheets FOLDER` puts its pictures side by side, also as they are when the display is upright, at half the size. `cargo dolphin films FOLDER` plays it at its true speed. `cargo dolphin moves FOLDER` makes the same of what the one in the firmware does. A browser plays them.
+
+## Names of versions
+
+Each version that brings something new has the name of a dolphin, and says it on its first page in the settings. 0.1 is Boto, the pink one of the Amazon. The name is one word that both languages write the same.
 
 ## Colors
 

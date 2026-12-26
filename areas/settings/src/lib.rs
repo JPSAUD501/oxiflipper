@@ -83,7 +83,8 @@ enum Screen {
     Typing(Keyboard),
     Battery(Scroll),
     Card(Scroll),
-    About(Scroll),
+    /// The version, and all that is known of the device once the person goes on.
+    About(Option<Scroll>),
     /// The person may take the card out.
     Out,
     /// How far it is, once it measures.
@@ -441,7 +442,7 @@ impl Settings {
         match item {
             Item::Open(page) => return self.open_page(page, around.settings()),
             Item::Area(screen, _) => return Step::Go(Route::to(screen)),
-            Item::About => return self.open(Screen::About(top())),
+            Item::About => return self.open(Screen::About(None)),
             Item::Language(language) => {
                 around.change_device().language = language;
                 return self.back(around.settings());
@@ -497,10 +498,10 @@ impl Settings {
             }
             Item::Passcode => return self.open(Screen::Guide(top())),
             Item::NewPasscode => {
-                return self.open(Screen::Code(Asking::current(After::New, around.settings(), around.now)));
+                return self.open(Screen::Code(Asking::current(After::New)));
             }
             Item::RemovePasscode => {
-                return self.open(Screen::Code(Asking::current(After::Remove, around.settings(), around.now)));
+                return self.open(Screen::Code(Asking::current(After::Remove)));
             }
             Item::Steps(length) => return self.open(Screen::Code(Asking::chosen(length))),
             Item::Points => {
@@ -648,7 +649,14 @@ impl Settings {
                 }
             }
             Screen::Speeds(..) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
-            Screen::Battery(scroll) | Screen::Card(scroll) | Screen::About(scroll) | Screen::Speeds(_, scroll) => {
+            Screen::About(None) if is_ok || touch == Touch::Press(Key::Down) => {
+                self.open(Screen::About(Some(Scroll::default())))
+            }
+            Screen::About(None) => stay,
+            Screen::Battery(scroll)
+            | Screen::Card(scroll)
+            | Screen::About(Some(scroll))
+            | Screen::Speeds(_, scroll) => {
                 scroll.touch(touch);
                 stay
             }
@@ -673,7 +681,7 @@ impl Settings {
             Screen::Trouble(Does::Format, _) if is_ok => self.open(Screen::Asks(Asks::Format, 0)),
             Screen::Trouble(Does::Measure, _) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
             Screen::Saved if is_ok => self.back(around.settings()),
-            Screen::Code(asking) => match asking.touch(touch, around.now, around.change_device()) {
+            Screen::Code(asking) => match asking.touch(touch, around.change_device()) {
                 Given::Going => Change::Moved.into(),
                 Given::Right(After::New) => self.open_page(Page::Length, around.settings()),
                 Given::Right(After::Remove) => {
@@ -865,7 +873,7 @@ impl Area for Settings {
             "reset" => Screen::Asks(Asks::Reset, 0),
             "wipe" => Screen::Asks(Asks::Wipe, 0),
             "wiped" => Screen::Wiped { is_all: about != SOME_IS_LEFT },
-            "about" => Screen::About(Scroll::default()),
+            "about" => Screen::About(Some(Scroll::default())),
             entry => {
                 let page = Page::of(entry)?;
                 let item = row.and_then(|row| page.items(settings.clock.date).get(row).copied());
@@ -892,7 +900,6 @@ impl Area for Settings {
         let end = match &self.screen {
             Screen::Ready => Some(End::Screen(2_000)),
             Screen::Removed => Some(End::Screen(1_500)),
-            Screen::Code(asking) => asking.wait().map(End::Screen),
             _ => None,
         };
         let is_awaited = matches!(self.screen, Screen::Speed(Some(_)) | Screen::Goes(..));
@@ -937,12 +944,8 @@ impl Area for Settings {
     }
 
     fn end(&mut self, around: &mut Around<'_, '_>) -> Step {
-        match &mut self.screen {
+        match &self.screen {
             Screen::Ready | Screen::Removed => self.back(around.settings()),
-            Screen::Code(asking) => {
-                asking.has_waited();
-                Change::Moved.into()
-            }
             _ => Change::Stay.into(),
         }
     }
@@ -1142,11 +1145,12 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", asks(Asks::EraseAfterTen));
     give("", list(Page::LockShows));
     give("seconds", on(Page::LockShows, Item::Set("lock_shows.seconds")));
+    give("cover", on(Page::LockShows, Item::Set("lock_shows.slides")));
     give("", Settings::new(Screen::Guide(top())));
     give("", list(Page::Length));
     give("weak", on(Page::Length, Item::Steps(Code::SHORTEST)));
     give("", list(Page::Passcode));
-    give("", Settings::new(Screen::Code(Asking::current(After::New, &Device::default(), 0))));
+    give("", Settings::new(Screen::Code(Asking::current(After::New))));
     give("", Settings::new(Screen::Code(Asking::chosen(6))));
     give("", Settings::new(Screen::Saved));
     give("", Settings::new(Screen::Removed));
@@ -1157,9 +1161,10 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", Settings::new(Screen::Points(Dial::new("0120"))));
 
     give("", on(Page::Language, Item::Language(Language::English)));
-    give("", known(Settings::new(Screen::About(top()))));
-    give("rest", known(Settings::new(Screen::About(Scroll::down(24)))));
-    give("unknown", Settings::new(Screen::About(top())));
+    give("", Settings::new(Screen::About(None)));
+    give("", known(Settings::new(Screen::About(Some(top())))));
+    give("rest", known(Settings::new(Screen::About(Some(Scroll::down(24))))));
+    give("unknown", Settings::new(Screen::About(Some(top()))));
 }
 
 fn made_up_power() -> Power {

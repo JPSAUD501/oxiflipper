@@ -17,12 +17,14 @@ use oxiflipper_ui::{
     Settings, Shell, Shown, Spot, Work, settings::LockAfter,
 };
 
+mod acts;
 mod child;
 mod draw;
 mod guests;
 mod pieces;
 mod poses;
 
+pub use acts::{ACTS, Scene};
 pub use child::Child;
 use draw::Drawing;
 pub use pieces::PIECES;
@@ -529,11 +531,20 @@ impl Gallery {
 
     pub fn up(&mut self, key: Key) {
         self.shell.up(key, self.now);
+        self.keep_lock();
+    }
+
+    /// Without a memory of its own, so all that it is given stays.
+    fn keep_lock(&mut self) {
+        if let Some(record) = self.shell.lock_to_keep() {
+            self.shell.lock_is_kept(&record, true);
+        }
     }
 
     pub fn tick(&mut self, now: u32) {
         self.now = now;
         self.shell.tick(now);
+        self.keep_lock();
         if self.shell.app().restarts {
             self.shell.went_on(|flows| {
                 flows.restarts = false;

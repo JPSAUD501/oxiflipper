@@ -231,7 +231,7 @@ pub const SCREENS: &[Pose] = &[
         gallery.comes(&PAIRING).after(60_000)
     }),
     ("format", |gallery| gallery.comes(&FORMAT)),
-    ("battery-low", |gallery| gallery.comes(&BATTERY)),
+    ("battery-empty", |gallery| gallery.comes(&BATTERY)),
     ("welcome", |gallery| gallery.show(Screen::Welcome).after(500)),
     ("shortcuts", |gallery| gallery.show(Screen::Shortcuts)),
     ("file", |gallery| gallery.show(Screen::Files { selected: 141 }).press(&[Key::Ok])),
@@ -245,6 +245,8 @@ type Motion = (&'static str, fn(Gallery) -> Gallery, u32);
 pub const MOTIONS: &[Motion] = &[
     ("start", started, 160),
     ("off", |gallery| gallery.hold(Key::Back).press(&[Key::Up]).hold(Key::Ok), 80),
+    ("cover-down", |gallery| gallery.after(100).locked(), 80),
+    ("cover-up", |gallery| gallery.locked().press(&[Key::Back]).press(&PASSCODE), 80),
     ("dolphin", |gallery| gallery.show(Screen::Welcome), 80),
     ("done", |gallery| gallery.show(Screen::Saved { about: About::Thing(BADGE), is_new: true }), 80),
     ("failed", |gallery| gallery.show(Screen::Moved), 80),
@@ -253,6 +255,7 @@ pub const MOTIONS: &[Motion] = &[
     ("emitting", |gallery| gallery.show(Screen::Thing(BADGE)).press(&[Key::Ok]), 240),
     ("loading", |gallery| gallery.show(Screen::Checking), 240),
     ("reading", |gallery| gallery.show(Screen::Reading { parts: 11 }), 80),
+    ("time-that-is-left", |gallery| gallery.comes(&BATTERY), 7_000),
     ("journey", |gallery| gallery.show(Screen::Updating { percent: 20 }), 160),
 ];
 
@@ -272,6 +275,7 @@ const fn after(age: u32) -> Moment {
         age,
         name_late: 0,
         ok_down_for: 0,
+        ok_held_for: None,
         reads_all: false,
         names_read: NamesRead::NONE,
         hides_hold: false,
