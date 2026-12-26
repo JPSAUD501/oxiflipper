@@ -28,6 +28,7 @@ mod nfc_desfire;
 mod nfc_felica;
 mod nfc_talk;
 mod nfc_ultralight;
+mod old_settings;
 mod packs;
 mod subghz;
 mod subghz_engine;
@@ -66,6 +67,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("ibutton", &[ibutton::record]),
     ("u2f", &[u2f::record]),
     ("packs", &[packs::record]),
+    ("old-settings", &[old_settings::record]),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.

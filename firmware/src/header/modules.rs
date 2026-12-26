@@ -229,7 +229,7 @@ async fn work(
         let Some(line) = log else { return Ok(()) };
         loop {
             send_log(header, port, line, reader).await?;
-            log::more().await;
+            log::more(reader).await;
         }
     }
 
@@ -306,7 +306,7 @@ async fn work(
                     if log.is_none() {
                         pending::<()>().await;
                     }
-                    log::more().await;
+                    log::more(reader).await;
                 };
                 match select3(CALLED.wait(), time, more).await {
                     Either3::First(()) => Event::Called,
