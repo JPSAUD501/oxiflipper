@@ -3,7 +3,7 @@
 //! Back stops a program and leads out, whatever goes on. No case is written down here: a person, a program and whoever
 //! does the work each do anything at any moment, on every screen of every area.
 
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, thread};
 
 use oxiflipper_area_files as files;
 use oxiflipper_area_infrared as infrared;
@@ -525,49 +525,48 @@ impl Play {
     }
 }
 
-/// Each scene, by its number.
-fn scene(number: usize) -> Option<System> {
-    let (mut at, mut found) = (0, None);
-    System::scenes(&mut |_, system| {
-        if at == number {
-            found = Some(system);
-        }
-        at += 1;
-    });
-    found
+/// Every scene, in the same order each time. All of them are made at once, because one alone takes as long.
+fn scenes() -> Vec<Box<System>> {
+    let mut all = Vec::new();
+    System::scenes(&mut |_, system| all.push(Box::new(system)));
+    all
 }
 
 #[test]
 fn back_stops_a_program_and_leads_out_whatever_goes_on() {
     const RUNS: u32 = 60;
-    for number in 0.. {
-        if scene(number).is_none() {
-            break;
+    // There are many scenes, so each core takes its share of the runs.
+    let shares = thread::available_parallelism().map_or(1, |cores| cores.get() as u32);
+    thread::scope(|all| {
+        for share in 0..shares {
+            all.spawn(move || (share..RUNS).step_by(shares as usize).for_each(play_every_scene));
         }
-        for seed in 0..RUNS {
-            let of_scene = || scene(number).expect("it is there");
-            // Only a key begins that, and nothing but its end leads out.
-            if of_scene().nature().says == Says::Critical {
-                break;
-            }
-            // The person opened it, a program did, or a program does something over it.
-            let is_theirs = seed % 3 != 1;
-            let first = if is_theirs { of_scene() } else { System::default() };
-            let mut play = Play::new(first, Some(of_scene()), seed * 7_919 + number as u32);
-            if !is_theirs {
-                assert_eq!(play.shell.open(SCENE, None), Ok(()));
-                play.is_asked = true;
-            } else if seed % 3 == 2 {
-                play.is_ending = false;
-                // On a screen that is at work it is refused.
-                let _ = play.send();
-            }
-            let wait = play.random.one(&[10, 100, 3_000]);
-            play.wait(wait);
-            play.is_ending = seed % 2 == 0;
-            let steps = play.random.below(60);
-            play.play(steps);
-            play.go_home();
+    });
+}
+
+fn play_every_scene(seed: u32) {
+    for (number, (first, scene)) in scenes().into_iter().zip(scenes()).enumerate() {
+        // Only a key begins that, and nothing but its end leads out.
+        if first.nature().says == Says::Critical {
+            continue;
         }
+        // The person opened it, a program did, or a program does something over it.
+        let is_theirs = seed % 3 != 1;
+        let first = if is_theirs { *first } else { System::default() };
+        let mut play = Play::new(first, Some(*scene), seed * 7_919 + number as u32);
+        if !is_theirs {
+            assert_eq!(play.shell.open(SCENE, None), Ok(()));
+            play.is_asked = true;
+        } else if seed % 3 == 2 {
+            play.is_ending = false;
+            // On a screen that is at work it is refused.
+            let _ = play.send();
+        }
+        let wait = play.random.one(&[10, 100, 3_000]);
+        play.wait(wait);
+        play.is_ending = seed.is_multiple_of(2);
+        let steps = play.random.below(60);
+        play.play(steps);
+        play.go_home();
     }
 }

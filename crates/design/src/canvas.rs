@@ -140,6 +140,12 @@ impl<'f> Canvas<'f> {
         Canvas { frame: self.frame, turn: self.turn, moment: self.moment, part, visible: self.visible.common(part) }
     }
 
+    /// All of the display, as whoever holds it upright sees it, however it is held now. For what only has that shape:
+    /// see [`Turn::upright`] for its keys.
+    pub fn upright(&mut self) -> Canvas<'_> {
+        Canvas::new(self.frame, Turn::Portrait, self.moment)
+    }
+
     pub const fn area(&self) -> Area {
         Area::new(0, 0, self.part.width, self.part.height)
     }

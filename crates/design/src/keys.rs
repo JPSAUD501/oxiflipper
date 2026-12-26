@@ -58,6 +58,12 @@ impl Turn {
         // Each way is a half or a quarter of a turn, so three more of them bring a key back to where it was.
         self.key(self.key(self.key(key)))
     }
+
+    /// From what a key means as the device is held to what it means on a picture that stays upright: see
+    /// [`Canvas::upright`](crate::Canvas::upright).
+    pub const fn upright(self, key: Key) -> Key {
+        Self::Portrait.key(self.pressed(key))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

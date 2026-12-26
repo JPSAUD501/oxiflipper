@@ -92,13 +92,21 @@ fn favorites_go_between_both_firmwares() {
 fn a_menu_of_before_is_found_by_its_names_of_then() {
     let room = Room::with(&[(".config/xtreme_menu.txt", b"MenuAppList Version 0\nSubGHz\nRFID\nsnake_game\nApps\n")]);
     room.run(bring(&mut room.files())).expect("a card");
-    let expected =
-        ["place subghz.signals", "place rfid", "mod snake_game", "place mods", "place mods.games", "place files"];
+    let expected = [
+        "place subghz.signals",
+        "place computer",
+        "place rfid",
+        "mod snake_game",
+        "place mods",
+        "place mods.games",
+        "place files",
+    ];
     assert_eq!(room.rows(List::Menu), expected);
-    room.edit(List::Menu, &Edit::Remove { at: 2 });
-    room.edit(List::Menu, &Edit::Remove { at: 4 });
+    room.edit(List::Menu, &Edit::Remove { at: 3 });
+    room.edit(List::Menu, &Edit::Remove { at: 5 });
     assert_eq!(room.text(".int/.mainmenu_apps.txt"), "MenuAppList Version 1\nSub-GHz\n125 kHz RFID\nApps\n");
-    assert_eq!(room.rows(List::Menu), ["place subghz.signals", "place rfid", "place mods", "place mods.games"]);
+    let expected = ["place subghz.signals", "place computer", "place rfid", "place mods", "place mods.games"];
+    assert_eq!(room.rows(List::Menu), expected);
 }
 
 #[test]

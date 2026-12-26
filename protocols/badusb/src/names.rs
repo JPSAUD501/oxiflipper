@@ -74,13 +74,20 @@ fn find<T: Copy>(names: &[(&str, T)], word: &str) -> Option<T> {
     names.iter().find(|(name, _)| *name == word).map(|(_, value)| *value)
 }
 
-pub(crate) fn key(word: &str) -> Option<Key> {
+/// Such as "ENTER" or "F5". A letter has no name: see [`Layout`](crate::Layout).
+pub fn key(word: &str) -> Option<Key> {
     let function = || word.strip_prefix('F').filter(|number| !number.starts_with(['0', '+']))?.parse().ok();
     find(KEYS, word).or_else(|| Key::function(function()?))
 }
 
-pub(crate) fn media(word: &str) -> Option<Media> {
+/// Such as "VOLUME_UP". Some are the name of a key too.
+pub fn media(word: &str) -> Option<Media> {
     find(MEDIA, word)
+}
+
+/// Such as "CTRL".
+pub fn modifier(word: &str) -> Option<Modifiers> {
+    find(MODIFIERS, word)
 }
 
 pub(crate) fn button(word: &str) -> Option<Buttons> {

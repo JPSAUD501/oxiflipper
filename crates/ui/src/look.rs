@@ -179,6 +179,10 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
             let text = if keyboard.is_secret() { "" } else { keyboard.text() };
             say_lines([Name(text).into(), words.taken.into()], each);
         }
+        Content::Typewriter { typewriter, words } => {
+            let told = typewriter.told(words);
+            typewriter.action(&told).into_iter().for_each(|action| each(Said::Ok(action)));
+        }
         Content::Drawing(_) => {}
     }
     view.action.into_iter().for_each(|action| each(Said::Ok(action)));
@@ -336,7 +340,7 @@ const fn kind(seen: Seen<'_>) -> oxi::ScreenKind {
             Content::Details(_) => Kind::Details,
             Content::Page(_) => Kind::Page,
             Content::Graph(_) => Kind::Graph,
-            Content::Keyboard { .. } => Kind::Keyboard,
+            Content::Keyboard { .. } | Content::Typewriter { .. } => Kind::Keyboard,
             Content::Drawing(_) => Kind::Drawing,
         },
         Seen::Prompt(_) => Kind::Question,

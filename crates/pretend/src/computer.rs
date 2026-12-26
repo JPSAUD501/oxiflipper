@@ -1,146 +1,170 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::task::{Context, Poll};
 
-use oxiflipper_design::Text;
-use oxiflipper_hid::{Lamps, Name, Report};
-use oxiflipper_ports::{self as ports, Clock as _, Gone, Me, NotReady, WakerSlot};
+use oxiflipper_hid::{Keyboard, Lamps, Mouse, Name, Report};
+use oxiflipper_ports::computer::{self as ports, Down, Gone, LEAVES_AFTER, LETS_GO_AFTER, Link, Role, State, Way};
+use oxiflipper_ports::{Clock as _, WakerSlot};
 
 use crate::Clock;
 
-/// A computer that a test connects and takes away, and that keeps what was typed. It takes a millisecond for each report.
+/// A computer that the device can be a keyboard to. It notes all that it is told.
 #[derive(Clone)]
-pub struct Computer(Rc<RefCell<Desk>>, Clock);
+pub struct Computer(Rc<Inside>);
 
-#[derive(Default)]
-struct Desk {
-    is_there: bool,
-    /// Since when it knows the keyboard.
-    since: Option<u64>,
-    me: Option<Me>,
-    is_typing: bool,
-    in_use: Option<Text<32>>,
-    is_broken: bool,
-    lamps: Option<Lamps>,
-    typed: Vec<Report>,
-    /// When the report that goes out is there.
-    sent_at: Option<u64>,
-    taker: WakerSlot,
+/// A report, and when it came, in milliseconds since the device started.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Told {
+    pub at: u64,
+    pub report: Report,
+}
+
+struct Inside {
+    clock: Clock,
+    role: Cell<Option<Role>>,
+    there: Cell<Option<Way>>,
+    is_in_use: Cell<bool>,
+    lamps: Cell<Lamps>,
+    down: Cell<Down>,
+    /// Since when no job has it.
+    rested: Cell<Option<u64>>,
+    told: RefCell<Vec<Told>>,
+    waiting: WakerSlot,
 }
 
 impl Computer {
     pub(crate) fn new(clock: Clock) -> Self {
-        Self(Rc::default(), clock)
+        Self(Rc::new(Inside {
+            clock,
+            role: Cell::default(),
+            there: Cell::default(),
+            is_in_use: Cell::default(),
+            lamps: Cell::default(),
+            down: Cell::default(),
+            rested: Cell::default(),
+            told: RefCell::default(),
+            waiting: WakerSlot::new(),
+        }))
     }
 
-    fn change(&self, change: impl FnOnce(&mut Desk)) {
-        let mut desk = self.0.borrow_mut();
-        change(&mut desk);
-        let listens = desk.is_there && desk.me.is_some();
-        desk.since = if listens { desk.since.or(Some(self.1.now())) } else { None };
-        desk.taker.wake();
-    }
-
-    pub fn connect(&self) {
-        self.change(|desk| desk.is_there = true);
-    }
-
-    pub fn take_away(&self) {
-        self.change(|desk| desk.is_there = false);
-    }
-
-    /// Something else has the cable and the radio.
-    pub fn set_in_use(&self, by: &str) {
-        self.0.borrow_mut().in_use = Some(Text::of(by));
-    }
-
-    /// The radio does not start.
-    pub fn set_broken(&self, is_broken: bool) {
-        self.0.borrow_mut().is_broken = is_broken;
+    /// Somebody plugs it in, or chooses the device by Bluetooth. None takes it away.
+    pub fn set_there(&self, way: Option<Way>) {
+        self.0.there.set(way);
+        if way.is_none() {
+            self.0.down.take();
+        }
+        self.0.waiting.wake();
     }
 
     pub fn set_lamps(&self, lamps: Lamps) {
-        self.0.borrow_mut().lamps = Some(lamps);
+        self.0.lamps.set(lamps);
+        self.0.waiting.wake();
     }
 
-    pub fn is_in_use(&self) -> bool {
-        self.0.borrow().in_use.is_some()
+    /// Whether something else in the device has the cable and the radio.
+    pub fn set_in_use(&self, is_in_use: bool) {
+        self.0.is_in_use.set(is_in_use);
+        self.0.waiting.wake();
     }
 
-    /// Somebody still types, or may.
-    pub fn is_typing(&self) -> bool {
-        self.0.borrow().is_typing
+    /// What the device is to it now, if it is there.
+    pub fn role(&self) -> Option<Role> {
+        self.settle();
+        self.0.role.get()
     }
 
-    pub fn me(&self) -> Option<Me> {
-        self.0.borrow().me
+    /// What is down.
+    pub fn down(&self) -> Down {
+        self.settle();
+        self.0.down.get()
     }
 
     /// What came since the last time.
-    pub fn take(&self) -> Vec<Report> {
-        std::mem::take(&mut self.0.borrow_mut().typed)
+    pub fn take(&self) -> Vec<Told> {
+        self.settle();
+        self.0.told.take()
+    }
+
+    /// What the time did to a link that no job has.
+    fn settle(&self) {
+        let Some(rested) = self.0.rested.get() else { return };
+        let now = self.0.clock.now();
+        let (let_go, left) = (rested + u64::from(LETS_GO_AFTER), rested + u64::from(LEAVES_AFTER));
+        if now >= let_go {
+            let down = self.0.down.get();
+            let nothing = Down::default();
+            let ups = [
+                (down.keyboard != nothing.keyboard).then(|| Report::Keyboard(Keyboard::default())),
+                (down.media != nothing.media).then_some(Report::Media(nothing.media)),
+                (down.buttons != nothing.buttons).then(|| Report::Mouse(Mouse::default())),
+            ];
+            ups.into_iter().flatten().for_each(|report| self.note(let_go, report));
+        }
+        if now >= left {
+            self.0.role.take();
+        }
+    }
+
+    fn note(&self, at: u64, report: Report) {
+        let mut down = self.0.down.get();
+        match report {
+            Report::Keyboard(keyboard) => down.keyboard = keyboard,
+            Report::Mouse(mouse) => down.buttons = mouse.buttons,
+            Report::Media(media) => down.media = media,
+        }
+        self.0.down.set(down);
+        self.0.told.borrow_mut().push(Told { at, report });
+    }
+
+    fn state(&self) -> State {
+        let chosen = self.0.role.get().and_then(|role| role.way);
+        let there = self.0.there.get().filter(|there| chosen.is_none_or(|way| way == *there));
+        let link = match there {
+            _ if self.0.is_in_use.get() => Link::InUse,
+            Some(way) => Link::Here(way),
+            None => Link::Waits(chosen.unwrap_or(Way::Bluetooth)),
+        };
+        let lamps = if matches!(link, Link::Here(_)) { self.0.lamps.get() } else { Lamps::default() };
+        State { link, lamps }
     }
 }
 
-impl ports::Keyboard for Computer {
-    fn begin(&mut self, me: &Me, takes_over: bool) -> Result<(), NotReady> {
-        {
-            let mut desk = self.0.borrow_mut();
-            if desk.is_broken {
-                return Err(NotReady::Failed);
-            }
-            if let Some(by) = desk.in_use.clone().filter(|_| !takes_over) {
-                return Err(NotReady::InUse(by));
-            }
-            (desk.in_use, desk.is_typing) = (None, true);
-            if desk.me != Some(*me) {
-                (desk.me, desk.since) = (Some(*me), None);
-            }
-        }
-        self.change(|_| {});
-        Ok(())
+impl ports::Computer for Computer {
+    fn join(&self, role: &Role) {
+        self.settle();
+        self.0.rested.take();
+        let before = self.0.role.get().filter(|before| role.way.is_none() && Role { way: None, ..*before } == *role);
+        self.0.role.set(before.or(Some(*role)));
     }
 
-    fn poll_computer(&mut self, cx: &mut Context<'_>, known: Option<u64>) -> Poll<Option<u64>> {
-        let desk = self.0.borrow();
-        if desk.since != known {
-            return Poll::Ready(desk.since);
+    fn poll_state(&self, cx: &mut Context<'_>, known: Option<State>) -> Poll<State> {
+        let state = self.state();
+        if known != Some(state) {
+            return Poll::Ready(state);
         }
-        desk.taker.register(cx.waker());
+        self.0.waiting.register(cx.waker());
         Poll::Pending
     }
 
-    fn poll_send(&mut self, cx: &mut Context<'_>, report: &Report) -> Poll<Result<(), Gone>> {
-        let mut desk = self.0.borrow_mut();
-        if desk.since.is_none() {
-            desk.sent_at = None;
+    fn poll_send(&self, _: &mut Context<'_>, report: Report) -> Poll<Result<(), Gone>> {
+        if !matches!(self.state().link, Link::Here(_)) {
             return Poll::Ready(Err(Gone));
         }
-        let now = self.1.now();
-        let at = *desk.sent_at.get_or_insert(now + 1);
-        if self.1.poll_until(cx, at).is_pending() {
-            return Poll::Pending;
-        }
-        desk.sent_at = None;
-        desk.typed.push(*report);
+        self.note(self.0.clock.now(), report);
         Poll::Ready(Ok(()))
     }
 
-    fn called(&self) -> Name<19> {
-        match self.0.borrow().me {
-            Some(Me::Bluetooth { name, .. }) if !name.is_empty() => name,
-            _ => Name::new("Keyboard Abcde"),
-        }
+    fn down(&self) -> Down {
+        self.0.down.get()
     }
 
-    fn lamps(&self) -> Option<Lamps> {
-        self.0.borrow().lamps
+    fn rest(&self) {
+        self.0.rested.set(Some(self.0.clock.now()));
     }
 
-    fn rest(&mut self) {
-        let mut desk = self.0.borrow_mut();
-        (desk.is_typing, desk.sent_at) = (false, None);
+    fn called(&self, name: &str) -> Name<19> {
+        Name::new(if name.is_empty() { "Control Abcde" } else { name })
     }
 }

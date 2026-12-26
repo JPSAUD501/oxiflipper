@@ -17,7 +17,7 @@ oxiflipper_ui::areas! {
     ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton;
     files: Files = oxiflipper_area_files::Files, begun;
     badusb: Badusb = oxiflipper_area_badusb::Badusb, begun;
-    computer: Computer = oxiflipper_area_computer::Computer;
+    computer: Computer = oxiflipper_area_computer::Computer, begun;
     login: Login = oxiflipper_area_login::Login, begun;
     pins: Pins = oxiflipper_area_pins::Pins, begun;
     scripts: Scripts = oxiflipper_area_scripts::Scripts;

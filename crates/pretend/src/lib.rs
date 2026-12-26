@@ -28,6 +28,7 @@ mod card;
 mod clock;
 mod computer;
 mod header;
+mod keyboard;
 mod machine;
 mod tasks;
 mod things;
@@ -36,8 +37,9 @@ pub use air::{Ear, Emitter, Play};
 pub use cable::Cable;
 pub use card::Card;
 pub use clock::Clock;
-pub use computer::Computer;
+pub use computer::{Computer, Told};
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
+pub use keyboard::Keyboard;
 pub use machine::Machine;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};
@@ -50,6 +52,7 @@ pub struct Device {
     pub ear: Ear,
     pub emitter: Emitter,
     pub computer: Computer,
+    pub keyboard: Keyboard,
     pub store: Store,
     pub random: Random,
     pub person: Person,
@@ -69,6 +72,7 @@ impl Device {
             ear: Ear::new(),
             emitter: Emitter::new(clock.clone()),
             computer: Computer::new(clock.clone()),
+            keyboard: Keyboard::new(clock.clone()),
             store: Store::new(),
             random: Random::new(),
             person: Person::new(),

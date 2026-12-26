@@ -29,6 +29,7 @@ pub use check::{Check, Length, Summary};
 pub use command::{Doubt, Fault, Identity};
 pub use layout::{Layout, TooShort};
 pub use layouts::BuiltIn;
+pub use names::{key, media, modifier};
 pub use reader::Place;
 pub use run::{Doing, End, Run, Status, Step};
 pub use settings::Settings;

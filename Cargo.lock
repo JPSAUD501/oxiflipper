@@ -1697,6 +1697,11 @@ dependencies = [
 name = "oxiflipper-area-computer"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-hid",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
  "oxiflipper-ui",
 ]
 

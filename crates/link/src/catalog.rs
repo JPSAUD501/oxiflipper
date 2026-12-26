@@ -58,6 +58,8 @@ pub enum Area {
     Look,
     /// What the person has at hand: favorites, the menu, the arrows, the dolphin and the notices.
     Home,
+    /// The device as the keyboard and the mouse of a computer.
+    Computer,
 }
 
 /// The areas that this device has.
@@ -260,6 +262,13 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::AppExit
         | Request::AppSignal(_) => Area::Apps,
         Request::LockRead | Request::LockNow(_) | Request::LockOpen => Area::Lock,
+        Request::ComputerConnect(_)
+        | Request::ComputerPress(_)
+        | Request::ComputerType(_)
+        | Request::ComputerPoint(_)
+        | Request::ComputerClick(_)
+        | Request::ComputerKeepAwake(_)
+        | Request::MeetingPress(_) => Area::Computer,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

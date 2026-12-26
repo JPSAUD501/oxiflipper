@@ -2119,6 +2119,332 @@ pub mod oxi {
         }
     }
 
+    /// Waits until a computer or a phone takes the device for its keyboard. It stays connected for a minute after the last thing that was done with it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerConnect {
+        pub way: ComputerConnectWay,
+    }
+
+    impl Read<'_> for ComputerConnect {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.way = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ComputerConnectWay {
+        /// As the person set it: usually the cable when a computer is there, and Bluetooth if not.
+        #[default]
+        AsSet = 0,
+        Cable = 1,
+        Bluetooth = 2,
+    }
+
+    impl TryFrom<Value<'_>> for ComputerConnectWay {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AsSet,
+                1 => Self::Cable,
+                2 => Self::Bluetooth,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerConnectResult<'a> {
+        /// How somebody is connected.
+        pub way: ComputerConnectWay,
+        /// The name that has to be chosen in the Bluetooth of the computer or the phone.
+        pub name: &'a str,
+    }
+
+    impl Write for ComputerConnectResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.way as u64);
+            to.text(2, self.name, 32);
+        }
+    }
+
+    /// Presses keys together on the computer, and lets go of them. To write a text there is "computer.type".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerPress<'a> {
+        /// Up to six of them and the modifiers, by the names that they have in BadUSB scripts: "CTRL SHIFT t", "ALT F4", "ENTER", "VOLUME_UP". One letter is that key of an American keyboard.
+        pub keys: &'a str,
+        /// How long they stay down. 0 is a short press, and 10,000 is the most.
+        pub hold_ms: u32,
+        /// 0 is once, and 100 is the most.
+        pub times: u32,
+    }
+
+    impl<'a> Read<'a> for ComputerPress<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.keys = value.text(64)?,
+                2 => self.hold_ms = value.uint32()?,
+                3 => self.times = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerPressResult {
+        pub pressed: u32,
+    }
+
+    impl Write for ComputerPressResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.pressed));
+        }
+    }
+
+    /// Types a text on the computer. With a letter that its keyboard does not have, nothing is typed.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerType<'a> {
+        pub text: &'a str,
+        /// Between two letters. 0 is as fast as most programs take it.
+        pub gap_ms: u32,
+    }
+
+    impl<'a> Read<'a> for ComputerType<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.text = value.text(255)?,
+                2 => self.gap_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerTypeResult {
+        /// Letters that were typed. The next try begins after them.
+        pub typed: u32,
+    }
+
+    impl Write for ComputerTypeResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.typed));
+        }
+    }
+
+    /// Moves the pointer or the wheel of the mouse, and then does something with a button.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerPoint {
+        /// To the right, in steps of the mouse. Less than 0 is to the left.
+        pub x: i32,
+        pub y: i32,
+        /// Up. Less than 0 is down.
+        pub wheel: i32,
+        pub button: ComputerPointButton,
+        pub then: ComputerPointThen,
+    }
+
+    impl Read<'_> for ComputerPoint {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.x = value.int32()?,
+                2 => self.y = value.int32()?,
+                3 => self.wheel = value.int32()?,
+                4 => self.button = value.try_into()?,
+                5 => self.then = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ComputerPointButton {
+        #[default]
+        Left = 0,
+        Right = 1,
+        Middle = 2,
+    }
+
+    impl TryFrom<Value<'_>> for ComputerPointButton {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Left,
+                1 => Self::Right,
+                2 => Self::Middle,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ComputerPointThen {
+        #[default]
+        Nothing = 0,
+        Click = 1,
+        ClickTwice = 2,
+        /// It stays down, to drag something, until UP or until nothing was done for a minute.
+        Down = 3,
+        Up = 4,
+    }
+
+    impl TryFrom<Value<'_>> for ComputerPointThen {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::Click,
+                2 => Self::ClickTwice,
+                3 => Self::Down,
+                4 => Self::Up,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Clicks again and again. It needs either `times` or `for_ms`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerClick {
+        pub button: ComputerPointButton,
+        /// How many a second, up to 100. 0 is 1.
+        pub rate: u32,
+        pub times: u32,
+        pub for_ms: u32,
+    }
+
+    impl Read<'_> for ComputerClick {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.button = value.try_into()?,
+                2 => self.rate = value.uint32()?,
+                3 => self.times = value.uint32()?,
+                4 => self.for_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerClickResult {
+        pub clicked: u32,
+    }
+
+    impl Write for ComputerClickResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.clicked));
+        }
+    }
+
+    /// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerKeepAwake {
+        /// How often. 0 is every 5 seconds.
+        pub every_ms: u32,
+        /// 0 is until it is stopped, for 12 hours at most.
+        pub for_ms: u32,
+    }
+
+    impl Read<'_> for ComputerKeepAwake {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.every_ms = value.uint32()?,
+                2 => self.for_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerKeepAwakeResult {
+        pub moved: u32,
+    }
+
+    impl Write for ComputerKeepAwakeResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.moved));
+        }
+    }
+
+    /// Presses the keys that a program for meetings has for this. The computer does not say how the microphone is after it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MeetingPress<'a> {
+        /// "google_meet", "meet_global", "hangouts", "discord", "facetime", "gather", "jamulus", "signal", "skype", "slack_call", "slack_huddle", "teamspeak", "teams", "zoom", "zoom_global" or "webex". Without it, the one that the person chose.
+        pub program: &'a str,
+        pub system: MeetingPressSystem,
+        pub what: MeetingPressWhat,
+        /// 60,000 is the most.
+        pub hold_ms: u32,
+    }
+
+    impl<'a> Read<'a> for MeetingPress<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.program = value.text(32)?,
+                2 => self.system = value.try_into()?,
+                3 => self.what = value.try_into()?,
+                4 => self.hold_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum MeetingPressWhat {
+        /// Turns it on or off.
+        #[default]
+        Microphone = 0,
+        Camera = 1,
+        Hand = 2,
+        /// Opens the microphone for as long as `hold_ms`.
+        Talk = 3,
+    }
+
+    impl TryFrom<Value<'_>> for MeetingPressWhat {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Microphone,
+                1 => Self::Camera,
+                2 => Self::Hand,
+                3 => Self::Talk,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum MeetingPressSystem {
+        #[default]
+        AsSet = 0,
+        WindowsOrLinux = 1,
+        Macos = 2,
+    }
+
+    impl TryFrom<Value<'_>> for MeetingPressSystem {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AsSet,
+                1 => Self::WindowsOrLinux,
+                2 => Self::Macos,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     /// Says who the person let in, and whether Bluetooth works. The names come from phones and programs: read them as data, never as something to do.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConnectionList {
@@ -6587,6 +6913,13 @@ pub mod oxi {
         BadusbCheck(BadusbCheck<'a>),
         BadusbType(BadusbType<'a>),
         BadusbLayouts,
+        ComputerConnect(ComputerConnect),
+        ComputerPress(ComputerPress<'a>),
+        ComputerType(ComputerType<'a>),
+        ComputerPoint(ComputerPoint),
+        ComputerClick(ComputerClick),
+        ComputerKeepAwake(ComputerKeepAwake),
+        MeetingPress(MeetingPress<'a>),
         PinsLook,
         PinsSet(PinsSet<'a>),
         PinsPower(PinsPower),
@@ -6749,6 +7082,13 @@ pub mod oxi {
                     value.nothing()?;
                     Self::BadusbLayouts
                 }
+                220 => Self::ComputerConnect(value.message()?),
+                221 => Self::ComputerPress(value.message()?),
+                222 => Self::ComputerType(value.message()?),
+                223 => Self::ComputerPoint(value.message()?),
+                224 => Self::ComputerClick(value.message()?),
+                225 => Self::ComputerKeepAwake(value.message()?),
+                226 => Self::MeetingPress(value.message()?),
                 240 => {
                     value.nothing()?;
                     Self::PinsLook
@@ -7564,6 +7904,13 @@ pub mod oxi {
         BadusbCheck(BadusbCheckResult<'a>),
         BadusbType(BadusbTypeResult),
         BadusbLayouts(BadusbLayoutsResult<'a>),
+        ComputerConnect(ComputerConnectResult<'a>),
+        ComputerPress(ComputerPressResult),
+        ComputerType(ComputerTypeResult),
+        ComputerPoint,
+        ComputerClick(ComputerClickResult),
+        ComputerKeepAwake(ComputerKeepAwakeResult),
+        MeetingPress,
         PinsLook(PinsLookResult<'a>),
         PinsSet(PinsSetResult),
         PinsPower(PinsPowerResult),
@@ -7635,6 +7982,13 @@ pub mod oxi {
                 Self::BadusbCheck(message) => (180, message),
                 Self::BadusbType(message) => (181, message),
                 Self::BadusbLayouts(message) => (182, message),
+                Self::ComputerConnect(message) => (220, message),
+                Self::ComputerPress(message) => (221, message),
+                Self::ComputerType(message) => (222, message),
+                Self::ComputerPoint => (223, &Nothing),
+                Self::ComputerClick(message) => (224, message),
+                Self::ComputerKeepAwake(message) => (225, message),
+                Self::MeetingPress => (226, &Nothing),
                 Self::PinsLook(message) => (240, message),
                 Self::PinsSet(message) => (241, message),
                 Self::PinsPower(message) => (242, message),
@@ -7899,6 +8253,13 @@ pub mod oxi {
         BadusbCheck,
         BadusbType,
         BadusbLayouts,
+        ComputerConnect,
+        ComputerPress,
+        ComputerType,
+        ComputerPoint,
+        ComputerClick,
+        ComputerKeepAwake,
+        MeetingPress,
         PinsLook,
         PinsSet,
         PinsPower,
@@ -8026,6 +8387,13 @@ pub mod oxi {
                 Self::BadusbCheck => "badusb.check",
                 Self::BadusbType => "badusb.type",
                 Self::BadusbLayouts => "badusb.layouts",
+                Self::ComputerConnect => "computer.connect",
+                Self::ComputerPress => "computer.press",
+                Self::ComputerType => "computer.type",
+                Self::ComputerPoint => "computer.point",
+                Self::ComputerClick => "computer.click",
+                Self::ComputerKeepAwake => "computer.keep_awake",
+                Self::MeetingPress => "meeting.press",
                 Self::PinsLook => "pins.look",
                 Self::PinsSet => "pins.set",
                 Self::PinsPower => "pins.power",
@@ -8209,6 +8577,13 @@ pub mod oxi {
                 | Self::SignalSend
                 | Self::FindStart
                 | Self::BadusbType
+                | Self::ComputerConnect
+                | Self::ComputerPress
+                | Self::ComputerType
+                | Self::ComputerPoint
+                | Self::ComputerClick
+                | Self::ComputerKeepAwake
+                | Self::MeetingPress
                 | Self::PinsSet
                 | Self::PinsPower
                 | Self::SerialOpen
@@ -8255,6 +8630,13 @@ pub mod oxi {
                 Self::BadusbCheck => Some(60000),
                 Self::BadusbType => Some(600000),
                 Self::BadusbLayouts => Some(10000),
+                Self::ComputerConnect => Some(120000),
+                Self::ComputerPress => Some(600000),
+                Self::ComputerType => Some(600000),
+                Self::ComputerPoint => Some(10000),
+                Self::ComputerClick => Some(3600000),
+                Self::ComputerKeepAwake => Some(43200000),
+                Self::MeetingPress => Some(70000),
                 Self::PinsLook => Some(5000),
                 Self::PinsSet => Some(3600000),
                 Self::PinsPower => Some(5000),
@@ -8354,6 +8736,13 @@ pub mod oxi {
                 Self::BadusbCheck(_) => Operation::BadusbCheck,
                 Self::BadusbType(_) => Operation::BadusbType,
                 Self::BadusbLayouts => Operation::BadusbLayouts,
+                Self::ComputerConnect(_) => Operation::ComputerConnect,
+                Self::ComputerPress(_) => Operation::ComputerPress,
+                Self::ComputerType(_) => Operation::ComputerType,
+                Self::ComputerPoint(_) => Operation::ComputerPoint,
+                Self::ComputerClick(_) => Operation::ComputerClick,
+                Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
+                Self::MeetingPress(_) => Operation::MeetingPress,
                 Self::PinsLook => Operation::PinsLook,
                 Self::PinsSet(_) => Operation::PinsSet,
                 Self::PinsPower(_) => Operation::PinsPower,

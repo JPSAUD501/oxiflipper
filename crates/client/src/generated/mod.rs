@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 131] = [
+pub const OPERATIONS: [(&str, &str); 138] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -67,6 +67,13 @@ pub const OPERATIONS: [(&str, &str); 131] = [
     ("badusb.check", include_str!("schemas/badusb.check.json")),
     ("badusb.type", include_str!("schemas/badusb.type.json")),
     ("badusb.layouts", include_str!("schemas/badusb.layouts.json")),
+    ("computer.connect", include_str!("schemas/computer.connect.json")),
+    ("computer.press", include_str!("schemas/computer.press.json")),
+    ("computer.type", include_str!("schemas/computer.type.json")),
+    ("computer.point", include_str!("schemas/computer.point.json")),
+    ("computer.click", include_str!("schemas/computer.click.json")),
+    ("computer.keep_awake", include_str!("schemas/computer.keep_awake.json")),
+    ("meeting.press", include_str!("schemas/meeting.press.json")),
     ("pins.look", include_str!("schemas/pins.look.json")),
     ("pins.set", include_str!("schemas/pins.set.json")),
     ("pins.power", include_str!("schemas/pins.power.json")),
@@ -151,7 +158,7 @@ pub const OPERATIONS: [(&str, &str); 131] = [
 ];
 
 /// The tools that a model gets, and what it reads about each.
-pub const TOOLS: [(&str, &str); 20] = [
+pub const TOOLS: [(&str, &str); 21] = [
     (
         "status",
         "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, which job runs, and whether the person stopped you. Works before pairing. Call it first, and again when something was refused.",
@@ -226,6 +233,10 @@ pub const TOOLS: [(&str, &str); 20] = [
         "Changes what the person has at hand on the Flipper: puts something in the favorites or in the menu, opens a screen, closes an app, locks. Each of these can be changed back. It sends nothing.",
     ),
     ("run", "Opens an app on the Flipper. It then does what it does for real, so open only what the person asked for."),
+    (
+        "computer",
+        "Is the keyboard and the mouse of a computer or a phone, by the cable of the Flipper or by Bluetooth. What you type and click lands on whatever is in front there, for real, and the Flipper sees none of it. Connect first, and do only what the person asked for.",
+    ),
 ];
 
 /// Why something was not done, and what a person or a model reads about it.

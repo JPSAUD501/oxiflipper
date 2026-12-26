@@ -10,6 +10,7 @@ use oxiflipper_ui::{Condition, Date, Ending, Language, Order, Settings, Shell, T
 
 pub struct Device {
     pub shell: Shell<System>,
+    /// In milliseconds.
     pub now: u32,
 }
 

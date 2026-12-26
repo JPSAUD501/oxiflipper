@@ -1,0 +1,47 @@
+{
+  "name": "meeting.press",
+  "description": "Presses the keys that a program for meetings has for this. The computer does not say how the microphone is after it.",
+  "effect": "SENDS",
+  "longestMs": 70000,
+  "isPlanned": true,
+  "tool": "computer",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "program": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "\"google_meet\", \"meet_global\", \"hangouts\", \"discord\", \"facetime\", \"gather\", \"jamulus\", \"signal\", \"skype\", \"slack_call\", \"slack_huddle\", \"teamspeak\", \"teams\", \"zoom\", \"zoom_global\" or \"webex\". Without it, the one that the person chose."
+      },
+      "system": {
+        "type": "string",
+        "enum": [
+          "AS_SET",
+          "WINDOWS_OR_LINUX",
+          "MACOS"
+        ]
+      },
+      "what": {
+        "type": "string",
+        "enum": [
+          "MICROPHONE",
+          "CAMERA",
+          "HAND",
+          "TALK"
+        ],
+        "description": "MICROPHONE: Turns it on or off. TALK: Opens the microphone for as long as `hold_ms`."
+      },
+      "hold_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "60,000 is the most."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

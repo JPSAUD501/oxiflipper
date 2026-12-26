@@ -46,11 +46,12 @@ pub const TABS: [Place; 5] = [
 ];
 
 /// The main menu as it comes.
-pub const MENU: [Place; 8] = [
+pub const MENU: [Place; 9] = [
     place("mods", Both("Mods", "Mods"), Icon::Mod),
     place("mods.games", Both("Games", "Jogos"), Icon::Game),
     place("files", Both("Files", "Arquivos"), Icon::Folder),
     place("subghz.signals", Both("Signals", "Sinais"), Icon::Radio),
+    place("computer", Both("PC/phone", "PC/celular"), Icon::Computer),
     place("scripts", Both("Scripts", "Scripts"), Icon::Program),
     place("pins", Both("Pins", "Pinos"), Icon::Pins),
     place("login", Both("Login key", "Login"), Icon::Shield),
@@ -68,25 +69,44 @@ pub const TECHNICAL: [Place; 6] = [
 ];
 
 /// The pages of Settings. Each has its icon wherever it is put, so that "Sub-GHz" the page is not taken for the radio.
-pub const PAGES: [Place; 13] = [
+pub const PAGES: [Place; 17] = [
     place("settings.display", Both("Display", "Tela"), Icon::Settings),
     place("settings.sound", Both("Sound", "Som"), Icon::Settings),
     place("settings.lock", Both("Lock", "Bloqueio"), Icon::Settings),
     place("settings.home", Both("Home", "Início"), Icon::Settings),
     place("settings.line", Both("Status line", "Linha de estado"), Icon::Settings),
     place("settings.dolphin", Both("Dolphin", "Golfinho"), Icon::Settings),
-    place("look", Both("Look", "Aparência"), Icon::Settings),
+    place("look", Both("Look", "Visual"), Icon::Settings),
+    place("look.animations", Both("Animations", "Animações"), Icon::Settings),
+    place("look.light", Both("Color light", "Cor da luz"), Icon::Settings),
+    place("settings.card", Both("SD card", "Cartão SD"), Icon::Settings),
     place("settings.clock", Both("Clock", "Relógio"), Icon::Settings),
     place("settings.battery", Both("Battery", "Bateria"), Icon::Settings),
-    place("connection", Both("Connections", "Conexões"), Icon::Settings),
+    place("connection", Both("Connection", "Conexão"), Icon::Settings),
     place("settings.radio", Both("Sub-GHz", "Sub-GHz"), Icon::Settings),
     place("settings.language", Both("Language", "Idioma"), Icon::Settings),
+    place("settings.advanced", Both("Advanced", "Avançado"), Icon::Settings),
     place("settings.about", Both("About", "Sobre"), Icon::Settings),
+];
+
+/// The remotes of a computer or a phone.
+pub const REMOTES: [Place; 11] = [
+    place("computer.slides", Both("Slides", "Slides"), Icon::Computer),
+    place("computer.music", Both("Music", "Música"), Icon::Computer),
+    place("computer.keyboard", Both("Keyboard", "Teclado"), Icon::Keyboard),
+    place("computer.meeting", Both("Meeting", "Reunião"), Icon::Computer),
+    place("computer.mouse", Both("Mouse", "Mouse"), Icon::Mouse),
+    place("computer.numbers", Both("Numbers", "Números"), Icon::Keyboard),
+    place("computer.shorts", Both("Short videos", "Vídeo curto"), Icon::Computer),
+    place("computer.movie", Both("Movie", "Filme"), Icon::Computer),
+    place("computer.awake", Both("Stay awake", "Não dormir"), Icon::Computer),
+    place("computer.clicker", Both("Clicker", "Cliques"), Icon::Mouse),
+    place("computer.apple_music", Both("Apple Music", "Apple Music"), Icon::Computer),
 ];
 
 /// Every place, by its name.
 pub fn find(name: &str) -> Option<&'static Place> {
-    let all = TABS.iter().chain(&MENU).chain(&TECHNICAL).chain(&PAGES);
+    let all = TABS.iter().chain(&MENU).chain(&TECHNICAL).chain(&PAGES).chain(&REMOTES);
     { all }.find(|place| place.name == name)
 }
 

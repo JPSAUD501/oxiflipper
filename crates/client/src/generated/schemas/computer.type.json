@@ -1,0 +1,41 @@
+{
+  "name": "computer.type",
+  "description": "Types a text on the computer. With a letter that its keyboard does not have, nothing is typed.",
+  "effect": "SENDS",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "computer",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "gap_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Between two letters. 0 is as fast as most programs take it."
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "typed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Letters that were typed. The next try begins after them."
+      }
+    },
+    "required": [
+      "typed"
+    ]
+  }
+}

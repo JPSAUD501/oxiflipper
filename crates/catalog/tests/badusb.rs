@@ -50,8 +50,8 @@ async fn works(room: &Room) {
         let (running, Order { work, permit, place, .. }) = room.jobs.next().await;
         let Work::Badusb(work) = work else { panic!("nothing else has any work") };
         let (stop, tell, permit) = (running.stop(), running.tell(), permit);
-        let pretend::Device { clock, random, computer, .. } = &room.device;
-        let mut keyboard = computer.clone();
+        let pretend::Device { clock, random, keyboard, .. } = &room.device;
+        let mut keyboard = keyboard.clone();
         let ports = Ports { files: Files::new(&room.desks[0]), keyboard: &mut keyboard, clock, random };
         let held = rooms.of(place).badusb();
         let ended = running.run(clock, || badusb::work(&work, permit.as_ref(), ports, held, stop, &tell)).await;
@@ -82,10 +82,10 @@ impl<'r> Stage<'r> {
     /// With this script on the screen, and with a computer.
     fn with_demo(room: &'r Room) -> Self {
         let mut stage = Self::new(room);
-        room.device.computer.connect();
+        room.device.keyboard.connect();
         stage.device.shell.open("", Some(DEMO)).expect("this opens such files");
         stage.wait(500);
-        assert!(room.device.computer.me().is_none(), "to open it types nothing");
+        assert!(room.device.keyboard.me().is_none(), "to open it types nothing");
         stage
     }
 
@@ -122,7 +122,7 @@ impl<'r> Stage<'r> {
 
     /// The letters that came to the computer since the last time, by the American layout.
     fn typed(&self) -> String {
-        letters(&self.room.device.computer.take(), &Layout::US)
+        letters(&self.room.device.keyboard.take(), &Layout::US)
     }
 }
 
@@ -188,7 +188,7 @@ fn a_script_is_read_and_then_typed_with_one_key() {
     assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.waiting", ""));
     stage.wait(3000);
     assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.done", "Hello, World\nbye"));
-    assert!(!room.device.computer.is_typing());
+    assert!(!room.device.keyboard.is_typing());
     stage.press(Key::Ok);
     assert_eq!(stage.screen(), "badusb.script");
 }
@@ -204,7 +204,7 @@ fn a_pause_goes_on_from_the_same_letter() {
     assert_eq!(stage.screen(), "badusb.paused");
     let first = stage.typed();
     assert!(!first.is_empty() && first.len() < 26, "{first}");
-    assert!(!room.device.computer.is_typing());
+    assert!(!room.device.keyboard.is_typing());
     stage.wait(5000);
     assert_eq!(stage.typed(), "");
     stage.press(Key::Right);
@@ -229,27 +229,27 @@ fn a_script_that_waits_for_the_person_goes_on_with_ok() {
 fn a_computer_that_goes_away_ends_it_and_none_is_waited_for() {
     let room = Room::with(&[("badusb/demo.txt", b"STRING a\nDELAY 5000\nSTRING b\n")]);
     let mut stage = Stage::with_demo(&room);
-    room.device.computer.take_away();
+    room.device.keyboard.take_away();
     stage.press(Key::Ok);
     stage.wait(3000);
     assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.waiting", ""));
-    room.device.computer.connect();
+    room.device.keyboard.connect();
     stage.wait(3000);
     assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.running", "a"));
-    room.device.computer.take_away();
+    room.device.keyboard.take_away();
     stage.wait(100);
     assert_eq!(stage.screen(), "badusb.lost");
     // It may be another one that comes.
-    room.device.computer.connect();
+    room.device.keyboard.connect();
     stage.wait(8000);
     assert_eq!(stage.typed(), "");
     // Nobody comes for two minutes, and then nothing is typed on whatever comes later.
-    room.device.computer.take_away();
+    room.device.keyboard.take_away();
     stage.press(Key::Ok);
     stage.press(Key::Ok);
     stage.wait(121_000);
-    assert!(!room.device.computer.is_typing());
-    room.device.computer.connect();
+    assert!(!room.device.keyboard.is_typing());
+    room.device.keyboard.connect();
     stage.wait(5000);
     assert_eq!(stage.typed(), "");
 }
@@ -258,12 +258,12 @@ fn a_computer_that_goes_away_ends_it_and_none_is_waited_for() {
 fn what_uses_the_cable_keeps_it_until_the_person_says_otherwise() {
     let room = Room::with(&[("badusb/demo.txt", b"STRING a\n")]);
     let mut stage = Stage::with_demo(&room);
-    room.device.computer.set_in_use("oxi on desk");
+    room.device.keyboard.set_in_use("oxi on desk");
     stage.press(Key::Ok);
     stage.wait(3000);
     assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.taken", ""));
     stage.press(Key::Ok);
-    assert!(room.device.computer.is_in_use());
+    assert!(room.device.keyboard.is_in_use());
     assert_eq!(stage.screen(), "badusb.script");
     // Neither a script that could run again nor a question that comes by itself takes a key at once.
     stage.wait(1000);
@@ -286,7 +286,7 @@ fn a_card_that_is_taken_out_is_not_a_script_that_ended() {
     room.device.card.pull_out();
     stage.wait(10_000);
     assert_eq!(stage.screen(), "badusb.lost");
-    assert!(!room.device.computer.is_typing());
+    assert!(!room.device.keyboard.is_typing());
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn the_keyboard_is_the_one_that_the_script_says() {
 fn a_program_types_a_text_and_knows_what_would_stop_it() {
     let room = Room::with(&[]);
     let mut stage = Stage::new(&room);
-    room.device.computer.connect();
+    room.device.keyboard.connect();
     let text = "STRING a\nHELLO\n";
     stage.ask(&Request::BadusbCheck(BadusbCheck { path: "", text, layout: "" }));
     stage.wait(100);
@@ -323,7 +323,7 @@ fn a_program_types_a_text_and_knows_what_would_stop_it() {
     assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.trouble", "a"));
     let found = stage.device.shell.found();
     assert!(matches!(found, JobFound::BadusbType(BadusbTypeResult { line: 2, .. })), "{found:?}");
-    assert!(matches!(room.device.computer.me(), Some(Me::Cable(_))));
+    assert!(matches!(room.device.keyboard.me(), Some(Me::Cable(_))));
 }
 
 #[test]

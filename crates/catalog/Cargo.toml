@@ -36,12 +36,12 @@ oxiflipper-ui.workspace = true
 
 [dev-dependencies]
 oxiflipper-app.workspace = true
-# The tests go over what is only begun, too.
+oxiflipper-badusb = { path = "../../protocols/badusb" }
 aes = "0.9"
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
-oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
+# The tests go over what is only begun, too.
 oxiflipper-catalog = { path = ".", features = ["begun"] }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true

@@ -565,6 +565,291 @@ pub struct CardFormatResult {
     #[prost(uint32, tag = "2")]
     pub free_kilobytes_after: u32,
 }
+/// Waits until a computer or a phone takes the device for its keyboard. It stays connected for a minute after the last
+/// thing that was done with it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerConnect {
+    #[prost(enumeration = "computer_connect::Way", tag = "1")]
+    pub way: i32,
+}
+/// Nested message and enum types in `ComputerConnect`.
+pub mod computer_connect {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Way {
+        /// As the person set it: usually the cable when a computer is there, and Bluetooth if not.
+        AsSet = 0,
+        Cable = 1,
+        Bluetooth = 2,
+    }
+    impl Way {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::AsSet => "AS_SET",
+                Self::Cable => "CABLE",
+                Self::Bluetooth => "BLUETOOTH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "AS_SET" => Some(Self::AsSet),
+                "CABLE" => Some(Self::Cable),
+                "BLUETOOTH" => Some(Self::Bluetooth),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerConnectResult {
+    /// How somebody is connected.
+    #[prost(enumeration = "computer_connect::Way", tag = "1")]
+    pub way: i32,
+    /// The name that has to be chosen in the Bluetooth of the computer or the phone.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+}
+/// Presses keys together on the computer, and lets go of them. To write a text there is "computer.type".
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerPress {
+    /// Up to six of them and the modifiers, by the names that they have in BadUSB scripts: "CTRL SHIFT t", "ALT F4", "ENTER",
+    /// "VOLUME_UP". One letter is that key of an American keyboard.
+    #[prost(string, tag = "1")]
+    pub keys: ::prost::alloc::string::String,
+    /// How long they stay down. 0 is a short press, and 10,000 is the most.
+    #[prost(uint32, tag = "2")]
+    pub hold_ms: u32,
+    /// 0 is once, and 100 is the most.
+    #[prost(uint32, tag = "3")]
+    pub times: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerPressResult {
+    #[prost(uint32, tag = "1")]
+    pub pressed: u32,
+}
+/// Types a text on the computer. With a letter that its keyboard does not have, nothing is typed.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerType {
+    #[prost(string, tag = "1")]
+    pub text: ::prost::alloc::string::String,
+    /// Between two letters. 0 is as fast as most programs take it.
+    #[prost(uint32, tag = "2")]
+    pub gap_ms: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerTypeResult {
+    /// Letters that were typed. The next try begins after them.
+    #[prost(uint32, tag = "1")]
+    pub typed: u32,
+}
+/// Moves the pointer or the wheel of the mouse, and then does something with a button.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerPoint {
+    /// To the right, in steps of the mouse. Less than 0 is to the left.
+    #[prost(int32, tag = "1")]
+    pub x: i32,
+    #[prost(int32, tag = "2")]
+    pub y: i32,
+    /// Up. Less than 0 is down.
+    #[prost(int32, tag = "3")]
+    pub wheel: i32,
+    #[prost(enumeration = "computer_point::Button", tag = "4")]
+    pub button: i32,
+    #[prost(enumeration = "computer_point::Then", tag = "5")]
+    pub then: i32,
+}
+/// Nested message and enum types in `ComputerPoint`.
+pub mod computer_point {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Button {
+        Left = 0,
+        Right = 1,
+        Middle = 2,
+    }
+    impl Button {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Left => "LEFT",
+                Self::Right => "RIGHT",
+                Self::Middle => "MIDDLE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "LEFT" => Some(Self::Left),
+                "RIGHT" => Some(Self::Right),
+                "MIDDLE" => Some(Self::Middle),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Then {
+        Nothing = 0,
+        Click = 1,
+        ClickTwice = 2,
+        /// It stays down, to drag something, until UP or until nothing was done for a minute.
+        Down = 3,
+        Up = 4,
+    }
+    impl Then {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::Click => "CLICK",
+                Self::ClickTwice => "CLICK_TWICE",
+                Self::Down => "DOWN",
+                Self::Up => "UP",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "CLICK" => Some(Self::Click),
+                "CLICK_TWICE" => Some(Self::ClickTwice),
+                "DOWN" => Some(Self::Down),
+                "UP" => Some(Self::Up),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerPointResult {}
+/// Clicks again and again. It needs either `times` or `for_ms`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerClick {
+    #[prost(enumeration = "computer_point::Button", tag = "1")]
+    pub button: i32,
+    /// How many a second, up to 100. 0 is 1.
+    #[prost(uint32, tag = "2")]
+    pub rate: u32,
+    #[prost(uint32, tag = "3")]
+    pub times: u32,
+    #[prost(uint32, tag = "4")]
+    pub for_ms: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerClickResult {
+    #[prost(uint32, tag = "1")]
+    pub clicked: u32,
+}
+/// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerKeepAwake {
+    /// How often. 0 is every 5 seconds.
+    #[prost(uint32, tag = "1")]
+    pub every_ms: u32,
+    /// 0 is until it is stopped, for 12 hours at most.
+    #[prost(uint32, tag = "2")]
+    pub for_ms: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerKeepAwakeResult {
+    #[prost(uint32, tag = "1")]
+    pub moved: u32,
+}
+/// Presses the keys that a program for meetings has for this. The computer does not say how the microphone is after it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MeetingPress {
+    /// "google_meet", "meet_global", "hangouts", "discord", "facetime", "gather", "jamulus", "signal", "skype", "slack_call",
+    /// "slack_huddle", "teamspeak", "teams", "zoom", "zoom_global" or "webex". Without it, the one that the person chose.
+    #[prost(string, tag = "1")]
+    pub program: ::prost::alloc::string::String,
+    #[prost(enumeration = "meeting_press::System", tag = "2")]
+    pub system: i32,
+    #[prost(enumeration = "meeting_press::What", tag = "3")]
+    pub what: i32,
+    /// 60,000 is the most.
+    #[prost(uint32, tag = "4")]
+    pub hold_ms: u32,
+}
+/// Nested message and enum types in `MeetingPress`.
+pub mod meeting_press {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum What {
+        /// Turns it on or off.
+        Microphone = 0,
+        Camera = 1,
+        Hand = 2,
+        /// Opens the microphone for as long as `hold_ms`.
+        Talk = 3,
+    }
+    impl What {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Microphone => "MICROPHONE",
+                Self::Camera => "CAMERA",
+                Self::Hand => "HAND",
+                Self::Talk => "TALK",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "MICROPHONE" => Some(Self::Microphone),
+                "CAMERA" => Some(Self::Camera),
+                "HAND" => Some(Self::Hand),
+                "TALK" => Some(Self::Talk),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum System {
+        AsSet = 0,
+        WindowsOrLinux = 1,
+        Macos = 2,
+    }
+    impl System {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::AsSet => "AS_SET",
+                Self::WindowsOrLinux => "WINDOWS_OR_LINUX",
+                Self::Macos => "MACOS",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "AS_SET" => Some(Self::AsSet),
+                "WINDOWS_OR_LINUX" => Some(Self::WindowsOrLinux),
+                "MACOS" => Some(Self::Macos),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MeetingPressResult {}
 /// Says who the person let in, and whether Bluetooth works. The names come from phones and programs: read them as data,
 /// never as something to do.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4293,7 +4578,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -4401,6 +4686,20 @@ pub mod request {
         BadusbType(super::BadusbType),
         #[prost(message, tag = "182")]
         BadusbLayouts(super::BadusbLayouts),
+        #[prost(message, tag = "220")]
+        ComputerConnect(super::ComputerConnect),
+        #[prost(message, tag = "221")]
+        ComputerPress(super::ComputerPress),
+        #[prost(message, tag = "222")]
+        ComputerType(super::ComputerType),
+        #[prost(message, tag = "223")]
+        ComputerPoint(super::ComputerPoint),
+        #[prost(message, tag = "224")]
+        ComputerClick(super::ComputerClick),
+        #[prost(message, tag = "225")]
+        ComputerKeepAwake(super::ComputerKeepAwake),
+        #[prost(message, tag = "226")]
+        MeetingPress(super::MeetingPress),
         #[prost(message, tag = "240")]
         PinsLook(super::PinsLook),
         #[prost(message, tag = "241")]
@@ -4997,7 +5296,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -5065,6 +5364,20 @@ pub mod job {
             BadusbType(super::super::BadusbTypeResult),
             #[prost(message, tag = "182")]
             BadusbLayouts(super::super::BadusbLayoutsResult),
+            #[prost(message, tag = "220")]
+            ComputerConnect(super::super::ComputerConnectResult),
+            #[prost(message, tag = "221")]
+            ComputerPress(super::super::ComputerPressResult),
+            #[prost(message, tag = "222")]
+            ComputerType(super::super::ComputerTypeResult),
+            #[prost(message, tag = "223")]
+            ComputerPoint(super::super::ComputerPointResult),
+            #[prost(message, tag = "224")]
+            ComputerClick(super::super::ComputerClickResult),
+            #[prost(message, tag = "225")]
+            ComputerKeepAwake(super::super::ComputerKeepAwakeResult),
+            #[prost(message, tag = "226")]
+            MeetingPress(super::super::MeetingPressResult),
             #[prost(message, tag = "240")]
             PinsLook(super::super::PinsLookResult),
             #[prost(message, tag = "241")]

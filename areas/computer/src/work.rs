@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the screens want done, as values.
+
+use oxiflipper_design::Line;
+use oxiflipper_hid::{Buttons, Key, Media, Modifiers, Name};
+use oxiflipper_ports::computer::{Down, Role, State};
+use oxiflipper_protocol::oxi::Effect;
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Work {
+    pub role: Role,
+    pub does: Does,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the text in")]
+pub enum Does {
+    /// Only gives [`Found::Known`]. Nobody sees the device for it.
+    Asks,
+    /// Is there for a computer and tells how that goes, for as long as the screen is on. It presses nothing.
+    Waits {
+        keeps: Keeps,
+    },
+    /// The same until a computer is there.
+    Connects,
+    /// Presses this and lets go of it, so many times.
+    Taps {
+        press: Press,
+        keeps: Keeps,
+        hold_ms: u32,
+        times: u32,
+    },
+    /// For so long, or with 0 for as long as the key is down.
+    Holds {
+        press: Press,
+        keeps: Keeps,
+        how: Held,
+        for_ms: u32,
+    },
+    /// It is down when this is over, and only the next work lets go of it.
+    Puts(Keeps),
+    /// The pointer, while the arrows are down.
+    Moves {
+        along: Along,
+        speed: Speed,
+        keeps: Keeps,
+    },
+    /// The wheel, up when it is more than 0.
+    Rolls(i8),
+    /// For an app of short videos on a phone.
+    Swipes {
+        with: Finger,
+        /// The pointer is not over the video yet.
+        centers: bool,
+    },
+    Clicks {
+        button: Buttons,
+        rate: u8,
+        most: Most,
+    },
+    /// Moves the pointer now and then, so that the computer does not sleep.
+    Stirs {
+        every: Every,
+        most_ms: u32,
+    },
+    Types {
+        text: Line,
+        gap_ms: u32,
+    },
+    Points {
+        x: i32,
+        y: i32,
+        wheel: i32,
+        buttons: Buttons,
+        then: Then,
+    },
+}
+
+/// What stays down before and after a key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Keeps {
+    These {
+        modifiers: Modifiers,
+        buttons: Buttons,
+    },
+    /// Whatever is down now, for a program, which knows what it left down.
+    All,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Press {
+    Keys(Modifiers, Key),
+    Media(Media),
+    Buttons(Buttons),
+    /// More than one, for a program.
+    All(Down),
+    /// Whatever writes it on the computer of the person, with these beside it.
+    Sign(Modifiers, char),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Held {
+    /// It stays down.
+    Down,
+    /// It is pressed when the key goes down and once more when it comes up, for a program that only turns its microphone
+    /// on and off.
+    Twice,
+}
+
+/// Where the pointer goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Along {
+    /// -1, 0 or 1.
+    pub right: i8,
+    pub down: i8,
+    /// For how many milliseconds it is on its way already, because another arrow came or went.
+    pub for_ms: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Finger {
+    Up,
+    Down,
+    Taps(u8),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Speed {
+    Slow,
+    Normal,
+    Fast,
+}
+
+/// How long it goes on when nobody stops it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Most {
+    NoEnd,
+    Times(u32),
+    Milliseconds(u32),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Every {
+    Milliseconds(u32),
+    /// Another time after each move, from this many minutes to this many.
+    Minutes(u8, u8),
+}
+
+/// What becomes of the buttons of a program.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Then {
+    Nothing,
+    Click,
+    Twice,
+    Down,
+    Up,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Found {
+    Known(Known),
+    State(State),
+    /// Something that was to stay down is not any more: another screen came over this one.
+    LetGo,
+}
+
+/// What only the rest of the device knows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Known {
+    /// The one that the other side sees by Bluetooth.
+    pub name: Name<19>,
+    /// The one that it has until the person chooses another.
+    pub usual: Name<19>,
+    /// A bit for each sign that the keyboard of the computer has.
+    pub signs: u128,
+}
+
+impl Keeps {
+    pub const NOTHING: Self = Self::keys(Modifiers::NONE);
+
+    pub const fn keys(modifiers: Modifiers) -> Self {
+        Self::These { modifiers, buttons: Buttons::NONE }
+    }
+
+    pub const fn buttons(buttons: Buttons) -> Self {
+        Self::These { modifiers: Modifiers::NONE, buttons }
+    }
+}
+
+impl oxiflipper_ui::Work for Work {
+    fn effect(&self) -> Effect {
+        match self.does {
+            Does::Asks => Effect::Reads,
+            Does::Waits { .. } => Effect::Listens,
+            _ => Effect::Sends,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self.does {
+            Does::Asks => "computer.read",
+            Does::Waits { .. } | Does::Connects => "computer.connect",
+            Does::Taps { .. } | Does::Holds { .. } => "computer.press",
+            Does::Puts(_) | Does::Moves { .. } | Does::Rolls(_) | Does::Swipes { .. } | Does::Points { .. } => {
+                "computer.point"
+            }
+            Does::Clicks { .. } => "computer.click",
+            Does::Stirs { .. } => "computer.keep_awake",
+            Does::Types { .. } => "computer.type",
+        }
+    }
+}

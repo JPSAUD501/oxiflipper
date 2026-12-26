@@ -366,6 +366,9 @@ impl Area for Diagnostics {
         if let Told::Over(Ending::Failed(code)) = told
             && let Some(trouble) = CardTrouble::of(code)
         {
+            self.rest();
+            // What only looks does it again once the card is back.
+            self.is_over = false;
             return Step::Card(trouble);
         }
         let change = match told {
