@@ -16,11 +16,11 @@ use oxiflipper_design::{
     Alphabet, Icon, Key, Keyboard, LONGEST, Line, Scroll, Signal, Text, Touch, Typing, leap, step,
 };
 use oxiflipper_protocol::oxi::{
-    FileCopyResult, FileDeleteResult, FileMoveResult, FileRows, FileUnpackResult, JobFound, OnTaken, Operation,
-    ProblemCode, Request, TrashEmptyResult, TrashRestoreResult,
+    FileCopyResult, FileDeleteResult, FileMoveResult, FilePackResult, FileRows, FileUnpackResult, JobFound, OnTaken,
+    Operation, ProblemCode, Request, TrashEmptyResult, TrashRestoreResult,
 };
 use oxiflipper_storage::Info;
-use oxiflipper_trash::{Kept, Measured, join, split};
+use oxiflipper_trash::{Kept, Measured, archive_end, join, split};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, Kinds, Nature,
     NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
@@ -387,7 +387,7 @@ impl Files {
         let of = match self.source {
             Source::Trash { .. } => Of::InTrash,
             _ if self.is_folder => Of::Folder { is_root: self.path.as_str() == CARD },
-            _ => Of::File { opens, is_archive: ends_with(self.path.as_str(), ".tar") },
+            _ => Of::File { opens, is_archive: archive_end(self.path.as_str()).is_some() },
         };
         Menu::new(of, is_favorite)
     }
@@ -662,7 +662,7 @@ impl Files {
             Kind::Place(act) => {
                 let name = split(self.path.as_str()).1;
                 // An archive goes into a folder with its name.
-                let end = if act == Act::Unpack { ending(name).len() } else { 0 };
+                let end = archive_end(name).filter(|_| act == Act::Unpack).map_or(0, str::len);
                 let to = join(self.folder.as_str(), &name[..name.len() - end]);
                 return self.place(act, to, around);
             }
@@ -853,7 +853,9 @@ impl Files {
         match (task, self.source) {
             (Task::Rename, _) => self.back_to_menu(),
             (Task::Restore(_), Source::Trash { row, .. }) => self.go_to_it(Under::Trash(row)),
-            (Task::Copy | Task::Move { .. } | Task::Unpack | Task::Restore(_), _) => self.go_to_it(Under::Out),
+            (Task::Copy | Task::Move { .. } | Task::Unpack | Task::Pack | Task::Restore(_), _) => {
+                self.go_to_it(Under::Out)
+            }
             (Task::ToTrash | Task::Delete | Task::Remove(_) | Task::Empty, _) => self.go_from_it(),
         }
     }
@@ -945,6 +947,10 @@ impl Files {
             Told::Found(Found::Count(count)) => job.number = count,
             Told::Found(Found::Freed { bytes, left }) => (job.bytes, job.number) = (bytes, left),
             Told::Found(Found::Missing(bytes)) => job.bytes = bytes,
+            Told::Found(Found::Waits(is_out)) => {
+                job.state = if is_out { State::Waiting } else { State::BEGINS };
+                return if is_out { Change::Opened } else { Change::Progress }.into();
+            }
             Told::Found(_) => {}
             Told::Over(Ending::Done) => {
                 job.state = State::Done;
@@ -1167,6 +1173,7 @@ impl Area for Files {
             Operation::TrashList,
             Operation::TrashRestore,
             Operation::TrashEmpty,
+            Operation::FilePack,
         ],
         guests: &[],
     };
@@ -1241,6 +1248,7 @@ impl Area for Files {
             Screen::Answer { .. } => Says::Signal(Signal::Done),
             Screen::Job(job) => match job.state {
                 State::Going { .. } => Says::Signal(Signal::Working),
+                State::Waiting => Says::Signal(Signal::Waiting),
                 State::Stopped => Says::Nothing,
                 State::Done => Says::Signal(Signal::Done),
                 State::Failed(_) => Says::Signal(Signal::Failed),
@@ -1575,6 +1583,9 @@ impl Area for Files {
             Request::FileUnpack(request) => {
                 job(on_card(request.path)?.as_str(), Task::Unpack, on_card(request.to)?, OnTaken::Refuse)
             }
+            Request::FilePack(request) => {
+                job(on_card(request.path)?.as_str(), Task::Pack, on_card(request.to)?, OnTaken::Refuse)
+            }
             Request::FileDelete(request) => {
                 let task = if request.for_good { Task::Delete } else { Task::ToTrash };
                 job(on_card(request.path)?.as_str(), task, nowhere(), OnTaken::Refuse)
@@ -1614,6 +1625,7 @@ impl Area for Files {
                     Task::Copy => JobFound::FileCopy(FileCopyResult { path }),
                     Task::Move { .. } => JobFound::FileMove(FileMoveResult { path, renamed: *number }),
                     Task::Unpack => JobFound::FileUnpack(FileUnpackResult { files: *number }),
+                    Task::Pack => JobFound::FilePack(FilePackResult { files: *number }),
                     Task::ToTrash => JobFound::FileDelete(FileDeleteResult { number: *number }),
                     Task::Delete => JobFound::FileDelete(FileDeleteResult { number: 0 }),
                     Task::Restore(_) => JobFound::TrashRestore(TrashRestoreResult { path }),

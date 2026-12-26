@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 153] = [
+pub const OPERATIONS: [(&str, &str); 154] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -41,6 +41,7 @@ pub const OPERATIONS: [(&str, &str); 153] = [
     ("trash.list", include_str!("schemas/trash.list.json")),
     ("trash.restore", include_str!("schemas/trash.restore.json")),
     ("trash.empty", include_str!("schemas/trash.empty.json")),
+    ("file.pack", include_str!("schemas/file.pack.json")),
     ("look.themes", include_str!("schemas/look.themes.json")),
     ("look.check", include_str!("schemas/look.check.json")),
     ("look.use", include_str!("schemas/look.use.json")),

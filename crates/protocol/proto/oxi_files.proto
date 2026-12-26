@@ -80,7 +80,7 @@ message FileMoveResult {
   uint32 renamed = 2;
 }
 
-// Takes the files out of a .tar archive.
+// Takes the files out of an archive: .tar, .tar.gz, .tgz or .ths.
 message FileUnpack {
   option (operation) = {effect: CHANGES, is_job: true, longest_ms: 1800000, tool: FILES_WRITE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
@@ -136,4 +136,17 @@ message TrashEmptyResult {
   uint32 freed_kilobytes = 1;
   // How many things are still in the trash.
   uint32 left = 2;
+}
+
+// Puts a file, or a folder with all that is in it, into a new .tar archive, which "file.unpack" opens. It is not packed any
+// smaller. When it stops halfway, nothing of the archive is left.
+message FilePack {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 1800000, tool: FILES_WRITE, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // The whole path of the archive, with its name.
+  string to = 2 [(size) = {bytes: 255, is_required: true}];
+}
+
+message FilePackResult {
+  uint32 files = 1;
 }

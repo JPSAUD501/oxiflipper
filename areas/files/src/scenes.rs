@@ -131,7 +131,7 @@ fn things(give: &mut dyn FnMut(&'static str, Files)) {
     give("", menu("/ext/som.wav", false, Do::Open));
     give("text", menu(NOTES, false, Do::View));
     give("favorite", menu(NOTES, false, Do::Favorite));
-    give("archive", menu("/ext/fotos.tar", false, Do::Unpack));
+    give("archive", menu("/ext/fotos.tar.gz", false, Do::Unpack));
     give("", menu("/ext/Fotos da viagem", true, Do::Find));
     give("root", menu(CARD, true, Do::Trash));
     give("", in_trash(menu(GATE, false, Do::Restore)));
@@ -201,6 +201,8 @@ fn jobs(give: &mut dyn FnMut(&'static str, Files)) {
     give("copied", copy(State::Done));
     give("stopped", copy(State::Stopped));
     give("copy-failed", copy(failed(ProblemCode::Failed)));
+    give("card-out", copy(State::Waiting));
+    give("another-card", copy(failed(ProblemCode::Changed)));
     let to = Task::Move { merges: false };
     give("move", job(GATE, to, State::BEGINS));
     give("moved", job(GATE, to, State::Done));
@@ -209,6 +211,9 @@ fn jobs(give: &mut dyn FnMut(&'static str, Files)) {
     give("unpack", unpack(going));
     give("unpacked", unpack(State::Done));
     give("not-unpacked", unpack(failed(ProblemCode::Invalid)));
+    // The rest of what it shows is as with a copy.
+    give("pack", job("/ext/Fotos da viagem", Task::Pack, going));
+    give("packed", job("/ext/Fotos da viagem.tar", Task::Pack, State::Done));
     give("", job(BADGE, Task::Rename, State::Done));
 
     let photos = "/ext/Fotos da viagem";

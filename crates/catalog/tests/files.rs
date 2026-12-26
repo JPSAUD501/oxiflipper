@@ -6,14 +6,17 @@
 use std::cell::{Cell, RefCell};
 
 use oxiflipper_app::{Job, Needs, News, Runner};
-use oxiflipper_area_files::{Found as Fact, Worker};
+use oxiflipper_area_files::{self as files, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::{Device as Hardware, Tasks};
-use oxiflipper_protocol::oxi::{Effect, FileDelete, JobFound, ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_storage::Storage;
+use oxiflipper_protocol::oxi::{
+    Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
+};
+use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_ui::{App as _, Ending, Language, OPEN, Order, Rooms, SdCard, Told};
+use oxiflipper_update::Workspace;
 
 mod device;
 
@@ -77,7 +80,9 @@ impl World {
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
                 let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell };
-                ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref())).await);
+                let mut space = Box::new(Workspace::new());
+                ending
+                    .set(running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await);
             });
             tasks.add(async {
                 loop {
@@ -311,6 +316,66 @@ fn a_card_that_is_pulled_out_is_asked_for_and_the_list_is_there_when_it_is_back(
     port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
     port.wait(500);
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "TV.ir"));
+}
+
+#[test]
+fn a_copy_waits_for_the_card_and_goes_on_with_it() {
+    let (one, two) = (vec![1; 40_000], vec![2; 40_000]);
+    let mut port = Port::new(&[("nfc/1.nfc", &one), ("nfc/2.nfc", &two)]);
+    let request = FileCopy { path: "/ext/nfc", to: "/ext/new", on_taken: OnTaken::Refuse };
+    let shell = &mut port.device.shell;
+    let order = shell.ask(100, &Request::FileCopy(request), None).expect("it is there");
+    let Work::Files(work) = &order.work else { panic!("it is a work of files") };
+
+    let hardware = port.world.hardware.clone();
+    let Hardware { card, clock, .. } = &hardware;
+    let (desk, runner) = (Desk::new(), Runner::<(), Fact, 4>::new());
+    let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
+    let job = Job { number: 100, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
+    runner.start(job).expect("nothing else goes on");
+    let mut tasks = Tasks::new();
+    tasks.add(async {
+        let mut storage = Storage::new(card.clone());
+        serve(&mut storage, &[&desk], clock).await
+    });
+    tasks.add(async {
+        Slot::new(&desk).mount().await.expect("a card");
+        // In the second file.
+        card.fail_after(120, Fault::Gone);
+        let (running, ()) = runner.next().await;
+        let tell = running.tell();
+        let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell };
+        let (mut space, mut held) = (Box::new(Workspace::new()), files::Held::default());
+        ending.set(running.run(clock, || worker.run(work, &mut held, order.permit.as_ref(), &mut space)).await);
+    });
+    tasks.add(async {
+        loop {
+            match runner.news().await.1 {
+                News::Fact(found) => told.borrow_mut().push(Told::Found(Found::Files(found))),
+                News::Progress(_) => {}
+                News::Ended(_) => break,
+            }
+        }
+    });
+    let mut hear = |ending: Option<Ending>| {
+        for told in told.take().into_iter().chain(ending.map(Told::Over)) {
+            shell.tell(100, told);
+        }
+        shell.look(0).lend(|screen| format!("{:?}", screen.content))
+    };
+    tasks.run_for(clock, 5000);
+    assert_eq!(ending.get(), None);
+    let out = hear(None);
+    assert!(out.contains("SD card taken out") && out.contains("Put it back"), "{out}");
+    assert!(!card.names("").contains(&"new".to_owned()));
+
+    card.heal();
+    tasks.add(async { Slot::new(&desk).mount().await.map(drop).expect("the card is back") });
+    tasks.run_for(clock, 1000);
+    assert_eq!(ending.get(), Some(Ending::Done));
+    let done = hear(ending.get());
+    assert!(done.contains("Copied"), "{done}");
+    assert_eq!((card.file("new/1.nfc"), card.file("new/2.nfc")), (Some(one), Some(two)));
 }
 
 #[test]

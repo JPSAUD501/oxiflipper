@@ -305,14 +305,15 @@ impl Files {
                 } else {
                     let percent = u64::from(done.min(total)) * 100 / u64::from(total);
                     let progress = Some(Progress::Known(percent as u8));
-                    let picture = Picture::Icon(if matches!(task, Task::Copy | Task::Unpack) {
-                        Icon::SdCard
-                    } else {
-                        Icon::Trash
-                    });
+                    let is_new = matches!(task, Task::Copy | Task::Unpack | Task::Pack);
+                    let picture = Picture::Icon(if is_new { Icon::SdCard } else { Icon::Trash });
                     Content::Message(Message { picture, heading, body: sight.say(KEEP_IN), progress })
                 };
                 View { back: task.is_long().then(|| sight.say(common::STOP)), ..View::new(title, content) }
+            }
+            State::Waiting => {
+                let content = message(Picture::Icon(Icon::SdCard), sight.say(card::GONE), sight.say(card::PUT_BACK));
+                View { back: Some(sight.say(common::STOP)), ..View::new(title, content) }
             }
             State::Done => View::new(title, message(Picture::Icon(Icon::Check), sight.say(task.done()), "")),
             State::Stopped => {

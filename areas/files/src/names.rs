@@ -120,6 +120,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         (".tar", kind(Both("Archive", "Pacote"), Icon::File)),
         (".gz", kind(Both("Archive", "Pacote"), Icon::File)),
         (".tgz", kind(Both("Archive", "Pacote"), Icon::File)),
+        (".ths", kind(Both("Archive", "Pacote"), Icon::File)),
         (".bmp", kind(Both("Picture", "Imagem"), Icon::File)),
         (".png", kind(Both("Picture", "Imagem"), Icon::File)),
     ];

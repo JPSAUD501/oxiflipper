@@ -2,7 +2,7 @@
 
 //! Does each [`Work`] with the files of the card.
 
-use core::ops::ControlFlow;
+use core::{cell::Cell, ops::ControlFlow};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text, is_same_name};
@@ -10,8 +10,9 @@ use oxiflipper_hash::Md5;
 use oxiflipper_ports::{Card, Clock, Files, Path, Slot, Stop};
 use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
 use oxiflipper_storage::{Error, Info, Place, Space};
-use oxiflipper_trash::{self as trash, End, Kept, Measured, Put, Seen, Walk, Who, split};
+use oxiflipper_trash::{self as trash, Between, End, Kept, Measured, Put, Seen, Walk, Watch, Who, split};
 use oxiflipper_ui::{By, Ending, Permit, card_code};
+use oxiflipper_update::Workspace;
 
 use crate::{
     names::{ends_with, has},
@@ -29,6 +30,9 @@ const OURS: [&str; 2] = ["/ext/oxiflipper", "/ext/asset_packs"];
 
 /// A file under this fits in the trash of any card there is, so nobody waits for the size of the card.
 const SMALL: u64 = 1 << 20;
+
+/// How often a job that waits for the card looks whether it is back.
+const LOOKS_MS: u64 = 400;
 
 /// Whoever has the card, the time and the ears of the screens.
 pub struct Worker<'a> {
@@ -59,8 +63,15 @@ impl core::convert::From<Error> for Cut {
 type Done = Result<(), Cut>;
 
 impl Worker<'_> {
-    /// What changes something on the card is only done with a permit.
-    pub async fn run(&self, work: &Work, held: &mut Held, permit: Option<&Permit>) -> Ending {
+    /// What changes something on the card is only done with a permit. There is one [`Workspace`] on the device, and it is
+    /// lent for as long as this takes, because a packed archive needs it.
+    pub async fn run(
+        &self,
+        work: &Work,
+        held: &mut Held,
+        permit: Option<&Permit>,
+        space: &mut Workspace,
+    ) -> Ending {
         let files = &mut Files::new(self.card);
         let done = match (work, permit) {
             (Work::List { folder, from, show }, _) => self.list(files, folder.as_str(), from, show, held).await,
@@ -73,7 +84,7 @@ impl Worker<'_> {
             (Work::Read { path, from, length }, _) => self.read(files, path.as_str(), *from, *length).await,
             (Work::Details { path, id }, _) => self.details(files, path.as_str(), *id).await,
             (Work::Weigh { path }, _) => self.weigh(files, path.as_str()).await,
-            (_, Some(permit)) => self.change(files, work, permit).await,
+            (_, Some(permit)) => self.change(files, work, permit, space).await,
             (_, None) => Err(Cut::Failed(ProblemCode::Refused)),
         };
         match done {
@@ -83,7 +94,7 @@ impl Worker<'_> {
         }
     }
 
-    async fn change(&self, files: &mut Files<'_>, work: &Work, permit: &Permit) -> Done {
+    async fn change(&self, files: &mut Files<'_>, work: &Work, permit: &Permit, space: &mut Workspace) -> Done {
         match work {
             Work::MakeFolder { path } => self.make_folder(files, path.as_str()).await,
             Work::Move { from, to, parts, on_taken, merges } => {
@@ -92,7 +103,8 @@ impl Worker<'_> {
             Work::Copy { from, to, parts, on_taken } => {
                 self.copy(files, (from.as_str(), to.as_str()), parts, *on_taken, permit).await
             }
-            Work::Unpack { from, to } => self.unpack(files, from.as_str(), to.as_str()).await,
+            Work::Unpack { from, to } => self.unpack(files, from.as_str(), to.as_str(), space).await,
+            Work::Pack { from, to } => self.pack(files, from.as_str(), to.as_str()).await,
             Work::ToTrash { path, parts, favorite } => {
                 let id = self.to_trash(files, path.as_str(), parts, *favorite, permit).await?;
                 self.tell.fact(Found::Trashed(id)).await;
@@ -473,25 +485,71 @@ impl Worker<'_> {
         let to = self.place_for(files, to, parts, on_taken, permit).await?;
         let all = self.measure(files, from, parts).await?;
         self.check_room(all.bytes).await?;
-        let mut each = |done| self.tell.progress(kilobytes(done), kilobytes(all.bytes).max(1));
-        if trash::copy(files, from, to.as_str(), parts, self.stop, &mut each).await? == End::Stopped {
-            return Err(Cut::Stopped);
-        }
+        let copy = async |watch: Watch<'_>| {
+            trash::copy(Between::One(&mut Files::new(self.card)), from, to.as_str(), parts, watch).await
+        };
+        self.through(all.bytes, copy).await?;
         self.now(to.as_str(), info.is_folder).await;
         Ok(())
     }
 
-    async fn unpack(&self, files: &mut Files<'_>, from: &str, to: &str) -> Done {
-        self.refuse_taken(files, to, &[]).await?;
-        let size = files.stat(Path::named(from)?).await?.size;
-        self.check_room(size).await?;
-        let mut each = |done| self.tell.progress(kilobytes(done), kilobytes(size).max(1));
-        let (end, count) = trash::unpack(files, from, to, self.stop, &mut each).await?;
-        if end == End::Stopped {
-            return Err(Cut::Stopped);
+    /// Does a long job with so many bytes. When the card comes out in the middle, it waits for it and goes on.
+    async fn through(&self, bytes: u64, mut job: impl AsyncFnMut(Watch<'_>) -> Result<End, Error>) -> Done {
+        let mut each = |done| self.tell.progress(kilobytes(done), kilobytes(bytes).max(1));
+        let has_begun = Cell::new(false);
+        loop {
+            match job(Watch { stop: self.stop, each: &mut each, has_begun: &has_begun }).await {
+                Ok(End::Whole) => return Ok(()),
+                Ok(End::Stopped) => return Err(Cut::Stopped),
+                Err(Error::Gone | Error::Changed) if has_begun.get() => self.wait_for_card().await?,
+                Err(error) => return Err(error.into()),
+            }
         }
+    }
+
+    async fn wait_for_card(&self) -> Done {
+        let mut files = Files::new(self.card);
+        let mut is_told = false;
+        while let Err(Error::Gone) = files.stat(Path::named(CARD)?).await {
+            if !core::mem::replace(&mut is_told, true) {
+                self.tell.fact(Found::Waits(true)).await;
+            }
+            self.stop.race(|| self.clock.sleep(LOOKS_MS)).await.map_err(|_| Cut::Stopped)?;
+        }
+        if is_told {
+            self.tell.fact(Found::Waits(false)).await;
+        }
+        Ok(())
+    }
+
+    async fn unpack(&self, files: &mut Files<'_>, from: &str, to: &str, space: &mut Workspace) -> Done {
+        self.refuse_taken(files, to, &[]).await?;
+        self.check_room(trash::unpacked_size(files, from).await?).await?;
+        let size = files.stat(Path::named(from)?).await?.size;
+        let mut count = 0;
+        let unpack = async |watch: Watch<'_>| {
+            let end;
+            (end, count) = trash::unpack(&mut Files::new(self.card), from, to, space, watch).await?;
+            Ok(end)
+        };
+        self.through(size, unpack).await?;
         self.tell.fact(Found::Count(count)).await;
         self.now(to, true).await;
+        Ok(())
+    }
+
+    async fn pack(&self, files: &mut Files<'_>, from: &str, to: &str) -> Done {
+        // The head of each thing and what fills its last block, at most.
+        const MORE: u64 = 1024;
+        self.refuse_taken(files, to, &[]).await?;
+        let all = self.measure(files, from, &[]).await?;
+        self.check_room(all.bytes.saturating_add((u64::from(all.files) + u64::from(all.folders) + 2) * MORE)).await?;
+        let pack = async |watch: Watch<'_>| {
+            trash::pack(Between::One(&mut Files::new(self.card)), from, to, watch).await
+        };
+        self.through(all.bytes, pack).await?;
+        self.tell.fact(Found::Count(all.files)).await;
+        self.now(to, false).await;
         Ok(())
     }
 
