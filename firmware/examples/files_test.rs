@@ -26,6 +26,9 @@ use oxiflipper_ports::{Card, Clock, Files, Folder, Path};
 use oxiflipper_storage::{Error, Place, Stamp};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]

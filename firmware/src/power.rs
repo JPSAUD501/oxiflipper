@@ -95,7 +95,7 @@ fn learn(change: impl FnOnce(&mut Known)) {
 
 /// Waits until a cable is there, or until none is. The charger is only asked now and then, so this can come two seconds
 /// late.
-#[expect(dead_code, reason = "nobody has the cable yet")]
+#[allow(dead_code, reason = "only the one who has the cable waits for it")]
 pub async fn cable(is_there: bool) {
     poll_fn(|context| {
         KNOWN.lock(|state| {
@@ -203,7 +203,14 @@ async fn change(bus: &Bus, change: Change) -> Result<(), Error> {
     if new == old { Ok(()) } else { bus.write(ADDRESS, &[change.register, new]).await }
 }
 
-async fn charger(bus: &Bus) -> Result<State, Error> {
+/// Up to which voltage the cable fills the battery, in millivolts.
+#[allow(dead_code, reason = "only a program asks")]
+pub fn charges_up_to() -> u16 {
+    CHOICE.lock(|choice| choice.charge_up_to)
+}
+
+/// What the charger says at this moment.
+pub async fn charger(bus: &Bus) -> Result<State, Error> {
     Ok(State::read(bus.read::<{ State::LENGTH }>(ADDRESS, STATE).await?))
 }
 

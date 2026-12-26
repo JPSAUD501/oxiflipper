@@ -5,6 +5,7 @@
 pub mod backlight;
 pub mod battery;
 pub mod clock;
+pub mod device;
 pub mod files;
 pub mod log;
 pub mod person;

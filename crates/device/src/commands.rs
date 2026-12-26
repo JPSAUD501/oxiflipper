@@ -104,6 +104,8 @@ const KEYBOARD: &str = "Using console keyboard feedback for flipper input\r\n\
     \tEnable hold for next key = Space (press twice to send space key)\r\n\
     \r\nPress CTRL+C to stop\r\n";
 
+/// It is only said when nothing happened.
+const CANNOT: &str = "This firmware cannot do that yet.\r\n";
 const SWITCH: [(&str, bool); 2] = [("0", false), ("1", true)];
 const LOG_LEVELS: [(&str, LogLevel); 7] = [
     ("default", LogLevel::Default),
@@ -587,7 +589,7 @@ impl<D: Device> Commands for DeviceCommands<D> {
             }
             Run::Log { level, is_on } => return self.log(*level, is_on, now, page),
             Run::Set(setting) => self.set(*setting, page),
-            Run::Vibrate(is_on) => match self.device.vibrate(*is_on) {
+            Run::Vibrate(is_on) => match self.device.vibrate(*is_on).await {
                 Ok(()) => {}
                 Err(Still::Silent) => {
                     page.text("Flipper is in stealth mode. Unmute the device to control vibration.");
@@ -622,7 +624,8 @@ impl<D: Device> Commands for DeviceCommands<D> {
                     return Next::At(now + OFF_AFTER);
                 }
                 Some(at) if now < at => return Next::At(at),
-                _ => self.device.end(*end),
+                _ if self.device.end(*end) => {}
+                _ => _ = page.text(CANNOT),
             },
             Run::Reset { is_asked: false } => {
                 page.text("All data will be lost! Are you sure (y/n)?\r\n");
@@ -631,8 +634,8 @@ impl<D: Device> Commands for DeviceCommands<D> {
             }
             Run::Reset { is_asked: true } => match heard.byte() {
                 Some(b'y' | b'Y') => {
-                    page.text("Data will be wiped after reboot.\r\n");
-                    self.device.end(End::FactoryReset);
+                    let is_done = self.device.end(End::FactoryReset);
+                    page.text(if is_done { "Data will be wiped after reboot.\r\n" } else { CANNOT });
                 }
                 Some(_) => {
                     page.text("Safe choice.\r\n");
@@ -659,7 +662,7 @@ impl<D: Device> Commands for DeviceCommands<D> {
             Run::Log { is_on: true, .. } => self.device.follow_log(None),
             Run::Dump { is_on: true } => self.device.follow_keys(false),
             // It was said already, and a program that turns the device off does not stay to see it.
-            Run::End { end, at: Some(_) } => self.device.end(*end),
+            Run::End { end, at: Some(_) } => _ = self.device.end(*end),
             _ => {}
         }
     }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Puts `memory.x` where the linker looks for it, with the start that `cargo bundle` asks for, and what `cargo modules`
-//! and `cargo apps` made where a program can include it.
+//! and `cargo apps` made where a program can include it. It also looks up which commit this is, for programs that ask.
 
-use std::{env, error::Error, fmt::Write as _, fs, path::Path};
+use std::{env, error::Error, fmt::Write as _, fs, path::Path, process::Command};
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
@@ -20,10 +20,40 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     fs::write(Path::new(&folder).join("modules.rs"), modules)?;
 
+    tell_where_it_comes_from();
+
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_APPS");
     let packages = env::var("OXIFLIPPER_APPS").map_or(Ok(String::new()), |folder| packages(Path::new(&folder)))?;
     fs::write(Path::new(&folder).join("packages.rs"), format!("pub static FILES: &[(&str, &[u8])] = &[{packages}];"))?;
     Ok(())
+}
+
+/// A copy without its history says that it does not know.
+fn tell_where_it_comes_from() {
+    let ask = |words: &[&str]| {
+        let answer = Command::new("git").args(words).output().ok().filter(|answer| answer.status.success())?;
+        Some(String::from_utf8(answer.stdout).ok()?.trim().to_owned())
+    };
+    // With these it runs again after a commit and after a change, and not each time.
+    for file in ["HEAD", "logs/HEAD", "index"] {
+        if let Some(path) = ask(&["rev-parse", "--git-path", file]).filter(|path| Path::new(path).exists()) {
+            println!("cargo::rerun-if-changed={path}");
+        }
+    }
+    for folder in ["src", "../crates", "../areas", "../protocols", "../Cargo.lock"] {
+        println!("cargo::rerun-if-changed={folder}");
+    }
+    let is_dirty = ask(&["status", "--porcelain", "--untracked-files=no"]).is_none_or(|changes| !changes.is_empty());
+    println!("cargo::rustc-env=OXIFLIPPER_DIRTY={}", if is_dirty { "yes" } else { "no" });
+    for (name, words) in [
+        ("COMMIT", &["rev-parse", "--short=8", "HEAD"][..]),
+        ("BRANCH", &["rev-parse", "--abbrev-ref", "HEAD"]),
+        ("COUNT", &["rev-list", "--count", "HEAD"]),
+        // Of the commit and not of today, so that the same source always makes the same firmware.
+        ("DATE", &["log", "-1", "--format=%cd", "--date=format:%d-%m-%Y"]),
+    ] {
+        println!("cargo::rustc-env=OXIFLIPPER_{name}={}", ask(words).as_deref().unwrap_or("unknown"));
+    }
 }
 
 /// On its own, a firmware starts where the chip does. That is what the emulator and a probe need.

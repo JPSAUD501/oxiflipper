@@ -13,7 +13,7 @@ use oxiflipper_device::{
     Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units,
 };
 use oxiflipper_protocol::gui::{InputKey, InputType};
-use oxiflipper_storage::{Storage, sd};
+use oxiflipper_storage::{Error, Storage, sd};
 
 use crate::card::{Image, Ram, run};
 
@@ -23,6 +23,8 @@ pub struct Files {
     storage: Rc<RefCell<Storage<Ram>>>,
     pub ram: Ram,
     pub changes: Rc<Cell<u32>>,
+    /// Somebody else has the card.
+    pub is_in_use: Rc<Cell<bool>>,
 }
 
 impl Files {
@@ -30,7 +32,7 @@ impl Files {
         let ram = Ram::new(image);
         let mut storage = Storage::new(ram.clone());
         run(storage.mount()).expect("a card");
-        Self { storage: Rc::new(RefCell::new(storage)), ram, changes: Rc::default() }
+        Self { storage: Rc::new(RefCell::new(storage)), ram, changes: Rc::default(), is_in_use: Rc::default() }
     }
 
     pub fn get(&self) -> RefMut<'_, Storage<Ram>> {
@@ -64,8 +66,8 @@ impl Card for Files {
     type Blocks = Ram;
     type Guard<'a> = RefMut<'a, Storage<Ram>>;
 
-    async fn storage(&mut self) -> Self::Guard<'_> {
-        self.storage.borrow_mut()
+    async fn storage(&mut self) -> Result<Self::Guard<'_>, Error> {
+        if self.is_in_use.get() { Err(Error::InUse) } else { Ok(self.storage.borrow_mut()) }
     }
 
     fn changed(&mut self) {
@@ -234,15 +236,16 @@ impl Device for Fake {
         });
     }
 
-    fn end(&mut self, end: End) {
+    fn end(&mut self, end: End) -> bool {
         self.did.borrow_mut().push(format!("{end:?}"));
+        true
     }
 
     fn light(&mut self, light: Light, level: u8) {
         self.did.borrow_mut().push(format!("{light:?} {level}"));
     }
 
-    fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
+    async fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
         if is_on && let Some(still) = self.still {
             return Err(still);
         }

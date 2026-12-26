@@ -20,11 +20,15 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+extern crate std;
+
 mod commands;
 mod door;
 mod facts;
 mod failure;
 mod files;
+mod keys;
 mod md5;
 mod messages;
 mod part;
@@ -38,5 +42,6 @@ pub use door::{
 };
 pub use failure::Failure;
 pub use files::FileCommands;
+pub use keys::{Move, Pressing, Watching, key_for};
 pub use messages::Messages;
 pub use path::{LONGEST_PATH, Path};

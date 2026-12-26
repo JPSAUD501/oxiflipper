@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
-use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Format, Info, Place, Storage, System};
+use oxiflipper_storage::{BLOCK, Blocks, Entry, Error, File, Format, Info, Place, Storage, System};
 
 use crate::{
     Card, Failure, Path,
@@ -192,6 +192,13 @@ impl<C: Card> FileCommands<C> {
         Self::effect(run) >= Effect::Changes && !is_asked
     }
 
+    /// What there is of the copy goes. When somebody else has the card, the next copy takes its place.
+    async fn give_up(&mut self, copy: &mut Copy) {
+        if let Ok(mut storage) = self.card.storage().await {
+            copy.give_up(&mut *storage).await;
+        }
+    }
+
     /// What it does with `/`, where all the places are.
     fn all(&mut self, verb: Verb) -> Result<Run, Wrong> {
         Ok(match verb {
@@ -222,7 +229,7 @@ impl<C: Card> FileCommands<C> {
             Run::Format(formatting) => return self.format(formatting, heard, page).await,
             _ => {}
         }
-        let mut guard = self.card.storage().await;
+        let mut guard = self.card.storage().await?;
         let storage = &mut *guard;
         match run {
             Run::Say(_) | Run::Failed(_) | Run::Timestamp | Run::Info | Run::Format(_) => {}
@@ -413,7 +420,7 @@ impl<C: Card> FileCommands<C> {
         if !is_card {
             page.text(self.card.device_name().unwrap_or("Unknown"));
         }
-        let mut guard = self.card.storage().await;
+        let mut guard = self.card.storage().await?;
         let storage = &mut *guard;
         let space = storage.space().await?;
         if is_card {
@@ -469,13 +476,18 @@ impl<C: Card> FileCommands<C> {
             }),
             Formatting::Begins => {
                 let serial = self.card.serial();
-                let format = self.card.storage().await.start_format("Flipper SD", serial).await?;
+                let format = self.card.storage().await?.start_format("Flipper SD", serial).await?;
                 *formatting = Formatting::GoesOn(format);
                 Ok(Next::More)
             }
             // Of how much is done nothing is said, because programs take the next line for the end.
             Formatting::GoesOn(format) => {
-                if self.card.storage().await.go_on_formatting(format).await?.1.is_none() {
+                let mut storage = match self.card.storage().await {
+                    // Half a card is of no use to who has it, so this goes on after them.
+                    Err(Error::InUse) => return Ok(Next::More),
+                    storage => storage?,
+                };
+                if storage.go_on_formatting(format).await?.1.is_none() {
                     return Ok(Next::More);
                 }
                 page.text("SD card was successfully formatted.\r\n");
@@ -619,7 +631,7 @@ impl<C: Card> Commands for FileCommands<C> {
             Ok(next) => next,
             Err(failure) => {
                 if let Run::Copy(copy) = run {
-                    copy.give_up(&mut *self.card.storage().await).await;
+                    self.give_up(copy).await;
                 }
                 page.text("Storage error: ").text(failure.text()).text("\r\n");
                 Next::Done
@@ -635,9 +647,11 @@ impl<C: Card> Commands for FileCommands<C> {
         match run {
             // What was typed until now counts.
             Run::Write { text: Some(text), waiting } => {
-                let _ = text.add(&mut *self.card.storage().await, &self.other.lend()[..*waiting]).await;
+                if let Ok(mut storage) = self.card.storage().await {
+                    let _ = text.add(&mut *storage, &self.other.lend()[..*waiting]).await;
+                }
             }
-            Run::Copy(copy) => copy.give_up(&mut *self.card.storage().await).await,
+            Run::Copy(copy) => self.give_up(copy).await,
             _ => {}
         }
     }
