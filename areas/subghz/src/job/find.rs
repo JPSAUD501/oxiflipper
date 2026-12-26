@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_app::Tell;
+use oxiflipper_ports::codes::{Preset, Registers, Settings, Strength};
 use oxiflipper_ports::{Clock, Files, Radio, Tuning, Untuned};
-use oxiflipper_subghz::{Preset, Registers, Settings, Strength};
 
 use super::Trouble;
 use super::air::{There, read_settings};

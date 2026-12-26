@@ -3,7 +3,7 @@
 //! Which frequency a remote uses, for who holds it close by.
 
 use oxiflipper_design::{Action, Content, Detail, Graph, Icon, Key, Line, List, Message, Picture, Row, Text, View};
-use oxiflipper_subghz::{Settings, Strength};
+use oxiflipper_ports::codes::{Settings, Strength};
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{

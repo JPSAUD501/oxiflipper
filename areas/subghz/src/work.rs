@@ -7,10 +7,12 @@ use core::num::NonZeroU32;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Decimal;
 use oxiflipper_gps::{self as gps, Time};
+use oxiflipper_ports::codes::{
+    self as subghz, Code, Codes, Fact, Key, Name, Protocol, Radio, Remote, Secret, Selection, Step, Strength,
+};
 use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{self as subghz, Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
 
 use crate::{Brand, Chosen, Given, Model, Modulation, Module, Numbers, Options, Repeats, WhenFull};
 
@@ -61,7 +63,11 @@ pub enum Work {
     },
     /// Finds what the maker of a new remote needs on the card, and gives it numbers as [`Found::Rolled`]. It fails with
     /// [`Unsupported`](oxiflipper_protocol::oxi::ProblemCode::Unsupported) when the card does not have it.
-    Roll(Model),
+    Roll {
+        model: Model,
+        /// Those that a person typed, to be made whole. It fails when no remote has them.
+        typed: Option<Numbers>,
+    },
     /// Which of the names that the device proposes are taken, as [`Found::Taken`].
     LookForNames,
     /// Never writes over anything: see [`Found::NameTaken`].
@@ -385,7 +391,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Recall
             | Self::LookBack
             | Self::Watch(_)
-            | Self::Roll(_)
+            | Self::Roll { .. }
             | Self::LookForNames
             | Self::LookForKeys(_)
             | Self::List { .. }
@@ -418,7 +424,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Open { .. } => "subghz.facts",
             Self::Send(_) => "subghz.send",
             Self::Learn(_) => "subghz.teach",
-            Self::Roll(_) => "subghz.new",
+            Self::Roll { .. } => "subghz.new",
             Self::LookForNames => "subghz.names",
             Self::Save { .. } | Self::Make { .. } => "subghz.save",
             Self::Keep { .. } => "subghz.keep",
@@ -578,7 +584,7 @@ pub struct Opened {
 pub enum Kind {
     Code {
         code: Code,
-        secret: Secret,
+        means: Meaning,
         /// How its counter moves, from its file.
         mode: u32,
     },
@@ -591,6 +597,15 @@ pub enum Kind {
         milliseconds: u32,
         pulses: u32,
     },
+}
+
+/// What the protocol of a code says about it, so that a screen has it without the protocols.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Meaning {
+    pub remote: Option<Remote>,
+    /// Which button Up, Down, Left and Right stand for.
+    pub(crate) arrows: [Option<u8>; 4],
+    pub(crate) facts: [Option<Fact>; Fact::MOST],
 }
 
 /// What a person has in `setting_user`, as a program gets it.
@@ -656,6 +671,35 @@ impl Where {
             longitude: Decimal(place.longitude.into()),
         };
         position(self).way_to(&position(there))
+    }
+}
+
+impl Meaning {
+    pub fn read(codes: &dyn Codes, code: &Code, secret: &Secret) -> Self {
+        let mut facts = [None; Fact::MOST];
+        let mut places = facts.iter_mut();
+        codes.facts(code, secret, &mut |fact| {
+            if let Some(place) = places.next() {
+                *place = Some(fact);
+            }
+        });
+        let arrows = [Key::Up, Key::Down, Key::Left, Key::Right].map(|key| codes.button(code, key, secret));
+        Self { remote: codes.remote(code, secret), arrows, facts }
+    }
+
+    pub fn button(&self, key: Key) -> Option<u8> {
+        let [up, down, left, right] = self.arrows;
+        match key {
+            Key::Ok => self.remote.map(|remote| remote.button),
+            Key::Up => up,
+            Key::Down => down,
+            Key::Left => left,
+            Key::Right => right,
+        }
+    }
+
+    pub fn facts(&self) -> impl Iterator<Item = Fact> + '_ {
+        self.facts.iter().flatten().copied()
     }
 }
 

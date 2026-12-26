@@ -7,32 +7,34 @@ use core::ops::ControlFlow;
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Clock, Files, Radio};
-use oxiflipper_subghz::{
-    BinRaw, Cipher, Code, Extra, Fact, Maker, Owner, Protocol, Refused, Secret, Selection, Signal,
+use oxiflipper_ports::codes::{
+    BinRaw, Cipher, Code, Codes, Extra, Fact, Maker, Owner, Protocol, Refused, Secret, Selection, Signal,
 };
+use oxiflipper_ports::{Clock, Files, Radio};
 
 use super::air::{Catcher, Caught, There, Tuner};
 use super::card::each;
 use super::{SIGNALS, Trouble, log, owner, read, secret, without};
-use crate::{FOLDER, Found, Held, Learning, Moment, Of, Repeats, Wants, WhenFull};
+use crate::{FOLDER, Found, Held, Learning, Meaning, Moment, Of, Repeats, Wants, WhenFull};
 
 /// What a remote of KeeLoq has as its button while it says its seed.
 const TEACHING: u8 = 0xF;
 
 /// The same remote for a receiver whose remotes have this seed.
-pub fn with_seed(code: &Code, seed: NonZeroU32, secret: &Secret) -> Result<Code, Refused> {
+pub fn with_seed(codes: &dyn Codes, code: &Code, seed: NonZeroU32, secret: &Secret) -> Result<Code, Refused> {
     // Its counter goes on from where it is, and only its own seed says where that is.
-    let remote = code.remote(secret).filter(|remote| remote.counter.is_some()).ok_or(Refused::NoSeed)?;
-    code.with(Extra::Seed(Some(seed.get()))).with_remote(&remote, secret)
+    let remote = codes.remote(code, secret).filter(|remote| remote.counter.is_some()).ok_or(Refused::NoSeed)?;
+    codes.with_remote(&code.with(Extra::Seed(Some(seed.get()))), &remote, secret)
 }
 
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
 pub async fn learn(
     how: &Learning,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
     cipher: &mut dyn Cipher,
+    codes: &mut dyn Codes,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
@@ -44,18 +46,18 @@ pub async fn learn(
         },
     };
     let frequency = how.setting.frequency;
-    let mut catcher = Catcher::new(frequency, Selection::ALL, false, &mut []);
+    let mut catcher = Catcher::new(codes, frequency, Selection::ALL, false, &mut []);
     let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     loop {
         tuner.go(radio, frequency).await?;
         let mut there = There::new(radio, clock);
         loop {
-            let code = match catcher.next(&mut there).await {
+            let code = match catcher.next(codes, &mut there).await {
                 Caught::Code(code) => code,
                 Caught::Elsewhere => break,
                 Caught::Nothing | Caught::Bits => continue,
             };
-            let seed = said_seed(&code);
+            let seed = said_seed(&code, &Meaning::read(codes, &code, &Secret::None));
             match (how.wants, &old) {
                 (Wants::Seed(protocol), _) => {
                     if let Some(seed) = seed.filter(|_| code.protocol() == protocol) {
@@ -64,7 +66,7 @@ pub async fn learn(
                     }
                 }
                 (Wants::Remote { .. }, Some((owner, its_seed))) if seed.is_none() => {
-                    let Some(code) = of_owner(&code, owner, *its_seed) else { continue };
+                    let Some(code) = of_owner(codes, &code, owner, *its_seed) else { continue };
                     let moment = Moment {
                         frequency,
                         modulation: tuner.modulation,
@@ -75,7 +77,7 @@ pub async fn learn(
                     };
                     let mut news = [None, None];
                     let mut places = news.iter_mut();
-                    let at = held.keep(&code, &moment, Repeats::OneRow, WhenFull::RemoveOld, &mut |found| {
+                    let at = held.keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, &mut |found| {
                         if let Some(place) = places.next() {
                             *place = Some(found);
                         }
@@ -93,14 +95,14 @@ pub async fn learn(
             }
         }
         drop(there);
-        catcher.reset();
+        catcher.reset(codes);
     }
 }
 
 /// What a remote says that is teaching, and nothing for any other code.
-pub fn said_seed(code: &Code) -> Option<NonZeroU32> {
+pub fn said_seed(code: &Code, means: &Meaning) -> Option<NonZeroU32> {
     let (mut is_teaching, mut seed) = (false, None);
-    code.facts(&Secret::None, |fact| match (code.protocol(), fact) {
+    means.facts().for_each(|fact| match (code.protocol(), fact) {
         (Protocol::FaacSlh, Fact::Programming) | (Protocol::KeeLoq, Fact::Button(TEACHING, _)) => is_teaching = true,
         (Protocol::FaacSlh, Fact::Seed(said)) => seed = said,
         // Its first digit is the one of the button (Read, `documentation/SubGHzRemoteProg.md` of upstream).
@@ -111,12 +113,12 @@ pub fn said_seed(code: &Code) -> Option<NonZeroU32> {
 }
 
 /// The code with its maker and its seed, when it is a remote that has both.
-fn of_owner(code: &Code, owner: &Owner, seed: NonZeroU32) -> Option<Code> {
+fn of_owner(codes: &dyn Codes, code: &Code, owner: &Owner, seed: NonZeroU32) -> Option<Code> {
     if code.protocol() != Protocol::KeeLoq {
         return None;
     }
     let code = code.with(Extra::Maker(Maker { name: Some(*owner.name()), seed: Some(seed.get()) }));
-    code.remote(&Secret::Maker(*owner))?.counter?;
+    codes.remote(&code, &Secret::Maker(*owner))?.counter?;
     Some(code)
 }
 
@@ -125,9 +127,10 @@ pub async fn others(
     path: &str,
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    of_folder("", maker, path, files, cipher, tell).await?;
+    of_folder("", maker, path, files, cipher, codes, tell).await?;
     // One after the other, so that there is only one list of names in memory.
     for number in 0.. {
         let (mut left, mut folder) = (number, None);
@@ -144,7 +147,7 @@ pub async fn others(
         })
         .await?;
         let Some(folder) = folder else { break };
-        of_folder(folder.as_str(), maker, path, files, cipher, tell).await?;
+        of_folder(folder.as_str(), maker, path, files, cipher, codes, tell).await?;
     }
     Ok(())
 }
@@ -156,6 +159,7 @@ async fn of_folder(
     path: &str,
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let slash = if folder.is_empty() { "" } else { "/" };
@@ -170,7 +174,7 @@ async fn of_folder(
         let Signal::Code(code) = saved.signal else { return ControlFlow::Continue(()) };
         // Only a file without a name has to be opened with the keys.
         let code = match code.maker().name {
-            None if code.protocol() == Protocol::KeeLoq => secret(files, cipher, code).await.0,
+            None if code.protocol() == Protocol::KeeLoq => secret(files, cipher, codes, code).await.0,
             _ => code,
         };
         if code.maker().name.is_some_and(|name| name.as_str() == maker) {

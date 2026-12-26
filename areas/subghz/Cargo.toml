@@ -16,7 +16,6 @@ oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
-oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-ui.workspace = true
 
 [lints]

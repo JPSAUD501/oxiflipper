@@ -7,8 +7,8 @@
 //! on a receiver.
 
 use oxiflipper_design::Icon;
+use oxiflipper_ports::codes::Protocol;
 use oxiflipper_protocol::oxi::{SubghzStep, SubghzStepDoes, SubghzWay};
-use oxiflipper_subghz::Protocol;
 use oxiflipper_ui::Both;
 
 use crate::words;

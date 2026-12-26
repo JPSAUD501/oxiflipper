@@ -1918,7 +1918,6 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
- "oxiflipper-subghz",
  "oxiflipper-ui",
 ]
 
