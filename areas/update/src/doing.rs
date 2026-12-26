@@ -21,12 +21,14 @@ use crate::{
 
 mod install;
 mod look;
-mod put_back;
+mod repair;
+mod restore;
 
 pub use install::install;
 pub use look::look;
-pub(crate) use put_back::MOST_CHANGED;
-pub use put_back::put_back;
+pub(crate) use repair::MOST_CHANGED;
+pub use repair::repair;
+pub use restore::restore;
 
 /// Beside the end of the last update: who asked for it, and from where. The updater does not know.
 const ASKED: &str = "update/.asked";
@@ -53,7 +55,7 @@ pub struct Asker<'p> {
 }
 
 /// Does a work to its end, or until it is told to stop. There is one [`Workspace`], and it is lent for as long as this
-/// goes on. A device that has no room for all of this at once takes the one of the three
+/// goes on. A device that has no room for all of this at once takes the one of the four
 /// that has the screen which wants it.
 pub async fn work(
     work: &Work,
@@ -70,7 +72,8 @@ pub async fn work(
         Work::WaitForCable | Work::Check { .. } | Work::Install { .. } | Work::Bootloader => {
             install(work, ports, asker, space, stop, tell).await
         }
-        Work::Restore { .. } | Work::Repair { .. } => put_back(work, ports, asker, space, stop, tell).await,
+        Work::Restore { .. } => restore(work, ports, asker, space, stop, tell).await,
+        Work::Repair { .. } => repair(work, ports, asker, space, stop, tell).await,
     }
 }
 

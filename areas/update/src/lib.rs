@@ -28,7 +28,7 @@ mod words;
 mod work;
 
 use doing::MOST_CHANGED;
-pub use doing::{Asker, Ports, install, look, put_back, work};
+pub use doing::{Asker, Ports, install, look, repair, restore, work};
 pub use packages::{Package, Packages, Place, Radios, Version};
 pub use work::{Asked, Found, Last, Outcome, Work};
 
@@ -297,8 +297,10 @@ pub enum Group {
     Look,
     /// From the question to the restart.
     Install,
-    /// The settings of a copy, and the files that came with this version.
-    PutBack,
+    /// The settings of a copy.
+    Restore,
+    /// The files that came with this version.
+    Repair,
 }
 
 impl Update {
@@ -334,17 +336,15 @@ impl Update {
             | Screen::Problem { .. }
             | Screen::Computer
             | Screen::NotRestarted => Group::Install,
-            Screen::Restore { .. }
-            | Screen::Restored
-            | Screen::NotRestored(_)
-            | Screen::Repair
+            Screen::Restore { .. } | Screen::Restored | Screen::NotRestored(_) => Group::Restore,
+            Screen::Repair
             | Screen::Repairing { .. }
             | Screen::AskChanged { .. }
             | Screen::Changed { .. }
             | Screen::Repaired { .. }
             | Screen::PartsMissing
             | Screen::RepairStopped
-            | Screen::NotRepaired(_) => Group::PutBack,
+            | Screen::NotRepaired(_) => Group::Repair,
         }
     }
 

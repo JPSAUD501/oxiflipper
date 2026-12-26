@@ -30,7 +30,8 @@ impl Update {
         match self.group() {
             Group::Look => self.draw_look(to, sight),
             Group::Install => self.draw_install(to, sight),
-            Group::PutBack => self.draw_put_back(to, sight),
+            Group::Restore => self.draw_restore(to, sight),
+            Group::Repair => self.draw_repair(to, sight),
         }
     }
 
@@ -283,10 +284,9 @@ impl Update {
         }
     }
 
-    /// The screens of [`Group::PutBack`].
-    pub fn draw_put_back(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let (say, language) = (|words: Both| sight.say(words), sight.language());
-        let stop = Some(say(common::STOP));
+    /// The screens of [`Group::Restore`].
+    pub fn draw_restore(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let say = |words: Both| sight.say(words);
         let close = Some(Action::press(say(CLOSE)));
         match &self.screen {
             Screen::Restore { .. } => {
@@ -307,6 +307,16 @@ impl Update {
                 let content = message(Picture::Icon(Icon::Warning), say(heading), say(body));
                 to.view("backup.not-restored", &View { action: close, ..View::new(say(BACKUP), content) });
             }
+            _ => {}
+        }
+    }
+
+    /// The screens of [`Group::Repair`].
+    pub fn draw_repair(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let (say, language) = (|words: Both| sight.say(words), sight.language());
+        let stop = Some(say(common::STOP));
+        let close = Some(Action::press(say(CLOSE)));
+        match &self.screen {
             Screen::Repair => {
                 let action = Some(Action::press(say(REPAIR)).commits());
                 let content = message(Picture::Icon(Icon::Tools), say(READY), say(PUTS_BACK));
