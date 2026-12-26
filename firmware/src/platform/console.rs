@@ -357,9 +357,11 @@ impl Console {
                     self.turned.wait().await;
                 }
             };
-            select(left, self.go(&mut talk)).await;
+            let mut came = Rest::EMPTY;
+            select(left, self.go(&mut talk, &mut came)).await;
             if talk.session.is_none() {
                 // A script types its last command and leaves.
+                talk.shell.feed(came.left());
                 let mut packet = [0; PACKET];
                 while let Ok(count) = self.came.try_read(&mut packet) {
                     talk.shell.feed(&packet[..count]);
@@ -372,14 +374,13 @@ impl Console {
     }
 
     /// The session, until the device is to turn off or to start again.
-    async fn go(&self, talk: &mut Talk) {
-        let mut came = Rest::<PACKET>::EMPTY;
+    async fn go(&self, talk: &mut Talk, came: &mut Rest<PACKET>) {
         let mut said = Rest::<PACKET>::EMPTY;
         loop {
             // A session with much to do leaves room for the others.
             yield_now().await;
             self.hear_the_person(talk).await;
-            let mut has_moved = talk.feed(&mut came);
+            let mut has_moved = talk.feed(came);
             self.show(talk);
             let round = match select(talk.work(), self.stopped.wait()).await {
                 Either::First(round) => round,
