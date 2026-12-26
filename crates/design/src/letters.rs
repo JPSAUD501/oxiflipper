@@ -237,6 +237,7 @@ impl Rule {
 /// What is before this place of a text and what is after it. Every place here is the end of a letter. For one that is not,
 /// Rust stops with a message that quotes the text, and what it takes to write that is 5 KB in each app. This gives all of
 /// the text instead.
+#[inline]
 pub(crate) fn cut(text: &str, at: usize) -> (&str, &str) {
     text.split_at_checked(at).unwrap_or((text, ""))
 }
@@ -297,7 +298,7 @@ pub(crate) fn exact_value(
             return Some(ExactLine { goes_on: !is_first, ..ExactLine::of(text) });
         }
         // Between two words it needs no sign. The last space of a text is not between two: nothing would show it.
-        let is_space = |end: usize| cut(text, end).1.starts_with(' ') && end + 1 < text.len();
+        let is_space = |end: usize| text.as_bytes().get(end) == Some(&b' ') && end + 1 < text.len();
         let is_between = is_space(end) && !cut(text, end).0.ends_with(BREAKS);
         let end = if is_between { end } else { with_sign };
         let end = if is_space(end) { end + 1 } else { after_break.unwrap_or(end) };
@@ -536,8 +537,9 @@ fn tell_apart(name: &str, weight: Weight) -> Option<Text<MOST_BYTES>> {
     let mut told = Text::default();
     let mut is_whole = true;
     let mut before = ' ';
-    for (at, letter) in name.char_indices() {
-        let is_lone = before != ' ' && !matches!(cut(name, at + letter.len_utf8()).1.chars().next(), None | Some(' '));
+    let mut letters = name.chars().peekable();
+    while let Some(letter) = letters.next() {
+        let is_lone = before != ' ' && !matches!(letters.peek(), None | Some(' '));
         let shown = match letter {
             ' ' if !is_lone => '␣',
             letter if is_known(letter) => letter,
@@ -775,8 +777,9 @@ impl Canvas<'_> {
             left += weight.width_of(letter) + 1;
         };
         let mut before = ' ';
-        for (at, letter) in line.line.char_indices() {
-            let after = cut(line.line, at + letter.len_utf8()).1.chars().next().unwrap_or(' ');
+        let mut letters = line.line.chars().peekable();
+        while let Some(letter) = letters.next() {
+            let after = letters.peek().copied().unwrap_or(' ');
             if letter == ' ' && (before == ' ' || after == ' ') {
                 write('␣');
             } else {
