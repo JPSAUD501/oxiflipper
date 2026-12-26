@@ -60,7 +60,7 @@ static size_t said_count;
 
 // The scheduler.
 
-static bool wait_until(bool (*ready)(void* what), void* what, uint32_t timeout) {
+bool host_wait(bool (*ready)(void* what), void* what, uint32_t timeout) {
     if(ready(what)) return true;
     if(!timeout) return false;
     furi_check(current, "nobody can wait here");
@@ -72,14 +72,19 @@ static bool wait_until(bool (*ready)(void* what), void* what, uint32_t timeout) 
     return ready(what);
 }
 
-static void enter_thread(void) {
+void host_end_thread(void) {
     FuriThread* thread = current;
-    thread->callback(thread->context);
     thread->runs = false;
     if(thread->state_callback) {
         thread->state_callback(thread, FuriThreadStateStopped, thread->state_context);
     }
-    swapcontext(&thread->place, &scheduler);
+    setcontext(&scheduler);
+    furi_crash("a thread that is over goes on");
+}
+
+static void enter_thread(void) {
+    current->callback(current->context);
+    host_end_thread();
 }
 
 // Lets every thread go on until all of them wait and nothing happens before this time.
@@ -167,7 +172,7 @@ static bool is_over(void* thread) {
 }
 
 bool furi_thread_join(FuriThread* thread) {
-    return wait_until(is_over, thread, FuriWaitForever);
+    return host_wait(is_over, thread, FuriWaitForever);
 }
 
 void furi_thread_free(FuriThread* thread) {
@@ -218,7 +223,7 @@ static bool has_flags(void* what) {
 
 static uint32_t wait_for_flags(uint32_t* flags, uint32_t wanted, uint32_t options, uint32_t timeout) {
     Flags what = {flags, wanted};
-    if(!wait_until(has_flags, &what, timeout)) return FuriFlagErrorTimeout;
+    if(!host_wait(has_flags, &what, timeout)) return FuriFlagErrorTimeout;
     uint32_t set = *flags;
     if(!(options & FuriFlagNoClear)) *flags &= ~wanted;
     return set;
@@ -234,7 +239,7 @@ static bool never(void* what) {
 }
 
 void furi_delay_ms(uint32_t milliseconds) {
-    wait_until(never, NULL, milliseconds);
+    host_wait(never, NULL, milliseconds);
 }
 
 uint32_t furi_ms_to_ticks(uint32_t milliseconds) {
@@ -333,7 +338,7 @@ static bool has_count(void* semaphore) {
 }
 
 FuriStatus furi_semaphore_acquire(FuriSemaphore* semaphore, uint32_t timeout) {
-    if(!wait_until(has_count, semaphore, timeout)) return FuriStatusErrorTimeout;
+    if(!host_wait(has_count, semaphore, timeout)) return FuriStatusErrorTimeout;
     semaphore->count--;
     return FuriStatusOk;
 }
@@ -400,7 +405,7 @@ size_t furi_stream_buffer_send(
     size_t length,
     uint32_t timeout) {
     size_t sent = 0;
-    while(sent < length && wait_until(has_room, buffer, timeout)) {
+    while(sent < length && host_wait(has_room, buffer, timeout)) {
         size_t part = MIN(length - sent, buffer->size - buffer->count);
         memcpy(buffer->bytes + buffer->count, (const uint8_t*)data + sent, part);
         buffer->count += part;
@@ -410,7 +415,7 @@ size_t furi_stream_buffer_send(
 }
 
 size_t furi_stream_buffer_receive(FuriStreamBuffer* buffer, void* data, size_t length, uint32_t timeout) {
-    if(!wait_until(has_bytes, buffer, timeout)) return 0;
+    if(!host_wait(has_bytes, buffer, timeout)) return 0;
     size_t part = MIN(length, buffer->count);
     memcpy(data, buffer->bytes, part);
     buffer->count -= part;
@@ -457,7 +462,7 @@ static bool has_length(void* what) {
 
 static size_t receive(PipeSide* side, void* data, size_t length, uint32_t timeout) {
     Wanted wanted = {side, length};
-    wait_until(has_length, &wanted, timeout);
+    host_wait(has_length, &wanted, timeout);
     size_t part = MIN(length, side->count);
     memcpy(data, side->bytes, part);
     side->count -= part;
@@ -554,7 +559,7 @@ void furi_event_loop_run(FuriEventLoop* loop) {
         if(ends <= now) {
             loop->timer.ends = UINT32_MAX;
             loop->timer.callback(loop->timer.context);
-        } else if(!wait_until(has_something, NULL, ends == UINT32_MAX ? FuriWaitForever : ends - now)) {
+        } else if(!host_wait(has_something, NULL, ends == UINT32_MAX ? FuriWaitForever : ends - now)) {
             continue;
         } else if(pipe.count) {
             pipe.arrived(&pipe, pipe.context);

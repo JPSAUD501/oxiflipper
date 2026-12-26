@@ -126,7 +126,7 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 ## The command line
 
-`crates/console` is the shell on the cable, and `crates/device` has the commands and the old messages of what every device has: itself and its files. An area brings its own commands from its own crate.
+`crates/console` is the shell on the cable, and `crates/device` has the commands and the old messages. The device, its files and each area have a door there, a trait that the firmware opens, and only values pass through it: no crate of an area is known. So all of the words are in one place, a session has one known size, and a pretend area is enough to test them.
 
 **The wire is Momentum's, letter by letter.** Programs wait for a blank line and `>: `, take away the echo of what they sent and look for the words of an error. So the tests ask ours what Momentum's own C was asked, in the [oracle](../../tools/oracle/README.md), and compare what comes back. The list of the cases where we chose something else is in [that test](../../crates/device/tests/asked/momentum.rs), with why. The ones that a person or a script can notice:
 
@@ -136,6 +136,8 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 - A full card says so. Scripts of upstream take it for an error that they do not know.
 - `storage migrate` deletes the folders that it emptied, and says when a file has the name of a folder.
 - A session that cannot start says why, after the words that programs look for.
+- Nothing is sent with a number that nobody typed. Upstream has a frequency, a key and a power of its own for `subghz tx`, `subghz tx_carrier` and `bt tx_carrier` without them.
+- `crypto store_key` asks on the display, and never writes the master key or the ten slots of the factory.
 
 **The person is asked here as in the messages.** What the device is needs no answer. The first command that reads a file or changes something asks once for as long as the cable is in, with the same setting that never asks. A script waits for the prompt meanwhile, and after a minute it reads that nobody answered. Back stops a command, and for ten seconds the next ones that do more than read are refused, as in the messages. Both say that the person pressed Back. When it was one that takes the content of a file, what still comes of that is dropped until nothing came for half a second, or the rest of the file would be read as commands.
 

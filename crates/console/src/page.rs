@@ -100,4 +100,13 @@ impl<'a> Page<'a> {
         first = first.min(digits.len().saturating_sub(width));
         self.raw(&digits[first..])
     }
+
+    /// Bytes as `DEADBEEF`.
+    pub fn hex(&mut self, bytes: &[u8]) -> &mut Self {
+        let digit = |half: u8| b"0123456789ABCDEF"[usize::from(half & 15)];
+        for byte in bytes {
+            self.raw(&[digit(byte >> 4), digit(*byte)]);
+        }
+        self
+    }
 }

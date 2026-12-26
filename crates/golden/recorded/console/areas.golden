@@ -1,0 +1,1022 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[the pins of a person]
+card: fat32
+send: "gpio\r"
+said: "gpio\r\nUsage:\r\ngpio <cmd> <args>\r\nCmd list:\r\n\tmode <pin_name> <0|1>\t - Set gpio mode: 0 - input, 1 - output\r\n\tset <pin_name> <0|1>\t - Set gpio value\r\n\tread <pin_name>\t - Read gpio value\r\n\r\n>: "
+send: "gpio x PA7\r"
+said: "gpio x PA7\r\nUsage:\r\ngpio <cmd> <args>\r\nCmd list:\r\n\tmode <pin_name> <0|1>\t - Set gpio mode: 0 - input, 1 - output\r\n\tset <pin_name> <0|1>\t - Set gpio value\r\n\tread <pin_name>\t - Read gpio value\r\n\r\n>: "
+send: "gpio read PA4\r"
+said: "gpio read PA4\r\nPin PA4 <= 1\r\n>: "
+send: "gpio read PA7\r"
+said: "gpio read PA7\r\nErr: pin PA7 is not set as an input.\r\n>: "
+send: "gpio mode PA7 1\r"
+said: "gpio mode PA7 1\r\nPin PA7 is now an output (low)\r\n>: "
+send: "gpio set PA7 1\r"
+said: "gpio set PA7 1\r\nPin PA7 => 1\r\n>: "
+send: "gpio set PA7 0\r"
+said: "gpio set PA7 0\r\nPin PA7 => 0\r\n>: "
+send: "gpio read PA7\r"
+said: "gpio read PA7\r\nErr: pin PA7 is not set as an input.\r\n>: "
+send: "gpio mode PA7 0\r"
+said: "gpio mode PA7 0\r\nPin PA7 is now an input\r\n>: "
+send: "gpio read PA7\r"
+said: "gpio read PA7\r\nPin PA7 <= 0\r\n>: "
+send: "gpio set PA7 1\r"
+said: "gpio set PA7 1\r\nErr: pin PA7 is not set as an output.\r\n>: "
+did: PA7 Output
+did: PA7 true
+did: PA7 false
+did: PA7 Input
+
+[pins that are not there]
+card: fat32
+send: "gpio read PX9\r"
+said: "gpio read PX9\r\nWrong pin name. Available pins: PA7 PA6 PA4 PB3 PB2 PC3 PC1 PC0 \r\n>: "
+send: "gpio mode PX9 1\r"
+said: "gpio mode PX9 1\r\nWrong pin name. Available pins: PA7 PA6 PA4 PB3 PB2 PC3 PC1 PC0 \r\n>: "
+send: "gpio set PX9 1\r"
+said: "gpio set PX9 1\r\nWrong pin name. Available pins: PA7 PA6 PA4 PB3 PB2 PC3 PC1 PC0 \r\n>: "
+send: "gpio read\r"
+said: "gpio read\r\nWrong pin name. Available pins: PA7 PA6 PA4 PB3 PB2 PC3 PC1 PC0 \r\n>: "
+send: "gpio set PA7\r"
+said: "gpio set PA7\r\nValue is invalid. Enter 1 for high or 0 for low\r\n>: "
+send: "gpio set PA7 2\r"
+said: "gpio set PA7 2\r\nValue is invalid. Enter 1 for high or 0 for low\r\n>: "
+send: "gpio read PB14\r"
+said: "gpio read PB14\r\nWrong pin name. Available pins: PA7 PA6 PA4 PB3 PB2 PC3 PC1 PC0 \r\n>: "
+
+[a pin with a wrong mode]
+card: fat32
+send: "gpio mode PA7 2\r"
+said: "gpio mode PA7 2\r\nValue is invalid. Enter 1 for input or 0 for output\r\n>: "
+send: "gpio mode PA7\r"
+said: "gpio mode PA7\r\nValue is invalid. Enter 1 for input or 0 for output\r\n>: "
+
+[pins that can break something]
+card: fat32
+send: "sysctl debug 1\r"
+said: "sysctl debug 1\r\nDebug enabled.\r\n>: "
+send: "gpio read PX9\r"
+said: "gpio read PX9\r\nWrong pin name. Available pins: PA7 PA6 PA4 PB3 PB2 PC3 PA14 PA13 PB6 PB7 PC1 PC0 PB14 PB8 PB9 \r\n>: "
+send: "gpio mode PB14 1\r"
+said: "gpio mode PB14 1\r\nChanging this pin mode may damage hardware. Are you sure you want to continue? (y/n)?\r\n"
+send: "n"
+said: "Cancelled.\r\n\r\n>: "
+send: "gpio mode PB14 1\r"
+said: "gpio mode PB14 1\r\nChanging this pin mode may damage hardware. Are you sure you want to continue? (y/n)?\r\n"
+send: "y"
+said: "Pin PB14 is now an output (low)\r\n>: "
+send: "gpio set PB14 1\r"
+said: "gpio set PB14 1\r\nSetting this pin may damage hardware. Are you sure you want to continue? (y/n)?\r\n"
+send: "y"
+said: "Pin PB14 => 1\r\n>: "
+send: "gpio read PB14\r"
+said: "gpio read PB14\r\nErr: pin PB14 is not set as an input.\r\n>: "
+did: Debug true
+did: PB14 Output
+did: PB14 true
+
+[chips on the bus]
+card: fat32
+send: "i2c\r"
+said: "i2c\r\nScanning external i2c on PC0(SCL)/PC1(SDA)\r\nClock: 100khz, 7bit address\r\n\r\n  | 0 1 2 3 4 5 6 7 8 9 A B C D E F\r\n--+--------------------------------\r\n0 | - - - - - - - - - - - - - - - - \r\n1 | - - - - - - - - - - - - - - - - \r\n2 | - - - - - - - - - - - - - - - - \r\n3 | - - - - - - - - - - - - # - - - \r\n4 | - - - - - - - - - - - - - - - - \r\n5 | - - - - - - - - - - - - - - - - \r\n6 | - - - - - - - - # - - - - - - - \r\n7 | - - - - - - - - - - - - - - - - \r\n\r\n>: "
+
+[sounds]
+card: fat32
+send: "buzzer\r"
+said: "buzzer\r\nbuzzer: illegal option -- \r\nusage: buzzer <freq|note>\r\n>: "
+send: "buzzer freq\r"
+said: "buzzer freq\r\nbuzzer freq: illegal option -- \r\nusage: buzzer freq <freq_hz> [<0-...>[<ms|s|m|h>]]\r\n>: "
+send: "buzzer freq x\r"
+said: "buzzer freq x\r\nbuzzer freq: illegal option -- x\r\nusage: buzzer freq <freq_hz> [<0-...>[<ms|s|m|h>]]\r\n>: "
+send: "buzzer freq 440 50\r"
+said: "buzzer freq 440 50\r\n\r\n>: "
+send: "buzzer freq 440.5 50ms\r"
+said: "buzzer freq 440.5 50ms\r\n\r\n>: "
+send: "buzzer note a4 50\r"
+said: "buzzer note a4 50\r\n\r\n>: "
+send: "buzzer note cs5 50\r"
+said: "buzzer note cs5 50\r\n\r\n>: "
+send: "buzzer freq 440\r"
+said: "buzzer freq 440\r\n\r\n>: "
+send: "buzzer x 1\r"
+said: "buzzer x 1\r\nbuzzer: illegal option -- 1\r\nusage: buzzer <freq|note>\r\n>: "
+send: "buzzer note a4 10s\r"
+said: "buzzer note a4 10s\r\n"
+send: "\x03"
+said: "\r\n>: "
+did: sound 440.00
+did: silence
+did: sound 440.50
+did: silence
+did: sound 440.00
+did: silence
+did: sound 554.37
+did: silence
+did: sound 440.00
+did: silence
+did: sound 440.00
+did: silence
+
+[a note that is not there]
+card: fat32
+send: "buzzer note x9 50\r"
+said: "buzzer note x9 50\r\nbuzzer note: illegal option -- 50\r\nusage: buzzer note <note> [<0-...>[<ms|s|m|h>]]\r\n>: "
+send: "buzzer note a4 x\r"
+said: "buzzer note a4 x\r\nbuzzer note: illegal option -- \r\nusage: buzzer note <note> [<0-...>[<ms|s|m|h>]]\r\n>: "
+
+[texts with a key of the chip]
+card: fat32
+send: "crypto\r"
+said: "crypto\r\nUsage:\r\ncrypto <cmd> <args>\r\nCmd list:\r\n\tencrypt <key_slot:int> <iv:hex>\t - Using key from secure enclave and IV encrypt plain text with AES256CBC and encode to hex\r\n\tdecrypt <key_slot:int> <iv:hex>\t - Using key from secure enclave and IV decrypt hex encoded encrypted with AES256CBC data to plain text\r\n\thas_key <key_slot:int>\t - Check if secure enclave has key in slot\r\n\tstore_key <key_slot:int> <key_type:str> <key_size:int> <key_data:hex>\t - Store key in secure enclave. !!! NON-REVERSIBLE OPERATION - READ MANUAL FIRST !!!\r\n\r\n>: "
+send: "crypto has_key 1\r"
+said: "crypto has_key 1\r\nSuccessfully loaded key from slot 1\r\n>: "
+send: "crypto has_key 11\r"
+said: "crypto has_key 11\r\nSuccessfully loaded key from slot 11\r\n>: "
+send: "crypto has_key 99\r"
+said: "crypto has_key 99\r\nUnable to load key from slot 99\r\n>: "
+send: "crypto encrypt 11 000102030405060708090a0b0c0d0e0f\r"
+said: "crypto encrypt 11 000102030405060708090a0b0c0d0e0f\r\nEnter plain text and press Ctrl+C to complete encryption:\r\n"
+send: "hello"
+said: "hello"
+send: "\x03"
+said: "\r\nHex-encoded encrypted data:\r\n\r\n636f6564600e0d0c0302010007060504\r\n\r\n>: "
+send: "crypto decrypt 11 000102030405060708090a0b0c0d0e0f\r"
+said: "crypto decrypt 11 000102030405060708090a0b0c0d0e0f\r\nEnter Hex-encoded data and press Ctrl+C to complete decryption:\r\n"
+send: "636f6564600e0d0c0302010007060504"
+said: "636f6564600e0d0c0302010007060504"
+send: "\x03"
+said: "\r\nDecrypted data:\r\nhello\r\n\r\n>: "
+send: "crypto encrypt 1 000102030405060708090a0b0c0d0e0f\r"
+said: "crypto encrypt 1 000102030405060708090a0b0c0d0e0f\r\nEnter plain text and press Ctrl+C to complete encryption:\r\n"
+send: "x"
+said: "x"
+send: "\x03"
+said: "\r\nHex-encoded encrypted data:\r\n\r\n790003020504070609080b0a0d0c0f0e\r\n\r\n>: "
+
+[a key of the chip with something wrong]
+card: fat32
+send: "crypto encrypt 11 00\r"
+said: "crypto encrypt 11 00\r\nIncorrect or missing IV, expected 16 bytes in hex\r\n>: "
+send: "crypto encrypt 99 000102030405060708090a0b0c0d0e0f\r"
+said: "crypto encrypt 99 000102030405060708090a0b0c0d0e0f\r\nUnable to load key from slot 99\r\n>: "
+send: "x"
+said: "x"
+send: "\x03"
+said: "^C\r\n>: "
+send: "crypto decrypt 11 000102030405060708090a0b0c0d0e0f\r"
+said: "crypto decrypt 11 000102030405060708090a0b0c0d0e0f\r\nEnter Hex-encoded data and press Ctrl+C to complete decryption:\r\n"
+send: "6x"
+said: "6x"
+send: "\x03"
+said: "\r\nFailed to parse input\r\n>: "
+send: "crypto encrypt\r"
+said: "crypto encrypt\r\nIncorrect or missing slot, expected int 1-100\r\n>: "
+send: "crypto has_key\r"
+said: "crypto has_key\r\nIncorrect or missing slot, expected int 1-100\r\n>: "
+
+[a long text with a key of the chip]
+card: fat32
+send: "crypto encrypt 11 000102030405060708090a0b0c0d0e0f\r"
+said: "crypto encrypt 11 000102030405060708090a0b0c0d0e0f\r\nEnter plain text and press Ctrl+C to complete encryption:\r\n"
+send: "This one has more than one block, and more than a line of the display, so that all of it is seen: 0123456789"
+said: "This one has more than one block, and more than a line of the display, so that all of it is seen: 0123456789"
+send: "\x03"
+said: "\r\nHex-encoded encrypted data:\r\n\r\n5f62607b2f616369236a6073276b6a766e2a7d606e602d636d6721626b69666f272a68666b2e6063716721746f676b246a2a6561616b2d63652275686226616d787a656976222d7f6c22756866722565\r\n67662967692e6478236b72207463606a312a39393d3d39393535393907060504\r\n\r\n>: "
+
+[apps are opened and closed]
+card: fat32
+send: "loader\r"
+said: "loader\r\nUsage:\r\nloader <cmd> <args>\r\nCmd list:\r\n\tlist\t - List available applications\r\n\topen <Application Name:string>\t - Open application by name\r\n\tinfo\t - Show loader state\r\n\tclose\t - Close the current application\r\n\tsignal <signal:number> [arg:hex]\t - Send a signal with an optional argument\r\n\r\n>: "
+send: "loader x\r"
+said: "loader x\r\nUsage:\r\nloader <cmd> <args>\r\nCmd list:\r\n\tlist\t - List available applications\r\n\topen <Application Name:string>\t - Open application by name\r\n\tinfo\t - Show loader state\r\n\tclose\t - Close the current application\r\n\tsignal <signal:number> [arg:hex]\t - Send a signal with an optional argument\r\n\r\n>: "
+send: "loader list\r"
+said: "loader list\r\nApps:\r\n\tSub-GHz\r\n\tNFC\r\n\tSnake Game\r\nSettings:\r\n\tBluetooth\r\n\tSystem\r\n\r\n>: "
+send: "loader info\r"
+said: "loader info\r\nNo application is running\r\n\r\n>: "
+send: "loader close\r"
+said: "loader close\r\nNo application is running\r\n\r\n>: "
+send: "loader open\r"
+said: "loader open\r\nNo application provided\r\n\r\n>: "
+send: "loader open NFC\r"
+said: "loader open NFC\r\n\r\n>: "
+send: "loader info\r"
+said: "loader info\r\nApplication \"NFC\" is running\r\n\r\n>: "
+send: "loader open NFC\r"
+said: "loader open NFC\r\nLoader is locked, please close the \"NFC\" first\r\n\r\n>: "
+send: "nfc\r"
+said: "nfc\r\n\x1B[33mNFC app is running, unable to run NFC CLI at the same time!\r\n\x1B[0m\r\n>: "
+send: "loader signal 5 1a\r"
+said: "loader signal 5 1a\r\nSignal 5 with argument 0x0000001A was ignored\r\n\r\n>: "
+send: "loader close\r"
+said: "loader close\r\nApplication \"NFC\" was closed\r\n\r\n>: "
+send: "loader info\r"
+said: "loader info\r\nNo application is running\r\n\r\n>: "
+send: "loader open Nothing\r"
+said: "loader open Nothing\r\nApplication \"Nothing\" not found\r\n\r\n>: "
+send: "loader open \"Snake Game\" /ext/a b\r"
+said: "loader open \"Snake Game\" /ext/a b\r\n\r\n>: "
+send: "loader close\r"
+said: "loader close\r\nApplication \"Snake Game\" has to be closed manually\r\n\r\n>: "
+send: "loader info\r"
+said: "loader info\r\nApplication \"Snake Game\" is running\r\n\r\n>: "
+did: open NFC []
+did: signal 5 0x1a
+did: close
+did: open Snake Game [/ext/a b]
+
+[a new firmware]
+card: fat32
+send: "update\r"
+said: "update\r\nCommands:\r\n\tinstall /ext/path/to/update.fuf - verify & apply update package\r\n\tbackup /ext/path/to/backup.tar - create internal storage backup\r\n\trestore /ext/path/to/backup.tar - restore internal storage backup\r\n\r\n>: "
+send: "update help\r"
+said: "update help\r\nCommands:\r\n\tinstall /ext/path/to/update.fuf - verify & apply update package\r\n\tbackup /ext/path/to/backup.tar - create internal storage backup\r\n\trestore /ext/path/to/backup.tar - restore internal storage backup\r\n\r\n>: "
+send: "update x y\r"
+said: "update x y\r\nCommands:\r\n\tinstall /ext/path/to/update.fuf - verify & apply update package\r\n\tbackup /ext/path/to/backup.tar - create internal storage backup\r\n\trestore /ext/path/to/backup.tar - restore internal storage backup\r\n\r\n>: "
+send: "update backup /ext/a.tar\r"
+said: "update backup /ext/a.tar\r\nBackup /int to '/ext/a.tar'\r\nResult: OK\r\n\r\n>: "
+send: "update backup /ext/bad.tar\r"
+said: "update backup /ext/bad.tar\r\nBackup /int to '/ext/bad.tar'\r\nResult: FAIL\r\n\r\n>: "
+send: "update restore /ext/a.tar\r"
+said: "update restore /ext/a.tar\r\nRestore /int from '/ext/a.tar'\r\nResult: OK\r\n\r\n>: "
+send: "update restore /ext/bad.tar\r"
+said: "update restore /ext/bad.tar\r\nRestore /int from '/ext/bad.tar'\r\nResult: FAIL\r\n\r\n>: "
+send: "update install /ext/bad.fuf\r"
+said: "update install /ext/bad.fuf\r\nVerifying update package at '/ext/bad.fuf'\r\nError: Invalid manifest data. Stopping update.\r\n\r\n>: "
+send: "update install /ext/update/a.fuf\r"
+said: "update install /ext/update/a.fuf\r\nVerifying update package at '/ext/update/a.fuf'\r\nOK.\r\nRestarting to apply update. BRB\r\n\r\n>: "
+did: keep /ext/a.tar
+did: keep /ext/bad.tar
+did: take /ext/a.tar
+did: take /ext/bad.tar
+did: check /ext/bad.fuf
+did: check /ext/update/a.fuf
+did: restart into the update
+
+[the Bluetooth radio]
+card: fat32
+send: "bt\r"
+said: "bt\r\nUsage:\r\nbt <cmd> <args>\r\nCmd list:\r\n\thci_info\t - HCI info\r\n\r\n>: "
+send: "bt hci_info\r"
+said: "bt hci_info\r\nRet: 0, HCI_Version: 12, HCI_Revision: 309, LMP_PAL_Version: 12, Manufacturer_Name: 48, LMP_PAL_Subversion: 8449\r\n>: "
+send: "bt x\r"
+said: "bt x\r\nUsage:\r\nbt <cmd> <args>\r\nCmd list:\r\n\thci_info\t - HCI info\r\n\r\n>: "
+send: "bt tx_carrier 1 1\r"
+said: "bt tx_carrier 1 1\r\nUsage:\r\nbt <cmd> <args>\r\nCmd list:\r\n\thci_info\t - HCI info\r\n\r\n>: "
+send: "sysctl debug 1\r"
+said: "sysctl debug 1\r\nDebug enabled.\r\n>: "
+send: "bt\r"
+said: "bt\r\nUsage:\r\nbt <cmd> <args>\r\nCmd list:\r\n\thci_info\t - HCI info\r\n\ttx_carrier <channel:0-39> <power:0-6>\t - start tx carrier test\r\n\trx_carrier <channel:0-39>\t - start rx carrier test\r\n\ttx_packet <channel:0-39> <pattern:0-5> <datarate:1-2>\t - start tx packet test\r\n\trx_packet <channel:0-39> <datarate:1-2>\t - start rx packer test\r\n\r\n>: "
+send: "bt tx_carrier 1 6\r"
+said: "bt tx_carrier 1 6\r\nTransmitting carrier at 1 channel at 6 dB power\r\nPress CTRL+C to stop\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "bt rx_carrier 39\r"
+said: "bt rx_carrier 39\r\nReceiving carrier at 39 channel\r\nPress CTRL+C to stop\r\nRSSI:  -47.5 dB\rRSSI:  -47.5 dB\rRSSI:  -47.5 dB\rRSSI:  -47.5 dB\r"
+send: "\x03"
+said: "RSSI:  -47.5 dB\r\r\n>: "
+send: "bt tx_packet 0 5 2\r"
+said: "bt tx_packet 0 5 2\r\nTransmitting 5 pattern packet at 0 channel at 2 M datarate\r\nPress CTRL+C to stop\r\n"
+send: "\x03"
+said: "Transmitted 1200 packets\r\n>: "
+send: "bt rx_packet 7 1\r"
+said: "bt rx_packet 7 1\r\nReceiving packets at 7 channel at 1 M datarate\r\nPress CTRL+C to stop\r\nRSSI: -47.5 dB\rRSSI: -47.5 dB\rRSSI: -47.5 dB\rRSSI: -47.5 dB\r"
+send: "\x03"
+said: "RSSI: -47.5 dB\rReceived 1200 packets\r\n>: "
+did: Debug true
+did: send a tone 1 6
+did: the test ends
+did: hear packets 39 1
+did: the test ends
+did: send packets 0 5 2
+did: the test ends
+did: hear packets 7 1
+did: the test ends
+
+[a test of the radio with a wrong number]
+card: fat32
+send: "sysctl debug 1\r"
+said: "sysctl debug 1\r\nDebug enabled.\r\n>: "
+send: "bt tx_packet 0 6 1\r"
+said: "bt tx_packet 0 6 1\r\nTransmitting 6 pattern packet at 0 channel at 1 M datarate\r\nPress CTRL+C to stop\r\n"
+send: "\x03"
+said: "Transmitted 1200 packets\r\n>: "
+send: "bt tx_carrier 40 1\r"
+said: "bt tx_carrier 40 1\r\nTransmitting carrier at 40 channel at 1 dB power\r\nPress CTRL+C to stop\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "bt rx_packet 7 3\r"
+said: "bt rx_packet 7 3\r\nReceiving packets at 7 channel at 3 M datarate\r\nPress CTRL+C to stop\r\nRSSI: -47.5 dB\rRSSI: -47.5 dB\rRSSI: -47.5 dB\rRSSI: -47.5 dB\r"
+send: "\x03"
+said: "RSSI: -47.5 dB\rReceived 1200 packets\r\n>: "
+send: "bt tx_carrier\r"
+said: "bt tx_carrier\r\nTransmitting carrier at 0 channel at 0 dB power\r\nPress CTRL+C to stop\r\n"
+send: "\x03"
+said: "\r\n>: "
+did: Debug true
+did: send packets 0 6 1
+did: the test ends
+did: send a tone 40 1
+did: the test ends
+did: hear packets 7 3
+did: the test ends
+did: send a tone 0 0
+did: the test ends
+
+[the 1-Wire bus]
+card: fat32
+send: "onewire search\r"
+said: "onewire search\r\nSearch started\r\nFound: 0111223344556693\r\nFound: 28FF641E8216030A\r\nSearch finished\r\n\r\n>: "
+send: "onewire\r"
+said: "onewire\r\nUsage:\r\nonewire search\r\n\r\n>: "
+did: FiveVolts true
+did: FiveVolts false
+
+[keys for the contacts]
+card: fat32
+send: "ikey\r"
+said: "ikey\r\nUsage:\r\nikey read\r\nikey emulate <key_type> <key_data>\r\nikey write Dallas <key_data>\r\n\t<key_type> choose from:\r\n\tDallas (8 bytes key_data)\r\n\tCyfral (2 bytes key_data)\r\n\tMetakom (4 bytes key_data), must contain correct parity\r\n\t<key_data> are hex-formatted\r\n\r\n>: "
+send: "ikey x\r"
+said: "ikey x\r\nUsage:\r\nikey read\r\nikey emulate <key_type> <key_data>\r\nikey write Dallas <key_data>\r\n\t<key_type> choose from:\r\n\tDallas (8 bytes key_data)\r\n\tCyfral (2 bytes key_data)\r\n\tMetakom (4 bytes key_data), must contain correct parity\r\n\t<key_data> are hex-formatted\r\n\r\n>: "
+send: "ikey read\r"
+said: "ikey read\r\nReading iButton...\r\nPress Ctrl+C to abort\r\nDallas 0111223344556693\r\n\r\n>: "
+send: "ikey write\r"
+said: "ikey write\r\nUsage:\r\nikey read\r\nikey emulate <key_type> <key_data>\r\nikey write Dallas <key_data>\r\n\t<key_type> choose from:\r\n\tDallas (8 bytes key_data)\r\n\tCyfral (2 bytes key_data)\r\n\tMetakom (4 bytes key_data), must contain correct parity\r\n\t<key_data> are hex-formatted\r\n\r\n>: "
+send: "ikey write Dallas 01\r"
+said: "ikey write Dallas 01\r\nUsage:\r\nikey read\r\nikey emulate <key_type> <key_data>\r\nikey write Dallas <key_data>\r\n\t<key_type> choose from:\r\n\tDallas (8 bytes key_data)\r\n\tCyfral (2 bytes key_data)\r\n\tMetakom (4 bytes key_data), must contain correct parity\r\n\t<key_data> are hex-formatted\r\n\r\n>: "
+send: "ikey write Dallas 0111223344556693\r"
+said: "ikey write Dallas 0111223344556693\r\nWriting key Dallas 0111223344556693\r\nPress Ctrl+C to abort\r\nWrite success\r\n\r\n>: "
+send: "ikey write Dallas 01BB223344556693\r"
+said: "ikey write Dallas 01BB223344556693\r\nWriting key Dallas 01BB223344556693\r\nPress Ctrl+C to abort\r\nWrite fail\r\n\r\n>: "
+send: "ikey write dallas 01AA223344556693\r"
+said: "ikey write dallas 01AA223344556693\r\nWriting key Dallas 01AA223344556693\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ikey write Cyfral 1234\r"
+said: "ikey write Cyfral 1234\r\nUsage:\r\nikey read\r\nikey emulate <key_type> <key_data>\r\nikey write Dallas <key_data>\r\n\t<key_type> choose from:\r\n\tDallas (8 bytes key_data)\r\n\tCyfral (2 bytes key_data)\r\n\tMetakom (4 bytes key_data), must contain correct parity\r\n\t<key_data> are hex-formatted\r\n\r\n>: "
+send: "ikey emulate Cyfral 1234\r"
+said: "ikey emulate Cyfral 1234\r\nEmulating key Cyfral 1234\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ikey emulate Metakom 12345678\r"
+said: "ikey emulate Metakom 12345678\r\nEmulating key Metakom 12345678\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ikey emulate X 12\r"
+said: "ikey emulate X 12\r\nUsage:\r\nikey read\r\nikey emulate <key_type> <key_data>\r\nikey write Dallas <key_data>\r\n\t<key_type> choose from:\r\n\tDallas (8 bytes key_data)\r\n\tCyfral (2 bytes key_data)\r\n\tMetakom (4 bytes key_data), must contain correct parity\r\n\t<key_data> are hex-formatted\r\n\r\n>: "
+did: write DS1990
+did: key 0111223344556693
+did: write DS1990
+did: key 01bb223344556693
+did: write DS1990
+did: key 01aa223344556693
+did: emulate Cyfral
+did: key 1234
+did: emulate Metakom
+did: key 12345678
+
+[tags are read]
+card: fat32
+send: "rfid\r"
+said: "rfid\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+send: "rfid x\r"
+said: "rfid x\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+send: "rfid read\r"
+said: "rfid read\r\nReading RFID...\r\nPress Ctrl+C to abort\r\nEM4100 123456789A\r\nFC: 086 Card: 30874 CL:64\nDEZ 8: 05666970\nDEZ 10: 0878082202\r\nReading stopped\r\n\r\n>: "
+send: "rfid read normal\r"
+said: "rfid read normal\r\nReading RFID...\r\nPress Ctrl+C to abort\r\nEM4100 123456789A\r\nFC: 086 Card: 30874 CL:64\nDEZ 8: 05666970\nDEZ 10: 0878082202\r\nReading stopped\r\n\r\n>: "
+send: "rfid read ask\r"
+said: "rfid read ask\r\nReading RFID...\r\nPress Ctrl+C to abort\r\nEM4100 123456789A\r\nFC: 086 Card: 30874 CL:64\nDEZ 8: 05666970\nDEZ 10: 0878082202\r\nReading stopped\r\n\r\n>: "
+send: "rfid read indala\r"
+said: "rfid read indala\r\nReading RFID...\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "Reading stopped\r\n\r\n>: "
+send: "rfid read x\r"
+said: "rfid read x\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+
+[other names for the same]
+card: fat32
+send: "rfid read psk\r"
+said: "rfid read psk\r\nReading RFID...\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "Reading stopped\r\n\r\n>: "
+send: "rfid raw_read normal /ext/a.raw\r"
+said: "rfid raw_read normal /ext/a.raw\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "rfid raw_read indala /ext/a.raw\r"
+said: "rfid raw_read indala /ext/a.raw\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "rfid raw_read ask \"/ext/a b.raw\"\r"
+said: "rfid raw_read ask \"/ext/a b.raw\"\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ikey emulate Dallas 0111223344556693\r"
+said: "ikey emulate Dallas 0111223344556693\r\nEmulating key Dallas 0111223344556693\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n>: "
+did: read pulses Ask /ext/a.raw
+did: read pulses Psk /ext/a.raw
+did: read pulses Ask /ext/a b.raw
+did: emulate DS1990
+did: key 0111223344556693
+
+[tags are written]
+card: fat32
+send: "rfid write\r"
+said: "rfid write\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+send: "rfid write EM4100 123456789A\r"
+said: "rfid write EM4100 123456789A\r\nWriting RFID...\r\nPress Ctrl+C to abort\r\nWritten!\r\nWriting stopped\r\n\r\n>: "
+send: "rfid write Viking 12345678\r"
+said: "rfid write Viking 12345678\r\nWriting RFID...\r\nPress Ctrl+C to abort\r\nThis protocol cannot be written.\r\nWriting stopped\r\n\r\n>: "
+send: "rfid write AWID 123456789A123456\r"
+said: "rfid write AWID 123456789A123456\r\nAWID data needs to be 9 bytes long\r\n\r\n>: "
+send: "rfid write AWID 1234567890ABCDEF12\r"
+said: "rfid write AWID 1234567890ABCDEF12\r\nWriting RFID...\r\nPress Ctrl+C to abort\r\nSeems this fob cannot be written.\r\n"
+send: "\x03"
+said: "Writing stopped\r\n\r\n>: "
+send: "rfid write EM4100 12\r"
+said: "rfid write EM4100 12\r\nEM4100 data needs to be 5 bytes long\r\n\r\n>: "
+send: "rfid write None 12\r"
+said: "rfid write None 12\r\nUnknown protocol: None\r\nAvailable protocols:\r\n\tEM4100, 5 bytes long\r\n\tEM4100/32, 5 bytes long\r\n\tEM4100/16, 5 bytes long\r\n\tElectra, 8 bytes long\r\n\tH10301, 3 bytes long\r\n\tIdteck, 8 bytes long\r\n\tIndala26, 4 bytes long\r\n\tIoProxXSF, 4 bytes long\r\n\tAWID, 9 bytes long\r\n\tFDX-A, 5 bytes long\r\n\tFDX-B, 11 bytes long\r\n\tHIDProx, 6 bytes long\r\n\tHIDExt, 12 bytes long\r\n\tPyramid, 4 bytes long\r\n\tViking, 4 bytes long\r\n\tJablotron, 5 bytes long\r\n\tParadox, 6 bytes long\r\n\tPAC/Stanley, 4 bytes long\r\n\tKeri, 4 bytes long\r\n\tGallagher, 8 bytes long\r\n\tNexwatch, 8 bytes long\r\n\tRadio Key, 6 bytes long\r\n\tGProxII, 12 bytes long\r\n\tNoralsy, 12 bytes long\r\n\tInstaFob, 8 bytes long\r\n\r\n>: "
+send: "rfid emulate EM4100 123456789A\r"
+said: "rfid emulate EM4100 123456789A\r\nEmulating RFID...\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "Emulation stopped\r\n\r\n>: "
+send: "rfid emulate X\r"
+said: "rfid emulate X\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+did: write EM4100
+did: tag 123456789a
+did: write Viking
+did: tag 12345678
+did: write AWID
+did: tag 1234567890abcdef12
+did: emulate EM4100
+did: tag 123456789a
+
+[pulses of a tag]
+card: fat32
+send: "rfid raw_read\r"
+said: "rfid raw_read\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+send: "rfid raw_read ask\r"
+said: "rfid raw_read ask\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+send: "rfid raw_read x /ext/a.raw\r"
+said: "rfid raw_read x /ext/a.raw\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+send: "rfid raw_read ask /ext/a.raw\r"
+said: "rfid raw_read ask /ext/a.raw\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "rfid raw_read psk /ext/a.raw\r"
+said: "rfid raw_read psk /ext/a.raw\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "rfid raw_read ask /ext/bad.raw\r"
+said: "rfid raw_read ask /ext/bad.raw\r\nFile is not RFID raw file\r\n\r\n>: "
+send: "rfid raw_read ask /ext/slow.raw\r"
+said: "rfid raw_read ask /ext/slow.raw\r\nOverrun\r\n"
+send: "\x03"
+said: "An overrun occurred during read\r\n\r\n>: "
+send: "rfid raw_emulate\r"
+said: "rfid raw_emulate\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+send: "rfid raw_emulate /ext/none.raw\r"
+said: "rfid raw_emulate /ext/none.raw\r\nFile not found: \"/ext/none.raw\"\r\n\r\n>: "
+send: "rfid raw_emulate /ext/keep.txt\r"
+said: "rfid raw_emulate /ext/keep.txt\r\n"
+send: "\x03"
+said: "\r\n>: "
+did: read pulses Ask /ext/a.raw
+did: read pulses Psk /ext/a.raw
+did: read pulses Ask /ext/bad.raw
+did: read pulses Ask /ext/slow.raw
+did: send pulses /ext/keep.txt
+
+[pulses of a tag are looked at]
+card: fat32
+send: "rfid raw_analyze\r"
+said: "rfid raw_analyze\r\nUsage:\r\nrfid read <optional: normal | indala>         - read in ASK/PSK mode\r\nrfid <write | emulate> <key_type> <key_data>  - write or emulate a card\r\nrfid raw_read <ask | psk> <filename>          - read and save raw data to a file\r\nrfid raw_emulate <filename>                   - emulate raw data (not very useful, but helps debug protocols)\r\nrfid raw_analyze <filename>                   - outputs raw data to the cli and tries to decode it (useful for protocol development)\r\n\r\n>: "
+send: "rfid raw_analyze /ext/none.raw\r"
+said: "rfid raw_analyze /ext/none.raw\r\nFailed to open file\r\n\r\n>: "
+send: "rfid raw_analyze /ext/keep.txt\r"
+said: "rfid raw_analyze /ext/keep.txt\r\nInvalid header\r\n\r\n>: "
+send: "storage write_chunk /ext/tag.ask.raw 34\r"
+said: "storage write_chunk /ext/tag.ask.raw 34\r\nReady\r\n"
+send: "RIFL\x01\x00\x00\x00\x00\x00\x00G\x00\x00\x00?@\x00\x00\x00\n\x00\x00\x002x<}Fddx2d"
+said: "\r\n>: "
+send: "rfid raw_analyze /ext/tag.ask.raw\r"
+said: "rfid raw_analyze /ext/tag.ask.raw\r\n[50 120]        [50 70]         \r\n[60 125]        [60 65]         \r\n[70 100]        [70 30]         \r\n[100 120]       [100 20]         <FOUND EM4100>\r\n   Frequency: 32768.000000\r\n  Duty Cycle: 0.500000\r\n       Warns: 0\r\n   Pulse sum: 280\r\nDuration sum: 465\r\n     Average: 0.602151\r\n    Protocol: EM4100 [12 34 56 78 9A]\r\nFC: 086 Card: 30874 CL:64\nDEZ 8: 05666970\nDEZ 10: 0878082202\r\n\r\n>: "
+send: "storage write_chunk /ext/none.ask.raw 28\r"
+said: "storage write_chunk /ext/none.ask.raw 28\r\nReady\r\n"
+send: "RIFL\x01\x00\x00\x00\x00\x00\x00G\x00\x00\x00?@\x00\x00\x00\x04\x00\x00\x002x<<"
+said: "\r\n>: "
+send: "rfid raw_analyze /ext/none.ask.raw\r"
+said: "rfid raw_analyze /ext/none.ask.raw\r\n[50 120]        [50 70]         \r\n[60 60]         [60 0]          \r\n[50 120]        [50 70]         \r\n   Frequency: 32768.000000\r\n  Duty Cycle: 0.500000\r\n       Warns: 0\r\n   Pulse sum: 160\r\nDuration sum: 300\r\n     Average: 0.533333\r\n    Protocol: not found\r\n\r\n>: "
+
+[light is seen and sent]
+card: fat32
+send: "ir\r"
+said: "ir\r\nUsage:\r\n\tir rx [raw]\r\n\tir tx <protocol> <address> <command>\r\n\t<command> and <address> are hex-formatted\r\n\tAvailable protocols: NEC NECext NEC42 NEC42ext Samsung32 RC6 RC5 RC5X SIRC SIRC15 SIRC20 Kaseikyo RCA Pioneer\r\n\tRaw format:\r\n\tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\tir decode <input_file> [<output_file>]\r\n\tir universal <remote_name> <signal_name>\r\n\tir universal list <remote_name>\r\n\tAvailable universal remotes: \r\n>: "
+send: "ir rx\r"
+said: "ir rx\r\nReceiving  INFRARED...\r\nPress Ctrl+C to abort\r\nNEC, A:0x04, C:0x08\r\nNEC, A:0x04, C:0x08 R\r\nRAW, 7 samples:\r\n9000 4500 560 1690 560 40000 560 \r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ir rx raw\r"
+said: "ir rx raw\r\nReceiving RAW INFRARED...\r\nPress Ctrl+C to abort\r\nRAW, 7 samples:\r\n9000 4500 560 1690 560 40000 560 \r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ir rx x\r"
+said: "ir rx x\r\nWrong arguments.\r\nUsage:\r\n\tir rx [raw]\r\n\tir tx <protocol> <address> <command>\r\n\t<command> and <address> are hex-formatted\r\n\tAvailable protocols: NEC NECext NEC42 NEC42ext Samsung32 RC6 RC5 RC5X SIRC SIRC15 SIRC20 Kaseikyo RCA Pioneer\r\n\tRaw format:\r\n\tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\tir decode <input_file> [<output_file>]\r\n\tir universal <remote_name> <signal_name>\r\n\tir universal list <remote_name>\r\n\tAvailable universal remotes: \r\n>: "
+send: "ir tx NEC 04 08\r"
+said: "ir tx NEC 04 08\r\n\r\n>: "
+send: "ir tx NEC 104 08\r"
+said: "ir tx NEC 104 08\r\nWrong arguments.\r\nUsage:\r\n\tir rx [raw]\r\n\tir tx <protocol> <address> <command>\r\n\t<command> and <address> are hex-formatted\r\n\tAvailable protocols: NEC NECext NEC42 NEC42ext Samsung32 RC6 RC5 RC5X SIRC SIRC15 SIRC20 Kaseikyo RCA Pioneer\r\n\tRaw format:\r\n\tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\tir decode <input_file> [<output_file>]\r\n\tir universal <remote_name> <signal_name>\r\n\tir universal list <remote_name>\r\n\tAvailable universal remotes: \r\n>: "
+send: "ir tx None 04 08\r"
+said: "ir tx None 04 08\r\nWrong arguments.\r\nUsage:\r\n\tir rx [raw]\r\n\tir tx <protocol> <address> <command>\r\n\t<command> and <address> are hex-formatted\r\n\tAvailable protocols: NEC NECext NEC42 NEC42ext Samsung32 RC6 RC5 RC5X SIRC SIRC15 SIRC20 Kaseikyo RCA Pioneer\r\n\tRaw format:\r\n\tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\tir decode <input_file> [<output_file>]\r\n\tir universal <remote_name> <signal_name>\r\n\tir universal list <remote_name>\r\n\tAvailable universal remotes: \r\n>: "
+send: "ir tx RAW F:38000 DC:50 900 450 900\r"
+said: "ir tx RAW F:38000 DC:50 900 450 900\r\n\r\n>: "
+send: "ir tx RAW F:5000 DC:0 900 450 900\r"
+said: "ir tx RAW F:5000 DC:0 900 450 900\r\n\r\n>: "
+send: "ir tx RAW F:38000\r"
+said: "ir tx RAW F:38000\r\nWrong arguments.\r\nUsage:\r\n\tir rx [raw]\r\n\tir tx <protocol> <address> <command>\r\n\t<command> and <address> are hex-formatted\r\n\tAvailable protocols: NEC NECext NEC42 NEC42ext Samsung32 RC6 RC5 RC5X SIRC SIRC15 SIRC20 Kaseikyo RCA Pioneer\r\n\tRaw format:\r\n\tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\tir decode <input_file> [<output_file>]\r\n\tir universal <remote_name> <signal_name>\r\n\tir universal list <remote_name>\r\n\tAvailable universal remotes: \r\n>: "
+send: "ir tx\r"
+said: "ir tx\r\nWrong arguments.\r\nUsage:\r\n\tir rx [raw]\r\n\tir tx <protocol> <address> <command>\r\n\t<command> and <address> are hex-formatted\r\n\tAvailable protocols: NEC NECext NEC42 NEC42ext Samsung32 RC6 RC5 RC5X SIRC SIRC15 SIRC20 Kaseikyo RCA Pioneer\r\n\tRaw format:\r\n\tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\tir decode <input_file> [<output_file>]\r\n\tir universal <remote_name> <signal_name>\r\n\tir universal list <remote_name>\r\n\tAvailable universal remotes: \r\n>: "
+did: send NEC 0x4 0x8
+did: send light 38000 50 3 2250
+did: send light 10000 33 3 2250
+
+[remotes for many devices]
+card: fat32
+send: "storage mkdir /ext/infrared\r"
+said: "storage mkdir /ext/infrared\r\n\r\n>: "
+send: "storage mkdir /ext/infrared/assets\r"
+said: "storage mkdir /ext/infrared/assets\r\n\r\n>: "
+send: "storage write_chunk /ext/infrared/assets/tv.ir 299\r"
+said: "storage write_chunk /ext/infrared/assets/tv.ir 299\r\nReady\r\n"
+send: "Filetype: IR library file\nVersion: 1\n#\nname: Power\ntype: parsed\nprotocol: NEC\naddress: 04 00 00 00\ncommand: 08 00 00 00\n#\nname: Mute\ntype: raw\nfrequency: 38000\nduty_cycle: 0.330000\ndata: 9000 4500 560 1690 560\n#\nname: Power\ntype: parsed\nprotocol: Samsung32\naddress: 07 00 00 00\ncommand: 02 00 00 00\n"
+said: "\r\n>: "
+send: "ir\r"
+said: "ir\r\nUsage:\r\n\tir rx [raw]\r\n\tir tx <protocol> <address> <command>\r\n\t<command> and <address> are hex-formatted\r\n\tAvailable protocols: NEC NECext NEC42 NEC42ext Samsung32 RC6 RC5 RC5X SIRC SIRC15 SIRC20 Kaseikyo RCA Pioneer\r\n\tRaw format:\r\n\tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\tir decode <input_file> [<output_file>]\r\n\tir universal <remote_name> <signal_name>\r\n\tir universal list <remote_name>\r\n\tAvailable universal remotes: tv \r\n\r\n>: "
+send: "ir universal\r"
+said: "ir universal\r\nWrong arguments.\r\nUsage:\r\n\tir rx [raw]\r\n\tir tx <protocol> <address> <command>\r\n\t<command> and <address> are hex-formatted\r\n\tAvailable protocols: NEC NECext NEC42 NEC42ext Samsung32 RC6 RC5 RC5X SIRC SIRC15 SIRC20 Kaseikyo RCA Pioneer\r\n\tRaw format:\r\n\tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\tir decode <input_file> [<output_file>]\r\n\tir universal <remote_name> <signal_name>\r\n\tir universal list <remote_name>\r\n\tAvailable universal remotes: tv \r\n\r\n>: "
+send: "ir universal list\r"
+said: "ir universal list\r\nMissing remote name.\r\n\r\n>: "
+send: "ir universal list none\r"
+said: "ir universal list none\r\nInvalid remote name.\r\n\r\n>: "
+send: "ir universal tv\r"
+said: "ir universal tv\r\nMissing signal name.\r\n\r\n>: "
+send: "ir universal none Power\r"
+said: "ir universal none Power\r\nInvalid remote name.\r\n\r\n>: "
+send: "ir universal tv None\r"
+said: "ir universal tv None\r\nInvalid signal name.\r\n\r\n>: "
+send: "ir universal tv Power\r"
+said: "ir universal tv Power\r\nSending 2 signal(s)...\r\nPress Ctrl-C to stop.\r\n\r0% complete.\r50% complete.\r100% complete.\r\n>: "
+send: "ir universal tv Mute\r"
+said: "ir universal tv Mute\r\nSending 1 signal(s)...\r\nPress Ctrl-C to stop.\r\n\r0% complete.\r100% complete.\r\n>: "
+did: send NEC 0x4 0x8
+did: send Samsung32 0x7 0x2
+did: send light 38000 33 5 16310
+
+[the signals of a remote]
+card: fat32
+send: "storage mkdir /ext/infrared\r"
+said: "storage mkdir /ext/infrared\r\n\r\n>: "
+send: "storage mkdir /ext/infrared/assets\r"
+said: "storage mkdir /ext/infrared/assets\r\n\r\n>: "
+send: "storage write_chunk /ext/infrared/assets/tv.ir 299\r"
+said: "storage write_chunk /ext/infrared/assets/tv.ir 299\r\nReady\r\n"
+send: "Filetype: IR library file\nVersion: 1\n#\nname: Power\ntype: parsed\nprotocol: NEC\naddress: 04 00 00 00\ncommand: 08 00 00 00\n#\nname: Mute\ntype: raw\nfrequency: 38000\nduty_cycle: 0.330000\ndata: 9000 4500 560 1690 560\n#\nname: Power\ntype: parsed\nprotocol: Samsung32\naddress: 07 00 00 00\ncommand: 02 00 00 00\n"
+said: "\r\n>: "
+send: "ir universal list tv\r"
+said: "ir universal list tv\r\nValid signals:\r\n\tMute\r\n\tPower\r\n\r\n>: "
+
+[signals get a protocol]
+card: fat32
+send: "ir decode\r"
+said: "ir decode\r\nWrong arguments.\r\nUsage:\r\n\tir rx [raw]\r\n\tir tx <protocol> <address> <command>\r\n\t<command> and <address> are hex-formatted\r\n\tAvailable protocols: NEC NECext NEC42 NEC42ext Samsung32 RC6 RC5 RC5X SIRC SIRC15 SIRC20 Kaseikyo RCA Pioneer\r\n\tRaw format:\r\n\tir tx RAW F:<frequency> DC:<duty_cycle> <sample0> <sample1>...\r\n\tFrequency (10000 - 1000000), Duty cycle (0 - 100), max 512 samples\r\n\tir decode <input_file> [<output_file>]\r\n\tir universal <remote_name> <signal_name>\r\n\tir universal list <remote_name>\r\n\tAvailable universal remotes: \r\n>: "
+send: "ir decode /ext/none.ir\r"
+said: "ir decode /ext/none.ir\r\nFailed to open file for reading: \"/ext/none.ir\"\r\n\r\n>: "
+send: "ir decode \"/ext/no one.ir\"\r"
+said: "ir decode \"/ext/no one.ir\"\r\nFailed to open file for reading: \"/ext/no one.ir\"\r\n\r\n>: "
+send: "ir decode /ext/keep.txt\r"
+said: "ir decode /ext/keep.txt\r\nInvalid or corrupted input file: \"/ext/keep.txt\"\r\n\r\n>: "
+send: "storage write_chunk /ext/a.ir 563\r"
+said: "storage write_chunk /ext/a.ir 563\r\nReady\r\n"
+send: "Filetype: IR signals file\nVersion: 1\n#\nname: Known\ntype: parsed\nprotocol: NEC\naddress: 04 00 00 00\ncommand: 08 00 00 00\n#\nname: Pulses\ntype: raw\nfrequency: 38000\nduty_cycle: 0.330000\ndata: 4500 4500 550 1650 550 1650 550 1650 550 550 550 550 550 550 550 550 550 550 550 1650 550 1650 550 1650 550 550 550 550 550 550 550 550 550 550 550 550 550 1650 550 550 550 550 550 550 550 550 550 550 550 550 550 1650 550 550 550 1650 550 1650 550 1650 550 1650 550 1650 550 1650 550 50000 550\n#\nname: Noise\ntype: raw\nfrequency: 38000\nduty_cycle: 0.330000\ndata: 100 200 100\n"
+said: "\r\n>: "
+send: "ir decode /ext/a.ir\r"
+said: "ir decode /ext/a.ir\r\nSkipping decoded signal\r\nRaw signal: Pulses, 69 samples\r\nProtocol: Samsung32 address: 0x7 command: 0x2 \r\nRaw signal: Noise, 3 samples\r\nFile successfully decoded.\r\n\r\n>: "
+send: "ir decode /ext/a.ir /ext/none/b.ir\r"
+said: "ir decode /ext/a.ir /ext/none/b.ir\r\nWriting output to file: \"/ext/none/b.ir\"\r\nFailed to open file for writing: \"/ext/none/b.ir\"\r\n\r\n>: "
+send: "ir decode /ext/a.ir /ext/b.ir\r"
+said: "ir decode /ext/a.ir /ext/b.ir\r\nWriting output to file: \"/ext/b.ir\"\r\nSkipping decoded signal\r\nRaw signal: Pulses, 69 samples\r\nProtocol: Samsung32 address: 0x7 command: 0x2 \r\nRaw signal: Noise, 3 samples\r\nFile successfully decoded.\r\n\r\n>: "
+
+[remotes are heard]
+card: fat32
+send: "subghz\r"
+said: "subghz\r\nUsage:\r\nsubghz <cmd> <args>\r\nCmd list:\r\n\tchat <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Chat with other Flippers\r\n\ttx <3 byte Key: in hex> <frequency: in Hz> <te: us> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting key\r\n\trx <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Receive\r\n\trx_raw <frequency:in Hz>\t - Receive RAW\r\n\tdecode_raw <file_name: path_RAW_file>\t - Testing\r\n\ttx_from_file <file_name: path_file> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting from file\r\n\r\n>: "
+send: "subghz x\r"
+said: "subghz x\r\nUsage:\r\nsubghz <cmd> <args>\r\nCmd list:\r\n\tchat <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Chat with other Flippers\r\n\ttx <3 byte Key: in hex> <frequency: in Hz> <te: us> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting key\r\n\trx <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Receive\r\n\trx_raw <frequency:in Hz>\t - Receive RAW\r\n\tdecode_raw <file_name: path_RAW_file>\t - Testing\r\n\ttx_from_file <file_name: path_file> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting from file\r\n\r\n>: "
+send: "subghz rx\r"
+said: "subghz rx\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nListening at frequency: 433919957 device: 0. Press CTRL+C to stop\r\nPrinceton 24bit\r\nKey:0x0074BADE\r\nTe:403us\r\n"
+send: "\x03"
+said: "\r\nPackets received 1\r\n\r\n>: "
+send: "subghz rx 433920000 0\r"
+said: "subghz rx 433920000 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nListening at frequency: 433919957 device: 0. Press CTRL+C to stop\r\nPrinceton 24bit\r\nKey:0x0074BADE\r\nTe:403us\r\n"
+send: "\x03"
+said: "\r\nPackets received 1\r\n\r\n>: "
+send: "subghz rx 433920000 1\r"
+said: "subghz rx 433920000 1\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nListening at frequency: 433919957 device: 1. Press CTRL+C to stop\r\nPrinceton 24bit\r\nKey:0x0074BADE\r\nTe:403us\r\n"
+send: "\x03"
+said: "\r\nPackets received 1\r\n\r\n>: "
+send: "subghz rx 100000000 0\r"
+said: "subghz rx 100000000 0\r\nFrequency must be in 299999755...348000000 or 386999938...464000000 or 778999847...928000000 range, not 100000000\r\n\r\n>: "
+send: "subghz rx 433920000\r"
+said: "subghz rx 433920000\r\nsubghz rx: illegal option -- 433920000\r\nusage: subghz rx <Frequency: in Hz> <Device: 0 - CC1101_INT, 1 - CC1101_EXT>\r\n>: "
+send: "subghz rx_raw 315000000\r"
+said: "subghz rx_raw 315000000\r\nListening at 314999957. Press CTRL+C to stop\r\n+400 -800 +1234 "
+send: "\x03"
+said: "\r\n>: "
+did: FiveVolts true
+did: FiveVolts false
+
+[pulses on a wrong frequency]
+card: fat32
+send: "subghz rx_raw 100000000\r"
+said: "subghz rx_raw 100000000\r\nFrequency must be in 299999755...348000000 or 386999938...464000000 or 778999847...928000000 range, not 100000000\r\n\r\n>: "
+
+[a remote is sent]
+card: fat32
+send: "subghz tx 74BADE 433920000 403 10 0\r"
+said: "subghz tx 74BADE 433920000 403 10 0\r\nTransmitting at 433920000, key 74bade, te 403, repeat 10 device 0. Press CTRL+C to stop\r\n..\r\n>: "
+send: "subghz tx 74BADE 433920000 403 10 1\r"
+said: "subghz tx 74BADE 433920000 403 10 1\r\nTransmitting at 433920000, key 74bade, te 403, repeat 10 device 1. Press CTRL+C to stop\r\n..\r\n>: "
+send: "subghz tx 74BADE 868350000 403 10 0\r"
+said: "subghz tx 74BADE 868350000 403 10 0\r\nTransmitting at 868350000, key 74bade, te 403, repeat 10 device 0. Press CTRL+C to stop\r\nTransmission on this frequency is restricted by your settings/region\r\n\r\n>: "
+send: "subghz tx 74BADE 100000000 403 10 0\r"
+said: "subghz tx 74BADE 100000000 403 10 0\r\nFrequency must be in 299999755...348000000 or 386999938...464000000 or 778999847...928000000 range, not 100000000\r\n\r\n>: "
+send: "subghz tx X\r"
+said: "subghz tx X\r\nsubghz tx: illegal option -- X\r\nusage: subghz tx <3 Byte Key: in hex> <Frequency: in Hz> <Te us> <Repeat count> <Device: 0 - CC1101_INT, 1 - CC1101_EXT>\r\n>: "
+did: send Inside 433920000 74bade 403 10
+did: FiveVolts true
+did: send Outside 433920000 74bade 403 10
+did: FiveVolts false
+
+[a file is sent]
+card: fat32
+send: "subghz tx_from_file /ext/none.sub\r"
+said: "subghz tx_from_file /ext/none.sub\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mError open file\x1B[0m /ext/none.sub\r\n\r\n>: "
+send: "subghz tx_from_file /ext/keep.txt\r"
+said: "subghz tx_from_file /ext/keep.txt\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mMissing or incorrect header\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/key.sub 180\r"
+said: "storage write_chunk /ext/key.sub 180\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\nRepeat: 7\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/key.sub 3 0\r"
+said: "subghz tx_from_file /ext/key.sub 3 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nListening at \x1B[0;33m/ext/key.sub\x1B[0m. Frequency=433920000, Protocol=Princeton\r\n\r\nPress CTRL+C to stop\r\n\r\n..\r\n>: "
+send: "storage write_chunk /ext/pulses.sub 143\r"
+said: "storage write_chunk /ext/pulses.sub 143\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz RAW File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: RAW\nRAW_Data: 400 -800 1234\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/pulses.sub 1 1\r"
+said: "subghz tx_from_file /ext/pulses.sub 1 1\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nListening at \x1B[0;33m/ext/pulses.sub\x1B[0m. Frequency=433920000, Protocol=RAW\r\n\r\nPress CTRL+C to stop\r\n\r\n..\r\n>: "
+send: "storage write_chunk /ext/unknown.sub 177\r"
+said: "storage write_chunk /ext/unknown.sub 177\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Nobody\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\nRepeat: 7\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/unknown.sub 1 0\r"
+said: "subghz tx_from_file /ext/unknown.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mError transmitter\x1B[0m\r\n\r\n>: "
+did: send Inside 433920000 74bade 403 3
+did: FiveVolts true
+did: send Outside 433920000 RAW
+did: FiveVolts false
+
+[a file with pulses is decoded]
+card: fat32
+send: "subghz decode_raw\r"
+said: "subghz decode_raw\r\nsubghz decode_raw \x1B[0;31mError open file\x1B[0m /ext/subghz/test.sub\r\n\r\n>: "
+send: "subghz decode_raw /ext/none.sub\r"
+said: "subghz decode_raw /ext/none.sub\r\nsubghz decode_raw \x1B[0;31mError open file\x1B[0m /ext/none.sub\r\n\r\n>: "
+send: "subghz decode_raw /ext/keep.txt\r"
+said: "subghz decode_raw /ext/keep.txt\r\nsubghz decode_raw \x1B[0;31mMissing or incorrect header\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/key.sub 180\r"
+said: "storage write_chunk /ext/key.sub 180\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\nRepeat: 7\n"
+said: "\r\n>: "
+send: "subghz decode_raw /ext/key.sub\r"
+said: "subghz decode_raw /ext/key.sub\r\nsubghz decode_raw \x1B[0;31mType or version mismatch\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/pulses.sub 143\r"
+said: "storage write_chunk /ext/pulses.sub 143\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz RAW File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: RAW\nRAW_Data: 400 -800 1234\n"
+said: "\r\n>: "
+send: "subghz decode_raw /ext/pulses.sub\r"
+said: "subghz decode_raw /ext/pulses.sub\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nListening at \x1B[0;33m/ext/pulses.sub\x1B[0m.\r\n\r\nPress CTRL+C to stop\r\n\r\nPrinceton 24bit\r\nKey:0x0074BADE\r\nTe:403us\r\n\r\nPackets received \x1B[0;32m1\x1B[0m\r\n\r\n>: "
+
+[only a wave]
+card: fat32
+send: "subghz tx_carrier 433920000\r"
+said: "subghz tx_carrier 433920000\r\nUsage:\r\nsubghz <cmd> <args>\r\nCmd list:\r\n\tchat <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Chat with other Flippers\r\n\ttx <3 byte Key: in hex> <frequency: in Hz> <te: us> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting key\r\n\trx <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Receive\r\n\trx_raw <frequency:in Hz>\t - Receive RAW\r\n\tdecode_raw <file_name: path_RAW_file>\t - Testing\r\n\ttx_from_file <file_name: path_file> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting from file\r\n\r\n>: "
+send: "sysctl debug 1\r"
+said: "sysctl debug 1\r\nDebug enabled.\r\n>: "
+send: "subghz\r"
+said: "subghz\r\nUsage:\r\nsubghz <cmd> <args>\r\nCmd list:\r\n\tchat <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Chat with other Flippers\r\n\ttx <3 byte Key: in hex> <frequency: in Hz> <te: us> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting key\r\n\trx <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Receive\r\n\trx_raw <frequency:in Hz>\t - Receive RAW\r\n\tdecode_raw <file_name: path_RAW_file>\t - Testing\r\n\ttx_from_file <file_name: path_file> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting from file\r\n\r\n  debug cmd:\r\n\ttx_carrier <frequency:in Hz>\t - Transmitting carrier\r\n\trx_carrier <frequency:in Hz>\t - Receive carrier\r\n\tencrypt_keeloq <path_decrypted_file> <path_encrypted_file> <IV:16 bytes in hex>\t - Encrypt keeloq manufacture keys\r\n\tencrypt_raw <path_decrypted_file> <path_encrypted_file> <IV:16 bytes in hex>\t - Encrypt RAW data\r\n\r\n>: "
+send: "subghz tx_carrier 433920000\r"
+said: "subghz tx_carrier 433920000\r\nTransmitting at frequency 433919957 Hz\r\nPress CTRL+C to stop\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "subghz tx_carrier 868350000\r"
+said: "subghz tx_carrier 868350000\r\nThis frequency can only be used for RX in your settings/region\r\n\r\n>: "
+send: "subghz tx_carrier 100000000\r"
+said: "subghz tx_carrier 100000000\r\nFrequency must be in 299999755...348000000 or 386999938...464000000 or 778999847...928000000 range, not 100000000\r\n\r\n>: "
+send: "subghz rx_carrier 433920000\r"
+said: "subghz rx_carrier 433920000\r\nReceiving at frequency 433919957 Hz\r\nPress CTRL+C to stop\r\nRSSI: -63.5dbm\rRSSI: -63.5dbm\rRSSI: -63.5dbm\rRSSI: -63.5dbm\r"
+send: "\x03"
+said: "RSSI: -63.5dbm\r\r\n>: "
+send: "subghz rx_carrier 100000000\r"
+said: "subghz rx_carrier 100000000\r\nFrequency must be in 299999755...348000000 or 386999938...464000000 or 778999847...928000000 range, not 100000000\r\n\r\n>: "
+did: Debug true
+did: send a wave 433920000
+
+[keys for the radio are encrypted]
+card: fat32
+send: "sysctl debug 1\r"
+said: "sysctl debug 1\r\nDebug enabled.\r\n>: "
+send: "subghz encrypt_keeloq /ext/a /ext/b 000102030405060708090a0b0c0d0e0f\r"
+said: "subghz encrypt_keeloq /ext/a /ext/b 000102030405060708090a0b0c0d0e0f\r\n\r\n>: "
+send: "subghz encrypt_keeloq /ext/bad /ext/b 000102030405060708090a0b0c0d0e0f\r"
+said: "subghz encrypt_keeloq /ext/bad /ext/b 000102030405060708090a0b0c0d0e0f\r\nFailed to load Keystore\r\n>: "
+send: "subghz encrypt_keeloq /ext/a /ext/bad 000102030405060708090a0b0c0d0e0f\r"
+said: "subghz encrypt_keeloq /ext/a /ext/bad 000102030405060708090a0b0c0d0e0f\r\nFailed to save Keystore\r\n>: "
+send: "subghz encrypt_keeloq /ext/a\r"
+said: "subghz encrypt_keeloq /ext/a\r\nUsage:\r\nsubghz <cmd> <args>\r\nCmd list:\r\n\tchat <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Chat with other Flippers\r\n\ttx <3 byte Key: in hex> <frequency: in Hz> <te: us> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting key\r\n\trx <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Receive\r\n\trx_raw <frequency:in Hz>\t - Receive RAW\r\n\tdecode_raw <file_name: path_RAW_file>\t - Testing\r\n\ttx_from_file <file_name: path_file> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting from file\r\n\r\n  debug cmd:\r\n\ttx_carrier <frequency:in Hz>\t - Transmitting carrier\r\n\trx_carrier <frequency:in Hz>\t - Receive carrier\r\n\tencrypt_keeloq <path_decrypted_file> <path_encrypted_file> <IV:16 bytes in hex>\t - Encrypt keeloq manufacture keys\r\n\tencrypt_raw <path_decrypted_file> <path_encrypted_file> <IV:16 bytes in hex>\t - Encrypt RAW data\r\n\r\n>: "
+send: "subghz encrypt_raw /ext/a /ext/b 000102030405060708090a0b0c0d0e0f\r"
+said: "subghz encrypt_raw /ext/a /ext/b 000102030405060708090a0b0c0d0e0f\r\n\r\n>: "
+send: "subghz encrypt_raw /ext/bad /ext/b 000102030405060708090a0b0c0d0e0f\r"
+said: "subghz encrypt_raw /ext/bad /ext/b 000102030405060708090a0b0c0d0e0f\r\nFailed to save Keystore\r\n>: "
+send: "subghz encrypt_raw\r"
+said: "subghz encrypt_raw\r\nUsage:\r\nsubghz <cmd> <args>\r\nCmd list:\r\n\tchat <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Chat with other Flippers\r\n\ttx <3 byte Key: in hex> <frequency: in Hz> <te: us> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting key\r\n\trx <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Receive\r\n\trx_raw <frequency:in Hz>\t - Receive RAW\r\n\tdecode_raw <file_name: path_RAW_file>\t - Testing\r\n\ttx_from_file <file_name: path_file> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting from file\r\n\r\n  debug cmd:\r\n\ttx_carrier <frequency:in Hz>\t - Transmitting carrier\r\n\trx_carrier <frequency:in Hz>\t - Receive carrier\r\n\tencrypt_keeloq <path_decrypted_file> <path_encrypted_file> <IV:16 bytes in hex>\t - Encrypt keeloq manufacture keys\r\n\tencrypt_raw <path_decrypted_file> <path_encrypted_file> <IV:16 bytes in hex>\t - Encrypt RAW data\r\n\r\n>: "
+did: Debug true
+did: read keys /ext/a
+did: write keys /ext/b
+did: iv 000102030405060708090a0b0c0d0e0f
+did: read keys /ext/bad
+did: read keys /ext/a
+did: write keys /ext/bad
+did: iv 000102030405060708090a0b0c0d0e0f
+did: encrypt /ext/a /ext/b
+did: iv 000102030405060708090a0b0c0d0e0f
+did: encrypt /ext/bad /ext/b
+did: iv 000102030405060708090a0b0c0d0e0f
+
+[others are in the chat]
+card: fat32
+send: "subghz chat 433920000 0\r"
+said: "subghz chat 433920000 0\r\nReceiving at frequency 433920000 Hz\r\nPress CTRL+C to stop\r\n\x1B[0;33mLontra\x1B[0m: "
+send: "hi"
+said: "hi"
+send: "\x7F\x7Fhello\r"
+said: "\x1B[D\x1B[1P\x1B[D\x1B[1Phello\r\n\x1B[0;33mLontra\x1B[0m: \r                                                                                \r \x1B[0;33mBorsuk\x1B[0m: hello\r\n\x1B[0;33mLontra\x1B[0m: "
+send: "\x03"
+said: "\r\n"
+did: say [0;34mLontra joined chat.[0m
+did: say [0;33mLontra[0m: hello
+did: vibrate once
+did: say [0;31mLontra left chat.[0m
+
+[a chat where nobody may send]
+card: fat32
+send: "subghz chat 868350000 0\r"
+said: "subghz chat 868350000 0\r\nIn your settings/region, only reception on this frequency (868350000) is allowed,\r\nthe actual operation of the application is not possible\r\n \r\n>: "
+send: "subghz chat 100000000 0\r"
+said: "subghz chat 100000000 0\r\nFrequency must be in 299999755...348000000 or 386999938...464000000 or 778999847...928000000 range, not 100000000\r\n\r\n>: "
+send: "subghz chat 433920000\r"
+said: "subghz chat 433920000\r\nsubghz chat: illegal option -- 433920000\r\nusage: subghz chat <Frequency: in Hz> <Device: 0 - CC1101_INT, 1 - CC1101_EXT>\r\n>: "
+
+[the line for cards]
+card: fat32
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "none\r"
+said: "none\r\n\x1B[31mcould not find command `none`, try `help`\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "nfc\r"
+said: "nfc\r\n\x1B[31mcould not find command `nfc`, did you mean `mfu`? Use `help` to list all available commands\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "exit\r"
+said: "exit\r\n\r\n>: "
+send: "date\r"
+said: "date\r\n2026-12-25 18:05:09 5\r\n>: "
+
+[kinds of cards]
+card: fat32
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "scanner\r"
+said: "scanner\r\nPress Ctrl+C to abort\r\n\nProtocols detected: Mifare Ultralight, Mifare DESFire\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "scanner -t\r"
+said: "scanner -t\r\nPress Ctrl+C to abort\r\n\nProtocols detected: \r\nProtocol [1]: Iso14443-3a -> Mifare Ultralight\r\nProtocol [2]: Iso14443-3a -> Iso14443-4a -> Mifare DESFire\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "scanner --tree\r"
+said: "scanner --tree\r\nPress Ctrl+C to abort\r\n\nProtocols detected: \r\nProtocol [1]: Iso14443-3a -> Mifare Ultralight\r\nProtocol [2]: Iso14443-3a -> Iso14443-4a -> Mifare DESFire\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "scanner -h\r"
+said: "scanner -h\r\n\nscanner - Detect tag type\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t, --tree\x1B[0m\x1B[10Cdisplays protocol hierarchy for each detected protocol\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "scanner -x\r"
+said: "scanner -x\r\n\x1B[31mError: Key 'x' is not supported\r\n\x1B[0m\nscanner - Detect tag type\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t, --tree\x1B[0m\x1B[10Cdisplays protocol hierarchy for each detected protocol\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "scanner x\r"
+said: "scanner x\r\n\x1B[31mError: Key 'x' is not supported\r\n\x1B[0m\nscanner - Detect tag type\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t, --tree\x1B[0m\x1B[10Cdisplays protocol hierarchy for each detected protocol\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "scanner -t -t\r"
+said: "scanner -t -t\r\n\x1B[31mError: Duplicated key 't'\r\n\x1B[0m\nscanner - Detect tag type\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t, --tree\x1B[0m\x1B[10Cdisplays protocol hierarchy for each detected protocol\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "field\r"
+said: "field\r\nField is on. Don't leave device in this mode for too long.\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n[\x1B[32mnfc\x1B[0m]>: "
+did: the field is on
+did: the field is off
+
+[bytes for cards]
+card: fat32
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw\r"
+said: "raw\r\n\x1B[31mError: Some required keys missing\r\n\x1B[0m\nraw - Sends raw bytes using different protocols\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t\x1B[0m\x1B[18Ctimeout in fc\r\n\x1B[0m-k\x1B[0m\x1B[18Ckeep signal field ON after receive\r\n\x1B[0m-c\x1B[0m\x1B[18Ccalculate and append CRC\r\n\x1B[0m-s\x1B[0m\x1B[18CSelect on FieldOn\r\n\x1B[38;2;255;130;0m-p, --protocol\x1B[0m\x1B[6Cdesired protocol. Possible values: 14a, iso14a, 14b, iso14b, 15, felica\r\n\x1B[38;2;255;130;0m-d, --data\x1B[0m\x1B[10CRaw bytes to send in HEX format\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p 14a -d 3000 -s\r"
+said: "raw -p 14a -d 3000 -s\r\nUID: 04 11 22 33 44 55 66  ATQA: 4400 SAK: 00\r\nTx: 30 00 \r\nRx: 04 11 22 BF 33 44 55 66 44 48 00 00 E1 10 12 00 \r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p 14a -d 3000 -sc\r"
+said: "raw -p 14a -d 3000 -sc\r\nUID: 04 11 22 33 44 55 66  ATQA: 4400 SAK: 00\r\nTx: 30 00 02 A8 \r\nRx: 04 11 22 BF 33 44 55 66 44 48 00 00 E1 10 12 00 \r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -skc -p 14a -d 3000 -t 1000\r"
+said: "raw -skc -p 14a -d 3000 -t 1000\r\nUID: 04 11 22 33 44 55 66  ATQA: 4400 SAK: 00\r\nTx: 30 00 02 A8 \r\nRx: 04 11 22 BF 33 44 55 66 44 48 00 00 E1 10 12 00 \r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p 14a -d 3004\r"
+said: "raw -p 14a -d 3004\r\nTx: 30 04 \r\nRx: 04 11 22 BF 33 44 55 66 44 48 00 00 E1 10 12 00 \r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p 14b -d 0500 -s\r"
+said: "raw -p 14b -d 0500 -s\r\nTx: 05 00 \r\nError: \"No card\"\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p 14b -d 0500\r"
+said: "raw -p 14b -d 0500\r\nTx: 05 00 \r\nError: \"Timeout\"\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p 15 -d 0201 -sc\r"
+said: "raw -p 15 -d 0201 -sc\r\nUID: E0 04 01 50 12 34 56 78 \r\nTx: 02 01 7E 2D \r\nError: \"Timeout\"\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p felica -d 0600FFFF0000 -s\r"
+said: "raw -p felica -d 0600FFFF0000 -s\r\nIDm: 01 2E 3D 4C 5B 6A 79 88  PMm: 03 01 4B 02 4F 49 93 FF \r\nTx: 06 00 FF FF 00 00 \r\nError: \"Wrong CRC\"\r\n\r\nRx: 04 01 00 00 \r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p none -d 00\r"
+said: "raw -p none -d 00\r\n\x1B[31mError: Unable to parse value 'none' for key 'p'\r\n\x1B[0m\nraw - Sends raw bytes using different protocols\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t\x1B[0m\x1B[18Ctimeout in fc\r\n\x1B[0m-k\x1B[0m\x1B[18Ckeep signal field ON after receive\r\n\x1B[0m-c\x1B[0m\x1B[18Ccalculate and append CRC\r\n\x1B[0m-s\x1B[0m\x1B[18CSelect on FieldOn\r\n\x1B[38;2;255;130;0m-p, --protocol\x1B[0m\x1B[6Cdesired protocol. Possible values: 14a, iso14a, 14b, iso14b, 15, felica\r\n\x1B[38;2;255;130;0m-d, --data\x1B[0m\x1B[10CRaw bytes to send in HEX format\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p 14a -d 0\r"
+said: "raw -p 14a -d 0\r\n\x1B[31mError: Unable to parse value '0' for key 'd'\r\n\x1B[0m\nraw - Sends raw bytes using different protocols\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t\x1B[0m\x1B[18Ctimeout in fc\r\n\x1B[0m-k\x1B[0m\x1B[18Ckeep signal field ON after receive\r\n\x1B[0m-c\x1B[0m\x1B[18Ccalculate and append CRC\r\n\x1B[0m-s\x1B[0m\x1B[18CSelect on FieldOn\r\n\x1B[38;2;255;130;0m-p, --protocol\x1B[0m\x1B[6Cdesired protocol. Possible values: 14a, iso14a, 14b, iso14b, 15, felica\r\n\x1B[38;2;255;130;0m-d, --data\x1B[0m\x1B[10CRaw bytes to send in HEX format\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p\r"
+said: "raw -p\r\n\x1B[31mError: Missing value for 'p'\r\n\x1B[0m\nraw - Sends raw bytes using different protocols\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t\x1B[0m\x1B[18Ctimeout in fc\r\n\x1B[0m-k\x1B[0m\x1B[18Ckeep signal field ON after receive\r\n\x1B[0m-c\x1B[0m\x1B[18Ccalculate and append CRC\r\n\x1B[0m-s\x1B[0m\x1B[18CSelect on FieldOn\r\n\x1B[38;2;255;130;0m-p, --protocol\x1B[0m\x1B[6Cdesired protocol. Possible values: 14a, iso14a, 14b, iso14b, 15, felica\r\n\x1B[38;2;255;130;0m-d, --data\x1B[0m\x1B[10CRaw bytes to send in HEX format\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -sd 00 -p 14a\r"
+said: "raw -sd 00 -p 14a\r\n\x1B[31mError: Parameter key 'd' can't be grouped\r\n\x1B[0m\nraw - Sends raw bytes using different protocols\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t\x1B[0m\x1B[18Ctimeout in fc\r\n\x1B[0m-k\x1B[0m\x1B[18Ckeep signal field ON after receive\r\n\x1B[0m-c\x1B[0m\x1B[18Ccalculate and append CRC\r\n\x1B[0m-s\x1B[0m\x1B[18CSelect on FieldOn\r\n\x1B[38;2;255;130;0m-p, --protocol\x1B[0m\x1B[6Cdesired protocol. Possible values: 14a, iso14a, 14b, iso14b, 15, felica\r\n\x1B[38;2;255;130;0m-d, --data\x1B[0m\x1B[10CRaw bytes to send in HEX format\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw --protocol 14a --data 3000\r"
+said: "raw --protocol 14a --data 3000\r\nTx: 30 00 \r\nRx: 04 11 22 BF 33 44 55 66 44 48 00 00 E1 10 12 00 \r\n[\x1B[32mnfc\x1B[0m]>: "
+did: wait 1172
+did: wait 1172
+did: wait 1000
+did: wait 1172
+did: wait 9000
+did: wait 4202
+did: wait 10000
+did: wait 1172
+
+[a card of another kind after one that is kept]
+card: fat32
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -sk -p 14a -d 3000\r"
+said: "raw -sk -p 14a -d 3000\r\nUID: 04 11 22 33 44 55 66  ATQA: 4400 SAK: 00\r\nTx: 30 00 \r\nRx: 04 11 22 BF 33 44 55 66 44 48 00 00 E1 10 12 00 \r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "raw -p 14b -d 0500\r"
+said: "raw -p 14b -d 0500\r\n\x1B[31mError: previous Iso14443-3a != new Iso14443-3b. Unable to continue.\x1B[0m\x1B[31mError: Unable to parse value '14b' for key 'p'\r\n\x1B[0m\nraw - Sends raw bytes using different protocols\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-t\x1B[0m\x1B[18Ctimeout in fc\r\n\x1B[0m-k\x1B[0m\x1B[18Ckeep signal field ON after receive\r\n\x1B[0m-c\x1B[0m\x1B[18Ccalculate and append CRC\r\n\x1B[0m-s\x1B[0m\x1B[18CSelect on FieldOn\r\n\x1B[38;2;255;130;0m-p, --protocol\x1B[0m\x1B[6Cdesired protocol. Possible values: 14a, iso14a, 14b, iso14b, 15, felica\r\n\x1B[38;2;255;130;0m-d, --data\x1B[0m\x1B[10CRaw bytes to send in HEX format\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+did: wait 1172
+
+[payloads for cards]
+card: fat32
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "apdu\r"
+said: "apdu\r\n\x1B[31mError: Some required keys missing\r\n\x1B[0m\napdu - Send APDU data to iso14443_4a, iso14443_4b or iso15693_3\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-p, --protocol\x1B[0m\x1B[6Cset protocol (4a, 4b, 15) directly, otherwise autodetected\r\n\x1B[38;2;255;130;0m-d, --data\x1B[0m\x1B[10Capdu payloads in format p1 p2 p3\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "apdu -d 00A4040000 01\r"
+said: "apdu -d 00A4040000 01\r\nDetected tag: Iso14443_4b\r\n\r\nTx: 00 A4 04 00 00 \r\nRx: 90 00 \r\n\r\nTx: 01 \r\nError: \"Timeout\"\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "apdu -p 4b -d 00A4040000\r"
+said: "apdu -p 4b -d 00A4040000\r\n\r\nTx: 00 A4 04 00 00 \r\nRx: 90 00 \r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "apdu -p 4b -d 00B0 00B1\r"
+said: "apdu -p 4b -d 00B0 00B1\r\n\r\nTx: 00 B0 \r\nRx: 90 00 \r\n\r\nTx: 00 B1 \r\nRx: 90 00 \r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "apdu -p none -d 00\r"
+said: "apdu -p none -d 00\r\n\x1B[31mError: Unable to parse value 'none' for key 'p'\r\n\x1B[0m\napdu - Send APDU data to iso14443_4a, iso14443_4b or iso15693_3\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-p, --protocol\x1B[0m\x1B[6Cset protocol (4a, 4b, 15) directly, otherwise autodetected\r\n\x1B[38;2;255;130;0m-d, --data\x1B[0m\x1B[10Capdu payloads in format p1 p2 p3\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+did: send 00a4040000
+did: send 01
+did: send 00a4040000
+did: send 00b0
+did: send 00b1
+
+[an Ultralight card]
+card: fat32
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu\r"
+said: "mfu\r\n\x1B[31mError: Action not found\r\n\x1B[0m\nmfu - \"Mifare Ultralight specific commands\"\r\nPossible actions: \r\n\trdbl\t-\tRead block from ultralight card\r\n\tinfo\t-\tGet basic information about the card\r\n\twrbl\t-\tWrite block to ultralight card\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu x\r"
+said: "mfu x\r\n\x1B[31mError: Action not found\r\n\x1B[0m\nmfu - \"Mifare Ultralight specific commands\"\r\nPossible actions: \r\n\trdbl\t-\tRead block from ultralight card\r\n\tinfo\t-\tGet basic information about the card\r\n\twrbl\t-\tWrite block to ultralight card\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu rdbl\r"
+said: "mfu rdbl\r\n\x1B[31mError: Some required keys missing\r\n\x1B[0m\nrdbl - Read block from ultralight card\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[38;2;255;130;0m-b, --block\x1B[0m\x1B[9Cdesired block number\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu rdbl -b 4\r"
+said: "mfu rdbl -b 4\r\n\r\nBlock: 4 Data: 03 00 FE 00 \r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu rdbl -b 44\r"
+said: "mfu rdbl -b 44\r\n\x1B[31mError: Auth failed\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu rdbl -b 99\r"
+said: "mfu rdbl -b 99\r\n\x1B[31mError: Protocol failure\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu rdbl -b x\r"
+said: "mfu rdbl -b x\r\n\x1B[31mError: Unable to parse value 'x' for key 'b'\r\n\x1B[0m\nrdbl - Read block from ultralight card\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[38;2;255;130;0m-b, --block\x1B[0m\x1B[9Cdesired block number\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu wrbl -b 5 -d 01020304\r"
+said: "mfu wrbl -b 5 -d 01020304\r\n\x1B[92m\r\nSuccess\r\n\x1B[0mBlock: 5 Data: 01 02 03 04 \r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu wrbl -b 44 -d 01020304\r"
+said: "mfu wrbl -b 44 -d 01020304\r\n\x1B[31mError: Auth failed\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu wrbl -b 5 -d 0102\r"
+said: "mfu wrbl -b 5 -d 0102\r\n\x1B[31mError: Unable to parse value '0102' for key 'd'\r\n\x1B[0m\nwrbl - Write block to ultralight card\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[38;2;255;130;0m-b, --block\x1B[0m\x1B[9Cdesired block number\r\n\x1B[38;2;255;130;0m-d, --data\x1B[0m\x1B[10Cnew data for block\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+did: write page 5
+did: page 01020304
+
+[all that an Ultralight card says]
+card: fat32
+send: "storage mkdir /ext/nfc\r"
+said: "storage mkdir /ext/nfc\r\n\r\n>: "
+send: "storage mkdir /ext/nfc/assets\r"
+said: "storage mkdir /ext/nfc/assets\r\n\r\n>: "
+send: "storage write_chunk /ext/nfc/assets/vendors.nfc 63\r"
+said: "storage write_chunk /ext/nfc/assets/vendors.nfc 63\r\nReady\r\n"
+send: "Filetype: NFC Vendors\nVersion: 1\n4: NXP Semiconductors Germany\n"
+said: "\r\n>: "
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "mfu info\r"
+said: "mfu info\r\n\x1B[32m\r\n\tTag information\r\n\x1B[0mType: \x1B[33mNTAG213\r\n\x1B[0mVendor ID: 4, NXP Semiconductors Germany\r\nTech: ISO 14443-3 (NFC-A)\nUID: 04 11 22 33 44 55 66\nATQA: 00 44  \nSAK: 00\nPages Read: 41/45\nPassword-protected pages!\nCounter 0: 0\nCounter 1: 0\nCounter 2: 5\r\nBCC0: BF\r\nBCC1: 44\r\n\x1B[32m\r\n\tNDEF Message\r\n\x1B[0mCapability container: E1 10 12 00 \r\nMagic number: E1\r\nVersion 1.0\r\nSize: [12] - 144 bytes\r\nAccess read: [00] - access fully grantedAccess write: [00] - access fully granted\x1B[32m\r\n\n\tTag counters\r\n\x1B[0mCounter [2]: 05 00 00  Value: 5\r\nTearing [2]: [BD] (ok)\x1B[32m\r\n\n\tTag signature\r\n\x1B[0mECC signature: 00 07 0E 15 1C 23 2A 31 38 3F 46 4D 54 5B 62 69 70 77 7E 85 8C 93 9A A1 A8 AF B6 BD C4 CB D2 D9 \x1B[32m\r\n\n\tTag Version\r\n\x1B[0mRaw bytes: 00 04 04 02 01 00 0F 03 \r\nVendor ID: 4, NXP Semiconductors Germany\r\nProduct type: 04\r\nProtocol type: 03, ISO14443-3 Compliant\r\nProduct subtype: [02], 50pF\r\nMajor version: 01\r\nMinor version: 00\r\nSize: [0F], (128 <-> 256 bytes)\r\n[\x1B[32mnfc\x1B[0m]>: "
+
+[a card is kept]
+card: fat32
+send: "storage mkdir /ext/nfc\r"
+said: "storage mkdir /ext/nfc\r\n\r\n>: "
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -h\r"
+said: "dump -h\r\n\ndump - Dump tag to .nfc file\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-k, --key\x1B[0m\x1B[11Ckey to path auth in protocols which requires it\r\n\x1B[0m-p, --protocol\x1B[0m\x1B[6Cdesired protocol\r\n\x1B[0m-f, --file\x1B[0m\x1B[10Cpath to new file\r\n\x1B[0m-t, --timeout\x1B[0m\x1B[7Ctimeout value in milliseconds\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -f /ext/nfc/a.nfc\r"
+said: "dump -f /ext/nfc/a.nfc\r\nProtocols detected: Mifare Ultralight, Mifare DESFire\r\nDumping as \"Mifare Ultralight\"\r\nUse '-p' key to specify another protocol\r\nDump saved to '/ext/nfc/a.nfc'\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -f /ext/nfc/a.nfc\r"
+said: "dump -f /ext/nfc/a.nfc\r\n\x1B[31mFile '/ext/nfc/a.nfc' already exists\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -f /ext/none/a.nfc\r"
+said: "dump -f /ext/none/a.nfc\r\n\x1B[31mPath '/ext/none' doesn't exist\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -p mfu -f /ext/nfc/b.nfc\r"
+said: "dump -p mfu -f /ext/nfc/b.nfc\r\nDumping as \"Mifare Ultralight\"\r\nDump saved to '/ext/nfc/b.nfc'\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -p 14_3a -t 100 -f /ext/nfc/c.nfc\r"
+said: "dump -p 14_3a -t 100 -f /ext/nfc/c.nfc\r\nDumping as \"Iso14443-3a\"\r\n\x1B[31mError: timeout\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -p x\r"
+said: "dump -p x\r\n\x1B[31mError: Unable to parse value 'x' for key 'p'\r\n\x1B[0m\ndump - Dump tag to .nfc file\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-k, --key\x1B[0m\x1B[11Ckey to path auth in protocols which requires it\r\n\x1B[0m-p, --protocol\x1B[0m\x1B[6Cdesired protocol\r\n\x1B[0m-f, --file\x1B[0m\x1B[10Cpath to new file\r\n\x1B[0m-t, --timeout\x1B[0m\x1B[7Ctimeout value in milliseconds\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -k 01020304 -p mfu -f /ext/nfc/d.nfc\r"
+said: "dump -k 01020304 -p mfu -f /ext/nfc/d.nfc\r\nDumping as \"Mifare Ultralight\"\r\nDump saved to '/ext/nfc/d.nfc'\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -p mfu\r"
+said: "dump -p mfu\r\nDumping as \"Mifare Ultralight\"\r\nDump saved to '/ext/nfc/dump-20261225-180509.nfc'\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "exit\r"
+said: "exit\r\n\r\n>: "
+send: "storage list /ext/nfc\r"
+said: "storage list /ext/nfc\r\n\t[F] a.nfc 1682b\r\n\t[F] b.nfc 1682b\r\n\t[F] d.nfc 1682b\r\n\t[F] dump-20261225-180509.nfc 1682b\r\n\r\n>: "
+
+[a password of a wrong size]
+card: fat32
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -k 00\r"
+said: "dump -k 00\r\n\x1B[31mError: Wrong key size\x1B[0m\x1B[31mError: Unable to parse value '00' for key 'k'\r\n\x1B[0m\ndump - Dump tag to .nfc file\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[0m-k, --key\x1B[0m\x1B[11Ckey to path auth in protocols which requires it\r\n\x1B[0m-p, --protocol\x1B[0m\x1B[6Cdesired protocol\r\n\x1B[0m-f, --file\x1B[0m\x1B[10Cpath to new file\r\n\x1B[0m-t, --timeout\x1B[0m\x1B[7Ctimeout value in milliseconds\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+
+[a card is emulated]
+card: fat32
+send: "storage mkdir /ext/nfc\r"
+said: "storage mkdir /ext/nfc\r\n\r\n>: "
+send: "nfc\r"
+said: "nfc\r\n\x1B[94m\r\n                                     0000      \r\n                                     0000      \r\n                             000      0000     \r\n                             0000     00000    \r\n                    000      00000     0000    \r\n     0              0000      0000     00000   \r\n   000000           0000      00000     0000   \r\n   00000000          0000      0000     0000   \r\n   0000000000        0000      00000    0000   \r\n   0000 00000000     00000     00000    0000   \r\n   0000    0000000   00000     00000    0000   \r\n   0000      000000000000      0000     0000   \r\n   00000        000000000     00000     0000   \r\n     00           000000      0000     00000   \r\n                     00      00000     0000    \r\n                             0000     00000    \r\n                             000      0000     \r\n                                     0000      \r\n                                     0005      \r\n\r\n\x1B[97mWelcome to NFC Command Line Interface!\r\nRun `help` or `?` to list available commands\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "dump -p mfu -f /ext/nfc/a.nfc\r"
+said: "dump -p mfu -f /ext/nfc/a.nfc\r\nDumping as \"Mifare Ultralight\"\r\nDump saved to '/ext/nfc/a.nfc'\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "emulate\r"
+said: "emulate\r\n\x1B[31mError: Some required keys missing\r\n\x1B[0m\nemulate - Emulate .nfc file content\r\n\n\x1B[92mKeys \x1B[38;2;255;130;0m(required) \x1B[0m(optional):\r\n\x1B[38;2;255;130;0m-f, --file\x1B[0m\x1B[10Cpath to new file\r\n\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "emulate -f /ext/nfc/a.nfc\r"
+said: "emulate -f /ext/nfc/a.nfc\r\n\r\nEmulating. Press Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "emulate -f /ext/none.nfc\r"
+said: "emulate -f /ext/none.nfc\r\n\x1B[31mWrong path '/ext/none.nfc'.\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+send: "emulate -f /ext/keep.txt\r"
+said: "emulate -f /ext/keep.txt\r\n\x1B[31mFailed to load '/ext/keep.txt'.\r\n\x1B[0m\r\n[\x1B[32mnfc\x1B[0m]>: "
+did: emulate the card
+
+[an archive]
+card: fat32
+send: "storage extract\r"
+said: "storage extract\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage extract /ext/none.tar /ext/x\r"
+said: "storage extract /ext/none.tar /ext/x\r\nFailed to open archive\r\n\r\n>: "
+send: "storage extract /ext/keep.txt\r"
+said: "storage extract /ext/keep.txt\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage write_chunk /ext/a.tar 23\r"
+said: "storage write_chunk /ext/a.tar 23\r\nReady\r\n"
+send: "dir/\ndir/one\nthe other\n"
+said: "\r\n>: "
+send: "storage extract /ext/a.tar /ext/x\r"
+said: "storage extract /ext/a.tar /ext/x\r\nUnpacking to /ext/x\r\n\tD dir\r\n\tF dir/one\r\n\tF the other\r\nDecompression success in 0 ticks \r\n\r\n>: "
+send: "storage write_chunk /ext/b.tar 6\r"
+said: "storage write_chunk /ext/b.tar 6\r\nReady\r\n"
+send: "one\n!\n"
+said: "\r\n>: "
+send: "storage extract /ext/b.tar /ext/x\r"
+said: "storage extract /ext/b.tar /ext/x\r\nUnpacking to /ext/x\r\n\tF one\r\nDecompression failed in 0 ticks \r\n\r\n>: "
