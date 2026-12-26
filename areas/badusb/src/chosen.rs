@@ -22,12 +22,19 @@ pub struct Choosing {
     page: Page,
 }
 
-/// Where a list of keyboards was opened, and where it goes back to.
-#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+/// Where a list of keyboards was opened, and where it goes back to. Only the one [for a script](Self::Script) leaves the
+/// usual keyboard as it is.
+#[derive(Clone, PartialEq, Eq, Stays)]
 enum From {
     Options,
-    /// A script does not go with the usual one.
-    Script,
+    Script {
+        /// It can be as usual again, because the choice is kept by the path of the script.
+        is_kept: bool,
+        /// The one that is chosen for it. It is empty when that is the usual one.
+        now: LayoutName,
+    },
+    /// The usual one is gone, and a script waits for the next one.
+    Gone,
     Elsewhere,
 }
 
@@ -37,6 +44,8 @@ enum Page {
     Options {
         selected: usize,
         now: Now,
+        /// The rows of this way, for a picture. A person sees those of the way that they chose.
+        way: Option<Way>,
     },
     Reset {
         selected: usize,
@@ -62,10 +71,12 @@ enum Page {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+#[derive(Clone, PartialEq, Eq, Stays)]
 enum Now {
     Nothing,
     Shuffles,
+    /// A program asked for it, and gets what came of it.
+    Shuffled(Digits<12>),
     WasReset,
 }
 
@@ -75,8 +86,12 @@ pub enum Reached {
     Here(Change),
     Go(Route),
     Out,
-    /// Back to the script, with the keyboard that was chosen.
-    Script(Option<LayoutName>),
+    /// Back to the script, as it was.
+    Script,
+    /// Back to it, and this is its keyboard. Without a name it is as usual.
+    ScriptWith(LayoutName),
+    /// Back to it, and all scripts have another keyboard now.
+    ScriptWithUsual,
 }
 
 /// A row of the options.
@@ -215,7 +230,7 @@ fn keep<const BYTES: usize>(place: &mut Text<BYTES>, text: &str) -> Saved {
     Saved::AsGiven
 }
 
-fn is_usual(layout: &str) -> bool {
+fn is_us(layout: &str) -> bool {
     layout.is_empty() || layout.eq_ignore_ascii_case("en-US")
 }
 
@@ -233,12 +248,33 @@ fn layouts(on_card: &OnCard, language: Language) -> impl Iterator<Item = Layout<
 }
 
 impl Choosing {
-    pub const fn options(selected: usize) -> Self {
-        Self { from: From::Elsewhere, page: Page::Options { selected, now: Now::Nothing } }
+    /// A script led here, and gets what is chosen.
+    pub const fn is_of_script(&self) -> bool {
+        matches!(self.from, From::Script { .. } | From::Gone)
     }
 
-    pub fn layouts(is_for_script: bool) -> Self {
-        Self::layouts_from(if is_for_script { From::Script } else { From::Elsewhere })
+    pub const fn options(selected: usize) -> Self {
+        Self { from: From::Elsewhere, page: Page::Options { selected, now: Now::Nothing, way: None } }
+    }
+
+    /// The options, on the row that gives other numbers, and it does.
+    pub fn shuffling(way: Way) -> Self {
+        let selected = Setting::Shuffle.row_of(way);
+        Self { from: From::Elsewhere, page: Page::Options { selected, now: Now::Shuffles, way: None } }
+    }
+
+    pub fn layouts() -> Self {
+        Self::layouts_from(From::Elsewhere)
+    }
+
+    /// For one script alone, which has this one by now.
+    pub fn for_script(is_kept: bool, now: LayoutName) -> Self {
+        Self::layouts_from(From::Script { is_kept, now })
+    }
+
+    /// For all scripts, while one waits.
+    pub fn usual_for_script() -> Self {
+        Self::layouts_from(From::Gone)
     }
 
     fn layouts_from(from: From) -> Self {
@@ -273,6 +309,13 @@ impl Choosing {
         }
     }
 
+    pub fn was_shuffled(&self) -> Option<&str> {
+        match &self.page {
+            Page::Options { now: Now::Shuffled(digits), .. } => Some(digits.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn begins(&mut self) {
         if let Page::Layouts { on_card, .. } = &mut self.page {
             *on_card = OnCard::default();
@@ -286,9 +329,18 @@ impl Choosing {
     }
 
     pub fn shuffled(&mut self, bytes: [u8; 6], options: &mut Options) {
-        match (options.by, bytes) {
-            (Way::Cable, [a, b, c, d, ..]) => options.usb_numbers = Digits::of(&[a, b, c, d]),
-            (Way::Bluetooth, bytes) => options.bluetooth_address = Digits::of(&made_valid(bytes)),
+        let digits = match (options.by, bytes) {
+            (Way::Cable, [a, b, c, d, ..]) => {
+                options.usb_numbers = Digits::of(&[a, b, c, d]);
+                Digits::given(options.usb_numbers.as_str())
+            }
+            (Way::Bluetooth, bytes) => {
+                options.bluetooth_address = Digits::of(&made_valid(bytes));
+                options.bluetooth_address.clone()
+            }
+        };
+        if let Page::Options { now, .. } = &mut self.page {
+            *now = Now::Shuffled(digits);
         }
     }
 
@@ -313,7 +365,7 @@ impl Choosing {
 
     /// Back in the options, on the row that this was opened from.
     fn go_back(&mut self, setting: Setting, way: Way) -> Reached {
-        self.page = Page::Options { selected: setting.row_of(way), now: Now::Nothing };
+        self.page = Page::Options { selected: setting.row_of(way), now: Now::Nothing, way: None };
         Reached::Here(Change::Returned)
     }
 
@@ -379,17 +431,19 @@ impl Choosing {
             }
             Page::Layouts { .. } if is_back => match self.from {
                 From::Options => self.go_back(Setting::Keyboard, way),
-                From::Script => Reached::Script(None),
+                From::Script { .. } | From::Gone => Reached::Script,
                 From::Elsewhere => Reached::Out,
             },
             Page::Layouts { on_card, selected, is_damaged, .. } => {
-                let is_on = chosen(on_card, *selected, options, language);
+                let is_on = chosen(&self.from, on_card, *selected, options, language);
                 if !is_ok {
-                    let rows = layouts(on_card, language).count() + usize::from(on_card.is_cut());
-                    *selected = Some(leap(is_on, rows, touch));
+                    *selected = Some(leap(is_on, count(&self.from, on_card, language), touch));
                     return Reached::Here(Change::Moved);
                 }
-                let Some(Layout { name, is_whole, .. }) = layouts(on_card, language).nth(is_on) else {
+                let Some(at) = is_on.checked_sub(self.from.rows()) else {
+                    return Reached::ScriptWith(LayoutName::default());
+                };
+                let Some(Layout { name, is_whole, .. }) = layouts(on_card, language).nth(at) else {
                     return Reached::Here(Change::Stay);
                 };
                 if !is_whole {
@@ -397,10 +451,13 @@ impl Choosing {
                     return Reached::Here(Change::Opened);
                 }
                 let name = LayoutName::of(name);
-                options.layout = if is_usual(name.as_str()) { LayoutName::default() } else { name.clone() };
+                if let From::Script { .. } = self.from {
+                    return Reached::ScriptWith(name);
+                }
+                options.layout = if is_us(name.as_str()) { LayoutName::default() } else { name };
                 match self.from {
                     From::Options => self.go_back(Setting::Keyboard, way),
-                    From::Script => Reached::Script(Some(name)),
+                    From::Script { .. } | From::Gone => Reached::ScriptWithUsual,
                     From::Elsewhere => Reached::Out,
                 }
             }
@@ -448,11 +505,12 @@ impl Choosing {
         let close = Some(Action::press(sight.say(CLOSE)));
         let options = sight.options;
         match &self.page {
-            Page::Options { selected, now } => {
+            Page::Options { selected, now, way } => {
+                let way = way.unwrap_or(options.by);
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    show_setting(Setting::at(at, options.by), *now, sight, show);
+                    show_setting(Setting::at(at, way), way, *now == Now::WasReset, sight, show);
                 };
-                let count = Setting::all(options.by).len();
+                let count = Setting::all(way).len();
                 let list = List { count, selected: *selected, row: &row, empty: None };
                 to.view("options", &View::new(sight.say(OPTIONS), Content::List(list)));
             }
@@ -468,19 +526,27 @@ impl Choosing {
             }
             Page::Layouts { on_card, selected, is_damaged, .. } => {
                 let language = sight.language();
-                let selected = chosen(on_card, *selected, options, language);
+                let selected = chosen(&self.from, on_card, *selected, options, language);
+                let above = self.from.rows();
                 if *is_damaged {
-                    let name = layouts(on_card, language).nth(selected).map_or("", |layout| layout.name);
+                    let at = selected.saturating_sub(above);
+                    let name = layouts(on_card, language).nth(at).map_or("", |layout| layout.name);
                     let message = message(sight.say(NOT_A_KEYBOARD), sight.say(HAS_256));
                     let view = View::new(Name(name), Content::Message(message));
                     return to.view("layout.damaged", &View { action: close, ..view });
                 }
-                let count = layouts(on_card, language).count();
+                let in_use = self.from.in_use(options);
+                // The choice for one script is written on the card.
+                let use_it = Action::press(sight.say(common::USE));
+                let choose = if above > 0 { use_it.commits() } else { use_it };
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let Some(at) = at.checked_sub(above) else {
+                        let is_on = Detail::Chosen(in_use.is_empty());
+                        return show(Row::new(sight.say(THE_USUAL), choose).detail(is_on));
+                    };
                     let Some(layout) = layouts(on_card, language).nth(at) else {
                         return show(Row::fact(sight.say(common::NOT_ALL), ""));
                     };
-                    let choose = Action::press(sight.say(common::USE));
                     if !layout.is_whole {
                         let open = Action::press(sight.say(common::OPEN));
                         return show(Row::new(Name(layout.name), open).detail(Detail::Text(sight.say(DAMAGED).into())));
@@ -489,9 +555,9 @@ impl Choosing {
                         true => Row::new(called(layout.name, language), choose),
                         false => Row::new(Name(layout.name), choose),
                     };
-                    show(row.detail(Detail::Chosen(is_one(layout.name, options))));
+                    show(row.detail(Detail::Chosen(self.from.is_one(layout.name, options))));
                 };
-                let list = List { count: count + usize::from(on_card.is_cut()), selected, row: &row, empty: None };
+                let list = List { count: count(&self.from, on_card, language), selected, row: &row, empty: None };
                 to.view("layout", &View::new(sight.say(KEYBOARD), Content::List(list)));
             }
             Page::Typing { field, keyboard } => {
@@ -523,11 +589,23 @@ impl Choosing {
     }
 
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        let options = |selected, now| Self { from: From::Elsewhere, page: Page::Options { selected, now } };
-        give("", options(0, Now::Nothing));
-        give("connect", options(1, Now::Nothing));
-        give("numbers", options(4, Now::Nothing));
-        give("was-reset", options(6, Now::WasReset));
+        let options =
+            |selected, now, way| Self { from: From::Elsewhere, page: Page::Options { selected, now, way: Some(way) } };
+        give("", options(0, Now::Nothing, Way::Cable));
+        give("connect", options(1, Now::Nothing, Way::Cable));
+        give("numbers", options(4, Now::Nothing, Way::Cable));
+        give("was-reset", options(6, Now::WasReset, Way::Cable));
+        for (words, setting) in [
+            ("bluetooth", Setting::Way),
+            ("bluetooth-name", Setting::Text(Field::Name)),
+            ("bluetooth-address", Setting::Text(Field::Address)),
+            ("bluetooth-remember", Setting::Remember),
+            ("bluetooth-pair", Setting::ToPair),
+            ("bluetooth-pairings", Setting::Pairings),
+            ("bluetooth-reset", Setting::Reset),
+        ] {
+            give(words, options(setting.row_of(Way::Bluetooth), Now::Nothing, Way::Bluetooth));
+        }
         let page = |page| Self { from: From::Options, page };
         give("", page(Page::Reset { selected: 0 }));
         let on_card = |is_many: bool| {
@@ -551,6 +629,12 @@ impl Choosing {
         give("damaged", layouts(false, Some(31), false));
         give("too-many", layouts(true, Some(100), false));
         give("", layouts(false, Some(31), true));
+        let of_script = |now| Self {
+            from: From::Script { is_kept: true, now },
+            page: Page::Layouts { on_card: on_card(false), is_listed: true, selected: None, is_damaged: false },
+        };
+        give("script", of_script(LayoutName::default()));
+        give("script-own", of_script(LayoutName::of("pt-BR")));
         for field in [Field::Maker, Field::Product, Field::Numbers, Field::Name, Field::Address] {
             give("", page(Page::Typing { field, keyboard: field.keyboard(&Options::default()) }));
         }
@@ -562,18 +646,44 @@ impl Choosing {
     }
 }
 
-fn is_one(name: &str, options: &Options) -> bool {
-    if is_usual(name) { is_usual(options.layout.as_str()) } else { options.layout.as_str().eq_ignore_ascii_case(name) }
+impl From {
+    /// The rows over the keyboards: "As usual".
+    const fn rows(&self) -> usize {
+        matches!(self, Self::Script { is_kept: true, .. }) as usize
+    }
+
+    /// The name of the one that is chosen, or nothing when that is the usual one.
+    fn in_use<'a>(&'a self, options: &'a Options) -> &'a str {
+        match self {
+            Self::Script { now, .. } => now.as_str(),
+            _ if options.layout.as_str().is_empty() => "en-US",
+            _ => options.layout.as_str(),
+        }
+    }
+
+    fn is_one(&self, name: &str, options: &Options) -> bool {
+        self.in_use(options).eq_ignore_ascii_case(name)
+    }
+}
+
+fn count(from: &From, on_card: &OnCard, language: Language) -> usize {
+    from.rows() + layouts(on_card, language).count() + usize::from(on_card.is_cut())
 }
 
 /// The row that is selected. Until the person moves, that is the one of the keyboard in use.
-fn chosen(on_card: &OnCard, selected: Option<usize>, options: &Options, language: Language) -> usize {
-    let in_use = || layouts(on_card, language).position(|layout| is_one(layout.name, options)).unwrap_or(0);
-    let rows = layouts(on_card, language).count() + usize::from(on_card.is_cut());
-    within(selected.unwrap_or_else(in_use), rows)
+fn chosen(from: &From, on_card: &OnCard, selected: Option<usize>, options: &Options, language: Language) -> usize {
+    let in_use = || layouts(on_card, language).position(|layout| from.is_one(layout.name, options));
+    let selected = selected.unwrap_or_else(|| in_use().map_or(0, |at| at + from.rows()));
+    within(selected, count(from, on_card, language))
 }
 
-fn show_setting(setting: Setting, now: Now, sight: &Sight<'_, Options>, show: &mut dyn FnMut(Row<'_>)) {
+fn show_setting(
+    setting: Setting,
+    way: Way,
+    was_reset: bool,
+    sight: &Sight<'_, Options>,
+    show: &mut dyn FnMut(Row<'_>),
+) {
     let options = sight.options;
     let change = Action::press(sight.say(common::CHANGE));
     let text = |text: &str, show: &mut dyn FnMut(Row<'_>), words: Both| {
@@ -588,7 +698,7 @@ fn show_setting(setting: Setting, now: Now, sight: &Sight<'_, Options>, show: &m
             show(Row::new(sight.say(KEYBOARD), change).detail(Detail::Text(name)));
         }
         Setting::Way => {
-            let way = Detail::Choice(sight.say(options.by.words()).into());
+            let way = Detail::Choice(sight.say(way.words()).into());
             show(Row::new(sight.say(CONNECT_BY), change).detail(way));
         }
         Setting::Text(Field::Maker) => text(options.usb_maker.as_str(), show, MAKER),
@@ -619,7 +729,7 @@ fn show_setting(setting: Setting, now: Now, sight: &Sight<'_, Options>, show: &m
         Setting::Shuffle => show(Row::of(Action::press(sight.say(SHUFFLE)))),
         Setting::Reset => {
             let row = Row::of(Action::press(sight.say(RESET)));
-            show(if now == Now::WasReset { row.detail(Detail::Chosen(true)) } else { row });
+            show(if was_reset { row.detail(Detail::Chosen(true)) } else { row });
         }
     }
 }

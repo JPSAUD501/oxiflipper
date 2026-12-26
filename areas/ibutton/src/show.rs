@@ -212,6 +212,10 @@ impl Ibutton {
             Screen::Opening { .. } => {
                 to.view("opening", &View::new(title, Content::Loading(sight.say(common::OPENING))));
             }
+            Screen::Linked => {
+                let message = message(Picture::Icon(Icon::Contact), sight.say(w::CONNECTED), sight.say(w::WAITING));
+                to.view("linked", &View { back: stop, ..View::new(sight.say(w::KEYS), Content::Message(message)) });
+            }
             Screen::Ready => {
                 let picture = Picture::Hold(Hold::KeyReader);
                 let content = Content::Invite(message(picture, sight.say(w::PRESS_OK), sight.say(w::THEN_HOLD)));
@@ -261,12 +265,11 @@ impl Ibutton {
                 let text = w::fault(error, language);
                 to.view("fault", &View::new(title, Content::Page(Page::new(text.as_str(), scroll))));
             }
-            // These are in the other part.
             Screen::CopyReady { .. }
             | Screen::Copying
             | Screen::Filling { .. }
             | Screen::Stopped { .. }
-            | Screen::Ended { .. } => {}
+            | Screen::Ended { .. } => self.show_copying(to, sight),
         }
     }
 

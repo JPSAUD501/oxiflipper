@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_files::{Error, Fault, Field, Header, Kind, Part, Place, Value};
+use oxiflipper_stays::Stays;
 
 use crate::{Size, Text};
 
@@ -38,7 +39,7 @@ struct Set {
 }
 
 /// What the dolphin says, and where. It is as wide as its text, so whoever draws it measures that.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Bubble {
     /// The number of its set.
     pub slot: u8,
@@ -55,7 +56,7 @@ pub struct Bubble {
 }
 
 /// Where the corner that points at the dolphin comes out of a bubble.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Tail {
     LeftTop,
     LeftCenter,

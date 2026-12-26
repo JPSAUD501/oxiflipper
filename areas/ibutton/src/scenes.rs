@@ -106,6 +106,7 @@ fn found(give: Give<'_>) {
     let using = || saved(GATE, ds1990(), Screen::Using { seconds: 0, is_all: false });
     give("", using());
     give("asked", Ibutton { served: 1, ..using() });
+    give("", Ibutton::new(Began::File, Screen::Linked));
     let broken_file = |why| saved(GATE, ds1990(), Screen::Broken { why, is_still_there: false });
     let error = |line, flaw| Wrong { line, flaw };
     give("", broken_file(Why::File(error(4, Flaw::NotHex))));

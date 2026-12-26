@@ -13,6 +13,7 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_diagnostics::{self as diagnostics, Held, Melody, What, card, job};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_infrared::{Encoder, Message, Protocol};
 use oxiflipper_ports::{
     self as ports, Desk, Slot,
     bench::{
@@ -22,9 +23,9 @@ use oxiflipper_ports::{
 };
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{
-    CardFollow, DisplayTest, FieldSet, FieldSetResult, InfraredTestResult, JobFound, LightSet, ProblemCode,
-    RadioListen, RadioListenResult, RadioSend, RadioSendResult, RadioSendSays, RadioUsed, Request, ScreenContent,
-    SoundPlay, UsbRole, UsbSet, UsbSetResult,
+    CardFollow, DisplayTest, DisplayTestBias, FieldSet, FieldSetResult, InfraredTestResult, JobFound, KeysFollow,
+    LightSet, ProblemCode, RadioListen, RadioListenResult, RadioSend, RadioSendResult, RadioSendSays, RadioUsed,
+    Request, ScreenContent, SoundPlay, SoundPlayResult, UsbRole, UsbSet, UsbSetResult,
 };
 use oxiflipper_signal::{Level, Pulse};
 use oxiflipper_storage::Storage;
@@ -40,8 +41,7 @@ enum Did {
     Light(Rgb),
     Motor(bool),
     Tone(Option<(u16, u8)>),
-    /// With this contrast.
-    Panel(u8),
+    Panel(Panel),
     Listen(Wave),
     Send(Wave),
     Field(Field),
@@ -65,6 +65,10 @@ struct Parts {
     commands: RefCell<VecDeque<Vec<u8>>>,
     asked: ports::WakerSlot,
     plug: Cell<Option<Plug>>,
+    /// The program that is on the cable.
+    user: RefCell<Option<bench::Holder>>,
+    /// What was written to the log.
+    log: RefCell<Vec<String>>,
 }
 
 impl Bench {
@@ -77,6 +81,8 @@ impl Bench {
             commands: RefCell::default(),
             asked: ports::WakerSlot::new(),
             plug: Cell::new(None),
+            user: RefCell::default(),
+            log: RefCell::default(),
         }))
     }
 
@@ -131,7 +137,9 @@ impl bench::Inside for Bench {
         None
     }
 
-    fn note(&self, _: fmt::Arguments<'_>) {}
+    fn note(&self, line: fmt::Arguments<'_>) {
+        self.0.log.borrow_mut().push(line.to_string());
+    }
 
     fn microseconds(&self) -> u32 {
         self.0.device.clock.time() as u32 * 1000
@@ -192,7 +200,7 @@ impl bench::Body for Bench {
     }
 
     fn panel(&mut self, panel: Panel) {
-        self.note(Did::Panel(panel.contrast));
+        self.note(Did::Panel(panel));
     }
 
     fn rest(&mut self) {
@@ -232,7 +240,13 @@ impl bench::Cable for Bench {
     fn look(&self) -> Look {
         let plug = self.0.plug.get();
         let (role, is_connected) = plug.map_or((Role::OnePort, true), |plug| (plug.role, plug.is_connected));
-        Look { role: Some(role), has_cable: true, is_connected, is_seen: is_connected, user: None }
+        Look {
+            role: Some(role),
+            has_cable: true,
+            is_connected,
+            is_seen: is_connected,
+            user: self.0.user.borrow().clone(),
+        }
     }
 
     fn set(&mut self, plug: Plug) -> Result<(), Refused> {
@@ -269,31 +283,37 @@ impl bench::Reader for Bench {
     }
 }
 
-type Jobs = Runner<(diagnostics::Work, Option<Permit>), diagnostics::Found, 4>;
+/// A work comes with its permit and with the part whose code does it.
+type Jobs = Runner<(diagnostics::Work, Option<Permit>, u8), diagnostics::Found, 4>;
 
 /// The task that has the parts, as the firmware has one.
 async fn work(jobs: Rc<Jobs>, bench: Bench, result: Rc<Cell<Option<Result<(), ProblemCode>>>>) {
     let mut held = Held::default();
     loop {
-        let (running, (work, permit)) = jobs.next().await;
+        let (running, (work, permit, part)) = jobs.next().await;
         let device = &bench.0.device;
         let [mut body, mut air, mut coil, mut cable, mut reader] = [(); 5].map(|()| bench.clone());
         let (mut ear, mut pin) = (device.ear.clone(), device.emitter.clone());
-        let ports = job::Ports {
-            clock: &device.clock,
-            inside: &bench,
-            body: &mut body,
-            air: &mut air,
-            coil: &mut coil,
-            cable: &mut cable,
-            reader: &mut reader,
-            card: &bench.0.desks[0],
-            ear: &mut ear,
-            pin: &mut pin,
-        };
         let tell = running.tell();
-        let does = || job::run(&work, permit.as_ref(), ports, &mut held, running.stop(), &tell);
-        result.set(running.run(&device.clock, does).await);
+        let (clock, card, stop) = (&device.clock, &bench.0.desks[0], running.stop());
+        let done = if part == 0 {
+            let ports = job::Ports { clock, inside: &bench, body: &mut body, card };
+            let later = || running.changes().take().map(|(work, ..)| work);
+            running.run(clock, || job::run(&work, &later, permit.as_ref(), ports, stop, &tell)).await
+        } else {
+            let ports = job::ReachPorts {
+                clock,
+                inside: &bench,
+                air: &mut air,
+                coil: &mut coil,
+                cable: &mut cable,
+                reader: &mut reader,
+                ear: &mut ear,
+                pin: &mut pin,
+            };
+            running.run(clock, || job::run_reach(&work, permit.as_ref(), ports, &mut held, stop, &tell)).await
+        };
+        result.set(done);
     }
 }
 
@@ -312,6 +332,8 @@ struct World {
     count: u32,
     /// What each work gave a program that asked for it, as it is right at its end.
     gave: Vec<String>,
+    /// How each of them ended.
+    ended: Vec<Ending>,
 }
 
 impl World {
@@ -332,12 +354,12 @@ impl World {
         tasks.add(async move { Slot::new(&parts.desks[1]).mount().await.expect("a card") });
         tasks.add(work(jobs.clone(), bench.clone(), result.clone()));
         tasks.settle();
-        Self { bench, jobs, tasks, result, going: None, count: 0, gave: Vec::new() }
+        Self { bench, jobs, tasks, result, going: None, count: 0, gave: Vec::new(), ended: Vec::new() }
     }
 
-    fn start(&mut self, number: u32, work: diagnostics::Work, permit: Option<Permit>) {
+    fn start(&mut self, number: u32, work: diagnostics::Work, permit: Option<Permit>, part: u8) {
         let effect = work.effect();
-        let job = Job { number, effect, needs: Needs::NOTHING, work: (work, permit) };
+        let job = Job { number, effect, needs: Needs::NOTHING, work: (work, permit, part) };
         self.jobs.start(job).expect("nothing goes on");
         (self.going, self.count) = (Some(number), number);
     }
@@ -367,12 +389,19 @@ impl World {
         self.tasks.run_for(&self.bench.0.device.clock, 10);
         loop {
             if let Some(number) = self.going {
+                if let Some(order) = device.change(number) {
+                    let Work::Diagnostics(work) = order.work else { panic!("it is the same work") };
+                    self.jobs.change(number, (work, order.permit, device.part));
+                }
                 if !device.shell.wants(number) {
                     self.jobs.stop(number, Why::Person);
                 }
                 let Some(told) = self.news() else { return };
                 if let Some(told) = told.of(|found| Some(Found::Diagnostics(found))) {
                     let is_over = matches!(told, Told::Over(_));
+                    if let Told::Over(ending) = told {
+                        self.ended.push(ending);
+                    }
                     device.shell.tell(number, told);
                     if is_over {
                         self.gave.push(format!("{:?}", device.shell.found()));
@@ -383,7 +412,7 @@ impl World {
             let number = self.count + 1;
             let Some(order) = device.order(|_| Some(number)) else { return };
             let Work::Diagnostics(work) = order.work else { panic!("nothing else has any work") };
-            self.start(number, work, order.permit);
+            self.start(number, work, order.permit, device.part);
         }
     }
 }
@@ -421,7 +450,7 @@ impl Desktop {
         let number = self.world.count + 1;
         let order = self.device.ask(number, request, None)?;
         let Work::Diagnostics(work) = order.work else { panic!("it is of this area") };
-        self.world.start(number, work, order.permit);
+        self.world.start(number, work, order.permit, self.device.part);
         self.world.run(&mut self.device);
         Ok(())
     }
@@ -453,6 +482,25 @@ fn senders() -> [(&'static str, &'static [Key], Did, u32); 5] {
         ("diagnostics.bluetooth", &[Down, Ok], Did::Send(channel(19)), 60),
         ("diagnostics.usb.card", &[Ok], Did::Insert, 600),
     ]
+}
+
+#[test]
+fn every_key_of_the_test_is_a_line_in_the_log() {
+    let mut desktop = Desktop::at("diagnostics.keys");
+    let written = |desktop: &Desktop| desktop.world.bench.0.log.take();
+    desktop.press(&[Key::Up, Key::Ok]);
+    assert_eq!(written(&desktop), ["keys: Up pressed", "keys: Ok down", "keys: Ok up"]);
+    // The first Back is for the program that opened it, and the next one is a key as any other.
+    desktop.press(&[Key::Back, Key::Left, Key::Back]);
+    assert_eq!(written(&desktop), ["keys: Left pressed", "keys: Back pressed"]);
+    // A program that follows them leaves the screen to the person at the end.
+    let mut desktop = Desktop::new();
+    assert_eq!(desktop.ask(&Request::KeysFollow(KeysFollow { longest_ms: 1000 })), Ok(()));
+    desktop.wait(1500);
+    assert!(desktop.world.gave.len() == 1);
+    desktop.press(&[Key::Left]);
+    desktop.wait(5000);
+    assert_eq!((desktop.world.gave.len(), written(&desktop).len()), (1, 1));
 }
 
 #[test]
@@ -505,11 +553,18 @@ fn a_carrier_that_hops_goes_to_the_next_channel_every_two_seconds() {
 
 #[test]
 fn what_the_radio_may_not_send_says_why() {
-    for (why, words) in [(Refused::Region, "Only listening here"), (Refused::NoRegion, "Your region is not set")] {
+    let outside = [Key::Up, Key::Right, Key::Down, Key::Down, Key::Ok];
+    let ways: [(_, &[Key], _, _, _); 3] = [
+        (Refused::Region, &[Key::Down, Key::Ok], "region", "Only listening here", ProblemCode::Region),
+        (Refused::NoRegion, &[Key::Down, Key::Ok], "region", "Your region is not set", ProblemCode::Region),
+        (Refused::Failed, &outside, "radio", "No radio on the pins", ProblemCode::NotFound),
+    ];
+    for (why, keys, screen, words, code) in ways {
         let mut desktop = Desktop::at("diagnostics.subghz");
         desktop.world.bench.0.refuses.set(Some(why));
-        desktop.press(&[Key::Down, Key::Ok]);
-        assert_eq!(desktop.device.screen(), "diagnostics.subghz.region");
+        desktop.press(keys);
+        assert_eq!(desktop.device.screen(), format!("diagnostics.subghz.{screen}"));
+        assert_eq!(desktop.world.ended, [Ending::Failed(code)]);
         let said = desktop.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
         assert!(said.contains(words), "{said}");
         desktop.press(&[Key::Ok]);
@@ -582,11 +637,38 @@ fn a_program_cannot_ask_for_more_than_there_is() {
         // Between two of its bands.
         Request::RadioSend(RadioSend { kilohertz: 500_000, ..RadioSend::default() }),
         Request::FieldSet(FieldSet { period: 100, pulse: 101, ..FieldSet::default() }),
-        Request::SoundPlay(SoundPlay { tune: "A:d=4:c,x", ..SoundPlay::default() }),
+        Request::DisplayTest(DisplayTest { ratio: 42, ..DisplayTest::default() }),
     ];
     for request in refused {
         assert_eq!(Desktop::new().ask(&request), Err(ProblemCode::Invalid), "{request:?}");
     }
+}
+
+#[test]
+fn a_program_learns_where_the_mistake_in_its_tune_is() {
+    let mut desktop = Desktop::new();
+    assert_eq!(desktop.ask(&Request::SoundPlay(SoundPlay { tune: "A:d=4:c,x", ..SoundPlay::default() })), Ok(()));
+    desktop.wait(100);
+    let found = JobFound::SoundPlay(SoundPlayResult { lasts_ms: 0, wrong_at: 9, wrong: "x" });
+    assert_eq!((desktop.did(), &desktop.world.gave), (vec![Did::Rest], &vec![format!("{found:?}")]));
+    assert_eq!(desktop.device.screen(), "diagnostics.sound.tune");
+    assert_eq!(desktop.world.bench.0.log.take(), ["sound: a mistake at letter 9: x"]);
+    // The next one is not kept from playing by it.
+    assert_eq!(desktop.ask(&Request::SoundPlay(SoundPlay { hertz: 440, ..SoundPlay::default() })), Ok(()));
+}
+
+/// The way back from a display that nobody can read is the same as with the keys.
+#[test]
+fn a_program_sets_the_voltages_of_the_display_for_the_time_of_the_test() {
+    let mut desktop = Desktop::new();
+    let asked =
+        DisplayTest { contrast: 20, ratio: 40, bias: DisplayTestBias::Seventh, lasts_ms: 1000, ..Default::default() };
+    assert_eq!(desktop.ask(&Request::DisplayTest(asked)), Ok(()));
+    desktop.wait(500);
+    let panel = Panel { contrast: 20, ratio: 2, is_bias_seventh: true };
+    assert_eq!(desktop.did(), [Did::Panel(panel)]);
+    desktop.wait(1000);
+    assert_eq!(desktop.did(), [Did::Rest]);
 }
 
 /// Fifty of 600 us, and between them pauses as long as they are.
@@ -607,7 +689,7 @@ fn the_bursts_on_the_pin_are_what_the_screen_says() {
 
 fn play(world: &mut World, path: &str) -> Vec<Told<diagnostics::Found>> {
     let tune = Melody::File(Line::of(path));
-    world.start(world.count + 1, diagnostics::Work { what: What::Play { tune, volume: 50 }, longest: None }, None);
+    world.start(world.count + 1, diagnostics::Work { what: What::Play { tune, volume: 50 }, longest: None }, None, 0);
     let mut told = Vec::new();
     while world.going.is_some() {
         match world.news() {
@@ -673,6 +755,20 @@ fn the_smart_card_answers_as_the_one_of_momentum() {
     }
 }
 
+/// Also when it was opened by its name, such as from a favorite, and not from the screen that knows who is there.
+#[test]
+fn the_card_takes_the_cable_from_a_program_only_after_a_yes() {
+    let mut desktop = Desktop::at("diagnostics.usb.card");
+    desktop.world.bench.0.user.replace(Some(bench::Holder::of("Flipper Lab")));
+    desktop.press(&[Key::Ok]);
+    assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "diagnostics.usb.card.taken"));
+    // The program keeps it.
+    desktop.press(&[Key::Ok]);
+    assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "diagnostics.usb.card"));
+    desktop.press(&[Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![Did::Insert], "diagnostics.usb.card"));
+}
+
 #[test]
 fn what_a_computer_asks_of_the_card_is_on_the_screen_and_for_a_program() {
     let mut desktop = Desktop::new();
@@ -712,4 +808,15 @@ fn a_signal_of_no_known_remote_can_be_recognized() {
     desktop.wait(100);
     let read = desktop.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
     assert!(read.contains("3000 900 480 1520 510 490 505"), "{read}");
+
+    // All of it is in the log, whether it is known or not.
+    let log = desktop.world.bench.0.log.take();
+    let first = [log[0].starts_with("infrared: 7 timings "), log[1] == "3000 900 480 1520 510 490 505 "];
+    assert_eq!((first, log.len()), ([true; 2], 6), "{log:?}");
+    let mut desktop = Desktop::at("diagnostics.infrared");
+    let message = Message::new(Protocol::Nec, 4, 8).expect("it fits");
+    desktop.world.bench.0.device.ear.give(Encoder::new(&message, false).take(68));
+    desktop.world.bench.0.device.ear.give_silence();
+    desktop.wait(100);
+    assert_eq!(desktop.world.bench.0.log.take(), ["infrared: NEC 04 08"]);
 }

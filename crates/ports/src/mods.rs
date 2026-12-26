@@ -30,7 +30,6 @@ pub enum Ask<'a> {
     Trust(&'a Key),
     Allow { key: &'a Key, right: Right, is_allowed: bool },
     Open(&'a Key),
-    EndScript,
     Install { from: &'a str, folder: &'a str, is_unsigned: bool, progress: &'a mut dyn FnMut(u32, u32) },
     Delete { key: &'a Key, how: Delete, permit: &'a dyn Permit, progress: &'a mut dyn FnMut(u32, u32) },
 }
@@ -103,6 +102,9 @@ pub struct About {
     pub file_bytes: Option<u32>,
     pub rights: Rights,
     pub wiring: Wiring,
+    /// Its file says that it sends: by radio, by infrared, over Bluetooth, or as a card in front of a reader. One whose
+    /// file does not say so is let send nothing.
+    pub transmits: bool,
     /// The version of Oxiflipper that it is for, and the one that is here.
     pub made_for: Text<16>,
     pub here: Text<16>,
@@ -121,8 +123,8 @@ pub enum Trust {
     Unknown,
 }
 
-/// What a mod may do for good, in the order in which a person reads them. Sending is none of them: it is asked for each
-/// time.
+/// What a mod may do for good, in the order in which a person reads them. Sending is none of them: that is
+/// [`About::transmits`], which its page says each time before it opens.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Right {
     Keyboard,
@@ -201,8 +203,6 @@ pub enum Trouble {
     NotFound,
     /// Another mod is open.
     Busy,
-    /// A script that waits has the memory that it needs.
-    ScriptWaits,
     Refused(Refusal),
     /// Nobody we know signed it, and nobody said that it may be so.
     Unsigned,
@@ -290,14 +290,10 @@ impl<'p> Mods<'p> {
         self.ask(Ask::Allow { key, right, is_allowed }).await.map(drop)
     }
 
-    /// Opens it, and is over when it closed. While it is open it has the display.
+    /// Opens it, and is over when it closed. While it is open it has the display. Whoever has the mods makes the room that
+    /// it needs, and asks nobody what to close for it. What does not fit with all else away is [`Refusal::TooBig`].
     pub async fn open(&mut self, key: &Key) -> Result<(), Trouble> {
         self.ask(Ask::Open(key)).await.map(drop)
-    }
-
-    /// Ends the script that waits, as the person would there.
-    pub async fn end_script(&mut self) -> Result<(), Trouble> {
-        self.ask(Ask::EndScript).await.map(drop)
     }
 
     /// Puts a file that is on the card in this folder of `apps`. All of it is checked before the one with the same id

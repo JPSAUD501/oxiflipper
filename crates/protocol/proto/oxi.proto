@@ -108,6 +108,8 @@ message Request {
     BadusbCheck badusb_check = 180;
     BadusbType badusb_type = 181;
     BadusbLayouts badusb_layouts = 182;
+    BadusbAssign badusb_assign = 183;
+    BadusbShuffle badusb_shuffle = 184;
     ComputerConnect computer_connect = 220;
     ComputerPress computer_press = 221;
     ComputerType computer_type = 222;
@@ -115,6 +117,8 @@ message Request {
     ComputerClick computer_click = 224;
     ComputerKeepAwake computer_keep_awake = 225;
     MeetingPress meeting_press = 226;
+    ComputerRead computer_read = 227;
+    ComputerLeave computer_leave = 228;
     PinsLook pins_look = 240;
     PinsSet pins_set = 241;
     PinsPower pins_power = 242;
@@ -126,6 +130,8 @@ message Request {
     SfpRead sfp_read = 248;
     DoorRead door_read = 249;
     ModulesLook modules_look = 250;
+    SerialWrite serial_write = 251;
+    SerialRead serial_read = 252;
     SettingsList settings_list = 260;
     SettingsGet settings_get = 261;
     SettingsSet settings_set = 262;
@@ -469,6 +475,8 @@ message Job {
       BadusbCheckResult badusb_check = 180;
       BadusbTypeResult badusb_type = 181;
       BadusbLayoutsResult badusb_layouts = 182;
+      BadusbAssignResult badusb_assign = 183;
+      BadusbShuffleResult badusb_shuffle = 184;
       ComputerConnectResult computer_connect = 220;
       ComputerPressResult computer_press = 221;
       ComputerTypeResult computer_type = 222;
@@ -476,6 +484,8 @@ message Job {
       ComputerClickResult computer_click = 224;
       ComputerKeepAwakeResult computer_keep_awake = 225;
       MeetingPressResult meeting_press = 226;
+      ComputerReadResult computer_read = 227;
+      ComputerLeaveResult computer_leave = 228;
       PinsLookResult pins_look = 240;
       PinsSetResult pins_set = 241;
       PinsPowerResult pins_power = 242;
@@ -487,6 +497,8 @@ message Job {
       SfpReadResult sfp_read = 248;
       DoorReadResult door_read = 249;
       ModulesLookResult modules_look = 250;
+      SerialWriteResult serial_write = 251;
+      SerialReadResult serial_read = 252;
       BatteryReadResult battery_read = 268;
       CardReadResult card_read = 269;
       CardReleaseResult card_release = 270;

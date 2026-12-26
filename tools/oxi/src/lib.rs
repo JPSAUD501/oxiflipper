@@ -10,7 +10,9 @@
 
 pub mod cli;
 mod find;
+mod log;
 pub mod mcp;
 pub mod picture;
 pub mod simulate;
 mod text;
+mod theme;

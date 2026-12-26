@@ -56,8 +56,8 @@ impl Options {
             Awake::Seconds60 => 60_000,
             Awake::Random => {
                 // A program may have set them the other way round.
-                let [one, other] = [self.awake_least, self.awake_most].map(|minutes| minutes.get() as u8);
-                return Every::Minutes(one.min(other), one.max(other));
+                let [one, other] = [self.awake_least, self.awake_most].map(|minutes| minutes.get() as u32 * 60_000);
+                return Every::Between(one.min(other), one.max(other));
             }
         };
         Every::Milliseconds(milliseconds)

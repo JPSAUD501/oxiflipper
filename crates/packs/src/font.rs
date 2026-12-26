@@ -74,6 +74,13 @@ impl<'a> Font<'a> {
         Ok(font)
     }
 
+    /// The bytes of a font that [`new`](Self::new) took before, which are not checked a second time. With any others a letter
+    /// can come out wrong, and nothing worse than that.
+    pub fn again(bytes: &'a [u8]) -> Option<Self> {
+        let is_one = bytes.len() > HEADER && bytes[RUN_BITS..LINE - 1].iter().all(|bits| *bits <= 8);
+        is_one.then_some(Self { bytes })
+    }
+
     /// How tall a line is, with the space between two of them.
     pub const fn line(&self) -> u8 {
         self.bytes[LINE]

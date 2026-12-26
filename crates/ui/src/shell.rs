@@ -10,7 +10,7 @@ use oxiflipper_design::{
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
-use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
@@ -22,7 +22,6 @@ use crate::{
     fingers::{Fingers, Later},
     guards::{ASKED, SETTLE, key_of},
     guests::Guests,
-    loading::Loading,
     lock::{self, Did, Locked, Tries},
     look::Digest,
     opening::{self, Opening, Problem, Said},
@@ -30,6 +29,7 @@ use crate::{
     sdcard::SdCard,
     settings::{Lock, Settings},
     shown::{Eye, Known, Painter, Seen, Shown},
+    system::DEEPEST_CHAIN,
     words::{self, common},
     work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
 };
@@ -41,6 +41,7 @@ mod over;
 mod side;
 mod whose;
 
+pub use doer::Waited;
 pub use kept::Unchanged;
 use over::Answered;
 pub use over::Lets;
@@ -69,8 +70,8 @@ const ACTED: u32 = 2_000;
 /// How long a program that the person stopped is refused, in milliseconds. What tries again by itself, with pauses of 1, 2
 /// and 4 seconds, has given up by then.
 pub const REFUSED_FOR: u32 = 10_000;
-/// Under a question there may be work, and under that some more.
-const DEEPEST: usize = 4;
+/// Under a question there may be work, and that in each area that can be open, and on the first screen.
+const DEEPEST: usize = 2 * (DEEPEST_CHAIN + 1);
 
 /// What the lock calls the person for, from less to more.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -181,6 +182,8 @@ pub struct Shell<A: App> {
     pending: Option<Pending<A::Work>>,
     /// What a key did whose screen is not there yet.
     awaited: Option<doer::Awaited>,
+    /// What a program asked for, which waits for the same.
+    asked_for: Option<doer::AskedFor>,
     given: Option<Given<A::Work>>,
     askers: Askers,
     /// When a program last did something.
@@ -292,6 +295,7 @@ impl<A: App> Shell<A> {
             sends_with_arrows: false,
             pending: None,
             awaited: None,
+            asked_for: None,
             given: None,
             askers: Askers::NONE,
             acted: None,
@@ -490,8 +494,9 @@ impl<A: App> Shell<A> {
     pub fn down(&mut self, key: Key, now: u32) {
         self.now = now;
         self.check_pending();
-        // Once the finger is on it, nothing goes on that a program could be seen to do.
-        let is_spent = key == Key::Back && self.stop_program();
+        // Once the finger is on it, nothing goes on that a program could be seen to do, and nothing opens.
+        let is_spent = key == Key::Back && (self.stop_program() || self.stop_opening());
+        self.comes_before_program();
         let meant = self.fingers.touch(key, self.settings.turn, now);
         if matches!(key, Key::Ok | Key::Back) {
             // The person does not wait for what is left of the keys before.
@@ -623,6 +628,7 @@ impl<A: App> Shell<A> {
             self.fingers.forget();
         }
         let touch = self.fingers.lift(key, now);
+        self.lets_go_of_what_opens();
         self.take(touch);
         self.end_with_the_key();
     }
@@ -681,6 +687,7 @@ impl<A: App> Shell<A> {
     pub fn tick(&mut self, now: u32) {
         let before = core::mem::replace(&mut self.now, now);
         self.check_pending();
+        self.forget_what_came();
         self.acted = self.acted.filter(|since| now.wrapping_sub(*since) < ACTED);
         self.refused = self.refused.filter(|since| now.wrapping_sub(*since) < REFUSED_FOR);
         let touch = self.fingers.keys.tick(now);
@@ -1061,6 +1068,10 @@ impl<A: App> Shell<A> {
         self.pending = None;
         // Only Back opens it, so nothing of a program could be stopped behind it.
         self.take_sides_from_program();
+        if self.opens_for_program() {
+            self.gives_up(ProblemCode::Locked);
+        }
+        self.takes_leave_from_what_opens();
         self.is_stale = true;
     }
 
@@ -1431,7 +1442,7 @@ impl<A: App> Shell<A> {
                 }
             }
         } else {
-            let before = self.before();
+            let (before, was_opening) = (self.before(), self.is_opening());
             change = if touch == Touch::Press(Key::Back) && self.nature().goes_on() {
                 // A no to one signal, or the end of one, is the end of a yes for all of them.
                 self.answered = None;
@@ -1444,7 +1455,7 @@ impl<A: App> Shell<A> {
             if let Some(is_yes) = self.said_to_work.take() {
                 self.answer_work(is_yes, does, by);
             }
-            self.awaits(by, does);
+            self.awaits(by, does, key, was_opening);
             self.asked(by, &before, change);
             self.follow_touch(change, sends);
             self.tapped = (is_tap && change == Change::Stay).then_some(self.now);
@@ -1486,6 +1497,7 @@ impl<A: App> Shell<A> {
 
     fn open_panel(&mut self) {
         self.quiet();
+        self.takes_leave_from_what_opens();
         (self.changed, self.is_full) = (self.now, false);
         self.has_row = Beside::ALL.map(|beside| beside.lasts() && self.goes_on(beside));
         self.panel = Some(0);
@@ -1691,9 +1703,9 @@ impl<A: App> Shell<A> {
 
     /// Whether OK, or the key that is down for what cannot be taken back, does something else on the new picture.
     fn refresh(&mut self) -> bool {
-        // The screen that is on has nothing to show until its code is there, so what was there last stays.
-        let is_blank = self.app.loading().is_some_and(Loading::is_blank) && !self.is_covered() && !self.guests.is_on();
-        if is_blank && self.shown.is_some() {
+        // What opens at once is not worth a picture of its own, so what was there last stays for a moment.
+        let is_silent = self.app.loading().is_some_and(|loading| loading.is_silent(self.now));
+        if is_silent && !self.is_covered() && !self.guests.is_on() && self.shown.is_some() {
             return false;
         }
         let mut frame = self.draw();
