@@ -17,9 +17,22 @@ impl Rgb {
     /// What upstream starts with, close to the light that the Flipper has.
     pub const ORANGE: Self = Self { red: 255, green: 69, blue: 0 };
 
-    fn dimmed(self, level: u8) -> Self {
+    /// `level` is how much is left of it, from 0 to 255.
+    pub fn dimmed(self, level: u8) -> Self {
         let part = |full: u8| (u16::from(full) * u16::from(level) / 255) as u8;
         Self { red: part(self.red), green: part(self.green), blue: part(self.blue) }
+    }
+}
+
+impl From<[u8; 3]> for Rgb {
+    fn from([red, green, blue]: [u8; 3]) -> Self {
+        Self { red, green, blue }
+    }
+}
+
+impl From<Rgb> for [u8; 3] {
+    fn from(Rgb { red, green, blue }: Rgb) -> Self {
+        [red, green, blue]
     }
 }
 

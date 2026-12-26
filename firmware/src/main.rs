@@ -30,6 +30,10 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "the shell does not apply the settings yet")]
+mod platform;
+#[expect(dead_code, reason = "no job has them yet")]
+mod ports;
 mod power;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
@@ -49,6 +53,7 @@ mod trial;
 mod turns;
 #[expect(dead_code, reason = "no command line, script, security key or disk yet")]
 mod usb;
+mod voice;
 mod watch;
 
 use board::Board;

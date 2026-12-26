@@ -2312,12 +2312,14 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-services",
  "oxiflipper-signal",
+ "oxiflipper-speaker",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-tetris",
@@ -3202,6 +3204,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-speaker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-kit",
+ "oxiflipper-signal",
+ "proptest",
 ]
 
 [[package]]
