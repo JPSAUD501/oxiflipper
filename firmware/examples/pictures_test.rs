@@ -34,8 +34,16 @@ use report::Findings;
 /// The longest that a picture may keep everything else waiting, in milliseconds.
 const MOST: u32 = 8;
 /// The kinds that take longer than that with the hardest texts, and how long they may. Two of them spell each letter that
-/// the display does not have, and the other two draw hundreds of letters with accents, one over the other.
-const HARD: [(&str, u32); 4] = [("pad", 13), ("value", 15), ("details that OK writes", 18), ("page that OK runs", 18)];
+/// the display does not have, two draw hundreds of letters with accents, one over the other, and one measures a text of
+/// several kinds of letters to its end. The shapes are ten, each as large as the picture.
+const HARD: [(&str, u32); 6] = [
+    ("pad", 13),
+    ("value", 15),
+    ("details that OK writes", 18),
+    ("page that OK runs", 18),
+    ("words in shapes", 18),
+    ("shapes", 13),
+];
 /// An app has room for this much text on a screen, and a few bytes for what is around it.
 const LONGEST: usize = 3780;
 const MOST_FACTS: usize = 48;

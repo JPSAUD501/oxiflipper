@@ -782,8 +782,9 @@ impl Keyboard {
                 draw_wait(canvas, Area { y: key.y + height / 2 - 3, height: 7, ..key }.inset(4, 0));
             } else {
                 let canvas = &mut canvas.plain_if(matches!(command, Command::Save | Command::Erase));
-                let left = key.x + width / 2 - Weight::Regular.width(label) / 2;
-                write_key(canvas, label, left, key.y + height / 2 - 3, width - 2);
+                let own = Weight::Regular.width(label);
+                let left = key.x + width / 2 - own / 2;
+                write_key(canvas, label, own, left, key.y + height / 2 - 3, width - 2);
             }
             if self.place == Place::Command(at as usize) {
                 // The rows are a dot short in landscape, and the next one starts with a dot of air.
@@ -801,9 +802,8 @@ impl Keyboard {
     }
 }
 
-/// What is on a key. It is alone in the middle of it, where a theme has this much room.
-fn write_key(canvas: &mut Canvas<'_>, text: &str, left: i32, y: i32, most: i32) {
-    let own = Weight::Regular.width(text);
+/// What is on a key, with how wide it is in our letters. It is alone in the middle of it, where a theme has this much room.
+fn write_key(canvas: &mut Canvas<'_>, text: &str, own: i32, left: i32, y: i32, most: i32) {
     let room = Room { x: left + own / 2, align: Align::Center, top: y - ABOVE, own, most };
     if !canvas.write_in_theme(text.chars(), Face::Keys, room) {
         canvas.write_ours(text, left, y, Align::Left, Weight::Regular);
@@ -811,10 +811,9 @@ fn write_key(canvas: &mut Canvas<'_>, text: &str, left: i32, y: i32, most: i32) 
 }
 
 fn key_cap(canvas: &mut Canvas<'_>, area: Area, letter: char, selected: bool) {
-    let mut text = Line::default();
-    text.push(letter);
-    let x = area.x + (area.width - Weight::Regular.width(text.as_str())) / 2;
-    write_key(canvas, text.as_str(), x, area.y + 2, area.width - 2);
+    let own = Weight::Regular.width_of(letter);
+    let left = area.x + (area.width - own) / 2;
+    write_key(canvas, letter.encode_utf8(&mut [0; 4]), own, left, area.y + 2, area.width - 2);
     if selected {
         canvas.select(area);
     }

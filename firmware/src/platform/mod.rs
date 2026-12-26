@@ -5,6 +5,8 @@
 
 #[expect(dead_code, reason = "nothing opens an area yet")]
 pub mod beacon;
+#[expect(dead_code, reason = "nobody starts it yet")]
+pub mod cable;
 #[expect(dead_code, reason = "nothing opens an area yet")]
 pub mod card;
 #[expect(dead_code, reason = "the shell does not apply the settings yet")]

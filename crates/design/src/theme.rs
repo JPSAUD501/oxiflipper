@@ -12,6 +12,7 @@
 use crate::{
     canvas::{Area, Canvas},
     drawing::Drawing,
+    frame::Ink,
     icons::Icon,
     letters::{ABOVE, Align, LINE, Weight},
     numerals::NUMERAL_HEIGHT,
@@ -45,10 +46,12 @@ impl Face {
 }
 
 impl Weight {
-    pub(crate) const fn face(self) -> Face {
+    /// None for the one whose letters are all as wide: columns have to stay columns.
+    pub(crate) const fn face(self) -> Option<Face> {
         match self {
-            Self::Regular => Face::Regular,
-            Self::Bold => Face::Bold,
+            Self::Regular => Some(Face::Regular),
+            Self::Bold => Some(Face::Bold),
+            Self::Even => None,
         }
     }
 }
@@ -87,8 +90,9 @@ impl<'a> Alphabet<'a> {
     fn letter(self, letter: char) -> Option<&'a [[u8; 2]]> {
         let letter = if letter == '−' { '-' } else { letter };
         let at = (letter as usize).checked_sub(Self::FIRST.into()).filter(|at| *at < Self::CODES && letter != '¬')?;
-        let place = Self::HEAD + 2 * self.number(1 + at)?..Self::HEAD + 2 * self.number(2 + at)?;
-        let (columns, _) = self.0.get(place)?.as_chunks();
+        let [from, end] = *self.0.get(2 * (1 + at)..)?.as_chunks::<2>().0.first_chunk()?;
+        let place = |number| Self::HEAD + 2 * usize::from(u16::from_le_bytes(number));
+        let (columns, _) = self.0.get(place(from)..place(end))?.as_chunks();
         (!columns.is_empty()).then_some(columns)
     }
 
@@ -183,8 +187,9 @@ impl<'f> Canvas<'f> {
         self.theme.and_then(|theme| theme.icon(icon)).unwrap_or(*icon.drawing())
     }
 
+    /// Another ink is for what is dark already. Where it is not, nobody would see the letters, and only ours say so.
     fn alphabet(&self, face: Face) -> Option<Alphabet<'f>> {
-        self.theme?.alphabet(face)
+        self.theme.filter(|_| self.ink() == Ink::Dark)?.alphabet(face)
     }
 
     /// Whether the theme has all letters of a line, and they have room. What cannot be in sight has none, however large its
@@ -261,6 +266,9 @@ impl<'f> Canvas<'f> {
 
     /// Writes with the top of the capitals at `y`.
     pub fn write(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight) {
-        self.write_as(text, x, y, align, weight, weight.face());
+        match weight.face() {
+            Some(face) => self.write_as(text, x, y, align, weight, face),
+            None => self.write_ours(text, x, y, align, weight),
+        }
     }
 }

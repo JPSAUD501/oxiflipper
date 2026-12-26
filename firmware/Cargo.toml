@@ -28,6 +28,7 @@ embassy-time = { workspace = true, features = ["defmt", "tick-hz-32_768"] }
 embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
+embedded-hal-async = "1.0.0"
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
@@ -37,6 +38,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-kept.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
@@ -59,6 +61,7 @@ oxiflipper-usb.workspace = true
 
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
+embedded-hal = "1.0.0"
 heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-calls.workspace = true
