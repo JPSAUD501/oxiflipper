@@ -8,14 +8,14 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
-use oxiflipper_area_pins::{self as pins, Parts, keep_five_volts, perform};
+use oxiflipper_area_pins::{self as pins, Parts, WiredParts, keep_five_volts, perform, perform_wired};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Fit, Key, Turn};
 use oxiflipper_ports::{
     self as ports, BridgeNews, Broken, Clock as _, Computer, Connected, Desk, DoorCode, Drives, Fault, Files, Holder,
     ModuleEnd, Passed, Pin, Slot, Taken, serve,
 };
-use oxiflipper_pretend::{Device as Pretend, Tasks};
+use oxiflipper_pretend::{Device as Pretend, Heap, Tasks};
 use oxiflipper_protocol::oxi::{
     ChipsRead, ChipsWrite, DoorRead, Effect, PinsPower, PinsPowerRail, PinsSet, PinsWatch, ProblemCode, Request,
     ScreenContent, SerialOpen, SerialOpenPort, SerialRead, SerialWrite,
@@ -36,12 +36,20 @@ struct Room {
 
 /// Where the job in front runs, and the switch beside it.
 struct Lane {
-    /// What goes on beside the screen has nothing of its area.
-    jobs: Runner<(Order<Work>, Option<Held>), pins::Found, 2>,
+    jobs: Runner<Task, pins::Found, 2>,
     /// What the last job had of its area, on the way back.
     held: Cell<Option<(Place, Held)>>,
     /// How the last job ended.
     ended: Cell<Result<(), ProblemCode>>,
+}
+
+/// A work, on its way to who does it.
+struct Task {
+    order: Order<Work>,
+    /// Whose code does it.
+    part: u8,
+    /// What goes on beside the screen has nothing of its area.
+    held: Option<Held>,
 }
 
 const FRONT: usize = 0;
@@ -57,35 +65,43 @@ impl Room {
     async fn work(&self, lane: usize) {
         let Lane { jobs, held: back, ended } = &self.lanes[lane];
         loop {
-            let (running, (Order { work, permit, place, .. }, held)) = jobs.next().await;
+            let (running, Task { order: Order { work, permit, place, .. }, part, held }) = jobs.next().await;
             let Work::Pins(work) = &work else { panic!("nothing else has any work") };
             let header = self.device.header.clone();
             let (mut pins, mut power, mut wires) = (header.pins, header.power, header.wires);
             let (mut bridge, mut ear, mut reader) = (header.bridge, header.ear, header.reader);
-            let parts = Parts {
-                pins: &mut pins,
-                power: &mut power,
-                wires: &mut wires,
-                bridge: &mut bridge,
-                ear: &mut ear,
-                reader: &mut reader,
-                modules: &header.modules,
-                files: Files::new(&self.desks[lane]),
-                slot: Slot::new(&self.desks[lane]),
-                clock: &self.device.clock,
-            };
             let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
             let (stop, tell) = (running.stop(), running.tell());
             let clock = &self.device.clock;
             let done = match held {
                 Some(Held::Pins(mut held)) => {
-                    let done = running.run(clock, || perform(work, parts, &mut held, permit, stop, &tell)).await;
+                    let done = if part == 0 {
+                        let parts = Parts {
+                            pins: &mut pins,
+                            power: &mut power,
+                            modules: &header.modules,
+                            slot: Slot::new(&self.desks[lane]),
+                            clock,
+                        };
+                        running.run(clock, || perform(work, parts, permit, stop, &tell)).await
+                    } else {
+                        let parts = WiredParts {
+                            power: &mut power,
+                            wires: &mut wires,
+                            bridge: &mut bridge,
+                            ear: &mut ear,
+                            reader: &mut reader,
+                            files: Files::new(&self.desks[lane]),
+                            clock,
+                        };
+                        running.run(clock, || perform_wired(work, parts, &mut held, permit, stop, &tell)).await
+                    };
                     back.set(Some((place, Held::Pins(held))));
                     done
                 }
                 None => {
                     assert_eq!(work.does, pins::Does::FiveVolts);
-                    running.run(clock, || keep_five_volts(parts.power, permit, stop, clock, &tell)).await
+                    running.run(clock, || keep_five_volts(&mut power, permit, stop, clock, &tell)).await
                 }
                 Some(_) => panic!("nothing else has any work"),
             };
@@ -106,7 +122,7 @@ struct World<'r> {
     /// The job of each lane, and whether it has to stop.
     going: [Option<(u32, Effect)>; 2],
     /// What a program asked for while the last job of the screen before is on its way out.
-    next: Option<Order<Work>>,
+    next: Option<(Order<Work>, u8)>,
     jobs: u32,
     /// The last job that a program asked for, and what it gave.
     asked: u32,
@@ -115,6 +131,10 @@ struct World<'r> {
 
 impl<'r> Stage<'r> {
     fn new(room: &'r Room) -> Self {
+        Self::with(room, Heap::default())
+    }
+
+    fn with(room: &'r Room, memory: Heap) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let mut storage = Storage::new(room.device.card.clone());
@@ -124,7 +144,7 @@ impl<'r> Stage<'r> {
         tasks.add(room.work(FRONT));
         tasks.add(room.work(BESIDE));
         tasks.settle();
-        let device = Device::new(System::default(), Turn::Landscape, Language::English);
+        let device = Device::new(System::new(memory), Turn::Landscape, Language::English);
         Self { device, world: World { room, tasks, going: [None; 2], next: None, jobs: 0, asked: 0, answer: None } }
     }
 
@@ -186,7 +206,7 @@ impl<'r> Stage<'r> {
         let number = self.world.jobs + 1;
         let order = self.device.ask(number, request, None)?;
         (self.world.jobs, self.world.asked, self.world.answer) = (number, number, None);
-        self.world.next = Some(order);
+        self.world.next = Some((order, self.device.part));
         Ok(())
     }
 
@@ -219,12 +239,12 @@ impl<'r> Stage<'r> {
 }
 
 impl World<'_> {
-    fn start(&mut self, order: Order<Work>, device: &mut Device) {
+    fn start(&mut self, (order, part): (Order<Work>, u8), device: &mut Device) {
         let (number, effect) = (order.number, order.work.effect());
         let lane = if order.beside.is_some() { BESIDE } else { FRONT };
         self.going[lane] = Some((number, effect));
         let held = (lane == FRONT).then(|| device.shell.lend(order.place).expect("nobody else has it"));
-        let job = Job { number, effect, needs: Needs::NOTHING, work: (order, held) };
+        let job = Job { number, effect, needs: Needs::NOTHING, work: Task { order, part, held } };
         self.room.lanes[lane].jobs.start(job).expect("nothing else runs");
     }
 
@@ -245,14 +265,14 @@ impl World<'_> {
                 self.start(order, device);
             } else if let Some(order) = device.order(|_| Some(self.jobs + 1)) {
                 self.jobs = order.number;
-                self.start(order, device);
+                self.start((order, device.part), device);
             }
         }
         if self.going[BESIDE].is_none()
             && let Some(order) = device.order_beside(|_, _| Some(self.jobs + 1))
         {
             self.jobs = order.number;
-            self.start(order, device);
+            self.start((order, device.part), device);
         }
     }
 
@@ -831,6 +851,43 @@ fn a_program_that_asks_for_nonsense_gets_nothing() {
 }
 
 /// An adapter that a program opened is as the program wants it, and the settings of the person stay.
+#[test]
+fn the_adapter_begins_when_its_code_comes_late() {
+    let room = Room::new();
+    let bridge = &room.device.header.bridge;
+    let memory = Heap::default();
+    let mut stage = Stage::with(&room, memory.clone());
+    stage.device.shell.open("pins", None).expect("it is an area");
+    stage.wait(300);
+    let comes = |stage: &mut Stage<'_>, how: Result<(), ProblemCode>| {
+        let part = stage.device.shell.loading().expect("something waits").part;
+        if how.is_ok() {
+            memory.comes(part);
+        }
+        stage.device.shell.arrived(how);
+        stage.wait(100);
+    };
+    memory.is_slow();
+    stage.press(&[Key::Ok]);
+    // Nothing is sent, and the list does not move, until the code is there. Then the SD card is gone.
+    stage.press(&[Key::Down]);
+    stage.device.shell.sd_card(SdCard::Missing);
+    comes(&mut stage, Err(ProblemCode::NoCard));
+    assert!(stage.device.shell.loading().is_some_and(|loading| loading.failed == Some(ProblemCode::NoCard)));
+    assert!(bridge.how().is_none());
+    stage.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    stage.press(&[Key::Ok]);
+    comes(&mut stage, Ok(()));
+    stage.shows("pins.serial", &["On 13, 14"]);
+    assert!(bridge.how().is_some(), "the key said that it begins");
+
+    stage.press(&[Key::Back]);
+    assert!(bridge.how().is_none());
+    stage.press(&[Key::Back]);
+    comes(&mut stage, Ok(()));
+    assert_eq!((stage.device.screen().as_str(), stage.device.selected().as_str()), ("pins", "USB serial"));
+}
+
 #[test]
 fn a_program_opens_the_adapter_in_its_own_way() {
     let room = Room::new();

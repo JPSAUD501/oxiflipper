@@ -7,7 +7,7 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_pretend::Heap;
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Yes};
+use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Order, Settings, Shell, Ticket, Told, Yes};
 
 pub type System = oxiflipper_catalog::System<Heap>;
 #[allow(
