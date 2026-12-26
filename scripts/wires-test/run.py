@@ -189,6 +189,9 @@ def rows(trial: Wires) -> None:
     # The shortest that there are.
     trial.do("pulses A7 1000 1 1")
     trial.hears("A7:over")
+    trial.expect("taken 20000 2 pulses A7 stopped 100 100", "ok, and it was given")
+    trial.hears(re.escape("Lost(Pins, InUse(Other))"))
+    trial.expect("other-ends", "ok")
     trial.leave()
 
 
@@ -219,6 +222,8 @@ def buses(trial: Wires) -> None:
         if levels[pin] != level:
             trial.ask(f"qom-set /machine header {pin}={level}")
             levels[pin] = level
+            # An emulator that is busy looks at a pin late, and by then the next change may be there.
+            time.sleep(0.005)
 
     put("PC1", 0)
     for bit in [1, 0, 1, 0, 0, 0, 0, 1, 0]:
@@ -325,19 +330,15 @@ def others(trial: Wires) -> None:
     lost = r"{}, and it was given"
     for line, pin, part in [
         ("drive A7 high", 2, "Pins"),
-        ("pulses A7 stopped 100 100", 2, "Pins"),
         ("spi 1000000 8", 4, "Spi"),
         ("i2c 100000", 16, "I2c"),
         ("serial open second 9600 8N1", 15, "Serial"),
         ("wire 1W", 17, "OneWire"),
     ]:
-        if line.startswith("pulses"):
-            trial.do("drive A7 high")
         trial.expect(f"taken 20000 {pin} {line}", lost.format("ok"))
         trial.hears(rf".*Lost\({part}, InUse\(Other\)\)")
-        trial.do(line if not line.startswith("pulses") else "drive A7 high", re.escape("no: InUse(Other)"))
+        trial.do(line, re.escape("no: InUse(Other)"))
         trial.expect("other-ends", "ok")
-        trial.do("stop pins")
     # In the middle of what the app waits for.
     trial.do("drive A7 low")
     trial.expect("taken 5000 2 shift A7 1000 w A7 32 0 w A7 32 0", lost.format(re.escape("no: InUse(Other)")))
@@ -405,8 +406,7 @@ def greedy(trial: Wires) -> None:
     trial.leave()
 
     for line, expected in [
-        ("shortest pulses", "ok (ok|NotPossible)"),
-        ("shortest bits", "ok (ok|NotPossible)"),
+        ("shortest bits", "ok NotPossible"),
         ("ask forever", "Hung"),
         ("no such request", "Nonsense"),
         ("no such pin", "Nonsense"),

@@ -124,7 +124,7 @@ impl<D: AsRef<[u8]>> Row<D> {
         match self.is {
             Is::Pulses => pulses(data.as_chunks().0.get(self.at..).unwrap_or(&[]), self.levels, times, pins),
             Is::Bits { zero, one } => {
-                if self.at % 2 != 0 || zero.into_iter().chain(one).any(|beats| beats == 0) {
+                if !self.at.is_multiple_of(2) || zero.into_iter().chain(one).any(|beats| beats == 0) {
                     return 0;
                 }
                 let of = |[on, off]: [u32; 2]| [Entry { time: on - 1, pin: high }, Entry { time: off - 1, pin: low }];

@@ -36,6 +36,9 @@ use oxiflipper_ports::{
 };
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "no app is open here")]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -507,7 +510,7 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
             chip.select();
             loop {
                 let mut words = Words::new();
-                words.0.chunks_exact_mut(WHO.len()).for_each(|words| words.copy_from_slice(&WHO));
+                words.0.as_chunks_mut().0.iter_mut().for_each(|words| *words = WHO);
                 chip.swap(&mut words, Words::MOST).await.map_err(why)?;
                 yield_now().await;
             }

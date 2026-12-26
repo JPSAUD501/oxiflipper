@@ -19,6 +19,9 @@ use oxiflipper_header::{Line, Pin as Wired, Seen};
 use oxiflipper_ports::{Drives, Pin, PinSet, Pins, Power, Pull, Taken};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "no app is open here")]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]

@@ -103,7 +103,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** In a package every use is refused as not possible. The pins, the buses on them and the 5 V [cross the wall](sandbox.md#what-an-app-may-do) and wait for their drivers, and the others do not cross yet. `stage` has a pretend one of each.
+**Only the pins, the buses on them and the 5 V work in a package,** and nobody tried them on a device. They [cross the wall](sandbox.md#what-an-app-may-do), and [`app_wires`](../../firmware/src/ports/app_wires.rs) does what is asked with the [drivers of the header](hardware.md#an-app-on-the-pins). Two uses of them are still refused as not possible: a sound on a pin, and SPI where the device is the chip. The others do not cross yet. `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -213,7 +213,7 @@ To hold the charge back is `Glow::holding_charge`, with the light.
 
 **A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, says what a chip or a card answers, and changes the frequencies that the person can choose. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
 
-**Nothing of this is in the firmware yet.** `stage` holds the rules, and whoever joins the drivers to it gives them the same ones.
+**`stage` holds the rules,** and whoever joins a driver to them gives it the same ones, as the pins have.
 
 ## Words
 

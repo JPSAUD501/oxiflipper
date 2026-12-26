@@ -310,8 +310,9 @@ impl AppWires {
         let mut bytes = [0; 512];
         let mut length = 0;
         // One that takes no time is none.
-        for (place, pulse) in bytes.chunks_exact_mut(4).zip(pulses.values().filter(|pulse| pulse.length() > 0)) {
-            place.copy_from_slice(&Bytes::bytes_of(pulse));
+        for (place, pulse) in bytes.as_chunks_mut().0.iter_mut().zip(pulses.values().filter(|pulse| pulse.length() > 0))
+        {
+            *place = Bytes::bytes_of(pulse);
             length += 4;
         }
         self.gather(pin, Is::Pulses, &bytes[..length], goes_on, lasts)

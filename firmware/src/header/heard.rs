@@ -21,11 +21,7 @@ use embassy_stm32::{
     peripherals::TIM17,
     rcc,
 };
-use embassy_sync::{
-    blocking_mutex::raw::CriticalSectionRawMutex,
-    channel::{Channel, TryReceiveError},
-    waitqueue::AtomicWaker,
-};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, waitqueue::AtomicWaker};
 use oxiflipper_header::{Parts, Pin};
 
 use super::{
@@ -77,10 +73,7 @@ pub fn next() -> Option<Edge> {
 
 /// The same, and it stays.
 pub fn first() -> Option<Edge> {
-    match EDGES.try_peek() {
-        Ok(edge) => Some(edge),
-        Err(TryReceiveError::Empty) => None,
-    }
+    EDGES.try_peek().ok()
 }
 
 /// Whether there are so many that somebody has to read them soon.

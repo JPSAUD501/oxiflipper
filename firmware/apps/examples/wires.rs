@@ -224,7 +224,7 @@ impl Wires {
             }
             what @ ("i2c" | "talk" | "overhear") => return self.on_i2c(what, words, hardware),
             what @ ("spi" | "swap" | "exchange" | "long" | "follow") => return self.on_spi(what, words, hardware),
-            what @ ("serial" | "write" | "close") => return Some(self.on_serial(what, words, hardware)?),
+            what @ ("serial" | "write" | "close") => return self.on_serial(what, words, hardware),
             "wire" => hardware.one_wire().open(pin(words)?),
             "on-wire" => {
                 let (mut write, mut read) = ([0; 64], [0; 64]);
@@ -416,7 +416,7 @@ impl Wires {
             "spi" | "follow" => {
                 let mut settings = SpiSettings::new(number(words)?, SpiMode::Mode0);
                 settings.bits = number(words)?;
-                settings.select = words.next().map(|name| named(name)).unwrap_or(settings.select);
+                settings.select = words.next().map(named).unwrap_or(settings.select);
                 if what == "spi" { spi.open(settings) } else { spi.follow(settings) }
             }
             "swap" => {

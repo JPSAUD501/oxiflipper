@@ -259,7 +259,7 @@ impl<'h> Chip<'h> {
     /// Dropped halfway, the rest is not sent.
     pub async fn swap(&mut self, words: &mut Words, bytes: usize) -> Result<(), Refusal> {
         let count = bytes / self.size;
-        if bytes > words.0.len() || bytes % self.size != 0 {
+        if bytes > words.0.len() || !bytes.is_multiple_of(self.size) {
             return Err(Refusal::Unable);
         }
         if count == 0 {

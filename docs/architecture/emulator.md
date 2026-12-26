@@ -38,7 +38,7 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | USB | Yes: what a computer reads, data both ways, and a cable that is pulled. [`scripts/usb-test/run.py`](../../scripts/usb-test/run.py) plays the computer for each role. Not waking a computer up, which the model does not know, nor how a real one takes its time. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
-| Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10. It counts 16 ns for each instruction there, and access to a device takes no more. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
+| Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10 and 17. It counts 16 ns for each instruction there, and access to a device takes no more. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
 | Other limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
@@ -58,6 +58,7 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 9. **A reader of iButton can go by the clock.** The one of the model waits until the firmware looks at the pin, which one that answers in an interrupt never does. This one pulls the wire when it is told to and notes when the firmware did. It says nothing about the chip.
 10. **Where instructions are counted, the time of this computer does not count.** The emulator leaves out of the cycle counter what the host kept it waiting, and its iButton key measured a reader by the same. With `-icount`, as our trials run, that made both wrong on a busy computer, and right numbers of keys came out as wrong ones. The key now also lets go after 30 µs, looked at or not, which is stricter. It says nothing about the chip.
 11. **The charger says when it makes 5 V.** Its state had nothing of them. That it does so is upstream's reading (**Read** in `bq25896_reg.h`, `VBusStatOTG`), but upstream itself only reads back the bit that it wrote. **If the state is wrong, the 5 V of the header fail on every device,** because our driver believes it. To know, turn them on and look at `0x0B`. That their voltage is measured like a cable's is assumed, and ours does not rest on it.
+17. **A timer with preload takes its next period with the update** (**Read** in RM0434, "Counter modes"), while DMA feeds it. The model took it at once. It also did the updates of TIM2 up to 1 ms late and all together, which is longer than the ring of a row of bits lasts. Rows of pulses on the header need both. **If our reading is wrong, each pulse of such a row is on the wrong side of an edge,** and an oscilloscope shows it.
 
 ## The header
 
@@ -69,6 +70,8 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 - **Nobody draws too much from the 5 V,** and no wire has noise that nobody asked for.
 
 Who has a pin, and what happens to it when somebody else wants it, is in [a trial of its own](../../scripts/header-owner-test/run.py) with [its example](../../firmware/examples/header_owner.rs). There the example says that too much is drawn, in place of the charger.
+
+[A third](../../scripts/wires-test/run.py) gives the header to apps from their packages. Two parts of the chip are missing for it: SPI that sends the lowest bit first, and a timer that starts the converter. So neither that nor a row of samples was ever seen to work. Pins without a line of their own and rows of pulses are only tried where instructions are counted, because a computer cannot follow them by its clock.
 
 ## Somebody else's code
 

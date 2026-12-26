@@ -126,7 +126,7 @@ pub enum Drive {
     OpenDrain(Pull),
 }
 
-/// How long the pin is high and then low for a bit, in nanoseconds.
+/// How long the pin is high and then low for a bit, in nanoseconds. A whole bit takes at least 1,000.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct BitShape {
     pub zero: [u16; 2],
