@@ -34,9 +34,9 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
-#[expect(dead_code, reason = "the shell does not apply the settings yet")]
+#[expect(dead_code, reason = "nothing opens an area yet, and the shell does not apply the settings")]
 mod platform;
-#[expect(dead_code, reason = "no job has them yet")]
+#[expect(dead_code, reason = "nothing opens an area yet")]
 mod ports;
 mod power;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
