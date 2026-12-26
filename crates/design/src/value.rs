@@ -229,8 +229,8 @@ impl Fact<'_> {
 #[derive(Clone, Stays)]
 pub struct Dial {
     text: Line,
-    /// What comes after the digits, or nothing.
-    words: [Text<4>; 2],
+    /// What comes after the digits.
+    words: Option<[Text<4>; 2]>,
     word: usize,
     /// The place in the text that changes, or its end for the words.
     at: usize,
@@ -241,14 +241,14 @@ impl Dial {
     /// too, and Up and Down go from one to the other. So a number that is never under zero comes without one.
     pub fn new(text: &str) -> Self {
         let text = Line::of(text);
-        let dial = Self { text, words: <_>::default(), word: 0, at: 0 };
+        let dial = Self { text, words: None, word: 0, at: 0 };
         let at = dial.places().find(|at| dial.is_digit(*at)).unwrap_or(0);
         Self { at, ..dial }
     }
 
     /// One of these comes after the digits, as the last place: "AM" or "PM".
     pub fn with_words(self, words: &[&str; 2], selected: usize) -> Self {
-        Self { words: words.map(Text::of), word: selected.min(1), ..self }
+        Self { words: Some(words.map(Text::of)), word: selected.min(1), ..self }
     }
 
     /// The digits, with their sign.
@@ -262,15 +262,15 @@ impl Dial {
     }
 
     pub fn word(&self) -> &str {
-        self.words.get(self.word).map_or("", Text::as_str)
+        self.words.as_ref().map_or("", |words| words[self.word].as_str())
     }
 
     fn is_digit(&self, at: usize) -> bool {
         self.text().as_bytes().get(at).is_some_and(u8::is_ascii_digit)
     }
 
-    fn has_words(&self) -> bool {
-        !self.words[0].as_str().is_empty()
+    const fn has_words(&self) -> bool {
+        self.words.is_some()
     }
 
     fn has_sign(&self) -> bool {
@@ -333,7 +333,7 @@ impl Dial {
         let (text, mut area) = (self.text(), canvas.area());
         let (unit, weight) = if self.has_words() { (self.word(), Weight::Bold) } else { (unit, Weight::Regular) };
         // The words keep their place as they change.
-        let wide = self.words.iter().map(|word| weight.width(word.as_str())).max().unwrap_or(weight.width(unit));
+        let wide = self.words.iter().flatten().map(|word| weight.width(word.as_str())).max().unwrap_or(weight.width(unit));
         let digits = Digits::for_room(text, area.width - 2);
         let (place, beside) = if canvas.is_portrait() {
             let place = area.take_top(60).center(digits.width(text), digits.height());

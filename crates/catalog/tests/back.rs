@@ -25,6 +25,8 @@ type System = oxiflipper_catalog::System<Heap>;
 /// those are made up: every other place that opens listens, and a key that sends turns a switch as well.
 struct Stage {
     system: System,
+    /// How many there were. Each one counts its works from the start.
+    scene: u32,
     next: Option<System>,
     turns: Turns,
 }
@@ -36,38 +38,48 @@ const SCENE: &str = "scene";
 
 #[derive(Clone, PartialEq)]
 enum Wanted {
-    /// By an area.
-    Real(Ticket),
+    /// By an area, in this scene.
+    Real(u32, Ticket),
     MadeUp(Work),
 }
 
 impl oxiflipper_ui::Work for Wanted {
     fn effect(&self) -> Effect {
         match self {
-            Self::Real(work) => work.effect(),
+            Self::Real(_, work) => work.effect(),
             Self::MadeUp(work) => work.effect(),
         }
     }
 
     fn name(&self) -> &str {
         match self {
-            Self::Real(work) => work.name(),
+            Self::Real(_, work) => work.name(),
             Self::MadeUp(work) => work.name(),
         }
     }
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Real(work) => work.needs(),
+            Self::Real(_, work) => work.needs(),
             Self::MadeUp(work) => work.needs(),
         }
     }
 
     fn becomes(&self, next: &Self) -> bool {
         match (self, next) {
-            (Self::Real(work), Self::Real(next)) => work.becomes(next),
+            (Self::Real(scene, work), Self::Real(on, next)) => scene == on && work.becomes(next),
             (Self::MadeUp(work), Self::MadeUp(next)) => work.becomes(next),
             _ => false,
+        }
+    }
+}
+
+impl Stage {
+    /// The work, when an area of this scene wanted it.
+    fn real<'a>(&self, work: &'a Wanted) -> Option<&'a Ticket> {
+        match work {
+            Wanted::Real(scene, work) if *scene == self.scene => Some(work),
+            _ => None,
         }
     }
 }
@@ -104,7 +116,7 @@ impl App for Stage {
     }
 
     fn work(&self) -> Option<Wanted> {
-        self.system.work().map(Wanted::Real)
+        self.system.work().map(|work| Wanted::Real(self.scene, work))
     }
 
     fn place(&self) -> Place {
@@ -116,28 +128,28 @@ impl App for Stage {
     }
 
     fn begins(&mut self, work: &Wanted) {
-        if let Wanted::Real(work) = work {
+        if let Some(work) = self.real(work) {
             self.system.begins(work);
         }
     }
 
     fn changes(&mut self, work: &Wanted) {
-        if let Wanted::Real(work) = work {
+        if let Some(work) = self.real(work) {
             self.system.changes(work);
         }
     }
 
     fn heard(&mut self, work: &Wanted, told: Told<Found>, device: &mut Device<'_>) -> Change {
-        match work {
-            Wanted::Real(work) => self.system.heard(work, told, device),
-            Wanted::MadeUp(_) => Change::Stay,
+        match self.real(work) {
+            Some(work) => self.system.heard(work, told, device),
+            None => Change::Stay,
         }
     }
 
     fn stopped(&mut self, work: &Wanted, done: u32, device: &mut Device<'_>) -> Change {
-        match work {
-            Wanted::Real(work) => self.system.stopped(work, done, device),
-            Wanted::MadeUp(_) => Change::Stay,
+        match self.real(work) {
+            Some(work) => self.system.stopped(work, done, device),
+            None => Change::Stay,
         }
     }
 
@@ -182,6 +194,7 @@ impl App for Stage {
     fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         if name == SCENE {
             self.system = self.next.take().ok_or(ProblemCode::NotFound)?;
+            self.scene += 1;
             return Ok(Change::Opened);
         }
         self.system.open(name, file, device)
@@ -254,7 +267,7 @@ impl Play {
         settings.lock.after = LockAfter::Never;
         let turns = Turns::default();
         Self {
-            shell: Shell::new(Stage { system: scene, next, turns: turns.clone() }, settings),
+            shell: Shell::new(Stage { system: scene, scene: 0, next, turns: turns.clone() }, settings),
             random: Random(seed),
             now: 0,
             going: None,
@@ -351,7 +364,7 @@ impl Play {
         let Order { number, work, by, permit, place, beside } = order;
         let order = match work {
             Wanted::MadeUp(work) => Order { number, work, by, permit, place, beside },
-            Wanted::Real(work) => {
+            Wanted::Real(_, work) => {
                 let ticket = Order { number, work, by, permit, place, beside };
                 let work = self.shell.app().system.work_of(&ticket).expect("its screen is on");
                 Order { number, work, by, permit: ticket.permit, place, beside }
