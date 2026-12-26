@@ -67,7 +67,7 @@ pub(crate) const ALL: Both = Both("All", "Tudo");
 pub(crate) const NEXT: Both = Both("Next", "Próximo");
 
 pub(crate) const PRESS_OK: Both = Both("Press OK", "Aperte OK");
-pub(crate) const THEN_HOLD: Both = Both("Then hold its pins to the reader", "E encoste os pinos no leitor");
+pub(crate) const THEN_HOLD: Both = Both("Then its pins to the reader", "E encoste os pinos no leitor");
 pub(crate) const ON: Both = Both("On", "Ativo");
 pub(crate) const HOLD_TO_READER: Both = Both("Its pins to the reader", "Pinos no leitor");
 pub(crate) const READER_READ: Both = Both("It was read", "O leitor leu");

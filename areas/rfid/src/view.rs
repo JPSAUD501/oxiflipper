@@ -21,9 +21,9 @@ const NEW: Both = Both("New", "Novo");
 const UNLOCK: Both = Both("Unlock", "Destravar");
 const RECORDINGS: Both = Both("Recordings", "Gravações");
 
-const ANYTHING: Both = Both("Any card", "Qualquer um");
-const MOST_125: Both = Both("EM, HID, FDX", "EM, HID, FDX");
-const INDALA: Both = Both("Indala, Keri", "Indala, Keri");
+const ANYTHING: Both = Both("Any card", "Todos");
+const MOST_125: Both = Both("EM/HID/FDX", "EM/HID/FDX");
+const INDALA: Both = Both("Indala/Keri", "Indala/Keri");
 
 /// How a reading may listen.
 pub(crate) const WAYS: [(Both, Listen); 3] =
