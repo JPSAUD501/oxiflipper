@@ -33,6 +33,7 @@ oxiflipper-design.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
+oxiflipper-modules.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-signal.workspace = true
@@ -46,7 +47,6 @@ heapless = "0.9.4"
 oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
-oxiflipper-modules.workspace = true
 
 [lints]
 workspace = true

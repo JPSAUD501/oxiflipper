@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::fmt;
+use oxiflipper_stays::Stays;
 
 /// A name of up to `N` bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]

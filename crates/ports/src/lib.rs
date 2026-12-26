@@ -54,7 +54,9 @@ pub use gps::{Gps, Receiving, SerialPins};
 pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};
 pub use key_cable::{KeyCable, NoComputer, Plugged, User};
 pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
-pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackKind, StackVersion, Which};
+pub use links::{
+    Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackKind, StackVersion, Which,
+};
 pub use person::{Battery, Charge, Person, Random};
 pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use reader::{AtDoor, DoorCode, DoorReader};

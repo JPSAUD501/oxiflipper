@@ -8,8 +8,7 @@ use oxiflipper_design::{
     View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::Stays;
-use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Stays, Step, words::common};
 
 use crate::{
     About, Brand, ENDING, FOLDER, Model, Numbers, Options, Part, Place, Problem, STAY, Screen, Sheet, Subghz,

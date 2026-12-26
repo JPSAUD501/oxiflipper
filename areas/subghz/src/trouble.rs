@@ -5,8 +5,7 @@
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Name, Page, Picture, View};
 use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::Stays;
-use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Step, Title, Words, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Stays, Step, Title, Words, words::common};
 
 use crate::{About, Fault, FromCard, Lists, Options, Place, Screen, Sheet, Subghz, What, Wrong, words};
 

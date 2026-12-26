@@ -2,12 +2,11 @@
 
 //! What the screens want done, and what comes of it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_badusb::{Doubt, Fault, Identity, Length, Problem, Trouble};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_hid::Name;
 use oxiflipper_protocol::oxi::{BadusbTrouble, BadusbTroubleKind as Kind, Effect};
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::{
     keyboards::LayoutName,

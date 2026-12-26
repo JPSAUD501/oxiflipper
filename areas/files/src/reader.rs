@@ -2,9 +2,9 @@
 
 //! The part of a file that is at hand while somebody reads it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Scroll};
 use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ui::Stays;
 
 use crate::work::Work;
 

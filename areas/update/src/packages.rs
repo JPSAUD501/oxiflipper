@@ -2,8 +2,8 @@
 
 //! The packages that are on the card, as the screens need them.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
+use oxiflipper_ui::Stays;
 use oxiflipper_update::Reason;
 
 /// Where a file is on the card, from its root: "update/oxiflipper-1.3.0/update.fuf". It is as long as a program can name

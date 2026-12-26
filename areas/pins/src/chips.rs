@@ -2,13 +2,12 @@
 
 //! The chips on two wires: which addresses answer, what they may be, and what is in one of them.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Bytes, Content, Detail, Details, Fact, Icon, Line, List, Message, Name, Page as Sheet, Picture, Reading,
     Row, Scroll, Signal, Text, Touch, View, leap,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Change, Ending, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Ending, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     options::Options,

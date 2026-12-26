@@ -7,9 +7,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_subghz::Strength;
-use oxiflipper_ui::Stays;
 use oxiflipper_ui::{
-    Around, Both, CardTrouble, Change, Choice, Errand, Kinds, Language, Route, Shown, Sight, Step, Thing, words::common,
+    Around, Both, CardTrouble, Change, Choice, Errand, Kinds, Language, Route, Shown, Sight, Stays, Step, Thing,
+    words::common,
 };
 
 use crate::{

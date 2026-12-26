@@ -20,10 +20,9 @@ use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Touch, leap};
 use oxiflipper_ports::{Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_subghz::{Name, Step as CounterMoves, Strength};
-use oxiflipper_ui::Stays;
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, Change, Choice, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot,
-    Step, To, Told,
+    Stays, Step, To, Told,
 };
 
 mod asked;
@@ -219,6 +218,12 @@ impl Radio {
     }
 }
 
+impl Default for Subghz {
+    fn default() -> Self {
+        Self::new(Place::new(Screen::Signals), &Options::default())
+    }
+}
+
 impl Subghz {
     fn new(first: Place, options: &Options) -> Self {
         Self {
@@ -255,15 +260,19 @@ impl Subghz {
         }
     }
 
-    fn file(path: &str, options: &Options) -> Option<Self> {
+    /// The screen that a file opens on.
+    fn file(&mut self, path: &str) -> Option<Screen> {
         // Two files have no name, and screens of their own.
         Some(match path {
             HEARD => {
-                let first = Place::new(Screen::Listen { is_on: false });
-                Self { from_card: FromCard::Wanted, ..Self::new(first, options) }
+                self.from_card = FromCard::Wanted;
+                Screen::Listen { is_on: false }
             }
-            DRAFT => Self::new(Place::new(Screen::Recorded), options),
-            _ => Self { path: Line::whole(path)?, ..Self::new(Place::new(Screen::Gate), options) },
+            DRAFT => Screen::Recorded,
+            _ => {
+                self.path = Line::whole(path)?;
+                Screen::Gate
+            }
         })
     }
 
@@ -697,37 +706,39 @@ impl Area for Subghz {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         if let (To::Screen(At { entry: "listen", .. }), Some(first)) = (&to, around.options.first()) {
             around.options.frequency = first;
         }
-        let options = &*around.options;
-        let new = |screen| Some(Self::new(Place::new(screen), options));
-        match to {
+        self.radio = Radio::of(around.options);
+        let mut at = None;
+        let first = match to {
             To::Screen(At { entry: "", about: "", row }) => {
-                let mut area = Self::new(Place::new(Screen::Signals), options);
-                area.way.top_mut().row = row.unwrap_or(0).min(area.count() - 1) as u8;
-                Some(area)
+                at = row;
+                Place::new(Screen::Signals)
             }
-            To::Screen(At { entry: "listen", .. }) => new(Screen::Listen { is_on: true }),
-            To::Screen(At { entry: "record", .. }) => new(Screen::Record),
-            To::Screen(At { entry: "analyzer", .. }) => new(Screen::Analyzer { is_on: true }),
-            To::Screen(At { entry: "new.brand", .. }) => Some(Self::new(Self::makers(options), options)),
-            To::Screen(At { entry: "saved", .. }) => new(Screen::Folder),
+            To::Screen(At { entry: "listen", .. }) => Place::new(Screen::Listen { is_on: true }),
+            To::Screen(At { entry: "record", .. }) => Place::new(Screen::Record),
+            To::Screen(At { entry: "analyzer", .. }) => Place::new(Screen::Analyzer { is_on: true }),
+            To::Screen(At { entry: "new.brand", .. }) => Self::makers(around.options),
+            To::Screen(At { entry: "saved", .. }) => Place::new(Screen::Folder),
             To::Screen(At { entry: "radio", row, .. }) => {
-                let mut area = Self::new(Place::new(Screen::Radio), options);
-                area.way.top_mut().row = row.unwrap_or(0).min(area.count() - 1) as u8;
-                Some(area)
+                at = row;
+                Place::new(Screen::Radio)
             }
-            To::Screen(At { entry: "repeater", .. }) => new(Screen::Repeater { is_on: false }),
-            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => Self::file(path, options),
+            To::Screen(At { entry: "repeater", .. }) => Place::new(Screen::Repeater { is_on: false }),
+            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => Place::new(self.file(path)?),
             To::Use(path) => {
-                let mut area = Self::file(path, options)?;
-                area.way = Way::new(Place::new(Screen::Gate).sending());
-                Some(area)
+                self.file(path)?;
+                Place::new(Screen::Gate).sending()
             }
-            To::Screen(_) | To::Errand(_) => None,
+            To::Screen(_) | To::Errand(_) => return None,
+        };
+        self.way = Way::new(first);
+        if let Some(row) = at {
+            self.way.top_mut().row = row.min(self.count() - 1) as u8;
         }
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -1224,8 +1235,8 @@ impl Area for Subghz {
         is_typing || has_draft || !is_asked && self.rows.iter(Of::Air).any(Row::can_be_saved)
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        Self::begin_asked(request, around.options)
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        self.begin_asked(request, around.options)
     }
 
     fn found(&self) -> JobFound<'_> {

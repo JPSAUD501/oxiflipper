@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Buttons, Name};
 use oxiflipper_ports::computer::{Identity, Role, Way};
-use oxiflipper_ui::{Both, Choice, options, options::Number};
+use oxiflipper_ui::{Both, Choice, Stays, options, options::Number};
 
 use crate::{
     Remote,

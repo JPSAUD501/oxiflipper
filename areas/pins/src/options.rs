@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use oxiflipper_ports as ports;
 use oxiflipper_ui::{
-    Both, Choice, options,
+    Both, Choice, Stays, options,
     options::{Number, Rgb},
 };
 

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Line;
 use oxiflipper_files::Place;
 use oxiflipper_infrared::Message;
-use oxiflipper_ui::Language;
+use oxiflipper_ui::{Language, Stays};
 
 use crate::{Button, Kind, What};
 

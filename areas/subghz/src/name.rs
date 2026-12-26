@@ -8,8 +8,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::Stays;
-use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Stays, Step, words::common};
 
 use crate::{About, Counter, Kind, Options, Problem, Screen, Sheet, Subghz, make::NOT_VALID, words};
 

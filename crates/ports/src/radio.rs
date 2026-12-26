@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use crate::{Ear, Emitter};
+use oxiflipper_stays::Stays;
 
 /// A radio under 1 GHz, inside the device or on a module outside. It listens or it sends, on one frequency at a time.
 ///

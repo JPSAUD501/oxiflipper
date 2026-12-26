@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
-use oxiflipper_ui::{Both, Choice};
+use oxiflipper_ui::{Both, Choice, Stays};
 
 /// A button that many remotes have, so that we know what to call it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

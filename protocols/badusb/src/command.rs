@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::num::{IntErrorKind, ParseIntError};
 use core::str::FromStr;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_hid::{Address, Buttons, Key, Media, Modifiers, Name, UsbIdentity, usb};
 

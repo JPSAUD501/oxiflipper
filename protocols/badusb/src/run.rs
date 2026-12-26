@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_hid::{Key, Lamps, Report};
+use oxiflipper_stays::Stays;
 
 use crate::command::{Chord, Code, Command, Fault, Press, Text, Way, is_space};
 use crate::hands::{Hands, Pose};

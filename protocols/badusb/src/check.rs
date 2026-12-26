@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use crate::command::{Command, Parsed, Way, is_space};
 use crate::hands::Pose;
 use crate::reader::{Piece, Reader};
 use crate::run::Delays;
 use crate::{Doubt, Identity, Layout, Place, Problem, Trouble};
+use oxiflipper_stays::Stays;
 
 /// Reads a script from its start to its end without running it.
 pub struct Check<'a> {

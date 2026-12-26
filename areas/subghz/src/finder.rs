@@ -4,8 +4,7 @@
 
 use oxiflipper_design::{Action, Content, Detail, Graph, Icon, Key, Line, List, Message, Picture, Row, Text, View};
 use oxiflipper_subghz::{Settings, Strength};
-use oxiflipper_ui::Stays;
-use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, words::common};
 
 use crate::{
     For, Hertz, Loud, Options, STAY, Screen, Strongest, Subghz,

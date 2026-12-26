@@ -2,12 +2,11 @@
 
 //! What the screens want done, and what comes of it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_findmy::{KeyFault, KeyFileFault, Network, PublicKey, Signal, SignalFault, Tag, TagFault};
 use oxiflipper_ports::Silent;
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
 
 /// The longest name of a program, in bytes.
 pub const PROGRAM: usize = 32;

@@ -2,12 +2,11 @@
 
 //! What the modules on the header need to know: where they are, and with which colors the one for a TV draws.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Keyboard, List, Row, Text, Touch, Typing, View, step,
 };
 use oxiflipper_ui::{
-    Both, Change, Choice as _, Ending, Nature, Shown, Sight, Told,
+    Both, Change, Choice as _, Ending, Nature, Shown, Sight, Stays, Told,
     options::{Rgb, Value as _},
     words::common,
 };

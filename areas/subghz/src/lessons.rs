@@ -9,8 +9,7 @@
 use oxiflipper_design::Icon;
 use oxiflipper_protocol::oxi::{SubghzStep, SubghzStepDoes, SubghzWay};
 use oxiflipper_subghz::Protocol;
-use oxiflipper_ui::Both;
-use oxiflipper_ui::Stays;
+use oxiflipper_ui::{Both, Stays};
 
 use crate::words;
 

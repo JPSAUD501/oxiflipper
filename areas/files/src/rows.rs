@@ -3,11 +3,10 @@
 //! The part of a list that is at hand. A folder can have thousands of files and there is no heap, so only the rows around
 //! the selected one are kept, and the others are read when the person gets near them.
 
-use oxiflipper_ui::Stays;
 use core::cmp::Ordering;
 
 use oxiflipper_design::Line;
-use oxiflipper_ui::settings::Order;
+use oxiflipper_ui::{Stays, settings::Order};
 
 use crate::names::before;
 

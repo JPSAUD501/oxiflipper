@@ -5,13 +5,12 @@
 
 use core::iter::successors;
 use core::num::NonZeroU32;
-use oxiflipper_ui::Stays;
 
 use oxiflipper_design::{
     Action, Battery, Content, Gauge, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Status, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Stays, Step, words::common};
 
 use crate::{
     About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY,

@@ -3,9 +3,8 @@
 use oxiflipper_design::{Signal, Text};
 use oxiflipper_ports::{Limits, SerialPins};
 use oxiflipper_subghz::{Group, Hidden, Name, Preset, Selection, Settings, Step, Strength, is_frequency};
-use oxiflipper_ui::Stays;
 use oxiflipper_ui::{
-    Both, Choice, options,
+    Both, Choice, Stays, options,
     options::{Kind, Number, Value},
 };
 

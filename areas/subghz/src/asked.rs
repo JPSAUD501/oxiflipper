@@ -15,13 +15,12 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
     Code, Extra, Maker, Name as KeyName, Pace, Protocol, Radio as Tuned, Secret, Selection, Strength,
 };
-use oxiflipper_ui::Stays;
-use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, options::Value as _, words::common};
 
 use crate::{
     Brand, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module,
-    Numbers, Of, Opened, Options, Origin, Place, Problem, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz, What,
-    WhenFull, Where, Which, Why, Work,
+    Numbers, Of, Opened, Options, Origin, Place, Problem, Radio, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz,
+    Way, What, WhenFull, Where, Which, Why, Work,
     finder::{self, Find},
     job::said_seed,
     lessons::{Course, Lesson},
@@ -117,36 +116,31 @@ pub(crate) enum Asked {
 }
 
 impl Subghz {
-    pub(crate) fn begin_asked(request: &Request<'_>, options: &Options) -> Result<Self, ProblemCode> {
-        let new = |asked, path| {
-            let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
-            Ok(Self { path, ..Self::new(Place::new(Screen::Asked(asked)), options) })
-        };
-        match request {
+    pub(crate) fn begin_asked(&mut self, request: &Request<'_>, options: &Options) -> Result<(), ProblemCode> {
+        self.radio = Radio::of(options);
+        let (asked, path) = match request {
             Request::SignalSend(request) => {
-                let which = Which::named(request.button).ok_or(ProblemCode::NotFound)?;
-                Ok(Self { which, ..new(Asked::Send { times: request.times.max(1) }, request.path)? })
+                self.which = Which::named(request.button).ok_or(ProblemCode::NotFound)?;
+                (Asked::Send { times: request.times.max(1) }, request.path)
             }
             Request::SubghzListen(request) => {
-                let mut area = new(Asked::Listen, "")?;
-                area.listen_for_one(request.frequency, request.modulation, false)?;
-                Ok(area)
+                self.listen_for_one(request.frequency, request.modulation, false)?;
+                (Asked::Listen, "")
             }
             Request::SubghzKeep(request) => {
                 let which = u8::try_from(request.which).unwrap_or(u8::MAX);
-                let mut area = new(Asked::Keep { which }, request.path)?;
                 let asks_to_listen = request.frequency != 0 || !request.modulation.is_empty() || request.takes_unknown;
                 if request.from.is_empty() {
                     if which != 0 {
                         return Err(ProblemCode::Invalid);
                     }
-                    area.listen_for_one(request.frequency, request.modulation, request.takes_unknown)?;
+                    self.listen_for_one(request.frequency, request.modulation, request.takes_unknown)?;
                 } else if asks_to_listen {
                     return Err(ProblemCode::Invalid);
                 } else {
-                    area.sheet = Sheet::Tape(Line::whole(request.from).ok_or(ProblemCode::TooLong)?);
+                    self.sheet = Sheet::Tape(Line::whole(request.from).ok_or(ProblemCode::TooLong)?);
                 }
-                Ok(area)
+                (Asked::Keep { which }, request.path)
             }
             Request::SubghzSend(request) => {
                 if request.times > MOST_SENT {
@@ -154,34 +148,31 @@ impl Subghz {
                 }
                 let SubghzSend { protocol, bits, key, frequency, modulation, pulse, times } = *request;
                 let told = SubghzSave { path: "", protocol, bits, key, frequency, modulation, pulse };
-                let mut area = new(Asked::Tell { times: times.max(1) }, "")?;
-                area.opened = Some(described(&told)?);
+                self.opened = Some(described(&told)?);
                 // It is this code that was asked for.
-                area.radio.moves = CounterMoves::By(0);
-                Ok(area)
+                self.radio.moves = CounterMoves::By(0);
+                (Asked::Tell { times: times.max(1) }, "")
             }
-            Request::SubghzFacts(request) => new(Asked::Facts, request.path),
+            Request::SubghzFacts(request) => (Asked::Facts, request.path),
             Request::SubghzDecode(request) => {
-                let which = u8::try_from(request.which).unwrap_or(u8::MAX);
-                new(Asked::Decode { which }, request.path)
+                (Asked::Decode { which: u8::try_from(request.which).unwrap_or(u8::MAX) }, request.path)
             }
             Request::SubghzSave(request) => {
-                let mut area = new(Asked::Save, request.path)?;
-                area.opened = Some(described(request)?);
-                Ok(area)
+                self.opened = Some(described(request)?);
+                (Asked::Save, request.path)
             }
             Request::SubghzRecord(request) => {
                 let seconds = request.seconds;
                 if !(1..=LONGEST).contains(&seconds) {
                     return Err(ProblemCode::Invalid);
                 }
-                let mut area = new(Asked::Record { seconds }, request.path)?;
-                area.tune(request.frequency, request.modulation)?;
-                area.radio.above = None;
-                Ok(area)
+                self.tune(request.frequency, request.modulation)?;
+                self.radio.above = None;
+                (Asked::Record { seconds }, request.path)
             }
             Request::SubghzEdit(request) => {
-                Ok(Self { sheet: Sheet::Changes(changes(request)?), ..new(Asked::Edit, request.path)? })
+                self.sheet = Sheet::Changes(changes(request)?);
+                (Asked::Edit, request.path)
             }
             Request::SubghzFrequencies(request) => {
                 let list = if request.is_for_hopping { List::Hopping } else { List::Mine };
@@ -193,11 +184,10 @@ impl Subghz {
                     (0, 0, is_on, is_off) if is_on != is_off => Some(ListEdit::Ours(is_on)),
                     _ => return Err(ProblemCode::Invalid),
                 };
-                new(Asked::Frequencies(edit), "")
+                (Asked::Frequencies(edit), "")
             }
             Request::SubghzFind(request) => {
-                let mut area = new(Asked::Find, "")?;
-                let finding = &mut area.radio.finding;
+                let finding = &mut self.radio.finding;
                 finding.seconds = Some(match request.seconds {
                     0 => SEARCH,
                     seconds if seconds <= LONGEST_SEARCH => seconds,
@@ -213,31 +203,29 @@ impl Subghz {
                     weakest @ 60..=97 => finding.above = Strength(-10 * weakest as i16),
                     _ => return Err(ProblemCode::Invalid),
                 }
-                Ok(area)
+                (Asked::Find, "")
             }
             Request::SubghzRepeat(request) => {
-                let mut area = new(Asked::Repeat, "")?;
-                area.tune(request.frequency, request.modulation)?;
-                area.radio.repeats_for = Some(request.seconds).filter(|seconds| *seconds != 0);
+                self.tune(request.frequency, request.modulation)?;
+                self.radio.repeats_for = Some(request.seconds).filter(|seconds| *seconds != 0);
                 match request.times {
                     0 => {}
-                    times if times <= MOST_TIMES => area.radio.each = times,
+                    times if times <= MOST_TIMES => self.radio.each = times,
                     _ => return Err(ProblemCode::Invalid),
                 }
-                Ok(area)
+                (Asked::Repeat, "")
             }
             Request::SubghzStatus => {
-                let mut area = new(Asked::Status, "")?;
-                let watching = &mut area.radio.watching;
+                let watching = &mut self.radio.watching;
                 (watching.looks_outside, watching.seconds) = (true, Some(LOOKS));
-                Ok(area)
+                (Asked::Status, "")
             }
             Request::SubghzKinds(request) => {
                 let brand = match request.maker {
                     "" => None,
                     name => Some(Brand::named(name).ok_or(ProblemCode::NotFound)?),
                 };
-                new(Asked::Kinds(brand), "")
+                (Asked::Kinds(brand), "")
             }
             Request::SubghzCreate(request) => {
                 let model = Model::named(request.maker, request.kind, request.frequency)?;
@@ -246,28 +234,31 @@ impl Subghz {
                 if !has_name || model.recipe().given(Numbers::default(), &given).is_none() {
                     return Err(ProblemCode::Invalid);
                 }
-                let asked = Asked::Create { model, is_numbered: request.is_numbered };
-                Ok(Self { sheet: Sheet::New { given, free: None }, ..new(asked, request.path)? })
+                self.sheet = Sheet::New { given, free: None };
+                (Asked::Create { model, is_numbered: request.is_numbered }, request.path)
             }
             Request::SubghzSteps(request) => {
                 let way = match request.way {
                     "" => None,
                     name => Some(Course::way_named(name).ok_or(ProblemCode::Invalid)?),
                 };
-                new(Asked::Steps { way }, request.path)
+                (Asked::Steps { way }, request.path)
             }
-            Request::SubghzRegion => new(Asked::Region, ""),
+            Request::SubghzRegion => (Asked::Region, ""),
             Request::SubghzEncrypt(request) => {
                 let start = match request.iv {
                     [] => None,
                     all => Some(all.try_into().map_err(|_| ProblemCode::Invalid)?),
                 };
                 let from = Line::whole(request.from).ok_or(ProblemCode::TooLong)?;
-                let asked = Asked::Encrypt { is_numbered: request.is_numbered };
-                Ok(Self { sheet: Sheet::Plain { from, start, free: None }, ..new(asked, request.path)? })
+                self.sheet = Sheet::Plain { from, start, free: None };
+                (Asked::Encrypt { is_numbered: request.is_numbered }, request.path)
             }
-            _ => Err(ProblemCode::Unsupported),
-        }
+            _ => return Err(ProblemCode::Unsupported),
+        };
+        self.path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+        self.way = Way::new(Place::new(Screen::Asked(asked)));
+        Ok(())
     }
 
     /// Listens until something comes, whatever the person set for their own list.

@@ -8,8 +8,7 @@
 use oxiflipper_ports::Random;
 use oxiflipper_protocol::oxi::{ProblemCode, SubghzKind, SubghzMaker};
 use oxiflipper_subghz::{Code, Extra, New, Owner, Pace, Preset, Protocol, Radio, Refused, Remote, Secret};
-use oxiflipper_ui::Stays;
-use oxiflipper_ui::{Both, Choice};
+use oxiflipper_ui::{Both, Choice, Stays};
 
 use crate::Modulation;
 
