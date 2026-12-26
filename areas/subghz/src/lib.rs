@@ -461,7 +461,7 @@ impl Subghz {
                 Key::Right if is_press => Some(self.go_record()),
                 _ => Some(Change::Stay.into()),
             },
-            (Screen::Gate, Key::Down) if is_press => self.open_details(),
+            (Screen::Gate, _) if is_press => self.turn_gate(key),
             (Screen::Teach(stage), _) if stage.does() != Does::Chooses => Some(self.turn_teach(stage, key, is_press)),
             (Screen::Record, Key::Down) if is_press => Some(self.go(Screen::RecordOptions)),
             (Screen::Analyzer { is_on }, _) => Some(if is_press { self.turn_finder(is_on, key) } else { STAY }),

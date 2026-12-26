@@ -448,7 +448,7 @@ fn a_receiver_is_taught_one_step_after_the_other_and_only_a_key_sends_in_them() 
     };
 
     // The person takes over with the first key.
-    press(&mut port, &[Key::Up, Key::Down, Key::Down, Key::Ok]);
+    press(&mut port, &[Key::Up, Key::Down, Key::Ok, Key::Ok]);
     assert_eq!(port.device.screen(), "subghz.teach.how");
     press(&mut port, &[Key::Down, Key::Ok, Key::Ok]);
     assert!(is_learning(&port));
@@ -486,7 +486,7 @@ fn a_lesson_counts_the_seconds_and_goes_on_when_they_are_over() {
     port.device.shell.open("", Some(GATE)).expect("it opens");
     port.air.run(&mut port.device);
     port.wait(3_000);
-    [Key::Up, Key::Down, Key::Down, Key::Ok, Key::Down, Key::Ok, Key::Ok].iter().for_each(|key| port.press_for(*key, 50));
+    [Key::Up, Key::Down, Key::Ok, Key::Ok, Key::Down, Key::Ok, Key::Ok].iter().for_each(|key| port.press_for(*key, 50));
     port.find(Found::Seed(NonZeroU32::MIN));
     port.wait(1_500);
     for _ in 0..3 {

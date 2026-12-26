@@ -477,6 +477,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
         area
     };
     give("after", done(file(Screen::Gate)));
+    give("counts", rolls(Screen::Gate));
     let mut outside = file(Screen::Gate);
     outside.radio.module = Module::Outside;
     give("outside", outside);
