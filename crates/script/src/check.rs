@@ -14,7 +14,7 @@ use crate::code::{Count, FILE_NAME, Step, TEXT_HEAD};
 use crate::language::{Grammar, JavaScript, Language, TypeScript};
 use crate::memory::Memory;
 use crate::reader::{File, PAGE, Reader, Reading};
-use crate::{Classes, Event, Fault, Part, Script};
+use crate::{Classes, Code, EXPRESSIONS, Event, Fault, Part, Script};
 
 /// What there is before a step: values, and scopes that were entered.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -471,6 +471,7 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
         longest = longest.max(script.work());
         match event {
             Event::Paused { .. } => {}
+            Event::NeedsCode(Code::Expressions) => classes.bring(Some(EXPRESSIONS)),
             Event::Needs(part) => {
                 let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(part.file());
                 let file = fs::read_to_string(path).expect("a part is a text");

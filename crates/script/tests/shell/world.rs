@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 
 use oxiflipper_script::{
-    Bytes, CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, List, Member, Object, PAGE, Part, Script,
-    Text, Value, Values,
+    Bytes, CallId, Class, ClassId, Classes, Code, EXPRESSIONS, Event, Fault, Function, Kept, List, Member, Object,
+    PAGE, Part, Script, Text, Value, Values,
 };
 
 use super::show::{self, MOST_TEXT, arguments, show};
@@ -438,6 +438,10 @@ impl World {
                         return (script, result.map_or_else(|fault| show::words(&fault, ""), |()| text));
                     }
                 },
+                Event::NeedsCode(Code::Expressions) => {
+                    classes.bring(Some(EXPRESSIONS));
+                    Ok(())
+                }
                 Event::Needs(part) => {
                     script = turns::load_part(script, classes, part, SCRATCH, pace);
                     Ok(())

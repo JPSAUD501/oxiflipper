@@ -8,7 +8,8 @@ extern crate alloc;
 mod shell;
 
 use oxiflipper_script::{
-    CallId, Classes, Event, Fault, FileDoor, Function, PAGE, Part, Reading, Script, Text, Value, shrink,
+    CallId, Classes, Code, EXPRESSIONS, Event, Fault, FileDoor, Function, PAGE, Part, Reading, Script, Text, Value,
+    shrink,
 };
 use proptest::prelude::*;
 use shell::turns::{self, Names, Pace, Source, Steps};
@@ -169,6 +170,7 @@ fn turns(text: &str) -> Turns {
     loop {
         match turns.run(&mut script) {
             Event::Paused { .. } => {}
+            Event::NeedsCode(Code::Expressions) => classes.bring(Some(EXPRESSIONS)),
             Event::Needs(part) => script = turns::load_part(script, &classes, part, 16 * 1024, &mut turns),
             Event::Failed(fault) => panic!("{fault:?}: {text:.200}"),
             _ => return turns,

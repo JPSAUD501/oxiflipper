@@ -11,8 +11,8 @@ mod shell;
 use std::collections::{BTreeMap, VecDeque};
 
 use oxiflipper_script::{
-    Bytes, CallId, Choice, Class, ClassId, Classes, Event, Fault, Function, Kept, Kind, List, Member, Object, OneOf,
-    PAGE, Part, Script, Text, Value, Values,
+    Bytes, CallId, Choice, Class, ClassId, Classes, Code, EXPRESSIONS, Event, Fault, Function, Kept, Kind, List,
+    Member, Object, OneOf, PAGE, Part, Script, Text, Value, Values,
 };
 use shell::turns::{self, Names, Source, Steps};
 
@@ -224,7 +224,7 @@ impl<'m> Bench<'m> {
                     Some(index) => drop(self.waiting.remove(index)),
                     None => self.running = None,
                 },
-                event @ (Event::Failed(_) | Event::Needs(_)) => return event,
+                event @ (Event::Failed(_) | Event::Needs(_) | Event::NeedsCode(_)) => return event,
             }
         }
         Event::Idle
@@ -586,6 +586,7 @@ fn on_bench<T>(source: &[u8], acts: &[(u32, Act)], until: u32, look: impl FnOnce
     let mut bench = Bench::new(script, acts);
     let end = loop {
         match bench.run(until) {
+            Event::NeedsCode(Code::Expressions) => classes.bring(Some(EXPRESSIONS)),
             Event::Needs(part) => {
                 bench.script = turns::load_part(bench.script, &classes, part, 4096, &mut Steps(50));
             }

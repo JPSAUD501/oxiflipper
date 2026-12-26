@@ -190,7 +190,7 @@ class Expression {
   }
 
   get [Symbol.toStringTag]() {
-    return "RegExp";
+    return Expression.of(this) && "RegExp";
   }
 }
 
@@ -204,7 +204,7 @@ for (let i = 0; i < getters.length; i++) {
 
 let RegExp = function (pattern, flags) {
   const expression = Expression.of(pattern);
-  if (expression && flags === undefined && new.target === undefined) return pattern;
+  if (expression && flags === undefined && new.target === undefined && pattern.constructor === RegExp) return pattern;
   const source = expression ? expression.source : pattern === undefined ? "" : `${pattern}`;
   const made = new Expression(source, flags !== undefined ? `${flags}` : expression ? expression.flags : "");
   if (new.target !== undefined && new.target !== RegExp) $link(made, new.target.prototype);

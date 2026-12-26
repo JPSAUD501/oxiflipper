@@ -40,11 +40,6 @@ impl Part {
         }
     }
 
-    /// Whether the engine has a piece for it too, which the host [brings](crate::Classes::bring) before the file starts.
-    pub fn is_native(self) -> bool {
-        self == Self::Expressions
-    }
-
     /// `undefined` when there is no such file, [`Value::EMPTY`] when nobody needed it yet, and then the function that the
     /// file is.
     fn root(self) -> Root {

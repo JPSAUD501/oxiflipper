@@ -7,7 +7,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use oxiflipper_golden::{Golden, unquote};
-use oxiflipper_script::{CallId, Classes, Event, Fault, Object, PAGE, Part, Script, Value};
+use oxiflipper_script::{CallId, Classes, Code, EXPRESSIONS, Event, Fault, Object, PAGE, Part, Script, Value};
 
 use super::cases::{self, Case};
 use super::turns::{self, Names, Source, Steps};
@@ -160,6 +160,7 @@ impl Run {
                         script.fail(call, fault);
                     }
                 }
+                Event::NeedsCode(Code::Expressions) => classes.bring(Some(EXPRESSIONS)),
                 Event::Needs(part) => {
                     script = turns::load_part(script, &classes, part, SCRATCH, &mut Steps(STEPS));
                 }

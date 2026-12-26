@@ -30,6 +30,7 @@ use crate::code::{
     Count, FILE_NAME, Function, GETTER, IS_CONSTANT, IS_HIDDEN, METHOD, NAME, NAMES_HEAD, SETTER, Step, TEXT_HEAD,
     name_value,
 };
+use crate::device::Code;
 use crate::door::Classes;
 use crate::fault::{Fault, Missing, Raised};
 use crate::library::Part;
@@ -51,6 +52,8 @@ pub(crate) enum Stop {
     Left(u32),
     /// The step waits for a part of the library.
     Needs(Part),
+    /// The step waits for code that is a file of its own.
+    NeedsCode(Code),
     /// There is nothing to do until the host does something.
     Idle,
 }
@@ -162,6 +165,7 @@ pub(crate) struct Machine<'m> {
     pub is_over: bool,
     /// What the last step gave up for.
     pub needs: Option<Part>,
+    pub needs_code: Option<Code>,
 
     pub classes: &'m Classes,
     /// Some members of the classes that were met: the key, the class, and the place there. It is empty after a collection,
@@ -215,6 +219,7 @@ impl<'m> Machine<'m> {
             look: 0,
             is_over: false,
             needs: None,
+            needs_code: None,
             classes,
             met: [NOT_MET; 8],
             mark: Cell::new(Mark::NONE),
@@ -1440,6 +1445,10 @@ impl<'m> Machine<'m> {
                             End::Again => {}
                             End::Lack(words) => self.memory.start_collection(words, 0, false),
                             End::Wrong(fault) => {
+                                if let Some(code) = self.needs_code {
+                                    self.memory.task.end();
+                                    return Ok(Stop::NeedsCode(code));
+                                }
                                 if let Some(part) = self.needs {
                                     self.memory.task.end();
                                     return Ok(Stop::Needs(part));

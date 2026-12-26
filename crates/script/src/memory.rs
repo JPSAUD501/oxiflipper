@@ -608,7 +608,7 @@ impl<'m> Memory<'m> {
     /// The bytes of two places, and those of a third one to write in.
     pub fn three(&mut self, one: Range<usize>, two: Range<usize>, three: Range<usize>) -> [&mut [u8]; 3] {
         let bytes = self.words.as_flattened_mut();
-        bytes.get_disjoint_mut([one, two, three]).unwrap_or_else(|_| [&mut [], &mut [], &mut []])
+        bytes.get_disjoint_mut([one, two, three]).unwrap_or([&mut [], &mut [], &mut []])
     }
 
     pub fn byte_at(&self, at: usize) -> u8 {

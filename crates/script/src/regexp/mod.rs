@@ -7,7 +7,7 @@
 //! | flags, groups, registers, names | where the code starts | each name: its group, its size, its letters | code |
 //! ```
 //!
-//! What this takes is a part of its own, which is loaded when a script uses the first expression. The machine only knows
+//! What this takes is [code of its own](crate::Code), which is loaded when a script uses the first expression. The machine only knows
 //! [`Expressions`], and the rest of what a `RegExp` is is in `library/expressions.js`.
 //!
 //! Both halves work in a room in the memory of the script and keep everything there: how far they came, and what is left to
@@ -27,12 +27,13 @@ use crate::memory::{COPIED, WORD};
 use crate::text::Letters;
 
 /// What the part brings, for [`Classes::bring`](crate::Classes::bring).
+#[derive(Clone, Copy)]
 pub struct Expressions {
     read: fn(&Work, &mut [u8], &mut u32) -> Progress,
     run: fn(&Work, &mut [u8], &mut u32) -> Progress,
 }
 
-pub static EXPRESSIONS: Expressions = Expressions { read: reader::read, run: matcher::run };
+pub const EXPRESSIONS: Expressions = Expressions { read: reader::read, run: matcher::run };
 
 /// What a turn works on: the expression and its flags, or a text and the program that is run on it.
 struct Work<'w> {
@@ -183,10 +184,14 @@ const WIDE_WORDS: [(u16, u16); 2] = [(0x17f, 0x17f), (0x212a, 0x212a)];
 /// The bytes of a range.
 const RANGE: usize = 6;
 
+// These and `spend` are out of line for their size: together they save 780 bytes of the module.
+
+#[inline(never)]
 fn byte_at(bytes: &[u8], at: usize) -> u8 {
     bytes.get(at).copied().unwrap_or(0)
 }
 
+#[inline(never)]
 fn half_at(bytes: &[u8], at: usize) -> u16 {
     bytes.get(at..at + 2).map_or(0, |half| u16::from_le_bytes([half[0], half[1]]))
 }
@@ -200,11 +205,13 @@ fn target(code: &[u8], at: usize) -> usize {
     (at as u16).wrapping_add(half_at(code, at)) as usize
 }
 
+#[inline(never)]
 fn word_at(room: &[u8], index: usize) -> u32 {
     let at = index * WORD;
     room.get(at..at + WORD).and_then(|word| word.try_into().ok()).map_or(0, u32::from_le_bytes)
 }
 
+#[inline(never)]
 fn set_word(room: &mut [u8], index: usize, word: u32) {
     let at = index * WORD;
     if let Some(place) = room.get_mut(at..at + WORD) {

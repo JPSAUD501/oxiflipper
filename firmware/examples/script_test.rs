@@ -69,12 +69,14 @@ pub const SCRIPTS: &[(&str, &str)] = &[
     ("loads.js", include_str!("script_test/loads.js")),
     ("part.js", include_str!("script_test/part.js")),
     ("library.js", include_str!("script_test/library.js")),
+    ("codes.js", include_str!("script_test/codes.js")),
     ("typed.ts", include_str!("script_test/typed.ts")),
     ("mixed.js", include_str!("script_test/mixed.js")),
     ("part.ts", include_str!("script_test/part.ts")),
     ("lists.js", include_str!("../../crates/script/library/lists.js")),
     ("texts.js", include_str!("../../crates/script/library/texts.js")),
     ("objects.js", include_str!("../../crates/script/library/objects.js")),
+    ("expressions.js", include_str!("../../crates/script/library/expressions.js")),
 ];
 
 /// The steps of the engine before everything else gets a turn.
@@ -109,6 +111,7 @@ async fn run() {
     gui(&arena, &mut found).await;
     loads(&arena, &mut found).await;
     library(&arena, &mut found).await;
+    expressions(&arena, &mut found).await;
     types(&arena, &mut found).await;
     drop(area);
     found.check("bytes free after all of it", arena.free() as u32, all as u32);
@@ -174,6 +177,19 @@ async fn library(arena: &Arena, found: &mut Findings) {
     note(found, "ms for a part of the library, the longest", times.part.as_millis() as usize);
 }
 
+/// A script uses code for the chip that is a file of its own. It comes beside a block that had all the memory.
+async fn expressions(arena: &Arena, found: &mut Findings) {
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
+    let mut times = Times::default();
+    times.read(&mut engine, Read { name: "codes.js", names: None, is_first: true }).await;
+    let whole = engine.size();
+    let mut host = Host::new(&[]);
+    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
+    found.is("codes.js comes to its end", is_over);
+    found.is("the expressions find what they should", host.text() == b"12 <Garage>; <Gate> 3");
+    note(found, "bytes that the code of the expressions took", whole - engine.size());
+}
+
 /// Each language has a reader of its own. A script of one can load a file of the other, whichever it is.
 async fn types(arena: &Arena, found: &mut Findings) {
     let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::TypeScript));
@@ -215,6 +231,8 @@ struct Times {
 enum Next {
     File(Option<CallId>),
     Part(Part),
+    /// Where it was.
+    On,
 }
 
 impl Times {
@@ -266,6 +284,7 @@ async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times)
                 script.start_part(part);
                 times.part = times.part.max(since.elapsed());
             }
+            Next::On => {}
         }
         let stop = loop {
             let start = Instant::now();
@@ -286,6 +305,17 @@ async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times)
                 next = Next::Part(part);
                 part.file()
             }
+            Stop::NeedsCode(code) => {
+                while !script.ready_to_read() {
+                    script.run(STEPS);
+                }
+                drop(opened);
+                if engine.bring(code, &mut Stored::new(code.module())).await.is_err() {
+                    return false;
+                }
+                next = Next::On;
+                continue;
+            }
             stop => return matches!(stop, Stop::Over),
         };
         while !script.ready_to_read() {
@@ -293,7 +323,7 @@ async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times)
         }
         let names = match next {
             Next::File(_) => script.values().and_then(|values| values.argument(1).ok()),
-            Next::Part(_) => None,
+            Next::Part(_) | Next::On => None,
         };
         drop(opened);
         since = Instant::now();

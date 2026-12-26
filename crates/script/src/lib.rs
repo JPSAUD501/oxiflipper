@@ -44,6 +44,7 @@ mod builtin;
 mod check;
 mod code;
 mod collector;
+mod device;
 mod door;
 mod doors;
 mod errors;
@@ -67,6 +68,7 @@ mod text;
 mod value;
 mod word;
 
+pub use device::Code;
 pub use door::{
     Argument, Bytes, Choice, Class, ClassId, Classes, Fields, Function, Kept, List, Member, Object, OneOf, Text, Values,
 };

@@ -29,6 +29,11 @@ test = false
 bench = false
 
 [[bin]]
+name = "script_regexp"
+test = false
+bench = false
+
+[[bin]]
 name = "script_runner"
 test = false
 bench = false

@@ -4,7 +4,8 @@
 //! `library/expressions.js`, which gives it only what it takes.
 
 use super::*;
-use crate::fault::{Missing, Raised};
+use crate::device::Code;
+use crate::fault::Raised;
 use crate::machine::Machine;
 use crate::task::TURN;
 use crate::value::Value;
@@ -28,8 +29,10 @@ impl Machine<'_> {
             return self.new_text(name.get(..bytes.len()).unwrap_or_default());
         }
         let Some(part) = self.classes.expressions() else {
-            return Err(self.unknown(Value::known(Word::RegExp), Fault::Unsupported(Missing::NotYet)));
+            self.needs_code = Some(Code::Expressions);
+            return Err(self.memory.raise(Fault::Busy));
         };
+        self.needs_code = None;
         let (act, text, program, flags) = match word {
             Word::Pattern => (part.read, first, Value::UNDEFINED, text),
             _ => (part.run, text, first, flags),

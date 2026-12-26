@@ -117,7 +117,7 @@ pub(super) fn run(work: &Work, room: &mut [u8], left: &mut u32) -> Progress {
             _ if *matcher.left == 0 => break Progress::Again,
             _ => {}
         }
-        matcher.spend(1);
+        matcher.spend(2);
         let has_room = match matcher.state.phase {
             PHASE_START => matcher.start(),
             PHASE_RUN => matcher.step(),
@@ -155,6 +155,7 @@ impl Matcher<'_> {
         (self.base + self.state.depth + words) * WORD <= self.room.len()
     }
 
+    #[inline(never)]
     fn spend(&mut self, work: usize) {
         *self.left = self.left.saturating_sub(work as u32);
     }
@@ -221,8 +222,12 @@ impl Matcher<'_> {
         1 + op.size() + if op == Op::Set { half_at(self.program, pc + 1) as usize } else { 0 }
     }
 
-    fn main(&self, letter: u32) -> u32 {
-        if self.has_case { letter } else { main_letter(letter, self.source.by_letters) }
+    fn main(&mut self, letter: u32) -> u32 {
+        if self.has_case {
+            return letter;
+        }
+        self.spend((letter >= 0x80) as usize);
+        main_letter(letter, self.source.by_letters)
     }
 
     /// The place behind the next letter, if that is what a step wants.
@@ -263,7 +268,9 @@ impl Matcher<'_> {
                     _ => program
                         .get(ranges.clone())
                         .unwrap_or_default()
-                        .chunks_exact(RANGE)
+                        .as_chunks::<RANGE>()
+                        .0
+                        .iter()
                         .any(|range| letter_in(range, 0) <= letter && letter <= letter_in(range, RANGE / 2)),
                 };
                 let mut is_in = has(letter);
@@ -306,6 +313,7 @@ impl Matcher<'_> {
                 if !self.has_room(2 * places.len() + MARGIN) {
                     return false;
                 }
+                self.spend(places.len() / 4);
                 for index in places {
                     if self.place(index) != NOWHERE {
                         self.set_place(index, NOWHERE);

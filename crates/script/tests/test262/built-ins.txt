@@ -1,4 +1,4 @@
-# 6705 of 13285 pass.
+# 6707 of 13285 pass.
 built-ins/AggregateError/cause-property
 built-ins/AggregateError/errors-iterabletolist
 built-ins/AggregateError/errors-iterabletolist-failures
@@ -1569,7 +1569,6 @@ built-ins/RegExp/buffer-boundaries/slash-lower-case-z-matches-end-of-buffer-u-mo
 built-ins/RegExp/buffer-boundaries/slash-upper-case-a-matches-start-of-buffer-u-mode
 built-ins/RegExp/buffer-boundaries/slash-upper-case-z-matches-lineterminatorsequence-end-of-buffer-u-mode
 built-ins/RegExp/buffer-boundaries/syntax/u-mode
-built-ins/RegExp/call_with_regexp_not_same_constructor
 built-ins/RegExp/character-class-escape-non-whitespace
 built-ins/RegExp/character-class-escape-non-whitespace-u180e
 built-ins/RegExp/dotall/*
@@ -1608,7 +1607,6 @@ built-ins/RegExp/named-groups/unicode-property-names
 built-ins/RegExp/named-groups/unicode-property-names-invalid
 built-ins/RegExp/named-groups/unicode-property-names-valid
 built-ins/RegExp/prop-desc
-built-ins/RegExp/prototype/15.10.6
 built-ins/RegExp/prototype/dotAll/name
 built-ins/RegExp/prototype/dotAll/this-val-non-obj
 built-ins/RegExp/prototype/exec/S15.10.6.2_A1_T12

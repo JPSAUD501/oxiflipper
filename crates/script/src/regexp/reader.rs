@@ -100,7 +100,7 @@ pub(super) fn read(work: &Work, room: &mut [u8], left: &mut u32) -> Progress {
     reader.carry(false);
     reader.settle_in();
     let progress = loop {
-        let State { phase, end, depth, .. } = reader.state;
+        let State { phase, at, end, depth, .. } = reader.state;
         if phase == PHASE_DONE {
             break Progress::Read(PROGRAM..end);
         }
@@ -113,12 +113,12 @@ pub(super) fn read(work: &Work, room: &mut [u8], left: &mut u32) -> Progress {
         if *reader.left == 0 {
             break Progress::Again;
         }
-        reader.spend(1);
         let result = match phase {
             PHASE_CODE => reader.read_term(),
             PHASE_SET => reader.read_item(),
             _ => reader.find_name(),
         };
+        reader.spend(2 + reader.state.at.saturating_sub(at) / 4);
         if let Err(fault) = result {
             break Progress::Wrong(fault);
         }
@@ -163,6 +163,7 @@ impl Reader<'_> {
         self.state.end = self.state.end.max(PROGRAM + PROGRAM_HEAD);
     }
 
+    #[inline(never)]
     fn spend(&mut self, work: usize) {
         *self.left = self.left.saturating_sub(work as u32);
     }
@@ -254,7 +255,7 @@ impl Reader<'_> {
     /// Puts bytes before what is at a place.
     fn insert(&mut self, at: usize, bytes: &[u8]) {
         let end = self.state.end;
-        self.spend((end - at) / COPIED);
+        self.spend(1 + (end - at) / COPIED);
         if end + bytes.len() <= self.room.len() {
             self.room.copy_within(at..end, at + bytes.len());
         }
@@ -321,7 +322,7 @@ impl Reader<'_> {
                     if self.group_of(name).is_some() {
                         return Err(SYNTAX);
                     }
-                    self.spend(self.state.groups);
+                    self.spend(3 * self.state.groups);
                     self.write(&[self.state.groups as u8, name.1 as u8]);
                     let bytes = self.source.bytes;
                     self.write(bytes.get(name.0..name.0 + name.1).unwrap_or_default());
@@ -585,7 +586,7 @@ impl Reader<'_> {
                     return Err(SYNTAX);
                 }
                 let name = self.name()?;
-                self.spend(self.head(NAMES));
+                self.spend(3 * self.head(NAMES));
                 self.group_of(name).ok_or(SYNTAX)?
             }
             b'1'..=b'9' => {
@@ -745,7 +746,9 @@ impl Reader<'_> {
 
     /// When their case does not count, the letters of ASCII are in there in both.
     fn add_range(&mut self, first: u32, last: u32) {
-        for letter in first..(last + 1).min(0x80) {
+        let low = first..(last + 1).min(0x80);
+        self.spend(low.len() / 2);
+        for letter in low {
             self.add_ascii(letter as u8);
         }
         if last < 0x80 {

@@ -61,7 +61,7 @@ const TABLES: usize = 32;
 /// The classes of the host and of its modules. They stay for as long as a script runs that can reach them.
 pub struct Classes {
     tables: [Cell<&'static [Class]>; TABLES],
-    expressions: Cell<Option<&'static Expressions>>,
+    expressions: Cell<Option<Expressions>>,
 }
 
 impl Classes {
@@ -94,12 +94,12 @@ impl Classes {
         None
     }
 
-    /// Gives the script the piece of the engine for regular expressions, which has to stay for as long as this does.
-    pub fn bring(&self, expressions: &'static Expressions) {
-        self.expressions.set(Some(expressions));
+    /// Says where the code is that a script [needs](crate::Event::NeedsCode), or that it is not there any more.
+    pub fn bring(&self, expressions: Option<Expressions>) {
+        self.expressions.set(expressions);
     }
 
-    pub(crate) fn expressions(&self) -> Option<&'static Expressions> {
+    pub(crate) fn expressions(&self) -> Option<Expressions> {
         self.expressions.get()
     }
 
