@@ -3,6 +3,7 @@
 use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
     keys::{Key, Touch},
+    passage::Stage,
 };
 
 /// The display as it is built, whichever way it is held.
@@ -44,6 +45,8 @@ pub struct Frame {
     /// OK answers or types here, and does not only open something.
     is_answered: bool,
     are_arrows_held: bool,
+    stage: Stage,
+    is_moving: bool,
 }
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
@@ -118,6 +121,8 @@ impl Frame {
             title: 0,
             is_answered: false,
             are_arrows_held: false,
+            stage: Stage::NONE,
+            is_moving: false,
         }
     }
 
@@ -376,6 +381,36 @@ impl Frame {
     /// The strips from top to bottom.
     pub fn strips(&self) -> impl Iterator<Item = &[u8; WIDTH]> {
         self.strips.as_chunks().0.iter()
+    }
+
+    /// All rows of a column, with the top one in bit 0.
+    pub(crate) fn column(&self, x: usize) -> u64 {
+        let strips = self.strips.as_chunks::<WIDTH>().0;
+        u64::from_le_bytes(core::array::from_fn(|strip| strips[strip][x]))
+    }
+
+    pub(crate) fn set_column(&mut self, x: usize, rows: u64) {
+        let strips = self.strips.as_chunks_mut::<WIDTH>().0;
+        for (strip, rows) in strips.iter_mut().zip(rows.to_le_bytes()) {
+            strip[x] = rows;
+        }
+    }
+
+    pub(crate) const fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    pub(crate) const fn stage_mut(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
+
+    /// Whether something on it moves in steps of [`FRAME`](crate::FRAME), so that it is drawn again that soon.
+    pub const fn is_moving(&self) -> bool {
+        self.is_moving
+    }
+
+    pub(crate) const fn keep_moving(&mut self) {
+        self.is_moving = true;
     }
 
     pub fn is_dark(&self, x: usize, y: usize) -> bool {

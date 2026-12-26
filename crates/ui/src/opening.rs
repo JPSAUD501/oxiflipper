@@ -8,6 +8,7 @@ use oxiflipper_design::{
 };
 
 use crate::{
+    app::Change,
     shown::{Eye, Seen},
     words::{Both, Language, card, common},
 };
@@ -159,6 +160,8 @@ pub(crate) struct Opening {
 pub(crate) enum Next {
     Stay,
     Moved,
+    /// More about it opened, or went away.
+    Went(Change),
     Over(Said),
 }
 
@@ -178,7 +181,7 @@ impl Opening {
             Stage::Loading => Next::Stay,
             Stage::Problem { details, .. } if details.is_some() && is_back => {
                 *details = None;
-                Next::Moved
+                Next::Went(Change::Returned)
             }
             Stage::Problem { details: Some(scroll), .. } => {
                 scroll.touch(touch);
@@ -190,7 +193,7 @@ impl Opening {
             }
             Stage::Problem { details, .. } if touch == Touch::Press(Key::Down) => {
                 *details = Some(Scroll::default());
-                Next::Moved
+                Next::Went(Change::Opened)
             }
             Stage::Problem { .. } => Next::Stay,
         }

@@ -251,6 +251,10 @@ impl Locked {
         matches!(self.screen, Screen::Asks(_) | Screen::Panel(_))
     }
 
+    pub const fn has_panel(&self) -> bool {
+        matches!(self.screen, Screen::Panel(_))
+    }
+
     pub fn is_erasing(&self) -> bool {
         matches!(self.screen, Screen::Erases(_))
     }

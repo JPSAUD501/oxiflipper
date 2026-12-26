@@ -5,7 +5,7 @@
 use std::{error::Error, path::Path};
 
 use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Turn, Weight};
-use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, PIECES, Pose, SCREENS};
+use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, PASSAGES, PICTURES, PIECES, Pose, SCREENS};
 use oxiflipper_ui::Language;
 
 use crate::sheet::Sheet;
@@ -46,6 +46,10 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
             }
         }
         Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("motion.{name}.png")))?;
+        // What is on its way is no screen to read.
+        let film = |language| PASSAGES.iter().flat_map(move |passage| passage.film(Gallery::new(turn, language)));
+        let frames = film(Language::English).collect::<Vec<_>>();
+        Sheet { scale: 2, columns: PICTURES, turn }.save(&frames, &folder.join(format!("passages.{name}.png")))?;
     }
     let letters = REGULAR.map(|lines| letters(Weight::Regular, lines)).into_iter();
     let frames = letters.chain(BOLD.map(|lines| self::letters(Weight::Bold, lines))).chain([icons(), large_icons()]);

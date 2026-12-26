@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 use crate::{
     action::{Action, Aside},
     drawing::Drawing,
@@ -7,6 +9,7 @@ use crate::{
     keys::{Key, Turn},
     letters::Weight,
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+    passage::Stage,
 };
 
 /// A rectangle, in dots.
@@ -79,6 +82,17 @@ impl Area {
     }
 }
 
+/// How much moves. The person sets it.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
+pub enum Motion {
+    /// Everything that says something by it.
+    Full,
+    /// Only what goes on or takes long. One picture is there, and then the next one is. A picture that nobody sees on a
+    /// display, as in a test, is drawn so.
+    #[default]
+    Less,
+}
+
 /// The time, as a picture needs it. All in milliseconds.
 #[derive(Clone, Copy, Default)]
 pub struct Moment {
@@ -100,6 +114,7 @@ pub struct Moment {
     pub too_early: [bool; 6],
     /// The key that is down for what is done as it comes up.
     pub armed: Option<Key>,
+    pub motion: Motion,
 }
 
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
@@ -384,6 +399,24 @@ impl<'f> Canvas<'f> {
         Some(turned(self.turn, x as usize, y as usize))
     }
 
+    /// The nearest place on the display, also for what is out of sight.
+    pub(crate) fn nearest(&self, x: i32, y: i32) -> (i32, i32) {
+        let whole = whole(self.turn);
+        let at = |at: i32, most: i32| at.clamp(0, most - 1) as usize;
+        let (x, y) = turned(self.turn, at(self.part.x + x, whole.width), at(self.part.y + y, whole.height));
+        (x as i32, y as i32)
+    }
+
+    pub(crate) const fn stage(&mut self) -> &mut Stage {
+        self.frame.stage_mut()
+    }
+
+    /// Something here moves in steps of [`FRAME`](crate::FRAME), and is not at rest yet. Say it for as long as that is so,
+    /// and never with [`Motion::Less`].
+    pub const fn keep_moving(&mut self) {
+        self.frame.keep_moving();
+    }
+
     /// Also just outside of this part.
     pub(crate) fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
@@ -406,6 +439,7 @@ impl<'f> Canvas<'f> {
 
     /// Turns dark and clear around, leaving the four corner dots. It is what "selected" looks like.
     pub fn select(&mut self, area: Area) {
+        self.focus(area);
         if area.width > 0 && area.height > 0 {
             self.fill(Area::new(area.x + 1, area.y, area.width - 2, 1), Ink::Flip);
             self.fill(Area::new(area.x, area.y + 1, area.width, area.height - 2), Ink::Flip);

@@ -13,11 +13,13 @@ use crate::{
 
 /// How long one step of anything that moves takes, in milliseconds. The shell draws the picture again as often.
 pub(crate) const STEP: u32 = 80;
+/// The same for what is over in a moment, such as the way from one picture to the next.
+///
+/// Assumed: nobody measured yet how fast this display follows.
+pub const FRAME: u32 = 33;
 
 /// How long the start takes, in milliseconds.
 pub const START: u32 = 19 * STEP;
-/// How long the picture takes to close when the device goes off, in milliseconds.
-pub const CLOSING: u32 = 6 * STEP;
 
 /// The dolphin on its way up, over the top and down again.
 #[rustfmt::skip]
@@ -287,7 +289,7 @@ const FIN: Drawing<'static> = drawing!(
 );
 
 /// One wave of the sea, from its top.
-const WAVES: [i32; 12] = [0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1];
+pub(crate) const WAVES: [i32; 12] = [0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1];
 
 /// The same on calm water.
 fn ripple(at: i32) -> i32 {
@@ -402,29 +404,6 @@ pub(crate) fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
         let began = (cross as u32 * LEAP).div_ceil(WHOLE as u32);
         splash(canvas, leap.middle(cross).0, sea_row, step as i32 - began as i32);
     }
-}
-
-/// Takes the picture away: to a line, to a dot, and to nothing.
-pub(crate) fn close(canvas: &mut Canvas<'_>, age: u32) {
-    let (width, height) = (canvas.width(), canvas.height());
-    let step = (age / STEP) as i32;
-    let open = match step {
-        0..3 => height * (3 - step) / 4,
-        _ => 2,
-    };
-    let across = match step {
-        0..3 => width,
-        3 => width * 2 / 3,
-        4 => 6,
-        _ => 0,
-    };
-    let left = canvas.area().center(across, open);
-    canvas.fill(Area::new(0, 0, width, left.y), Ink::Clear);
-    canvas.fill(Area::new(0, left.bottom(), width, height - left.bottom()), Ink::Clear);
-    canvas.fill(Area::new(0, left.y, left.x, open), Ink::Clear);
-    canvas.fill(Area::new(left.right(), left.y, width - left.right(), open), Ink::Clear);
-    canvas.fill(Area { height: 1, ..left }, Ink::Dark);
-    canvas.fill(Area { y: left.bottom() - 1, height: 1, ..left }, Ink::Dark);
 }
 
 /// The dolphin of the brand goes around its circle once, from the tail to the nose.

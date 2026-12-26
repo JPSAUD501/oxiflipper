@@ -153,6 +153,16 @@ impl<'a> View<'a> {
             canvas.worsen(Fit::Broken);
         }
 
+        canvas.hold_body(area);
+        if let Some(tabs) = &self.tabs {
+            canvas.hold_tab(tabs.selected, tabs.icons.len());
+        }
+        if matches!(content, Content::Question(_) | Content::Keyboard { .. } | Content::Typewriter { .. }) {
+            canvas.be_sheet();
+        }
+        if self.more.is_some() {
+            canvas.have_more();
+        }
         let part = &mut canvas.part(area);
         let is_target = self.is_guarded();
         match content {

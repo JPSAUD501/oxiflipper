@@ -13,6 +13,7 @@ use crate::{
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
     motion::{self, STEP},
     numerals::{NUMERAL_HEIGHT, numerals_width},
+    passage,
     signal::{Color, Light, Pattern},
     status::Status,
 };
@@ -124,7 +125,7 @@ impl Prompt<'_> {
     }
 }
 
-pub use crate::motion::{CLOSING, START};
+pub use crate::{motion::START, passage::CLOSING};
 
 /// What the display shows while the device starts, for [`START`].
 pub fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
@@ -133,7 +134,7 @@ pub fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
 
 /// Closes the picture that is there, as the device goes off. After [`CLOSING`] there is nothing left of it.
 pub fn close(canvas: &mut Canvas<'_>, age: u32) {
-    motion::close(canvas, age);
+    passage::close(canvas, age);
 }
 
 /// A program acts for the person. Dashes go round the edge of whatever picture is there for as long as the program acts.

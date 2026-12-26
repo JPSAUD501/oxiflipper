@@ -397,6 +397,7 @@ impl Foot<'_> {
                 (_, Some(_)) => ((width - action.width()) / 2).clamp(left, (right - action.width() - 2).max(left)),
                 (_, None) => right - action.width() - 2,
             };
+            canvas.hold_ok(action.area(x, bottom, true));
             if canvas.offer(action) {
                 action.draw(canvas, x, bottom, true);
                 action.fill(canvas, x, bottom, true);

@@ -7,6 +7,7 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 ## One key
 
 - **A direction answers as it goes down.** OK and Back answer as they come up, because they can also be held. Where OK is an `Action::at_once` it answers as it goes down, too, and however short the tap, one whole code goes out: a gate does not hear half of one.
+- **A picture on its way is only for the eyes.** One picture becomes the next in a tenth of a second ([Motion](interface.md#motion)), and the keys go by the next one from the beginning. What is on the display meanwhile is made apart, in [`passing`](../../crates/ui/src/shell/passing.rs), and nothing else asks for it, so no key does anything else because something moves.
 - **OK does what the picture says.** A screen gets `is_ok` from `Frame::offers`, asked with the picture that is on the display. While our words on it, or the name of what OK acts on, are not whole, it offers nothing that sends, `commits` or is held.
 - **OK does one thing, and at most a second one when it is held.** Both are on the picture. The held one counts only when it was there as OK went down, and never on a press that was already on its way. A picture that offers two for the same touch is broken.
 - **An arrow can have two uses, too, where a screen says so.** It then answers as it comes up, or after 500 ms, and not as it goes down. Everywhere else a direction answers at once.

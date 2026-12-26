@@ -7,7 +7,7 @@
 
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
-    NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
+    Motion, NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -37,6 +37,7 @@ mod agent;
 mod doer;
 mod kept;
 mod over;
+mod passing;
 mod side;
 mod whose;
 
@@ -44,6 +45,7 @@ pub use doer::Waited;
 pub use kept::Unchanged;
 use over::Answered;
 pub use over::Lets;
+use passing::Passing;
 use side::Side;
 use whose::Askers;
 
@@ -213,7 +215,7 @@ pub struct Shell<A: App> {
     sent: Option<Meaning>,
     /// The long names that the person read to the end. They go by again after the panel or the lock.
     names_read: NamesRead,
-    /// The picture that the person sees, and when it was drawn.
+    /// The picture that the person sees once it is at rest, and when it was drawn.
     shown: Option<Frame>,
     drawn: u32,
     /// The [`Shell::marks`] on it.
@@ -222,6 +224,8 @@ pub struct Shell<A: App> {
     is_stale: bool,
     /// The display does not have it yet.
     is_new: bool,
+    /// How the display gets to it from the one before.
+    passing: Passing,
     /// What came by itself.
     guests: Guests,
     /// What is behind it is another screen by now.
@@ -275,6 +279,7 @@ impl<A: App> Shell<A> {
     fn before_its_first_screen(app: A, settings: Settings) -> Self {
         let mut shell = Self {
             app,
+            passing: Passing::new(settings.turn),
             settings,
             favorites: Favorites::default(),
             home: AtHome::default(),
@@ -393,6 +398,7 @@ impl<A: App> Shell<A> {
     /// It is there, or whoever opened it does not want it any more.
     pub fn has_opened(&mut self) {
         if self.opening.take().is_some() {
+            self.passing.goes(Change::Opened);
             if self.is_covered() {
                 self.is_stale = true;
             } else {
@@ -409,6 +415,7 @@ impl<A: App> Shell<A> {
         if let Some(opening) = &mut self.opening {
             opening.fails(problem);
         }
+        self.passing.goes(Change::Opened);
         (self.changed, self.is_stale) = (self.now, true);
         self.say_once(Some(Signal::Failed.pattern()));
         self.settle();
@@ -753,10 +760,11 @@ impl<A: App> Shell<A> {
         let is_idle = self.scene.is_none()
             && !self.fingers.keys.is_down()
             && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
-        let pause = if is_idle { 10 * PAUSE } else { PAUSE };
+        let next = self.next_drawing();
+        let pause = if is_idle && next == PAUSE { 10 * PAUSE } else { next };
         self.is_stale |= self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked;
         self.catch_up();
-        self.shown.as_ref().filter(|_| core::mem::take(&mut self.is_new))
+        self.passing_picture()
     }
 
     /// Whether Back is down where it stops the work, so that it is over as soon as the key is up, or was held. The work
@@ -1297,6 +1305,7 @@ impl<A: App> Shell<A> {
         if matches!(change, Change::Opened | Change::Returned) {
             self.began = self.now;
             self.fingers.guards.forget(self.now);
+            self.passing.goes(change);
         }
         match change {
             Change::Keys => self.fingers.keys.let_go(),
@@ -1390,6 +1399,7 @@ impl<A: App> Shell<A> {
     fn act(&mut self, touch: Touch, does: Does, by: By) {
         let Does { is_ok, sends, commits } = does;
         let (key, is_person) = (key_of(touch), by == By::Person);
+        self.passing.key = Some(key);
         let is_yes =
             is_ok && commits && !self.is_covered() && !self.guests.is_on() && self.nature().says == Says::Asking;
         let turn = self.settings.turn;
@@ -1435,6 +1445,10 @@ impl<A: App> Shell<A> {
             match opening.touch(touch, is_ok) {
                 opening::Next::Stay => {}
                 opening::Next::Moved => self.changed = self.now,
+                opening::Next::Went(change) => {
+                    self.changed = self.now;
+                    self.passing.goes(change);
+                }
                 opening::Next::Over(said) => {
                     self.has_opened();
                     self.said_to_opening = Some(said);
@@ -1486,6 +1500,7 @@ impl<A: App> Shell<A> {
         if let Some(wish) = self.wish.take() {
             self.grant(wish);
         }
+        self.passing.key = None;
         self.changes = Some(self.now);
         // Going through the ways there are is not using one of them, and neither is the rest of the key that did it.
         let is_new = matches!(touch, Touch::Press(_) | Touch::Hold(_));
@@ -1732,10 +1747,10 @@ impl<A: App> Shell<A> {
         let is_other_held =
             self.shown.as_ref().is_some_and(|shown| shown.held().is_some() && shown.held() != frame.held());
         let is_other = is_other(Key::Ok) || is_other_held || self.fingers.keys.armed().is_some_and(is_other);
-        if self.shown.as_ref() != Some(&frame) {
-            self.shown = Some(frame);
-            self.is_new = true;
-        }
+        let is_new = self.shown.as_ref() != Some(&frame);
+        let before = if is_new { self.shown.replace(frame) } else { None };
+        self.is_new |= is_new;
+        self.passes(before);
         is_other
     }
 
@@ -1770,6 +1785,7 @@ impl<A: App> Shell<A> {
             reads_all: is_program,
             too_early,
             armed,
+            motion: if is_program { Motion::Less } else { self.settings.display.motion },
             hides_hold: self
                 .tapped
                 .map(|tapped| self.now.wrapping_sub(tapped) / BLINK)

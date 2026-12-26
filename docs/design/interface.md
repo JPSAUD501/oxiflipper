@@ -2,7 +2,7 @@
 
 The display has 128 by 64 dots, each on or off, and there are six keys. A person holds the device in one hand, often standing, often in a hurry, with a card or a remote in the other. These rules are for that moment.
 
-The pieces are in [`crates/design`](../../crates/design/src/lib.rs). Our screens and mods use the same ones. All of them are at work, in every way to hold the device, in the gallery: [landscape](gallery/landscape.en.png), [portrait](gallery/portrait.en.png), and the same in Portuguese, [landscape](gallery/landscape.pt-BR.png) and [portrait](gallery/portrait.pt-BR.png). The same pieces with more in them than anyone would like, or nothing, are in the extremes: [landscape](gallery/extremes.landscape.en.png) and [portrait](gallery/extremes.portrait.en.png). Everything that moves is there step by step: [landscape](gallery/motion.landscape.png) and [portrait](gallery/motion.portrait.png). What no screen uses yet is on sheets of its own: [landscape](gallery/pieces.landscape.en.png) and [portrait](gallery/pieces.portrait.en.png).
+The pieces are in [`crates/design`](../../crates/design/src/lib.rs). Our screens and mods use the same ones. All of them are at work, in every way to hold the device, in the gallery: [landscape](gallery/landscape.en.png), [portrait](gallery/portrait.en.png), and the same in Portuguese, [landscape](gallery/landscape.pt-BR.png) and [portrait](gallery/portrait.pt-BR.png). The same pieces with more in them than anyone would like, or nothing, are in the extremes: [landscape](gallery/extremes.landscape.en.png) and [portrait](gallery/extremes.portrait.en.png). Everything that moves is there step by step: [landscape](gallery/motion.landscape.png) and [portrait](gallery/motion.portrait.png). So is every way from one picture to the next: [landscape](gallery/passages.landscape.png) and [portrait](gallery/passages.portrait.png). What no screen uses yet is on sheets of its own: [landscape](gallery/pieces.landscape.en.png) and [portrait](gallery/pieces.portrait.en.png).
 
 ## Before drawing a screen
 
@@ -294,12 +294,39 @@ The light of the display goes off half a minute after the last key, and not whil
 
 ## Motion
 
-The display takes a moment to change a dot, so motion is in few and large steps, one every 80 ms. All of it is in [`motion`](../../crates/design/src/motion.rs) and in the pieces that use it, so a screen or a mod gets it by saying what goes on.
+Motion says where a thing came from and where it went. Everything may move, in one language, so that a person who saw one screen open knows how all of them do.
+
+**What moves in a moment** has a picture every 33 ms, `FRAME`, and is over in 100 to 160 ms. **What goes on slowly**, such as a wave or a fin, has one every 80 ms, `STEP`. Both go by the clock and not by a count, so a slow device shows fewer pictures and is not late. How long this display takes to change a dot is **Assumed**: nobody measured it yet, so each time is one constant, in [`motion`](../../crates/design/src/motion.rs) or [`passage`](../../crates/design/src/passage.rs).
+
+- **It starts fast and settles.** The first picture is already a third of the way there, and what is left gets smaller with the square of the time. Nothing overshoots, and nothing waits before it starts.
+- **Areas move, and thin things do not.** This display follows slowly, so a letter that slides is a smear. An edge goes over the picture, and behind it every letter is where it stays. So most dots change once, and the person reads while it still moves.
+- **It never keeps a key waiting.** What a key does is on the next picture. The next key acts on the new screen, also in the middle of the way there, and what is on the display goes on from where it is: nothing jumps, and no key is lost. A radio job with timing goes before a picture.
+- **The title, the tabs and what the keys do are never late.** Within an area they are there with the first picture, and only what is between them moves. What is the same on both sides stays still.
+- **It ends.** Nothing goes on moving on a screen that waits for the person, except the dolphin and a name too long for its place. The last picture is the one that would be there without any motion, and a program and `cargo screens` only see that one.
+- **The person decides.** Motion is a setting of the display. With Less, one picture is there and then the next one is, and only what goes on or takes long moves.
+
+### From one picture to the next
+
+| When | What the person sees |
+| --- | --- |
+| OK opens something | The thing that was selected grows into the screen. Where nothing is selected, the words of OK do |
+| Back | The screen shrinks into the thing it came out of |
+| Another tab | It comes from its side: right with Right, left with Left |
+| The quick panel | It comes down from above, and goes up again. What the device does by itself lives there |
+| A question, a notice, a keyboard, the passcode, the details that Down opens | They rise from below, where the keys are said, and sink again. What comes from there wants something from the person or tells more |
+| A result takes the place of its work | One becomes the other, dot by dot, because nobody went anywhere |
+| It locks, and opens | A heavy shutter falls, and is lifted |
+| It is held another way | Four blades turn the picture, the way that the device was turned |
+| The start is over | The sea rises to the top, and the first screen is under it. 0.2 s |
+| It is turned off | The picture closes to a line, and the line to nothing. 0.3 s |
+
+What begins to send, and an alarm, are there at once: neither is a moment for a show.
+
+### What goes on
 
 | When | What moves | For how long |
 | --- | --- | --- |
 | The device starts | The dolphin leaps over the sea and leaves the name behind it | 1.5 s, or until any key |
-| It is turned off | The picture closes to a line, and to a dot | 0.5 s |
 | An update, or another long job | A small dolphin leaps along the sea, and the water behind it fills | While it lasts |
 | Something is being looked for or loaded | A fin crosses the water | While it lasts, and only after 300 ms |
 | A job whose end is known | A glint goes through what is done, and then a gap along the edge of what is not, so nobody takes a slow one for one that stopped | While it lasts |
@@ -309,10 +336,7 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 | It did not, or the passcode is wrong | The warning, or the passcode, shakes | 0.3 s |
 | The first start, an empty list, the end of a long job | The dolphin goes around its circle once | 0.4 s |
 
-- **It never delays a key.** What a key does is there on the next frame, whatever was moving. A result that shows its check for a moment can be left before it is written.
-- **What is done a hundred times a day does not move.** Going through a list, from tab to tab, into a screen and back, or into the quick panel is one frame.
-- **It says something.** Waves say which way a signal goes, the sea says how far, and the fin says that it did not hang. Nothing is there only to be pretty, except the dolphin in the moments that are its own.
-- **It ends.** Nothing goes on moving on a screen that waits for the person, except a name too long for it.
+It says something: waves say which way a signal goes, the sea says how far, and the fin says that it did not hang. Nothing is there only to be pretty, except the dolphin in the moments that are its own.
 
 ## What belongs to the firmware
 
