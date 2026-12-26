@@ -516,6 +516,21 @@ fn nothing_goes_on_by_itself_when_a_lost_computer_is_back() {
 }
 
 #[test]
+fn a_computer_that_sleeps_wakes_when_the_person_or_a_program_asks() {
+    let mut port = Port::on("clicker");
+    port.world.parts.computer.sleep();
+    port.wait(5000);
+    assert_eq!(port.device.screen(), "computer.asleep", "by itself nothing wakes it");
+    port.press(&[Key::Ok]);
+    port.wait(1000);
+    assert_eq!((port.device.screen().as_str(), port.sent()), ("computer.clicker", vec![]));
+
+    port.world.parts.computer.sleep();
+    let request = Request::ComputerConnect(ComputerConnect { way: ComputerConnectWay::Cable });
+    assert_eq!(port.done(&request), Ending::Done);
+}
+
+#[test]
 fn a_computer_stays_awake_and_its_pointer_where_it_was() {
     let mut port = Port::on("awake");
     port.press(&[Key::Ok]);

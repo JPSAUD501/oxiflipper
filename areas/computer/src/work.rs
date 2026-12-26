@@ -23,7 +23,7 @@ pub enum Does {
     Waits {
         keeps: Keeps,
     },
-    /// The same until a computer is there.
+    /// The same until a computer is there. It wakes one that sleeps.
     Connects,
     /// Presses this and lets go of it, so many times.
     Taps {

@@ -26,6 +26,7 @@ struct Inside {
     role: Cell<Option<Role>>,
     there: Cell<Option<Way>>,
     is_in_use: Cell<bool>,
+    is_asleep: Cell<bool>,
     lamps: Cell<Lamps>,
     down: Cell<Down>,
     /// Since when no job has it.
@@ -41,6 +42,7 @@ impl Computer {
             role: Cell::default(),
             there: Cell::default(),
             is_in_use: Cell::default(),
+            is_asleep: Cell::default(),
             lamps: Cell::default(),
             down: Cell::default(),
             rested: Cell::default(),
@@ -66,6 +68,13 @@ impl Computer {
     /// Whether something else in the device has the cable and the radio.
     pub fn set_in_use(&self, is_in_use: bool) {
         self.0.is_in_use.set(is_in_use);
+        self.0.waiting.wake();
+    }
+
+    /// It goes to sleep. A keyboard on its cable can wake it.
+    pub fn sleep(&self) {
+        self.0.is_asleep.set(true);
+        self.0.down.take();
         self.0.waiting.wake();
     }
 
@@ -123,6 +132,7 @@ impl Computer {
         let there = self.0.there.get().filter(|there| chosen.is_none_or(|way| way == *there));
         let link = match there {
             _ if self.0.is_in_use.get() => Link::InUse,
+            Some(Way::Cable) if self.0.is_asleep.get() => Link::Asleep,
             Some(way) => Link::Here(way),
             None => Link::Waits(chosen.unwrap_or(Way::Bluetooth)),
         };
@@ -154,6 +164,11 @@ impl ports::Computer for Computer {
         }
         self.note(self.0.clock.now(), report);
         Poll::Ready(Ok(()))
+    }
+
+    fn wake(&self) {
+        self.0.is_asleep.set(false);
+        self.0.waiting.wake();
     }
 
     fn down(&self) -> Down {

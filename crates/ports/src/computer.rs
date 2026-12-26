@@ -28,6 +28,10 @@ pub trait Computer {
     /// Takes a report when there is room for it. All of them go out, in their order.
     fn poll_send(&self, cx: &mut Context<'_>, report: Report) -> Poll<Result<(), Gone>>;
 
+    /// Asks a computer that is [`Link::Asleep`] to wake up, which may take it seconds. Not every computer lets a keyboard
+    /// do it, and none says so. For any other link this does nothing.
+    fn wake(&self);
+
     /// What the computer was last told is down.
     fn down(&self) -> Down;
 
@@ -81,6 +85,8 @@ pub enum Link {
     /// Nobody is there yet, and this is how they can come.
     Waits(Way),
     Here(Way),
+    /// A computer that knows the device is on the cable, and sleeps. A cable that was pulled out is [`Link::Waits`].
+    Asleep,
     /// Something else has the way that was chosen, or both of them.
     InUse,
     /// There is no radio stack that we can use.
