@@ -78,6 +78,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc nonce NONCE STEPS` | the nonce that comes that many steps later, and if it is one of the weak ones |
 | `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
+| `nfc terms KIND BYTES` | how one may talk to a card. A kind is `ats`, or `atqb` for the three bytes that say it there |
+| `nfc slix` | what each model of a SLIX can do |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `nfc read PROTOCOL [OPTIONS] card FILE` | how the app reads a card that Momentum itself plays: each frame, and the card it ends with. The options are `write FILE`, `dictionary KEYS` and `password HEX\|amiibo\|xiaomi\|tonie` |
 | `nfc read PROTOCOL [OPTIONS] answers ANSWERS...` | the same, with a card whose answers come with the request, in order |
@@ -293,7 +295,9 @@ and one digit per pulse that says which value it is.
   keys. `value` says that Momentum takes it for a block with a value.
 - **`nfc/felica`**: the name is the card key, the challenge, the write counter, the blocks and what is in them. `read_mac`
   signs what the card reads out, and `write_mac` a write of the first 16 bytes.
-- **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
+- **`nfc/terms`**: the longest frame, the longest wait in cycles of the field, the bit rates by who talks, and whether a
+  block can have an address (NAD) and a number (CID).
+- **`nfc/slix`**, **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
 - **`nfc/radio`**: the times that each protocol gives the chip: how long the field is on before the first question, how
   long the reader waits for an answer, how long between two questions, and how long a card waits before it answers. `fc` is a
   cycle of 13.56 MHz.
