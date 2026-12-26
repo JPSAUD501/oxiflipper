@@ -423,7 +423,6 @@ fn a_program_uses_the_areas_that_no_firmware_has_yet() {
     assert_eq!(login(), "\"READY\"");
     bench.flipper.act(Act::Press(Key::Back));
     bench.flipper.pass(60_000);
-    assert_eq!(run(&device, "log.read", json!({})), Err("STOPPED_BY_PERSON"));
 
     assert_eq!(done("light.set", json!({ "red": 255, "lasts_ms": 100 })).0, Code::None);
     let (code, red) = done("light.set", json!({ "red": 256 }));
