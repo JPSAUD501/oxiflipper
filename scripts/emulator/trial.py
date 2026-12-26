@@ -219,11 +219,14 @@ def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object
     try:
         with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
             code, count = follow(trial, others(trial) if others else iter(()))
-            pictures = trial.after(PICTURES) if given.pictures and count else None
+            pictures = trial.after(PICTURES) if given.pictures and count else b""
     except NoEmulator as failure:
         print(failure, file=sys.stderr)
         return 4
 
+    if pictures is None:
+        print("Its pictures are not in the memory.", file=sys.stderr)
+        return 1
     if pictures:
         given.pictures.mkdir(parents=True, exist_ok=True)
         for at in range(count):

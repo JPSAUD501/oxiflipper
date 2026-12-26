@@ -4,6 +4,7 @@
 
 use core::{
     cell::UnsafeCell,
+    hint::black_box,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
 
@@ -72,6 +73,8 @@ impl Findings {
         let kept = unsafe { &mut (&mut *PICTURES.all.get())[at as usize] };
         let places = kept.as_chunks_mut().0;
         places.iter_mut().zip(picture.strips()).for_each(|(place, strip)| *place = *strip);
+        // Only the script reads them, so the compiler would leave them out.
+        black_box(&PICTURES);
         REPORT.picture_count.store(at + 1, Relaxed);
     }
 
