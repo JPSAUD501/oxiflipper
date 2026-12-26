@@ -1,0 +1,25 @@
+{
+  "name": "badusb.shuffle",
+  "description": "Gives the keyboard other numbers, that nobody can guess, so that a computer takes it for one that it never saw. It is for the way to connect that is chosen in the settings: the numbers of the maker and the product by cable, and the address by Bluetooth.",
+  "effect": "CHANGES",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "now": {
+        "type": "string",
+        "maxLength": 12,
+        "description": "The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth."
+      }
+    },
+    "required": [
+      "now"
+    ]
+  }
+}

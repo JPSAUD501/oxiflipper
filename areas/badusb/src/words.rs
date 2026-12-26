@@ -16,6 +16,28 @@ pub const RUN: Both = Both("Run", "Rodar");
 pub const RUN_ANYWAY: Both = Both("Run anyway", "Rodar assim");
 pub const CLOSE: Both = Both("Close", "Fechar");
 pub const SCRIPT: Both = Both("Script", "Script");
+pub const LAST: Both = Both("Last", "Último");
+pub const LAST_SCRIPT: Both = Both("Last script", "Último script");
+
+pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
+pub const HAS_EXAMPLES: Both = Both("The examples can come back", "Os exemplos podem voltar");
+pub const PUT_BACK: Both = Both("Put back", "Repor");
+
+pub const OLD_FOLDER_ASKED: Both = Both("Old folder asked", "Pasta antiga vista");
+pub const MOVE_THEM: Both = Both("Move to badusb?", "Levar para badusb?");
+pub const LEAVE_IT: Both = Both("Leave it", "Deixar lá");
+pub const MOVE_IT: Both = Both("Move it", "Levar");
+pub const MOVING: Both = Both("Moving", "Levando");
+pub const MOVED: Both = Both("Moved", "Levado");
+pub const ALL_IN_BADUSB: Both = Both("All is in badusb now", "Tudo está em badusb agora");
+pub const GOT_NUMBER: Both = Both("Same names got a number", "Nomes repetidos têm número");
+pub const NOT_MOVED: Both = Both("Not all moved", "Não levou tudo");
+pub const REST_IN_BADKB: Both = Both("The rest is still in badkb", "O resto ainda está em badkb");
+
+pub const SAVING: Both = Both("Saving", "Salvando");
+pub const NOT_SAVED: Both = Both("Not saved", "Não salvou");
+pub const NAME_TOO_LONG: Both = Both("The path is too long", "O caminho é longo demais");
+pub const WHAT_IS_WRONG: Both = Both("Problem", "Problema");
 
 pub const NOTHING_IN_IT: Both = Both("Nothing in it", "Sem nada");
 pub const WRITE_IT: Both = Both("Write the script on a computer", "Escreva o script no computador");
@@ -81,7 +103,6 @@ pub const DAMAGED: Both = Both("Damaged", "Com defeito");
 pub const NOT_A_KEYBOARD: Both = Both("Not a keyboard", "Não é um teclado");
 pub const HAS_256: Both = Both("It has to have 256 bytes", "Precisa ter 256 bytes");
 pub const NOT_THERE: Both = Both("It is not there any more", "Não está mais lá");
-pub const US_NOW: Both = Both("US is used now", "Agora é o US");
 pub const GOT_IT: Both = Both("Got it", "Entendi");
 
 pub const SAVE: Both = Both("Save", "Salvar");
@@ -100,6 +121,14 @@ pub fn line_of(number: u32, of: u32, language: Language) -> Line {
     match language {
         Language::English => Line::from_format(format_args!("Line {number} of {of}")),
         Language::Portuguese => Line::from_format(format_args!("Linha {number} de {of}")),
+    }
+}
+
+/// The keyboard that takes the place of one that is gone.
+pub fn used_now(keyboard: &str, language: Language) -> Line {
+    match language {
+        Language::English => Line::from_format(format_args!("Using {keyboard}")),
+        Language::Portuguese => Line::from_format(format_args!("Usando {keyboard}")),
     }
 }
 
@@ -199,6 +228,30 @@ pub fn first_digit(digit: char, language: Language) -> Line {
         Language::English => Line::from_format(format_args!("First digit is now {digit}")),
         Language::Portuguese => Line::from_format(format_args!("Agora começa com {digit}")),
     }
+}
+
+/// The same as [`trouble`], beside the number of the line.
+pub fn short(kind: Kind, letter: Option<char>, language: Language) -> Text<16> {
+    let letter = letter.unwrap_or('?');
+    let words = match kind {
+        Kind::NoKey | Kind::NotTyped => match language {
+            Language::English => return Text::from_format(format_args!("No {letter}")),
+            Language::Portuguese => return Text::from_format(format_args!("Sem {letter}")),
+        },
+        Kind::Unknown => Both("Unknown", "Inválida"),
+        Kind::LineTooLong => Both("Too long", "Longa"),
+        Kind::MissingValue => Both("Unfinished", "Falta algo"),
+        Kind::NotANumber => Both("No number", "Sem número"),
+        Kind::NumberTooBig => Both("Too big", "Grande"),
+        Kind::TooManyKeys => Both("Keys", "Teclas"),
+        Kind::MoreText => Both("Cut", "Cortada"),
+        Kind::NothingToType => Both("Empty", "Vazia"),
+        Kind::SpacesAtEnd => Both("Spaces", "Espaços"),
+        Kind::NotHeld => Both("Not held", "Não presa"),
+        Kind::NothingToRepeat => Both("Repeat", "Repetir"),
+        Kind::IdentityTooLate | Kind::IdentityNotUnderstood | Kind::NameCut => Both("Name", "Nome"),
+    };
+    Text::of(words.of(language))
 }
 
 /// What is wrong in a line.

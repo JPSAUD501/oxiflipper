@@ -1369,6 +1369,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::BadusbCheck(_)
             | Request::BadusbType(_)
             | Request::BadusbLayouts
+            | Request::BadusbAssign(_)
+            | Request::BadusbShuffle
             | Request::RegistersRead(_)
             | Request::MemoryRead
             | Request::TasksRead(_)

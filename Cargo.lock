@@ -1686,10 +1686,12 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-badusb",
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 

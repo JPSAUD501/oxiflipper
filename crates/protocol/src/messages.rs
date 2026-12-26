@@ -1778,7 +1778,7 @@ pub mod oxi {
         /// Of the file. Without one it is `text`.
         pub path: &'a str,
         pub text: &'a str,
-        /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+        /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one that is kept for this script, see "badusb.assign", or the one that the script says, or the one in the settings.
         pub layout: &'a str,
     }
 
@@ -1811,6 +1811,8 @@ pub mod oxi {
         pub never_typed: &'a str,
         /// The name that the script gives the device, as the computer sees it.
         pub shown_as: &'a str,
+        /// The first line that stops it, or 0.
+        pub stops_at: u32,
     }
 
     impl Write for BadusbCheckResult<'_> {
@@ -1825,6 +1827,7 @@ pub mod oxi {
             to.text(6, self.missing, 24);
             to.text(7, self.never_typed, 24);
             to.text(8, self.shown_as, 31);
+            to.number(9, u64::from(self.stops_at));
         }
     }
 
@@ -1904,13 +1907,15 @@ pub mod oxi {
     /// Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the person is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbType<'a> {
-        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
+        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
         pub text: &'a str,
         /// As in "badusb.check".
         pub layout: &'a str,
         pub by: BadusbTypeBy,
         /// A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line.
         pub anyway: bool,
+        /// Of a script that is on the SD card, in the place of `text`: "/ext/badusb/notes.txt".
+        pub path: &'a str,
     }
 
     impl<'a> Read<'a> for BadusbType<'a> {
@@ -1920,6 +1925,7 @@ pub mod oxi {
                 2 => self.layout = value.text(48)?,
                 3 => self.by = value.try_into()?,
                 4 => self.anyway = value.number()? != 0,
+                5 => self.path = value.text(255)?,
                 _ => {}
             }
             Ok(())
@@ -1974,6 +1980,50 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.on_card, 256);
             to.text(2, self.damaged, 96);
+        }
+    }
+
+    /// Keeps a keyboard for one script alone, whoever runs it. What "badusb.type" says by itself still comes first.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbAssign<'a> {
+        /// Of the script, which has to be there.
+        pub path: &'a str,
+        /// As in "badusb.check". Without one the script has the usual keyboard again.
+        pub layout: &'a str,
+    }
+
+    impl<'a> Read<'a> for BadusbAssign<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.layout = value.text(48)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbAssignResult<'a> {
+        /// The one that is kept now, or nothing.
+        pub layout: &'a str,
+    }
+
+    impl Write for BadusbAssignResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.layout, 48);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbShuffleResult<'a> {
+        /// The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth.
+        pub now: &'a str,
+    }
+
+    impl Write for BadusbShuffleResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.now, 12);
         }
     }
 
@@ -7554,6 +7604,8 @@ pub mod oxi {
         BadusbCheck(BadusbCheck<'a>),
         BadusbType(BadusbType<'a>),
         BadusbLayouts,
+        BadusbAssign(BadusbAssign<'a>),
+        BadusbShuffle,
         ComputerConnect(ComputerConnect),
         ComputerPress(ComputerPress<'a>),
         ComputerType(ComputerType<'a>),
@@ -7737,6 +7789,11 @@ pub mod oxi {
                 182 => {
                     value.nothing()?;
                     Self::BadusbLayouts
+                }
+                183 => Self::BadusbAssign(value.message()?),
+                184 => {
+                    value.nothing()?;
+                    Self::BadusbShuffle
                 }
                 220 => Self::ComputerConnect(value.message()?),
                 221 => Self::ComputerPress(value.message()?),
@@ -8578,6 +8635,8 @@ pub mod oxi {
         BadusbCheck(BadusbCheckResult<'a>),
         BadusbType(BadusbTypeResult),
         BadusbLayouts(BadusbLayoutsResult<'a>),
+        BadusbAssign(BadusbAssignResult<'a>),
+        BadusbShuffle(BadusbShuffleResult<'a>),
         ComputerConnect(ComputerConnectResult<'a>),
         ComputerPress(ComputerPressResult),
         ComputerType(ComputerTypeResult),
@@ -8671,6 +8730,8 @@ pub mod oxi {
                 Self::BadusbCheck(message) => (180, message),
                 Self::BadusbType(message) => (181, message),
                 Self::BadusbLayouts(message) => (182, message),
+                Self::BadusbAssign(message) => (183, message),
+                Self::BadusbShuffle(message) => (184, message),
                 Self::ComputerConnect(message) => (220, message),
                 Self::ComputerPress(message) => (221, message),
                 Self::ComputerType(message) => (222, message),
@@ -8957,6 +9018,8 @@ pub mod oxi {
         BadusbCheck,
         BadusbType,
         BadusbLayouts,
+        BadusbAssign,
+        BadusbShuffle,
         ComputerConnect,
         ComputerPress,
         ComputerType,
@@ -9106,6 +9169,8 @@ pub mod oxi {
                 Self::BadusbCheck => "badusb.check",
                 Self::BadusbType => "badusb.type",
                 Self::BadusbLayouts => "badusb.layouts",
+                Self::BadusbAssign => "badusb.assign",
+                Self::BadusbShuffle => "badusb.shuffle",
                 Self::ComputerConnect => "computer.connect",
                 Self::ComputerPress => "computer.press",
                 Self::ComputerType => "computer.type",
@@ -9273,6 +9338,8 @@ pub mod oxi {
                 | Self::ConnectionLeave
                 | Self::SettingsSave
                 | Self::FindStop
+                | Self::BadusbAssign
+                | Self::BadusbShuffle
                 | Self::SettingsSet
                 | Self::AlarmSave
                 | Self::AlarmAnswer
@@ -9379,6 +9446,8 @@ pub mod oxi {
                 Self::BadusbCheck => Some(60000),
                 Self::BadusbType => Some(600000),
                 Self::BadusbLayouts => Some(10000),
+                Self::BadusbAssign => Some(60000),
+                Self::BadusbShuffle => Some(10000),
                 Self::ComputerConnect => Some(120000),
                 Self::ComputerPress => Some(600000),
                 Self::ComputerType => Some(600000),
@@ -9500,6 +9569,8 @@ pub mod oxi {
                 Self::BadusbCheck(_) => Operation::BadusbCheck,
                 Self::BadusbType(_) => Operation::BadusbType,
                 Self::BadusbLayouts => Operation::BadusbLayouts,
+                Self::BadusbAssign(_) => Operation::BadusbAssign,
+                Self::BadusbShuffle => Operation::BadusbShuffle,
                 Self::ComputerConnect(_) => Operation::ComputerConnect,
                 Self::ComputerPress(_) => Operation::ComputerPress,
                 Self::ComputerType(_) => Operation::ComputerType,
@@ -9611,6 +9682,8 @@ pub mod oxi {
                 Self::UpdateInstall(request) => request.path,
                 Self::FindSave(request) => request.path,
                 Self::BadusbCheck(request) => request.path,
+                Self::BadusbType(request) => request.path,
+                Self::BadusbAssign(request) => request.path,
                 Self::SettingsSet(request) => request.key,
                 Self::TagFacts(request) => request.path,
                 Self::TagSave(request) => request.path,
