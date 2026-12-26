@@ -4,7 +4,6 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
-use oxiflipper_files::{Data, Line as FileLine, header};
 use oxiflipper_ports::{
     Slot, Stop,
     machine::{Ask, Chip, Start as Restart, Whole},
@@ -15,7 +14,7 @@ use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, card_code};
 use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step, Workspace, check, check_files};
 
-use super::{ASKED, Asker, OnCard, Ports, beside, describe, described, kilobytes, path, until};
+use super::{ASKED, Asker, OnCard, Ports, beside, described, kilobytes, path, until};
 use crate::{
     VERSION,
     packages::Place,
@@ -71,6 +70,11 @@ async fn begin(
 ) -> Result<Next, ProblemCode> {
     let card = &mut OnCard::new(ports.card, Some(tell));
     match work {
+        Work::WaitForCable => {
+            while !ports.battery.charge().is_charging {
+                ports.clock.sleep(500).await;
+            }
+        }
         Work::Check { place } => _ = look_at(card, place, ports, space, tell).await?,
         Work::Install { place, may_be_unsigned } => {
             // Nobody signs a package yet, so all of them need a yes.
@@ -114,9 +118,9 @@ async fn look_at(
     space: &mut Workspace,
     tell: &Tell<'_, Found>,
 ) -> Result<bool, ProblemCode> {
-    let package = described(card, place, ports).await.map_err(card_code)?;
+    let (package, description) = described(card, place, ports).await.map_err(card_code)?;
     tell.fact(Found::Package(package)).await;
-    if let Ok(Ok(description)) = describe(card, place).await {
+    if let Some(description) = description {
         let mut total = 0;
         for name in [&description.loader, &description.firmware, &description.radio.file, &description.resources] {
             let path = beside(place, name);
@@ -154,23 +158,20 @@ async fn leave_word(
 ) -> Result<(), Reason> {
     let failed = |_: Error| Reason::CardWrite;
     let now = ports.clock.date();
-    let date = Text::<16>::from_format(format_args!(
-        "{:04}-{:02}-{:02} {:02}:{:02}",
-        now.year, now.month, now.day, now.hour, now.minute
-    ));
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-    let [kind, first] = header("Oxiflipper asked for an update", 1);
-    let lines = [
-        kind,
-        first,
-        FileLine::Field("Folder", Data::Text(folder)),
-        FileLine::Field("From", Data::Text(VERSION)),
-        FileLine::Field("Date", Data::Text(date.as_str())),
-        FileLine::Field("By", Data::Text(if asker.is_program { "program" } else { "person" })),
-    ];
+    let asked = Text::<256>::from_format(format_args!(
+        "Filetype: Oxiflipper asked for an update\nVersion: 1\nFolder: {folder}\nFrom: {VERSION}\n\
+         Date: {:04}-{:02}-{:02} {:02}:{:02}\nBy: {}\n",
+        now.year,
+        now.month,
+        now.day,
+        now.hour,
+        now.minute,
+        if asker.is_program { "program" } else { "person" }
+    ));
     // An update that nobody can say more about is still an update.
     if let Ok(mut saving) = card.files.save(path(ASKED).map_err(failed)?).await
-        && saving.write_text(lines).await.is_ok()
+        && saving.write(asked.as_str().as_bytes()).await.is_ok()
     {
         let _ = saving.finish().await;
     }

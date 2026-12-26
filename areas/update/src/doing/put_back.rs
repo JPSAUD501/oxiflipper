@@ -9,7 +9,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
 use oxiflipper_update::{Files as _, Reason, Workspace, repair_files, restore_settings};
 
-use super::{Asker, OnCard, Ports, Walk, beside, code_of, describe, described, save, until};
+use super::{Asker, OnCard, Ports, Walk, beside, code_of, described, save, until};
 use crate::{
     VERSION,
     packages::{Place, version},
@@ -62,11 +62,11 @@ async fn repair(
     let archive = loop {
         let place = walk.next(card).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
         let Some(place) = place else { continue };
-        let package = described(card, &place, ports).await.map_err(card_code)?;
+        let (package, description) = described(card, &place, ports).await.map_err(card_code)?;
         if package.wrong.is_none()
             && package.version().is_some()
             && package.version() == version(VERSION)
-            && let Ok(description) = describe(card, &place).await.map_err(card_code)?
+            && let Some(description) = description
             && !description.resources.is_empty()
         {
             break beside(&place, &description.resources);

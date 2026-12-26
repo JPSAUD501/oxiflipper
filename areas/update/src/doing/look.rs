@@ -28,13 +28,8 @@ async fn begin(work: &Work, ports: Ports<'_>, tell: &Tell<'_, Found>) -> Result<
     let card = &mut OnCard::new(ports.card, Some(tell));
     match work {
         Work::Look => find(card, ports, tell).await?,
-        Work::WaitForCable => {
-            while !ports.battery.charge().is_charging {
-                ports.clock.sleep(500).await;
-            }
-        }
         Work::Describe { place } => {
-            let package = described(card, place, ports).await.map_err(card_code)?;
+            let (package, _) = described(card, place, ports).await.map_err(card_code)?;
             tell.fact(Found::Package(package)).await;
         }
         Work::News { place, language } => news(card, place, *language, tell).await?,
@@ -60,7 +55,7 @@ async fn find(card: &mut OnCard<'_, '_>, ports: Ports<'_>, tell: &Tell<'_, Found
     let mut walk = Walk::START;
     while let Some(place) = walk.next(card).await.map_err(card_code)? {
         let found = match place {
-            Some(place) => Found::Package(described(card, &place, ports).await.map_err(card_code)?),
+            Some(place) => Found::Package(described(card, &place, ports).await.map_err(card_code)?.0),
             None => Found::Unnamed,
         };
         tell.fact(found).await;

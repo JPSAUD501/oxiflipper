@@ -14,7 +14,7 @@ use oxiflipper_ui::{
 use oxiflipper_update::{Problem, Reason, Step};
 
 use crate::{
-    Before, BeforeNews, COPIED, COPY, Item, Last, Names, Outcome, Package, Screen, Trouble, Update, packages,
+    Before, BeforeNews, COPIED, COPY, Group, Item, Last, Names, Outcome, Package, Screen, Trouble, Update, packages,
     words::{self, *},
 };
 
@@ -27,12 +27,20 @@ fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Content
 
 impl Update {
     pub(crate) fn draw(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        match self.group() {
+            Group::Look => self.draw_look(to, sight),
+            Group::Install => self.draw_install(to, sight),
+            Group::PutBack => self.draw_put_back(to, sight),
+        }
+    }
+
+    /// The screens of [`Group::Look`].
+    pub fn draw_look(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let title = say(UPDATE);
         let stop = Some(say(common::STOP));
         let more = self.is_home().then(|| say(MORE));
-        let package = self.chosen.as_ref();
-        let name = package.map_or("", |package| package.name.as_str());
+        let name = self.chosen.as_ref().map_or("", |package| package.name.as_str());
         let view = |icon, heading: Both, body: &'static str| View::new(title, message(icon, say(heading), body));
         let close = Some(Action::press(say(CLOSE)));
         match &self.screen {
@@ -65,70 +73,6 @@ impl Update {
                 let (heading, body) =
                     if *is_there { (card::NOT_READ, card::TRY_ANOTHER) } else { (card::MISSING, COME_ON_IT) };
                 to.view("none", &View { more, ..view(Picture::Icon(Icon::SdCard), heading, say(body)) });
-            }
-            Screen::Unknown { selected } => {
-                let answers = [Action::press(say(common::NO)), Action::press(say(INSTALL)).commits()];
-                let question = Question {
-                    icon: Icon::Shield,
-                    thing: Name(name),
-                    words: say(UNSIGNED),
-                    by: "",
-                    answers: &answers,
-                    selected: *selected,
-                };
-                to.view("unknown", &View::new(say(TRUST), Content::Question(question)));
-            }
-            Screen::Battery => {
-                let action = Some(Action::press(say(common::TRY_AGAIN)).commits());
-                to.view("battery", &View { action, ..view(Picture::Icon(Icon::Power), BATTERY, say(PLUG_IT)) });
-            }
-            Screen::Bluetooth => {
-                let action = Some(Action::press(say(INSTALL)).commits());
-                let view = view(Picture::Icon(Icon::Bluetooth), BLUETOOTH, say(OTHER_BLUETOOTH));
-                to.view("bluetooth", &View { action, ..view });
-            }
-            Screen::Refused(trouble) => {
-                let missing;
-                let (heading, body) = match trouble.problem.reason {
-                    Reason::NotWhole => (NOT_WHOLE, say(COPY_ALL)),
-                    Reason::OtherModel(_) => (OTHER_FLIPPER, say(OTHER_MODEL)),
-                    Reason::TooOld(_) => (TOO_OLD, say(GET_NEWER)),
-                    Reason::NoRoom(kilobytes) => {
-                        missing = words::missing(kilobytes, language);
-                        (card::FULL, missing.as_str())
-                    }
-                    Reason::CardRead | Reason::CardWrite => (card::NOT_READ, say(card::TRY_ANOTHER)),
-                    _ => (DAMAGED, say(COPY_AGAIN)),
-                };
-                let content = message(Picture::Icon(Icon::Warning), say(heading), body);
-                to.view("refused", &View { more: Some(say(common::DETAILS)), ..View::new(title, content) });
-            }
-            Screen::Check { percent } | Screen::Copy { percent, .. } => {
-                let (name, heading) =
-                    if matches!(self.screen, Screen::Check { .. }) { ("check", CHECKING) } else { ("copy", COPYING) };
-                let journey = Journey { heading: say(heading), body: say(CAN_STOP), percent: *percent };
-                to.view(name, &View { back: stop, ..View::new(title, Content::Journey(journey)) });
-            }
-            Screen::Stopped(trouble) => {
-                let (icon, heading, body, label) = match trouble {
-                    None => (Icon::Stop, COPY_STOPPED, NOTHING_CHANGED, INSTALL),
-                    Some(_) => (Icon::Warning, COPY_FAILED, SEE_CARD, common::TRY_AGAIN),
-                };
-                let (action, more) =
-                    (Some(Action::press(say(label)).commits()), trouble.as_ref().map(|_| say(common::DETAILS)));
-                to.view("stopped", &View { action, more, ..view(Picture::Icon(icon), heading, say(body)) });
-            }
-            Screen::Install { .. } => {
-                let journey = Journey { heading: say(INSTALLING), body: say(NOT_OFF), percent: COPIED };
-                to.view("install", &View::new(title, Content::Journey(journey)));
-            }
-            Screen::Failed(_) => {
-                let (action, more) = (Some(Action::press(say(common::KEEP))), Some(say(common::DETAILS)));
-                let view = view(Picture::Icon(Icon::Warning), NOT_INSTALLED, say(STILL_HERE));
-                to.view("failed", &View { action, more, ..view });
-            }
-            Screen::Problem { trouble, scroll, before } => {
-                self.show_problem(to, trouble, scroll, *before, language);
             }
             Screen::Ending { is_new } => {
                 to.view(
@@ -235,6 +179,104 @@ impl Update {
                 };
                 to.view("backup.restore", &View::new(say(CHANGE_ALL), Content::Question(question)));
             }
+            Screen::Help { scroll } => {
+                to.view("help", &View::new(say(HELP), Content::Page(Page::new(say(HELP_TEXT), scroll))));
+            }
+            _ => {}
+        }
+    }
+
+    /// The screens of [`Group::Install`].
+    pub fn draw_install(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let (say, language) = (|words: Both| sight.say(words), sight.language());
+        let title = say(UPDATE);
+        let stop = Some(say(common::STOP));
+        let name = self.chosen.as_ref().map_or("", |package| package.name.as_str());
+        let view = |icon, heading: Both, body: &'static str| View::new(title, message(icon, say(heading), body));
+        let close = Some(Action::press(say(CLOSE)));
+        match &self.screen {
+            Screen::Unknown { selected } => {
+                let answers = [Action::press(say(common::NO)), Action::press(say(INSTALL)).commits()];
+                let question = Question {
+                    icon: Icon::Shield,
+                    thing: Name(name),
+                    words: say(UNSIGNED),
+                    by: "",
+                    answers: &answers,
+                    selected: *selected,
+                };
+                to.view("unknown", &View::new(say(TRUST), Content::Question(question)));
+            }
+            Screen::Battery => {
+                let action = Some(Action::press(say(common::TRY_AGAIN)).commits());
+                to.view("battery", &View { action, ..view(Picture::Icon(Icon::Power), BATTERY, say(PLUG_IT)) });
+            }
+            Screen::Bluetooth => {
+                let action = Some(Action::press(say(INSTALL)).commits());
+                let view = view(Picture::Icon(Icon::Bluetooth), BLUETOOTH, say(OTHER_BLUETOOTH));
+                to.view("bluetooth", &View { action, ..view });
+            }
+            Screen::Refused(trouble) => {
+                let missing;
+                let (heading, body) = match trouble.problem.reason {
+                    Reason::NotWhole => (NOT_WHOLE, say(COPY_ALL)),
+                    Reason::OtherModel(_) => (OTHER_FLIPPER, say(OTHER_MODEL)),
+                    Reason::TooOld(_) => (TOO_OLD, say(GET_NEWER)),
+                    Reason::NoRoom(kilobytes) => {
+                        missing = words::missing(kilobytes, language);
+                        (card::FULL, missing.as_str())
+                    }
+                    Reason::CardRead | Reason::CardWrite => (card::NOT_READ, say(card::TRY_ANOTHER)),
+                    _ => (DAMAGED, say(COPY_AGAIN)),
+                };
+                let content = message(Picture::Icon(Icon::Warning), say(heading), body);
+                to.view("refused", &View { more: Some(say(common::DETAILS)), ..View::new(title, content) });
+            }
+            Screen::Check { percent } | Screen::Copy { percent, .. } => {
+                let (name, heading) =
+                    if matches!(self.screen, Screen::Check { .. }) { ("check", CHECKING) } else { ("copy", COPYING) };
+                let journey = Journey { heading: say(heading), body: say(CAN_STOP), percent: *percent };
+                to.view(name, &View { back: stop, ..View::new(title, Content::Journey(journey)) });
+            }
+            Screen::Stopped(trouble) => {
+                let (icon, heading, body, label) = match trouble {
+                    None => (Icon::Stop, COPY_STOPPED, NOTHING_CHANGED, INSTALL),
+                    Some(_) => (Icon::Warning, COPY_FAILED, SEE_CARD, common::TRY_AGAIN),
+                };
+                let (action, more) =
+                    (Some(Action::press(say(label)).commits()), trouble.as_ref().map(|_| say(common::DETAILS)));
+                to.view("stopped", &View { action, more, ..view(Picture::Icon(icon), heading, say(body)) });
+            }
+            Screen::Install { .. } => {
+                let journey = Journey { heading: say(INSTALLING), body: say(NOT_OFF), percent: COPIED };
+                to.view("install", &View::new(title, Content::Journey(journey)));
+            }
+            Screen::Failed(_) => {
+                let (action, more) = (Some(Action::press(say(common::KEEP))), Some(say(common::DETAILS)));
+                let view = view(Picture::Icon(Icon::Warning), NOT_INSTALLED, say(STILL_HERE));
+                to.view("failed", &View { action, more, ..view });
+            }
+            Screen::Problem { trouble, scroll, before } => {
+                self.show_problem(to, trouble, scroll, *before, language);
+            }
+            Screen::Computer => {
+                let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
+                to.view("computer", &View::new(say(FROM_COMPUTER), content));
+            }
+            Screen::NotRestarted => {
+                let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
+                to.view("computer.failed", &View { action: close, ..View::new(say(FROM_COMPUTER), content) });
+            }
+            _ => {}
+        }
+    }
+
+    /// The screens of [`Group::PutBack`].
+    pub fn draw_put_back(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let (say, language) = (|words: Both| sight.say(words), sight.language());
+        let stop = Some(say(common::STOP));
+        let close = Some(Action::press(say(CLOSE)));
+        match &self.screen {
             Screen::Restore { .. } => {
                 let progress = Some(Progress::Unknown);
                 let (picture, heading) = (Picture::Icon(Icon::Settings), say(RESTORING));
@@ -300,17 +342,7 @@ impl Update {
                 let content = message(Picture::Icon(Icon::Warning), heading, body);
                 to.view("repair.failed", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
             }
-            Screen::Help { scroll } => {
-                to.view("help", &View::new(say(HELP), Content::Page(Page::new(say(HELP_TEXT), scroll))));
-            }
-            Screen::Computer => {
-                let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
-                to.view("computer", &View::new(say(FROM_COMPUTER), content));
-            }
-            Screen::NotRestarted => {
-                let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
-                to.view("computer.failed", &View { action: close, ..View::new(say(FROM_COMPUTER), content) });
-            }
+            _ => {}
         }
     }
 

@@ -44,7 +44,6 @@ fn main() -> ! {
     static mut FILES: MaybeUninit<Storage<Card<Slot>>> = MaybeUninit::uninit();
 
     clock::run_at_64();
-    WORK.prepare();
     // What the firmware of before said does not count for the next one. And whatever comes now, it is not asked for again.
     kept::set_notes(Notes::default());
     kept::take_mode();

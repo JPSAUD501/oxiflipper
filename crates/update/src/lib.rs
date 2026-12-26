@@ -21,6 +21,7 @@ mod card;
 mod check;
 mod dfu;
 mod files;
+mod inflate;
 mod install;
 mod list;
 mod md5;

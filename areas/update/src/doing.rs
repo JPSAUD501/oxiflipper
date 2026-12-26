@@ -52,7 +52,8 @@ pub struct Asker<'p> {
 }
 
 /// Does a work to its end, or until it is told to stop. There is one [`Workspace`], and it is lent for as long as this
-/// goes on. A device that has no room for all of this at once takes the one of the three that the work is in.
+/// goes on. A device that has no room for all of this at once takes the one of the three
+/// that has the screen which wants it.
 pub async fn work(
     work: &Work,
     ports: Ports<'_>,
@@ -62,14 +63,10 @@ pub async fn work(
     tell: &Tell<'_, Found>,
 ) -> Ending {
     match work {
-        Work::Look
-        | Work::WaitForCable
-        | Work::Describe { .. }
-        | Work::News { .. }
-        | Work::Last
-        | Work::Backups
-        | Work::Save { .. } => look(work, ports, asker, stop, tell).await,
-        Work::Check { .. } | Work::Install { .. } | Work::Bootloader => {
+        Work::Look | Work::Describe { .. } | Work::News { .. } | Work::Last | Work::Backups | Work::Save { .. } => {
+            look(work, ports, asker, stop, tell).await
+        }
+        Work::WaitForCable | Work::Check { .. } | Work::Install { .. } | Work::Bootloader => {
             install(work, ports, asker, space, stop, tell).await
         }
         Work::Restore { .. } | Work::Repair { .. } => put_back(work, ports, asker, space, stop, tell).await,
@@ -156,8 +153,13 @@ async fn is_file(card: &mut OnCard<'_, '_>, path: &str) -> Result<bool, Error> {
     }
 }
 
-/// What a package says about itself. Only a card that is not read any more is an error, and all else is in the package.
-async fn described(card: &mut OnCard<'_, '_>, place: &Place, ports: Ports<'_>) -> Result<Package, Error> {
+/// What a package says about itself, for the screens and as it is. Only a card that is not read any more is an error, and
+/// all else is in the package.
+async fn described(
+    card: &mut OnCard<'_, '_>,
+    place: &Place,
+    ports: Ports<'_>,
+) -> Result<(Package, Option<Description>), Error> {
     let target = ports.machine.chip().target;
     let described = match describe(card, place).await {
         Err(Error::NotFound) => return Err(Error::NotFound),
@@ -166,7 +168,7 @@ async fn described(card: &mut OnCard<'_, '_>, place: &Place, ports: Ports<'_>) -
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
     let mut package =
         Package { place: place.clone(), name: Text::default(), has_news: false, radios: None, wrong: None };
-    match described {
+    match &described {
         Ok(description) => {
             package.name = called(&description.info);
             package.wrong =
@@ -178,13 +180,13 @@ async fn described(card: &mut OnCard<'_, '_>, place: &Place, ports: Ports<'_>) -
                 .filter(|there| !description.radio.file.is_empty() && *there != description.radio.version)
                 .map(|there| Radios { there, brings: description.radio.version });
         }
-        Err(reason) => package.wrong = Some(reason),
+        Err(reason) => package.wrong = Some(*reason),
     }
     if package.name.as_str().trim().is_empty() {
         package.name = Text::of(folder.rsplit('/').next().unwrap_or_default());
     }
     package.has_news = has_news(card, place).await?;
-    Ok(package)
+    Ok((package, described.ok()))
 }
 
 async fn has_news(card: &mut OnCard<'_, '_>, place: &Place) -> Result<bool, Error> {

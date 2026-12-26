@@ -281,7 +281,64 @@ enum Item {
     Help,
 }
 
+/// Some of the screens, with the works that they start. A device that has no room for the whole area at once takes one of
+/// these at a time, and each has a function of its own that draws it and one that does its works.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Group {
+    /// What only reads the card, and the copy of the settings.
+    Look,
+    /// From the question to the restart.
+    Install,
+    /// The settings of a copy, and the files that came with this version.
+    PutBack,
+}
+
 impl Update {
+    /// The one that has the screen which is on.
+    pub const fn group(&self) -> Group {
+        match &self.screen {
+            Screen::Look { .. }
+            | Screen::Describe
+            | Screen::Ready
+            | Screen::Nothing
+            | Screen::NoCard { .. }
+            | Screen::Ending { .. }
+            | Screen::Done
+            | Screen::Last { .. }
+            | Screen::News { .. }
+            | Screen::More { .. }
+            | Screen::Versions { .. }
+            | Screen::Backups { .. }
+            | Screen::Save { .. }
+            | Screen::Saved
+            | Screen::Unsaved
+            | Screen::AskRestore { .. }
+            | Screen::Help { .. } => Group::Look,
+            Screen::Unknown { .. }
+            | Screen::Battery
+            | Screen::Bluetooth
+            | Screen::Refused(_)
+            | Screen::Check { .. }
+            | Screen::Copy { .. }
+            | Screen::Stopped(_)
+            | Screen::Install { .. }
+            | Screen::Failed(_)
+            | Screen::Problem { .. }
+            | Screen::Computer
+            | Screen::NotRestarted => Group::Install,
+            Screen::Restore { .. }
+            | Screen::Restored
+            | Screen::NotRestored(_)
+            | Screen::Repair
+            | Screen::Repairing { .. }
+            | Screen::AskChanged { .. }
+            | Screen::Changed { .. }
+            | Screen::Repaired { .. }
+            | Screen::RepairStopped
+            | Screen::NotRepaired(_) => Group::PutBack,
+        }
+    }
+
     fn new(screen: Screen, is_whole: bool) -> Self {
         Self {
             screen,
