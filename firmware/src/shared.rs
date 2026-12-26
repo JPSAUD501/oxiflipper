@@ -2,29 +2,43 @@
 
 //! Every part that more than one driver uses, each with its own turns.
 
-#![expect(dead_code, reason = "no driver yet for the radios, the header and the card")]
+#![expect(dead_code, reason = "no driver yet for the radios and the header")]
 
 use embassy_stm32::{
     Peri,
-    gpio::{Level, Output, OutputOpenDrain},
+    gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pin, Pull, Speed},
     pac,
     peripherals::*,
 };
 
 use crate::{
     bench::{Bench, Silent},
+    bluetooth::Bluetooth,
     bus::Bus,
+    flash::Flash,
+    random::Random,
+    second_core::SecondCore,
+    secrets::Secrets,
     turns::{Rest, Turns, close, hold, reset, stop},
+    usb::Cable,
 };
 
 /// Whoever needs two of them at once takes them from the top down, so that no two wait for each other.
 pub struct Shared {
     pub bench: Turns<Bench>,
+    pub cable: Cable,
     pub serial: Turns<Serial>,
     pub low_power_serial: Turns<LowPowerSerial>,
+    pub probe: Turns<Probe>,
     pub speaker: Turns<Speaker>,
+    pub motor: Turns<Motor>,
     pub supply: Turns<Supply>,
     pub display_and_card: Turns<DisplayAndCard>,
+    pub secrets: Secrets,
+    pub flash: Flash,
+    pub random: Random,
+    pub second_core: SecondCore,
+    pub bluetooth: Bluetooth,
     pub bus: Bus,
 }
 
@@ -69,6 +83,25 @@ impl Rest for LowPowerSerial {
     }
 }
 
+/// SWC and SIO of the header, which are a debug probe's while nobody has this. It loses the chip then, so this is only for
+/// a person who asked for these pins.
+pub struct Probe {
+    pub clock: Peri<'static, PA14>,
+    pub data: Peri<'static, PA13>,
+}
+
+impl Rest for Probe {
+    fn rest(&mut self) {
+        // As after a reset, and as upstream's debug mode has them.
+        const DEBUG: u8 = 0;
+        let mut clock = Flex::new(self.clock.reborrow());
+        clock.set_as_af_unchecked(DEBUG, AfType::input(Pull::Down));
+        let mut data = Flex::new(self.data.reborrow());
+        data.set_as_af_unchecked(DEBUG, AfType::output_pull(OutputType::PushPull, Speed::VeryHigh, Pull::Up));
+        core::mem::forget((clock, data));
+    }
+}
+
 /// No current goes through it while the pin is low.
 pub struct Speaker {
     pub timer: Peri<'static, TIM16>,
@@ -79,6 +112,24 @@ impl Rest for Speaker {
     fn rest(&mut self) {
         reset(&mut self.timer);
         self.pin.rest();
+    }
+}
+
+/// It vibrates while the pin is high. With LEDs of any color behind the display, the pin is their wire instead.
+pub struct Motor(pub Flex<'static>);
+
+impl Motor {
+    pub fn new(pin: Peri<'static, impl Pin>) -> Self {
+        let mut motor = Self(Flex::new(pin));
+        motor.rest();
+        motor
+    }
+}
+
+impl Rest for Motor {
+    fn rest(&mut self) {
+        self.0.set_low();
+        self.0.set_as_output(Speed::Low);
     }
 }
 

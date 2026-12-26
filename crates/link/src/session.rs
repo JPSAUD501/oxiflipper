@@ -2,7 +2,7 @@
 
 use oxiflipper_protocol::{
     Full, Outbox,
-    oxi::{ActorWay, Effect, ProblemCode, Reply, SaidMessage},
+    oxi::{ActorWay, Effect, Problem, ProblemCode, Reply, SaidMessage},
     pb::{CommandStatus, SaidMain, SaidMainContent},
 };
 
@@ -10,7 +10,6 @@ use crate::{
     Manners, NotSaid, SessionId, Ticket,
     catalog::Area,
     pairings::{Paired, Program},
-    problem,
 };
 
 /// How many requests of ours can wait for their answers in one session.
@@ -27,6 +26,10 @@ pub(crate) struct Session {
     /// What it says that it is.
     pub program: Program,
     pub paired: Option<Paired>,
+    /// It said something of ours, so it knows our answers too.
+    pub speaks_ours: bool,
+    /// Back stopped it here before it showed who it is.
+    pub is_stopped: bool,
     /// The person did not answer whether it may act.
     pub is_unanswered: bool,
     pub outbox: Outbox,
@@ -78,6 +81,8 @@ impl Session {
             manners: Manners { asks: true, works_locked: false },
             program: Program::EMPTY,
             paired: None,
+            speaks_ours: false,
+            is_stopped: false,
             is_unanswered: false,
             outbox: Outbox::new(),
             is_ending: false,
@@ -157,10 +162,10 @@ impl Session {
     }
 
     /// Answers those that ended before their time. The hardware knows them by then.
-    pub fn answer_abandoned(&mut self) -> Result<(), Full> {
+    pub fn answer_abandoned(&mut self, explain: impl Fn(ProblemCode) -> Problem) -> Result<(), Full> {
         for index in 0..MOST_TICKETS {
             if let Some(Taken { ticket, answer: Some(code), .. }) = self.taken[index] {
-                self.refuse(ticket.command_id, ticket.voice, code)?;
+                self.refuse(ticket.command_id, ticket.voice, explain(code))?;
                 self.taken[index] = None;
             }
         }
@@ -203,11 +208,14 @@ impl Session {
         self.say(command_id, CommandStatus::Ok, false, SaidMainContent::Oxi(SaidMessage::Reply(reply)))
     }
 
-    pub fn refuse(&mut self, command_id: u32, asked: Voice, code: ProblemCode) -> Result<(), Full> {
-        match asked {
-            Voice::Ours => self.reply(command_id, Reply::Problem(problem(code))),
-            Voice::Old(area) => self.status(command_id, old_status(area, code)),
-        }
+    /// The old protocol has few words for why not, so a program that knows ours gets those too.
+    pub fn refuse(&mut self, command_id: u32, asked: Voice, problem: Problem) -> Result<(), Full> {
+        let status = match asked {
+            Voice::Ours => CommandStatus::Ok,
+            Voice::Old(area) if self.speaks_ours => old_status(area, problem.code),
+            Voice::Old(area) => return self.status(command_id, old_status(area, problem.code)),
+        };
+        self.say(command_id, status, false, SaidMainContent::Oxi(SaidMessage::Reply(Reply::Problem(problem))))
     }
 }
 
