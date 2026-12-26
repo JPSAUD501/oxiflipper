@@ -79,7 +79,7 @@ fn sun(canvas: &mut Canvas<'_>, sky: Area, is_evening: bool) {
     const FAR: i32 = 9;
     let is_whole = canvas.is_portrait();
     let (x, y) = (sky.right() - FAR - 7, if is_whole { sky.y + FAR + 9 } else { sky.bottom() });
-    let (lowest, stripes) = if is_whole { (-FAR, [0, -3, -6]) } else { (0, [2, 4, 5]) };
+    let (lowest, stripes) = if is_whole { (-FAR, [0, -3, -6]) } else { (-5, [2, 4, 5]) };
     for up in lowest..=FAR {
         for aside in -FAR..=FAR {
             let is_in = aside * aside + up * up <= FAR * FAR - 6;
