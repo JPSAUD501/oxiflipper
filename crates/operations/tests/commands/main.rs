@@ -8,4 +8,5 @@ mod contacts;
 mod dialogs;
 mod infrared;
 mod rfid;
+mod subghz;
 mod turns;

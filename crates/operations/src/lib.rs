@@ -22,16 +22,20 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod chat;
 mod contacts;
 mod infrared;
 mod rfid;
 mod station;
+mod subghz;
 mod taking;
 
+pub use chat::Chat;
 pub use contacts::ContactsDoor;
 pub use infrared::InfraredDoor;
 pub use rfid::RfidDoor;
 pub use station::{Doing, Due, Host, Station};
+pub use subghz::SubGhzDoor;
 pub use taking::{Takes, Taking};
 
 use core::fmt;
@@ -39,7 +43,10 @@ use core::fmt;
 use oxiflipper_area_ibutton as area_ibutton;
 use oxiflipper_area_infrared as area_infrared;
 use oxiflipper_area_rfid as area_rfid;
+use oxiflipper_area_subghz as area_subghz;
 use oxiflipper_console::Effect;
+use oxiflipper_ports::Limits;
+use oxiflipper_subghz::Step;
 use oxiflipper_ui::{Ending, Work as _};
 
 /// What the person chose on the screens that a command follows too.
@@ -49,11 +56,23 @@ pub struct Settings {
     pub infrared: area_infrared::Through,
     /// Of what is measured, such as the temperature of an animal.
     pub is_metric: bool,
+    /// Whether they look for what is wrong with the device.
+    pub is_debug: bool,
+    /// Where the device may send.
+    pub limits: Limits,
+    /// How far the counter of a remote goes with each press.
+    pub counter: Step,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { infrared: area_infrared::Through::Inside, is_metric: true }
+        Self {
+            infrared: area_infrared::Through::Inside,
+            is_metric: true,
+            is_debug: false,
+            limits: Limits::Region,
+            counter: Step::By(1),
+        }
     }
 }
 
@@ -63,6 +82,8 @@ pub(crate) enum Work {
     Infrared(area_infrared::Work),
     Rfid(area_rfid::Work),
     Ibutton(area_ibutton::Work),
+    Subghz(area_subghz::Work),
+    Chat(Chat),
 }
 
 impl Work {
@@ -71,6 +92,8 @@ impl Work {
             Self::Infrared(work) => work.effect(),
             Self::Rfid(work) => work.effect(),
             Self::Ibutton(work) => work.effect(),
+            Self::Subghz(work) => work.effect(),
+            Self::Chat(_) => Effect::Sends,
         }
     }
 }
@@ -81,6 +104,8 @@ pub(crate) enum Found {
     Infrared(area_infrared::Found),
     Rfid(area_rfid::Found),
     Ibutton(contacts::Touched),
+    Subghz(area_subghz::Found),
+    Chat(chat::Talk),
     /// The last one of each job that nobody stopped.
     Over(Ending),
 }
@@ -105,6 +130,8 @@ areas! {
     Infrared: area_infrared::Work, area_infrared::Found;
     Rfid: area_rfid::Work, area_rfid::Found;
     Ibutton: area_ibutton::Work, contacts::Touched;
+    Subghz: area_subghz::Work, area_subghz::Found;
+    Chat: Chat, chat::Talk;
 }
 
 /// Text that a command prints. What there is no room for is left out.

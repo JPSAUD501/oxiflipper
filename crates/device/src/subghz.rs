@@ -23,8 +23,6 @@ pub trait SubGhz {
     async fn take(&mut self, radio: Radio) -> Radio;
     /// Whether the radio can be set to this frequency, in hertz as all of them.
     fn reaches(&self, radio: Radio, frequency: u32) -> bool;
-    /// Whether it may send there, where the person lives.
-    fn may_send(&self, frequency: u32) -> bool;
     /// Ends all that the radio does, and gives it back.
     async fn stop(&mut self);
 
@@ -54,8 +52,8 @@ pub trait SubGhz {
     /// Gets a file ready to be sent so many times. The name of its protocol goes into `into`.
     async fn load(&mut self, radio: Radio, path: &str, repeat: u32, into: &mut [u8]) -> Result<Loaded, FileTrouble>;
 
-    /// Sends and hears texts from here on. Says false when the radio does not start.
-    async fn start_chat(&mut self, radio: Radio, frequency: u32) -> bool;
+    /// Sends and hears texts from here on.
+    async fn start_chat(&mut self, radio: Radio, frequency: u32) -> Result<(), NoChat>;
     /// Takes all of a text to send, or says false when it has no room for it yet.
     fn say(&mut self, text: &[u8]) -> bool;
     /// What others said. When it is after a pause, it is a new message, and the device vibrates.
@@ -70,6 +68,14 @@ pub enum Radio {
     Inside,
     /// On the pins.
     Outside,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoChat {
+    /// It may not send there, where the person lives.
+    Barred,
+    /// The radio does not start.
+    NoRadio,
 }
 
 /// Whether the two files with keys could be read.
@@ -189,6 +195,7 @@ const TX_FROM_FILE: Wrong = Wrong::Argument(
 const STOP: &str = "Press CTRL+C to stop\r\n";
 /// Where most remotes of the world send.
 const COMMON: u32 = 433_920_000;
+const NO_RADIO: &str = "No radio answers on the pins, so nothing is sent\r\n";
 const TEST_FILE: &str = "/ext/subghz/test.sub";
 const REPEAT: u32 = 10;
 /// The most that a decoded text takes, and what else is on its page.
@@ -273,9 +280,16 @@ impl<S: SubGhz> SubGhzCommands<S> {
         Self { subghz }
     }
 
-    /// Takes the radio, or says why it does not.
-    async fn take(&mut self, radio: &mut Radio, frequency: u32, page: &mut Page<'_>) -> bool {
-        *radio = self.subghz.take(*radio).await;
+    /// Takes the radio, or says why it does not. What `sends` never does that with another radio than the one that was
+    /// asked for, which may have another antenna or none.
+    async fn take(&mut self, radio: &mut Radio, frequency: u32, sends: bool, page: &mut Page<'_>) -> bool {
+        let asked = *radio;
+        *radio = self.subghz.take(asked).await;
+        if sends && *radio != asked {
+            self.subghz.stop().await;
+            page.text(NO_RADIO);
+            return false;
+        }
         if self.subghz.reaches(*radio, frequency) {
             return true;
         }
@@ -286,13 +300,7 @@ impl<S: SubGhz> SubGhzCommands<S> {
     }
 
     async fn load_keys(&mut self, page: &mut Page<'_>) {
-        let keys = self.subghz.load_keys().await;
-        for (name, text) in [
-            ("keeloq_mfcodes", if keys.has_makers { "\x1b[0;32mOK" } else { "\x1b[0;31mERROR" }),
-            ("keeloq_mfcodes_user", if keys.has_own { "\x1b[0;32mOK" } else { "\x1b[0;33mAbsent" }),
-        ] {
-            page.text("Load_keystore ").text(name).text(" ").text(text).text("\x1b[0m\r\n");
-        }
+        say_keys(self.subghz.load_keys().await, page);
     }
 
     /// Shows what was decoded, and counts it.
@@ -321,7 +329,7 @@ impl<S: SubGhz> SubGhzCommands<S> {
     ) -> Next {
         let Around { now, heard, page } = around;
         if !*is_on {
-            if !self.take(radio, frequency, page).await {
+            if !self.take(radio, frequency, false, page).await {
                 return Next::Done;
             }
             *is_on = true;
@@ -382,13 +390,15 @@ impl<S: SubGhz> SubGhzCommands<S> {
 
     async fn decode_file(&mut self, path: &str, is_on: &mut bool, count: &mut u32, page: &mut Page<'_>) -> Next {
         if !*is_on {
+            // Before the file, because the card does one thing at a time. They are said once it is sure that they are needed.
+            let keys = self.subghz.load_keys().await;
             if let Err(trouble) = self.subghz.decode_file(path).await {
                 say_trouble("subghz decode_raw", trouble, path, page);
                 self.subghz.stop().await;
                 return Next::Done;
             }
             *is_on = true;
-            self.load_keys(page).await;
+            say_keys(keys, page);
             page.text("Listening at \x1b[0;33m").text(path).text("\x1b[0m.\r\n\r\n").text(STOP).text("\r\n");
             return Next::More;
         }
@@ -422,7 +432,7 @@ impl<S: SubGhz> SubGhzCommands<S> {
         if *is_on {
             return self.go_on_sending(now, page).await;
         }
-        if !self.take(radio, frequency, page).await {
+        if !self.take(radio, frequency, true, page).await {
             return Next::Done;
         }
         *is_on = true;
@@ -449,9 +459,10 @@ impl<S: SubGhz> SubGhzCommands<S> {
         match step {
             Step::Begins => {
                 self.load_keys(page).await;
-                let radio = self.subghz.take(radio).await;
+                let taken = self.subghz.take(radio).await;
                 let mut protocol = [0; 32];
-                match self.subghz.load(radio, path, repeat, &mut protocol).await {
+                match self.subghz.load(taken, path, repeat, &mut protocol).await {
+                    Ok(_) if taken != radio => _ = page.text(NO_RADIO),
                     Ok(loaded) => {
                         page.text("Listening at \x1b[0;33m").text(path).text("\x1b[0m. Frequency=");
                         page.number(loaded.frequency.into()).text(", Protocol=").raw(&protocol[..loaded.protocol]);
@@ -477,7 +488,7 @@ impl<S: SubGhz> SubGhzCommands<S> {
 
     async fn send_carrier(&mut self, frequency: u32, is_on: &mut bool, page: &mut Page<'_>) -> Next {
         let mut radio = Radio::Inside;
-        if *is_on || !self.take(&mut radio, frequency, page).await {
+        if *is_on || !self.take(&mut radio, frequency, true, page).await {
             return if *is_on { Next::Listen } else { Next::Done };
         }
         *is_on = true;
@@ -491,16 +502,17 @@ impl<S: SubGhz> SubGhzCommands<S> {
     }
 
     async fn start_chat(&mut self, radio: &mut Radio, frequency: u32, page: &mut Page<'_>) -> bool {
-        if !self.subghz.may_send(frequency) {
-            page.text("In your settings/region, only reception on this frequency (").number(frequency.into());
-            page.text(") is allowed,\r\nthe actual operation of the application is not possible\r\n ");
+        if !self.take(radio, frequency, true, page).await {
             return false;
         }
-        if !self.take(radio, frequency, page).await {
-            return false;
-        }
-        if !self.subghz.start_chat(*radio, frequency).await {
-            page.text("Startup error SubGhzChatWorker\r\n");
+        if let Err(why) = self.subghz.start_chat(*radio, frequency).await {
+            match why {
+                NoChat::Barred => {
+                    page.text("In your settings/region, only reception on this frequency (").number(frequency.into());
+                    page.text(") is allowed,\r\nthe actual operation of the application is not possible\r\n ");
+                }
+                NoChat::NoRadio => _ = page.text("Startup error SubGhzChatWorker\r\n"),
+            }
             self.subghz.stop().await;
             return false;
         }
@@ -593,6 +605,15 @@ impl<S: SubGhz> SubGhzCommands<S> {
                 }
             }
         }
+    }
+}
+
+fn say_keys(keys: Keys, page: &mut Page<'_>) {
+    for (name, text) in [
+        ("keeloq_mfcodes", if keys.has_makers { "\x1b[0;32mOK" } else { "\x1b[0;31mERROR" }),
+        ("keeloq_mfcodes_user", if keys.has_own { "\x1b[0;32mOK" } else { "\x1b[0;33mAbsent" }),
+    ] {
+        page.text("Load_keystore ").text(name).text(" ").text(text).text("\x1b[0m\r\n");
     }
 }
 

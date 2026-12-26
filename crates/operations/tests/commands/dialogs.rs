@@ -8,7 +8,7 @@ use crate::{
     bench::Bench,
     contacts,
     infrared::{hears_a_remote, what_went_out},
-    rfid,
+    rfid, subghz,
 };
 
 /// Where we chose another answer, and why.
@@ -16,12 +16,7 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
     // Those that people look for first come first.
     ("the signals of a remote", "ir universal list tv\r", "\tMute\r\n\tPower\r\n", "\tPower\r\n\tMute\r\n"),
     // The tags of the recording are made up. There is a blank for this one.
-    (
-        "tags are written",
-        "rfid write Viking 12345678\r",
-        "This protocol cannot be written.",
-        "Written!",
-    ),
+    ("tags are written", "rfid write Viking 12345678\r", "This protocol cannot be written.", "Written!"),
     // The bus gives them in the order of their bits, and the recording has made it up.
     (
         "the 1-Wire bus",
@@ -30,12 +25,7 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
         "Found: 28FF641E8216030A\r\nFound: 0111223344556693\r\n",
     ),
     // The key of the recording has a wrong check, which is a bad contact here until it is held better.
-    (
-        "keys for the contacts",
-        "ikey read\r",
-        "Dallas 0111223344556693",
-        "Dallas 0111223344556675",
-    ),
+    ("keys for the contacts", "ikey read\r", "Dallas 0111223344556693", "Dallas 0111223344556675"),
     // What cannot be saved says why. It is no file of the wrong kind.
     (
         "pulses of a tag",
@@ -51,20 +41,36 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
         "/ext/keep.txt\r\nFile is not RFID raw file\r\n\r\n>: ",
     ),
     // The four waves of the recording are not those of a tag, and the last one has no byte missing that makes it another.
-    (
-        "pulses of a tag are looked at",
-        "rfid raw_analyze /ext/tag.ask.raw\r",
-        TAG_THERE,
-        TAG_HERE,
-    ),
+    ("pulses of a tag are looked at", "rfid raw_analyze /ext/tag.ask.raw\r", TAG_THERE, TAG_HERE),
+    // A Princeton also says its serial and its button, which the recording left out.
+    ("remotes are heard", "subghz rx\r", "Te:403us\r\n", REST),
+    ("remotes are heard", "subghz rx 433920000 0\r", "Te:403us\r\n", REST),
+    ("remotes are heard", "subghz rx 433920000 1\r", "Te:403us\r\n", REST),
+    // Three times of it are over in 153 ms, and three pulses at once.
+    ("a file is sent", "subghz tx_from_file /ext/key.sub 3 0\r", "..", "."),
+    ("a file is sent", "subghz tx_from_file /ext/pulses.sub 1 1\r", "..", "."),
+    // Three pulses are no remote.
+    ("a file with pulses is decoded", "subghz decode_raw /ext/pulses.sub\r", FOUND_THERE, FOUND_HERE),
+    // It never writes over a file.
+    ("keys for the radio are encrypted", ENCRYPT_RAW, "\r\n\r\n>: ", "\r\nFailed to save Keystore\r\n>: "),
+    // That is the first thing it looks at.
+    ("keys for the radio are encrypted", ENCRYPT_BAD, "load Keystore", "save Keystore"),
+    // Ctrl+C came with the last one.
+    ("only a wave", "\x03", "RSSI: -63.5dbm\r", ""),
+    // The recording ends before the last text is out.
+    ("others are in the chat", "\x03", "\r\n", "\r\n\r\nExit chat\r\n\r\n>: "),
     // There the first wave comes once more at the end of a file.
-    (
-        "pulses of a tag are looked at",
-        "rfid raw_analyze /ext/none.ask.raw\r",
-        NONE_THERE,
-        NONE_HERE,
-    ),
+    ("pulses of a tag are looked at", "rfid raw_analyze /ext/none.ask.raw\r", NONE_THERE, NONE_HERE),
 ];
+
+/// The radio of the recording is made up, and is 43 Hz beside each frequency. The chip moves in steps.
+const REAL: [(&str, &str); 2] = [("433919957", "433919830"), ("314999957", "314999664")];
+
+const REST: &str = "Sn:74BAD\r\nBtn:E\r\nTe:403us\r\nGT:Te*30\r\n";
+const FOUND_THERE: &str = "Princeton 24bit\r\nKey:0x0074BADE\r\nTe:403us\r\n\r\nPackets received \x1b[0;32m1";
+const FOUND_HERE: &str = "\r\nPackets received \x1b[0;32m0";
+const ENCRYPT_BAD: &str = "subghz encrypt_keeloq /ext/bad /ext/b 000102030405060708090a0b0c0d0e0f\r";
+const ENCRYPT_RAW: &str = "subghz encrypt_raw /ext/a /ext/b 000102030405060708090a0b0c0d0e0f\r";
 
 const TAG_THERE: &str = "[100 20]         <FOUND EM4100>\r\n   Frequency: 32768.000000\r\n  Duty Cycle: 0.500000\r\n       \
     Warns: 0\r\n   Pulse sum: 280\r\nDuration sum: 465\r\n     Average: 0.602151\r\n    Protocol: EM4100 [12 34 56 \
@@ -93,20 +99,48 @@ const ONLY_ASKED: &[&str] = &[
     "key 01bb223344556693",
     "key 01aa223344556693",
     "key 12345678",
+    "Debug true",
+    // The file that comes of it has a test in the area.
+    "read keys /ext/a",
+    "read keys /ext/bad",
+    "write keys /ext/b",
+    "write keys /ext/bad",
+    "encrypt /ext/a /ext/b",
+    "encrypt /ext/bad /ext/b",
+    "iv 000102030405060708090a0b0c0d0e0f",
+    // It has a test of its own.
+    "vibrate once",
 ];
 
 /// The cases of the areas that have a job here.
-const CASES: &[&str] =
-    &[
-        "light is seen and sent", "remotes for many devices", "the signals of a remote", "signals get a protocol",
-        "other names for the same", "the 1-Wire bus", "keys for the contacts",
-        "tags are read", "tags are written", "pulses of a tag", "pulses of a tag are looked at",
-    ];
+const CASES: &[&str] = &[
+    "light is seen and sent",
+    "remotes for many devices",
+    "the signals of a remote",
+    "signals get a protocol",
+    "other names for the same",
+    "the 1-Wire bus",
+    "keys for the contacts",
+    "remotes are heard",
+    "pulses on a wrong frequency",
+    "a remote is sent",
+    "a file is sent",
+    "a file with pulses is decoded",
+    "only a wave",
+    "keys for the radio are encrypted",
+    "others are in the chat",
+    "a chat where nobody may send",
+    "tags are read",
+    "tags are written",
+    "pulses of a tag",
+    "pulses of a tag are looked at",
+];
 
 fn play(case: &Case, differ: &mut Vec<String>) {
     let mut bench = Bench::new();
     let mut here = Vec::new();
     let mut is_over = true;
+    let mut radio_did = (0, 0);
     let mut dialog = case.all("send").zip(case.all("said"));
     while let Some((sent, said)) = dialog.next() {
         let (sent, mut there) = (unquote(sent), String::from_utf8(unquote(said)).expect("text"));
@@ -117,20 +151,26 @@ fn play(case: &Case, differ: &mut Vec<String>) {
             bench.put(path.split(' ').next().expect("a path"), &unquote(content));
             continue;
         }
-        if line.starts_with("storage ") {
-            continue;
-        }
         if line == "\x03" && is_over {
             continue;
         }
         rfid::is_near(&mut bench, &line);
         contacts::is_near(&bench, &line);
+        subghz::is_near(&mut bench, &line);
+        if line.starts_with("storage ") || line.starts_with("sysctl ") {
+            continue;
+        }
         bench.send(&sent);
         hears_a_remote(&mut bench, &line);
         rfid::goes_on(&mut bench, &line);
+        subghz::others_do(&mut bench, &line);
         bench.wait(1_000);
         here.extend(rfid::what_happened(&bench, &line));
         here.extend(contacts::what_happened(&bench, &line));
+        here.extend(subghz::what_happened(&bench, &line, &mut radio_did));
+        for (old, new) in REAL {
+            there = there.replace(old, new);
+        }
         for (_, _, old, new) in WE_CHOSE.iter().filter(|choice| (choice.0, choice.1) == (case.name(), &line)) {
             there = there.replace(old, new);
         }

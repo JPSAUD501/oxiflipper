@@ -3,6 +3,7 @@
 //! What somebody types on the cable. For the person it is one more program that acts: the display shows it in the same
 //! way, and the same Back stops it.
 
+use oxiflipper_design::Signal;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 
 use super::{ACTED, App, Shell};
@@ -45,6 +46,13 @@ impl<A: App> Shell<A> {
     pub fn permit_terminal(&self) -> Option<Permit> {
         let effect = self.typed.as_ref()?.does.filter(|effect| *effect > Effect::Listens)?;
         Some(Permit::new(By::Agent, effect))
+    }
+
+    /// Something came for the person who typed the command, such as a message from another device.
+    pub fn tell_typed(&mut self) {
+        if self.is_typed_going_on() {
+            self.say_once(Some(Signal::DoneQuietly.pattern()));
+        }
     }
 
     /// What the job with this number is called, for a command that finds its place taken.

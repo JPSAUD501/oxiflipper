@@ -3040,7 +3040,9 @@ dependencies = [
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
  "oxiflipper-area-rfid",
+ "oxiflipper-area-subghz",
  "oxiflipper-catalog",
+ "oxiflipper-cc1101",
  "oxiflipper-console",
  "oxiflipper-design",
  "oxiflipper-device",
@@ -3053,6 +3055,7 @@ dependencies = [
  "oxiflipper-rfid",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
  "oxiflipper-tags",
  "oxiflipper-ui",
 ]

@@ -27,7 +27,7 @@ use oxiflipper_ui::{
 
 mod asked;
 mod edit;
-mod facts;
+pub mod facts;
 mod finder;
 mod folder;
 mod folder_list;
@@ -72,9 +72,9 @@ use teach::Stage;
 use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
-    Changes, Counter, Fault, Finding, Found, Heard, How, Inside, Kind, Learning, List, ListEdit, Listening, Lists,
-    Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching, What,
-    Where, Which, Work, Wrong,
+    Burst, Changes, Counter, Fault, Finding, Found, Gives, Heard, How, Inside, Kind, Learning, List, ListEdit,
+    Listening, Lists, Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Stream, Strongest, Tables,
+    Wants, Watching, What, Where, Which, Work, Wrong,
 };
 
 /// Where `.sub` files are, here and in Momentum.
@@ -659,6 +659,8 @@ impl Subghz {
             | Work::Keep { .. }
             | Work::Create { .. }
             | Work::LookForKeys(_)
+            | Work::LookForMakers
+            | Work::Follow { .. }
             | Work::Encrypt { .. } => Change::Stay.into(),
         }
     }
@@ -1163,6 +1165,8 @@ impl Area for Subghz {
                 self.tables = tables;
                 STAY
             }
+            // Only a command asks for these.
+            Found::Pulses(_) | Found::Makers(_) => STAY,
             Found::Known(known) => self.found_known(work, known),
             Found::Lists(lists) => {
                 self.sheet.set_lists(lists);

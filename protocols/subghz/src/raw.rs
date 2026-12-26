@@ -227,6 +227,11 @@ impl<R> Player<R> {
         Self { recording, reader: RawReader::at(place), text: [0; 128], from: 0, to: 0 }
     }
 
+    /// What it reads from, for whoever needs that between two pieces.
+    pub const fn recording_mut(&mut self) -> &mut R {
+        &mut self.recording
+    }
+
     /// The file, such as to know how far it was read.
     pub const fn recording(&self) -> &R {
         &self.recording

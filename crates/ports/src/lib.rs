@@ -34,6 +34,7 @@ mod keyboard;
 mod links;
 pub mod machine;
 pub mod mods;
+pub mod packets;
 mod person;
 mod radio;
 mod reader;
@@ -57,6 +58,7 @@ pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pul
 pub use key_cable::{KeyCable, NoComputer, Plugged, User};
 pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
 pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
+pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, Unheard};
 pub use person::{Battery, Charge, Person, Random};
 pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use reader::{AtDoor, DoorCode, DoorReader};

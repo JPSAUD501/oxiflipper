@@ -15,20 +15,28 @@ use oxiflipper_app::Runners;
 use oxiflipper_area_ibutton::{Bench as Contacts, Shelf};
 use oxiflipper_area_infrared as infrared;
 use oxiflipper_area_rfid as rfid;
+use oxiflipper_area_subghz as subghz;
 use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_device::{contacts::ContactCommands, infrared::InfraredCommands, rfid::RfidCommands};
-use oxiflipper_operations::{ContactsDoor, Due, Host, InfraredDoor, RfidDoor, Station, Taking};
+use oxiflipper_device::{
+    contacts::ContactCommands, infrared::InfraredCommands, rfid::RfidCommands, subghz::SubGhzCommands,
+};
+use oxiflipper_operations::{ContactsDoor, Due, Host, InfraredDoor, RfidDoor, Station, SubGhzDoor, Taking};
 use oxiflipper_ports::{Clock as _, Desk, Files, Sender, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Language, Settings, Shell};
 
+use crate::subghz::{KEYS, NoKeys};
+
 type Of<C> = Taking<'static, C>;
 type All = (
     Of<InfraredCommands<InfraredDoor<'static>>>,
-    (Of<RfidCommands<RfidDoor<'static>>>, Of<ContactCommands<ContactsDoor<'static>>>),
+    (
+        Of<RfidCommands<RfidDoor<'static>>>,
+        (Of<ContactCommands<ContactsDoor<'static>>>, Of<SubGhzCommands<SubGhzDoor<'static>>>),
+    ),
 );
 
 pub struct Room {
@@ -78,6 +86,7 @@ impl Bench {
         tasks.add(cable(room));
         let mut bench = Self { room, tasks, read: 0 };
         bench.put("keep.txt", b"not a remote");
+        bench.put("subghz/assets/keeloq_mfcodes", KEYS.as_bytes());
         bench.wait(200);
         bench.says();
         bench
@@ -147,9 +156,14 @@ impl Bench {
         edge.windows(2).filter(|two| two[0] != two[1]).count() > 4
     }
 
+    /// Whether something sends, or may do it at any time.
     pub fn is_sending(&self) -> bool {
         let device = &self.room.device;
-        device.emitter.is_sending() || device.coil.is_loading() || device.contacts.is_key()
+        device.emitter.is_sending()
+            || device.coil.is_loading()
+            || device.contacts.is_key()
+            || device.radio.emitter.is_sending()
+            || device.radio.hears_packets()
     }
 
     /// How many signals went out.
@@ -162,6 +176,7 @@ impl Bench {
 async fn work(room: &Room) {
     let mut held = infrared::Held::default();
     let mut shelf = Box::<Shelf>::default();
+    let mut signals = Box::<subghz::Held>::default();
     let clock = &room.device.clock;
     loop {
         match room.station.next().await {
@@ -185,6 +200,21 @@ async fn work(room: &Room) {
                 let bench = Contacts { contact: &mut contact, files, clock, shelf: &mut shelf };
                 doing.run(bench, &mut room.device.header.power.clone(), clock).await;
             }
+            Due::Subghz(doing) => {
+                let tools = subghz::Tools {
+                    files: Files::new(&room.desks[0]),
+                    clock,
+                    radio: &mut room.device.radio.clone(),
+                    gps: &mut room.device.gps.clone(),
+                    cipher: &mut NoKeys,
+                    random: &room.device.random,
+                    permit: doing.permit(),
+                    language: Language::English,
+                    change: &|| None,
+                };
+                doing.run(tools, &mut signals).await;
+            }
+            Due::Chat(doing) => doing.run(&mut room.device.radio.clone(), clock).await,
             Due::Rfid(doing) => {
                 let mut coil = room.device.coil.clone();
                 let files = Files::new(&room.desks[0]);
@@ -218,7 +248,10 @@ async fn cable(room: &'static Room) {
         Taking::new(station, InfraredCommands::new(InfraredDoor::new(station))),
         (
             Taking::new(station, RfidCommands::new(RfidDoor::new(station))),
-            Taking::new(station, ContactCommands::new(ContactsDoor::new(station))),
+            (
+                Taking::new(station, ContactCommands::new(ContactsDoor::new(station))),
+                Taking::new(station, SubGhzCommands::new(SubGhzDoor::new(station, "Lontra"))),
+            ),
         ),
     );
     let mut shell = console::Shell::new();

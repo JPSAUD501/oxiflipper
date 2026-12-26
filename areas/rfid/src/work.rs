@@ -317,7 +317,10 @@ pub enum Found {
     /// The field that a file with pulses is for, once it is clear that it is one.
     Opened(Carrier),
     /// One after the other, and the card that this one was the last of.
-    Wave { wave: Wave, card: Option<Card> },
+    Wave {
+        wave: Wave,
+        card: Option<Card>,
+    },
 }
 
 /// What an analysis of a recording measured, for the program that asked for it.

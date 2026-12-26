@@ -35,6 +35,7 @@ mod header;
 mod keyboard;
 mod links;
 mod machine;
+mod packets;
 mod radio;
 mod tasks;
 mod things;

@@ -4,6 +4,7 @@
 
 use oxiflipper_app::{InUse, Job, Needs};
 use oxiflipper_design::Key;
+use oxiflipper_operations::Settings;
 use oxiflipper_protocol::oxi::Effect;
 
 use crate::bench::Bench;
@@ -21,6 +22,7 @@ fn sending() -> Bench {
 fn sends(line: &str) -> Bench {
     let mut bench = Bench::new();
     bench.room.device.coil.set_reader(true);
+    bench.room.station.know(Settings { is_debug: true, ..Settings::default() });
     bench.send(format!("{line}\r").as_bytes());
     bench.wait(1_000);
     assert!(bench.is_sending(), "{line}");
@@ -41,6 +43,9 @@ fn what_sends_ends_with_ctrl_c_with_the_cable_and_with_back() {
         ("rfid emulate EM4100 123456789A".into(), Needs::RFID),
         ("ikey emulate Dallas 0111223344556693".into(), Needs::IBUTTON),
         ("ikey emulate Cyfral 1234".into(), Needs::IBUTTON),
+        ("subghz tx 74BADE 433920000 403 1000 0".into(), Needs::SUBGHZ),
+        ("subghz tx_carrier 433920000".into(), Needs::SUBGHZ),
+        ("subghz chat 433920000 0".into(), Needs::SUBGHZ),
     ];
     for (line, needs) in &lines {
         for (name, end) in ends {

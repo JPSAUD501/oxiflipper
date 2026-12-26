@@ -32,15 +32,7 @@ pub struct RfidDoor<'s> {
 
 impl<'s> RfidDoor<'s> {
     pub const fn new(station: &'s Station) -> Self {
-        Self {
-            station,
-            card: None,
-            country: None,
-            had: None,
-            goes_on: false,
-            was_refused: false,
-            trouble: None,
-        }
+        Self { station, card: None, country: None, had: None, goes_on: false, was_refused: false, trouble: None }
     }
 
     async fn news(&self) -> Result<Its, Ending> {

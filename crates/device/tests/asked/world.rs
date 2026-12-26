@@ -746,6 +746,10 @@ pub struct Remotes {
 const LOWER: u32 = 43;
 
 impl Remotes {
+    fn may_send(frequency: u32) -> bool {
+        frequency <= 800_000_000
+    }
+
     const fn new(world: World) -> Self {
         Self {
             world,
@@ -766,7 +770,7 @@ impl Remotes {
     }
 
     fn send(&mut self, radio: Radio, frequency: u32, what: &str) -> bool {
-        if !self.may_send(frequency) {
+        if !Self::may_send(frequency) {
             return false;
         }
         self.world.note(format!("send {radio:?} {frequency} {what}"));
@@ -792,10 +796,6 @@ impl SubGhz for Remotes {
 
     fn reaches(&self, _: Radio, frequency: u32) -> bool {
         matches!(frequency, 281_000_000..=361_000_000 | 378_000_000..=481_000_000 | 749_000_000..=962_000_000)
-    }
-
-    fn may_send(&self, frequency: u32) -> bool {
-        frequency <= 800_000_000
     }
 
     async fn stop(&mut self) {
@@ -858,7 +858,7 @@ impl SubGhz for Remotes {
     }
 
     async fn send_carrier(&mut self, frequency: u32) -> Option<u32> {
-        self.may_send(frequency).then(|| {
+        Self::may_send(frequency).then(|| {
             self.world.note(format!("send a wave {frequency}"));
             self.world.sends.set(true);
             frequency - LOWER
@@ -885,9 +885,9 @@ impl SubGhz for Remotes {
         Ok(Loaded { frequency: 433_920_000, protocol: put(protocol, into) })
     }
 
-    async fn start_chat(&mut self, _: Radio, _: u32) -> bool {
-        self.world.sends.set(true);
-        true
+    async fn start_chat(&mut self, _: Radio, frequency: u32) -> Result<(), subghz::NoChat> {
+        self.world.sends.set(Self::may_send(frequency));
+        Self::may_send(frequency).then_some(()).ok_or(subghz::NoChat::Barred)
     }
 
     /// Someone else is in the chat, and answers each line that is no news of who comes and goes.

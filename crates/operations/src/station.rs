@@ -10,7 +10,7 @@ use oxiflipper_ports::{Clock, Stop, WakerSlot};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{App, Ending, Permit, Shell};
 
-use crate::{Found, Settings, Work};
+use crate::{Chat, Found, Settings, Work, chat::Texts};
 
 /// How many things that a job found wait for the command.
 const FACTS: usize = 6;
@@ -76,6 +76,9 @@ pub struct Station {
     is_news: Cell<bool>,
     permit: Cell<Option<Permit>>,
     settings: Cell<Settings>,
+    pub(crate) texts: Texts,
+    /// Something came that the person did not see yet.
+    has_notice: Cell<bool>,
     /// Whoever waits for the turn, on both sides.
     command: WakerSlot,
     host: WakerSlot,
@@ -100,6 +103,8 @@ impl Station {
             is_news: Cell::new(false),
             permit: Cell::new(None),
             settings: Cell::new(Settings::default()),
+            texts: Texts::new(),
+            has_notice: Cell::new(false),
             command: WakerSlot::new(),
             host: WakerSlot::new(),
             back: WakerSlot::new(),
@@ -128,6 +133,12 @@ impl Station {
         .await;
     }
 
+    /// Lets the device say that something came for the person.
+    pub(crate) fn notice(&self) {
+        self.has_notice.set(true);
+        self.host.wake();
+    }
+
     pub(crate) fn is_stopped(&self) -> bool {
         self.turn.get() == Turn::Stopped
     }
@@ -153,6 +164,7 @@ impl Station {
     /// Ends what goes on, and gives back what the command had. It can be dropped, and then it is called again.
     pub(crate) async fn end(&self) {
         self.finish().await;
+        self.texts.clear();
         self.failure.set(None);
         self.is_news.set(false);
         self.permit.set(None);
@@ -275,6 +287,8 @@ impl Station {
             Work::Infrared(work) => Due::Infrared(Doing { work, duty }),
             Work::Rfid(work) => Due::Rfid(Doing { work, duty }),
             Work::Ibutton(work) => Due::Ibutton(Doing { work, duty }),
+            Work::Subghz(work) => Due::Subghz(Doing { work, duty }),
+            Work::Chat(work) => Due::Chat(Doing { work, duty }),
         }
     }
 }
@@ -285,6 +299,8 @@ pub enum Due<'s> {
     Infrared(Doing<'s, oxiflipper_area_infrared::Work>),
     Rfid(Doing<'s, oxiflipper_area_rfid::Work>),
     Ibutton(Doing<'s, oxiflipper_area_ibutton::Work>),
+    Subghz(Doing<'s, oxiflipper_area_subghz::Work>),
+    Chat(Doing<'s, Chat>),
 }
 
 /// A work that began. When it is dropped it is over, and until then it needs the drivers.
@@ -320,6 +336,10 @@ impl<W> Doing<'_, W> {
         self.duty.permit.as_ref()
     }
 
+    pub(crate) fn texts(&self) -> &Texts {
+        &self.duty.station.texts
+    }
+
     pub(crate) fn tell<F: Into<Found>>(&self) -> oxiflipper_app::Tell<'_, F> {
         self.duty.running.tell()
     }
@@ -349,7 +369,7 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
 
     /// Ready when a command wants something or gives something back, for whoever sleeps between two keys.
     pub fn poll_called(&self, cx: &mut Context<'_>) -> Poll<()> {
-        if let Turn::Wanted(..) | Turn::Over = self.station.turn.get() {
+        if self.station.has_notice.get() || matches!(self.station.turn.get(), Turn::Wanted(..) | Turn::Over) {
             return Poll::Ready(());
         }
         self.station.host.register(cx.waker());
@@ -359,6 +379,9 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
     /// Joins the shell and the command. It is called after each key, with each tick, and when it was called for.
     pub fn look<A: App>(&self, shell: &mut Shell<A>) {
         let station = self.station;
+        if station.has_notice.take() {
+            shell.tell_typed();
+        }
         match station.turn.get() {
             Turn::Wanted(effect, needs) => {
                 self.loan.take();

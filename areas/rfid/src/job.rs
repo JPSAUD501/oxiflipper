@@ -63,9 +63,7 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
         Work::Record { stem, seconds, ways } => {
             Ok(hearing::record(stem.as_ref(), *seconds, *ways, coil, clock, files, stop, tell).await)
         }
-        Work::Follow { way, path } => {
-            Ok(hearing::follow(*way, path.as_str(), coil, clock, files, stop, tell).await)
-        }
+        Work::Follow { way, path } => Ok(hearing::follow(*way, path.as_str(), coil, clock, files, stop, tell).await),
         Work::Analyze { recording } => stop.race(|| hearing::analyze(recording, files, tell)).await,
         Work::Waves { path } => stop.race(|| hearing::waves(path.as_str(), files, tell)).await,
         Work::Use { what, seconds } => {
