@@ -39,6 +39,7 @@ device-lint = [
     "--package=oxiflipper-nfc",
     "--package=oxiflipper-packs",
     "--package=oxiflipper-parts",
+    "--package=oxiflipper-player",
     "--package=oxiflipper-pocsag",
     "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
@@ -66,6 +67,7 @@ device-lint = [
     "--package=oxiflipper-ultralight",
     "--package=oxiflipper-update",
     "--package=oxiflipper-viewer",
+    "--package=oxiflipper-voice",
     "--package=oxiflipper-weather",
     "--", "--deny", "warnings",
 ]

@@ -79,11 +79,14 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_tama_p1::Tamagotchi>();
     visit.visit::<oxiflipper_tasks::Tasks>();
     visit.visit::<oxiflipper_tetris::Tetris>();
+    visit.visit::<oxiflipper_text2sam::TextToSam>();
     visit.visit::<oxiflipper_text_viewer::TextViewer>();
     visit.visit::<oxiflipper_tone_gen::ToneGen>();
     visit.visit::<oxiflipper_tuning_fork::TuningFork>();
+    visit.visit::<oxiflipper_video_player::VideoPlayer>();
     visit.visit::<oxiflipper_videopoker::VideoPoker>();
     visit.visit::<oxiflipper_voltcalc::VoltCalc>();
+    visit.visit::<oxiflipper_wav_player::WavPlayer>();
     visit.visit::<oxiflipper_yapinvaders::App>();
     visit.visit::<oxiflipper_yatzee::Yatzee>();
     visit.visit::<oxiflipper_zombiez::Zombiez>();

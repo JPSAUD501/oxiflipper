@@ -11,6 +11,7 @@ publish.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-kit.workspace = true
+oxiflipper-voice.workspace = true
 
 [dev-dependencies]
 oxiflipper-golden.workspace = true

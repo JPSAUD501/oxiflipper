@@ -1694,10 +1694,13 @@ dependencies = [
  "oxiflipper-tasks",
  "oxiflipper-tetris",
  "oxiflipper-text-viewer",
+ "oxiflipper-text2sam",
  "oxiflipper-tone-gen",
  "oxiflipper-tuning-fork",
+ "oxiflipper-video-player",
  "oxiflipper-videopoker",
  "oxiflipper-voltcalc",
+ "oxiflipper-wav-player",
  "oxiflipper-yapinvaders",
  "oxiflipper-yatzee",
  "oxiflipper-zombiez",
@@ -2076,6 +2079,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+ "oxiflipper-voice",
 ]
 
 [[package]]
@@ -2913,6 +2917,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+]
+
+[[package]]
 name = "oxiflipper-pocsag"
 version = "0.1.0"
 dependencies = [
@@ -3340,6 +3353,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-text2sam"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-player",
+ "oxiflipper-stage",
+ "oxiflipper-voice",
+]
+
+[[package]]
 name = "oxiflipper-timepiece"
 version = "0.1.0"
 dependencies = [
@@ -3454,6 +3479,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-video-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-player",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-videopoker"
 version = "0.1.0"
 dependencies = [
@@ -3475,6 +3511,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-voice"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-voltcalc"
 version = "0.1.0"
 dependencies = [
@@ -3482,6 +3522,18 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-keypad",
  "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-wav-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-player",
  "oxiflipper-stage",
 ]
 

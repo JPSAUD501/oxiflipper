@@ -17,13 +17,14 @@ use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, T
 use oxiflipper_kit::{
     About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
 };
+use oxiflipper_voice::{RATE, Speech};
 
 use board::{Board, Color, Kind, Move, bit};
 use draw::{Marks, Side, draw, seen};
 use game::{End, Game};
 use mind::Mind;
 use save::{Player, Settings};
-use voice::{Phrase, say};
+use voice::{Phrase, speech};
 use words::{WORDS, Words};
 
 /// How long the person sees the last move before the Flipper answers, in milliseconds.
@@ -51,6 +52,8 @@ pub struct Chess {
     menu: Option<usize>,
     /// Why the card does not have the game or the settings.
     trouble: Option<Trouble>,
+    /// What the Flipper is saying.
+    speech: Option<Speech>,
 }
 
 /// What the game waits for.
@@ -172,9 +175,9 @@ impl Chess {
         }
     }
 
-    fn say(&self, phrase: Phrase, with: &mut With<'_>) {
+    fn say(&mut self, phrase: Phrase, with: &mut With<'_>) {
         if self.settings.has_sound {
-            say(phrase, with.sound);
+            self.speech = speech(phrase, with.language).filter(|_| with.sound.stream(RATE));
         }
     }
 
@@ -215,6 +218,7 @@ impl Chess {
             }
             Some(Entry::Sound) if changes => {
                 self.settings.has_sound = !self.settings.has_sound;
+                with.sound.stop();
                 self.say(Phrase::Greeting, with);
                 self.keep(with);
                 Change::Moved
@@ -449,6 +453,7 @@ impl App for Chess {
             buzz: with.now,
             menu: None,
             trouble: None,
+            speech: None,
         };
         app.cursor = first_cursor(app.below());
         app.go_on(with.now);
@@ -573,6 +578,10 @@ impl App for Chess {
             }
             State::Person { .. } | State::Promotion { .. } => Change::Stay,
         }
+    }
+
+    fn samples(&mut self, into: &mut [i16], _with: &mut With<'_>) -> usize {
+        self.speech.as_mut().map_or(0, |speech| speech.fill(into))
     }
 
     /// The Flipper does not move while nobody sees it.
