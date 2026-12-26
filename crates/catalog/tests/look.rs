@@ -224,11 +224,16 @@ fn a_theme_is_prepared_once_and_without_what_is_wrong_in_it() {
 
     // The person mended the one that ended early.
     room.device.card.put(&format!("{RAIN}/Icons/Archive/ir_10px.bmx"), &icon());
+    // One made for us wins over the one of Momentum, wherever it comes on the card.
+    let small = [&[1, 0, 0, 0, 1, 0, 0, 0, 0][..], &[1]].concat();
+    room.device.card.put(&format!("{RAIN}/Icons/Oxi/Folder.bmx"), &small);
     stage.world.mount();
     stage.read();
     stage.press(&[Key::Ok]);
     let (Header { summary, .. }, _) = room.prepared().expect("it was prepared");
-    assert_eq!(summary, Summary { icons: 2, unused: 1, ..Summary::default() });
+    assert_eq!(summary, Summary { icons: 2, unused: 2, ..Summary::default() });
+    let (_, theme) = worn::<4096>(&mut stage);
+    assert_eq!(theme.icon(Icon::Folder).map(|icon| icon.width()), Some(1));
 }
 
 /// Does something after this many steps of a theme that is being prepared. Says whether it was still going on.

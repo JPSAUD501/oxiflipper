@@ -44,7 +44,7 @@ impl Bench {
     const PIECE: usize = 512;
 
     pub const fn new() -> Self {
-        Self { bytes: [0; Self::BYTES], icons: Icons { all: [Kept::NOTHING; Icons::MOST], count: 0 } }
+        Self { bytes: [0; Self::BYTES], icons: Icons::NONE }
     }
 }
 
@@ -54,15 +54,12 @@ impl Default for Bench {
     }
 }
 
-/// The icons of the theme that take the place of one of ours.
-struct Icons {
-    all: [Kept; Self::MOST],
-    count: usize,
-}
+/// The icons of the theme that take the place of one of ours, in the order of [`Icon::ALL`].
+struct Icons([Option<Kept>; Icon::ALL.len()]);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Kept {
-    /// As Momentum calls it.
+    /// One of [`icon_names`].
     name: &'static str,
     width: u8,
     height: u8,
@@ -73,7 +70,6 @@ impl Kept {
     /// How much of a picture is kept, in dots each way. What is around that is cut, since our icons have 9.
     pub(crate) const SIDE: u8 = 16;
     const BYTES: usize = Self::SIDE as usize * Self::SIDE as usize / 8;
-    const NOTHING: Self = Self { name: "", width: 0, height: 0, rows: [0; Self::BYTES] };
 
     /// The middle of the picture.
     fn new(name: &'static str, picture: &Picture<'_>) -> Self {
@@ -98,18 +94,24 @@ impl Kept {
 }
 
 impl Icons {
-    const MOST: usize = 24;
+    const NONE: Self = Self([None; Icon::ALL.len()]);
 
-    /// Says whether there was room for it.
+    /// Says whether one more of ours has an icon of the theme. Of two for the same one the better name stays.
     fn keep(&mut self, kept: Kept) -> bool {
-        let Some(place) = self.all.get_mut(self.count) else { return false };
-        *place = kept;
-        self.count += 1;
-        true
+        for (place, icon) in self.0.iter_mut().zip(Icon::ALL) {
+            let rank = |name| icon_names(*icon).iter().position(|known| *known == name);
+            let Some(new) = rank(kept.name) else { continue };
+            let old = place.as_ref().map(|other| rank(other.name));
+            if old.flatten().is_none_or(|old| new < old) {
+                *place = Some(kept);
+            }
+            return old.is_none();
+        }
+        false
     }
 
-    fn all(&self) -> &[Kept] {
-        &self.all[..self.count]
+    fn all(&self) -> impl Iterator<Item = &Kept> {
+        self.0.iter().flatten()
     }
 }
 
@@ -372,7 +374,7 @@ struct Looking<'a, 'p, 't> {
 
 impl<'a, 'p, 't> Looking<'a, 'p, 't> {
     fn new(files: &'a mut Files<'p>, bench: &'a mut Bench, tell: &'a Tell<'t, Found>) -> Self {
-        bench.icons.count = 0;
+        bench.icons = Icons::NONE;
         Self { files, bench, tell, root: 0, summary: Summary::default(), letters: [const { None }; Letters::ALL.len()] }
     }
 
@@ -500,7 +502,7 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
         Ok(reader.finish().map(|picture| keep.map(|name| Kept::new(name, &picture))).map_err(Why::from))
     }
 
-    /// An icon with nothing wrong.
+    /// An icon with nothing wrong. One that has no place here is of no use, and neither is a second one for a place.
     fn count(&mut self, icon: Option<Kept>) {
         if icon.is_some_and(|icon| self.bench.icons.keep(icon)) {
             self.summary.icons += 1;
