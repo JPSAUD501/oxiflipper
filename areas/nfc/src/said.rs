@@ -7,7 +7,7 @@ use core::fmt;
 
 use oxiflipper_cards::Moment;
 use oxiflipper_desfire::{
-    Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Sharing, Storage, Who,
+    Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Reason, Sharing, Storage, Who,
 };
 use oxiflipper_design::Text;
 use oxiflipper_felica::{Access, Family, Kind as FelicaKind, LiteBlock, Node, Purse, Service, Sort, System};
@@ -20,8 +20,8 @@ use oxiflipper_ui::{Both, Language, words::common};
 use oxiflipper_ultralight::{Counters, Limit, Model};
 
 use crate::{
-    card::{Felica, Has, Hex, InHand, Kind, NO, Plus, Secrets, Uid, YES},
-    facts::{Style, Value},
+    card::{Felica, Has, Hex, InHand, Kind, Lacks, NO, Plus, Secrets, Uid, YES},
+    facts::{Style, Value, Word},
     held::{Dump, Held, Stayed},
     known::{About, each},
     terms::Term,
@@ -29,11 +29,6 @@ use crate::{
 };
 
 const COUNTERS: [Term; 3] = [Term::Counter0, Term::Counter1, Term::Counter2];
-
-
-
-
-
 
 /// How many KB a DESFire has.
 fn kilobytes(storage: Storage) -> u8 {
@@ -78,6 +73,30 @@ fn kind_of(dump: &mut Dump) -> Kind {
         Dump::V { card, slix } => {
             oxiflipper_slix::Model::of(card.uid).filter(|_| slix.is_some()).map_or(Kind::V, Kind::Slix)
         }
+    }
+}
+
+/// What a card has that is not here, but for what only a password or a key opens.
+pub(crate) fn lacks(dump: &mut Dump) -> Lacks {
+    let (is_cut, is_whole) = match dump {
+        Dump::Type4 { rest, memory } if rest.container.is_some() => {
+            let tag = Tag::with(memory, rest.clone());
+            (tag.is_cut(), tag.is_whole())
+        }
+        Dump::Desfire { used, memory, .. } => {
+            let memory = Memory::kept(memory, *used);
+            let has = |reason| memory.gaps().any(|gap| gap.reason == reason);
+            (has(Reason::NoRoom), !has(Reason::Lost))
+        }
+        Dump::Felica(card) if card.kind() == FelicaKind::Standard => (card.is_cut(), card.is_whole()),
+        // The blocks that are missing for another reason are counted.
+        Dump::V { card, .. } => (card.kept() < card.blocks(), true),
+        _ => (false, true),
+    };
+    match (is_cut, is_whole) {
+        (true, _) => Lacks::Room,
+        (false, false) => Lacks::Rest,
+        (false, true) => Lacks::Nothing,
     }
 }
 
@@ -144,7 +163,7 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
             (total - card.missing().count() as u16, total, has)
         }
     };
-    (hand.read, hand.total, hand.has) = (read, total, has);
+    (hand.read, hand.total, hand.has, hand.lacks) = (read, total, has, lacks(dump));
     hand.memory = match dump {
         Dump::Ultralight(_) | Dump::St25tb(_) => u32::from(total) * 4,
         Dump::Type4 { rest, memory } => Tag::with(memory, rest.clone()).message().len() as u32,
@@ -230,7 +249,29 @@ fn identity(lines: &mut Lines, standard: &str, card: &a::Identity) {
     lines.push(Term::Sak, format_args!("{:02X}", card.sak));
 }
 
-fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
+/// A signature with what it proves. It is of the number alone, and whoever copies the number can copy it too.
+fn signature(lines: &mut Lines, signed: Option<bool>, language: Language) {
+    let (word, says, is_silent) = match signed {
+        None => return lines.push(Term::Signature, format_args!("{}", NO.of(language))),
+        Some(true) => (
+            Word::OfNxp,
+            Both("NXP made a tag with this number", "A NXP fez uma tag com este número"),
+            Some(Both("If this is that tag, or who wrote in it", "Se é esta tag, nem quem gravou nela")),
+        ),
+        Some(false) => (
+            Word::DoesNotMatch,
+            Both("The number was changed, or its key is new", "O número foi trocado, ou a chave é nova"),
+            None,
+        ),
+    };
+    lines.push(Term::Signature, format_args!("{}", word.words().of(language)));
+    lines.push(Term::SignatureSays, format_args!("{}", says.of(language)));
+    if let Some(is_silent) = is_silent {
+        lines.push(Term::SignatureIsSilent, format_args!("{}", is_silent.of(language)));
+    }
+}
+
+fn technical(dump: &mut Dump, lines: &mut Lines, signed: Option<bool>, language: Language) {
     match dump {
         Dump::Nothing => {}
         Dump::A(card) => identity(lines, "ISO 14443-3A", card),
@@ -259,7 +300,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
                 lines.push(Term::Version, format_args!("{}", Hex(&card.version)));
             }
             if card.model().has_signature() {
-                lines.push(Term::Signature, format_args!("{}", yes(card.signature != [0; 32], language)));
+                signature(lines, signed, language);
             }
             if let Some(otp) = card.page(3) {
                 lines.push(Term::Otp, format_args!("{}", Hex(&otp)));
@@ -418,7 +459,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
             if let Some(slix) = slix {
                 lines.push(Term::EasLocked, format_args!("{}", yes(slix.is_eas_locked, language)));
                 lines.push(Term::Hidden, format_args!("{}", yes(slix.is_private, language)));
-                lines.push(Term::Signature, format_args!("{}", yes(slix.signature.is_some(), language)));
+                signature(lines, signed, language);
                 if oxiflipper_slix::Model::of(card.uid) == Some(oxiflipper_slix::Model::Slix2) {
                     let [lower, upper] = [false, true].map(|is_upper| slix.condition.of(is_upper));
                     let word = |needs: bool| if needs { Term::Locked } else { Term::Open }.of(language);
@@ -593,10 +634,11 @@ fn stayed(lines: &mut Lines, stayed: &Stayed, language: Language) {
 }
 
 /// All that is told of one part.
-pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
+/// `signed` is whether the signature of the tag is right, for the page that says so.
+pub(crate) fn tell(held: &mut Held, part: Part, signed: Option<bool>, language: Language) -> Lines {
     let mut lines = Lines::default();
     match (part, &mut held.dump) {
-        (Part::Technical, dump) => technical(dump, &mut lines, language),
+        (Part::Technical, dump) => technical(dump, &mut lines, signed, language),
         (Part::Secrets, dump) => secrets(dump, &mut lines),
         (Part::Stayed, _) => stayed(&mut lines, &held.stayed, language),
         (Part::About, Dump::Desfire { used, memory, .. }) => {

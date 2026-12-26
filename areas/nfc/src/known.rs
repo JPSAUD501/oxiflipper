@@ -25,8 +25,10 @@ use oxiflipper_type4::Tag;
 use oxiflipper_ui::{Both, Language, Stays};
 
 use crate::{
+    card::Lacks,
     facts::{Fact, Style, Value, What, Word},
     held::Dump,
+    said::lacks,
 };
 
 /// The part of a card that a fact is about.
@@ -78,6 +80,8 @@ pub struct Known {
     /// None for a card that is only its kind and its number.
     pub name: Option<Called>,
     facts: [Option<Fact>; Self::MOST],
+    /// Who made the chip, when that is somebody whom only the list knows.
+    pub maker: Option<Text<48>>,
     /// The lists that the SD card should have and has not.
     pub missing: Missing,
     /// Whether it says more than its first facts.
@@ -198,6 +202,11 @@ pub(crate) fn name(dump: &mut Dump) -> Option<Called> {
 /// Every fact, with those of one ticket or one use next to each other. The first fact of such a one is what it is called.
 pub(crate) fn each(dump: &mut Dump, now: Moment, give: &mut dyn FnMut(Said)) {
     let mut teller = Teller { about: About::Card, give };
+    match lacks(dump) {
+        Lacks::Nothing => {}
+        Lacks::Room => teller.first(What::Rest, Some(Word::NoRoom)),
+        Lacks::Rest => teller.first(What::Rest, Some(Word::NotRead)),
+    }
     let is_known = look(dump, |card| teller.card(card, now)).is_some();
     match dump {
         // More than one can have the number of the application, and only the person knows which one theirs is.

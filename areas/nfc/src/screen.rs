@@ -94,6 +94,8 @@ pub(crate) enum Place {
     Numbers(usize),
     Add(usize),
     CopyReady,
+    /// Whether this tag gets a place for a message, which cannot be taken away here.
+    Prepare(Uid, usize),
     /// The tags that can be unlocked, which other areas have too.
     Unlocks(usize),
     Open(usize),
@@ -327,6 +329,8 @@ pub(crate) enum Screen {
         done: u32,
         total: u32,
         over: Option<Copied>,
+        /// The person said yes to make a place on the tag.
+        prepares: bool,
         /// A program wants it, and nobody saw which tag is there.
         is_asked: bool,
     },

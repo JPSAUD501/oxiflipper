@@ -17,7 +17,7 @@ use oxiflipper_tags::{Broken, Wrong};
 use oxiflipper_ui::{Ending, Permit, Work as _, card_code};
 
 use crate::{
-    card::{InHand, New, Numbers},
+    card::{InHand, New, Numbers, common_maker},
     facts::Style,
     held::{Dump, Held, Log},
     known::About,
@@ -33,6 +33,7 @@ mod given;
 mod names;
 mod raw;
 mod read;
+mod signature;
 mod unlock;
 
 /// What the works are done with.
@@ -323,7 +324,10 @@ async fn go<N: Near>(
             };
             let lines = match about {
                 Some(about) => names::lines(&mut files, &mut held.dump, clock, about, *style).await,
-                None => said::tell(held, *part, style.language),
+                None => {
+                    let signed = if *part == Part::Technical { signature::check(&held.dump).await } else { None };
+                    said::tell(held, *part, signed, style.language)
+                }
             };
             air.say(Found::Lines(lines)).await;
         }
@@ -337,9 +341,9 @@ async fn go<N: Near>(
         Work::Log { from, language } => air.say(Found::Log(held.log.window(*from, *language))).await,
         Work::SaveLog { name } => file::write_log(&mut files, name.as_str(), &held.log).await?,
         Work::Look => copy::look(&mut air, &held.dump).await?,
-        Work::Copy { to, password } => {
+        Work::Copy { to, password, prepares } => {
             permit?;
-            let copied = copy::copy(&mut air, *to, *password, held).await?;
+            let copied = copy::copy(&mut air, *to, *password, *prepares, held).await?;
             air.say(Found::Copied(copied)).await;
         }
         Work::CopyTo { of, over, password } => {
@@ -466,7 +470,8 @@ async fn open_up<N: Near>(
 
 /// Says which card is in hand, with what somebody knows of it.
 async fn show<N: Near>(air: &Air<'_, N>, files: &mut Files<'_>, held: &mut Held, card: InHand) {
-    let known = names::known(files, &mut held.dump, air.clock).await;
+    let maker = card.maker_code().filter(|code| common_maker(*code).is_none());
+    let known = names::known(files, &mut held.dump, air.clock, maker).await;
     air.say(Found::Card(InHand { known, is_unkept: held.is_unkept, ..card })).await;
 }
 

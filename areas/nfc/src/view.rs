@@ -14,7 +14,7 @@ use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
     Home, InHand, Inside, Nfc, Opener,
-    card::{Acts, Felica, Hex, Kind, New, Second, Uid},
+    card::{Acts, Felica, Hex, Kind, Lacks, New, Second, Uid},
     facts::{Style, What},
     folder_of,
     screen::{Place, Purpose, Rows, SaveLog, Screen, Undoing},
@@ -102,6 +102,14 @@ const GOES_ON: Both = Both("It goes on from there", "Continua de onde parou");
 const HAS_PASSWORD: Both = Both("It has a password", "Ele tem senha");
 const TYPE_TO_GO_ON: Both = Both("Type it to go on", "Digite para continuar");
 const PASSWORD: Both = Both("Password", "Senha");
+const NO_PLACE: Both = Both("It has no place for it", "Ele não tem lugar");
+const CAN_PREPARE: Both = Both("One can be made", "Dá para criar um");
+const PREPARE: Both = Both("Prepare", "Preparar");
+const PREPARE_IT: Both = Both("Prepare it?", "Preparar?");
+const IT_STAYS: Both = Both("It stays on the tag", "Isso fica na tag");
+const PART_OF_IT: Both = Both("Part of it", "Uma parte");
+const NO_ROOM_FOR_ALL: Both = Both("No room for all of it", "Não coube tudo");
+const NOT_ALL_READ: Both = Both("It was not all read", "Não foi todo lido");
 const LOCKED_FOR_GOOD: Both = Both("Locked for good", "Travado para sempre");
 const TRY_ANOTHER: Both = Both("Try another one", "Tente com outro");
 const NOT_TAKEN: Both = Both("It did not take it", "Ele não aceitou");
@@ -579,6 +587,13 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
                 Question { icon: Icon::Turn, thing: Name(name), words: "", by: "", answers: &answers, selected };
             to.view("undo", &View::new(sight.say(UNDO_CHANGES), Content::Question(question)));
         }
+        Place::Prepare(uid, selected) => {
+            let answers = [Action::press(sight.say(common::NO)), Action::press(sight.say(PREPARE)).commits()];
+            let tag = Line::from_format(format_args!("DESFire {}", crate::card::Hex(uid.bytes())));
+            let (icon, thing, words) = (Icon::Card, Name(tag.as_str()), sight.say(IT_STAYS));
+            let question = Question { icon, thing, words, by: "", answers: &answers, selected };
+            to.view("copy.prepare", &View::new(sight.say(PREPARE_IT), Content::Question(question)));
+        }
         Place::Losing(_, selected) => {
             let answers = [Action::press(sight.say(SAVE)), Action::press(sight.say(GO_ON)).commits()];
             let words = sight.say(IS_NOT_SAVED);
@@ -626,6 +641,7 @@ fn show_found(hand: &InHand, selected: usize, name: &str, to: &mut Shown<'_>, si
     let count = parts(hand.read.into(), hand.total.into(), sight.language());
     let title = match (hand.is_whole(), sight.settings.turn) {
         (true, _) => sight.say(CARD_READ),
+        (false, _) if hand.total == 0 => sight.say(PART_OF_IT),
         (false, Turn::Portrait) => count.as_str().rsplit_once(' ').map_or("", |(numbers, _)| numbers),
         (false, _) => count.as_str(),
     };
@@ -889,6 +905,8 @@ fn show_copy_ready(
     let kind = hand.kind.name(language);
     let words: Text<48>;
     let (heading, body, action) = match there {
+        _ if hand.lacks == Lacks::Room => (sight.say(NO_ROOM_FOR_ALL), sight.say(NEEDS_ALL), None),
+        _ if hand.lacks == Lacks::Rest => (sight.say(NOT_ALL_READ), sight.say(NEEDS_ALL), None),
         _ if !hand.is_whole() => (sight.say(REST_FIRST), sight.say(NEEDS_ALL), Some(Action::press(sight.say(SEE_HOW)))),
         // The reader itself does not work, and another screen says so.
         _ if !is_looking => (sight.say(NOTHING_WRITTEN), "", None),
@@ -931,6 +949,7 @@ fn show_copied(copied: Copied, name: &str, to: &mut Shown<'_>, sight: &Sight<'_,
         Copied::Password => (Icon::Lock, HAS_PASSWORD, sight.say(TYPE_TO_GO_ON)),
         Copied::Locked => (Icon::Lock, LOCKED_FOR_GOOD, sight.say(TRY_ANOTHER)),
         Copied::NotTaken => (Icon::Warning, NOT_TAKEN, sight.say(HOLD_AND_TRY)),
+        Copied::NoPlace => (Icon::Card, NO_PLACE, sight.say(CAN_PREPARE)),
         Copied::Another => (Icon::Card, ANOTHER_CARD, sight.say(NOTHING_WRITTEN)),
         Copied::Nobody => (Icon::Card, NO_TAG, sight.say(NOTHING_WRITTEN)),
     };
@@ -939,6 +958,7 @@ fn show_copied(copied: Copied, name: &str, to: &mut Shown<'_>, sight: &Sight<'_,
         Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Another | Copied::Nobody => {
             Some(common::TRY_AGAIN)
         }
+        Copied::NoPlace => Some(PREPARE),
         Copied::Same => None,
     };
     let action = action.map(|words| Action::press(sight.say(words)));
@@ -1007,7 +1027,8 @@ fn show_unlocked(unlocked: Unlocked, name: &str, to: &mut Shown<'_>, sight: &Sig
             (Icon::Check, if read == total { ALL_OPEN } else { PART_OPEN }, count.as_str())
         }
         Unlocked::Shown(uid) => {
-            count = Text::from_format(format_args!("{}", crate::card::Hex(uid.bytes())));
+            // All of it is in the details, and has no room beside the picture.
+            count = Text::of(uid.short().as_str());
             (Icon::Check, IS_OPEN, count.as_str())
         }
         Unlocked::Already => (Icon::Check, WAS_OPEN, sight.say(NOTHING_CHANGED)),

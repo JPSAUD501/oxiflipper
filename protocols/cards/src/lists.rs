@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The long lists, which live on the SD card: the names of stations, and those of bank cards, countries and currencies.
+//! The long lists, which live on the SD card: the names of stations, of who makes chips, and of bank cards, countries and
+//! currencies.
 //!
-//! They are the files in the folder `lists` of this crate, and have 94 KB in all. Each [`List`] says where it goes. The
-//! three for bank cards are Momentum's own, in the place where it looks for them, so a person can have added to them. The
-//! stations are those that Metroflip has in 109 files, here with one line for each in one file for each network. What it
+//! They are the files in the folder `lists` of this crate, and have 98 KB in all. Each [`List`] says where it goes. The
+//! three for bank cards and the one of the makers are Momentum's own, in the place where it looks for them, so a person
+//! can have added to them. They begin with their kind and their version, and one that begins in another way is of no use,
+//! as in Momentum. The stations are those that Metroflip has in 109 files, here with one line for each in one file for each network. What it
 //! writes twice is only here once, as it only finds the first.
 //!
 //! A [`Lookup`] looks for one name. It gets the text of the list in pieces of any size, and keeps nothing of it but the
@@ -27,6 +29,9 @@ pub enum List {
     Countries,
     /// Currencies by their number in ISO 4217, 1,757 bytes.
     Currencies,
+    /// Who makes chips, by the number that ISO/IEC 7816-6 gives to each, 3,752 bytes. It is the first byte of the number
+    /// of a card, or the second one behind E0.
+    Makers,
     /// The stations of Navigo, 38,439 bytes.
     Paris,
     /// The stations of Suica and its like, 46,244 bytes.
@@ -39,8 +44,18 @@ impl List {
             Self::Applications => "/ext/nfc/assets/aid.nfc",
             Self::Countries => "/ext/nfc/assets/country_code.nfc",
             Self::Currencies => "/ext/nfc/assets/currency_code.nfc",
+            Self::Makers => "/ext/nfc/assets/vendors.nfc",
             Self::Paris => "/ext/apps_assets/metroflip/navigo.csv",
             Self::Japan => "/ext/apps_assets/metroflip/suica.csv",
+        }
+    }
+
+    /// What the list begins with.
+    const fn head(self) -> &'static [u8] {
+        match self {
+            Self::Applications | Self::Countries | Self::Currencies => b"Filetype: Flipper EMV resources\nVersion: 1\n",
+            Self::Makers => b"Filetype: NFC Vendors\nVersion: 1\n",
+            Self::Paris | Self::Japan => b"",
         }
     }
 }
@@ -59,6 +74,10 @@ pub struct Lookup {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum State {
+    /// So many bytes are those of the head of the list.
+    Head(usize),
+    /// It begins like no list of its kind.
+    OtherList,
     /// So many bytes of the line are those of the key.
     Same(usize),
     OtherLine,
@@ -80,7 +99,8 @@ pub struct StationOfJapan<'a> {
 
 impl Lookup {
     fn new(list: List, key: fmt::Arguments<'_>) -> Self {
-        let mut lookup = Self { list, key: Bytes::new(), name: Bytes::new(), state: State::Same(0) };
+        let state = if list.head().is_empty() { State::Same(0) } else { State::Head(0) };
+        let mut lookup = Self { list, key: Bytes::new(), name: Bytes::new(), state };
         // A key that does not fit is one that no line has.
         if Key(&mut lookup.key).write_fmt(key).is_err() || lookup.key.is_cut() {
             lookup.key.clear();
@@ -108,6 +128,11 @@ impl Lookup {
     /// The three letters of a currency, in the same way.
     pub fn currency(code: u16) -> Self {
         Self::new(List::Currencies, format_args!("{code:04X}: "))
+    }
+
+    /// Who made a chip, with the country.
+    pub fn maker(code: u8) -> Self {
+        Self::new(List::Makers, format_args!("{code}: "))
     }
 
     /// The station of a metro, a train or a tram. Nobody has a list of the stops of buses.
@@ -141,7 +166,11 @@ impl Lookup {
     pub fn read(&mut self, text: &[u8]) -> bool {
         for byte in text.iter().filter(|byte| **byte != b'\r') {
             self.state = match (self.state, *byte) {
-                (State::Found, _) => return false,
+                (State::Found | State::OtherList, _) => return false,
+                (State::Head(count), byte) if self.list.head().get(count) == Some(&byte) => {
+                    if count + 1 == self.list.head().len() { State::Same(0) } else { State::Head(count + 1) }
+                }
+                (State::Head(_), _) => State::OtherList,
                 (State::Name, b'\n') => State::Found,
                 (State::Name, byte) => {
                     self.name.push(byte);
@@ -158,7 +187,12 @@ impl Lookup {
                 _ => State::OtherLine,
             };
         }
-        self.state != State::Found
+        !matches!(self.state, State::Found | State::OtherList)
+    }
+
+    /// Whether what was read is a list of the kind that it should be.
+    pub fn is_right(&self) -> bool {
+        !matches!(self.state, State::Head(_) | State::OtherList)
     }
 
     /// What the rest of the line is, once all was read.
