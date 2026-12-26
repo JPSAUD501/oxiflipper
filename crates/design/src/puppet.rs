@@ -24,6 +24,8 @@ const WHOLE: i32 = 1024;
 /// Where its eye is, and the root of the fin at its chest, on the curves.
 const EYE: (i16, i16) = (230, 84);
 const CHEST: (i16, i16) = (353, -77);
+/// How far behind the beak its scars begin, high on the back.
+const SCARS: [i16; 2] = [320, 405];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum Eye {
@@ -93,8 +95,8 @@ pub(crate) struct Puppet {
     pub size: i32,
     /// How much of its length one sees. Less than [`FINE`] while it turns around, and under 0 when it faces left.
     pub across: i32,
-    /// A bite out of the fin on its back, as an old one has.
-    pub is_bitten: bool,
+    /// An old one has a bite out of the fin on its back, and two scars behind its eye.
+    pub is_old: bool,
 }
 
 /// A place on the display, in [`FINE`] parts of a dot.
@@ -113,7 +115,7 @@ impl Puppet {
             eye: pose.eye,
             size,
             across: FINE,
-            is_bitten: false,
+            is_old: false,
         }
     }
 
@@ -139,7 +141,7 @@ impl Puppet {
         let line = Bones::of(self);
         let body = curves::BODY.map(|point| line.place(point));
         let mut back_fin = curves::BACK_FIN.map(|point| line.place(point));
-        if self.is_bitten {
+        if self.is_old {
             back_fin[6] = line.place((560, 215));
             back_fin[5] = line.place((520, 235));
         }
@@ -173,6 +175,12 @@ impl Puppet {
 
         let fin = self.chest_fin(&line);
         spans(&fin, |row, from, width| canvas.fill(Area::new(from, row, width, 1), Ink::Dark));
+        if self.is_old {
+            for (at, up) in SCARS.into_iter().flat_map(|at| (0..=4).map(move |step| (at + 9 * step, 120 - 20 * step))) {
+                let (x, y) = line.place((at, up));
+                canvas.dot(i32::from(x).div_euclid(FINE), i32::from(y).div_euclid(FINE), Ink::Clear);
+            }
+        }
         self.draw_eye(canvas, line.place(EYE));
     }
 

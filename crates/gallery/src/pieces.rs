@@ -34,7 +34,7 @@ const START: Moment = Moment {
 const HOLDING: Moment = Moment { ok_down_for: 300, ..START };
 
 /// It was held, and still is. By now the waves took the dolphin down.
-const HELD: Moment = Moment { ok_held_for: Some(480), ..START };
+const HELD: Moment = Moment { ok_held_for: Some(480), ..AT_REST };
 
 pub const PIECES: &[Extreme] = &[
     ("dial-of-a-clock", START, |canvas, language| {

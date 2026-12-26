@@ -246,7 +246,7 @@ fn blow(canvas: &mut Canvas<'_>, (x, y): (i32, i32), since: i32) {
 }
 
 /// The dolphin of the person on the photo of its passport. Each level has its own: it is a little larger, and there is one
-/// more mark beside it, until ten of them are full. An old one has a bite out of its fin.
+/// more mark beside it, until ten of them are full. An old one has scars.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Portrait {
     /// From 1 to 30.
@@ -273,7 +273,7 @@ impl Portrait {
 
     pub(crate) fn draw(self, canvas: &mut Canvas<'_>) {
         let level = self.level.clamp(1, 3 * Self::STAGE);
-        let (stage, marks) = ((level - 1) / Self::STAGE, i32::from((level - 1) % Self::STAGE) + 1);
+        let marks = i32::from((level - 1) % Self::STAGE) + 1;
         for mark in 0..i32::from(Self::STAGE) {
             // From the foot up, as a scale is.
             let y = canvas.height() - 3 - 3 * mark;
@@ -296,8 +296,8 @@ impl Portrait {
         let held = moment.ok_held_for.map_or(0, |time| time as i32 % Self::BREATH);
         let comes = if moment.motion == Motion::Less { WAY } else { eased(moment.age + 200, 0, 520) };
         let mut puppet = peeks(part.width() / 2 - 2, row, size, comes);
+        puppet.is_old = level > 2 * Self::STAGE;
         puppet.y += FINE * 3 / 2 * (1024 - cos(held * 360 / Self::BREATH * FINE)) / 1024;
-        puppet.is_bitten = stage == 2;
         puppet.eye = match self.face {
             _ if (900..1_050).contains(&held) => Eye::Shut,
             Face::Happy => Eye::Glad,
@@ -360,14 +360,14 @@ impl LevelUp<'_> {
         let height = row - size / 4 - if portrait { 26 } else { 0 };
         let leap = Leap { from: -4, to: width + 4, row, height, size, at: 0, takes: 1_000 };
         let began = time + 120;
+        let is_old = self.level > 2 * Portrait::STAGE;
         if let Some(puppet) = leap.puppet(began) {
-            puppet.draw(canvas);
+            Puppet { is_old, ..puppet }.draw(canvas);
         }
         if time > 1_100 {
             let x = if portrait { width / 2 - 4 } else { 30 };
-            let mut puppet = peeks(x, row, size * 5 / 4, eased(time, 1_100, 1_560));
+            let mut puppet = Puppet { is_old, ..peeks(x, row, size * 5 / 4, eased(time, 1_100, 1_560)) };
             puppet.eye = if time > 1_500 { Eye::Glad } else { Eye::Open };
-            puppet.is_bitten = self.level > 20;
             puppet.draw(canvas);
         }
         water(row, began, leap.splashes(), canvas);
