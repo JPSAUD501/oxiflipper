@@ -38,7 +38,7 @@
         "maximum": 4294967295,
         "description": "Any of these that the kind has. INVALID when one of them is too long, or is not there for this kind."
       },
-      "button_number": {
+      "button_code": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295

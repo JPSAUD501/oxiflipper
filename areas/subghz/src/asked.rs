@@ -689,7 +689,7 @@ impl Subghz {
 
 /// What a program wants to change, which is at least one thing.
 fn changes(asked: &SubghzEdit<'_>) -> Result<Changes, ProblemCode> {
-    let button = asked.button_number.map(u8::try_from).transpose().map_err(|_| ProblemCode::Invalid)?;
+    let button = asked.button_code.map(u8::try_from).transpose().map_err(|_| ProblemCode::Invalid)?;
     let maker = match asked.maker {
         "" => None,
         name => Some(KeyName::new(name).ok_or(ProblemCode::Invalid)?),
@@ -704,7 +704,7 @@ fn changes(asked: &SubghzEdit<'_>) -> Result<Changes, ProblemCode> {
 }
 
 fn given(asked: &SubghzCreate<'_>) -> Given {
-    let SubghzCreate { serial, button_number: button, counter, seed, code, .. } = *asked;
+    let SubghzCreate { serial, button_code: button, counter, seed, code, .. } = *asked;
     let code = (!code.is_empty()).then(|| number(code));
     Given { code, serial, button, counter, seed }
 }

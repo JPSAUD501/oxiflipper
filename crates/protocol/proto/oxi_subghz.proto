@@ -178,7 +178,7 @@ message SubghzEdit {
   // through a few numbers again and again: KeeLoq up to 6, CAME Atomo up to 3, Nice FloR-S and Alutech AT-4N up to 2.
   optional uint32 mode = 3;
   // What its button sends, and not a name as in a remote of infrared.
-  optional uint32 button_number = 4;
+  optional uint32 button_code = 4;
   optional uint32 serial = 5;
   optional uint32 seed = 6;
   // Whose key a KeeLoq remote uses, by the name that this key has on the card.
@@ -366,7 +366,7 @@ message SubghzCreate {
   bool is_numbered = 5;
   // Any of these that the kind has. INVALID when one of them is too long, or is not there for this kind.
   optional uint32 serial = 6;
-  optional uint32 button_number = 7;
+  optional uint32 button_code = 7;
   optional uint32 counter = 8;
   optional uint32 seed = 9;
   // All of a code that never changes.

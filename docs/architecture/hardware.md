@@ -7,7 +7,7 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 ## Memory
 
 - **Flash: 860 KB for us, out of 1 MB, and 828 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has 828 KB, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
-- **RAM: 192 KB for us.** The remaining 64 KB is shared with the second core, and is not for general use. Ours is in two parts: 52 KB for what is always there, and 140 KB for [what comes and goes](modules.md#memory).
+- **RAM: 192 KB for us.** It is in two parts: 80 KB for what is always there, and 112 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
 ## Clocks
@@ -25,13 +25,14 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 
 - **The 32 MHz crystal needs a tuning of `0x26`,** set before it starts. The radios are timed by it.
 - **The date lives in the backup domain,** which stays on through a reset. Embassy erases that domain when what it finds there is not what it was asked for (**Read** in Embassy), so the slow crystal is set exactly as upstream sets it. Installing one firmware over the other should then keep the date (**Assumed**).
-- **Clock security on the slow crystal outlives a reset.** Upstream turns it on, and so do we. If the crystal ever stops, it stays off until security is turned off, so that comes first when the mark of a failure is there. The date is lost then.
+- **Embassy sets the clock of the date twice,** once with the crystal and once with all the other choices, and the second time it takes "none" unless it is told (**Read** in Embassy, December 2026). In the emulator that erased the date at every start. ST says that this choice cannot be changed twice (**Read** in RM0434), so a chip may not mind. We tell it both times.
+- **Clock security on the slow crystal outlives a reset.** Upstream turns it on, and so do we. If the crystal ever stops, it stays off until security is turned off, so that comes first when the mark of a failure is there. The domain starts from nothing after that, so the start copies the date and the registers before it and puts them back, as upstream does. The date is late by as long as the crystal stood still. Nobody has seen this run: the emulator has no crystal that fails.
 - **After a drop in power, that security can see a failure that is not there** (**Read** in ST's errata ES0394, 2.2.2). It stays off after such a start.
-- **When a crystal dies:** without the slow one no task wakes, so the chip restarts. Without the fast one Embassy's handler panics. If either is dead at the start, Embassy waits for it forever, with the display dark (**Read** in Embassy).
+- **When a crystal dies:** without the slow one no task wakes, so the chip restarts. Without the fast one Embassy's handler panics. At the start the slow one gets 2 s, and then the domain is erased and it is tried again. If either never comes, the device stays dark. Upstream blinks a code for the slow one and restarts again and again.
 
 ### LPTIM1 keeps the time
 
-It is the only timer that still counts in the deep sleep that we want later, and it leaves TIM1, TIM2 and TIM17 to the radios. [`time.rs`](../../firmware/src/time.rs) is our own driver for it, on Embassy's interface for one. Embassy's does none of these four things on this chip (**Read** in Embassy, December 2026):
+It is the only timer that still counts in the deep sleep, and it leaves TIM1, TIM2 and TIM17 to the radios. [`time.rs`](../../firmware/src/time.rs) is our own driver for it, on Embassy's interface for one. Embassy's does none of these four things on this chip (**Read** in Embassy, December 2026):
 
 - **One alarm at a time.** The timer needs a while to take an alarm, about two or three ticks (**Assumed**), and says when it has. What happens to one that is written before that is "unpredictable" (**Read** in RM0434, 30.4.10). Its answer stays until it is cleared, and Embassy does not clear it before the next one here. So it takes the old answer for the new one, and an alarm can be lost, for up to 2 s.
 - **Nobody waits for that answer.** The timer has an interrupt for it, and an alarm that comes meanwhile is set there. Embassy waits with the interrupts off, for 60 to 90 µs if the ticks above are right.
@@ -48,11 +49,32 @@ The counter has 16 bits and goes round every 2 s. An alarm comes at least once a
 
 This is a rule for our code, and nobody has seen on a chip whether it holds. An NFC card has to answer its reader in 86 µs, so nothing waits for the hardware in a critical section. Only Embassy does, while it starts the clocks, and no radio is on then. The longest that we measured was 3 µs, in an emulator that reads the flash without waiting, which a chip does not. The edges of a signal are caught and made by a timer and DMA, never by an interrupt alone. A key of 1-Wire is the one exception, because its reader decides when each bit starts.
 
-**A probe that reads the log is the exception.** While one is attached and the buffer is full, `defmt-rtt` waits for it with the interrupts off (**Read** in its version 1.3.1). So a radio that fails only with a probe attached may have nothing wrong with it.
+**The way back from the deep sleep is one exception.** The chip wakes on its slow clock, and no interrupt may run before the fast one is back. That takes about half a millisecond (**Assumed**, from how long both PLLs and the crystal need). No radio is at work then, because its turn keeps the chip awake.
+
+**A probe that reads the log is the other.** While one is attached and the buffer is full, `defmt-rtt` waits for it with the interrupts off (**Read** in its version 1.3.1). So a radio that fails only with a probe attached may have nothing wrong with it.
 
 ## What the two cores take turns with
 
 The second core uses the flash, the clocks and the random numbers too. The chip has 32 hardware semaphores for that. ST's binary decides what each number means, so [`semaphore.rs`](../../firmware/src/semaphore.rs) has the ones of its `hsem_map.h`. Ask for one before touching what it stands for, even while the second core is off: whoever starts Bluetooth later will not know that you did not. We hold `Clock48` for good, so that the second core never turns off the 48 MHz that we use.
+
+**The flash is the one that both need all the time.** The radio reads its program from there, and nobody reads while something is erased or written. So [`flash.rs`](../../firmware/src/flash.rs) does what ST asks for (**Read** in AN5289, figure 10): it says before and after that it erases, looks for the two semaphores of the radio with the interrupts off, writes eight bytes or erases one page, and gives the turn back for at least a microsecond. The rest of this core has its turn then too, so nothing waits for longer than one page takes. Only pages between our program and the radio stack can be named, so no mistake reaches the stack.
+
+## The second core
+
+[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) is what the rest of the firmware sees.
+
+- **We take its program as it is.** Nothing here installs, updates or removes one. It has to be the light or the full stack, 1.12.0 or later, as upstream asks. With another, or with none, everything but Bluetooth works, the keys too. With the extended one nobody can ask for a key either, because it leaves too little memory for the question. Below 1.20.0 the second core does not change the clocks for us, which the deep sleep has to know.
+- **It starts over between two roles.** A role is what others see: a device for phones, a keyboard, or nobody. ST has no command that takes a service away, so upstream starts the core over too. The answers that somebody waits for on its other channel, such as a key, come first.
+- **Nothing is in the air until somebody gives it a role,** and a beacon waits for one.
+- **It can stop by a mistake of its own,** and then answers nothing any more. It leaves a mark at the start of the shared memory (**Read** in AN5289), and we look for it every five seconds. There is no Bluetooth then until the device starts again. Upstream crashes on purpose.
+- **We keep all of the memory that its pairings are in,** 2,028 bytes, in `.bt.keys`. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
+- **ST's installer can run in its place,** after an update that did not end, or when it was asked for its state twice (**Read** in AN5185, 2.3). We say so and stay there. Upstream leaves it by itself, which restarts the whole chip.
+- **The installer writes 52 bytes about itself** where the radio stack writes 32 (**Read** in ST's `mbox_def.h`, and seen in the emulator).
+- **When its room for paired devices is full, it forgets all of them** and keeps only the new one (**Read** in AN5270, 2.5.20). It does so by itself.
+- **Some of what we ask is not in ST's list** (**Read** in AN5270 rev 36, written for 1.25.0). The light stack has no way to send twice as fast, and we go on without it when it says no. The strength of the air in a test is listed for no stack at all, and upstream asks for it too.
+- **What nobody has seen on a chip,** in the order to look at it: that it starts and says 1.20.0. That a phone pairs, and pairs again after the role changed. That the root keys of an upstream `.bt.keys` and its devices are taken, because the bytes of the devices are ST's own and no document has them. That a page of the flash is written while a phone sends. Then the power and the pace that it really sends with, against a receiver.
+
+**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). [`momentum.py`](../../scripts/bluetooth-test/momentum.py) gives the `.bt.keys` of that test to Momentum, and gets one back for ours. Run both when anything here changes.
 
 ## Who is on each bus
 
@@ -74,23 +96,26 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 | TIM16 | `shared.rs`, as the speaker |
 | `PA3`, the 3.3 V of the header and of the SD card | `shared.rs`, as the supply |
 | SPI2 with its three wires, DMA1 3 (in) and 4 (out) | `shared.rs`, as the display and the card |
+| The select of the card and its contact, C12 and C10 | [`card.rs`](../../firmware/src/card.rs) |
 | I2C1 | [`bus.rs`](../../firmware/src/bus.rs) |
 | LPTIM1 | `time.rs`, and nobody else gets it |
-| USB | Its driver |
-| IPCC | The driver of the second core |
-| Random numbers, AES1, public keys | One driver, which asks for the semaphore first |
-| The flash | Whoever writes it |
-| The date, its alarm, the watchdog, the deep sleep of the core, and so the loop at the end of `main` | The services |
-| The memory protection of the core | Whoever runs an app |
+| USB, `PA11` and `PA12` | `shared.rs`, as [the cable](#the-cable) |
+| IPCC | `second_core.rs`. `bluetooth.rs` has its channels, and whoever needs the second core for something else asks it over `shared.rs` |
+| Random numbers, AES1, the flash | `shared.rs`, as [`random.rs`](../../firmware/src/random.rs), [`secrets.rs`](../../firmware/src/secrets.rs) and `flash.rs`. Each asks for its semaphore |
+| Public keys (PKA) | No driver |
+| The date, its alarm and what is kept with it | [`calendar.rs`](../../firmware/src/calendar.rs) |
+| The watchdog, and the interrupt of WWDG, which nothing else asks for | [`watch.rs`](../../firmware/src/watch.rs) |
+| The deep sleep of the core, and so the loop at the end of `main` | [`sleep.rs`](../../firmware/src/sleep.rs) |
+| The memory protection of the core | Regions 6 and 7 are of [`crash.rs`](../../firmware/src/crash.rs), and the others of whoever runs an app |
 | The cycle counter | Everybody. The board starts it, and reading it changes nothing |
 | `PA13` and `PA14`, which are SIO and SWC on the header | `shared.rs`, as the probe. A debug probe has them while no job does |
 | LCD | Nobody. The Flipper has none, so its interrupt runs our tasks |
 | AES2 | The second core |
-| DMA1 2, COMP2, CRC, CRS, QUADSPI, SAI1, TSC, WWDG, SysTick | Nobody |
+| DMA1 2, COMP2, CRC, CRS, QUADSPI, SAI1, TSC, SysTick | Nobody |
 
 **A new driver is one file.** It has the driver, its interrupts and its task. Then `main.rs` starts the task in one line, and `board.rs` stops saying that the part has no driver. What others want from it goes through functions of that file, such as `light::wish`, so no other driver changes.
 
-**The services own the loop at the end of `main`.** The core gets there when no task has anything to do. Today it waits there for the next interrupt. In the deep sleep the clocks have to be back before any interrupt runs, so the file of the services will have the function that sleeps, and the loop calls it.
+**The loop at the end of `main` is where the chip sleeps.** The core gets there when no task has anything to do, and calls `sleep::rest` again and again.
 
 ## Who takes turns
 
@@ -122,8 +147,10 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **A part always comes back at rest,** when a job ends and also when it is dropped halfway, because dropping the turn is what does it. The bench stops its DMA and puts its timers and SPI1 as after a reset. It also closes its interrupt lines, holds each select high, and low each pin that sends. So no driver finds what the one before it left.
 - **What is behind the part is up to the driver.** A radio chip goes to sleep in the `Drop` of its driver, over a blocking transfer. Code after an `await` does not run when a job is dropped.
 - **Whoever needs two parts takes them in the order of `Shared`,** from the top. Otherwise two could wait for each other forever.
-- **A turn on SPI2 or I2C1 is short,** a frame or a transfer, because the display and the light cannot wait. The others last as long as the job.
-- **The one long turn on SPI2 is a card that has to start again.** For 250 ms its 3.3 V are off, and the three wires, its select and its contact are low, or it would get power through them. The display stands still meanwhile, as upstream's does. The driver of the card takes the supply and then SPI2, and makes plain outputs of the wires, so if it is dropped halfway both come back at rest.
+- **A turn on SPI2 or I2C1 is short,** a frame, a transfer or up to 32 blocks of the card, because the display and the light cannot wait. A card that reads can take up to 100 ms to find them, and has to stay selected meanwhile (**Assumed**, from what we know of the specification). The others last as long as the job.
+- **The one long turn on SPI2 is a card that has to start again.** For 250 ms its 3.3 V are off, and the three wires, its select and its contact are low, or it would get power through them. The display stands still meanwhile, as upstream's does, but the keys and the time go on: the interface waits for the bus and for them together, and draws the newest picture when it has it. The driver of the card takes the supply and then SPI2, and makes plain outputs of the wires, so if it is dropped halfway both come back at rest.
+- **A card that takes a read and then sends nothing holds SPI2 for up to 300 ms,** because it has to stay selected until we give up. A card that works sends its first block long before that.
+- **Whoever needs the 3.3 V of the header keeps the supply for as long.** The card starts again without losing its power then, which is enough for most, and nothing that hangs on the header is turned off by it.
 - **A dropped transfer can leave I2C1 stuck.** The part itself starts again, but a chip that was in the middle of a byte still holds the data line low until the clock moves. Nothing drops one today. The first driver that does has to give the bus those clock pulses, in the `rest` of `bus.rs`.
 - **Nobody is told that somebody waits.** So what works in the background all the time has to be asked for its part. The serial ports have such a thing: see [who has a serial port](#who-has-a-serial-port).
 - **Eight can wait for the same part.** A ninth asks again and again until it has a place, and what is less urgent than the tasks stands still meanwhile.
@@ -162,6 +189,7 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 | --- | --- |
 | 4 | TIM1, TIM2, TIM17, line 2 (the NFC chip, or B2) and lines 10 to 15 (the iButton, and four keys) |
 | 8 | Everything else |
+| 14 | What notices that a task hangs, so that it can stop one |
 | 15 | The tasks |
 
 - **A radio that has microseconds runs its code in the interrupt itself.** It borrows that right with the part, and the code is gone when the job ends. What came before the code was there never runs it. Everybody else wakes a task, which can be 2 ms late while a frame is drawn.
@@ -210,8 +238,20 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 
 - **Speed:** 400 kHz, and 100 kHz for boards up to version 10.
 - **LP5562, the lights.** It may not say that it heard its own reset, so an error there means nothing (**Assumed**). It needs 488 µs after it is turned on. The amber in [`light.rs`](../../crates/parts/src/light.rs) is **Assumed** until someone sees it.
-- **BQ25896, the charger.** Its watchdog puts every register back unless it is turned off.
+- **BQ25896, the charger.** Its watchdog puts every register back unless it is turned off. Reading its faults clears them, so only `power.rs` reads them, and the log has each one.
 - **BQ27220, the gauge.** It stays on with the device off and remembers the battery. We teach it only when what it has is not what we would write, and it takes all the values or none. Its datasheet is wrong about how to write to it, so [`gauge.rs`](../../firmware/src/gauge.rs) keeps upstream's order and waits. A gauge that does not know the battery says any number, so then we show none.
+
+## The cable
+
+The Flipper is one thing at a time to a computer: one or two serial ports, a keyboard with a mouse, a security key, a disk, a reader with a smart card in it, or nothing. The roles are in [`oxiflipper-usb`](../../crates/usb/src/lib.rs), which builds on a computer, and [`usb.rs`](../../firmware/src/usb.rs) gives them the chip. All of it ran in the emulator, and none of it on a device.
+
+- **A computer reads of us what it reads of Momentum,** byte for byte, because programs find the Flipper by it. qFlipper looks for 0483:5740 and the maker `Flipper Devices Inc.`, and takes the port with the same serial number (**Read** in its source). Its udev rules for Linux want the same numbers and maker. Upstream's scripts look for `flip_` in the serial number (**Read**). That lab.flipper.net asks the browser for those two numbers is **Assumed**. Two roles are different on purpose. The keyboard says that it can wake the computer, and its map has the keys from F13 to F24. The card reader says that it gives 5 V, where upstream's says that it gives none, and has no serial number, where upstream's names one that cannot be read.
+- **The command line is the usual role.** A job that needs another one borrows the cable, and when it ends, or is dropped, the command line comes back by itself. While the device is locked the cable can be closed, and then a computer sees nothing. A job that the person had started goes on, but one that keeps the command line on its first port, such as the bridge to a UART, has to close that port by itself.
+- **Between two roles a computer sees nothing for 500 ms,** or it can take the second for the first (**Read** in upstream).
+- **A cable that is out looks like a computer that sleeps:** the bus is silent. So the roles treat both the same, and the serial port goes on where it was when a computer wakes up.
+- **Embassy keeps in a static that the computer asked something.** A role that is dropped before it takes the question leaves it there, and the next one looks for it without end, so no task runs any more. Each role takes it before it goes. Without that, the emulator stands still within a few changes of role.
+- **The block needs its 48 MHz,** so there can be no deep sleep while a computer sees a role (**Read** in upstream). A role holds `sleep::stay_awake` for as long as it is there. The command line is there without a cable too, so who starts it in `main` has to do that only while there is one.
+- **A computer that resets the bus and then never asks what is there** gets the device anew after 2.5 s, as upstream does.
 
 ## The NFC chip
 
@@ -234,6 +274,35 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 - **Only what a reset does not leave as it has to be is written,** and what it leaves comes from the data sheet. That a module with a copy of the chip starts with the same values is **Assumed**. On one that does not, a setting would end up different from upstream's, which writes every setting of a preset.
 - **The synthesizer can fail to hold a frequency,** and only a register says so. The ranges that upstream allows are wider than the data sheet's, and which part of them a chip holds is **Assumed** to differ from one to the next.
 
+## Sleep and power
+
+**The chip sleeps deeply (Stop 2) whenever it may.** Only the slow crystal goes on, with the clock of the tasks and the date. A key, the next time that a task waits for, and an alarm wake it, and all of that is at least once a second. It may not while somebody has a turn with a part, because its clock would stop: a [`Turn`](../../firmware/src/turns.rs) forbids it by being there, so no driver has to remember. A driver that needs a clock without a turn holds `sleep::stay_awake()`. A probe forbids it too, and so does the person with upstream's setting for it.
+
+- **The other core has a say.** Both semaphores of upstream are taken first. We also ask for Stop 2 on behalf of the second core, as upstream does, and assume that a core that never started does not keep the chip awake (**Assumed**).
+- **The date that a program reads is a copy,** and is from before the sleep for up to 60 µs after it. `calendar::now` waits for a new one.
+
+**Off is off.** The charger cuts the battery off, and nothing keeps running but the date and the gauge. Before that:
+
+- **The 3.3 V of the header are on,** or the slow crystal can stop, and with it the date (**Read** in upstream, which found it so).
+- **The alarm gets its wire,** which turns the device on. It is off while the device runs. An alarm for more than a day from now also has the day in it, or the device would turn on every morning until then. Upstream has only daily alarms, and takes over ours as one.
+- **With a cable in, the device cannot go off.** It stays dark until the cable leaves, and any key starts it again.
+
+**The battery.** The limits of upstream are in [`services`](../../crates/services/src/battery.rs) as rules that a computer tests. Ours starts to charge again 5 % below the limit that the person chose, where upstream goes on and off around it. When the gauge says that the battery is empty there are 90 s to find a cable.
+
+**The 5 V of the header** come from the cable while there is one, and from the battery after it leaves. The charger refuses to make them with a cable in, so we ask again when it is gone. After a short circuit they stay off until everybody who wanted them let go.
+
+## What outlives a restart
+
+**Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and writes only how to start. So the person finds these settings in either firmware. We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
+
+**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
+
+- **It has a stack of its own,** because the other one may be what broke.
+- **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.
+- **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
+- **An app that never waits is not a hang.** It runs below the tasks, and they go on.
+- **With a probe attached the chip stops instead,** so that somebody can look, and the watchdog stands still.
+
 ## Secrets
 
 **The chip keeps AES keys that nobody can read,** in numbered slots. The second core loads one into AES1 when asked. Slots 1 to 10 come from the factory. Slot 11 is this device's own, and what upstream closes with it opens on no other Flipper. A slot is written once in the life of the device, so an empty one is filled only when the person said yes.
@@ -252,21 +321,34 @@ The first is the one to take. The times of the two are instructions counted in a
 
 ## Traps
 
-- **The display and the SD card share SPI2,** at different speeds. Whoever has the turn sets its own, and both selects are high in between.
+- **The display and the SD card share SPI2,** at different speeds. Whoever has the turn sets its own, and both selects are high in between. A driver builds its `Spi` before its select goes low and keeps it until the select is high again. A new one for each transfer would reset SPI2 and let the wires float with the card listening, and it could take that for a clock.
+- **The contact of the card is never driven high.** With a card in the slot it is tied to ground, so it is an open drain while it has to be low, and is let go before it is an input again.
 - **A card holds the bus until its select goes up,** and it needs one more byte of clocks after that, which upstream sends too. A write can keep it busy for hundreds of milliseconds, so [`sd.rs`](../../crates/storage/src/sd.rs) lets go of the bus while it waits, and the display goes on.
-- **Upstream drives the card at 32 MHz,** although it calls that 16 MHz. The limit is 25 MHz until a card is asked to change to high speed, which upstream does not do (**Assumed**, from what we know of the specification). Upstream also does not check the sums of what it reads. We ask the card to check them, check them ourselves and try again, so a card that cannot keep up is noticed.
+- **Upstream drives the card at 32 MHz,** although it calls that 16 MHz. The limit is 25 MHz until a card is asked to change to high speed, which upstream does not do (**Assumed**, from what we know of the specification). We ask it. A card that changes gets 32 MHz, and any other 16 MHz, because SPI2 only halves its clock. Upstream also does not check the sums of what it reads. We ask the card to check them, check them ourselves and try again, and after the first trouble at 32 MHz the card stays at 16 MHz until it starts again.
 - **OK is the chip's boot pin.** It reads high when pressed, and the other five read low. Held during a reset, it starts ST's bootloader instead of the firmware.
 - **There are two displays,** ERC and MGG. They need different contrast settings, and the one-time memory says which one a device has. One that does not say has the ERC.
 - **RFID and NFC share a pin.** `PA2` is the RFID pull and also the interrupt of the NFC chip, so only one can be active. While nobody has it, it is high, and `PB13` is low. That is how upstream leaves them at the start and after RFID, and it says that this pulls the antenna down from both sides. After NFC upstream leaves `PA2` open instead.
 - **Two pins send when they are high:** `PB9` (infrared) and `PB13` (RFID). They are held low from the start and whenever nobody uses them.
 - **The backlight is not a pin.** It is a channel of the LP5562, over I2C. Without it the display still works, but dark.
+- **Some people put three LEDs of any color in its place** (SK6805), with the pin of the motor, `PA8`, as their only wire (**Read** in upstream). So the pin takes turns, and such a Flipper does not vibrate. [`strip.rs`](../../firmware/src/strip.rs) sends to them with upstream's times and with the interrupts off for one pulse at a time, where upstream has them off for all 100 µs. Nothing is sent before the person says that the LEDs are there.
+
+## What to look at first on a device
+
+What the emulator cannot say about the services, with what goes wrong if we are mistaken:
+
+1. **The way back from Stop 2.** The emulator only waits there. If a clock does not come back, the device hangs with its display on, and the watchdog restarts it every eight seconds. Measure the current too: a second core that keeps the chip awake costs battery and shows nothing.
+2. **The watchdog of the chip,** which the emulator does not have: plant a loop with the interrupts off.
+3. **Turning off, and back on with Back, with a cable and with the alarm.** Then look whether the date went on.
+4. **The date from Momentum to here and back.**
+5. **The 5 V,** with nothing on the header, with a load, and with a cable that comes and goes.
+6. **The pulses for LEDs of any color,** with an oscilloscope on `PA8`: 0.3 µs high for a 0 and 0.6 µs for a 1.
 
 ## The way back
 
 These come from upstream's `documentation/KeyCombo.md`:
 
 - **Reset:** hold Left and Back for a couple of seconds.
-- **ST's bootloader:** hold OK while the device resets. It is in ROM, so it works with any firmware, or with none, as long as the option bytes are intact. From there a computer can install a firmware over USB.
+- **ST's bootloader:** `restart(Boot::Bootloader)` goes there once. Or hold OK while the device resets. It is in ROM, so it works with any firmware, or with none, as long as the option bytes are intact. From there a computer can install a firmware over USB.
 - **Left at boot** opens a friendlier way, which is part of the firmware. In upstream's it is ST's bootloader with a picture. In ours it is [the recovery](update.md#the-recovery), which also installs from the card, and Left again is ST's bootloader. It is only there when `cargo bundle` made what was installed.
 
 This is why the option bytes are never written. They are what makes the OK key work.

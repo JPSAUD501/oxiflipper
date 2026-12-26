@@ -15,13 +15,12 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    Address, Connection, Error, Key, Keys, Problem, Refused, computed, computer,
+    Address, Connection, Error, Key, Keys, Refused, computed, computer,
     connection::{ANSWERS_WITHIN, lock},
     job, json,
     oxi::{
         self, ConnectionLeave, EventsFollow, Hello, HelloResult, HistoryRead, Job, JobGet, Pair, ScreenImageResult,
-        Status, event::What, job::State, problem::Code, problem::Retry, reply::Result as Said,
-        request::Operation as Ask,
+        event::What, job::State, problem::Code, reply::Result as Said, request::Operation as Ask,
     },
     pb::main::Content,
     pb_system::DeviceInfoRequest,
@@ -96,7 +95,7 @@ impl<'a> Wait<'a> {
 pub enum Done {
     /// As the `outputSchema` of the operation has it.
     Said(Value),
-    /// The operation started a job, or waited for one. It can still be running.
+    /// The operation is about a job: it started one, waited for it, looked at it or stopped it. It can still be running.
     Job(Box<Job>),
     /// The picture of the display.
     Image(ScreenImageResult),
@@ -134,6 +133,7 @@ impl Device {
                 let (said, boot) = self.ask(asked, json::only_reads(operation))?;
                 match said {
                     Said::Job(started) => self.wait(started.job, Some(boot), wait).map(|job| Done::Job(Box::new(job))),
+                    Said::JobGet(job) | Said::JobStop(job) => Ok(Done::Job(Box::new(job))),
                     Said::ScreenImage(image) => Ok(Done::Image(image)),
                     said => Ok(Done::Said(result(&oxi::Reply { result: Some(said) }))),
                 }
@@ -426,7 +426,7 @@ impl Session {
     pub fn ask_old(&self, parts: impl IntoIterator<Item = Content>, each: impl FnMut(Content)) -> Result<(), Error> {
         let _one = lock(&self.old);
         self.may_read()?;
-        self.connection.ask_old(parts, each).map_err(|error| self.why(error))
+        self.connection.ask_old(parts, each)
     }
 
     /// The device says why not. On another firmware everyone may.
@@ -436,21 +436,6 @@ impl Session {
         }
         // Nothing was done before the first thing, so an empty page comes, or the reason why none does.
         self.connection.ask(Ask::HistoryRead(HistoryRead { before: 1 }), ANSWERS_WITHIN).map(drop)
-    }
-
-    /// An old message only says that it may not. In our words the device says why.
-    fn why(&self, error: Error) -> Error {
-        let is_vague = error.is(Code::Failed) || error.is(Code::Busy);
-        if self.hello.is_none() || !is_vague {
-            return error;
-        }
-        if let Err(why @ Error::Problem(_)) = self.may_read() {
-            return why;
-        }
-        match self.connection.ask(Ask::Status(Status {}), ANSWERS_WITHIN) {
-            Ok(Said::Status(status)) if status.is_stopped => Problem::new(Code::StoppedByPerson, Retry::Never).into(),
-            _ => error,
-        }
     }
 }
 

@@ -24,7 +24,7 @@
         "maximum": 4294967295,
         "description": "How the counter moves with each press of this remote. 0 is one more each time. Some kinds have others, which go through a few numbers again and again: KeeLoq up to 6, CAME Atomo up to 3, Nice FloR-S and Alutech AT-4N up to 2."
       },
-      "button_number": {
+      "button_code": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,

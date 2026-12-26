@@ -11,7 +11,7 @@
 //! - **It takes no more than it is given.** A script and all that it makes live in one block of bytes. When that is full of
 //!   what the script still uses, the script ends with an error, and nothing else notices.
 //! - **It never keeps the device waiting.** [`Script::run`] takes a number of steps and comes back, also from a loop that
-//!   never ends. Stopping a script is not running it any more.
+//!   never ends, and [`Script::read`] does the same with a file. Stopping a script is not running it any more.
 //! - **It does nothing by itself.** A script reaches the device only through the functions of its [`Host`]. A call is an
 //!   [`Event`], and the host answers it when it is ready: after a delay, a dialog or an answer by radio.
 //!
@@ -46,5 +46,5 @@ mod word;
 
 pub use fault::{Failure, Fault};
 pub use host::{Argument, Bytes, Choice, Class, Function, Host, List, Member, Object, OneOf, Text};
-pub use script::{Event, Kept, Place, Script};
+pub use script::{Event, Fields, Kept, Place, Script};
 pub use value::{Kind, Value};

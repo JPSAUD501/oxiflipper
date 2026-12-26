@@ -964,8 +964,9 @@ impl Area for Rfid {
 
     fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
         match &mut self.screen {
-            Screen::Naming { is_known: is_known @ false, .. } => *is_known = true,
-            Screen::Naming { saving, .. } => *saving = None,
+            // In the order of `work`.
+            Screen::Naming { saving: saving @ Some(_), .. } => *saving = None,
+            Screen::Naming { is_known, .. } => *is_known = true,
             Screen::Numbers { is_saving, .. } => *is_saving = false,
             Screen::CopyReady { is_looking, .. } | Screen::UnlockReady { is_looking, .. } => *is_looking = false,
             Screen::Recordings(recordings) => recordings.is_stopped = true,
