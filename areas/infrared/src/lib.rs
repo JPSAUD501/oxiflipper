@@ -177,6 +177,10 @@ impl Infrared {
         (self.through, self.hear_as, self.layer) = (options.through(self.takes_over), options.hear_as, options.layer);
     }
 
+    fn is_sending(&self) -> bool {
+        matches!(self.nature().says, Says::SendingWhileHeld | Says::Signal(Signal::Sending))
+    }
+
     fn of(path: Line, then: Goal) -> Self {
         Self { path, ..Self::new(Screen::Opening { then }, Keys::Saved(Names::default())) }
     }
@@ -281,8 +285,12 @@ impl Area for Infrared {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         self.gave.operation = None;
+        let was_sending = self.is_sending();
         let step = self.act(touch, is_ok, around);
-        self.goes_by(around.options);
+        // What goes out does so to its end as it began, also when a program changes the options meanwhile.
+        if !was_sending || !self.is_sending() {
+            self.goes_by(around.options);
+        }
         step
     }
 
