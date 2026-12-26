@@ -16,7 +16,7 @@ use crate::{
 const UNSAVED: Both = Both("Unsaved", "Não salvos");
 const UNSAVED_CLIP: Both = Both("Unsaved clip", "Gravação solta");
 const FULL: Both = Both("List is full", "Lista cheia");
-const HOPPING: Both = Both("Hopping", "Varrendo");
+const HOPPING: Both = Both("Scanning", "Ouvindo várias");
 const PRESS: Both = Both("Press the remote", "Aperte o controle");
 const CLOSE: Both = Both("Close to here", "Aqui perto");
 const UNKNOWN_TOO: Both = Both("Close to here. Unknown ones too", "Aqui perto. Desconhecidos também");

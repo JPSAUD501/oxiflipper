@@ -34,14 +34,11 @@ const NOT_SET: Both = Both("Not set", "Nenhum");
 /// What the switches are called where the name of one has to fit beside its value, also in portrait.
 const SAVE_BY: Both = Both("Save", "Salvar");
 const BY_HAND: Both = Both("By hand", "À mão");
-const NAME: Both = Both("Name", "Nome");
+const NAME: Both = Both("Suggest name", "Sugerir nome");
 const GATE: Both = Both("Gate", "Portão");
 const KIND: Both = Both("Type", "Tipo");
-const PIN_17: Both = Both("Pin 17", "Pino 17");
-const FREE: Both = Both("Free", "Livre");
-const DATA: Both = Both("Data", "Dados");
 const MINE: Both = Both("Mine", "Minhas");
-const FOR_HOPPING: Both = Both("For hopping", "Para varrer");
+const FOR_HOPPING: Both = Both("For scanning", "Para várias");
 const OURS_TOO: Both = Both("Ours too", "De fábrica");
 const NONE: Both = Both("None", "Nenhuma");
 const NO_MODULE: Both = Both("No module", "Sem módulo");
@@ -99,31 +96,31 @@ impl ListenOption {
 /// The rows of the radio itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RadioOption {
-    Module,
     Region,
     Frequencies,
+    CounterStep,
+    NameByKind,
     Gps,
     /// How it goes with it, while it is on.
     GpsNow,
-    CounterStep,
-    NameByKind,
-    DataPin,
-    ModulePin,
     GpsPins,
+    Module,
+    ModulePin,
+    DataPin,
 }
 
 impl RadioOption {
     const ALL: [Self; 10] = [
-        Self::Module,
         Self::Region,
         Self::Frequencies,
-        Self::Gps,
-        Self::GpsNow,
         Self::CounterStep,
         Self::NameByKind,
-        Self::DataPin,
-        Self::ModulePin,
+        Self::Gps,
+        Self::GpsNow,
         Self::GpsPins,
+        Self::Module,
+        Self::ModulePin,
+        Self::DataPin,
     ];
 }
 
@@ -271,7 +268,6 @@ impl Subghz {
                 }
                 RadioOption::CounterStep => options.counter_step = next(options.counter_step, is_next),
                 RadioOption::NameByKind => options.name_by_kind = !options.name_by_kind,
-                RadioOption::DataPin => options.data_pin = !options.data_pin,
                 RadioOption::ModulePin => options.module_pin = next(options.module_pin, is_next),
                 RadioOption::GpsPins => {
                     options.gps_pins = next(options.gps_pins, is_next);
@@ -306,6 +302,7 @@ impl Subghz {
             Screen::Radio => match self.radio_options().nth(row) {
                 Some(RadioOption::Region) => return self.go(Screen::Region),
                 Some(RadioOption::Frequencies) => return self.go(Screen::Lists),
+                Some(RadioOption::DataPin) => options.data_pin = !options.data_pin,
                 _ => return Change::Stay.into(),
             },
             Screen::Ignore => {
@@ -559,7 +556,9 @@ impl Subghz {
                 RadioOption::GpsNow => Row::fact(sight.say(GPS_NOW), gps_now.as_str()),
                 RadioOption::CounterStep => choice(words::COUNTER_STEP, options.counter_step.words()),
                 RadioOption::NameByKind => choice(NAME, if options.name_by_kind { KIND } else { GATE }),
-                RadioOption::DataPin => choice(PIN_17, if options.data_pin { DATA } else { FREE }),
+                RadioOption::DataPin => {
+                    Row::new(sight.say(words::DATA_ON_17), change).detail(Detail::Switch(options.data_pin))
+                }
                 RadioOption::ModulePin => choice(words::MODULE_PIN, options.module_pin.words()),
                 RadioOption::GpsPins => choice(words::GPS_PINS, options.gps_pins.words()),
             });
