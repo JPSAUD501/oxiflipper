@@ -476,7 +476,7 @@ fn what_a_computer_types_is_kept_by_enter_and_goes_nowhere_else() {
     port.open("settings.name");
     let types = |port: &mut Port, codes: &[u8]| {
         let is_taken = |code: &u8| port.device.shell.types(*code, port.device.now);
-        codes.iter().map(is_taken).all(|is_taken| is_taken)
+        codes.iter().all(is_taken)
     };
     // There is a list, where a letter is nothing.
     assert!(!types(&mut port, b"T"));

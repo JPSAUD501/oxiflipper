@@ -26,9 +26,9 @@ impl Eye for Finder {
 }
 
 impl<A: App> Shell<A> {
-    /// Whoever sits at a computer pressed a key with this [code](Touch::typed). It says whether a keyboard is on the screen, and so took it, also when the
-    /// text is full or cannot have that letter. When there is none, or it has no such key, the key of the computer may stand for one of the
-    /// device.
+    /// Whoever sits at a computer pressed a key with this [code](Touch::typed). It says whether a keyboard is on the
+    /// screen, and so took it, also when the text is full or cannot have that letter. When there is none, or it has no
+    /// such key, the key of the computer may stand for one of the device.
     ///
     /// It is as good as a finger: it lights the display, and puts off the lock and the turning off. Only Back is
     /// stronger. What still comes from a program that it stopped goes nowhere.

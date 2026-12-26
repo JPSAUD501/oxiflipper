@@ -672,9 +672,10 @@ pub fn waiting(
 pub fn asleep(sight: &Sight<'_, Options>, what: Both, is_asked: bool, show: &mut dyn FnMut(&View<'_>)) {
     let (heading, body) = match is_asked {
         // It never says that it will not.
-        true => {
-            (Both("Waking it up", "Acordando"), Both("If it stays off, use its own keys", "Se não ligar, use as teclas dele"))
-        }
+        true => (
+            Both("Waking it up", "Acordando"),
+            Both("If it stays off, use its own keys", "Se não ligar, use as teclas dele"),
+        ),
         false => (Both("It is asleep", "Está dormindo"), Both("The PC on the cable", "O PC que está no cabo")),
     };
     let picture = Picture::Icon(Icon::Computer);

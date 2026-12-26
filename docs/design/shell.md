@@ -70,18 +70,20 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **An alarm rings over the lock, also in silent mode, and opens nothing.** Its vibration and its notes come again with each round, and the display blinks with them. Any key ends it, because who reaches for it in the dark does not look. Back is for a little later. A held Back opens the quick panel as always, and on a locked device nothing more.
 - **A question stands for a minute.** Whoever asked may also not wait that long. In both cases the display says "Expired", so nobody thinks that their yes came in time.
 - **After a yes the display says so for a moment,** unless whoever asked still has something to do for it: a phone that is pairing decides too, so what is said then is how that ended. A guest says which of the two it is.
+- **The code of a pairing comes over what waits for that computer,** such as a script or a remote, also with a keyboard on the screen. It is what the person looks for just then, so it does not wait as other questions do, and what waits goes on under it.
 - **The key that says yes is the key for what it opens.** When a yes leads to a screen that begins something, its permit goes there with it.
 
 ## Beside the screen
 
 - **What goes on has a mark on every screen,** in the panel and on the lock: 5 V, "Find Flipper", a radio that listens, a GPS. Where the title has no room for it the title comes first, and the panel still has all of them.
 - **A switch has a row in the panel, right after the lock,** while it is on. The row stays until the panel closes, so a second press turns it on again and nothing else moves under the thumb.
-- **5 V and "Find Flipper" go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen.
+- **5 V and "Find Flipper" go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen, but for what the person left [listening behind the lock](#behind-the-panel-and-the-lock).
 - **What an agent turned on ends with Back,** as all that it does, and with the lock when no program may work there. What the person turned on, Back never ends.
 
 ## The SD card
 
-- **It says what it needs once, over the screen that needs it,** and goes by itself when the card is there. A card that goes in while nothing waits for it is one sound, and no screen.
+- **It says what it needs once, over the screen that needs it,** and goes by itself when the card is there. A card that goes in while nothing waits for it is one sound, and no screen. One that comes out then calls once, with Attention, because it may have been an accident. Behind the lock neither says anything.
+- **Two troubles are both said,** one after the other, each over the screen that has it. A third takes the place of the lowest.
 - **Nothing is written because a card came back.** The person does it again.
 - **Back does without the card:** it stops what waited for it, and the screen under it is there again.
 - **It waits for what is critical.** Nothing about the card comes over that.
@@ -96,7 +98,8 @@ A script that the person started may want to send while it runs. It is still the
 
 ## Behind the panel and the lock
 
-- **Back, held, gets to the quick panel from anywhere,** even as a job ends. It stops the work: nothing is sent, typed, read or asked behind the panel or the lock, but for [the switches](#beside-the-screen).
+- **Back, held, gets to the quick panel from anywhere,** even as a job ends. It stops the work: nothing is sent, typed, read or asked behind the panel or the lock, but for [the switches](#beside-the-screen) and what listens behind the lock.
+- **What the person left listening goes on behind the lock,** when its screen says `Nature::listens_locked`: they lock the keys to put the device in a pocket, and wait for a remote. Each thing that is heard has its light, vibration and sound, the display stays dark, and "Something is waiting" is on the lock. The device does not turn itself off meanwhile. The quick panel stops it, so a lock from there does too: the row "Lock" of the options of that screen is the way.
 - **What comes up behind the panel waits until it closes.** A key that began over the panel does nothing under it that `commits`.
 - **The lock says once, with light and vibration, that something came,** also when that was behind the panel before it. It has "Something is waiting" until the person opens it, but never what it is. What comes again and again does not call again for five minutes, or until Back is pressed, unless the first was only news and this one wants an answer.
 - **When the device locks by itself, a question is not answered:** it waits. What comes by itself gives the person the time before the lock once more, and only once.
@@ -123,6 +126,12 @@ What it can do and what it is refused is in [Agents](../architecture/agents.md#t
 - **Back stops it at once, and takes all that it has in one step** as the key goes down: the command that nobody took yet, its job, and what would go on by itself on each screen that it opened. So whatever ends in that moment, nothing of it begins after. What the screen says about itself is not asked for that, as a screen that only reads does not say that it is at work. What the person does on the screen that it used stops too.
 - **That one Back does not leave the screen, too.** It counts for an agent that acts, and for two seconds after: who sees the device do something by itself reaches for Back, and may be a moment late. Held, it still opens the panel. After it nothing of the agent is left that could take another Back, so the next one is the person's and leads on. For ten seconds nothing that the agent asks for is done.
 - **Behind the lock only a job goes on that an agent asked for by its name,** and only where the person let programs work there. The screen stays dark and nothing vibrates, as the device is in a pocket: the light tells. A question that comes of the job waits under the lock. Back stops the agent, and is the key of the lock as well.
+
+## Typing on a computer
+
+- **What is typed in the command line goes into the keyboard on the screen,** when there is one: letters of both cases, Left and Right in the text, Up and Down to its start and its end, Backspace, Ctrl+A to clear, and Enter to save. It is the same as with the keys of the device, so it needs no yes of its own.
+- **Without a keyboard on the screen,** a key of the computer stands for one of the device where it can.
+- **It counts as the person,** so the display stays on, and the lock and the turning off wait.
 
 ## In the dark
 

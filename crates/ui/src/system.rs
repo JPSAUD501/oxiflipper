@@ -66,7 +66,7 @@ pub trait Seats<R: Registry, M: Memory>: Sized + 'static {
 
     fn make(part: PartId, memory: &mut M) -> Result<Self, Lack>;
     /// Gives each scene of each area, which is made in the memory that it is then given.
-    fn scenes(give: &mut dyn FnMut(&'static str, &mut Make<'_, M, R::Options, Self>));
+    fn scenes(give: &mut Scenes<'_, M, R::Options, Self>);
     fn screens(&self) -> &dyn Screens<R>;
     fn screens_mut(&mut self) -> &mut dyn Screens<R>;
     fn wake(&mut self, memory: &mut M) -> Result<(), Lack>;
@@ -84,6 +84,10 @@ pub trait Seats<R: Registry, M: Memory>: Sized + 'static {
 /// Makes something in this memory, when there is room for it, and sets the options that go with it.
 #[doc(hidden)]
 pub type Make<'a, M, O, T> = dyn FnMut(&mut M, &mut O) -> Option<T> + 'a;
+
+/// Takes each scene, with the word for what is special about it.
+#[doc(hidden)]
+pub type Scenes<'a, M, O, T> = dyn FnMut(&'static str, &mut Make<'_, M, O, T>) + 'a;
 
 /// What is at hand when something is done in an area.
 pub struct With<'a, 'b, R: Registry> {
@@ -1567,7 +1571,7 @@ macro_rules! areas {
                 Err($crate::Lack::Not($crate::oxi::ProblemCode::NotFound))
             }
 
-            fn scenes(give: &mut dyn FnMut(&'static str, &mut $crate::Make<'_, M, Options, Self>)) {
+            fn scenes(give: &mut $crate::Scenes<'_, M, Options, Self>) {
                 $(
                     <$Name as $crate::Area>::scenes(&mut |words, area| {
                         let mut area = Some(area);

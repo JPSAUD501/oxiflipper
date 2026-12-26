@@ -313,9 +313,8 @@ impl<A: App> Shell<A> {
         self.card_moved = match (self.card, card) {
             // When the device starts there is a card already or there is none, and nobody did anything.
             (None, _) => None,
-            (Some(SdCard::Missing), SdCard::Missing) | (Some(SdCard::Reading), SdCard::Ready { .. } | SdCard::Bad(_)) => {
-                self.card_moved
-            }
+            (Some(SdCard::Missing), SdCard::Missing)
+            | (Some(SdCard::Reading), SdCard::Ready { .. } | SdCard::Bad(_)) => self.card_moved,
             (Some(SdCard::Missing), _) => Some(Moved::In),
             (Some(_), SdCard::Missing) => Some(Moved::Out),
             _ => None,

@@ -266,6 +266,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("too-many", on_row(folder(blank(Screen::Folder), &[("Portão.sub", false); 70]), 100));
 
     give("", blank(Screen::Options));
+    give("lock", on_row(blank(Screen::Options), 9));
     give("", blank(Screen::Ignore));
     give("", listed(blank(Screen::Frequency(For::Listening))));
     give("begin", listed(blank(Screen::Frequency(For::Begin))));

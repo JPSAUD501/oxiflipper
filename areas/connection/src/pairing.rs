@@ -95,7 +95,9 @@ impl Pairing {
     /// Nobody waits for what is on the display any more.
     fn ends<A: App>(&mut self, shell: &mut Shell<A>) -> Option<On> {
         let on = self.on.take();
-        if on.is_some() && let Some(number) = self.number.take() {
+        if on.is_some()
+            && let Some(number) = self.number.take()
+        {
             shell.withdraw(number);
         }
         on

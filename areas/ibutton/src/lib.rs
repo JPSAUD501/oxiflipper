@@ -1005,7 +1005,9 @@ impl Area for Ibutton {
         match self.screen {
             // The person sees it where they look for it the next time.
             Screen::Saved { is_new: true }
-                if self.asked.is_none() && !self.is_from_list && around.has(CARDS_PAGE)
+                if self.asked.is_none()
+                    && !self.is_from_list
+                    && around.has(CARDS_PAGE)
                     && let Some(path) = self.path() =>
             {
                 Step::Instead(Route::Spot(Spot::new(CARDS_PAGE).about(path.clone())))

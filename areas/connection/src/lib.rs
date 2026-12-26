@@ -30,8 +30,8 @@ mod worker;
 
 use asked::Forget;
 pub use guests::{Acting, Coming};
-pub use pairing::{Answer, Link, Pairing};
 use links::{Goal, Links, Origin};
+pub use pairing::{Answer, Link, Pairing};
 pub use program::{list, question};
 use radio::Radio;
 use record::Record;

@@ -74,5 +74,5 @@ pub use {
     memory::Inline,
     oxiflipper_protocol::oxi,
     seat::{Away, Lack, OnLine, Screens, Seat},
-    system::{Make, Registry, Seats, With, is_name},
+    system::{Make, Registry, Scenes, Seats, With, is_name},
 };

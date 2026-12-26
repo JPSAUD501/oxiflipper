@@ -473,7 +473,9 @@ impl Area for Home {
         self.tab = tab;
         self.selected[tab as usize] = selected;
         // Whoever saved something leads here to it.
-        if let (Some(Source::Shelf(shelf)), Some(path)) = (tab.source(), Line::whole(about).filter(|_| !about.is_empty())) {
+        if let (Some(Source::Shelf(shelf)), Some(path)) =
+            (tab.source(), Line::whole(about).filter(|_| !about.is_empty()))
+        {
             self.rows.seek(shelf, path);
         }
         self.begin(around);
