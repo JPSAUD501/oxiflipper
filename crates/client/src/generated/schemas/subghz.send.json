@@ -1,0 +1,69 @@
+{
+  "name": "subghz.send",
+  "description": "Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it is here, and a receiver that heard it before does not open. A remote that is saved is better sent with \"signal.send\", which counts on.",
+  "effect": "SENDS",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "protocol": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "As in \"subghz.save\", and the rest too. UNSUPPORTED when it needs more than this."
+      },
+      "bits": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "key": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 12
+      },
+      "frequency": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "modulation": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "pulse": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "times": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How often, up to 200. 0 for once."
+      }
+    },
+    "required": [
+      "protocol",
+      "bits",
+      "key",
+      "frequency"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "sent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many whole ones went out."
+      }
+    },
+    "required": [
+      "sent"
+    ]
+  }
+}

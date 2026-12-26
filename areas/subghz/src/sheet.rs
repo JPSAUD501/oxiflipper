@@ -2,9 +2,9 @@
 
 use oxiflipper_design::{Dial, Keyboard, Line};
 use oxiflipper_ports::Region;
-use oxiflipper_protocol::oxi::{SubghzBand, SubghzKind, SubghzStep, SubghzWay};
+use oxiflipper_protocol::oxi::{SubghzBand, SubghzFound, SubghzKind, SubghzStep, SubghzWay};
 
-use crate::{Changes, Given, Lists, folder::Folder, make::Making, name::Naming};
+use crate::{Changes, Given, Lists, finder::Finder, folder::Folder, make::Making, name::Naming};
 
 /// What only a few screens that belong together have to remember. Whoever comes next takes its place, and what is lost
 /// is read again when the person goes back, so all of it needs no more room than the largest one.
@@ -43,8 +43,11 @@ pub(crate) enum Sheet {
         start: Option<[u8; 16]>,
         free: Option<Line>,
     },
+    /// The recording that it wants a signal out of.
+    Tape(Line),
     // What it gets, until it takes it.
     Kinds(Few<SubghzKind<'static>, 8>),
+    Finds(Few<SubghzFound, { Finder::MOST }>),
     Lesson {
         ways: Few<SubghzWay<'static>, 4>,
         steps: Few<SubghzStep<'static>, 7>,

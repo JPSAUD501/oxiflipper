@@ -67,7 +67,7 @@ async fn strongest(
     Ok(best)
 }
 
-/// Goes through all known frequencies and those of the person, and then around the strongest, until one rests.
+/// Goes through all known frequencies and those of the person, and then around the strongest, until enough of them rested.
 pub async fn find(
     how: &Finding,
     files: &mut Files<'_>,
@@ -79,6 +79,9 @@ pub async fn find(
     let own = read_settings(files).await;
     let ours = Settings::<0, 0>::new();
     let mut press: Option<Press> = None;
+    let mut left = how.presses;
+    // Its key may still be down, and that is no other press.
+    let mut before: Option<Press> = None;
     loop {
         let others = own.frequencies().filter(|own| ours.frequencies().all(|known| known != *own));
         let all = ours.frequencies().chain(others);
@@ -90,6 +93,13 @@ pub async fn find(
             now = exact.filter(|exact| exact.strength >= how.above).or(now);
         }
         let time = clock.now();
+        if let Some(press) = &mut before {
+            if now.is_some_and(|now| press.is_same(now)) {
+                press.last = time;
+                now = None;
+            }
+            before = before.filter(|press| time - press.last < Press::RESTS);
+        }
         if let Some(found) = now {
             match &mut press {
                 Some(press) if press.is_same(found) => press.hear(found, time),
@@ -101,7 +111,11 @@ pub async fn find(
         if let Some(over) = press.as_ref().filter(|press| press.is_over(time)) {
             if over.rounds >= Press::ROUNDS {
                 tell.fact(Found::Frequency(over.is_at())).await;
-                return Ok(());
+                left = left.saturating_sub(1);
+                if left == 0 {
+                    return Ok(());
+                }
+                before = press;
             }
             press = None;
         }

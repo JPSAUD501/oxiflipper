@@ -73,7 +73,7 @@ use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
     Changes, Counter, Fault, Finding, Found, Heard, How, Inside, Kind, Learning, List, ListEdit, Listening, Lists,
-    Opened, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching, What, Where,
+    Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching, What, Where,
     Which, Work, Wrong,
 };
 
@@ -633,6 +633,7 @@ impl Subghz {
             // Only a program asks for these.
             Work::RecordTo { .. }
             | Work::Make { .. }
+            | Work::Keep { .. }
             | Work::Create { .. }
             | Work::LookForKeys(_)
             | Work::Encrypt { .. } => Change::Stay.into(),
@@ -716,7 +717,8 @@ impl Area for Subghz {
             (Sent::Nothing, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Working),
             (_, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Done),
             // Also while it waits, because it sends without another key.
-            (_, Screen::Repeater { is_on: true } | Screen::Asked(Asked::Send { .. } | Asked::Repeat)) => {
+            (_, Screen::Repeater { is_on: true }
+                | Screen::Asked(Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat)) => {
                 Says::Signal(Signal::Sending)
             }
             (_, Screen::Asked(_)) => Says::Signal(Signal::Working),

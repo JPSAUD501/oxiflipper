@@ -406,6 +406,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("kinds", blank(Screen::Done(Asked::Kinds(brand))));
     let mut answered = blank(Screen::Done(Asked::Find));
     answered.finder.now = Some(Strongest { hertz: 433_657_000, strength: Strength(-520) });
+    answered.finder.rest();
     give("find", answered);
     give("find-nothing", blank(Screen::Done(Asked::Find)));
 

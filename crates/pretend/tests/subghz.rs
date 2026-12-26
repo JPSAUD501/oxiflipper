@@ -9,7 +9,7 @@ use std::task::{Context, Poll, Waker};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
     Changes, Counter, Finding, Found, Given, Hearing, Held, How, Kind, Learning as Lesson, Listening, Model,
-    Modulation, Numbers, Opened, Recording, Repeating, Repeats, Sending, Serial, Setting, Tables, Tools, Wants,
+    Modulation, Numbers, Opened, Origin, Recording, Repeating, Repeats, Sending, Serial, Setting, Tables, Tools, Wants,
     Watching, What, WhenFull, Where, Which, Work, work,
 };
 use oxiflipper_design::Line;
@@ -355,6 +355,39 @@ fn a_program_gets_the_whole_of_what_it_asked_for_and_never_writes_over_a_file() 
     assert_eq!(counter_of(opened(&found)), Some(9));
     let (result, found) = stage.does(decode(2));
     assert!(result.is_ok() && !found.iter().any(|found| matches!(found, Found::Opened(_))), "there are only two");
+
+    // What is kept is what came, and only when there is something and its name is free.
+    let keep = |name: &str, which| Work::Keep {
+        path: Line::of(&format!("/ext/subghz/{name}.sub")),
+        from: Origin::Recording { path: path.clone(), which },
+    };
+    assert_eq!(stage.does(keep("Other", 2)).0, Err(ProblemCode::NotFound));
+    assert_eq!(stage.does(keep("Two", 1)).0, Err(ProblemCode::Exists));
+    assert_eq!(stage.does(keep("Other", 1)).0, Ok(()));
+    assert_eq!(counter_of(&saved(&stage.file("subghz/Other.sub"))), Some(9));
+    let from = Origin::Air(Listening { ends_with_first: true, finds_unknown: true, ..LISTENING });
+    stage.start(Work::Keep { path: Line::of("/ext/subghz/Bits.sub"), from });
+    let bit = |is_one| if is_one { [Pulse::high(900), Pulse::low(300)] } else { [Pulse::high(300), Pulse::low(900)] };
+    let row = || (0..36).flat_map(|at| bit(at % 3 == 0)).chain([Pulse::high(300), Pulse::low(12_000)]);
+    room.device.radio.set_strength(-1_000);
+    stage.run_for(300);
+    room.device.radio.set_strength(-500);
+    stage.run_for(200);
+    stage.give(&(0..6).flat_map(|_| row()).collect::<Vec<_>>());
+    room.device.radio.set_strength(-1_000);
+    assert_eq!(stage.end().0, Ok(()));
+    let file = String::from_utf8(stage.file("subghz/Bits.sub")).expect("it is text");
+    assert!(file.contains("Protocol: BinRAW"), "{file}");
+
+    // A code that no file has goes out as it was told, and leaves nothing.
+    let told = What::Told { frequency: 433_920_000, modulation: Modulation::Am650, code: remote(7) };
+    let Work::Send(sending) = send("/ext/subghz/Other.sub", How::Times(2)) else { unreachable!() };
+    let (result, found) = stage.does(Work::Send(Sending { what: told, moves: Step::By(0), ..sending }));
+    assert_eq!((result, found.last()), (Ok(()), Some(&Found::Sent(2))));
+    let plays = room.device.radio.emitter.plays();
+    let mut hearing = Hearing::new(Selection::ALL);
+    let sent = plays[0].pulses.iter().find_map(|pulse| hearing.hear(*pulse, 0)).or_else(|| hearing.silence(0));
+    assert_eq!(sent.as_ref().and_then(counter_of), Some(7));
 }
 
 /// With its checksum, as a module says it.
@@ -445,11 +478,27 @@ fn the_frequency_of_a_remote_is_found_where_it_is_and_not_where_it_is_known() {
     let is_at = 433_657_000_u32;
     // Each kHz beside it takes a fifth of a dBm away.
     room.device.radio.hold(Some(Box::new(move |hertz| -400 - (hertz.abs_diff(is_at) / 500).min(600) as i16)));
-    let finding = Finding { above: Strength(-930), antenna: Antenna::Inside, seconds: None };
+    let finding = Finding { above: Strength(-930), antenna: Antenna::Inside, seconds: None, presses: 1 };
     let (result, found) = stage.does(Work::Find(finding));
     let Some(Found::Frequency(found)) = found.last() else { panic!("{found:?}") };
     assert_eq!((result, found.hertz % 1_000), (Ok(()), 0));
     assert!(found.hertz.abs_diff(is_at) <= 10_000, "{}", found.hertz);
+
+    // More than one press is counted by letting go, and not by how long a key is down.
+    stage.start(Work::Find(Finding { presses: 2, ..finding }));
+    let press = |hertz: u32| {
+        let tone: Box<dyn Fn(u32) -> i16> = Box::new(move |at| -400 - (at.abs_diff(hertz) / 500).min(600) as i16);
+        room.device.radio.hold(Some(tone));
+    };
+    press(is_at);
+    stage.run_for(6_000);
+    room.device.radio.hold(None);
+    stage.run_for(2_000);
+    press(868_350_000);
+    let (result, found) = stage.end();
+    let finds = found.iter().filter_map(|found| if let Found::Frequency(it) = found { Some(it.hertz) } else { None });
+    let finds = finds.map(|hertz| hertz / 1_000_000).collect::<Vec<_>>();
+    assert_eq!((result, &finds[..]), (Ok(()), &[433, 868][..]));
 
     room.device.radio.hold(None);
     let (result, found) = stage.does(Work::Find(Finding { seconds: Some(3), ..finding }));

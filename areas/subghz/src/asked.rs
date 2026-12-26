@@ -6,9 +6,9 @@ use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, V
 use oxiflipper_ports::Limits;
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzBand, SubghzCreate, SubghzCreateResult,
-    SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult,
+    SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult, SubghzFound,
     SubghzFrequenciesResult, SubghzKindsResult, SubghzLesson, SubghzListenResult, SubghzMakerKinds, SubghzMakers,
-    SubghzPlace, SubghzRecordResult, SubghzRegionResult, SubghzRepeatResult, SubghzSave, SubghzSignal,
+    SubghzPlace, SubghzRecordResult, SubghzRegionResult, SubghzRepeatResult, SubghzSave, SubghzSend, SubghzSendResult, SubghzKeepResult, SubghzSignal,
     SubghzStatusResult, SubghzStepsResult,
 };
 use oxiflipper_storage::Stamp;
@@ -18,9 +18,10 @@ use oxiflipper_subghz::{
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
 
 use crate::{
-    Brand, Changes, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module, Numbers, Of, Opened,
+    Brand, Changes, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module, Numbers, Of, Origin, Opened,
     Options, Place, Problem, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz, What, WhenFull, Where, Which, Why,
-    Work, finder,
+    Work,
+    finder::{self, Find},
     job::said_seed,
     lessons::{Course, Lesson, Task},
     listen::long,
@@ -49,6 +50,8 @@ pub(crate) const OPERATIONS: &[Operation] = &[
     Operation::SubghzSteps,
     Operation::SubghzRegion,
     Operation::SubghzEncrypt,
+    Operation::SubghzKeep,
+    Operation::SubghzSend,
 ];
 
 /// The longest recording that a program makes, in seconds.
@@ -56,8 +59,11 @@ const LONGEST: u32 = 600;
 /// The longest search for a frequency, and the usual one.
 const LONGEST_SEARCH: u32 = 120;
 const SEARCH: u32 = 30;
+const MOST_PRESSES: u32 = 20;
 /// How often a program lets the repeater send each signal.
 const MOST_TIMES: u32 = 100;
+/// How often a program sends a code that no file has. It is as long as a person can hold a key.
+const MOST_SENT: u32 = 200;
 /// So many seconds are enough for a GPS at each speed that it may have.
 const LOOKS: u32 = 10;
 
@@ -99,6 +105,14 @@ pub(crate) enum Asked {
     Encrypt {
         is_numbered: bool,
     },
+    /// What it takes it from is in the sheet when that is a recording, and else it listens.
+    Keep {
+        which: u8,
+    },
+    /// The code is what the area has open.
+    Tell {
+        times: u32,
+    },
 }
 
 impl Subghz {
@@ -114,13 +128,36 @@ impl Subghz {
             }
             Request::SubghzListen(request) => {
                 let mut area = new(Asked::Listen, "")?;
-                area.tune(request.frequency, request.modulation)?;
-                let listening = &mut area.radio.listening;
-                // What a person hides from a list would be a silence that a program cannot explain.
-                listening.selection = Selection::ALL;
-                listening.finds_unknown = false;
-                (listening.repeats, listening.when_full) = (Repeats::OneRow, WhenFull::RemoveOld);
-                (listening.saves_all, listening.ends_with_first) = (false, true);
+                area.listen_for_one(request.frequency, request.modulation, false)?;
+                Ok(area)
+            }
+            Request::SubghzKeep(request) => {
+                let which = u8::try_from(request.which).unwrap_or(u8::MAX);
+                let mut area = new(Asked::Keep { which }, request.path)?;
+                let asks_to_listen =
+                    request.frequency != 0 || !request.modulation.is_empty() || request.takes_unknown;
+                if request.from.is_empty() {
+                    if which != 0 {
+                        return Err(ProblemCode::Invalid);
+                    }
+                    area.listen_for_one(request.frequency, request.modulation, request.takes_unknown)?;
+                } else if asks_to_listen {
+                    return Err(ProblemCode::Invalid);
+                } else {
+                    area.sheet = Sheet::Tape(Line::whole(request.from).ok_or(ProblemCode::TooLong)?);
+                }
+                Ok(area)
+            }
+            Request::SubghzSend(request) => {
+                if request.times > MOST_SENT {
+                    return Err(ProblemCode::Invalid);
+                }
+                let SubghzSend { protocol, bits, key, frequency, modulation, pulse, times } = *request;
+                let told = SubghzSave { path: "", protocol, bits, key, frequency, modulation, pulse };
+                let mut area = new(Asked::Tell { times: times.max(1) }, "")?;
+                area.opened = Some(described(&told)?);
+                // It is this code that was asked for.
+                area.radio.moves = CounterMoves::By(0);
                 Ok(area)
             }
             Request::SubghzFacts(request) => new(Asked::Facts, request.path),
@@ -166,6 +203,11 @@ impl Subghz {
                     seconds if seconds <= LONGEST_SEARCH => seconds,
                     _ => return Err(ProblemCode::Invalid),
                 });
+                finding.presses = match request.presses {
+                    0 => 1,
+                    presses if presses <= MOST_PRESSES => presses as u8,
+                    _ => return Err(ProblemCode::Invalid),
+                };
                 match request.weakest {
                     0 => {}
                     weakest @ 60..=97 => finding.above = Strength(-10 * weakest as i16),
@@ -229,6 +271,18 @@ impl Subghz {
         }
     }
 
+    /// Listens until something comes, whatever the person set for their own list.
+    fn listen_for_one(&mut self, frequency: u32, modulation: &str, takes_unknown: bool) -> Result<(), ProblemCode> {
+        self.tune(frequency, modulation)?;
+        let listening = &mut self.radio.listening;
+        // What a person hides from a list would be a silence that a program cannot explain.
+        listening.selection = Selection::ALL;
+        listening.finds_unknown = takes_unknown;
+        (listening.repeats, listening.when_full) = (Repeats::OneRow, WhenFull::RemoveOld);
+        (listening.saves_all, listening.ends_with_first) = (false, true);
+        Ok(())
+    }
+
     /// Sets the radio for this one time, and leaves the settings of the person as they are.
     fn tune(&mut self, frequency: u32, modulation: &str) -> Result<(), ProblemCode> {
         let listening = &mut self.radio.listening;
@@ -253,6 +307,20 @@ impl Subghz {
                 Opened { frequency, modulation: Some(modulation), kind: Kind::Code { code, .. }, .. } => {
                     let radio = Tuned { frequency: *frequency, preset: modulation.preset(), position: None };
                     Work::Make { path, radio, code: *code }
+                }
+                _ => return None,
+            },
+            Asked::Keep { which } => {
+                let from = match &self.sheet {
+                    Sheet::Tape(path) => Origin::Recording { path: path.clone(), which },
+                    _ => Origin::Air(self.radio.listening),
+                };
+                Work::Keep { path, from }
+            }
+            Asked::Tell { times } => match self.opened.as_ref()? {
+                Opened { frequency, modulation: Some(modulation), kind: Kind::Code { code, .. }, .. } => {
+                    let what = What::Told { frequency: *frequency, modulation: *modulation, code: *code };
+                    Work::Send(self.sending(what, Which::Key(oxiflipper_subghz::Key::Ok), How::Times(times)))
                 }
                 _ => return None,
             },
@@ -301,17 +369,19 @@ impl Subghz {
         }
         let why = self.why.as_ref();
         let problem = match asked {
-            Asked::Send { .. } | Asked::Repeat if matches!(why, Some(Why::Barred(_))) => {
+            Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat if matches!(why, Some(Why::Barred(_))) => {
                 self.way.replace(Screen::Refused);
                 return Change::Opened.into();
             }
             Asked::Facts | Asked::Decode { .. } | Asked::Steps { .. } => {
                 return self.did_not_open(&What::File(self.path.clone()), code);
             }
-            Asked::Send { .. } => Problem::sending(why, code),
+            Asked::Send { .. } | Asked::Tell { .. } => Problem::sending(why, code),
             Asked::Listen | Asked::Find | Asked::Repeat | Asked::Status => Problem::radio(why),
-            Asked::Record { .. } if why.is_some() => Problem::radio(why),
-            Asked::Record { .. } | Asked::Save | Asked::Encrypt { .. } => Problem::file(words::NOT_SAVED, code),
+            Asked::Record { .. } | Asked::Keep { .. } if why.is_some_and(|why| !matches!(why, Why::Fault(_))) => {
+                Problem::radio(why)
+            }
+            Asked::Record { .. } | Asked::Keep { .. } | Asked::Save | Asked::Encrypt { .. } => Problem::file(words::NOT_SAVED, code),
             Asked::Create { .. } => Problem::making(words::NOT_SAVED, why, code),
             Asked::Edit => Problem::making(words::NOTHING_CHANGED, why, code),
             Asked::Frequencies(_) => Problem::file(words::NOTHING_CHANGED, code),
@@ -331,6 +401,19 @@ impl Subghz {
                 self.path = free.take().unwrap_or_else(|| self.path.clone());
             }
             (Asked::Steps { way }, _) => self.sheet = self.lesson(way),
+            (Asked::Find, _) => {
+                // The time was up while somebody was still at it.
+                let is_new = |now: &Strongest| self.finder.finds().next().is_none_or(|last| last.hertz != now.hertz);
+                if self.finder.now.is_some_and(|now| is_new(&now)) {
+                    self.finder.rest();
+                }
+                let told = |find: Find| SubghzFound {
+                    frequency: find.hertz,
+                    strength: u32::from(find.strength.0.unsigned_abs() / 10),
+                    times: find.times.into(),
+                };
+                self.sheet = Sheet::Finds(self.finder.finds().map(told).collect());
+            }
             (Asked::Region, Sheet::Region { region: Some(region), waits }) => {
                 let bands = region.bands.iter().zip(waits).filter_map(|(band, minutes)| {
                     let band = (*band)?;
@@ -393,6 +476,8 @@ impl Subghz {
     pub(crate) fn answer(&self, asked: Asked) -> JobFound<'_> {
         match asked {
             Asked::Send { .. } => JobFound::SignalSend(SignalSendResult { sent: self.sent }),
+            Asked::Tell { .. } => JobFound::SubghzSend(SubghzSendResult { sent: self.sent }),
+            Asked::Keep { .. } => JobFound::SubghzKeep(SubghzKeepResult { signal: self.signal() }),
             Asked::Listen => JobFound::SubghzListen(SubghzListenResult { signal: self.signal() }),
             Asked::Facts => JobFound::SubghzFacts(SubghzFactsResult { signal: self.signal() }),
             Asked::Decode { .. } => {
@@ -413,12 +498,15 @@ impl Subghz {
                     has_ours: lists.is_none_or(|lists| lists.has_ours),
                 })
             }
-            Asked::Find => JobFound::SubghzFind(match self.finder.now {
-                Some(Strongest { hertz, strength }) => {
-                    SubghzFindResult { frequency: hertz, strength: u32::from(strength.0.unsigned_abs() / 10) }
-                }
-                None => SubghzFindResult::default(),
-            }),
+            Asked::Find => {
+                let found = if let Sheet::Finds(finds) = &self.sheet { finds.all() } else { &[] };
+                let last = found.first();
+                JobFound::SubghzFind(SubghzFindResult {
+                    frequency: last.map_or(0, |last| last.frequency),
+                    strength: last.map_or(0, |last| last.strength),
+                    found,
+                })
+            }
             Asked::Repeat => JobFound::SubghzRepeat(SubghzRepeatResult { sent: self.sent }),
             Asked::Status => JobFound::SubghzStatus(self.status()),
             Asked::Kinds(None) => {
@@ -530,14 +618,18 @@ impl Subghz {
             title => title,
         };
         let name = Name(title.as_str());
-        let found = self.finder.now.map(|now| Line::from_format(format_args!("{} MHz", long(now.hertz).as_str())));
+        let found = self.finder.finds().next();
+        let found = found.map(|find| Line::from_format(format_args!("{} MHz", long(find.hertz).as_str())));
         let message = |picture, heading, progress| Content::Message(Message { picture, heading, body: "", progress });
         let content = match self.screen() {
             Screen::Asked(asked) => match asked {
-                Asked::Send { .. } | Asked::Repeat => {
+                Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat => {
                     message(Picture::Emitting(Icon::Radio), sight.say(words::SENDING), None)
                 }
-                Asked::Listen => message(Picture::Receiving(Icon::Radio), sight.say(LISTENING), None),
+                Asked::Keep { .. } if matches!(self.sheet, Sheet::Tape(_)) => {
+                    Content::Loading(sight.say(common::OPENING))
+                }
+                Asked::Listen | Asked::Keep { .. } => message(Picture::Receiving(Icon::Radio), sight.say(LISTENING), None),
                 Asked::Find => message(Picture::Receiving(Icon::Globe), sight.say(finder::PRESS_CLOSE), None),
                 Asked::Record { .. } => {
                     let progress = Some(Progress::Known(self.samples.percent));
@@ -558,7 +650,7 @@ impl Subghz {
             },
             Screen::Done(asked) => {
                 let said = match asked {
-                    Asked::Send { .. } | Asked::Repeat => sight.say(words::SENT),
+                    Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat => sight.say(words::SENT),
                     Asked::Listen => self.signal().map_or(sight.say(READ), |signal| signal.protocol),
                     Asked::Find => found.as_ref().map_or(sight.say(finder::NOTHING_YET), Line::as_str),
                     Asked::Facts
@@ -570,6 +662,7 @@ impl Subghz {
                     | Asked::Region => sight.say(READ),
                     Asked::Record { .. } => sight.say(RECORDED),
                     Asked::Save
+                    | Asked::Keep { .. }
                     | Asked::Edit
                     | Asked::Frequencies(Some(_))
                     | Asked::Create { .. }
@@ -582,8 +675,8 @@ impl Subghz {
         let is_going_on = matches!(self.screen(), Screen::Asked(_));
         let back = is_going_on.then(|| sight.say(common::STOP));
         let id = match self.screen() {
-            Screen::Asked(Asked::Send { .. }) => "sending",
-            Screen::Done(Asked::Send { .. } | Asked::Repeat) => "sent",
+            Screen::Asked(Asked::Send { .. } | Asked::Tell { .. }) => "sending",
+            Screen::Done(Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat) => "sent",
             Screen::Asked(_) => "asked",
             _ => "answered",
         };

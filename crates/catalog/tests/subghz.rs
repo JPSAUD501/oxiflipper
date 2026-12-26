@@ -6,14 +6,14 @@
 use std::num::NonZeroU32;
 
 use oxiflipper_area_subghz::{
-    Found, Heard, How, Kind, Model, Modulation, Numbers, Opened, Sending, Strongest, What, Work,
+    Found, Heard, How, Kind, Model, Modulation, Numbers, Opened, Origin, Sending, Strongest, What, Work,
 };
 use oxiflipper_catalog::{self as catalog, System};
 use oxiflipper_design::{Color, Key, Line, Turn};
 use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::{
-    JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzKinds,
-    SubghzKindsResult, SubghzListen, SubghzRecord, SubghzSave, SubghzStepDoes, SubghzSteps,
+    JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzKeep, SubghzKinds,
+    SubghzKindsResult, SubghzListen, SubghzRecord, SubghzSave, SubghzSend, SubghzStepDoes, SubghzSteps,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
@@ -114,6 +114,7 @@ impl Air {
             | Work::Learn(_)
             | Work::RecordTo { .. }
             | Work::Find(_)
+            | Work::Keep { .. }
             | Work::Create { .. }
             | Work::LookForKeys(_)
             | Work::ReadRegion => {
@@ -475,6 +476,33 @@ fn a_program_hears_a_remote_saves_it_and_sends_it() {
     let unknown = SubghzSave { protocol: "Security+ 2.0", bits: 62, ..save };
     port.wait(3_000);
     assert_eq!(port.ask(&Request::SubghzSave(unknown)), Err(ProblemCode::Unsupported), "its file says more");
+
+    // It can also have what was heard as it is, and send a code that has no file.
+    let keep = SubghzKeep { path: GATE, takes_unknown: true, ..SubghzKeep::default() };
+    let tape = SubghzKeep { from: TAPE, which: 1, takes_unknown: false, ..keep };
+    let both = SubghzKeep { frequency: 433_920_000, ..tape };
+    assert_eq!(port.ask(&Request::SubghzKeep(both)), Err(ProblemCode::Invalid), "a recording has its frequency");
+    port.ask(&Request::SubghzKeep(tape)).expect("it keeps one");
+    let from = Origin::Recording { path: Line::of(TAPE), which: 1 };
+    let Some(Order { work: catalog::Work::Subghz(work), .. }) = &port.air.going else { panic!("it does nothing") };
+    assert_eq!(*work, Work::Keep { path: Line::of(GATE), from });
+    port.end(Ending::Failed(ProblemCode::NotFound));
+    port.wait(3_000);
+    let send = SubghzSend {
+        protocol: "Princeton",
+        bits,
+        key: &key,
+        frequency: 433_920_000,
+        modulation: "",
+        pulse,
+        times: 3,
+    };
+    port.ask(&Request::SubghzSend(send)).expect("it sends");
+    assert_eq!(port.air.sent, [(How::Times(3), By::Agent)]);
+    port.air.sent.clear();
+    port.wait(3_000);
+    let endless = SubghzSend { times: 201, ..send };
+    assert_eq!(port.ask(&Request::SubghzSend(endless)), Err(ProblemCode::Invalid));
 
     port.ask(&Request::SignalSend(SignalSend { path: GATE, button: "", times: 2 })).expect("it sends");
     assert_eq!(port.air.sent, [(How::Times(2), By::Agent)]);

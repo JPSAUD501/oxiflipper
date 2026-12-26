@@ -4393,7 +4393,8 @@ pub struct SubghzSave {
     /// Such as "/ext/subghz/Gate.sub".
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED.
+    /// The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED, and
+    /// "subghz.keep" saves it.
     #[prost(string, tag = "2")]
     pub protocol: ::prost::alloc::string::String,
     #[prost(uint32, tag = "3")]
@@ -4410,6 +4411,61 @@ pub struct SubghzSave {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzSaveResult {}
+/// Saves a signal exactly as it was heard, from the air or out of a recording. So it also saves the kinds that
+/// "subghz.save" cannot describe. EXISTS when there is something with that name, and NOT_FOUND when there is no such signal.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzKeep {
+    /// The new file, such as "/ext/subghz/Gate.sub".
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The recording that it is in. Empty to listen for it, as "subghz.listen" does.
+    #[prost(string, tag = "2")]
+    pub from: ::prost::alloc::string::String,
+    /// Which one of that recording, as in "subghz.decode".
+    #[prost(uint32, tag = "3")]
+    pub which: u32,
+    /// As in "subghz.listen", and the next one too. They are only for that.
+    #[prost(uint32, tag = "4")]
+    pub frequency: u32,
+    #[prost(string, tag = "5")]
+    pub modulation: ::prost::alloc::string::String,
+    /// To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then.
+    #[prost(bool, tag = "6")]
+    pub takes_unknown: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzKeepResult {
+    #[prost(message, optional, tag = "1")]
+    pub signal: ::core::option::Option<SubghzSignal>,
+}
+/// Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it
+/// is here, and a receiver that heard it before does not open. A remote that is saved is better sent with "signal.send",
+/// which counts on.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzSend {
+    /// As in "subghz.save", and the rest too. UNSUPPORTED when it needs more than this.
+    #[prost(string, tag = "1")]
+    pub protocol: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub bits: u32,
+    #[prost(bytes = "vec", tag = "3")]
+    pub key: ::prost::alloc::vec::Vec<u8>,
+    #[prost(uint32, tag = "4")]
+    pub frequency: u32,
+    #[prost(string, tag = "5")]
+    pub modulation: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "6")]
+    pub pulse: u32,
+    /// How often, up to 200. 0 for once.
+    #[prost(uint32, tag = "7")]
+    pub times: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzSendResult {
+    /// How many whole ones went out.
+    #[prost(uint32, tag = "1")]
+    pub sent: u32,
+}
 /// Records what the radio hears into a new file, exactly as it comes. EXISTS when there is something with that name.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzRecord {
@@ -4509,15 +4565,34 @@ pub struct SubghzFind {
     /// from 60 to 97.
     #[prost(uint32, tag = "2")]
     pub weakest: u32,
+    /// Goes on until so many presses were found, up to 20, for more than one remote or key. Between two of them the person
+    /// lets go for a second. 0 for one.
+    #[prost(uint32, tag = "3")]
+    pub presses: u32,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SubghzFindResult {
-    /// In hertz. 0 when nothing was strong enough.
+    /// Of the last one, in hertz. 0 when nothing was strong enough.
     #[prost(uint32, tag = "1")]
     pub frequency: u32,
     /// How strong it was, in dBm under zero.
     #[prost(uint32, tag = "2")]
     pub strength: u32,
+    /// Each frequency that a press was found at, the last one first.
+    #[prost(message, repeated, tag = "3")]
+    pub found: ::prost::alloc::vec::Vec<SubghzFound>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzFound {
+    /// In hertz.
+    #[prost(uint32, tag = "1")]
+    pub frequency: u32,
+    /// How strong the last press was, in dBm under zero.
+    #[prost(uint32, tag = "2")]
+    pub strength: u32,
+    /// How many presses were there.
+    #[prost(uint32, tag = "3")]
+    pub times: u32,
 }
 /// Sends again each signal that it hears, for a remote that is too far from its gate. It opens a screen that says so, and
 /// goes on until its time is up, somebody stops it or the person presses Back. The limits of the region hold.
@@ -5431,7 +5506,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5651,6 +5726,10 @@ pub mod request {
         SubghzRegion(super::SubghzRegion),
         #[prost(message, tag = "317")]
         SubghzEncrypt(super::SubghzEncrypt),
+        #[prost(message, tag = "318")]
+        SubghzKeep(super::SubghzKeep),
+        #[prost(message, tag = "319")]
+        SubghzSend(super::SubghzSend),
         #[prost(message, tag = "320")]
         RegistersRead(super::RegistersRead),
         #[prost(message, tag = "321")]
@@ -6195,7 +6274,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -6359,6 +6438,10 @@ pub mod job {
             SubghzRegion(super::super::SubghzRegionResult),
             #[prost(message, tag = "317")]
             SubghzEncrypt(super::super::SubghzEncryptResult),
+            #[prost(message, tag = "318")]
+            SubghzKeep(super::super::SubghzKeepResult),
+            #[prost(message, tag = "319")]
+            SubghzSend(super::super::SubghzSendResult),
             #[prost(message, tag = "320")]
             RegistersRead(super::super::RegistersReadResult),
             #[prost(message, tag = "321")]

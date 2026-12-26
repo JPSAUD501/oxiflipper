@@ -6623,7 +6623,7 @@ pub mod oxi {
     pub struct SubghzSave<'a> {
         /// Such as "/ext/subghz/Gate.sub".
         pub path: &'a str,
-        /// The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED.
+        /// The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED, and "subghz.keep" saves it.
         pub protocol: &'a str,
         pub bits: u32,
         pub key: &'a [u8],
@@ -6646,6 +6646,92 @@ pub mod oxi {
                 _ => {}
             }
             Ok(())
+        }
+    }
+
+    /// Saves a signal exactly as it was heard, from the air or out of a recording. So it also saves the kinds that "subghz.save" cannot describe. EXISTS when there is something with that name, and NOT_FOUND when there is no such signal.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKeep<'a> {
+        /// The new file, such as "/ext/subghz/Gate.sub".
+        pub path: &'a str,
+        /// The recording that it is in. Empty to listen for it, as "subghz.listen" does.
+        pub from: &'a str,
+        /// Which one of that recording, as in "subghz.decode".
+        pub which: u32,
+        /// As in "subghz.listen", and the next one too. They are only for that.
+        pub frequency: u32,
+        pub modulation: &'a str,
+        /// To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then.
+        pub takes_unknown: bool,
+    }
+
+    impl<'a> Read<'a> for SubghzKeep<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.from = value.text(255)?,
+                3 => self.which = value.uint32()?,
+                4 => self.frequency = value.uint32()?,
+                5 => self.modulation = value.text(16)?,
+                6 => self.takes_unknown = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKeepResult<'a> {
+        pub signal: Option<SubghzSignal<'a>>,
+    }
+
+    impl Write for SubghzKeepResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.signal {
+                to.message(1, message);
+            }
+        }
+    }
+
+    /// Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it is here, and a receiver that heard it before does not open. A remote that is saved is better sent with "signal.send", which counts on.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzSend<'a> {
+        /// As in "subghz.save", and the rest too. UNSUPPORTED when it needs more than this.
+        pub protocol: &'a str,
+        pub bits: u32,
+        pub key: &'a [u8],
+        pub frequency: u32,
+        pub modulation: &'a str,
+        pub pulse: u32,
+        /// How often, up to 200. 0 for once.
+        pub times: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.protocol = value.text(32)?,
+                2 => self.bits = value.uint32()?,
+                3 => self.key = value.bytes(8)?,
+                4 => self.frequency = value.uint32()?,
+                5 => self.modulation = value.text(16)?,
+                6 => self.pulse = value.uint32()?,
+                7 => self.times = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzSendResult {
+        /// How many whole ones went out.
+        pub sent: u32,
+    }
+
+    impl Write for SubghzSendResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.sent));
         }
     }
 
@@ -6801,6 +6887,8 @@ pub mod oxi {
         pub seconds: u32,
         /// How weak a signal may be and still count, in dBm under zero: 80 is -80 dBm. 0 for what the person has set, and else from 60 to 97.
         pub weakest: u32,
+        /// Goes on until so many presses were found, up to 20, for more than one remote or key. Between two of them the person lets go for a second. 0 for one.
+        pub presses: u32,
     }
 
     impl Read<'_> for SubghzFind {
@@ -6808,6 +6896,7 @@ pub mod oxi {
             match number {
                 1 => self.seconds = value.uint32()?,
                 2 => self.weakest = value.uint32()?,
+                3 => self.presses = value.uint32()?,
                 _ => {}
             }
             Ok(())
@@ -6815,17 +6904,40 @@ pub mod oxi {
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct SubghzFindResult {
-        /// In hertz. 0 when nothing was strong enough.
+    pub struct SubghzFindResult<'a> {
+        /// Of the last one, in hertz. 0 when nothing was strong enough.
         pub frequency: u32,
         /// How strong it was, in dBm under zero.
         pub strength: u32,
+        /// Each frequency that a press was found at, the last one first.
+        pub found: &'a [SubghzFound],
     }
 
-    impl Write for SubghzFindResult {
+    impl Write for SubghzFindResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.frequency));
             to.number(2, u64::from(self.strength));
+            for item in self.found.iter().take(4) {
+                to.message(3, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFound {
+        /// In hertz.
+        pub frequency: u32,
+        /// How strong the last press was, in dBm under zero.
+        pub strength: u32,
+        /// How many presses were there.
+        pub times: u32,
+    }
+
+    impl Write for SubghzFound {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frequency));
+            to.number(2, u64::from(self.strength));
+            to.number(3, u64::from(self.times));
         }
     }
 
@@ -8178,6 +8290,8 @@ pub mod oxi {
         SubghzSteps(SubghzSteps<'a>),
         SubghzRegion,
         SubghzEncrypt(SubghzEncrypt<'a>),
+        SubghzKeep(SubghzKeep<'a>),
+        SubghzSend(SubghzSend<'a>),
         RegistersRead(RegistersRead),
         MemoryRead,
         TasksRead(TasksRead),
@@ -8421,6 +8535,8 @@ pub mod oxi {
                     Self::SubghzRegion
                 }
                 317 => Self::SubghzEncrypt(value.message()?),
+                318 => Self::SubghzKeep(value.message()?),
+                319 => Self::SubghzSend(value.message()?),
                 320 => Self::RegistersRead(value.message()?),
                 321 => {
                     value.nothing()?;
@@ -9208,7 +9324,7 @@ pub mod oxi {
         SubghzRecord(SubghzRecordResult),
         SubghzDecode(SubghzDecodeResult<'a>),
         SubghzFrequencies(SubghzFrequenciesResult<'a>),
-        SubghzFind(SubghzFindResult),
+        SubghzFind(SubghzFindResult<'a>),
         SubghzRepeat(SubghzRepeatResult),
         SubghzStatus(SubghzStatusResult<'a>),
         SubghzKinds(SubghzKindsResult<'a>),
@@ -9216,6 +9332,8 @@ pub mod oxi {
         SubghzSteps(SubghzStepsResult<'a>),
         SubghzRegion(SubghzRegionResult<'a>),
         SubghzEncrypt(SubghzEncryptResult<'a>),
+        SubghzKeep(SubghzKeepResult<'a>),
+        SubghzSend(SubghzSendResult),
         RegistersRead(RegistersReadResult<'a>),
         MemoryRead(MemoryReadResult<'a>),
         TasksRead(TasksReadResult<'a>),
@@ -9317,6 +9435,8 @@ pub mod oxi {
                 Self::SubghzSteps(message) => (315, message),
                 Self::SubghzRegion(message) => (316, message),
                 Self::SubghzEncrypt(message) => (317, message),
+                Self::SubghzKeep(message) => (318, message),
+                Self::SubghzSend(message) => (319, message),
                 Self::RegistersRead(message) => (320, message),
                 Self::MemoryRead(message) => (321, message),
                 Self::TasksRead(message) => (322, message),
@@ -9619,6 +9739,8 @@ pub mod oxi {
         SubghzSteps,
         SubghzRegion,
         SubghzEncrypt,
+        SubghzKeep,
+        SubghzSend,
         RegistersRead,
         MemoryRead,
         TasksRead,
@@ -9776,6 +9898,8 @@ pub mod oxi {
                 Self::SubghzSteps => "subghz.steps",
                 Self::SubghzRegion => "subghz.region",
                 Self::SubghzEncrypt => "subghz.encrypt",
+                Self::SubghzKeep => "subghz.keep",
+                Self::SubghzSend => "subghz.send",
                 Self::RegistersRead => "registers.read",
                 Self::MemoryRead => "memory.read",
                 Self::TasksRead => "tasks.read",
@@ -9913,6 +10037,7 @@ pub mod oxi {
                 | Self::SubghzFrequencies
                 | Self::SubghzCreate
                 | Self::SubghzEncrypt
+                | Self::SubghzKeep
                 | Self::LightSet
                 | Self::VibrationSet
                 | Self::SoundPlay
@@ -9966,6 +10091,7 @@ pub mod oxi {
                 | Self::ChipsWrite
                 | Self::TagUse
                 | Self::SubghzRepeat
+                | Self::SubghzSend
                 | Self::RadioSend
                 | Self::InfraredTest
                 | Self::FieldSet
@@ -10057,6 +10183,8 @@ pub mod oxi {
                 Self::SubghzSteps => Some(60000),
                 Self::SubghzRegion => Some(10000),
                 Self::SubghzEncrypt => Some(60000),
+                Self::SubghzKeep => Some(120000),
+                Self::SubghzSend => Some(120000),
                 Self::RegistersRead => Some(5000),
                 Self::MemoryRead => Some(5000),
                 Self::TasksRead => Some(6000),
@@ -10194,6 +10322,8 @@ pub mod oxi {
                 Self::SubghzSteps(_) => Operation::SubghzSteps,
                 Self::SubghzRegion => Operation::SubghzRegion,
                 Self::SubghzEncrypt(_) => Operation::SubghzEncrypt,
+                Self::SubghzKeep(_) => Operation::SubghzKeep,
+                Self::SubghzSend(_) => Operation::SubghzSend,
                 Self::RegistersRead(_) => Operation::RegistersRead,
                 Self::MemoryRead => Operation::MemoryRead,
                 Self::TasksRead(_) => Operation::TasksRead,
@@ -10270,6 +10400,7 @@ pub mod oxi {
                 Self::SubghzCreate(request) => request.path,
                 Self::SubghzSteps(request) => request.path,
                 Self::SubghzEncrypt(request) => request.path,
+                Self::SubghzKeep(request) => request.path,
                 Self::FavoritesAdd(request) => request.to,
                 Self::MenuAdd(request) => request.to,
                 Self::HomeOpen(request) => request.to,

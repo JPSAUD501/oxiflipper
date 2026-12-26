@@ -37,11 +37,13 @@ pub(crate) struct Finder {
 #[derive(Clone, Copy)]
 pub(crate) struct Find {
     pub hertz: u32,
+    /// When it was found the last time.
+    pub strength: Strength,
     pub times: u8,
 }
 
 impl Finder {
-    const MOST: usize = 4;
+    pub const MOST: usize = 4;
     /// Closer than this it is the same remote, once more.
     const SAME: u32 = 30_000;
 
@@ -51,12 +53,12 @@ impl Finder {
 
     /// What is there now is what was looked for.
     pub fn rest(&mut self) {
-        let Some(Strongest { hertz, .. }) = self.now else { return };
+        let Some(Strongest { hertz, strength }) = self.now else { return };
         let same = |find: &Option<Find>| find.is_some_and(|find| find.hertz.abs_diff(hertz) < Self::SAME);
         let at = self.finds.iter().position(same);
         let times = at.and_then(|at| self.finds[at]).map_or(0, |find| find.times);
         self.finds[..=at.unwrap_or(Self::MOST - 1)].rotate_right(1);
-        self.finds[0] = Some(Find { hertz, times: times.saturating_add(1) });
+        self.finds[0] = Some(Find { hertz, strength, times: times.saturating_add(1) });
     }
 }
 

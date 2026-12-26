@@ -7,8 +7,8 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{Place, Writer};
 use oxiflipper_ports::{
-    Antenna, Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Sender, Stop, Tuning, Unsent, Untuned,
-    Used,
+    Antenna, Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning, Unsent,
+    Untuned, Used,
 };
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
@@ -21,7 +21,7 @@ use super::sky::Watcher;
 use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, teach, update};
 use crate::edit::can_count;
 use crate::{
-    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Sending, Setting, What, Work,
+    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Origin, Recording, Repeats, Sending, Setting, What, Work,
     WhenFull, Where, Which, heard::Rows,
 };
 
@@ -249,6 +249,7 @@ pub async fn keep(
     Some((at?, is_again))
 }
 
+/// Gives the place of the first one when it is over with it.
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
 pub async fn listen(
     how: &Listening,
@@ -259,7 +260,7 @@ pub async fn listen(
     cipher: &mut dyn Cipher,
     held: &mut Held,
     tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+) -> Result<Option<u8>, Trouble> {
     if how.repeats == Repeats::OneRow {
         for into in 0..Rows::MOST as u8 {
             while let Some(gone) = held.join(into) {
@@ -302,7 +303,7 @@ pub async fn listen(
                     held.bits().clone_from(&catcher.bits);
                     match keep_bits(&moment, how.when_full, files, held, tell).await {
                         Some(at) => (at, false),
-                        None => return Ok(()),
+                        None => return Ok(None),
                     }
                 }
                 Caught::Code(mut code) => {
@@ -310,14 +311,15 @@ pub async fn listen(
                         code = secret(files, cipher, code).await.0;
                     }
                     match keep(&code, &moment, how.repeats, how.when_full, held, tell).await {
-                        Some((at, _)) if how.ends_with_first => {
-                            return card::open(&What::Heard(at), files, cipher, held, tell).await;
-                        }
                         Some(kept) => kept,
-                        None => return Ok(()),
+                        None => return Ok(None),
                     }
                 }
             };
+            if how.ends_with_first {
+                card::open(&What::Heard(at), files, cipher, held, tell).await?;
+                return Ok(Some(at));
+            }
             let name = if how.saves_all && !is_again { Some(autosave(at, files, held).await?) } else { None };
             let name = name.as_ref().map(Line::as_str);
             // Without a card the list is still here, and only lost with the area.
@@ -667,7 +669,32 @@ pub async fn go_through(
     }
 }
 
-/// Finds the remotes that are in a recording.
+/// The file is there once the answer is finished.
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
+pub async fn keep_to<'f>(
+    path: &str,
+    from: &Origin,
+    files: &'f mut Files<'_>,
+    clock: &dyn Clock,
+    radio: &mut dyn Radio,
+    gps: &mut dyn Gps,
+    cipher: &mut dyn Cipher,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<Saving<'f>, Trouble> {
+    // Nobody presses a key again because of a name.
+    let to = card::is_free(path, files).await?;
+    let at = match from {
+        Origin::Air(how) => listen(how, files, clock, radio, gps, cipher, held, tell).await?,
+        Origin::Recording { path, which } => {
+            decode(&What::File(path.clone()), Some(*which), files, cipher, held, tell).await?
+        }
+    };
+    let (kept, tuned, _) = at.and_then(|at| held.get(at)).ok_or(Trouble::Gone)?;
+    Ok(card::write(files, to, &kept, &tuned).await?)
+}
+
+/// Finds the remotes that are in a recording, and gives the place of the one that it opens.
 pub async fn decode(
     what: &What,
     opens: Option<u8>,
@@ -675,7 +702,7 @@ pub async fn decode(
     cipher: &mut dyn Cipher,
     held: &mut Held,
     tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+) -> Result<Option<u8>, Trouble> {
     held.forget(Of::Recording);
     let Some(path) = path_of(what) else { return Err(Trouble::Gone) };
     let when = files.stat(place(path)?).await?.modified;
@@ -705,10 +732,10 @@ pub async fn decode(
     if let Some(code) = hearing.silence(end / 1_000).filter(|_| !is_full) {
         news.count(keep(&code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await);
     }
-    match news.at {
-        Some(at) => card::open(&What::Heard(at), files, cipher, held, tell).await,
-        None => Ok(()),
+    if let Some(at) = news.at {
+        card::open(&What::Heard(at), files, cipher, held, tell).await?;
     }
+    Ok(news.at)
 }
 
 /// Counts the remotes in the order in which they came, to find the one that somebody wants.
@@ -845,6 +872,10 @@ async fn prepare(
             let (saved, file) = read(files, path_of(&how.what).unwrap_or_default(), bits).await?;
             (saved.radio, (saved.signal, Some(file)), saved.mode, saved.repeats)
         }
+        What::Told { frequency, modulation, code } => {
+            let tuned = Tuned { frequency: *frequency, preset: modulation.preset(), position: None };
+            (tuned, (Signal::Code(*code), None), 0, None)
+        }
         // Its counter has to be on the card before it is sent.
         What::New { .. } => return Err(Trouble::Gone),
     };
@@ -880,8 +911,9 @@ async fn prepare(
                         let _ = log::keep(files, held, *at, None, None).await;
                     }
                     what => {
-                        let path = path_of(what).unwrap_or_default();
-                        update(files, path, press.kept.update()).await?.finish().await?;
+                        if let Some(path) = path_of(what) {
+                            update(files, path, press.kept.update()).await?.finish().await?;
+                        }
                     }
                 }
             }

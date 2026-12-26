@@ -69,6 +69,12 @@ pub enum Work {
         what: What,
         name: Line,
     },
+    /// Writes what it hears first, or what is in a recording, into a new file, exactly as it came. It is
+    /// [`Found::Opened`] then.
+    Keep {
+        path: Line,
+        from: Origin,
+    },
     /// Writes a remote that a program described. Never over anything either.
     Make {
         path: Line,
@@ -134,6 +140,18 @@ pub struct Listening {
     pub ends_with_first: bool,
 }
 
+/// Where a signal comes from that is kept.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put a path in")]
+pub enum Origin {
+    Air(Listening),
+    /// The one with this number, where 0 is the first.
+    Recording {
+        path: Line,
+        which: u8,
+    },
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Recording {
     pub setting: Setting,
@@ -149,6 +167,8 @@ pub struct Finding {
     pub antenna: Antenna,
     /// None goes on until something is found.
     pub seconds: Option<u32>,
+    /// It is over with the last of so many.
+    pub presses: u8,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -229,6 +249,12 @@ pub enum What {
     New {
         model: Model,
         numbers: Numbers,
+    },
+    /// What a program described. It goes out as it is, and nobody has it after that.
+    Told {
+        frequency: u32,
+        modulation: Modulation,
+        code: Code,
     },
 }
 
@@ -368,6 +394,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Create { .. }
             | Self::Encrypt { .. }
             | Self::RecordTo { .. }
+            | Self::Keep { .. }
             | Self::ChangeLists(_) => Effect::Changes,
             Self::Change { .. } => Effect::Replaces,
             Self::Send(_) | Self::Repeat(_) => Effect::Sends,
@@ -389,6 +416,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Roll(_) => "subghz.new",
             Self::LookForNames => "subghz.names",
             Self::Save { .. } | Self::Make { .. } => "subghz.save",
+            Self::Keep { .. } => "subghz.keep",
             Self::Create { .. } => "subghz.create",
             Self::LookForKeys(_) => "subghz.kinds",
             Self::Encrypt { .. } => "subghz.encrypt",
@@ -668,7 +696,7 @@ impl Listening {
 impl Finding {
     pub(crate) fn of(options: &Options) -> Self {
         let above = Strength(options.find_above.get() as i16 * 10);
-        Self { above, antenna: options.module.antenna(), seconds: None }
+        Self { above, antenna: options.module.antenna(), seconds: None, presses: 1 }
     }
 }
 

@@ -63,7 +63,10 @@ pub async fn work<P: Permit>(
     let Tools { mut files, clock, radio, gps, cipher, random, permit, language, change } = tools;
     let files = &mut files;
     let done = match work {
-        Work::Listen(how) => stop.race(|| air::listen(how, files, clock, radio, gps, cipher, held, tell)).await,
+        Work::Listen(how) => {
+            let heard = stop.race(|| air::listen(how, files, clock, radio, gps, cipher, held, tell)).await;
+            heard.map(|heard| heard.map(|_| ()))
+        }
         Work::Recall => stop.race(|| log::recall(files, held, tell)).await,
         Work::LookBack => stop.race(|| log::look_back(files, tell)).await,
         Work::Find(how) => stop.race(|| find::find(how, files, clock, radio, tell)).await,
@@ -73,7 +76,14 @@ pub async fn work<P: Permit>(
         Work::RecordTo { how, path, seconds } => {
             Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, held, stop, tell).await)
         }
-        Work::Decode { what, opens } => stop.race(|| air::decode(what, *opens, files, cipher, held, tell)).await,
+        Work::Decode { what, opens } => {
+            let found = stop.race(|| air::decode(what, *opens, files, cipher, held, tell)).await;
+            found.map(|found| found.map(|_| ()))
+        }
+        Work::Keep { path, from } => {
+            let to = path.as_str();
+            card::finish(stop.race(|| air::keep_to(to, from, files, clock, radio, gps, cipher, held, tell)).await).await
+        }
         Work::Send(how) => Ok(air::send(how, change, files, radio, cipher, permit, held, stop, tell).await),
         Work::Learn(how) => stop.race(|| teach::learn(how, files, clock, radio, cipher, held, tell)).await,
         Work::Others { maker, path } => stop.race(|| teach::others(maker, path.as_str(), files, cipher, tell)).await,
@@ -418,7 +428,7 @@ impl Cipher for Chip<'_> {
 /// The file of something that is not only in memory.
 fn path_of(what: &What) -> Option<&str> {
     match what {
-        What::Heard(_) | What::New { .. } => None,
+        What::Heard(_) | What::New { .. } | What::Told { .. } => None,
         What::File(path) => Some(path.as_str()),
         What::Draft => Some(crate::DRAFT),
     }

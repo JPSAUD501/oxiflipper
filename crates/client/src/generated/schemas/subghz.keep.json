@@ -1,0 +1,188 @@
+{
+  "name": "subghz.keep",
+  "description": "Saves a signal exactly as it was heard, from the air or out of a recording. So it also saves the kinds that \"subghz.save\" cannot describe. EXISTS when there is something with that name, and NOT_FOUND when there is no such signal.",
+  "effect": "CHANGES",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The new file, such as \"/ext/subghz/Gate.sub\"."
+      },
+      "from": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The recording that it is in. Empty to listen for it, as \"subghz.listen\" does."
+      },
+      "which": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Which one of that recording, as in \"subghz.decode\"."
+      },
+      "frequency": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "As in \"subghz.listen\", and the next one too. They are only for that."
+      },
+      "modulation": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "takes_unknown": {
+        "type": "boolean",
+        "description": "To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "signal": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+          },
+          "bits": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "key": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 12,
+            "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+          },
+          "frequency": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "In hertz."
+          },
+          "modulation": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"AM650\". Empty for one that was made for this file."
+          },
+          "pulse": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+          },
+          "maker": {
+            "type": "string",
+            "maxLength": 31,
+            "description": "Who made the remote, where that is known."
+          },
+          "serial": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What tells this remote from others of its kind: the last 32 bits of it."
+          },
+          "button": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "is_rolling": {
+            "type": "boolean",
+            "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+          },
+          "has_counter": {
+            "type": "boolean"
+          },
+          "counter": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "milliseconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How long a recording is, and how much is in it."
+          },
+          "pulses": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the north, unless `is_south`."
+              },
+              "is_south": {
+                "type": "boolean"
+              },
+              "longitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the east, unless `is_west`."
+              },
+              "is_west": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "latitude",
+              "is_south",
+              "longitude",
+              "is_west"
+            ],
+            "description": "Where it was heard, when a GPS said so."
+          },
+          "mode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How the counter moves with each press. 0 for the usual way, and \"subghz.edit\" says what the others are."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What some receivers know all of their remotes by. A remote says it while it teaches, and else only its file has it."
+          }
+        },
+        "required": [
+          "protocol",
+          "bits",
+          "key",
+          "frequency",
+          "modulation",
+          "pulse",
+          "maker",
+          "serial",
+          "button",
+          "is_rolling",
+          "has_counter",
+          "counter",
+          "milliseconds",
+          "pulses",
+          "mode"
+        ]
+      }
+    }
+  }
+}
