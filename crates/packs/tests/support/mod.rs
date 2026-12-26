@@ -282,7 +282,7 @@ impl<'s> Screen<'s> {
         let steps = usize::from(animation.passive()) + usize::from(animation.active());
         let has_all = (0..steps).all(|step| {
             let frame = Frame { number: animation.picture(step), spelling: Spelling::Short };
-            self.file(Path::AnimationPicture { home, name, form: Form::Wide, frame }).is_some()
+            self.file(Path::AnimationPicture { home, name, frame }).is_some()
         });
         has_all.then_some((meta, animation))
     }

@@ -37,6 +37,13 @@ pub struct Slides {
     pub pictures: u8,
 }
 
+/// The pictures of an animation for the display held upright, all in one file.
+///
+/// It starts with the place of each of the 256 that there can be, in four bytes, or 0. What is at that place is the same as
+/// in a file of its own.
+#[derive(Clone, Copy, Debug)]
+pub struct Together;
+
 /// One bit per dot, dark when it is 1. Each row starts on a byte, and its first dot is the highest bit. In the files it is
 /// the lowest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -158,6 +165,24 @@ impl Slides {
         };
         let size = Size::new(width.into(), height.into())?;
         if pictures == 0 { Err(Flaw::Empty) } else { Ok(Self { size, pictures }) }
+    }
+}
+
+impl Together {
+    /// How long a place is.
+    pub const PLACE: usize = 4;
+    /// How long the places are, and so where the first picture can be.
+    pub const PLACES: usize = 256 * Self::PLACE;
+
+    /// Where the place of this picture is.
+    pub const fn at(number: u8) -> u64 {
+        number as u64 * Self::PLACE as u64
+    }
+
+    /// Where the picture itself is, when there is one.
+    pub fn place(bytes: &[u8]) -> Option<u64> {
+        let place = u32::from_le_bytes(*bytes.first_chunk()?);
+        (place as usize >= Self::PLACES).then_some(place.into())
     }
 }
 

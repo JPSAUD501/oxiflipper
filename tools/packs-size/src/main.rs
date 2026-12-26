@@ -106,7 +106,8 @@ mod all {
             Path::Letters { pack: name, letters: black_box(Letters::Bold) },
             Path::Manifest(home),
             Path::Animation { home, name, form: Form::Upright },
-            Path::AnimationPicture { home, name, form: Form::Upright, frame },
+            Path::AnimationPicture { home, name, frame },
+            Path::Together { home, name },
         ];
         let _ = paths.iter().try_for_each(|path| write!(Nowhere, "{}", black_box(path)));
         black_box((order(name, black_box("b")), icon_names(black_box(Icon::Radio))));

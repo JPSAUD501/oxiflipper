@@ -11,7 +11,7 @@ What is written here was **read** in Momentum and compared with its own code on 
   Anims/manifest.txt           which animations there are, and for whom
   Anims/ANIMATION/meta.txt     how one plays, and what the dolphin says
   Anims/ANIMATION/frame_0.bm   its pictures
-  Anims/ANIMATION/upright/     the same two, for the display held upright. This one is ours
+  Anims/ANIMATION/upright/     meta.txt and frames.bms, for the display held upright. This one is ours
   Icons/GROUP/ICON.bmx         an icon
   Icons/GROUP/ICON/meta        an icon that moves
   Icons/GROUP/ICON/frame_00.bm its pictures
@@ -28,10 +28,11 @@ What is written here was **read** in Momentum and compared with its own code on 
 
 ## Held upright
 
-Every picture of Momentum is made for the display held across. Ours turns, so an animation can have a folder `upright` in its own, with a `meta.txt` and pictures of up to 64 by 128 dots. It is an animation like any other, with its own steps, its own speed and its own bubbles, whose places are those of the display held upright. Its name, its level and its weight are in the list already.
+Every picture of Momentum is made for the display held across. Ours turns, so an animation can have a folder `upright` in its own, with a `meta.txt` and pictures of up to 64 by 128 dots. For who draws them it is an animation like any other, with its own steps, its own speed and its own bubbles, whose places are those of the display held upright. Its name, its level and its weight are in the list already.
 
+- **On the card all of them are in one file,** `frames.bms`, which `oxi theme pack` makes of the PNG pictures. It starts with the place of each of the 256 pictures that there can be, in four bytes, or 0 where there is none. What is there is a `.bm` as any other. The others need a file for each picture, because Momentum asks for that, and a card is slow with thousands of files: each one is written, listed and found by its name.
 - **The other pictures stay needed.** They show when the display lies, and on every other firmware.
-- **Another firmware does not mind.** It opens what the `meta.txt` of the animation names, and nothing else (**read** in Momentum). Its packer passes over a folder in an animation, so a pack made with it comes without these and still plays. `oxi theme pack` packs them.
+- **Another firmware does not mind.** It opens what the `meta.txt` of the animation names, and nothing else (**read** in Momentum). Its packer passes over a folder in an animation, so a pack made with it comes without these and still plays.
 - **When they are missing, or one of them is wrong,** the pictures for the display held across show instead. Half of one fits. It is not made smaller, because that takes the thin lines and the small letters away. A [camera](../../crates/animations/src/camera.rs) looks at the half where something happens, and goes to the rest from time to time. The picture stands on the lower edge, its sky goes on up to the clock, dark by night, and what the dolphin says is in there, in lines that fit. With less motion the camera stays where it is.
 - **When the person turns the display,** the same animation goes on with the other pictures from its first step, and leaves when it would have.
 

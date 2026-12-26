@@ -7,7 +7,7 @@ use oxiflipper_design::Line;
 use oxiflipper_files::Place;
 use oxiflipper_packs::{
     AnimationReader, Bubble, BubbleReader, Entry, Form, Frame, Home, ManifestReader, Path, PictureReader, Playing,
-    Size, Span, Spelling, Stood, Tally, Turn,
+    Size, Span, Spelling, Stood, Tally, Together, Turn,
 };
 use oxiflipper_ports::{Clock, Files, Path as OnCard, Random};
 use oxiflipper_storage::{Error, File};
@@ -102,6 +102,13 @@ enum End {
     Unread,
     /// The person holds the display another way, and it was here by then.
     Turned(Stood),
+}
+
+/// Where the pictures of an animation are.
+enum Pictures {
+    /// In a file for each.
+    Each,
+    Together(File),
 }
 
 /// Whose list it is from.
@@ -282,7 +289,14 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             return none_of::<()>(error).map(|_| End::Unread);
         }
         let Ok(animation) = reader.finish() else { return Ok(End::Unread) };
-        let kind = (form, animation.size);
+        let size = animation.size;
+        let mut pictures = match form {
+            Form::Wide => Pictures::Each,
+            Form::Upright => match self.open(Path::Together { home, name }).await? {
+                Some(file) => Pictures::Together(file),
+                None => return Ok(End::Unread),
+            },
+        };
         let mut playing = Playing::new(animation, self.play.pace, self.chance()[0], self.now());
         if let Some(stood) = stood {
             playing.stand(stood, self.chance()[0], self.now());
@@ -297,7 +311,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             let number = Some(playing.picture());
             let is_other = shown != number;
             if is_other && next != number {
-                if !self.picture(home, name, playing.picture(), kind).await? {
+                if !self.picture(home, name, playing.picture(), size, &mut pictures).await? {
                     return Ok(End::Unread);
                 }
                 next = number;
@@ -309,7 +323,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             }
             let coming = playing.next_picture();
             if ![shown, next].contains(&Some(coming)) {
-                if !self.picture(home, name, coming, kind).await? {
+                if !self.picture(home, name, coming, size, &mut pictures).await? {
                     return Ok(End::Unread);
                 }
                 next = Some(coming);
@@ -384,19 +398,34 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         home: Home<'_>,
         name: &str,
         number: u8,
-        (form, size): (Form, Size),
+        size: Size,
+        pictures: &mut Pictures,
     ) -> Result<bool, Error> {
-        let path = |spelling| Path::AnimationPicture { home, name, form, frame: Frame { number, spelling } };
-        let mut opened = self.open(path(Spelling::Short)).await?;
-        if opened.is_none() {
-            opened = self.open(path(Spelling::TwoDigits)).await?;
-        }
-        let Some(mut file) = opened else { return Ok(false) };
+        let mut own;
+        let (file, mut at, form) = match pictures {
+            Pictures::Each => {
+                let path = |spelling| Path::AnimationPicture { home, name, frame: Frame { number, spelling } };
+                own = self.open(path(Spelling::Short)).await?;
+                if own.is_none() {
+                    own = self.open(path(Spelling::TwoDigits)).await?;
+                }
+                let Some(file) = &mut own else { return Ok(false) };
+                (file, 0, Form::Wide)
+            }
+            Pictures::Together(file) => {
+                let mut place = [0; Together::PLACE];
+                let count = match self.tools.files.read(file, Together::at(number), &mut place).await {
+                    Ok(count) => count,
+                    Err(error) => return none_of::<()>(error).map(|_| false),
+                };
+                let Some(at) = Together::place(&place[..count]) else { return Ok(false) };
+                (file, at, Form::Upright)
+            }
+        };
         let Bench { picture, piece } = &mut *self.tools.bench;
         let Ok(mut reader) = PictureReader::new(size, picture) else { return Ok(false) };
-        let mut at = 0;
         loop {
-            let count = match self.tools.files.read(&mut file, at, piece).await {
+            let count = match self.tools.files.read(file, at, piece).await {
                 Ok(count) => count,
                 Err(error) => return none_of::<()>(error).map(|_| false),
             };

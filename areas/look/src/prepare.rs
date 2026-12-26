@@ -10,7 +10,7 @@ use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_files::Place as TextPlace;
 use oxiflipper_packs::{
     AnimationReader, BUILT_IN, Entry, Font, Form, Frame, Letters, ManifestReader, Moving, Picture, PictureReader, Size,
-    Spelling, UPRIGHT, icon_names, is_name,
+    Spelling, TOGETHER, Together, UPRIGHT, icon_names, is_name,
 };
 use oxiflipper_ports::{Files, Folder, Path};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -581,6 +581,21 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
         }
     }
 
+    /// One picture out of [`Together`]. When it is wrong the person hears of it by the name that it would have alone.
+    async fn frame_of(&mut self, file: &mut File, folder: &str, number: u8, size: Size) -> Result<bool, Error> {
+        let mut place = [0; Together::PLACE];
+        let count = self.files.read(file, Together::at(number), &mut place).await?;
+        let read = match Together::place(&place[..count]) {
+            Some(at) => self.picture(file, at, size, None).await?,
+            None => Err(Why::Missing),
+        };
+        if let Err(why) = read {
+            let name = Line::from_format(format_args!("{folder}/{}", Frame { number, spelling: Spelling::Short }));
+            self.is_wrong(name.as_str(), why).await;
+        }
+        Ok(read.is_ok())
+    }
+
     /// Says whether it can play. Without some of its bubbles it still can.
     async fn animation(&mut self, folder: &str, form: Form) -> Result<bool, Error> {
         let Some(path) = join(folder, "meta.txt") else { return Ok(false) };
@@ -602,10 +617,22 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
             self.is_wrong(path, Why::Damaged).await;
         }
         let Some(animation) = animation else { return Ok(false) };
+        let mut together = None;
+        if form == Form::Upright {
+            let Some(path) = join(folder, TOGETHER) else { return Ok(false) };
+            together = self.open(path.as_str()).await?;
+            if together.is_none() {
+                self.is_wrong(path.as_str(), Why::Missing).await;
+                return Ok(false);
+            }
+        }
         let steps = usize::from(animation.passive()) + usize::from(animation.active());
         let mut is_whole = true;
         for number in (0..=u8::MAX).filter(|number| (0..steps).any(|step| animation.picture(step) == *number)) {
-            is_whole &= self.frame(folder, number, Spelling::Short, animation.size, None).await?.is_some();
+            is_whole &= match &mut together {
+                Some(file) => self.frame_of(file, folder, number, animation.size).await?,
+                None => self.frame(folder, number, Spelling::Short, animation.size, None).await?.is_some(),
+            };
         }
         Ok(is_whole)
     }

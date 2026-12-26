@@ -11,7 +11,7 @@ use std::{
 };
 
 use oxiflipper_files::parts;
-use oxiflipper_packs::{AnimationReader, Entry, Form, Letters, Size, UPRIGHT, is_name};
+use oxiflipper_packs::{AnimationReader, Entry, Form, Letters, Size, TOGETHER, Together, UPRIGHT, is_name};
 
 use crate::{
     Error, Kind, letters,
@@ -40,6 +40,8 @@ pub struct Packed {
     pub(crate) name: String,
     /// By their paths, from the folder of the theme on.
     pub files: BTreeMap<String, File>,
+    /// The pictures that are together in one of these files, by the paths that they would have alone.
+    pub(crate) inside: BTreeMap<String, File>,
     pub(crate) problems: Problems,
 }
 
@@ -249,7 +251,7 @@ impl Packing<'_> {
                 Err(_) => stem.to_owned(),
             };
             let (from, to) = (format!("{folder}/{name}"), format!("{folder}/{stem}.bm"));
-            if self.packed.files.contains_key(&to) {
+            if self.packed.files.contains_key(&to) || self.packed.inside.contains_key(&to) {
                 self.says(Kind::Wrong, &from, format!("there is another picture for {stem}. Take one of them out"));
                 continue;
             }
@@ -270,7 +272,32 @@ impl Packing<'_> {
             } else {
                 self.read(&from)?
             };
-            self.add(to, &from, bytes);
+            match form {
+                Form::Wide => self.add(to, &from, bytes),
+                Form::Upright => _ = self.packed.inside.insert(to, File { bytes, from }),
+            }
+        }
+        if form == Form::Upright {
+            self.together(folder, &files)?;
+        }
+        Ok(())
+    }
+
+    /// Puts the pictures of an animation into one file. A theme that is packed already has it.
+    fn together(&mut self, folder: &str, files: &[String]) -> Result<(), Error> {
+        let path = format!("{folder}/{TOGETHER}");
+        let (mut places, mut pictures) = (Vec::with_capacity(Together::PLACES), Vec::new());
+        for number in 0..=u8::MAX {
+            let picture = self.packed.inside.get(&format!("{folder}/{FRAME}{number}.bm"));
+            let place = picture.map_or(0, |_| Together::PLACES + pictures.len());
+            places.extend((place as u32).to_le_bytes());
+            pictures.extend(picture.iter().flat_map(|picture| &picture.bytes));
+        }
+        if !pictures.is_empty() {
+            self.add(path, folder, [places, pictures].concat());
+        } else if files.iter().any(|name| name == TOGETHER) {
+            let bytes = self.read(&path)?;
+            self.add(path.clone(), &path, bytes);
         }
         Ok(())
     }

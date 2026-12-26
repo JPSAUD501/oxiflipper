@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use oxiflipper_animations::{Act, Bench, Paused, Piece, Play, Tools, play};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_design::{Canvas, Frame, Moment, Text, Turn};
-use oxiflipper_packs::{Conditions, Form, Pace, Stay};
+use oxiflipper_packs::{Conditions, Form, Pace, Stay, Together};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::Effect;
@@ -34,6 +34,24 @@ impl Room {
 
     /// An animation of two pictures in a second, with so many of both parts. Picture 3 has its only dot in column 3.
     fn put(&self, folder: &str, name: &str, order: &str, parts: (usize, usize), rest: &str) {
+        for (number, file) in self.put_text(folder, name, order, parts, rest) {
+            self.device.card.put(&format!("{folder}/{name}/frame_{number}.bm"), &file);
+        }
+    }
+
+    /// The same for the display held upright, where all pictures are in one file.
+    fn put_upright(&self, folder: &str, order: &str, parts: (usize, usize)) {
+        let (mut places, mut pictures) = ([0; Together::PLACES], Vec::new());
+        for (number, file) in self.put_text(folder, "upright", order, parts, "Bubble slots: 0\n") {
+            let place = (Together::PLACES + pictures.len()) as u32;
+            places[Together::at(number) as usize..][..Together::PLACE].copy_from_slice(&place.to_le_bytes());
+            pictures.extend(file);
+        }
+        self.device.card.put(&format!("{folder}/upright/frames.bms"), &[&places[..], &pictures].concat());
+    }
+
+    /// Gives the pictures by their numbers.
+    fn put_text(&self, folder: &str, name: &str, order: &str, parts: (usize, usize), rest: &str) -> Vec<(u8, Vec<u8>)> {
         let (passive, active) = parts;
         let text = format!(
             "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 16\nHeight: 8\nPassive frames: {passive}\n\
@@ -41,12 +59,13 @@ impl Room {
              Active cooldown: 5\n\n{rest}"
         );
         self.device.card.put(&format!("{folder}/{name}/meta.txt"), text.as_bytes());
-        for number in order.split(' ').map(|number| number.parse::<u8>().expect("a number")) {
+        let picture = |number: &str| {
+            let number: u8 = number.parse().expect("a number");
             let mut rows = [0_u8; 16];
             rows[usize::from(number / 8)] = 1 << (number % 8);
-            let file = [&[0], &rows[..]].concat();
-            self.device.card.put(&format!("{folder}/{name}/frame_{number}.bm"), &file);
-        }
+            (number, [&[0], &rows[..]].concat())
+        };
+        order.split(' ').map(picture).collect()
     }
 
     fn list(&self, folder: &str, names: &[&str]) {
@@ -166,7 +185,7 @@ fn it_goes_round_until_a_key_and_goes_on_where_it_stood() {
 fn a_turned_display_has_the_pictures_that_were_drawn_for_it() {
     let room = Room::new();
     room.put("dolphin", "Walk", "0 1 5", (2, 1), "Bubble slots: 0\n");
-    room.put("dolphin/Walk", "upright", "3 4 6 7", (4, 0), "Bubble slots: 0\n");
+    room.put_upright("dolphin/Walk", "3 4 6 7", (4, 0));
     room.list("dolphin", &["Walk"]);
     let mut tasks = all_of(&room);
     // The lowest rows of the display that is held upright are its last ones.
@@ -188,8 +207,8 @@ fn a_turned_display_has_the_pictures_that_were_drawn_for_it() {
     tasks.settle();
     assert_eq!(room.seen().0, Some(0));
 
-    // When one of them is damaged, those for the display held across are still good.
-    room.device.card.put("dolphin/Walk/upright/frame_4.bm", &[0, 1]);
+    // When theirs cannot be read, those for the display held across are still good.
+    room.device.card.put("dolphin/Walk/upright/frames.bms", &[0; Together::PLACES]);
     assert!(room.jobs.change(1, Play { form, ..wanted() }));
     tasks.settle();
     assert_eq!(upright(), Some(0));
