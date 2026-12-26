@@ -71,6 +71,8 @@ mod platform;
 mod ports;
 #[path = "../src/power.rs"]
 mod power;
+#[path = "../src/radios/mod.rs"]
+mod radios;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "trial/report.rs"]

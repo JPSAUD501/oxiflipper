@@ -125,9 +125,12 @@ async fn keep(
     clock: &'static dyn Clock,
     store: &'static dyn Store,
 ) {
-    let (mut desk, mut random) = (desk, [0; 32]);
-    host.shared.random.fill(&mut random).await;
-    let mut keeper = Keeper::new(counters, desk.card(), clock, Vault::open(store, random), host);
+    let mut desk = desk;
+    let vault = match Vault::open(store) {
+        Some(vault) => vault,
+        None => Vault::new(store, secret(host).await),
+    };
+    let mut keeper = Keeper::new(counters, desk.card(), clock, vault, host);
     loop {
         counters.wanted().await;
         match Kept::new(host.arena, || keeper.serve()) {
@@ -135,6 +138,15 @@ async fn keep(
             None => counters.refuse(),
         }
     }
+}
+
+/// Until there is a real one nobody can be told what they may, so whoever asks for mods waits.
+async fn secret(host: &Host) -> [u8; 32] {
+    let mut secret = [0; 32];
+    while host.shared.random.fill(&mut secret).await.is_err() {
+        Timer::after_secs(1).await;
+    }
+    secret
 }
 
 impl Door for &'static Host {
@@ -238,8 +250,9 @@ impl Machine for &'static Host {
         let cage = Cage::new(&mut seat, block, &placed).ok_or(Trouble::Refused(Refusal::Damaged))?;
 
         let (mut start, mut seed) = ([0; 4], [0; 32]);
-        host.shared.random.fill(&mut start).await;
-        host.shared.random.fill(&mut seed).await;
+        for bytes in [&mut start[..], &mut seed] {
+            host.shared.random.fill(bytes).await.map_err(|_| Trouble::Failed)?;
+        }
         let Likes { language, turn, .. } = (host.around.likes)();
         let visit = Kept::new(host.arena, || Visit::new(&host.bell, language, turn)).ok_or(TOO_BIG)?;
         let sounds =

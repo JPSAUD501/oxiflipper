@@ -9,7 +9,10 @@
 #![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
 use core::{
-    mem::MaybeUninit,
+    alloc::Layout,
+    arch::asm,
+    cell::{Cell, RefCell},
+    mem::{self, MaybeUninit},
     ops::ControlFlow,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
     task::{Context, Poll},
@@ -23,13 +26,16 @@ use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
 use oxiflipper_design::{HOLD, Key as Button, Text, Turn};
-use oxiflipper_kit::{Battery, Hours, Language, Order, Units, bluetooth::Name};
-use oxiflipper_parts::{identity::Panel, light::ADDRESS};
-use oxiflipper_ports::{
-    Clock, Files, Path,
-    mods::{Among, Key, Mods, Refusal, Trouble},
+use oxiflipper_kit::{Battery, Hours, Language, Modules, Naming, Order, Units, bluetooth::Name};
+use oxiflipper_parts::{
+    identity::{Panel, Serial},
+    light::ADDRESS,
 };
-use oxiflipper_sandbox::{Beside, Door as _, Game, catch_up};
+use oxiflipper_ports::{
+    Clock, Files, Path, Store, Unkept,
+    mods::{Among, Key, Mods, Next, Refusal, Trouble},
+};
+use oxiflipper_sandbox::{Beside, Door as _, Game, Vault, catch_up};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{App as _, Settings, Shell, settings::LockAfter};
 use panic_probe as _;
@@ -78,6 +84,8 @@ mod platform;
 mod ports;
 #[path = "../src/power.rs"]
 mod power;
+#[path = "../src/radios/mod.rs"]
+mod radios;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "trial/report.rs"]
@@ -129,7 +137,13 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let mut core = start();
+    let (mut core, parts) = start();
+    let (arena, host) = host(parts.shared, parts.seat, parts.serial);
+    let (mut place, mut made) = (Some(place(arena)), None);
+    with_room(arena, &mut || made = place.take().map(|place| shell(place, host)));
+    let shell = defmt::unwrap!(made);
+    interrupt::LCD.set_priority(interrupts::TASKS);
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts.wires, Made { arena, host, shell })));
     loop {
         cage::run_next();
         sleep::rest(&mut core, cage::is_wanted);
@@ -138,15 +152,31 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
-    display: display::Wires,
-    panel: Panel,
+    wires: Wires,
+    serial: Serial,
     seat: Seat,
 }
 
-/// What this takes of the stack is free again after it, as in the firmware.
+/// What is made while the stack is still empty.
+struct Made {
+    arena: &'static Arena,
+    host: &'static Host,
+    shell: &'static mut Whole,
+}
+
+// SAFETY: `main` makes it before the executor starts, gives it to the first task and keeps nothing of it.
+unsafe impl Send for Made {}
+
+struct Wires {
+    shared: &'static Shared,
+    keeper: &'static card::Keeper,
+    display: display::Wires,
+    panel: Panel,
+}
+
+/// What this takes of the stack is free again after it, as in the firmware. The tasks begin after that.
 #[inline(never)]
-fn start() -> SCB {
+fn start() -> (SCB, Parts) {
     let board = Board::take();
     let mut core = board.services.core;
     let seat = cage::start(&mut core, board.memory_protection);
@@ -154,44 +184,31 @@ fn start() -> SCB {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     let keeper: &card::Keeper =
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    let parts = Parts { shared, keeper, display: board.display, panel: board.identity.panel, seat };
-    interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
-    core
+    let wires = Wires { shared, keeper, display: board.display, panel: board.identity.panel };
+    let parts = Parts { shared, wires, serial: board.identity.serial, seat };
+    (core, parts)
 }
 
 static DEEDS: AtomicU32 = AtomicU32::new(0);
 
 /// As `skeleton` will: the first task starts the others, and what they share is only made for one executor.
 #[embassy_executor::task]
-async fn begin(parts: Parts) {
+async fn begin(wires: Wires, made: Made) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, display, panel, seat } = parts;
+    let Wires { shared, keeper, display, panel } = wires;
+    let Made { arena, host, shell } = made;
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     tasks.spawn(defmt::unwrap!(look_at_the_time()));
     let Desks { guest, device, .. } = platform::card::start(tasks, keeper, &Ticks);
 
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let around = Around {
-        likes: &|| Likes {
-            language: Language::English,
-            turn: Turn::Landscape,
-            hours: Hours::Day,
-            order: Order::DayMonthYear,
-            units: Units::Metric,
-            name: Name::new("Flipper"),
-        },
-        battery: &|| Battery { percent: Some(80), is_charging: false },
-        did: &|_| _ = DEEDS.fetch_add(1, Relaxed),
-    };
-    let host: &Host = defmt::unwrap!(cortex_m::singleton!(: Host = Host::new(arena, shared, seat, around)));
-    let shelves = platform::app::start(tasks, host, guest, &Ticks, [7; 32]);
+    let store: &Room = defmt::unwrap!(cortex_m::singleton!(: Room = Room(RefCell::new([0; Vault::LENGTH]))));
+    let shelves = platform::app::start(tasks, host, guest, &Ticks, store);
     let display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
     let stage = Stage {
-        shell: shell(host),
+        shell,
         game: Game::default(),
         host,
         display,
@@ -203,14 +220,91 @@ async fn begin(parts: Parts) {
 }
 
 #[inline(never)]
+fn host(shared: &'static Shared, seat: Seat, serial: Serial) -> (&'static Arena, &'static Host) {
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let around = Around {
+        likes: &|| Likes {
+            language: Language::English,
+            turn: Turn::Landscape,
+            hours: Hours::Day,
+            order: Order::DayMonthYear,
+            units: Units::Metric,
+            name: Name::new("Flipper"),
+            naming: Naming::default(),
+            modules: Modules::default(),
+        },
+        battery: &|| Battery { percent: Some(80), is_charging: false },
+        did: &|_| _ = DEEDS.fetch_add(1, Relaxed),
+        serial,
+    };
+    let host: &Host = defmt::unwrap!(cortex_m::singleton!(: Host = Host::new(arena, shared, seat, around)));
+    (arena, host)
+}
+
+/// Does this with 48 KB of the arena as the stack. The first screen and what is around it need more than there is, for
+/// as long as they are made.
+fn with_room(arena: &Arena, mut act: &mut dyn FnMut()) {
+    extern "C" fn go(act: &mut &mut dyn FnMut()) {
+        act();
+    }
+    let layout = defmt::unwrap!(Layout::from_size_align(48 * 1024, 8).ok());
+    let mut room = defmt::unwrap!(arena.block(layout));
+    let top = room.bytes().as_mut_ptr_range().end;
+    // SAFETY: no task runs yet, so nobody else is on the stack that waits. `room` is ours until this is over, and its end
+    // is where a stack can begin. r4 outlives the call, and the stack is again where it was after it.
+    unsafe {
+        asm!(
+            "mov r4, sp",
+            "mov sp, {top}",
+            "blx {go}",
+            "mov sp, r4",
+            top = in(reg) top,
+            go = in(reg) go as extern "C" fn(&mut &mut dyn FnMut()),
+            inout("r0") &raw mut act => _,
+            out("r1") _, out("r2") _, out("r3") _, out("r4") _, out("r12") _, out("lr") _,
+            out("d0") _, out("d1") _, out("d2") _, out("d3") _, out("d4") _, out("d5") _, out("d6") _, out("d7") _,
+        );
+    }
+}
+
+type Whole = Shell<Beside<System, &'static Host>>;
+
+/// In the arena, because there is no other room for it.
 #[expect(clippy::mut_from_ref, reason = "it is not made of the other")]
-fn shell(host: &'static Host) -> &'static mut Shell<Beside<System, &'static Host>> {
+fn place(arena: &'static Arena) -> &'static mut MaybeUninit<Whole> {
+    let block = defmt::unwrap!(arena.block(Layout::new::<Whole>()));
+    // SAFETY: the block has the size of one, begins where one can, and is only ours. It is never given back.
+    let place = unsafe { block.start().cast::<MaybeUninit<Whole>>().as_mut() };
+    mem::forget(block);
+    place
+}
+
+#[inline(never)]
+fn shell(place: &'static mut MaybeUninit<Whole>, host: &'static Host) -> &'static mut Whole {
     let mut settings = Settings { sound: Some(true), ..Settings::default() };
     settings.lock.after = LockAfter::Never;
-    let place = defmt::unwrap!(cortex_m::singleton!(
-        : MaybeUninit<Shell<Beside<System, &'static Host>>> = MaybeUninit::uninit()
-    ));
-    Shell::new_in(place, Beside::new(System::default(), host), settings)
+    Shell::new_in(place, || Beside::new(System::default(), host), settings)
+}
+
+/// It only has what the mods keep on the device, and forgets that at the end.
+struct Room(RefCell<[u8; Vault::LENGTH]>);
+
+impl Store for Room {
+    fn show(&self, _: &str, text: &mut dyn FnMut(&[u8])) {
+        let kept = self.0.borrow();
+        if *kept != [0; _] {
+            text(&*kept);
+        }
+    }
+
+    fn keep(&self, _: &str, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Unkept> {
+        let mut fresh = [0; Vault::LENGTH];
+        if fill(&mut fresh) != fresh.len() {
+            return Err(Unkept);
+        }
+        *self.0.borrow_mut() = fresh;
+        Ok(())
+    }
 }
 
 /// How long a person looks at a new screen before a key counts, and a little more.
@@ -252,7 +346,7 @@ async fn look_at_the_time() {
 
 /// The person, and what they have in their hand.
 struct Stage {
-    shell: &'static mut Shell<Beside<System, &'static Host>>,
+    shell: &'static mut Whole,
     game: Game,
     host: &'static Host,
     display: Display,
@@ -320,16 +414,34 @@ impl Stage {
         mods: &mut Mods<'_>,
         id: &str,
         act: impl AsyncFnOnce(&mut Self) -> T,
-    ) -> (Result<(), Trouble>, u32, T) {
+    ) -> (Result<Option<Next>, Trouble>, u32, T) {
+        self.with_file(mods, id, None, act).await
+    }
+
+    async fn with_file<T>(
+        &mut self,
+        mods: &mut Mods<'_>,
+        id: &str,
+        file: Option<&str>,
+        act: impl AsyncFnOnce(&mut Self) -> T,
+    ) -> (Result<Option<Next>, Trouble>, u32, T) {
+        let has_opened = Cell::new(false);
         let app = async {
             let key = Key::Mod(id_of(id));
-            let end = mods.open(&key).await;
+            let end = mods.open(&key, file).await;
+            if !has_opened.get() {
+                // Whoever presses the keys would wait for it for ever.
+                Findings.is(id, false);
+                Findings.is(Text::<56>::from_format(format_args!("  {end:?}")).as_str(), false);
+                Findings.end();
+            }
             (end, Instant::now())
         };
         let person = async {
             while !self.is_open() {
                 self.wait(20).await;
             }
+            has_opened.set(true);
             // What was pressed before the person can have seen it does nothing.
             self.wait(SEEN).await;
             let done = act(self).await;
@@ -351,6 +463,7 @@ fn path(path: &str) -> Path<'_> {
 
 const DEED: &str = "/ext/apps_data/hostile/deed";
 const FOUND: &str = "/ext/apps_data/hostile/found";
+const CLOCK: &str = "/ext/apps_data/hostile/clock";
 const SECRET: &str = "/ext/apps_data/other/secret.txt";
 
 /// What the one from nowhere does with the next key.
@@ -379,7 +492,7 @@ async fn try_all(
     mut mods: Mods<'static>,
     desk: OwnDesk,
 ) {
-    const BROKE: Result<(), Trouble> = Err(Trouble::Refused(Refusal::Broke));
+    const BROKE: Result<Option<Next>, Trouble> = Err(Trouble::Refused(Refusal::Broke));
     let mut desk = desk;
     let mut files = Files::new(desk.card());
     let (stage, mods, found) = (&mut stage, &mut mods, &mut Findings);
@@ -394,7 +507,7 @@ async fn try_all(
     found.check("  in ms", took, took);
     for id in ["counter", "hostile"] {
         let key = Key::Mod(id_of(id));
-        found.is("nobody allowed it yet", mods.open(&key).await == Err(Trouble::Unsigned));
+        found.is("nobody allowed it yet", mods.open(&key, None).await == Err(Trouble::Unsigned));
         found.is("  and then somebody did", mods.trust(&key).await == Ok(()));
     }
 
@@ -418,7 +531,7 @@ async fn try_all(
     found.is("Counter opens in half a second", opened < 500);
     found.check("  in ms", opened, opened);
     found.is("  is felt for a moment", felt);
-    found.is("  and closes with Back", end == Ok(()) && !stage.shell.app().has_mod());
+    found.is("  and closes with Back", end == Ok(None) && !stage.shell.app().has_mod());
     found.check("  bytes free after it", arena.free() as u32, all as u32);
 
     ask_for(&mut files, "/perform").await;
@@ -442,7 +555,7 @@ async fn try_all(
     found.is("an app has the speaker, the motor and the lights", on == (true, true, [10, 20, 200, 127]));
     found.is("  the quick panel takes them", under == (false, false, 0));
     found.is("  and then only what stays is back", back == (false, false, 200));
-    found.is("  it closes from the panel", end == Ok(()) && lights(shared).await[2] == 0);
+    found.is("  it closes from the panel", end == Ok(None) && lights(shared).await[2] == 0);
     found.check("  the dolphin heard of it", DEEDS.load(Relaxed), 1);
 
     ask_for(&mut files, "/look around").await;
@@ -454,8 +567,30 @@ async fn try_all(
         })
         .await;
     let is_there = files.stat(path(SECRET)).await.is_ok_and(|info| info.size == 6);
-    found.is("an app gets nothing of another", end == Ok(()) && is_there);
+    found.is("an app gets nothing of another", end == Ok(None) && is_there);
     found.is("  and saves in its own folder", files.delete(path(FOUND)).await.is_ok());
+
+    let (end, ..) = stage.with_file(mods, "hostile", Some(SECRET), async |stage| stage.press(Button::Back).await).await;
+    let has_read = files.stat(path(FOUND)).await.is_ok_and(|info| info.size == 6);
+    found.is("an app reads what it is opened with", end == Ok(None) && has_read);
+    found.is("  and keeps what it wants of it", files.delete(path(FOUND)).await.is_ok());
+
+    ask_for(&mut files, "/know").await;
+    let (end, ..) = stage
+        .with(mods, "hostile", async |stage| {
+            stage.press(Button::Right).await;
+            calendar::set(Stamp { year: 2026, month: 12, day: 26, hour: 12, minute: 0, second: 0 });
+            stage.wait(300).await;
+            stage.press(Button::Back).await;
+        })
+        .await;
+    found.is("an app has the version, the log and a fast clock", files.delete(path(FOUND)).await.is_ok());
+    found.is("  and hears that the clock was set", end == Ok(None) && files.delete(path(CLOCK)).await.is_ok());
+
+    ask_for(&mut files, "/lead").await;
+    let (end, ..) = stage.with(mods, "hostile", async |stage| stage.press(Button::Right).await).await;
+    let leads = end.ok().flatten().is_some_and(|next| next.file.as_str() == DEED && next.comes_back);
+    found.is("an app leads to a file", leads && !stage.shell.app().has_mod());
 
     for (deed, longest) in [("/panic", 300), ("/loop", 2_600)] {
         ask_for(&mut files, deed).await;
@@ -475,7 +610,7 @@ async fn try_all(
             stage.close_from_the_panel().await;
         })
         .await;
-    found.is("one that hangs closes from the panel", end == Ok(()) && took < 2_100);
+    found.is("one that hangs closes from the panel", end == Ok(None) && took < 2_100);
 
     ask_for(&mut files, "/read on").await;
     let before = Instant::now();
@@ -490,13 +625,13 @@ async fn try_all(
             took
         })
         .await;
-    found.is("one reads 20,000 times", end == Ok(()));
+    found.is("one reads 20,000 times", end == Ok(None));
     let seconds = took.as_secs() as u32;
     found.check("  in seconds", seconds, seconds);
 
     found.check("the list is the same after all of that", list(mods).await, count);
     let (end, ..) = stage.with(mods, "counter", async |stage| stage.press(Button::Back).await).await;
-    found.is("the next one opens and closes", end == Ok(()));
+    found.is("the next one opens and closes", end == Ok(None));
     found.check("bytes free at the end", arena.free() as u32, all as u32);
     let longest = stage.longest.as_millis() as u32;
     found.check("ms for the slowest picture", longest, longest);

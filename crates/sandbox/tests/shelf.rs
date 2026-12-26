@@ -220,6 +220,10 @@ impl<'a> Rig<'a> {
     }
 }
 
+fn vault(device: &Device) -> Vault<'_> {
+    Vault::open(&device.store).unwrap_or_else(|| Vault::new(&device.store, [7; 32]))
+}
+
 fn key(id: &str) -> Key {
     Key::Mod(Text::of(id))
 }
@@ -238,7 +242,7 @@ fn with_card(fill: impl FnOnce(&Device), test: impl for<'a> FnOnce(&mut Rig<'a>,
     tasks.add(async { Slot::new(desks[1]).mount().await.expect("a card") });
     tasks.settle();
     let machine = Fake { device: &device, shell: &shell, visit: &visit, log: &log };
-    let mut keeper = Keeper::new(&counters, &desk, &device.clock, Vault::open(&device.store, [7; 32]), machine);
+    let mut keeper = Keeper::new(&counters, &desk, &device.clock, vault(&device), machine);
     tasks.add(async {
         loop {
             counters.wanted().await;

@@ -29,8 +29,16 @@ impl<'a> Vault<'a> {
     pub const NAME: &'static str = "mods";
     pub const LENGTH: usize = 32 + 4 * 8;
 
-    /// `random` is the secret of a device that never had one. With another one, all that the person allowed is asked again.
-    pub fn open(store: &'a dyn Store, random: [u8; 32]) -> Self {
+    /// Of a device that never had one, with random numbers for its secret. All that the person allowed with another one is
+    /// asked again.
+    pub fn new(store: &'a dyn Store, secret: [u8; 32]) -> Self {
+        let fresh = Self { store, secret, books: Cell::default() };
+        // What cannot be kept now is kept with the first yes, or that one is refused.
+        let _ = fresh.write(fresh.books.get());
+        fresh
+    }
+
+    pub fn open(store: &'a dyn Store) -> Option<Self> {
         let (mut kept, mut length) = ([0; Self::LENGTH], 0);
         store.show(Self::NAME, &mut |part| {
             if let Some(place) = kept.get_mut(length..length + part.len()) {
@@ -38,16 +46,11 @@ impl<'a> Vault<'a> {
             }
             length += part.len();
         });
-        let fresh = Self { store, secret: random, books: Cell::default() };
-        let Some((secret, books)) = kept.split_first_chunk().filter(|_| length == Self::LENGTH) else {
-            // What cannot be kept now is kept with the first yes, or that one is refused.
-            let _ = fresh.write(fresh.books.get());
-            return fresh;
-        };
+        let (secret, books) = kept.split_first_chunk().filter(|_| length == Self::LENGTH)?;
         let mut numbers = books.as_chunks().0.iter().map(|bytes| u32::from_le_bytes(*bytes));
         let mut number = || numbers.next().unwrap_or_default();
         let books = core::array::from_fn(|_| Book { number: number(), written: number() });
-        Self { secret: *secret, books: Cell::new(books), ..fresh }
+        Some(Self { store, secret: *secret, books: Cell::new(books) })
     }
 
     pub(super) const fn secret(&self) -> &[u8; 32] {

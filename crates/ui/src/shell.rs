@@ -268,7 +268,7 @@ impl<A: App> Shell<A> {
     }
 
     /// The same where there is little room on the stack. The app is made here, so that nobody has it there but this.
-    pub fn new_in(place: &mut MaybeUninit<Self>, app: fn() -> A, settings: Settings) -> &mut Self {
+    pub fn new_in(place: &mut MaybeUninit<Self>, app: impl FnOnce() -> A, settings: Settings) -> &mut Self {
         let shell = Self::put_in(place, app, settings);
         shell.first_look();
         shell
@@ -276,7 +276,7 @@ impl<A: App> Shell<A> {
 
     /// What this takes on the stack is free again before the shell does anything.
     #[inline(never)]
-    fn put_in(place: &mut MaybeUninit<Self>, app: fn() -> A, settings: Settings) -> &mut Self {
+    fn put_in(place: &mut MaybeUninit<Self>, app: impl FnOnce() -> A, settings: Settings) -> &mut Self {
         place.write(Self::closed(app(), settings, 0))
     }
 
