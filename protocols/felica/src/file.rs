@@ -7,7 +7,7 @@ use core::fmt::{self, Write};
 
 use oxiflipper_files::{Data, Error, Fault, Items, Line, Part, Value};
 use oxiflipper_nfc::Protocol;
-use oxiflipper_nfc::file::{Head, Load, Stored};
+use oxiflipper_nfc::file::{Head, Load, NO_ROOM, Stored};
 
 use crate::card::MOST_SYSTEMS;
 use crate::records::{self, Area, Record, Service, StoredBlock, System};
@@ -291,7 +291,8 @@ impl<'a> Saving<'a> {
             1 => Some(count(SYSTEMS, self.card.systems().count())),
             _ => {
                 let mut at = at - 2;
-                self.card.systems().find_map(|system| self.system(system, &mut at))
+                let line = self.card.systems().find_map(|system| self.system(system, &mut at));
+                line.or_else(|| (at == 0 && self.card.is_cut()).then_some(Line::Comment(NO_ROOM)))
             }
         }
     }

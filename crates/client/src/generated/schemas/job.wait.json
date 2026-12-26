@@ -190,7 +190,7 @@
               },
               "missing": {
                 "type": "array",
-                "maxItems": 16,
+                "maxItems": 8,
                 "items": {
                   "type": "object",
                   "properties": {
@@ -215,7 +215,7 @@
                     "why"
                   ]
                 },
-                "description": "The first 16 that are missing, by their number. The first page is 0."
+                "description": "The first 8 that are missing, by their number. The first page is 0."
               },
               "is_wrong": {
                 "type": "boolean",

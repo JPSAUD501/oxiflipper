@@ -8373,7 +8373,7 @@ pub mod oxi {
         /// How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own, such as a DESFire: `tag.contents` says which of those need a key.
         pub read: u32,
         pub total: u32,
-        /// The first 16 that are missing, by their number. The first page is 0.
+        /// The first 8 that are missing, by their number. The first page is 0.
         pub missing: &'a [TagReadResultMissing],
         /// What it says does not add up, so it was read badly or was made that way.
         pub is_wrong: bool,
@@ -8388,7 +8388,7 @@ pub mod oxi {
             to.text(3, self.id, 20);
             to.number(4, u64::from(self.read));
             to.number(5, u64::from(self.total));
-            for item in self.missing.iter().take(16) {
+            for item in self.missing.iter().take(8) {
                 to.message(6, item);
             }
             to.number(7, u64::from(self.is_wrong));

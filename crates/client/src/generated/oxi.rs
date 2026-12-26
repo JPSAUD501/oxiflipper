@@ -5846,7 +5846,7 @@ pub struct TagReadResult {
     pub read: u32,
     #[prost(uint32, tag = "5")]
     pub total: u32,
-    /// The first 16 that are missing, by their number. The first page is 0.
+    /// The first 8 that are missing, by their number. The first page is 0.
     #[prost(message, repeated, tag = "6")]
     pub missing: ::prost::alloc::vec::Vec<tag_read_result::Missing>,
     /// What it says does not add up, so it was read badly or was made that way.

@@ -262,7 +262,7 @@ impl Nfc {
                 typed = password(request.password)?;
                 let to = There { uid: Uid::default(), fits: true };
                 let place = Where::Here;
-                (hand, Screen::Copying { to, place, done: 0, total: 0, over: None, is_asked: true })
+                (hand, Screen::Copying { to, place, done: 0, total: 0, over: None, prepares: false, is_asked: true })
             }
             Request::NfcUndo(request) => {
                 (Hand::File(file(request.path)?), Screen::Undoing(Undoing::Going(request.revision)))
@@ -438,7 +438,10 @@ impl Nfc {
                         (TagCopyResultEnd::OtherCard, 0)
                     }
                     Some(Copied::Another) => (TagCopyResultEnd::OtherKind, 0),
-                    Some(Copied::Password | Copied::Locked | Copied::NotTaken) => (TagCopyResultEnd::NoChange, 0),
+                    // The question about its place is on the device.
+                    Some(Copied::Password | Copied::Locked | Copied::NotTaken | Copied::NoPlace) => {
+                        (TagCopyResultEnd::NoChange, 0)
+                    }
                 };
                 let why = match over {
                     Some(Copied::Password) => TagCopyResultWhy::Password,

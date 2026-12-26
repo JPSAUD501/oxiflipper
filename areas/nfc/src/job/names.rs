@@ -11,7 +11,7 @@ use oxiflipper_ports::{Clock, Files};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::Language;
 
-use super::file::place;
+use super::{file::place, signature};
 use crate::{
     facts::{Fact, Style, Value, What},
     held::Dump,
@@ -65,7 +65,7 @@ impl<'a, 'f> Names<'a, 'f> {
         if self.missing.has(list) {
             return None;
         }
-        if self.read(&mut lookup).await.is_err() {
+        if self.read(&mut lookup).await.is_err() || !lookup.is_right() {
             self.missing.add(list);
             return None;
         }
@@ -91,8 +91,9 @@ impl<'a, 'f> Names<'a, 'f> {
     }
 }
 
-/// The name of the card, its first facts and what else there is of it.
-pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock) -> Known {
+/// The name of the card, its first facts and what else there is of it. `maker` is the number of one whose name only the
+/// list has.
+pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, maker: Option<u8>) -> Known {
     let mut known = Known::of(name(dump));
     each(dump, now(clock), &mut |said| match said.about {
         About::Card => known.has_more |= !said.is_first,
@@ -106,6 +107,9 @@ pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Cl
             Some(said) => known.push(said.fact),
             None => break,
         }
+    }
+    if let Some(code) = maker {
+        known.maker = names.find(Lookup::maker(code)).await;
     }
     known.missing = names.missing;
     known
@@ -137,11 +141,19 @@ pub(super) async fn lines(
 /// The facts from this one on, as many as fit, for a program.
 pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, from: u32) -> Told {
     let mut told = Told { name: name(dump).map(|name| Text::of(name.0)).unwrap_or_default(), ..Told::default() };
+    let mut known = 0;
+    each(dump, now(clock), &mut |_| known += 1);
     let mut names = Names::new(files, dump, clock);
-    for at in from.. {
-        let Some(Said { about, fact: Fact { what, value }, .. }) = names.get(at as usize, |_| true).await else {
-            break;
+    for at in from..=known {
+        let said = match names.get(at as usize, |_| true).await {
+            Some(said) => said,
+            // It takes the longest, so it comes when all others were told.
+            None => match signature::check(names.dump).await {
+                Some(is_right) => signature::said(is_right),
+                None => break,
+            },
         };
+        let Said { about, fact: Fact { what, value }, .. } = said;
         let mut line = Text::<128>::default();
         // It has room for the longest key and the longest value.
         let _ = match about {
@@ -156,19 +168,20 @@ pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clo
     }
     told.miss(&names.missing);
     if told.next == 0 {
-        of_the_chip(dump, now(clock), from, &mut told);
+        of_the_chip(dump, known + 1, from, &mut told);
     }
     told
 }
 
 /// What a person reads as the technical details, after all that somebody knows of the card.
-fn of_the_chip(dump: &mut Dump, now: Moment, from: u32, told: &mut Told) {
-    let mut before = 0;
-    each(dump, now, &mut |_| before += 1);
+fn of_the_chip(dump: &mut Dump, before: u32, from: u32, told: &mut Told) {
     let (mut chip, mut rules) = (Lines::default(), Lines::default());
-    said::technical(dump, &mut chip, Language::English);
+    // Whether its signature is right was said before.
+    said::technical(dump, &mut chip, None, Language::English);
     said::rules_of_card(dump, &mut rules, Language::English);
-    let lines = chip.iter().map(|line| ("technical", line)).chain(rules.iter().map(|line| ("rules", line)));
+    let is_signed = signature::is_there(dump);
+    let chip = chip.iter().filter(|(label, _)| !is_signed || *label != said::SIGNATURE).map(|line| ("technical", line));
+    let lines = chip.chain(rules.iter().map(|line| ("rules", line)));
     for (at, (group, (label, value))) in (before..).zip(lines).skip_while(|(at, _)| *at < from) {
         let mut line = Text::<128>::from_format(format_args!("{group}."));
         // "Chip, program" is `chip_program`.

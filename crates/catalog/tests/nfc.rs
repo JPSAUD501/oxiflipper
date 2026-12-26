@@ -26,6 +26,7 @@ use oxiflipper_protocol::oxi::{
     TagSave, TagUse,
 };
 use oxiflipper_storage::Storage;
+use oxiflipper_type4::Tag;
 use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, SdCard, Told, Work as _};
 use oxiflipper_ultralight::{Card, Emulated, Loading, Model, Reading, Secret, Writing, password};
 
@@ -747,7 +748,7 @@ fn a_program_hears_which_pages_are_missing() {
     let mut stage = Stage::new(&room, "nfc", None);
     let read = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc, ..TagRead::default() });
     let Ok(JobFound::TagRead(found)) = stage.ask(&read, 3000) else { panic!("it is read") };
-    assert_eq!(found.missing.len(), 16);
+    assert_eq!(found.missing.len(), 8);
     let first = TagReadResultMissing { part: first.into(), why: TagReadResultMissingWhy::NoKey };
     assert_eq!(found.missing.first(), Some(&first));
 }
@@ -1109,4 +1110,133 @@ fn a_card_that_only_says_its_balance_keeps_it_in_its_file() {
     let path = read_and_save(&mut stage, "T-money KRW 12,345");
     let (name, facts, _) = stage.facts(&path);
     assert_eq!((name.as_str(), facts[0].as_str()), ("T-money", "balance 12345 KRW"));
+}
+
+/// The number and the signature are those of a real tag, which Proxmark3 publishes with the key of NXP.
+#[test]
+fn a_tag_says_who_made_it_and_whether_nxp_signed_its_number() {
+    let sample = include_str!("../../../protocols/ultralight/samples/Rickroll.nfc");
+    let signed = "8B 76 05 2E E4 2F 55 67 BE B5 32 38 B3 E3 F9 95 07 07 C0 DC C9 56 B5 C5 EF CF DB 70 9B 2D 82 B3";
+    let with = |uid: &str, signature: &str| {
+        let room = Room::new();
+        let card = sample.replace("04 4F 58 49 46 4C 80", uid).replace(&["00"; 32].join(" "), signature);
+        room.device.card.put("nfc/Fox.nfc", card.as_bytes());
+        room
+    };
+    let signature = |room: &Room| {
+        let (_, facts, _) = Stage::new(room, "nfc", None).facts(FOX);
+        has(&facts, &["link https://youtu.be/dQw4w9WgXcQ"]);
+        facts.into_iter().find_map(|fact| fact.strip_prefix("signature ").map(str::to_owned))
+    };
+    assert_eq!(signature(&with("04 4F 58 49 46 4C 80", &["00"; 32].join(" "))), None);
+    assert_eq!(signature(&with("04 E1 0C DA 99 3C 80", signed)).as_deref(), Some("nxp"));
+    assert_eq!(signature(&with("04 E1 0C DA 99 3C 81", signed)).as_deref(), Some("does_not_match"));
+
+    let room = with("1E 4F 58 49 46 4C 80", signed);
+    // A file that says that it is something else is as good as none.
+    room.device.card.put("nfc/assets/vendors.nfc", b"Filetype: Something else\nVersion: 1\n30: Somebody\n");
+    let mut stage = Stage::new(&room, "", Some(FOX));
+    stage.wait(3000);
+    stage.press(Key::Down);
+    let told =
+        [0, 5].map(|first| stage.device.shell.look(first).lend(|screen| format!("{:?}", screen.content))).concat();
+    assert!(told.contains("vendors.nfc") && !told.contains("Somebody"), "{told}");
+    put_list(&room, List::Makers, "vendors.nfc");
+    let mut stage = Stage::new(&room, "", Some(FOX));
+    stage.wait(3000);
+    stage.press(Key::Down);
+    stage.is_on("nfc.details", "Magellan Techno");
+}
+
+/// A tag of type 4 with a message this long, for as long as the test lives.
+fn type_4(length: usize) -> a::Chip<Answering<oxiflipper_type4::Emulated<'static, 'static>>> {
+    let tag = Box::leak(Box::new(Tag::new(vec![0; 4000].leak())));
+    tag.renew([1, 2, 3, 4, 5, 6]);
+    tag.write_message(|bytes| {
+        bytes[..length].fill(0);
+        length
+    });
+    a::Chip::new(tag.identity, Answering::new(tag.ats.clone(), oxiflipper_type4::Emulated::new(tag)))
+}
+
+#[test]
+fn a_card_that_is_larger_than_its_room_says_so_and_so_does_its_file() {
+    let room = Room::new();
+    room.device.near.put(Technology::A, type_4(3000));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    let path = read_and_save(&mut stage, "Type 4");
+    let file = room.device.card.file(path.trim_start_matches("/ext/")).expect("it is there");
+    let file = String::from_utf8(file).expect("a file is text");
+    assert!(file.contains("had no room for the rest") && file.contains("message size: 3000"), "{file}");
+    has(&stage.facts(&path).1, &["rest no_room"]);
+
+    let mut stage = Stage::new(&room, "", Some(&path));
+    stage.wait(3000);
+    stage.press(Key::Down);
+    stage.is_on("nfc.details", "No room for it");
+    stage.press(Key::Ok);
+    stage.choose("Copy");
+    stage.is_on("nfc.copy.ready", "No room for all of it");
+    stage.press(Key::Ok);
+    stage.is_on("nfc.copy.ready", "No room for all of it");
+}
+
+/// A DESFire with nothing on it, which counts what it is told to make.
+struct Empty {
+    made: &'static Cell<u32>,
+    /// It says what it is in three parts.
+    parts: u8,
+}
+
+impl Application for Empty {
+    fn chosen(&mut self) {}
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Answer {
+        self.parts = if command.starts_with(&[0x90, 0xAF]) { self.parts + 1 } else { 0 };
+        answer.extend(match command {
+            [0x90, 0xAF, ..] if self.parts == 2 => &[4, 9, 8, 7, 6, 5, 0x80, 1, 2, 3, 4, 5, 0x20, 0x20, 0x91, 0x00][..],
+            [0x90, 0x60 | 0xAF, ..] => &[0x04, 0x01, 0x01, 0x01, 0x00, 0x18, 0x05, 0x91, 0xAF],
+            [0x90, 0x5A, ..] => &[0x91, 0x00],
+            [0x90, 0xCA | 0xCD, ..] => {
+                self.made.set(self.made.get() + 1);
+                &[0x91, 0x00]
+            }
+            _ => &[0x6A, 0x82],
+        });
+        Answer::Done
+    }
+
+    fn resume(&mut self, _: &mut Message) -> Answer {
+        Answer::Silence
+    }
+}
+
+#[test]
+fn an_empty_desfire_is_prepared_only_after_a_yes() {
+    let room = Room::new();
+    room.device.near.put(Technology::A, type_4(20));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    stage.wait(3000);
+    stage.is_on("nfc.found", "Type 4");
+
+    let made: &'static Cell<u32> = Box::leak(Box::default());
+    let identity = a::Identity { uid: a::Uid::Seven([4, 9, 8, 7, 6, 5, 0x80]), atqa: [0x03, 0x44], sak: 0x20 };
+    let ats = Ats::new(&[0x06, 0x75, 0x77, 0x81, 0x02, 0x80]).expect("it is whole");
+    room.device.near.put(Technology::A, a::Chip::new(identity, Answering::new(ats, Empty { made, parts: 0 })));
+    stage.choose("More");
+    stage.choose("Copy");
+    for answer in ["No", "Prepare"] {
+        stage.wait(1000);
+        stage.is_on("nfc.copy.ready", "");
+        stage.press(Key::Ok);
+        stage.wait(5000);
+        stage.is_on("nfc.copy.over", "It has no place for it");
+        stage.press(Key::Ok);
+        stage.is_on("nfc.copy.prepare", "DESFire");
+        assert_eq!(made.get(), 0);
+        stage.wait(1000);
+        stage.choose(answer);
+    }
+    stage.wait(5000);
+    assert!(made.get() > 0);
 }

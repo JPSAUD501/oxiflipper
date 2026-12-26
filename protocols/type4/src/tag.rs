@@ -100,6 +100,11 @@ impl<'a> Tag<'a> {
         self.container.is_some() && self.known >= self.length
     }
 
+    /// Whether the message is longer than the room for it here, so that no reading gets all of it.
+    pub fn is_cut(&self) -> bool {
+        self.length > self.room()
+    }
+
     /// How long a message can be here.
     pub fn room(&self) -> u16 {
         self.memory.len().min(usize::from(LAST_START - 2)) as u16

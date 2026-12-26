@@ -18,6 +18,7 @@ oxiflipper-files.workspace = true
 oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
 oxiflipper-ndef = { path = "../../protocols/ndef" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-nxp = { path = "../../protocols/nxp" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true

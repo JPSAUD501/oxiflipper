@@ -2010,6 +2010,7 @@ dependencies = [
  "oxiflipper-known-cards",
  "oxiflipper-ndef",
  "oxiflipper-nfc",
+ "oxiflipper-nxp",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
@@ -2304,6 +2305,7 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-type4",
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
@@ -3066,6 +3068,10 @@ dependencies = [
  "oxiflipper-stage",
  "oxiflipper-timepiece",
 ]
+
+[[package]]
+name = "oxiflipper-nxp"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-operations"

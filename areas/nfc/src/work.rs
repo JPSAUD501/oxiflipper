@@ -567,6 +567,8 @@ pub enum Work {
     Copy {
         to: Uid,
         password: Option<[u8; 4]>,
+        /// Whether the person said yes to make a place for the message, which stays on the tag.
+        prepares: bool,
     },
     /// The same with the first tag that comes, when it is this one or none is named.
     CopyTo {
@@ -704,6 +706,8 @@ pub enum Copied {
     Password,
     Locked,
     NotTaken,
+    /// It has no place for a message, and one can be made. Nothing was written.
+    NoPlace,
     /// The person said yes to another one, or it is of another kind. Nothing was written.
     Another,
     /// None came.

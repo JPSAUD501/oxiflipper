@@ -16,8 +16,8 @@ use oxiflipper_ultralight::{Model, Outcome};
 use crate::{
     Answers, Classic, Commands, Copied, Data, Exchange, Fact, Hand, How, InHand, Kind, Level, Lines, LogWindow, Method,
     Nfc, Note, Numbers, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, There, Uid, Unlocked, Value, Wants, What,
-    Where, Window, Written,
-    card::{Felica, Has, Secrets},
+    Where, Window, Word, Written,
+    card::{Felica, Has, Lacks, Secrets},
     screen::{Place, Purpose, Rows, SaveLog, Screen, Then, Undoing},
 };
 
@@ -117,6 +117,10 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("stopped", of(&stopped, Screen::At(Place::Found(1))));
     give("bank", of(&bank, Screen::At(Place::Found(0))));
     give("known", of(&clipper, Screen::At(Place::Found(0))));
+    let mut cut = InHand { lacks: Lacks::Room, ..InHand::new(Kind::Type4, uid) };
+    cut.known.push(Fact { what: What::Rest, value: Word::NoRoom.into() });
+    cut.known.push(Fact { what: What::Link, value: "https://example.com/menu".into() });
+    give("cut", of(&cut, Screen::At(Place::Found(0))));
     let classic = InHand::new(Kind::Classic(Classic::K1), Uid::new(&[0x9A, 0x30, 0x11, 0x52]));
     give("", of(&classic, Screen::NotYet));
     give("", of(&tag, Screen::At(Place::More(0))));
@@ -131,6 +135,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("long", of(&long, Screen::At(Place::Ready)));
     give("", of(&with_link, details()));
     give("read", of(&part, details()));
+    give("cut", of(&cut, details()));
     give("bank", of(&bank, details()));
     give("known", of(&saved_clipper, details()));
     give("no-list", of(&bank_alone, Screen::Details { scroll: Scroll::down(20) }));
@@ -153,11 +158,15 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
             (Both("ATQA", "ATQA"), "44 00"),
             (Both("SAK", "SAK"), "00"),
             (Both("Version", "Versão"), "00 04 04 02 01 00 11 03"),
-            (Both("Pages", "Páginas"), "135 / 135"),
+            (Both("Signature", "Assinatura"), "Right, of NXP"),
+            (Both("It says", "Ela diz"), "NXP made a tag with this number"),
+            (Both("But not", "Mas não"), "If this is that tag, or who wrote in it"),
         ],
         None,
     );
+    let signature = Screen::Part { part: Part::Technical, lines: Some(technical.clone()), scroll: Scroll::down(20) };
     give("", of(&tag, part_of(Part::Technical, technical)));
+    give("signature", of(&tag, signature));
     let known = lines(
         &[
             (What::LastUse.words(), "24/12/2026 18:05"),
@@ -272,6 +281,9 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("one", of(&saved_tag, copy_ready(there(true))));
     give("another", of(&saved_tag, copy_ready(there(false))));
     give("missing", of(&part, Screen::CopyReady { there: None, is_looking: false }));
+    give("cut", of(&cut, Screen::CopyReady { there: None, is_looking: false }));
+    let empty = Uid::new(&[0x04, 0xC2, 0x19, 0x7A, 0x33, 0x61, 0x3E]);
+    give("", of(&with_link, Screen::At(Place::Prepare(empty, 0))));
     for (words, copied) in [
         ("", Copied::Done),
         ("partly", Copied::Partly(3)),
@@ -279,12 +291,13 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         ("password", Copied::Password),
         ("locked", Copied::Locked),
         ("not-taken", Copied::NotTaken),
+        ("no-place", Copied::NoPlace),
         ("another", Copied::Another),
         ("nobody", Copied::Nobody),
     ] {
         let to = There { uid, fits: true };
-        let over =
-            Screen::Copying { to, place: Where::Here, done: 135, total: 135, over: Some(copied), is_asked: false };
+        let (place, over) = (Where::Here, Some(copied));
+        let over = Screen::Copying { to, place, done: 135, total: 135, over, prepares: false, is_asked: false };
         give(words, of(&saved_tag, over));
     }
 
